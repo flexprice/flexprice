@@ -42,9 +42,6 @@ import (
 	"github.com/flexprice/flexprice/ent/environment"
 	"github.com/flexprice/flexprice/ent/eventdeletionrequest"
 	"github.com/flexprice/flexprice/ent/feature"
-	"github.com/flexprice/flexprice/ent/flow"
-	"github.com/flexprice/flexprice/ent/flowrun"
-	"github.com/flexprice/flexprice/ent/flowversion"
 	"github.com/flexprice/flexprice/ent/fxrate"
 	"github.com/flexprice/flexprice/ent/group"
 	"github.com/flexprice/flexprice/ent/hostedinvoicetoken"
@@ -89,7 +86,10 @@ import (
 	"github.com/flexprice/flexprice/ent/user"
 	"github.com/flexprice/flexprice/ent/wallet"
 	"github.com/flexprice/flexprice/ent/wallettransaction"
+	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
+	"github.com/flexprice/flexprice/ent/workflowrun"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -1899,109 +1899,6 @@ func init() {
 	featureDescType := featureFields[4].Descriptor()
 	// feature.TypeValidator is a validator for the "type" field. It is called by the builders before save.
 	feature.TypeValidator = featureDescType.Validators[0].(func(string) error)
-	flowMixin := schema.Flow{}.Mixin()
-	flowMixinFields0 := flowMixin[0].Fields()
-	_ = flowMixinFields0
-	flowMixinFields1 := flowMixin[1].Fields()
-	_ = flowMixinFields1
-	flowFields := schema.Flow{}.Fields()
-	_ = flowFields
-	// flowDescTenantID is the schema descriptor for tenant_id field.
-	flowDescTenantID := flowMixinFields0[0].Descriptor()
-	// flow.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
-	flow.TenantIDValidator = flowDescTenantID.Validators[0].(func(string) error)
-	// flowDescStatus is the schema descriptor for status field.
-	flowDescStatus := flowMixinFields0[1].Descriptor()
-	// flow.DefaultStatus holds the default value on creation for the status field.
-	flow.DefaultStatus = flowDescStatus.Default.(string)
-	// flowDescCreatedAt is the schema descriptor for created_at field.
-	flowDescCreatedAt := flowMixinFields0[2].Descriptor()
-	// flow.DefaultCreatedAt holds the default value on creation for the created_at field.
-	flow.DefaultCreatedAt = flowDescCreatedAt.Default.(func() time.Time)
-	// flowDescUpdatedAt is the schema descriptor for updated_at field.
-	flowDescUpdatedAt := flowMixinFields0[3].Descriptor()
-	// flow.DefaultUpdatedAt holds the default value on creation for the updated_at field.
-	flow.DefaultUpdatedAt = flowDescUpdatedAt.Default.(func() time.Time)
-	// flow.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
-	flow.UpdateDefaultUpdatedAt = flowDescUpdatedAt.UpdateDefault.(func() time.Time)
-	// flowDescEnvironmentID is the schema descriptor for environment_id field.
-	flowDescEnvironmentID := flowMixinFields1[0].Descriptor()
-	// flow.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	flow.DefaultEnvironmentID = flowDescEnvironmentID.Default.(string)
-	// flowDescLookupKey is the schema descriptor for lookup_key field.
-	flowDescLookupKey := flowFields[1].Descriptor()
-	// flow.LookupKeyValidator is a validator for the "lookup_key" field. It is called by the builders before save.
-	flow.LookupKeyValidator = flowDescLookupKey.Validators[0].(func(string) error)
-	// flowDescName is the schema descriptor for name field.
-	flowDescName := flowFields[2].Descriptor()
-	// flow.NameValidator is a validator for the "name" field. It is called by the builders before save.
-	flow.NameValidator = flowDescName.Validators[0].(func(string) error)
-	// flowDescCurrentVersionID is the schema descriptor for current_version_id field.
-	flowDescCurrentVersionID := flowFields[3].Descriptor()
-	// flow.CurrentVersionIDValidator is a validator for the "current_version_id" field. It is called by the builders before save.
-	flow.CurrentVersionIDValidator = flowDescCurrentVersionID.Validators[0].(func(string) error)
-	flowrunMixin := schema.FlowRun{}.Mixin()
-	flowrunMixinFields0 := flowrunMixin[0].Fields()
-	_ = flowrunMixinFields0
-	flowrunMixinFields1 := flowrunMixin[1].Fields()
-	_ = flowrunMixinFields1
-	flowrunFields := schema.FlowRun{}.Fields()
-	_ = flowrunFields
-	// flowrunDescTenantID is the schema descriptor for tenant_id field.
-	flowrunDescTenantID := flowrunMixinFields0[0].Descriptor()
-	// flowrun.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
-	flowrun.TenantIDValidator = flowrunDescTenantID.Validators[0].(func(string) error)
-	// flowrunDescStatus is the schema descriptor for status field.
-	flowrunDescStatus := flowrunMixinFields0[1].Descriptor()
-	// flowrun.DefaultStatus holds the default value on creation for the status field.
-	flowrun.DefaultStatus = flowrunDescStatus.Default.(string)
-	// flowrunDescCreatedAt is the schema descriptor for created_at field.
-	flowrunDescCreatedAt := flowrunMixinFields0[2].Descriptor()
-	// flowrun.DefaultCreatedAt holds the default value on creation for the created_at field.
-	flowrun.DefaultCreatedAt = flowrunDescCreatedAt.Default.(func() time.Time)
-	// flowrunDescUpdatedAt is the schema descriptor for updated_at field.
-	flowrunDescUpdatedAt := flowrunMixinFields0[3].Descriptor()
-	// flowrun.DefaultUpdatedAt holds the default value on creation for the updated_at field.
-	flowrun.DefaultUpdatedAt = flowrunDescUpdatedAt.Default.(func() time.Time)
-	// flowrun.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
-	flowrun.UpdateDefaultUpdatedAt = flowrunDescUpdatedAt.UpdateDefault.(func() time.Time)
-	// flowrunDescEnvironmentID is the schema descriptor for environment_id field.
-	flowrunDescEnvironmentID := flowrunMixinFields1[0].Descriptor()
-	// flowrun.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	flowrun.DefaultEnvironmentID = flowrunDescEnvironmentID.Default.(string)
-	// flowrunDescRunStatus is the schema descriptor for run_status field.
-	flowrunDescRunStatus := flowrunFields[7].Descriptor()
-	// flowrun.DefaultRunStatus holds the default value on creation for the run_status field.
-	flowrun.DefaultRunStatus = types.FlowRunStatus(flowrunDescRunStatus.Default.(string))
-	flowversionMixin := schema.FlowVersion{}.Mixin()
-	flowversionMixinFields0 := flowversionMixin[0].Fields()
-	_ = flowversionMixinFields0
-	flowversionMixinFields1 := flowversionMixin[1].Fields()
-	_ = flowversionMixinFields1
-	flowversionFields := schema.FlowVersion{}.Fields()
-	_ = flowversionFields
-	// flowversionDescTenantID is the schema descriptor for tenant_id field.
-	flowversionDescTenantID := flowversionMixinFields0[0].Descriptor()
-	// flowversion.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
-	flowversion.TenantIDValidator = flowversionDescTenantID.Validators[0].(func(string) error)
-	// flowversionDescStatus is the schema descriptor for status field.
-	flowversionDescStatus := flowversionMixinFields0[1].Descriptor()
-	// flowversion.DefaultStatus holds the default value on creation for the status field.
-	flowversion.DefaultStatus = flowversionDescStatus.Default.(string)
-	// flowversionDescCreatedAt is the schema descriptor for created_at field.
-	flowversionDescCreatedAt := flowversionMixinFields0[2].Descriptor()
-	// flowversion.DefaultCreatedAt holds the default value on creation for the created_at field.
-	flowversion.DefaultCreatedAt = flowversionDescCreatedAt.Default.(func() time.Time)
-	// flowversionDescUpdatedAt is the schema descriptor for updated_at field.
-	flowversionDescUpdatedAt := flowversionMixinFields0[3].Descriptor()
-	// flowversion.DefaultUpdatedAt holds the default value on creation for the updated_at field.
-	flowversion.DefaultUpdatedAt = flowversionDescUpdatedAt.Default.(func() time.Time)
-	// flowversion.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
-	flowversion.UpdateDefaultUpdatedAt = flowversionDescUpdatedAt.UpdateDefault.(func() time.Time)
-	// flowversionDescEnvironmentID is the schema descriptor for environment_id field.
-	flowversionDescEnvironmentID := flowversionMixinFields1[0].Descriptor()
-	// flowversion.DefaultEnvironmentID holds the default value on creation for the environment_id field.
-	flowversion.DefaultEnvironmentID = flowversionDescEnvironmentID.Default.(string)
 	groupMixin := schema.Group{}.Mixin()
 	groupMixinFields0 := groupMixin[0].Fields()
 	_ = groupMixinFields0
@@ -4145,6 +4042,76 @@ func init() {
 	wallettransactionDescTransactionReason := wallettransactionFields[19].Descriptor()
 	// wallettransaction.DefaultTransactionReason holds the default value on creation for the transaction_reason field.
 	wallettransaction.DefaultTransactionReason = types.TransactionReason(wallettransactionDescTransactionReason.Default.(string))
+	workflowdefinitionMixin := schema.WorkflowDefinition{}.Mixin()
+	workflowdefinitionMixinFields0 := workflowdefinitionMixin[0].Fields()
+	_ = workflowdefinitionMixinFields0
+	workflowdefinitionMixinFields1 := workflowdefinitionMixin[1].Fields()
+	_ = workflowdefinitionMixinFields1
+	workflowdefinitionFields := schema.WorkflowDefinition{}.Fields()
+	_ = workflowdefinitionFields
+	// workflowdefinitionDescTenantID is the schema descriptor for tenant_id field.
+	workflowdefinitionDescTenantID := workflowdefinitionMixinFields0[0].Descriptor()
+	// workflowdefinition.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	workflowdefinition.TenantIDValidator = workflowdefinitionDescTenantID.Validators[0].(func(string) error)
+	// workflowdefinitionDescStatus is the schema descriptor for status field.
+	workflowdefinitionDescStatus := workflowdefinitionMixinFields0[1].Descriptor()
+	// workflowdefinition.DefaultStatus holds the default value on creation for the status field.
+	workflowdefinition.DefaultStatus = workflowdefinitionDescStatus.Default.(string)
+	// workflowdefinitionDescCreatedAt is the schema descriptor for created_at field.
+	workflowdefinitionDescCreatedAt := workflowdefinitionMixinFields0[2].Descriptor()
+	// workflowdefinition.DefaultCreatedAt holds the default value on creation for the created_at field.
+	workflowdefinition.DefaultCreatedAt = workflowdefinitionDescCreatedAt.Default.(func() time.Time)
+	// workflowdefinitionDescUpdatedAt is the schema descriptor for updated_at field.
+	workflowdefinitionDescUpdatedAt := workflowdefinitionMixinFields0[3].Descriptor()
+	// workflowdefinition.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	workflowdefinition.DefaultUpdatedAt = workflowdefinitionDescUpdatedAt.Default.(func() time.Time)
+	// workflowdefinition.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	workflowdefinition.UpdateDefaultUpdatedAt = workflowdefinitionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// workflowdefinitionDescEnvironmentID is the schema descriptor for environment_id field.
+	workflowdefinitionDescEnvironmentID := workflowdefinitionMixinFields1[0].Descriptor()
+	// workflowdefinition.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	workflowdefinition.DefaultEnvironmentID = workflowdefinitionDescEnvironmentID.Default.(string)
+	// workflowdefinitionDescLookupKey is the schema descriptor for lookup_key field.
+	workflowdefinitionDescLookupKey := workflowdefinitionFields[1].Descriptor()
+	// workflowdefinition.LookupKeyValidator is a validator for the "lookup_key" field. It is called by the builders before save.
+	workflowdefinition.LookupKeyValidator = workflowdefinitionDescLookupKey.Validators[0].(func(string) error)
+	// workflowdefinitionDescName is the schema descriptor for name field.
+	workflowdefinitionDescName := workflowdefinitionFields[2].Descriptor()
+	// workflowdefinition.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	workflowdefinition.NameValidator = workflowdefinitionDescName.Validators[0].(func(string) error)
+	// workflowdefinitionDescCurrentVersionID is the schema descriptor for current_version_id field.
+	workflowdefinitionDescCurrentVersionID := workflowdefinitionFields[3].Descriptor()
+	// workflowdefinition.CurrentVersionIDValidator is a validator for the "current_version_id" field. It is called by the builders before save.
+	workflowdefinition.CurrentVersionIDValidator = workflowdefinitionDescCurrentVersionID.Validators[0].(func(string) error)
+	workflowdefinitionversionMixin := schema.WorkflowDefinitionVersion{}.Mixin()
+	workflowdefinitionversionMixinFields0 := workflowdefinitionversionMixin[0].Fields()
+	_ = workflowdefinitionversionMixinFields0
+	workflowdefinitionversionMixinFields1 := workflowdefinitionversionMixin[1].Fields()
+	_ = workflowdefinitionversionMixinFields1
+	workflowdefinitionversionFields := schema.WorkflowDefinitionVersion{}.Fields()
+	_ = workflowdefinitionversionFields
+	// workflowdefinitionversionDescTenantID is the schema descriptor for tenant_id field.
+	workflowdefinitionversionDescTenantID := workflowdefinitionversionMixinFields0[0].Descriptor()
+	// workflowdefinitionversion.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	workflowdefinitionversion.TenantIDValidator = workflowdefinitionversionDescTenantID.Validators[0].(func(string) error)
+	// workflowdefinitionversionDescStatus is the schema descriptor for status field.
+	workflowdefinitionversionDescStatus := workflowdefinitionversionMixinFields0[1].Descriptor()
+	// workflowdefinitionversion.DefaultStatus holds the default value on creation for the status field.
+	workflowdefinitionversion.DefaultStatus = workflowdefinitionversionDescStatus.Default.(string)
+	// workflowdefinitionversionDescCreatedAt is the schema descriptor for created_at field.
+	workflowdefinitionversionDescCreatedAt := workflowdefinitionversionMixinFields0[2].Descriptor()
+	// workflowdefinitionversion.DefaultCreatedAt holds the default value on creation for the created_at field.
+	workflowdefinitionversion.DefaultCreatedAt = workflowdefinitionversionDescCreatedAt.Default.(func() time.Time)
+	// workflowdefinitionversionDescUpdatedAt is the schema descriptor for updated_at field.
+	workflowdefinitionversionDescUpdatedAt := workflowdefinitionversionMixinFields0[3].Descriptor()
+	// workflowdefinitionversion.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	workflowdefinitionversion.DefaultUpdatedAt = workflowdefinitionversionDescUpdatedAt.Default.(func() time.Time)
+	// workflowdefinitionversion.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	workflowdefinitionversion.UpdateDefaultUpdatedAt = workflowdefinitionversionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// workflowdefinitionversionDescEnvironmentID is the schema descriptor for environment_id field.
+	workflowdefinitionversionDescEnvironmentID := workflowdefinitionversionMixinFields1[0].Descriptor()
+	// workflowdefinitionversion.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	workflowdefinitionversion.DefaultEnvironmentID = workflowdefinitionversionDescEnvironmentID.Default.(string)
 	workflowexecutionMixin := schema.WorkflowExecution{}.Mixin()
 	workflowexecutionMixinFields0 := workflowexecutionMixin[0].Fields()
 	_ = workflowexecutionMixinFields0
@@ -4198,4 +4165,37 @@ func init() {
 	workflowexecutionDescID := workflowexecutionFields[0].Descriptor()
 	// workflowexecution.DefaultID holds the default value on creation for the id field.
 	workflowexecution.DefaultID = workflowexecutionDescID.Default.(func() string)
+	workflowrunMixin := schema.WorkflowRun{}.Mixin()
+	workflowrunMixinFields0 := workflowrunMixin[0].Fields()
+	_ = workflowrunMixinFields0
+	workflowrunMixinFields1 := workflowrunMixin[1].Fields()
+	_ = workflowrunMixinFields1
+	workflowrunFields := schema.WorkflowRun{}.Fields()
+	_ = workflowrunFields
+	// workflowrunDescTenantID is the schema descriptor for tenant_id field.
+	workflowrunDescTenantID := workflowrunMixinFields0[0].Descriptor()
+	// workflowrun.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	workflowrun.TenantIDValidator = workflowrunDescTenantID.Validators[0].(func(string) error)
+	// workflowrunDescStatus is the schema descriptor for status field.
+	workflowrunDescStatus := workflowrunMixinFields0[1].Descriptor()
+	// workflowrun.DefaultStatus holds the default value on creation for the status field.
+	workflowrun.DefaultStatus = workflowrunDescStatus.Default.(string)
+	// workflowrunDescCreatedAt is the schema descriptor for created_at field.
+	workflowrunDescCreatedAt := workflowrunMixinFields0[2].Descriptor()
+	// workflowrun.DefaultCreatedAt holds the default value on creation for the created_at field.
+	workflowrun.DefaultCreatedAt = workflowrunDescCreatedAt.Default.(func() time.Time)
+	// workflowrunDescUpdatedAt is the schema descriptor for updated_at field.
+	workflowrunDescUpdatedAt := workflowrunMixinFields0[3].Descriptor()
+	// workflowrun.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	workflowrun.DefaultUpdatedAt = workflowrunDescUpdatedAt.Default.(func() time.Time)
+	// workflowrun.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	workflowrun.UpdateDefaultUpdatedAt = workflowrunDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// workflowrunDescEnvironmentID is the schema descriptor for environment_id field.
+	workflowrunDescEnvironmentID := workflowrunMixinFields1[0].Descriptor()
+	// workflowrun.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	workflowrun.DefaultEnvironmentID = workflowrunDescEnvironmentID.Default.(string)
+	// workflowrunDescRunStatus is the schema descriptor for run_status field.
+	workflowrunDescRunStatus := workflowrunFields[7].Descriptor()
+	// workflowrun.DefaultRunStatus holds the default value on creation for the run_status field.
+	workflowrun.DefaultRunStatus = types.WorkflowRunStatus(workflowrunDescRunStatus.Default.(string))
 }

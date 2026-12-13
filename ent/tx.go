@@ -90,12 +90,6 @@ type Tx struct {
 	FXRate *FXRateClient
 	// Feature is the client for interacting with the Feature builders.
 	Feature *FeatureClient
-	// Flow is the client for interacting with the Flow builders.
-	Flow *FlowClient
-	// FlowRun is the client for interacting with the FlowRun builders.
-	FlowRun *FlowRunClient
-	// FlowVersion is the client for interacting with the FlowVersion builders.
-	FlowVersion *FlowVersionClient
 	// Group is the client for interacting with the Group builders.
 	Group *GroupClient
 	// HostedInvoiceToken is the client for interacting with the HostedInvoiceToken builders.
@@ -180,8 +174,14 @@ type Tx struct {
 	Wallet *WalletClient
 	// WalletTransaction is the client for interacting with the WalletTransaction builders.
 	WalletTransaction *WalletTransactionClient
+	// WorkflowDefinition is the client for interacting with the WorkflowDefinition builders.
+	WorkflowDefinition *WorkflowDefinitionClient
+	// WorkflowDefinitionVersion is the client for interacting with the WorkflowDefinitionVersion builders.
+	WorkflowDefinitionVersion *WorkflowDefinitionVersionClient
 	// WorkflowExecution is the client for interacting with the WorkflowExecution builders.
 	WorkflowExecution *WorkflowExecutionClient
+	// WorkflowRun is the client for interacting with the WorkflowRun builders.
+	WorkflowRun *WorkflowRunClient
 
 	// lazily loaded.
 	client     *Client
@@ -351,9 +351,6 @@ func (tx *Tx) init() {
 	tx.EventDeletionRequest = NewEventDeletionRequestClient(tx.config)
 	tx.FXRate = NewFXRateClient(tx.config)
 	tx.Feature = NewFeatureClient(tx.config)
-	tx.Flow = NewFlowClient(tx.config)
-	tx.FlowRun = NewFlowRunClient(tx.config)
-	tx.FlowVersion = NewFlowVersionClient(tx.config)
 	tx.Group = NewGroupClient(tx.config)
 	tx.HostedInvoiceToken = NewHostedInvoiceTokenClient(tx.config)
 	tx.IncomingWebhookEvent = NewIncomingWebhookEventClient(tx.config)
@@ -396,7 +393,10 @@ func (tx *Tx) init() {
 	tx.User = NewUserClient(tx.config)
 	tx.Wallet = NewWalletClient(tx.config)
 	tx.WalletTransaction = NewWalletTransactionClient(tx.config)
+	tx.WorkflowDefinition = NewWorkflowDefinitionClient(tx.config)
+	tx.WorkflowDefinitionVersion = NewWorkflowDefinitionVersionClient(tx.config)
 	tx.WorkflowExecution = NewWorkflowExecutionClient(tx.config)
+	tx.WorkflowRun = NewWorkflowRunClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

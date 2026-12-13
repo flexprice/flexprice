@@ -210,14 +210,14 @@ func (s *RBACService) RequireExportSource(roles []string, source types.Scheduled
 		Mark(ierr.ErrPermissionDenied)
 }
 
-// RequireFlowEntities denies a flow save or run when the roles can't write every entity its actions touch.
-func (s *RBACService) RequireFlowEntities(roles []string, entities []types.Entity, verb, flowName string) error {
+// RequireWorkflowDefinitionEntities denies a workflow save or run when the roles can't write every entity its actions touch.
+func (s *RBACService) RequireWorkflowDefinitionEntities(roles []string, entities []types.Entity, verb, workflowDefinitionName string) error {
 	for _, entity := range entities {
 		if s != nil && s.HasPermission(roles, string(entity), string(types.ActionWrite)) {
 			continue
 		}
 		return ierr.NewErrorf("%s write permission required", entity).
-			WithHintf("You need %s write permission to %s %s.", entity, verb, flowName).
+			WithHintf("You need %s write permission to %s %s.", entity, verb, workflowDefinitionName).
 			Mark(ierr.ErrPermissionDenied)
 	}
 	return nil

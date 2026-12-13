@@ -120,15 +120,6 @@ type FXRate func(*sql.Selector)
 // Feature is the predicate function for feature builders.
 type Feature func(*sql.Selector)
 
-// Flow is the predicate function for flow builders.
-type Flow func(*sql.Selector)
-
-// FlowRun is the predicate function for flowrun builders.
-type FlowRun func(*sql.Selector)
-
-// FlowVersion is the predicate function for flowversion builders.
-type FlowVersion func(*sql.Selector)
-
 // Group is the predicate function for group builders.
 type Group func(*sql.Selector)
 
@@ -255,5 +246,14 @@ type Wallet func(*sql.Selector)
 // WalletTransaction is the predicate function for wallettransaction builders.
 type WalletTransaction func(*sql.Selector)
 
+// WorkflowDefinition is the predicate function for workflowdefinition builders.
+type WorkflowDefinition func(*sql.Selector)
+
+// WorkflowDefinitionVersion is the predicate function for workflowdefinitionversion builders.
+type WorkflowDefinitionVersion func(*sql.Selector)
+
 // WorkflowExecution is the predicate function for workflowexecution builders.
 type WorkflowExecution func(*sql.Selector)
+
+// WorkflowRun is the predicate function for workflowrun builders.
+type WorkflowRun func(*sql.Selector)

@@ -49,9 +49,6 @@ import (
 	"github.com/flexprice/flexprice/ent/environment"
 	"github.com/flexprice/flexprice/ent/eventdeletionrequest"
 	"github.com/flexprice/flexprice/ent/feature"
-	"github.com/flexprice/flexprice/ent/flow"
-	"github.com/flexprice/flexprice/ent/flowrun"
-	"github.com/flexprice/flexprice/ent/flowversion"
 	"github.com/flexprice/flexprice/ent/fxrate"
 	"github.com/flexprice/flexprice/ent/group"
 	"github.com/flexprice/flexprice/ent/hostedinvoicetoken"
@@ -97,7 +94,10 @@ import (
 	"github.com/flexprice/flexprice/ent/user"
 	"github.com/flexprice/flexprice/ent/wallet"
 	"github.com/flexprice/flexprice/ent/wallettransaction"
+	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
+	"github.com/flexprice/flexprice/ent/workflowrun"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
@@ -151,9 +151,6 @@ const (
 	TypeEventDeletionRequest             = "EventDeletionRequest"
 	TypeFXRate                           = "FXRate"
 	TypeFeature                          = "Feature"
-	TypeFlow                             = "Flow"
-	TypeFlowRun                          = "FlowRun"
-	TypeFlowVersion                      = "FlowVersion"
 	TypeGroup                            = "Group"
 	TypeHostedInvoiceToken               = "HostedInvoiceToken"
 	TypeIncomingWebhookEvent             = "IncomingWebhookEvent"
@@ -196,7 +193,10 @@ const (
 	TypeUser                             = "User"
 	TypeWallet                           = "Wallet"
 	TypeWalletTransaction                = "WalletTransaction"
+	TypeWorkflowDefinition               = "WorkflowDefinition"
+	TypeWorkflowDefinitionVersion        = "WorkflowDefinitionVersion"
 	TypeWorkflowExecution                = "WorkflowExecution"
+	TypeWorkflowRun                      = "WorkflowRun"
 )
 
 // AccountingPeriodMutation represents an operation that mutates the AccountingPeriod nodes in the graph.
@@ -54380,3671 +54380,6 @@ func (m *FeatureMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *FeatureMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown Feature edge %s", name)
-}
-
-// FlowMutation represents an operation that mutates the Flow nodes in the graph.
-type FlowMutation struct {
-	config
-	op                 Op
-	typ                string
-	id                 *string
-	tenant_id          *string
-	status             *string
-	created_at         *time.Time
-	updated_at         *time.Time
-	created_by         *string
-	updated_by         *string
-	environment_id     *string
-	lookup_key         *string
-	name               *string
-	current_version_id *string
-	clearedFields      map[string]struct{}
-	done               bool
-	oldValue           func(context.Context) (*Flow, error)
-	predicates         []predicate.Flow
-}
-
-var _ ent.Mutation = (*FlowMutation)(nil)
-
-// flowOption allows management of the mutation configuration using functional options.
-type flowOption func(*FlowMutation)
-
-// newFlowMutation creates new mutation for the Flow entity.
-func newFlowMutation(c config, op Op, opts ...flowOption) *FlowMutation {
-	m := &FlowMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeFlow,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withFlowID sets the ID field of the mutation.
-func withFlowID(id string) flowOption {
-	return func(m *FlowMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *Flow
-		)
-		m.oldValue = func(ctx context.Context) (*Flow, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().Flow.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withFlow sets the old Flow of the mutation.
-func withFlow(node *Flow) flowOption {
-	return func(m *FlowMutation) {
-		m.oldValue = func(context.Context) (*Flow, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m FlowMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m FlowMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of Flow entities.
-func (m *FlowMutation) SetID(id string) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *FlowMutation) ID() (id string, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *FlowMutation) IDs(ctx context.Context) ([]string, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []string{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().Flow.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetTenantID sets the "tenant_id" field.
-func (m *FlowMutation) SetTenantID(s string) {
-	m.tenant_id = &s
-}
-
-// TenantID returns the value of the "tenant_id" field in the mutation.
-func (m *FlowMutation) TenantID() (r string, exists bool) {
-	v := m.tenant_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTenantID returns the old "tenant_id" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldTenantID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTenantID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
-	}
-	return oldValue.TenantID, nil
-}
-
-// ResetTenantID resets all changes to the "tenant_id" field.
-func (m *FlowMutation) ResetTenantID() {
-	m.tenant_id = nil
-}
-
-// SetStatus sets the "status" field.
-func (m *FlowMutation) SetStatus(s string) {
-	m.status = &s
-}
-
-// Status returns the value of the "status" field in the mutation.
-func (m *FlowMutation) Status() (r string, exists bool) {
-	v := m.status
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldStatus returns the old "status" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldStatus(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldStatus requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
-	}
-	return oldValue.Status, nil
-}
-
-// ResetStatus resets all changes to the "status" field.
-func (m *FlowMutation) ResetStatus() {
-	m.status = nil
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (m *FlowMutation) SetCreatedAt(t time.Time) {
-	m.created_at = &t
-}
-
-// CreatedAt returns the value of the "created_at" field in the mutation.
-func (m *FlowMutation) CreatedAt() (r time.Time, exists bool) {
-	v := m.created_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedAt returns the old "created_at" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
-	}
-	return oldValue.CreatedAt, nil
-}
-
-// ResetCreatedAt resets all changes to the "created_at" field.
-func (m *FlowMutation) ResetCreatedAt() {
-	m.created_at = nil
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (m *FlowMutation) SetUpdatedAt(t time.Time) {
-	m.updated_at = &t
-}
-
-// UpdatedAt returns the value of the "updated_at" field in the mutation.
-func (m *FlowMutation) UpdatedAt() (r time.Time, exists bool) {
-	v := m.updated_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUpdatedAt returns the old "updated_at" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
-	}
-	return oldValue.UpdatedAt, nil
-}
-
-// ResetUpdatedAt resets all changes to the "updated_at" field.
-func (m *FlowMutation) ResetUpdatedAt() {
-	m.updated_at = nil
-}
-
-// SetCreatedBy sets the "created_by" field.
-func (m *FlowMutation) SetCreatedBy(s string) {
-	m.created_by = &s
-}
-
-// CreatedBy returns the value of the "created_by" field in the mutation.
-func (m *FlowMutation) CreatedBy() (r string, exists bool) {
-	v := m.created_by
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedBy returns the old "created_by" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
-	}
-	return oldValue.CreatedBy, nil
-}
-
-// ClearCreatedBy clears the value of the "created_by" field.
-func (m *FlowMutation) ClearCreatedBy() {
-	m.created_by = nil
-	m.clearedFields[flow.FieldCreatedBy] = struct{}{}
-}
-
-// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
-func (m *FlowMutation) CreatedByCleared() bool {
-	_, ok := m.clearedFields[flow.FieldCreatedBy]
-	return ok
-}
-
-// ResetCreatedBy resets all changes to the "created_by" field.
-func (m *FlowMutation) ResetCreatedBy() {
-	m.created_by = nil
-	delete(m.clearedFields, flow.FieldCreatedBy)
-}
-
-// SetUpdatedBy sets the "updated_by" field.
-func (m *FlowMutation) SetUpdatedBy(s string) {
-	m.updated_by = &s
-}
-
-// UpdatedBy returns the value of the "updated_by" field in the mutation.
-func (m *FlowMutation) UpdatedBy() (r string, exists bool) {
-	v := m.updated_by
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUpdatedBy returns the old "updated_by" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
-	}
-	return oldValue.UpdatedBy, nil
-}
-
-// ClearUpdatedBy clears the value of the "updated_by" field.
-func (m *FlowMutation) ClearUpdatedBy() {
-	m.updated_by = nil
-	m.clearedFields[flow.FieldUpdatedBy] = struct{}{}
-}
-
-// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
-func (m *FlowMutation) UpdatedByCleared() bool {
-	_, ok := m.clearedFields[flow.FieldUpdatedBy]
-	return ok
-}
-
-// ResetUpdatedBy resets all changes to the "updated_by" field.
-func (m *FlowMutation) ResetUpdatedBy() {
-	m.updated_by = nil
-	delete(m.clearedFields, flow.FieldUpdatedBy)
-}
-
-// SetEnvironmentID sets the "environment_id" field.
-func (m *FlowMutation) SetEnvironmentID(s string) {
-	m.environment_id = &s
-}
-
-// EnvironmentID returns the value of the "environment_id" field in the mutation.
-func (m *FlowMutation) EnvironmentID() (r string, exists bool) {
-	v := m.environment_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldEnvironmentID returns the old "environment_id" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
-	}
-	return oldValue.EnvironmentID, nil
-}
-
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *FlowMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[flow.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *FlowMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[flow.FieldEnvironmentID]
-	return ok
-}
-
-// ResetEnvironmentID resets all changes to the "environment_id" field.
-func (m *FlowMutation) ResetEnvironmentID() {
-	m.environment_id = nil
-	delete(m.clearedFields, flow.FieldEnvironmentID)
-}
-
-// SetLookupKey sets the "lookup_key" field.
-func (m *FlowMutation) SetLookupKey(s string) {
-	m.lookup_key = &s
-}
-
-// LookupKey returns the value of the "lookup_key" field in the mutation.
-func (m *FlowMutation) LookupKey() (r string, exists bool) {
-	v := m.lookup_key
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldLookupKey returns the old "lookup_key" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldLookupKey(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLookupKey is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLookupKey requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLookupKey: %w", err)
-	}
-	return oldValue.LookupKey, nil
-}
-
-// ResetLookupKey resets all changes to the "lookup_key" field.
-func (m *FlowMutation) ResetLookupKey() {
-	m.lookup_key = nil
-}
-
-// SetName sets the "name" field.
-func (m *FlowMutation) SetName(s string) {
-	m.name = &s
-}
-
-// Name returns the value of the "name" field in the mutation.
-func (m *FlowMutation) Name() (r string, exists bool) {
-	v := m.name
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldName returns the old "name" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldName(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldName is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldName requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldName: %w", err)
-	}
-	return oldValue.Name, nil
-}
-
-// ResetName resets all changes to the "name" field.
-func (m *FlowMutation) ResetName() {
-	m.name = nil
-}
-
-// SetCurrentVersionID sets the "current_version_id" field.
-func (m *FlowMutation) SetCurrentVersionID(s string) {
-	m.current_version_id = &s
-}
-
-// CurrentVersionID returns the value of the "current_version_id" field in the mutation.
-func (m *FlowMutation) CurrentVersionID() (r string, exists bool) {
-	v := m.current_version_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCurrentVersionID returns the old "current_version_id" field's value of the Flow entity.
-// If the Flow object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowMutation) OldCurrentVersionID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCurrentVersionID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCurrentVersionID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCurrentVersionID: %w", err)
-	}
-	return oldValue.CurrentVersionID, nil
-}
-
-// ResetCurrentVersionID resets all changes to the "current_version_id" field.
-func (m *FlowMutation) ResetCurrentVersionID() {
-	m.current_version_id = nil
-}
-
-// Where appends a list predicates to the FlowMutation builder.
-func (m *FlowMutation) Where(ps ...predicate.Flow) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the FlowMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *FlowMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.Flow, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *FlowMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *FlowMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (Flow).
-func (m *FlowMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *FlowMutation) Fields() []string {
-	fields := make([]string, 0, 10)
-	if m.tenant_id != nil {
-		fields = append(fields, flow.FieldTenantID)
-	}
-	if m.status != nil {
-		fields = append(fields, flow.FieldStatus)
-	}
-	if m.created_at != nil {
-		fields = append(fields, flow.FieldCreatedAt)
-	}
-	if m.updated_at != nil {
-		fields = append(fields, flow.FieldUpdatedAt)
-	}
-	if m.created_by != nil {
-		fields = append(fields, flow.FieldCreatedBy)
-	}
-	if m.updated_by != nil {
-		fields = append(fields, flow.FieldUpdatedBy)
-	}
-	if m.environment_id != nil {
-		fields = append(fields, flow.FieldEnvironmentID)
-	}
-	if m.lookup_key != nil {
-		fields = append(fields, flow.FieldLookupKey)
-	}
-	if m.name != nil {
-		fields = append(fields, flow.FieldName)
-	}
-	if m.current_version_id != nil {
-		fields = append(fields, flow.FieldCurrentVersionID)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *FlowMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case flow.FieldTenantID:
-		return m.TenantID()
-	case flow.FieldStatus:
-		return m.Status()
-	case flow.FieldCreatedAt:
-		return m.CreatedAt()
-	case flow.FieldUpdatedAt:
-		return m.UpdatedAt()
-	case flow.FieldCreatedBy:
-		return m.CreatedBy()
-	case flow.FieldUpdatedBy:
-		return m.UpdatedBy()
-	case flow.FieldEnvironmentID:
-		return m.EnvironmentID()
-	case flow.FieldLookupKey:
-		return m.LookupKey()
-	case flow.FieldName:
-		return m.Name()
-	case flow.FieldCurrentVersionID:
-		return m.CurrentVersionID()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *FlowMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case flow.FieldTenantID:
-		return m.OldTenantID(ctx)
-	case flow.FieldStatus:
-		return m.OldStatus(ctx)
-	case flow.FieldCreatedAt:
-		return m.OldCreatedAt(ctx)
-	case flow.FieldUpdatedAt:
-		return m.OldUpdatedAt(ctx)
-	case flow.FieldCreatedBy:
-		return m.OldCreatedBy(ctx)
-	case flow.FieldUpdatedBy:
-		return m.OldUpdatedBy(ctx)
-	case flow.FieldEnvironmentID:
-		return m.OldEnvironmentID(ctx)
-	case flow.FieldLookupKey:
-		return m.OldLookupKey(ctx)
-	case flow.FieldName:
-		return m.OldName(ctx)
-	case flow.FieldCurrentVersionID:
-		return m.OldCurrentVersionID(ctx)
-	}
-	return nil, fmt.Errorf("unknown Flow field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *FlowMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case flow.FieldTenantID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTenantID(v)
-		return nil
-	case flow.FieldStatus:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetStatus(v)
-		return nil
-	case flow.FieldCreatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedAt(v)
-		return nil
-	case flow.FieldUpdatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUpdatedAt(v)
-		return nil
-	case flow.FieldCreatedBy:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedBy(v)
-		return nil
-	case flow.FieldUpdatedBy:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUpdatedBy(v)
-		return nil
-	case flow.FieldEnvironmentID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetEnvironmentID(v)
-		return nil
-	case flow.FieldLookupKey:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLookupKey(v)
-		return nil
-	case flow.FieldName:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetName(v)
-		return nil
-	case flow.FieldCurrentVersionID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCurrentVersionID(v)
-		return nil
-	}
-	return fmt.Errorf("unknown Flow field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *FlowMutation) AddedFields() []string {
-	return nil
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *FlowMutation) AddedField(name string) (ent.Value, bool) {
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *FlowMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	}
-	return fmt.Errorf("unknown Flow numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *FlowMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(flow.FieldCreatedBy) {
-		fields = append(fields, flow.FieldCreatedBy)
-	}
-	if m.FieldCleared(flow.FieldUpdatedBy) {
-		fields = append(fields, flow.FieldUpdatedBy)
-	}
-	if m.FieldCleared(flow.FieldEnvironmentID) {
-		fields = append(fields, flow.FieldEnvironmentID)
-	}
-	return fields
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *FlowMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *FlowMutation) ClearField(name string) error {
-	switch name {
-	case flow.FieldCreatedBy:
-		m.ClearCreatedBy()
-		return nil
-	case flow.FieldUpdatedBy:
-		m.ClearUpdatedBy()
-		return nil
-	case flow.FieldEnvironmentID:
-		m.ClearEnvironmentID()
-		return nil
-	}
-	return fmt.Errorf("unknown Flow nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *FlowMutation) ResetField(name string) error {
-	switch name {
-	case flow.FieldTenantID:
-		m.ResetTenantID()
-		return nil
-	case flow.FieldStatus:
-		m.ResetStatus()
-		return nil
-	case flow.FieldCreatedAt:
-		m.ResetCreatedAt()
-		return nil
-	case flow.FieldUpdatedAt:
-		m.ResetUpdatedAt()
-		return nil
-	case flow.FieldCreatedBy:
-		m.ResetCreatedBy()
-		return nil
-	case flow.FieldUpdatedBy:
-		m.ResetUpdatedBy()
-		return nil
-	case flow.FieldEnvironmentID:
-		m.ResetEnvironmentID()
-		return nil
-	case flow.FieldLookupKey:
-		m.ResetLookupKey()
-		return nil
-	case flow.FieldName:
-		m.ResetName()
-		return nil
-	case flow.FieldCurrentVersionID:
-		m.ResetCurrentVersionID()
-		return nil
-	}
-	return fmt.Errorf("unknown Flow field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *FlowMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *FlowMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *FlowMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *FlowMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *FlowMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *FlowMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *FlowMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown Flow unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *FlowMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown Flow edge %s", name)
-}
-
-// FlowRunMutation represents an operation that mutates the FlowRun nodes in the graph.
-type FlowRunMutation struct {
-	config
-	op                   Op
-	typ                  string
-	id                   *string
-	tenant_id            *string
-	status               *string
-	created_at           *time.Time
-	updated_at           *time.Time
-	created_by           *string
-	updated_by           *string
-	environment_id       *string
-	flow_id              *string
-	flow_version_id      *string
-	idempotency_key      *string
-	request_hash         *string
-	input                *map[string]interface{}
-	concurrency_value    *string
-	run_status           *types.FlowRunStatus
-	output               *types.FlowRunOutput
-	step_state           *types.FlowStepStates
-	failed_step_id       *string
-	failure_reason       *string
-	failure_message      *string
-	temporal_workflow_id *string
-	temporal_run_id      *string
-	started_at           *time.Time
-	completed_at         *time.Time
-	clearedFields        map[string]struct{}
-	done                 bool
-	oldValue             func(context.Context) (*FlowRun, error)
-	predicates           []predicate.FlowRun
-}
-
-var _ ent.Mutation = (*FlowRunMutation)(nil)
-
-// flowrunOption allows management of the mutation configuration using functional options.
-type flowrunOption func(*FlowRunMutation)
-
-// newFlowRunMutation creates new mutation for the FlowRun entity.
-func newFlowRunMutation(c config, op Op, opts ...flowrunOption) *FlowRunMutation {
-	m := &FlowRunMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeFlowRun,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withFlowRunID sets the ID field of the mutation.
-func withFlowRunID(id string) flowrunOption {
-	return func(m *FlowRunMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *FlowRun
-		)
-		m.oldValue = func(ctx context.Context) (*FlowRun, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().FlowRun.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withFlowRun sets the old FlowRun of the mutation.
-func withFlowRun(node *FlowRun) flowrunOption {
-	return func(m *FlowRunMutation) {
-		m.oldValue = func(context.Context) (*FlowRun, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m FlowRunMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m FlowRunMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of FlowRun entities.
-func (m *FlowRunMutation) SetID(id string) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *FlowRunMutation) ID() (id string, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *FlowRunMutation) IDs(ctx context.Context) ([]string, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []string{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().FlowRun.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetTenantID sets the "tenant_id" field.
-func (m *FlowRunMutation) SetTenantID(s string) {
-	m.tenant_id = &s
-}
-
-// TenantID returns the value of the "tenant_id" field in the mutation.
-func (m *FlowRunMutation) TenantID() (r string, exists bool) {
-	v := m.tenant_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTenantID returns the old "tenant_id" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldTenantID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTenantID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
-	}
-	return oldValue.TenantID, nil
-}
-
-// ResetTenantID resets all changes to the "tenant_id" field.
-func (m *FlowRunMutation) ResetTenantID() {
-	m.tenant_id = nil
-}
-
-// SetStatus sets the "status" field.
-func (m *FlowRunMutation) SetStatus(s string) {
-	m.status = &s
-}
-
-// Status returns the value of the "status" field in the mutation.
-func (m *FlowRunMutation) Status() (r string, exists bool) {
-	v := m.status
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldStatus returns the old "status" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldStatus(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldStatus requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
-	}
-	return oldValue.Status, nil
-}
-
-// ResetStatus resets all changes to the "status" field.
-func (m *FlowRunMutation) ResetStatus() {
-	m.status = nil
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (m *FlowRunMutation) SetCreatedAt(t time.Time) {
-	m.created_at = &t
-}
-
-// CreatedAt returns the value of the "created_at" field in the mutation.
-func (m *FlowRunMutation) CreatedAt() (r time.Time, exists bool) {
-	v := m.created_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedAt returns the old "created_at" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
-	}
-	return oldValue.CreatedAt, nil
-}
-
-// ResetCreatedAt resets all changes to the "created_at" field.
-func (m *FlowRunMutation) ResetCreatedAt() {
-	m.created_at = nil
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (m *FlowRunMutation) SetUpdatedAt(t time.Time) {
-	m.updated_at = &t
-}
-
-// UpdatedAt returns the value of the "updated_at" field in the mutation.
-func (m *FlowRunMutation) UpdatedAt() (r time.Time, exists bool) {
-	v := m.updated_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUpdatedAt returns the old "updated_at" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
-	}
-	return oldValue.UpdatedAt, nil
-}
-
-// ResetUpdatedAt resets all changes to the "updated_at" field.
-func (m *FlowRunMutation) ResetUpdatedAt() {
-	m.updated_at = nil
-}
-
-// SetCreatedBy sets the "created_by" field.
-func (m *FlowRunMutation) SetCreatedBy(s string) {
-	m.created_by = &s
-}
-
-// CreatedBy returns the value of the "created_by" field in the mutation.
-func (m *FlowRunMutation) CreatedBy() (r string, exists bool) {
-	v := m.created_by
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedBy returns the old "created_by" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
-	}
-	return oldValue.CreatedBy, nil
-}
-
-// ClearCreatedBy clears the value of the "created_by" field.
-func (m *FlowRunMutation) ClearCreatedBy() {
-	m.created_by = nil
-	m.clearedFields[flowrun.FieldCreatedBy] = struct{}{}
-}
-
-// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
-func (m *FlowRunMutation) CreatedByCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldCreatedBy]
-	return ok
-}
-
-// ResetCreatedBy resets all changes to the "created_by" field.
-func (m *FlowRunMutation) ResetCreatedBy() {
-	m.created_by = nil
-	delete(m.clearedFields, flowrun.FieldCreatedBy)
-}
-
-// SetUpdatedBy sets the "updated_by" field.
-func (m *FlowRunMutation) SetUpdatedBy(s string) {
-	m.updated_by = &s
-}
-
-// UpdatedBy returns the value of the "updated_by" field in the mutation.
-func (m *FlowRunMutation) UpdatedBy() (r string, exists bool) {
-	v := m.updated_by
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUpdatedBy returns the old "updated_by" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
-	}
-	return oldValue.UpdatedBy, nil
-}
-
-// ClearUpdatedBy clears the value of the "updated_by" field.
-func (m *FlowRunMutation) ClearUpdatedBy() {
-	m.updated_by = nil
-	m.clearedFields[flowrun.FieldUpdatedBy] = struct{}{}
-}
-
-// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
-func (m *FlowRunMutation) UpdatedByCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldUpdatedBy]
-	return ok
-}
-
-// ResetUpdatedBy resets all changes to the "updated_by" field.
-func (m *FlowRunMutation) ResetUpdatedBy() {
-	m.updated_by = nil
-	delete(m.clearedFields, flowrun.FieldUpdatedBy)
-}
-
-// SetEnvironmentID sets the "environment_id" field.
-func (m *FlowRunMutation) SetEnvironmentID(s string) {
-	m.environment_id = &s
-}
-
-// EnvironmentID returns the value of the "environment_id" field in the mutation.
-func (m *FlowRunMutation) EnvironmentID() (r string, exists bool) {
-	v := m.environment_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldEnvironmentID returns the old "environment_id" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
-	}
-	return oldValue.EnvironmentID, nil
-}
-
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *FlowRunMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[flowrun.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *FlowRunMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldEnvironmentID]
-	return ok
-}
-
-// ResetEnvironmentID resets all changes to the "environment_id" field.
-func (m *FlowRunMutation) ResetEnvironmentID() {
-	m.environment_id = nil
-	delete(m.clearedFields, flowrun.FieldEnvironmentID)
-}
-
-// SetFlowID sets the "flow_id" field.
-func (m *FlowRunMutation) SetFlowID(s string) {
-	m.flow_id = &s
-}
-
-// FlowID returns the value of the "flow_id" field in the mutation.
-func (m *FlowRunMutation) FlowID() (r string, exists bool) {
-	v := m.flow_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldFlowID returns the old "flow_id" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldFlowID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldFlowID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldFlowID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldFlowID: %w", err)
-	}
-	return oldValue.FlowID, nil
-}
-
-// ResetFlowID resets all changes to the "flow_id" field.
-func (m *FlowRunMutation) ResetFlowID() {
-	m.flow_id = nil
-}
-
-// SetFlowVersionID sets the "flow_version_id" field.
-func (m *FlowRunMutation) SetFlowVersionID(s string) {
-	m.flow_version_id = &s
-}
-
-// FlowVersionID returns the value of the "flow_version_id" field in the mutation.
-func (m *FlowRunMutation) FlowVersionID() (r string, exists bool) {
-	v := m.flow_version_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldFlowVersionID returns the old "flow_version_id" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldFlowVersionID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldFlowVersionID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldFlowVersionID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldFlowVersionID: %w", err)
-	}
-	return oldValue.FlowVersionID, nil
-}
-
-// ResetFlowVersionID resets all changes to the "flow_version_id" field.
-func (m *FlowRunMutation) ResetFlowVersionID() {
-	m.flow_version_id = nil
-}
-
-// SetIdempotencyKey sets the "idempotency_key" field.
-func (m *FlowRunMutation) SetIdempotencyKey(s string) {
-	m.idempotency_key = &s
-}
-
-// IdempotencyKey returns the value of the "idempotency_key" field in the mutation.
-func (m *FlowRunMutation) IdempotencyKey() (r string, exists bool) {
-	v := m.idempotency_key
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldIdempotencyKey returns the old "idempotency_key" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldIdempotencyKey(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldIdempotencyKey is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldIdempotencyKey requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldIdempotencyKey: %w", err)
-	}
-	return oldValue.IdempotencyKey, nil
-}
-
-// ResetIdempotencyKey resets all changes to the "idempotency_key" field.
-func (m *FlowRunMutation) ResetIdempotencyKey() {
-	m.idempotency_key = nil
-}
-
-// SetRequestHash sets the "request_hash" field.
-func (m *FlowRunMutation) SetRequestHash(s string) {
-	m.request_hash = &s
-}
-
-// RequestHash returns the value of the "request_hash" field in the mutation.
-func (m *FlowRunMutation) RequestHash() (r string, exists bool) {
-	v := m.request_hash
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldRequestHash returns the old "request_hash" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldRequestHash(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldRequestHash is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldRequestHash requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldRequestHash: %w", err)
-	}
-	return oldValue.RequestHash, nil
-}
-
-// ResetRequestHash resets all changes to the "request_hash" field.
-func (m *FlowRunMutation) ResetRequestHash() {
-	m.request_hash = nil
-}
-
-// SetInput sets the "input" field.
-func (m *FlowRunMutation) SetInput(value map[string]interface{}) {
-	m.input = &value
-}
-
-// Input returns the value of the "input" field in the mutation.
-func (m *FlowRunMutation) Input() (r map[string]interface{}, exists bool) {
-	v := m.input
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldInput returns the old "input" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldInput(ctx context.Context) (v map[string]interface{}, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldInput is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldInput requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldInput: %w", err)
-	}
-	return oldValue.Input, nil
-}
-
-// ClearInput clears the value of the "input" field.
-func (m *FlowRunMutation) ClearInput() {
-	m.input = nil
-	m.clearedFields[flowrun.FieldInput] = struct{}{}
-}
-
-// InputCleared returns if the "input" field was cleared in this mutation.
-func (m *FlowRunMutation) InputCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldInput]
-	return ok
-}
-
-// ResetInput resets all changes to the "input" field.
-func (m *FlowRunMutation) ResetInput() {
-	m.input = nil
-	delete(m.clearedFields, flowrun.FieldInput)
-}
-
-// SetConcurrencyValue sets the "concurrency_value" field.
-func (m *FlowRunMutation) SetConcurrencyValue(s string) {
-	m.concurrency_value = &s
-}
-
-// ConcurrencyValue returns the value of the "concurrency_value" field in the mutation.
-func (m *FlowRunMutation) ConcurrencyValue() (r string, exists bool) {
-	v := m.concurrency_value
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldConcurrencyValue returns the old "concurrency_value" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldConcurrencyValue(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldConcurrencyValue is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldConcurrencyValue requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldConcurrencyValue: %w", err)
-	}
-	return oldValue.ConcurrencyValue, nil
-}
-
-// ClearConcurrencyValue clears the value of the "concurrency_value" field.
-func (m *FlowRunMutation) ClearConcurrencyValue() {
-	m.concurrency_value = nil
-	m.clearedFields[flowrun.FieldConcurrencyValue] = struct{}{}
-}
-
-// ConcurrencyValueCleared returns if the "concurrency_value" field was cleared in this mutation.
-func (m *FlowRunMutation) ConcurrencyValueCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldConcurrencyValue]
-	return ok
-}
-
-// ResetConcurrencyValue resets all changes to the "concurrency_value" field.
-func (m *FlowRunMutation) ResetConcurrencyValue() {
-	m.concurrency_value = nil
-	delete(m.clearedFields, flowrun.FieldConcurrencyValue)
-}
-
-// SetRunStatus sets the "run_status" field.
-func (m *FlowRunMutation) SetRunStatus(trs types.FlowRunStatus) {
-	m.run_status = &trs
-}
-
-// RunStatus returns the value of the "run_status" field in the mutation.
-func (m *FlowRunMutation) RunStatus() (r types.FlowRunStatus, exists bool) {
-	v := m.run_status
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldRunStatus returns the old "run_status" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldRunStatus(ctx context.Context) (v types.FlowRunStatus, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldRunStatus is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldRunStatus requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldRunStatus: %w", err)
-	}
-	return oldValue.RunStatus, nil
-}
-
-// ResetRunStatus resets all changes to the "run_status" field.
-func (m *FlowRunMutation) ResetRunStatus() {
-	m.run_status = nil
-}
-
-// SetOutput sets the "output" field.
-func (m *FlowRunMutation) SetOutput(tro types.FlowRunOutput) {
-	m.output = &tro
-}
-
-// Output returns the value of the "output" field in the mutation.
-func (m *FlowRunMutation) Output() (r types.FlowRunOutput, exists bool) {
-	v := m.output
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOutput returns the old "output" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldOutput(ctx context.Context) (v types.FlowRunOutput, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOutput is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOutput requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOutput: %w", err)
-	}
-	return oldValue.Output, nil
-}
-
-// ClearOutput clears the value of the "output" field.
-func (m *FlowRunMutation) ClearOutput() {
-	m.output = nil
-	m.clearedFields[flowrun.FieldOutput] = struct{}{}
-}
-
-// OutputCleared returns if the "output" field was cleared in this mutation.
-func (m *FlowRunMutation) OutputCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldOutput]
-	return ok
-}
-
-// ResetOutput resets all changes to the "output" field.
-func (m *FlowRunMutation) ResetOutput() {
-	m.output = nil
-	delete(m.clearedFields, flowrun.FieldOutput)
-}
-
-// SetStepState sets the "step_state" field.
-func (m *FlowRunMutation) SetStepState(tss types.FlowStepStates) {
-	m.step_state = &tss
-}
-
-// StepState returns the value of the "step_state" field in the mutation.
-func (m *FlowRunMutation) StepState() (r types.FlowStepStates, exists bool) {
-	v := m.step_state
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldStepState returns the old "step_state" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldStepState(ctx context.Context) (v types.FlowStepStates, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldStepState is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldStepState requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldStepState: %w", err)
-	}
-	return oldValue.StepState, nil
-}
-
-// ClearStepState clears the value of the "step_state" field.
-func (m *FlowRunMutation) ClearStepState() {
-	m.step_state = nil
-	m.clearedFields[flowrun.FieldStepState] = struct{}{}
-}
-
-// StepStateCleared returns if the "step_state" field was cleared in this mutation.
-func (m *FlowRunMutation) StepStateCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldStepState]
-	return ok
-}
-
-// ResetStepState resets all changes to the "step_state" field.
-func (m *FlowRunMutation) ResetStepState() {
-	m.step_state = nil
-	delete(m.clearedFields, flowrun.FieldStepState)
-}
-
-// SetFailedStepID sets the "failed_step_id" field.
-func (m *FlowRunMutation) SetFailedStepID(s string) {
-	m.failed_step_id = &s
-}
-
-// FailedStepID returns the value of the "failed_step_id" field in the mutation.
-func (m *FlowRunMutation) FailedStepID() (r string, exists bool) {
-	v := m.failed_step_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldFailedStepID returns the old "failed_step_id" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldFailedStepID(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldFailedStepID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldFailedStepID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldFailedStepID: %w", err)
-	}
-	return oldValue.FailedStepID, nil
-}
-
-// ClearFailedStepID clears the value of the "failed_step_id" field.
-func (m *FlowRunMutation) ClearFailedStepID() {
-	m.failed_step_id = nil
-	m.clearedFields[flowrun.FieldFailedStepID] = struct{}{}
-}
-
-// FailedStepIDCleared returns if the "failed_step_id" field was cleared in this mutation.
-func (m *FlowRunMutation) FailedStepIDCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldFailedStepID]
-	return ok
-}
-
-// ResetFailedStepID resets all changes to the "failed_step_id" field.
-func (m *FlowRunMutation) ResetFailedStepID() {
-	m.failed_step_id = nil
-	delete(m.clearedFields, flowrun.FieldFailedStepID)
-}
-
-// SetFailureReason sets the "failure_reason" field.
-func (m *FlowRunMutation) SetFailureReason(s string) {
-	m.failure_reason = &s
-}
-
-// FailureReason returns the value of the "failure_reason" field in the mutation.
-func (m *FlowRunMutation) FailureReason() (r string, exists bool) {
-	v := m.failure_reason
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldFailureReason returns the old "failure_reason" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldFailureReason(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldFailureReason is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldFailureReason requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldFailureReason: %w", err)
-	}
-	return oldValue.FailureReason, nil
-}
-
-// ClearFailureReason clears the value of the "failure_reason" field.
-func (m *FlowRunMutation) ClearFailureReason() {
-	m.failure_reason = nil
-	m.clearedFields[flowrun.FieldFailureReason] = struct{}{}
-}
-
-// FailureReasonCleared returns if the "failure_reason" field was cleared in this mutation.
-func (m *FlowRunMutation) FailureReasonCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldFailureReason]
-	return ok
-}
-
-// ResetFailureReason resets all changes to the "failure_reason" field.
-func (m *FlowRunMutation) ResetFailureReason() {
-	m.failure_reason = nil
-	delete(m.clearedFields, flowrun.FieldFailureReason)
-}
-
-// SetFailureMessage sets the "failure_message" field.
-func (m *FlowRunMutation) SetFailureMessage(s string) {
-	m.failure_message = &s
-}
-
-// FailureMessage returns the value of the "failure_message" field in the mutation.
-func (m *FlowRunMutation) FailureMessage() (r string, exists bool) {
-	v := m.failure_message
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldFailureMessage returns the old "failure_message" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldFailureMessage(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldFailureMessage is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldFailureMessage requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldFailureMessage: %w", err)
-	}
-	return oldValue.FailureMessage, nil
-}
-
-// ClearFailureMessage clears the value of the "failure_message" field.
-func (m *FlowRunMutation) ClearFailureMessage() {
-	m.failure_message = nil
-	m.clearedFields[flowrun.FieldFailureMessage] = struct{}{}
-}
-
-// FailureMessageCleared returns if the "failure_message" field was cleared in this mutation.
-func (m *FlowRunMutation) FailureMessageCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldFailureMessage]
-	return ok
-}
-
-// ResetFailureMessage resets all changes to the "failure_message" field.
-func (m *FlowRunMutation) ResetFailureMessage() {
-	m.failure_message = nil
-	delete(m.clearedFields, flowrun.FieldFailureMessage)
-}
-
-// SetTemporalWorkflowID sets the "temporal_workflow_id" field.
-func (m *FlowRunMutation) SetTemporalWorkflowID(s string) {
-	m.temporal_workflow_id = &s
-}
-
-// TemporalWorkflowID returns the value of the "temporal_workflow_id" field in the mutation.
-func (m *FlowRunMutation) TemporalWorkflowID() (r string, exists bool) {
-	v := m.temporal_workflow_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTemporalWorkflowID returns the old "temporal_workflow_id" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldTemporalWorkflowID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTemporalWorkflowID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTemporalWorkflowID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTemporalWorkflowID: %w", err)
-	}
-	return oldValue.TemporalWorkflowID, nil
-}
-
-// ResetTemporalWorkflowID resets all changes to the "temporal_workflow_id" field.
-func (m *FlowRunMutation) ResetTemporalWorkflowID() {
-	m.temporal_workflow_id = nil
-}
-
-// SetTemporalRunID sets the "temporal_run_id" field.
-func (m *FlowRunMutation) SetTemporalRunID(s string) {
-	m.temporal_run_id = &s
-}
-
-// TemporalRunID returns the value of the "temporal_run_id" field in the mutation.
-func (m *FlowRunMutation) TemporalRunID() (r string, exists bool) {
-	v := m.temporal_run_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTemporalRunID returns the old "temporal_run_id" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldTemporalRunID(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTemporalRunID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTemporalRunID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTemporalRunID: %w", err)
-	}
-	return oldValue.TemporalRunID, nil
-}
-
-// ClearTemporalRunID clears the value of the "temporal_run_id" field.
-func (m *FlowRunMutation) ClearTemporalRunID() {
-	m.temporal_run_id = nil
-	m.clearedFields[flowrun.FieldTemporalRunID] = struct{}{}
-}
-
-// TemporalRunIDCleared returns if the "temporal_run_id" field was cleared in this mutation.
-func (m *FlowRunMutation) TemporalRunIDCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldTemporalRunID]
-	return ok
-}
-
-// ResetTemporalRunID resets all changes to the "temporal_run_id" field.
-func (m *FlowRunMutation) ResetTemporalRunID() {
-	m.temporal_run_id = nil
-	delete(m.clearedFields, flowrun.FieldTemporalRunID)
-}
-
-// SetStartedAt sets the "started_at" field.
-func (m *FlowRunMutation) SetStartedAt(t time.Time) {
-	m.started_at = &t
-}
-
-// StartedAt returns the value of the "started_at" field in the mutation.
-func (m *FlowRunMutation) StartedAt() (r time.Time, exists bool) {
-	v := m.started_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldStartedAt returns the old "started_at" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldStartedAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldStartedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldStartedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldStartedAt: %w", err)
-	}
-	return oldValue.StartedAt, nil
-}
-
-// ClearStartedAt clears the value of the "started_at" field.
-func (m *FlowRunMutation) ClearStartedAt() {
-	m.started_at = nil
-	m.clearedFields[flowrun.FieldStartedAt] = struct{}{}
-}
-
-// StartedAtCleared returns if the "started_at" field was cleared in this mutation.
-func (m *FlowRunMutation) StartedAtCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldStartedAt]
-	return ok
-}
-
-// ResetStartedAt resets all changes to the "started_at" field.
-func (m *FlowRunMutation) ResetStartedAt() {
-	m.started_at = nil
-	delete(m.clearedFields, flowrun.FieldStartedAt)
-}
-
-// SetCompletedAt sets the "completed_at" field.
-func (m *FlowRunMutation) SetCompletedAt(t time.Time) {
-	m.completed_at = &t
-}
-
-// CompletedAt returns the value of the "completed_at" field in the mutation.
-func (m *FlowRunMutation) CompletedAt() (r time.Time, exists bool) {
-	v := m.completed_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCompletedAt returns the old "completed_at" field's value of the FlowRun entity.
-// If the FlowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowRunMutation) OldCompletedAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCompletedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCompletedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCompletedAt: %w", err)
-	}
-	return oldValue.CompletedAt, nil
-}
-
-// ClearCompletedAt clears the value of the "completed_at" field.
-func (m *FlowRunMutation) ClearCompletedAt() {
-	m.completed_at = nil
-	m.clearedFields[flowrun.FieldCompletedAt] = struct{}{}
-}
-
-// CompletedAtCleared returns if the "completed_at" field was cleared in this mutation.
-func (m *FlowRunMutation) CompletedAtCleared() bool {
-	_, ok := m.clearedFields[flowrun.FieldCompletedAt]
-	return ok
-}
-
-// ResetCompletedAt resets all changes to the "completed_at" field.
-func (m *FlowRunMutation) ResetCompletedAt() {
-	m.completed_at = nil
-	delete(m.clearedFields, flowrun.FieldCompletedAt)
-}
-
-// Where appends a list predicates to the FlowRunMutation builder.
-func (m *FlowRunMutation) Where(ps ...predicate.FlowRun) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the FlowRunMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *FlowRunMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.FlowRun, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *FlowRunMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *FlowRunMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (FlowRun).
-func (m *FlowRunMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *FlowRunMutation) Fields() []string {
-	fields := make([]string, 0, 23)
-	if m.tenant_id != nil {
-		fields = append(fields, flowrun.FieldTenantID)
-	}
-	if m.status != nil {
-		fields = append(fields, flowrun.FieldStatus)
-	}
-	if m.created_at != nil {
-		fields = append(fields, flowrun.FieldCreatedAt)
-	}
-	if m.updated_at != nil {
-		fields = append(fields, flowrun.FieldUpdatedAt)
-	}
-	if m.created_by != nil {
-		fields = append(fields, flowrun.FieldCreatedBy)
-	}
-	if m.updated_by != nil {
-		fields = append(fields, flowrun.FieldUpdatedBy)
-	}
-	if m.environment_id != nil {
-		fields = append(fields, flowrun.FieldEnvironmentID)
-	}
-	if m.flow_id != nil {
-		fields = append(fields, flowrun.FieldFlowID)
-	}
-	if m.flow_version_id != nil {
-		fields = append(fields, flowrun.FieldFlowVersionID)
-	}
-	if m.idempotency_key != nil {
-		fields = append(fields, flowrun.FieldIdempotencyKey)
-	}
-	if m.request_hash != nil {
-		fields = append(fields, flowrun.FieldRequestHash)
-	}
-	if m.input != nil {
-		fields = append(fields, flowrun.FieldInput)
-	}
-	if m.concurrency_value != nil {
-		fields = append(fields, flowrun.FieldConcurrencyValue)
-	}
-	if m.run_status != nil {
-		fields = append(fields, flowrun.FieldRunStatus)
-	}
-	if m.output != nil {
-		fields = append(fields, flowrun.FieldOutput)
-	}
-	if m.step_state != nil {
-		fields = append(fields, flowrun.FieldStepState)
-	}
-	if m.failed_step_id != nil {
-		fields = append(fields, flowrun.FieldFailedStepID)
-	}
-	if m.failure_reason != nil {
-		fields = append(fields, flowrun.FieldFailureReason)
-	}
-	if m.failure_message != nil {
-		fields = append(fields, flowrun.FieldFailureMessage)
-	}
-	if m.temporal_workflow_id != nil {
-		fields = append(fields, flowrun.FieldTemporalWorkflowID)
-	}
-	if m.temporal_run_id != nil {
-		fields = append(fields, flowrun.FieldTemporalRunID)
-	}
-	if m.started_at != nil {
-		fields = append(fields, flowrun.FieldStartedAt)
-	}
-	if m.completed_at != nil {
-		fields = append(fields, flowrun.FieldCompletedAt)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *FlowRunMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case flowrun.FieldTenantID:
-		return m.TenantID()
-	case flowrun.FieldStatus:
-		return m.Status()
-	case flowrun.FieldCreatedAt:
-		return m.CreatedAt()
-	case flowrun.FieldUpdatedAt:
-		return m.UpdatedAt()
-	case flowrun.FieldCreatedBy:
-		return m.CreatedBy()
-	case flowrun.FieldUpdatedBy:
-		return m.UpdatedBy()
-	case flowrun.FieldEnvironmentID:
-		return m.EnvironmentID()
-	case flowrun.FieldFlowID:
-		return m.FlowID()
-	case flowrun.FieldFlowVersionID:
-		return m.FlowVersionID()
-	case flowrun.FieldIdempotencyKey:
-		return m.IdempotencyKey()
-	case flowrun.FieldRequestHash:
-		return m.RequestHash()
-	case flowrun.FieldInput:
-		return m.Input()
-	case flowrun.FieldConcurrencyValue:
-		return m.ConcurrencyValue()
-	case flowrun.FieldRunStatus:
-		return m.RunStatus()
-	case flowrun.FieldOutput:
-		return m.Output()
-	case flowrun.FieldStepState:
-		return m.StepState()
-	case flowrun.FieldFailedStepID:
-		return m.FailedStepID()
-	case flowrun.FieldFailureReason:
-		return m.FailureReason()
-	case flowrun.FieldFailureMessage:
-		return m.FailureMessage()
-	case flowrun.FieldTemporalWorkflowID:
-		return m.TemporalWorkflowID()
-	case flowrun.FieldTemporalRunID:
-		return m.TemporalRunID()
-	case flowrun.FieldStartedAt:
-		return m.StartedAt()
-	case flowrun.FieldCompletedAt:
-		return m.CompletedAt()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *FlowRunMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case flowrun.FieldTenantID:
-		return m.OldTenantID(ctx)
-	case flowrun.FieldStatus:
-		return m.OldStatus(ctx)
-	case flowrun.FieldCreatedAt:
-		return m.OldCreatedAt(ctx)
-	case flowrun.FieldUpdatedAt:
-		return m.OldUpdatedAt(ctx)
-	case flowrun.FieldCreatedBy:
-		return m.OldCreatedBy(ctx)
-	case flowrun.FieldUpdatedBy:
-		return m.OldUpdatedBy(ctx)
-	case flowrun.FieldEnvironmentID:
-		return m.OldEnvironmentID(ctx)
-	case flowrun.FieldFlowID:
-		return m.OldFlowID(ctx)
-	case flowrun.FieldFlowVersionID:
-		return m.OldFlowVersionID(ctx)
-	case flowrun.FieldIdempotencyKey:
-		return m.OldIdempotencyKey(ctx)
-	case flowrun.FieldRequestHash:
-		return m.OldRequestHash(ctx)
-	case flowrun.FieldInput:
-		return m.OldInput(ctx)
-	case flowrun.FieldConcurrencyValue:
-		return m.OldConcurrencyValue(ctx)
-	case flowrun.FieldRunStatus:
-		return m.OldRunStatus(ctx)
-	case flowrun.FieldOutput:
-		return m.OldOutput(ctx)
-	case flowrun.FieldStepState:
-		return m.OldStepState(ctx)
-	case flowrun.FieldFailedStepID:
-		return m.OldFailedStepID(ctx)
-	case flowrun.FieldFailureReason:
-		return m.OldFailureReason(ctx)
-	case flowrun.FieldFailureMessage:
-		return m.OldFailureMessage(ctx)
-	case flowrun.FieldTemporalWorkflowID:
-		return m.OldTemporalWorkflowID(ctx)
-	case flowrun.FieldTemporalRunID:
-		return m.OldTemporalRunID(ctx)
-	case flowrun.FieldStartedAt:
-		return m.OldStartedAt(ctx)
-	case flowrun.FieldCompletedAt:
-		return m.OldCompletedAt(ctx)
-	}
-	return nil, fmt.Errorf("unknown FlowRun field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *FlowRunMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case flowrun.FieldTenantID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTenantID(v)
-		return nil
-	case flowrun.FieldStatus:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetStatus(v)
-		return nil
-	case flowrun.FieldCreatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedAt(v)
-		return nil
-	case flowrun.FieldUpdatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUpdatedAt(v)
-		return nil
-	case flowrun.FieldCreatedBy:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedBy(v)
-		return nil
-	case flowrun.FieldUpdatedBy:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUpdatedBy(v)
-		return nil
-	case flowrun.FieldEnvironmentID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetEnvironmentID(v)
-		return nil
-	case flowrun.FieldFlowID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetFlowID(v)
-		return nil
-	case flowrun.FieldFlowVersionID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetFlowVersionID(v)
-		return nil
-	case flowrun.FieldIdempotencyKey:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetIdempotencyKey(v)
-		return nil
-	case flowrun.FieldRequestHash:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetRequestHash(v)
-		return nil
-	case flowrun.FieldInput:
-		v, ok := value.(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetInput(v)
-		return nil
-	case flowrun.FieldConcurrencyValue:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetConcurrencyValue(v)
-		return nil
-	case flowrun.FieldRunStatus:
-		v, ok := value.(types.FlowRunStatus)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetRunStatus(v)
-		return nil
-	case flowrun.FieldOutput:
-		v, ok := value.(types.FlowRunOutput)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOutput(v)
-		return nil
-	case flowrun.FieldStepState:
-		v, ok := value.(types.FlowStepStates)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetStepState(v)
-		return nil
-	case flowrun.FieldFailedStepID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetFailedStepID(v)
-		return nil
-	case flowrun.FieldFailureReason:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetFailureReason(v)
-		return nil
-	case flowrun.FieldFailureMessage:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetFailureMessage(v)
-		return nil
-	case flowrun.FieldTemporalWorkflowID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTemporalWorkflowID(v)
-		return nil
-	case flowrun.FieldTemporalRunID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTemporalRunID(v)
-		return nil
-	case flowrun.FieldStartedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetStartedAt(v)
-		return nil
-	case flowrun.FieldCompletedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCompletedAt(v)
-		return nil
-	}
-	return fmt.Errorf("unknown FlowRun field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *FlowRunMutation) AddedFields() []string {
-	return nil
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *FlowRunMutation) AddedField(name string) (ent.Value, bool) {
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *FlowRunMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	}
-	return fmt.Errorf("unknown FlowRun numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *FlowRunMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(flowrun.FieldCreatedBy) {
-		fields = append(fields, flowrun.FieldCreatedBy)
-	}
-	if m.FieldCleared(flowrun.FieldUpdatedBy) {
-		fields = append(fields, flowrun.FieldUpdatedBy)
-	}
-	if m.FieldCleared(flowrun.FieldEnvironmentID) {
-		fields = append(fields, flowrun.FieldEnvironmentID)
-	}
-	if m.FieldCleared(flowrun.FieldInput) {
-		fields = append(fields, flowrun.FieldInput)
-	}
-	if m.FieldCleared(flowrun.FieldConcurrencyValue) {
-		fields = append(fields, flowrun.FieldConcurrencyValue)
-	}
-	if m.FieldCleared(flowrun.FieldOutput) {
-		fields = append(fields, flowrun.FieldOutput)
-	}
-	if m.FieldCleared(flowrun.FieldStepState) {
-		fields = append(fields, flowrun.FieldStepState)
-	}
-	if m.FieldCleared(flowrun.FieldFailedStepID) {
-		fields = append(fields, flowrun.FieldFailedStepID)
-	}
-	if m.FieldCleared(flowrun.FieldFailureReason) {
-		fields = append(fields, flowrun.FieldFailureReason)
-	}
-	if m.FieldCleared(flowrun.FieldFailureMessage) {
-		fields = append(fields, flowrun.FieldFailureMessage)
-	}
-	if m.FieldCleared(flowrun.FieldTemporalRunID) {
-		fields = append(fields, flowrun.FieldTemporalRunID)
-	}
-	if m.FieldCleared(flowrun.FieldStartedAt) {
-		fields = append(fields, flowrun.FieldStartedAt)
-	}
-	if m.FieldCleared(flowrun.FieldCompletedAt) {
-		fields = append(fields, flowrun.FieldCompletedAt)
-	}
-	return fields
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *FlowRunMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *FlowRunMutation) ClearField(name string) error {
-	switch name {
-	case flowrun.FieldCreatedBy:
-		m.ClearCreatedBy()
-		return nil
-	case flowrun.FieldUpdatedBy:
-		m.ClearUpdatedBy()
-		return nil
-	case flowrun.FieldEnvironmentID:
-		m.ClearEnvironmentID()
-		return nil
-	case flowrun.FieldInput:
-		m.ClearInput()
-		return nil
-	case flowrun.FieldConcurrencyValue:
-		m.ClearConcurrencyValue()
-		return nil
-	case flowrun.FieldOutput:
-		m.ClearOutput()
-		return nil
-	case flowrun.FieldStepState:
-		m.ClearStepState()
-		return nil
-	case flowrun.FieldFailedStepID:
-		m.ClearFailedStepID()
-		return nil
-	case flowrun.FieldFailureReason:
-		m.ClearFailureReason()
-		return nil
-	case flowrun.FieldFailureMessage:
-		m.ClearFailureMessage()
-		return nil
-	case flowrun.FieldTemporalRunID:
-		m.ClearTemporalRunID()
-		return nil
-	case flowrun.FieldStartedAt:
-		m.ClearStartedAt()
-		return nil
-	case flowrun.FieldCompletedAt:
-		m.ClearCompletedAt()
-		return nil
-	}
-	return fmt.Errorf("unknown FlowRun nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *FlowRunMutation) ResetField(name string) error {
-	switch name {
-	case flowrun.FieldTenantID:
-		m.ResetTenantID()
-		return nil
-	case flowrun.FieldStatus:
-		m.ResetStatus()
-		return nil
-	case flowrun.FieldCreatedAt:
-		m.ResetCreatedAt()
-		return nil
-	case flowrun.FieldUpdatedAt:
-		m.ResetUpdatedAt()
-		return nil
-	case flowrun.FieldCreatedBy:
-		m.ResetCreatedBy()
-		return nil
-	case flowrun.FieldUpdatedBy:
-		m.ResetUpdatedBy()
-		return nil
-	case flowrun.FieldEnvironmentID:
-		m.ResetEnvironmentID()
-		return nil
-	case flowrun.FieldFlowID:
-		m.ResetFlowID()
-		return nil
-	case flowrun.FieldFlowVersionID:
-		m.ResetFlowVersionID()
-		return nil
-	case flowrun.FieldIdempotencyKey:
-		m.ResetIdempotencyKey()
-		return nil
-	case flowrun.FieldRequestHash:
-		m.ResetRequestHash()
-		return nil
-	case flowrun.FieldInput:
-		m.ResetInput()
-		return nil
-	case flowrun.FieldConcurrencyValue:
-		m.ResetConcurrencyValue()
-		return nil
-	case flowrun.FieldRunStatus:
-		m.ResetRunStatus()
-		return nil
-	case flowrun.FieldOutput:
-		m.ResetOutput()
-		return nil
-	case flowrun.FieldStepState:
-		m.ResetStepState()
-		return nil
-	case flowrun.FieldFailedStepID:
-		m.ResetFailedStepID()
-		return nil
-	case flowrun.FieldFailureReason:
-		m.ResetFailureReason()
-		return nil
-	case flowrun.FieldFailureMessage:
-		m.ResetFailureMessage()
-		return nil
-	case flowrun.FieldTemporalWorkflowID:
-		m.ResetTemporalWorkflowID()
-		return nil
-	case flowrun.FieldTemporalRunID:
-		m.ResetTemporalRunID()
-		return nil
-	case flowrun.FieldStartedAt:
-		m.ResetStartedAt()
-		return nil
-	case flowrun.FieldCompletedAt:
-		m.ResetCompletedAt()
-		return nil
-	}
-	return fmt.Errorf("unknown FlowRun field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *FlowRunMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *FlowRunMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *FlowRunMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *FlowRunMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *FlowRunMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *FlowRunMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *FlowRunMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown FlowRun unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *FlowRunMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown FlowRun edge %s", name)
-}
-
-// FlowVersionMutation represents an operation that mutates the FlowVersion nodes in the graph.
-type FlowVersionMutation struct {
-	config
-	op                Op
-	typ               string
-	id                *string
-	tenant_id         *string
-	status            *string
-	created_at        *time.Time
-	updated_at        *time.Time
-	created_by        *string
-	updated_by        *string
-	environment_id    *string
-	flow_id           *string
-	version           *int
-	addversion        *int
-	schema_version    *int
-	addschema_version *int
-	definition        *jsontext.Value
-	appenddefinition  jsontext.Value
-	clearedFields     map[string]struct{}
-	done              bool
-	oldValue          func(context.Context) (*FlowVersion, error)
-	predicates        []predicate.FlowVersion
-}
-
-var _ ent.Mutation = (*FlowVersionMutation)(nil)
-
-// flowversionOption allows management of the mutation configuration using functional options.
-type flowversionOption func(*FlowVersionMutation)
-
-// newFlowVersionMutation creates new mutation for the FlowVersion entity.
-func newFlowVersionMutation(c config, op Op, opts ...flowversionOption) *FlowVersionMutation {
-	m := &FlowVersionMutation{
-		config:        c,
-		op:            op,
-		typ:           TypeFlowVersion,
-		clearedFields: make(map[string]struct{}),
-	}
-	for _, opt := range opts {
-		opt(m)
-	}
-	return m
-}
-
-// withFlowVersionID sets the ID field of the mutation.
-func withFlowVersionID(id string) flowversionOption {
-	return func(m *FlowVersionMutation) {
-		var (
-			err   error
-			once  sync.Once
-			value *FlowVersion
-		)
-		m.oldValue = func(ctx context.Context) (*FlowVersion, error) {
-			once.Do(func() {
-				if m.done {
-					err = errors.New("querying old values post mutation is not allowed")
-				} else {
-					value, err = m.Client().FlowVersion.Get(ctx, id)
-				}
-			})
-			return value, err
-		}
-		m.id = &id
-	}
-}
-
-// withFlowVersion sets the old FlowVersion of the mutation.
-func withFlowVersion(node *FlowVersion) flowversionOption {
-	return func(m *FlowVersionMutation) {
-		m.oldValue = func(context.Context) (*FlowVersion, error) {
-			return node, nil
-		}
-		m.id = &node.ID
-	}
-}
-
-// Client returns a new `ent.Client` from the mutation. If the mutation was
-// executed in a transaction (ent.Tx), a transactional client is returned.
-func (m FlowVersionMutation) Client() *Client {
-	client := &Client{config: m.config}
-	client.init()
-	return client
-}
-
-// Tx returns an `ent.Tx` for mutations that were executed in transactions;
-// it returns an error otherwise.
-func (m FlowVersionMutation) Tx() (*Tx, error) {
-	if _, ok := m.driver.(*txDriver); !ok {
-		return nil, errors.New("ent: mutation is not running in a transaction")
-	}
-	tx := &Tx{config: m.config}
-	tx.init()
-	return tx, nil
-}
-
-// SetID sets the value of the id field. Note that this
-// operation is only accepted on creation of FlowVersion entities.
-func (m *FlowVersionMutation) SetID(id string) {
-	m.id = &id
-}
-
-// ID returns the ID value in the mutation. Note that the ID is only available
-// if it was provided to the builder or after it was returned from the database.
-func (m *FlowVersionMutation) ID() (id string, exists bool) {
-	if m.id == nil {
-		return
-	}
-	return *m.id, true
-}
-
-// IDs queries the database and returns the entity ids that match the mutation's predicate.
-// That means, if the mutation is applied within a transaction with an isolation level such
-// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
-// or updated by the mutation.
-func (m *FlowVersionMutation) IDs(ctx context.Context) ([]string, error) {
-	switch {
-	case m.op.Is(OpUpdateOne | OpDeleteOne):
-		id, exists := m.ID()
-		if exists {
-			return []string{id}, nil
-		}
-		fallthrough
-	case m.op.Is(OpUpdate | OpDelete):
-		return m.Client().FlowVersion.Query().Where(m.predicates...).IDs(ctx)
-	default:
-		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
-	}
-}
-
-// SetTenantID sets the "tenant_id" field.
-func (m *FlowVersionMutation) SetTenantID(s string) {
-	m.tenant_id = &s
-}
-
-// TenantID returns the value of the "tenant_id" field in the mutation.
-func (m *FlowVersionMutation) TenantID() (r string, exists bool) {
-	v := m.tenant_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldTenantID returns the old "tenant_id" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldTenantID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldTenantID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
-	}
-	return oldValue.TenantID, nil
-}
-
-// ResetTenantID resets all changes to the "tenant_id" field.
-func (m *FlowVersionMutation) ResetTenantID() {
-	m.tenant_id = nil
-}
-
-// SetStatus sets the "status" field.
-func (m *FlowVersionMutation) SetStatus(s string) {
-	m.status = &s
-}
-
-// Status returns the value of the "status" field in the mutation.
-func (m *FlowVersionMutation) Status() (r string, exists bool) {
-	v := m.status
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldStatus returns the old "status" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldStatus(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldStatus requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
-	}
-	return oldValue.Status, nil
-}
-
-// ResetStatus resets all changes to the "status" field.
-func (m *FlowVersionMutation) ResetStatus() {
-	m.status = nil
-}
-
-// SetCreatedAt sets the "created_at" field.
-func (m *FlowVersionMutation) SetCreatedAt(t time.Time) {
-	m.created_at = &t
-}
-
-// CreatedAt returns the value of the "created_at" field in the mutation.
-func (m *FlowVersionMutation) CreatedAt() (r time.Time, exists bool) {
-	v := m.created_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedAt returns the old "created_at" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
-	}
-	return oldValue.CreatedAt, nil
-}
-
-// ResetCreatedAt resets all changes to the "created_at" field.
-func (m *FlowVersionMutation) ResetCreatedAt() {
-	m.created_at = nil
-}
-
-// SetUpdatedAt sets the "updated_at" field.
-func (m *FlowVersionMutation) SetUpdatedAt(t time.Time) {
-	m.updated_at = &t
-}
-
-// UpdatedAt returns the value of the "updated_at" field in the mutation.
-func (m *FlowVersionMutation) UpdatedAt() (r time.Time, exists bool) {
-	v := m.updated_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUpdatedAt returns the old "updated_at" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
-	}
-	return oldValue.UpdatedAt, nil
-}
-
-// ResetUpdatedAt resets all changes to the "updated_at" field.
-func (m *FlowVersionMutation) ResetUpdatedAt() {
-	m.updated_at = nil
-}
-
-// SetCreatedBy sets the "created_by" field.
-func (m *FlowVersionMutation) SetCreatedBy(s string) {
-	m.created_by = &s
-}
-
-// CreatedBy returns the value of the "created_by" field in the mutation.
-func (m *FlowVersionMutation) CreatedBy() (r string, exists bool) {
-	v := m.created_by
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCreatedBy returns the old "created_by" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
-	}
-	return oldValue.CreatedBy, nil
-}
-
-// ClearCreatedBy clears the value of the "created_by" field.
-func (m *FlowVersionMutation) ClearCreatedBy() {
-	m.created_by = nil
-	m.clearedFields[flowversion.FieldCreatedBy] = struct{}{}
-}
-
-// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
-func (m *FlowVersionMutation) CreatedByCleared() bool {
-	_, ok := m.clearedFields[flowversion.FieldCreatedBy]
-	return ok
-}
-
-// ResetCreatedBy resets all changes to the "created_by" field.
-func (m *FlowVersionMutation) ResetCreatedBy() {
-	m.created_by = nil
-	delete(m.clearedFields, flowversion.FieldCreatedBy)
-}
-
-// SetUpdatedBy sets the "updated_by" field.
-func (m *FlowVersionMutation) SetUpdatedBy(s string) {
-	m.updated_by = &s
-}
-
-// UpdatedBy returns the value of the "updated_by" field in the mutation.
-func (m *FlowVersionMutation) UpdatedBy() (r string, exists bool) {
-	v := m.updated_by
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldUpdatedBy returns the old "updated_by" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
-	}
-	return oldValue.UpdatedBy, nil
-}
-
-// ClearUpdatedBy clears the value of the "updated_by" field.
-func (m *FlowVersionMutation) ClearUpdatedBy() {
-	m.updated_by = nil
-	m.clearedFields[flowversion.FieldUpdatedBy] = struct{}{}
-}
-
-// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
-func (m *FlowVersionMutation) UpdatedByCleared() bool {
-	_, ok := m.clearedFields[flowversion.FieldUpdatedBy]
-	return ok
-}
-
-// ResetUpdatedBy resets all changes to the "updated_by" field.
-func (m *FlowVersionMutation) ResetUpdatedBy() {
-	m.updated_by = nil
-	delete(m.clearedFields, flowversion.FieldUpdatedBy)
-}
-
-// SetEnvironmentID sets the "environment_id" field.
-func (m *FlowVersionMutation) SetEnvironmentID(s string) {
-	m.environment_id = &s
-}
-
-// EnvironmentID returns the value of the "environment_id" field in the mutation.
-func (m *FlowVersionMutation) EnvironmentID() (r string, exists bool) {
-	v := m.environment_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldEnvironmentID returns the old "environment_id" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
-	}
-	return oldValue.EnvironmentID, nil
-}
-
-// ClearEnvironmentID clears the value of the "environment_id" field.
-func (m *FlowVersionMutation) ClearEnvironmentID() {
-	m.environment_id = nil
-	m.clearedFields[flowversion.FieldEnvironmentID] = struct{}{}
-}
-
-// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
-func (m *FlowVersionMutation) EnvironmentIDCleared() bool {
-	_, ok := m.clearedFields[flowversion.FieldEnvironmentID]
-	return ok
-}
-
-// ResetEnvironmentID resets all changes to the "environment_id" field.
-func (m *FlowVersionMutation) ResetEnvironmentID() {
-	m.environment_id = nil
-	delete(m.clearedFields, flowversion.FieldEnvironmentID)
-}
-
-// SetFlowID sets the "flow_id" field.
-func (m *FlowVersionMutation) SetFlowID(s string) {
-	m.flow_id = &s
-}
-
-// FlowID returns the value of the "flow_id" field in the mutation.
-func (m *FlowVersionMutation) FlowID() (r string, exists bool) {
-	v := m.flow_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldFlowID returns the old "flow_id" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldFlowID(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldFlowID is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldFlowID requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldFlowID: %w", err)
-	}
-	return oldValue.FlowID, nil
-}
-
-// ResetFlowID resets all changes to the "flow_id" field.
-func (m *FlowVersionMutation) ResetFlowID() {
-	m.flow_id = nil
-}
-
-// SetVersion sets the "version" field.
-func (m *FlowVersionMutation) SetVersion(i int) {
-	m.version = &i
-	m.addversion = nil
-}
-
-// Version returns the value of the "version" field in the mutation.
-func (m *FlowVersionMutation) Version() (r int, exists bool) {
-	v := m.version
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldVersion returns the old "version" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldVersion(ctx context.Context) (v int, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldVersion requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
-	}
-	return oldValue.Version, nil
-}
-
-// AddVersion adds i to the "version" field.
-func (m *FlowVersionMutation) AddVersion(i int) {
-	if m.addversion != nil {
-		*m.addversion += i
-	} else {
-		m.addversion = &i
-	}
-}
-
-// AddedVersion returns the value that was added to the "version" field in this mutation.
-func (m *FlowVersionMutation) AddedVersion() (r int, exists bool) {
-	v := m.addversion
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetVersion resets all changes to the "version" field.
-func (m *FlowVersionMutation) ResetVersion() {
-	m.version = nil
-	m.addversion = nil
-}
-
-// SetSchemaVersion sets the "schema_version" field.
-func (m *FlowVersionMutation) SetSchemaVersion(i int) {
-	m.schema_version = &i
-	m.addschema_version = nil
-}
-
-// SchemaVersion returns the value of the "schema_version" field in the mutation.
-func (m *FlowVersionMutation) SchemaVersion() (r int, exists bool) {
-	v := m.schema_version
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSchemaVersion returns the old "schema_version" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldSchemaVersion(ctx context.Context) (v int, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSchemaVersion is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSchemaVersion requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSchemaVersion: %w", err)
-	}
-	return oldValue.SchemaVersion, nil
-}
-
-// AddSchemaVersion adds i to the "schema_version" field.
-func (m *FlowVersionMutation) AddSchemaVersion(i int) {
-	if m.addschema_version != nil {
-		*m.addschema_version += i
-	} else {
-		m.addschema_version = &i
-	}
-}
-
-// AddedSchemaVersion returns the value that was added to the "schema_version" field in this mutation.
-func (m *FlowVersionMutation) AddedSchemaVersion() (r int, exists bool) {
-	v := m.addschema_version
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetSchemaVersion resets all changes to the "schema_version" field.
-func (m *FlowVersionMutation) ResetSchemaVersion() {
-	m.schema_version = nil
-	m.addschema_version = nil
-}
-
-// SetDefinition sets the "definition" field.
-func (m *FlowVersionMutation) SetDefinition(j jsontext.Value) {
-	m.definition = &j
-	m.appenddefinition = nil
-}
-
-// Definition returns the value of the "definition" field in the mutation.
-func (m *FlowVersionMutation) Definition() (r jsontext.Value, exists bool) {
-	v := m.definition
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldDefinition returns the old "definition" field's value of the FlowVersion entity.
-// If the FlowVersion object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *FlowVersionMutation) OldDefinition(ctx context.Context) (v jsontext.Value, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldDefinition is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldDefinition requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldDefinition: %w", err)
-	}
-	return oldValue.Definition, nil
-}
-
-// AppendDefinition adds j to the "definition" field.
-func (m *FlowVersionMutation) AppendDefinition(j jsontext.Value) {
-	m.appenddefinition = append(m.appenddefinition, j...)
-}
-
-// AppendedDefinition returns the list of values that were appended to the "definition" field in this mutation.
-func (m *FlowVersionMutation) AppendedDefinition() (jsontext.Value, bool) {
-	if len(m.appenddefinition) == 0 {
-		return nil, false
-	}
-	return m.appenddefinition, true
-}
-
-// ResetDefinition resets all changes to the "definition" field.
-func (m *FlowVersionMutation) ResetDefinition() {
-	m.definition = nil
-	m.appenddefinition = nil
-}
-
-// Where appends a list predicates to the FlowVersionMutation builder.
-func (m *FlowVersionMutation) Where(ps ...predicate.FlowVersion) {
-	m.predicates = append(m.predicates, ps...)
-}
-
-// WhereP appends storage-level predicates to the FlowVersionMutation builder. Using this method,
-// users can use type-assertion to append predicates that do not depend on any generated package.
-func (m *FlowVersionMutation) WhereP(ps ...func(*sql.Selector)) {
-	p := make([]predicate.FlowVersion, len(ps))
-	for i := range ps {
-		p[i] = ps[i]
-	}
-	m.Where(p...)
-}
-
-// Op returns the operation name.
-func (m *FlowVersionMutation) Op() Op {
-	return m.op
-}
-
-// SetOp allows setting the mutation operation.
-func (m *FlowVersionMutation) SetOp(op Op) {
-	m.op = op
-}
-
-// Type returns the node type of this mutation (FlowVersion).
-func (m *FlowVersionMutation) Type() string {
-	return m.typ
-}
-
-// Fields returns all fields that were changed during this mutation. Note that in
-// order to get all numeric fields that were incremented/decremented, call
-// AddedFields().
-func (m *FlowVersionMutation) Fields() []string {
-	fields := make([]string, 0, 11)
-	if m.tenant_id != nil {
-		fields = append(fields, flowversion.FieldTenantID)
-	}
-	if m.status != nil {
-		fields = append(fields, flowversion.FieldStatus)
-	}
-	if m.created_at != nil {
-		fields = append(fields, flowversion.FieldCreatedAt)
-	}
-	if m.updated_at != nil {
-		fields = append(fields, flowversion.FieldUpdatedAt)
-	}
-	if m.created_by != nil {
-		fields = append(fields, flowversion.FieldCreatedBy)
-	}
-	if m.updated_by != nil {
-		fields = append(fields, flowversion.FieldUpdatedBy)
-	}
-	if m.environment_id != nil {
-		fields = append(fields, flowversion.FieldEnvironmentID)
-	}
-	if m.flow_id != nil {
-		fields = append(fields, flowversion.FieldFlowID)
-	}
-	if m.version != nil {
-		fields = append(fields, flowversion.FieldVersion)
-	}
-	if m.schema_version != nil {
-		fields = append(fields, flowversion.FieldSchemaVersion)
-	}
-	if m.definition != nil {
-		fields = append(fields, flowversion.FieldDefinition)
-	}
-	return fields
-}
-
-// Field returns the value of a field with the given name. The second boolean
-// return value indicates that this field was not set, or was not defined in the
-// schema.
-func (m *FlowVersionMutation) Field(name string) (ent.Value, bool) {
-	switch name {
-	case flowversion.FieldTenantID:
-		return m.TenantID()
-	case flowversion.FieldStatus:
-		return m.Status()
-	case flowversion.FieldCreatedAt:
-		return m.CreatedAt()
-	case flowversion.FieldUpdatedAt:
-		return m.UpdatedAt()
-	case flowversion.FieldCreatedBy:
-		return m.CreatedBy()
-	case flowversion.FieldUpdatedBy:
-		return m.UpdatedBy()
-	case flowversion.FieldEnvironmentID:
-		return m.EnvironmentID()
-	case flowversion.FieldFlowID:
-		return m.FlowID()
-	case flowversion.FieldVersion:
-		return m.Version()
-	case flowversion.FieldSchemaVersion:
-		return m.SchemaVersion()
-	case flowversion.FieldDefinition:
-		return m.Definition()
-	}
-	return nil, false
-}
-
-// OldField returns the old value of the field from the database. An error is
-// returned if the mutation operation is not UpdateOne, or the query to the
-// database failed.
-func (m *FlowVersionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
-	switch name {
-	case flowversion.FieldTenantID:
-		return m.OldTenantID(ctx)
-	case flowversion.FieldStatus:
-		return m.OldStatus(ctx)
-	case flowversion.FieldCreatedAt:
-		return m.OldCreatedAt(ctx)
-	case flowversion.FieldUpdatedAt:
-		return m.OldUpdatedAt(ctx)
-	case flowversion.FieldCreatedBy:
-		return m.OldCreatedBy(ctx)
-	case flowversion.FieldUpdatedBy:
-		return m.OldUpdatedBy(ctx)
-	case flowversion.FieldEnvironmentID:
-		return m.OldEnvironmentID(ctx)
-	case flowversion.FieldFlowID:
-		return m.OldFlowID(ctx)
-	case flowversion.FieldVersion:
-		return m.OldVersion(ctx)
-	case flowversion.FieldSchemaVersion:
-		return m.OldSchemaVersion(ctx)
-	case flowversion.FieldDefinition:
-		return m.OldDefinition(ctx)
-	}
-	return nil, fmt.Errorf("unknown FlowVersion field %s", name)
-}
-
-// SetField sets the value of a field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *FlowVersionMutation) SetField(name string, value ent.Value) error {
-	switch name {
-	case flowversion.FieldTenantID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetTenantID(v)
-		return nil
-	case flowversion.FieldStatus:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetStatus(v)
-		return nil
-	case flowversion.FieldCreatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedAt(v)
-		return nil
-	case flowversion.FieldUpdatedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUpdatedAt(v)
-		return nil
-	case flowversion.FieldCreatedBy:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCreatedBy(v)
-		return nil
-	case flowversion.FieldUpdatedBy:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetUpdatedBy(v)
-		return nil
-	case flowversion.FieldEnvironmentID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetEnvironmentID(v)
-		return nil
-	case flowversion.FieldFlowID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetFlowID(v)
-		return nil
-	case flowversion.FieldVersion:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetVersion(v)
-		return nil
-	case flowversion.FieldSchemaVersion:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetSchemaVersion(v)
-		return nil
-	case flowversion.FieldDefinition:
-		v, ok := value.(jsontext.Value)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetDefinition(v)
-		return nil
-	}
-	return fmt.Errorf("unknown FlowVersion field %s", name)
-}
-
-// AddedFields returns all numeric fields that were incremented/decremented during
-// this mutation.
-func (m *FlowVersionMutation) AddedFields() []string {
-	var fields []string
-	if m.addversion != nil {
-		fields = append(fields, flowversion.FieldVersion)
-	}
-	if m.addschema_version != nil {
-		fields = append(fields, flowversion.FieldSchemaVersion)
-	}
-	return fields
-}
-
-// AddedField returns the numeric value that was incremented/decremented on a field
-// with the given name. The second boolean return value indicates that this field
-// was not set, or was not defined in the schema.
-func (m *FlowVersionMutation) AddedField(name string) (ent.Value, bool) {
-	switch name {
-	case flowversion.FieldVersion:
-		return m.AddedVersion()
-	case flowversion.FieldSchemaVersion:
-		return m.AddedSchemaVersion()
-	}
-	return nil, false
-}
-
-// AddField adds the value to the field with the given name. It returns an error if
-// the field is not defined in the schema, or if the type mismatched the field
-// type.
-func (m *FlowVersionMutation) AddField(name string, value ent.Value) error {
-	switch name {
-	case flowversion.FieldVersion:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddVersion(v)
-		return nil
-	case flowversion.FieldSchemaVersion:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddSchemaVersion(v)
-		return nil
-	}
-	return fmt.Errorf("unknown FlowVersion numeric field %s", name)
-}
-
-// ClearedFields returns all nullable fields that were cleared during this
-// mutation.
-func (m *FlowVersionMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(flowversion.FieldCreatedBy) {
-		fields = append(fields, flowversion.FieldCreatedBy)
-	}
-	if m.FieldCleared(flowversion.FieldUpdatedBy) {
-		fields = append(fields, flowversion.FieldUpdatedBy)
-	}
-	if m.FieldCleared(flowversion.FieldEnvironmentID) {
-		fields = append(fields, flowversion.FieldEnvironmentID)
-	}
-	return fields
-}
-
-// FieldCleared returns a boolean indicating if a field with the given name was
-// cleared in this mutation.
-func (m *FlowVersionMutation) FieldCleared(name string) bool {
-	_, ok := m.clearedFields[name]
-	return ok
-}
-
-// ClearField clears the value of the field with the given name. It returns an
-// error if the field is not defined in the schema.
-func (m *FlowVersionMutation) ClearField(name string) error {
-	switch name {
-	case flowversion.FieldCreatedBy:
-		m.ClearCreatedBy()
-		return nil
-	case flowversion.FieldUpdatedBy:
-		m.ClearUpdatedBy()
-		return nil
-	case flowversion.FieldEnvironmentID:
-		m.ClearEnvironmentID()
-		return nil
-	}
-	return fmt.Errorf("unknown FlowVersion nullable field %s", name)
-}
-
-// ResetField resets all changes in the mutation for the field with the given name.
-// It returns an error if the field is not defined in the schema.
-func (m *FlowVersionMutation) ResetField(name string) error {
-	switch name {
-	case flowversion.FieldTenantID:
-		m.ResetTenantID()
-		return nil
-	case flowversion.FieldStatus:
-		m.ResetStatus()
-		return nil
-	case flowversion.FieldCreatedAt:
-		m.ResetCreatedAt()
-		return nil
-	case flowversion.FieldUpdatedAt:
-		m.ResetUpdatedAt()
-		return nil
-	case flowversion.FieldCreatedBy:
-		m.ResetCreatedBy()
-		return nil
-	case flowversion.FieldUpdatedBy:
-		m.ResetUpdatedBy()
-		return nil
-	case flowversion.FieldEnvironmentID:
-		m.ResetEnvironmentID()
-		return nil
-	case flowversion.FieldFlowID:
-		m.ResetFlowID()
-		return nil
-	case flowversion.FieldVersion:
-		m.ResetVersion()
-		return nil
-	case flowversion.FieldSchemaVersion:
-		m.ResetSchemaVersion()
-		return nil
-	case flowversion.FieldDefinition:
-		m.ResetDefinition()
-		return nil
-	}
-	return fmt.Errorf("unknown FlowVersion field %s", name)
-}
-
-// AddedEdges returns all edge names that were set/added in this mutation.
-func (m *FlowVersionMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// AddedIDs returns all IDs (to other nodes) that were added for the given edge
-// name in this mutation.
-func (m *FlowVersionMutation) AddedIDs(name string) []ent.Value {
-	return nil
-}
-
-// RemovedEdges returns all edge names that were removed in this mutation.
-func (m *FlowVersionMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
-// the given name in this mutation.
-func (m *FlowVersionMutation) RemovedIDs(name string) []ent.Value {
-	return nil
-}
-
-// ClearedEdges returns all edge names that were cleared in this mutation.
-func (m *FlowVersionMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
-	return edges
-}
-
-// EdgeCleared returns a boolean which indicates if the edge with the given name
-// was cleared in this mutation.
-func (m *FlowVersionMutation) EdgeCleared(name string) bool {
-	return false
-}
-
-// ClearEdge clears the value of the edge with the given name. It returns an error
-// if that edge is not defined in the schema.
-func (m *FlowVersionMutation) ClearEdge(name string) error {
-	return fmt.Errorf("unknown FlowVersion unique edge %s", name)
-}
-
-// ResetEdge resets all changes to the edge with the given name in this mutation.
-// It returns an error if the edge is not defined in the schema.
-func (m *FlowVersionMutation) ResetEdge(name string) error {
-	return fmt.Errorf("unknown FlowVersion edge %s", name)
 }
 
 // GroupMutation represents an operation that mutates the Group nodes in the graph.
@@ -123881,6 +120216,1901 @@ func (m *WalletTransactionMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown WalletTransaction edge %s", name)
 }
 
+// WorkflowDefinitionMutation represents an operation that mutates the WorkflowDefinition nodes in the graph.
+type WorkflowDefinitionMutation struct {
+	config
+	op                 Op
+	typ                string
+	id                 *string
+	tenant_id          *string
+	status             *string
+	created_at         *time.Time
+	updated_at         *time.Time
+	created_by         *string
+	updated_by         *string
+	environment_id     *string
+	lookup_key         *string
+	name               *string
+	current_version_id *string
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*WorkflowDefinition, error)
+	predicates         []predicate.WorkflowDefinition
+}
+
+var _ ent.Mutation = (*WorkflowDefinitionMutation)(nil)
+
+// workflowdefinitionOption allows management of the mutation configuration using functional options.
+type workflowdefinitionOption func(*WorkflowDefinitionMutation)
+
+// newWorkflowDefinitionMutation creates new mutation for the WorkflowDefinition entity.
+func newWorkflowDefinitionMutation(c config, op Op, opts ...workflowdefinitionOption) *WorkflowDefinitionMutation {
+	m := &WorkflowDefinitionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeWorkflowDefinition,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withWorkflowDefinitionID sets the ID field of the mutation.
+func withWorkflowDefinitionID(id string) workflowdefinitionOption {
+	return func(m *WorkflowDefinitionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *WorkflowDefinition
+		)
+		m.oldValue = func(ctx context.Context) (*WorkflowDefinition, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().WorkflowDefinition.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withWorkflowDefinition sets the old WorkflowDefinition of the mutation.
+func withWorkflowDefinition(node *WorkflowDefinition) workflowdefinitionOption {
+	return func(m *WorkflowDefinitionMutation) {
+		m.oldValue = func(context.Context) (*WorkflowDefinition, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m WorkflowDefinitionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m WorkflowDefinitionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of WorkflowDefinition entities.
+func (m *WorkflowDefinitionMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *WorkflowDefinitionMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *WorkflowDefinitionMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().WorkflowDefinition.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *WorkflowDefinitionMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *WorkflowDefinitionMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *WorkflowDefinitionMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *WorkflowDefinitionMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *WorkflowDefinitionMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *WorkflowDefinitionMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *WorkflowDefinitionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *WorkflowDefinitionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *WorkflowDefinitionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *WorkflowDefinitionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *WorkflowDefinitionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *WorkflowDefinitionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *WorkflowDefinitionMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *WorkflowDefinitionMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *WorkflowDefinitionMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[workflowdefinition.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *WorkflowDefinitionMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[workflowdefinition.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *WorkflowDefinitionMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, workflowdefinition.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *WorkflowDefinitionMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *WorkflowDefinitionMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *WorkflowDefinitionMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[workflowdefinition.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *WorkflowDefinitionMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[workflowdefinition.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *WorkflowDefinitionMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, workflowdefinition.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *WorkflowDefinitionMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *WorkflowDefinitionMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *WorkflowDefinitionMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[workflowdefinition.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *WorkflowDefinitionMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[workflowdefinition.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *WorkflowDefinitionMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, workflowdefinition.FieldEnvironmentID)
+}
+
+// SetLookupKey sets the "lookup_key" field.
+func (m *WorkflowDefinitionMutation) SetLookupKey(s string) {
+	m.lookup_key = &s
+}
+
+// LookupKey returns the value of the "lookup_key" field in the mutation.
+func (m *WorkflowDefinitionMutation) LookupKey() (r string, exists bool) {
+	v := m.lookup_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLookupKey returns the old "lookup_key" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldLookupKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLookupKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLookupKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLookupKey: %w", err)
+	}
+	return oldValue.LookupKey, nil
+}
+
+// ResetLookupKey resets all changes to the "lookup_key" field.
+func (m *WorkflowDefinitionMutation) ResetLookupKey() {
+	m.lookup_key = nil
+}
+
+// SetName sets the "name" field.
+func (m *WorkflowDefinitionMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *WorkflowDefinitionMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *WorkflowDefinitionMutation) ResetName() {
+	m.name = nil
+}
+
+// SetCurrentVersionID sets the "current_version_id" field.
+func (m *WorkflowDefinitionMutation) SetCurrentVersionID(s string) {
+	m.current_version_id = &s
+}
+
+// CurrentVersionID returns the value of the "current_version_id" field in the mutation.
+func (m *WorkflowDefinitionMutation) CurrentVersionID() (r string, exists bool) {
+	v := m.current_version_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCurrentVersionID returns the old "current_version_id" field's value of the WorkflowDefinition entity.
+// If the WorkflowDefinition object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionMutation) OldCurrentVersionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCurrentVersionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCurrentVersionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCurrentVersionID: %w", err)
+	}
+	return oldValue.CurrentVersionID, nil
+}
+
+// ResetCurrentVersionID resets all changes to the "current_version_id" field.
+func (m *WorkflowDefinitionMutation) ResetCurrentVersionID() {
+	m.current_version_id = nil
+}
+
+// Where appends a list predicates to the WorkflowDefinitionMutation builder.
+func (m *WorkflowDefinitionMutation) Where(ps ...predicate.WorkflowDefinition) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the WorkflowDefinitionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *WorkflowDefinitionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.WorkflowDefinition, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *WorkflowDefinitionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *WorkflowDefinitionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (WorkflowDefinition).
+func (m *WorkflowDefinitionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *WorkflowDefinitionMutation) Fields() []string {
+	fields := make([]string, 0, 10)
+	if m.tenant_id != nil {
+		fields = append(fields, workflowdefinition.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, workflowdefinition.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, workflowdefinition.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, workflowdefinition.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, workflowdefinition.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, workflowdefinition.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, workflowdefinition.FieldEnvironmentID)
+	}
+	if m.lookup_key != nil {
+		fields = append(fields, workflowdefinition.FieldLookupKey)
+	}
+	if m.name != nil {
+		fields = append(fields, workflowdefinition.FieldName)
+	}
+	if m.current_version_id != nil {
+		fields = append(fields, workflowdefinition.FieldCurrentVersionID)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *WorkflowDefinitionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case workflowdefinition.FieldTenantID:
+		return m.TenantID()
+	case workflowdefinition.FieldStatus:
+		return m.Status()
+	case workflowdefinition.FieldCreatedAt:
+		return m.CreatedAt()
+	case workflowdefinition.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case workflowdefinition.FieldCreatedBy:
+		return m.CreatedBy()
+	case workflowdefinition.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case workflowdefinition.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case workflowdefinition.FieldLookupKey:
+		return m.LookupKey()
+	case workflowdefinition.FieldName:
+		return m.Name()
+	case workflowdefinition.FieldCurrentVersionID:
+		return m.CurrentVersionID()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *WorkflowDefinitionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case workflowdefinition.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case workflowdefinition.FieldStatus:
+		return m.OldStatus(ctx)
+	case workflowdefinition.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case workflowdefinition.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case workflowdefinition.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case workflowdefinition.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case workflowdefinition.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case workflowdefinition.FieldLookupKey:
+		return m.OldLookupKey(ctx)
+	case workflowdefinition.FieldName:
+		return m.OldName(ctx)
+	case workflowdefinition.FieldCurrentVersionID:
+		return m.OldCurrentVersionID(ctx)
+	}
+	return nil, fmt.Errorf("unknown WorkflowDefinition field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowDefinitionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case workflowdefinition.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case workflowdefinition.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case workflowdefinition.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case workflowdefinition.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case workflowdefinition.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case workflowdefinition.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case workflowdefinition.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case workflowdefinition.FieldLookupKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLookupKey(v)
+		return nil
+	case workflowdefinition.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case workflowdefinition.FieldCurrentVersionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCurrentVersionID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowDefinition field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *WorkflowDefinitionMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *WorkflowDefinitionMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowDefinitionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown WorkflowDefinition numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *WorkflowDefinitionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(workflowdefinition.FieldCreatedBy) {
+		fields = append(fields, workflowdefinition.FieldCreatedBy)
+	}
+	if m.FieldCleared(workflowdefinition.FieldUpdatedBy) {
+		fields = append(fields, workflowdefinition.FieldUpdatedBy)
+	}
+	if m.FieldCleared(workflowdefinition.FieldEnvironmentID) {
+		fields = append(fields, workflowdefinition.FieldEnvironmentID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *WorkflowDefinitionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *WorkflowDefinitionMutation) ClearField(name string) error {
+	switch name {
+	case workflowdefinition.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case workflowdefinition.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case workflowdefinition.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowDefinition nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *WorkflowDefinitionMutation) ResetField(name string) error {
+	switch name {
+	case workflowdefinition.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case workflowdefinition.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case workflowdefinition.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case workflowdefinition.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case workflowdefinition.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case workflowdefinition.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case workflowdefinition.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case workflowdefinition.FieldLookupKey:
+		m.ResetLookupKey()
+		return nil
+	case workflowdefinition.FieldName:
+		m.ResetName()
+		return nil
+	case workflowdefinition.FieldCurrentVersionID:
+		m.ResetCurrentVersionID()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowDefinition field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *WorkflowDefinitionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *WorkflowDefinitionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *WorkflowDefinitionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *WorkflowDefinitionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *WorkflowDefinitionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *WorkflowDefinitionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *WorkflowDefinitionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown WorkflowDefinition unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *WorkflowDefinitionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown WorkflowDefinition edge %s", name)
+}
+
+// WorkflowDefinitionVersionMutation represents an operation that mutates the WorkflowDefinitionVersion nodes in the graph.
+type WorkflowDefinitionVersionMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *string
+	tenant_id              *string
+	status                 *string
+	created_at             *time.Time
+	updated_at             *time.Time
+	created_by             *string
+	updated_by             *string
+	environment_id         *string
+	workflow_definition_id *string
+	version                *int
+	addversion             *int
+	schema_version         *int
+	addschema_version      *int
+	definition             *jsontext.Value
+	appenddefinition       jsontext.Value
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*WorkflowDefinitionVersion, error)
+	predicates             []predicate.WorkflowDefinitionVersion
+}
+
+var _ ent.Mutation = (*WorkflowDefinitionVersionMutation)(nil)
+
+// workflowdefinitionversionOption allows management of the mutation configuration using functional options.
+type workflowdefinitionversionOption func(*WorkflowDefinitionVersionMutation)
+
+// newWorkflowDefinitionVersionMutation creates new mutation for the WorkflowDefinitionVersion entity.
+func newWorkflowDefinitionVersionMutation(c config, op Op, opts ...workflowdefinitionversionOption) *WorkflowDefinitionVersionMutation {
+	m := &WorkflowDefinitionVersionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeWorkflowDefinitionVersion,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withWorkflowDefinitionVersionID sets the ID field of the mutation.
+func withWorkflowDefinitionVersionID(id string) workflowdefinitionversionOption {
+	return func(m *WorkflowDefinitionVersionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *WorkflowDefinitionVersion
+		)
+		m.oldValue = func(ctx context.Context) (*WorkflowDefinitionVersion, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().WorkflowDefinitionVersion.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withWorkflowDefinitionVersion sets the old WorkflowDefinitionVersion of the mutation.
+func withWorkflowDefinitionVersion(node *WorkflowDefinitionVersion) workflowdefinitionversionOption {
+	return func(m *WorkflowDefinitionVersionMutation) {
+		m.oldValue = func(context.Context) (*WorkflowDefinitionVersion, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m WorkflowDefinitionVersionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m WorkflowDefinitionVersionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of WorkflowDefinitionVersion entities.
+func (m *WorkflowDefinitionVersionMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *WorkflowDefinitionVersionMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *WorkflowDefinitionVersionMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().WorkflowDefinitionVersion.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *WorkflowDefinitionVersionMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *WorkflowDefinitionVersionMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *WorkflowDefinitionVersionMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *WorkflowDefinitionVersionMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *WorkflowDefinitionVersionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *WorkflowDefinitionVersionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *WorkflowDefinitionVersionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *WorkflowDefinitionVersionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *WorkflowDefinitionVersionMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *WorkflowDefinitionVersionMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[workflowdefinitionversion.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *WorkflowDefinitionVersionMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[workflowdefinitionversion.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *WorkflowDefinitionVersionMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, workflowdefinitionversion.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *WorkflowDefinitionVersionMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *WorkflowDefinitionVersionMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[workflowdefinitionversion.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *WorkflowDefinitionVersionMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[workflowdefinitionversion.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *WorkflowDefinitionVersionMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, workflowdefinitionversion.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *WorkflowDefinitionVersionMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *WorkflowDefinitionVersionMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[workflowdefinitionversion.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *WorkflowDefinitionVersionMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[workflowdefinitionversion.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *WorkflowDefinitionVersionMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, workflowdefinitionversion.FieldEnvironmentID)
+}
+
+// SetWorkflowDefinitionID sets the "workflow_definition_id" field.
+func (m *WorkflowDefinitionVersionMutation) SetWorkflowDefinitionID(s string) {
+	m.workflow_definition_id = &s
+}
+
+// WorkflowDefinitionID returns the value of the "workflow_definition_id" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) WorkflowDefinitionID() (r string, exists bool) {
+	v := m.workflow_definition_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkflowDefinitionID returns the old "workflow_definition_id" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldWorkflowDefinitionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkflowDefinitionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkflowDefinitionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkflowDefinitionID: %w", err)
+	}
+	return oldValue.WorkflowDefinitionID, nil
+}
+
+// ResetWorkflowDefinitionID resets all changes to the "workflow_definition_id" field.
+func (m *WorkflowDefinitionVersionMutation) ResetWorkflowDefinitionID() {
+	m.workflow_definition_id = nil
+}
+
+// SetVersion sets the "version" field.
+func (m *WorkflowDefinitionVersionMutation) SetVersion(i int) {
+	m.version = &i
+	m.addversion = nil
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) Version() (r int, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldVersion(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// AddVersion adds i to the "version" field.
+func (m *WorkflowDefinitionVersionMutation) AddVersion(i int) {
+	if m.addversion != nil {
+		*m.addversion += i
+	} else {
+		m.addversion = &i
+	}
+}
+
+// AddedVersion returns the value that was added to the "version" field in this mutation.
+func (m *WorkflowDefinitionVersionMutation) AddedVersion() (r int, exists bool) {
+	v := m.addversion
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *WorkflowDefinitionVersionMutation) ResetVersion() {
+	m.version = nil
+	m.addversion = nil
+}
+
+// SetSchemaVersion sets the "schema_version" field.
+func (m *WorkflowDefinitionVersionMutation) SetSchemaVersion(i int) {
+	m.schema_version = &i
+	m.addschema_version = nil
+}
+
+// SchemaVersion returns the value of the "schema_version" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) SchemaVersion() (r int, exists bool) {
+	v := m.schema_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSchemaVersion returns the old "schema_version" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldSchemaVersion(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSchemaVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSchemaVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSchemaVersion: %w", err)
+	}
+	return oldValue.SchemaVersion, nil
+}
+
+// AddSchemaVersion adds i to the "schema_version" field.
+func (m *WorkflowDefinitionVersionMutation) AddSchemaVersion(i int) {
+	if m.addschema_version != nil {
+		*m.addschema_version += i
+	} else {
+		m.addschema_version = &i
+	}
+}
+
+// AddedSchemaVersion returns the value that was added to the "schema_version" field in this mutation.
+func (m *WorkflowDefinitionVersionMutation) AddedSchemaVersion() (r int, exists bool) {
+	v := m.addschema_version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSchemaVersion resets all changes to the "schema_version" field.
+func (m *WorkflowDefinitionVersionMutation) ResetSchemaVersion() {
+	m.schema_version = nil
+	m.addschema_version = nil
+}
+
+// SetDefinition sets the "definition" field.
+func (m *WorkflowDefinitionVersionMutation) SetDefinition(j jsontext.Value) {
+	m.definition = &j
+	m.appenddefinition = nil
+}
+
+// Definition returns the value of the "definition" field in the mutation.
+func (m *WorkflowDefinitionVersionMutation) Definition() (r jsontext.Value, exists bool) {
+	v := m.definition
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDefinition returns the old "definition" field's value of the WorkflowDefinitionVersion entity.
+// If the WorkflowDefinitionVersion object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowDefinitionVersionMutation) OldDefinition(ctx context.Context) (v jsontext.Value, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDefinition is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDefinition requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDefinition: %w", err)
+	}
+	return oldValue.Definition, nil
+}
+
+// AppendDefinition adds j to the "definition" field.
+func (m *WorkflowDefinitionVersionMutation) AppendDefinition(j jsontext.Value) {
+	m.appenddefinition = append(m.appenddefinition, j...)
+}
+
+// AppendedDefinition returns the list of values that were appended to the "definition" field in this mutation.
+func (m *WorkflowDefinitionVersionMutation) AppendedDefinition() (jsontext.Value, bool) {
+	if len(m.appenddefinition) == 0 {
+		return nil, false
+	}
+	return m.appenddefinition, true
+}
+
+// ResetDefinition resets all changes to the "definition" field.
+func (m *WorkflowDefinitionVersionMutation) ResetDefinition() {
+	m.definition = nil
+	m.appenddefinition = nil
+}
+
+// Where appends a list predicates to the WorkflowDefinitionVersionMutation builder.
+func (m *WorkflowDefinitionVersionMutation) Where(ps ...predicate.WorkflowDefinitionVersion) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the WorkflowDefinitionVersionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *WorkflowDefinitionVersionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.WorkflowDefinitionVersion, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *WorkflowDefinitionVersionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *WorkflowDefinitionVersionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (WorkflowDefinitionVersion).
+func (m *WorkflowDefinitionVersionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *WorkflowDefinitionVersionMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.tenant_id != nil {
+		fields = append(fields, workflowdefinitionversion.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, workflowdefinitionversion.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, workflowdefinitionversion.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, workflowdefinitionversion.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, workflowdefinitionversion.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, workflowdefinitionversion.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, workflowdefinitionversion.FieldEnvironmentID)
+	}
+	if m.workflow_definition_id != nil {
+		fields = append(fields, workflowdefinitionversion.FieldWorkflowDefinitionID)
+	}
+	if m.version != nil {
+		fields = append(fields, workflowdefinitionversion.FieldVersion)
+	}
+	if m.schema_version != nil {
+		fields = append(fields, workflowdefinitionversion.FieldSchemaVersion)
+	}
+	if m.definition != nil {
+		fields = append(fields, workflowdefinitionversion.FieldDefinition)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *WorkflowDefinitionVersionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case workflowdefinitionversion.FieldTenantID:
+		return m.TenantID()
+	case workflowdefinitionversion.FieldStatus:
+		return m.Status()
+	case workflowdefinitionversion.FieldCreatedAt:
+		return m.CreatedAt()
+	case workflowdefinitionversion.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case workflowdefinitionversion.FieldCreatedBy:
+		return m.CreatedBy()
+	case workflowdefinitionversion.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case workflowdefinitionversion.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case workflowdefinitionversion.FieldWorkflowDefinitionID:
+		return m.WorkflowDefinitionID()
+	case workflowdefinitionversion.FieldVersion:
+		return m.Version()
+	case workflowdefinitionversion.FieldSchemaVersion:
+		return m.SchemaVersion()
+	case workflowdefinitionversion.FieldDefinition:
+		return m.Definition()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *WorkflowDefinitionVersionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case workflowdefinitionversion.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case workflowdefinitionversion.FieldStatus:
+		return m.OldStatus(ctx)
+	case workflowdefinitionversion.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case workflowdefinitionversion.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case workflowdefinitionversion.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case workflowdefinitionversion.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case workflowdefinitionversion.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case workflowdefinitionversion.FieldWorkflowDefinitionID:
+		return m.OldWorkflowDefinitionID(ctx)
+	case workflowdefinitionversion.FieldVersion:
+		return m.OldVersion(ctx)
+	case workflowdefinitionversion.FieldSchemaVersion:
+		return m.OldSchemaVersion(ctx)
+	case workflowdefinitionversion.FieldDefinition:
+		return m.OldDefinition(ctx)
+	}
+	return nil, fmt.Errorf("unknown WorkflowDefinitionVersion field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowDefinitionVersionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case workflowdefinitionversion.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case workflowdefinitionversion.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case workflowdefinitionversion.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case workflowdefinitionversion.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case workflowdefinitionversion.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case workflowdefinitionversion.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case workflowdefinitionversion.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case workflowdefinitionversion.FieldWorkflowDefinitionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkflowDefinitionID(v)
+		return nil
+	case workflowdefinitionversion.FieldVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	case workflowdefinitionversion.FieldSchemaVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSchemaVersion(v)
+		return nil
+	case workflowdefinitionversion.FieldDefinition:
+		v, ok := value.(jsontext.Value)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDefinition(v)
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowDefinitionVersion field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *WorkflowDefinitionVersionMutation) AddedFields() []string {
+	var fields []string
+	if m.addversion != nil {
+		fields = append(fields, workflowdefinitionversion.FieldVersion)
+	}
+	if m.addschema_version != nil {
+		fields = append(fields, workflowdefinitionversion.FieldSchemaVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *WorkflowDefinitionVersionMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case workflowdefinitionversion.FieldVersion:
+		return m.AddedVersion()
+	case workflowdefinitionversion.FieldSchemaVersion:
+		return m.AddedSchemaVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowDefinitionVersionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case workflowdefinitionversion.FieldVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVersion(v)
+		return nil
+	case workflowdefinitionversion.FieldSchemaVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSchemaVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowDefinitionVersion numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *WorkflowDefinitionVersionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(workflowdefinitionversion.FieldCreatedBy) {
+		fields = append(fields, workflowdefinitionversion.FieldCreatedBy)
+	}
+	if m.FieldCleared(workflowdefinitionversion.FieldUpdatedBy) {
+		fields = append(fields, workflowdefinitionversion.FieldUpdatedBy)
+	}
+	if m.FieldCleared(workflowdefinitionversion.FieldEnvironmentID) {
+		fields = append(fields, workflowdefinitionversion.FieldEnvironmentID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *WorkflowDefinitionVersionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *WorkflowDefinitionVersionMutation) ClearField(name string) error {
+	switch name {
+	case workflowdefinitionversion.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case workflowdefinitionversion.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case workflowdefinitionversion.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowDefinitionVersion nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *WorkflowDefinitionVersionMutation) ResetField(name string) error {
+	switch name {
+	case workflowdefinitionversion.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case workflowdefinitionversion.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case workflowdefinitionversion.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case workflowdefinitionversion.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case workflowdefinitionversion.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case workflowdefinitionversion.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case workflowdefinitionversion.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case workflowdefinitionversion.FieldWorkflowDefinitionID:
+		m.ResetWorkflowDefinitionID()
+		return nil
+	case workflowdefinitionversion.FieldVersion:
+		m.ResetVersion()
+		return nil
+	case workflowdefinitionversion.FieldSchemaVersion:
+		m.ResetSchemaVersion()
+		return nil
+	case workflowdefinitionversion.FieldDefinition:
+		m.ResetDefinition()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowDefinitionVersion field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *WorkflowDefinitionVersionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *WorkflowDefinitionVersionMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *WorkflowDefinitionVersionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *WorkflowDefinitionVersionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *WorkflowDefinitionVersionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *WorkflowDefinitionVersionMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *WorkflowDefinitionVersionMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown WorkflowDefinitionVersion unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *WorkflowDefinitionVersionMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown WorkflowDefinitionVersion edge %s", name)
+}
+
 // WorkflowExecutionMutation represents an operation that mutates the WorkflowExecution nodes in the graph.
 type WorkflowExecutionMutation struct {
 	config
@@ -125321,4 +123551,1774 @@ func (m *WorkflowExecutionMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *WorkflowExecutionMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown WorkflowExecution edge %s", name)
+}
+
+// WorkflowRunMutation represents an operation that mutates the WorkflowRun nodes in the graph.
+type WorkflowRunMutation struct {
+	config
+	op                             Op
+	typ                            string
+	id                             *string
+	tenant_id                      *string
+	status                         *string
+	created_at                     *time.Time
+	updated_at                     *time.Time
+	created_by                     *string
+	updated_by                     *string
+	environment_id                 *string
+	workflow_definition_id         *string
+	workflow_definition_version_id *string
+	idempotency_key                *string
+	request_hash                   *string
+	input                          *map[string]interface{}
+	concurrency_value              *string
+	run_status                     *types.WorkflowRunStatus
+	output                         *types.WorkflowRunOutput
+	step_state                     *types.WorkflowStepStates
+	failed_step_id                 *string
+	failure_reason                 *string
+	failure_message                *string
+	temporal_workflow_id           *string
+	temporal_run_id                *string
+	started_at                     *time.Time
+	completed_at                   *time.Time
+	clearedFields                  map[string]struct{}
+	done                           bool
+	oldValue                       func(context.Context) (*WorkflowRun, error)
+	predicates                     []predicate.WorkflowRun
+}
+
+var _ ent.Mutation = (*WorkflowRunMutation)(nil)
+
+// workflowrunOption allows management of the mutation configuration using functional options.
+type workflowrunOption func(*WorkflowRunMutation)
+
+// newWorkflowRunMutation creates new mutation for the WorkflowRun entity.
+func newWorkflowRunMutation(c config, op Op, opts ...workflowrunOption) *WorkflowRunMutation {
+	m := &WorkflowRunMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeWorkflowRun,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withWorkflowRunID sets the ID field of the mutation.
+func withWorkflowRunID(id string) workflowrunOption {
+	return func(m *WorkflowRunMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *WorkflowRun
+		)
+		m.oldValue = func(ctx context.Context) (*WorkflowRun, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().WorkflowRun.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withWorkflowRun sets the old WorkflowRun of the mutation.
+func withWorkflowRun(node *WorkflowRun) workflowrunOption {
+	return func(m *WorkflowRunMutation) {
+		m.oldValue = func(context.Context) (*WorkflowRun, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m WorkflowRunMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m WorkflowRunMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of WorkflowRun entities.
+func (m *WorkflowRunMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *WorkflowRunMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *WorkflowRunMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().WorkflowRun.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *WorkflowRunMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *WorkflowRunMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *WorkflowRunMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *WorkflowRunMutation) SetStatus(s string) {
+	m.status = &s
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *WorkflowRunMutation) Status() (r string, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *WorkflowRunMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *WorkflowRunMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *WorkflowRunMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *WorkflowRunMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *WorkflowRunMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *WorkflowRunMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *WorkflowRunMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *WorkflowRunMutation) SetCreatedBy(s string) {
+	m.created_by = &s
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *WorkflowRunMutation) CreatedBy() (r string, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldCreatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ClearCreatedBy clears the value of the "created_by" field.
+func (m *WorkflowRunMutation) ClearCreatedBy() {
+	m.created_by = nil
+	m.clearedFields[workflowrun.FieldCreatedBy] = struct{}{}
+}
+
+// CreatedByCleared returns if the "created_by" field was cleared in this mutation.
+func (m *WorkflowRunMutation) CreatedByCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldCreatedBy]
+	return ok
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *WorkflowRunMutation) ResetCreatedBy() {
+	m.created_by = nil
+	delete(m.clearedFields, workflowrun.FieldCreatedBy)
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (m *WorkflowRunMutation) SetUpdatedBy(s string) {
+	m.updated_by = &s
+}
+
+// UpdatedBy returns the value of the "updated_by" field in the mutation.
+func (m *WorkflowRunMutation) UpdatedBy() (r string, exists bool) {
+	v := m.updated_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedBy returns the old "updated_by" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldUpdatedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedBy: %w", err)
+	}
+	return oldValue.UpdatedBy, nil
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (m *WorkflowRunMutation) ClearUpdatedBy() {
+	m.updated_by = nil
+	m.clearedFields[workflowrun.FieldUpdatedBy] = struct{}{}
+}
+
+// UpdatedByCleared returns if the "updated_by" field was cleared in this mutation.
+func (m *WorkflowRunMutation) UpdatedByCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldUpdatedBy]
+	return ok
+}
+
+// ResetUpdatedBy resets all changes to the "updated_by" field.
+func (m *WorkflowRunMutation) ResetUpdatedBy() {
+	m.updated_by = nil
+	delete(m.clearedFields, workflowrun.FieldUpdatedBy)
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *WorkflowRunMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *WorkflowRunMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ClearEnvironmentID clears the value of the "environment_id" field.
+func (m *WorkflowRunMutation) ClearEnvironmentID() {
+	m.environment_id = nil
+	m.clearedFields[workflowrun.FieldEnvironmentID] = struct{}{}
+}
+
+// EnvironmentIDCleared returns if the "environment_id" field was cleared in this mutation.
+func (m *WorkflowRunMutation) EnvironmentIDCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldEnvironmentID]
+	return ok
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *WorkflowRunMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+	delete(m.clearedFields, workflowrun.FieldEnvironmentID)
+}
+
+// SetWorkflowDefinitionID sets the "workflow_definition_id" field.
+func (m *WorkflowRunMutation) SetWorkflowDefinitionID(s string) {
+	m.workflow_definition_id = &s
+}
+
+// WorkflowDefinitionID returns the value of the "workflow_definition_id" field in the mutation.
+func (m *WorkflowRunMutation) WorkflowDefinitionID() (r string, exists bool) {
+	v := m.workflow_definition_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkflowDefinitionID returns the old "workflow_definition_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldWorkflowDefinitionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkflowDefinitionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkflowDefinitionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkflowDefinitionID: %w", err)
+	}
+	return oldValue.WorkflowDefinitionID, nil
+}
+
+// ResetWorkflowDefinitionID resets all changes to the "workflow_definition_id" field.
+func (m *WorkflowRunMutation) ResetWorkflowDefinitionID() {
+	m.workflow_definition_id = nil
+}
+
+// SetWorkflowDefinitionVersionID sets the "workflow_definition_version_id" field.
+func (m *WorkflowRunMutation) SetWorkflowDefinitionVersionID(s string) {
+	m.workflow_definition_version_id = &s
+}
+
+// WorkflowDefinitionVersionID returns the value of the "workflow_definition_version_id" field in the mutation.
+func (m *WorkflowRunMutation) WorkflowDefinitionVersionID() (r string, exists bool) {
+	v := m.workflow_definition_version_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkflowDefinitionVersionID returns the old "workflow_definition_version_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldWorkflowDefinitionVersionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkflowDefinitionVersionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkflowDefinitionVersionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkflowDefinitionVersionID: %w", err)
+	}
+	return oldValue.WorkflowDefinitionVersionID, nil
+}
+
+// ResetWorkflowDefinitionVersionID resets all changes to the "workflow_definition_version_id" field.
+func (m *WorkflowRunMutation) ResetWorkflowDefinitionVersionID() {
+	m.workflow_definition_version_id = nil
+}
+
+// SetIdempotencyKey sets the "idempotency_key" field.
+func (m *WorkflowRunMutation) SetIdempotencyKey(s string) {
+	m.idempotency_key = &s
+}
+
+// IdempotencyKey returns the value of the "idempotency_key" field in the mutation.
+func (m *WorkflowRunMutation) IdempotencyKey() (r string, exists bool) {
+	v := m.idempotency_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIdempotencyKey returns the old "idempotency_key" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldIdempotencyKey(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIdempotencyKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIdempotencyKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIdempotencyKey: %w", err)
+	}
+	return oldValue.IdempotencyKey, nil
+}
+
+// ResetIdempotencyKey resets all changes to the "idempotency_key" field.
+func (m *WorkflowRunMutation) ResetIdempotencyKey() {
+	m.idempotency_key = nil
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (m *WorkflowRunMutation) SetRequestHash(s string) {
+	m.request_hash = &s
+}
+
+// RequestHash returns the value of the "request_hash" field in the mutation.
+func (m *WorkflowRunMutation) RequestHash() (r string, exists bool) {
+	v := m.request_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestHash returns the old "request_hash" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldRequestHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestHash: %w", err)
+	}
+	return oldValue.RequestHash, nil
+}
+
+// ResetRequestHash resets all changes to the "request_hash" field.
+func (m *WorkflowRunMutation) ResetRequestHash() {
+	m.request_hash = nil
+}
+
+// SetInput sets the "input" field.
+func (m *WorkflowRunMutation) SetInput(value map[string]interface{}) {
+	m.input = &value
+}
+
+// Input returns the value of the "input" field in the mutation.
+func (m *WorkflowRunMutation) Input() (r map[string]interface{}, exists bool) {
+	v := m.input
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInput returns the old "input" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldInput(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInput is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInput requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInput: %w", err)
+	}
+	return oldValue.Input, nil
+}
+
+// ClearInput clears the value of the "input" field.
+func (m *WorkflowRunMutation) ClearInput() {
+	m.input = nil
+	m.clearedFields[workflowrun.FieldInput] = struct{}{}
+}
+
+// InputCleared returns if the "input" field was cleared in this mutation.
+func (m *WorkflowRunMutation) InputCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldInput]
+	return ok
+}
+
+// ResetInput resets all changes to the "input" field.
+func (m *WorkflowRunMutation) ResetInput() {
+	m.input = nil
+	delete(m.clearedFields, workflowrun.FieldInput)
+}
+
+// SetConcurrencyValue sets the "concurrency_value" field.
+func (m *WorkflowRunMutation) SetConcurrencyValue(s string) {
+	m.concurrency_value = &s
+}
+
+// ConcurrencyValue returns the value of the "concurrency_value" field in the mutation.
+func (m *WorkflowRunMutation) ConcurrencyValue() (r string, exists bool) {
+	v := m.concurrency_value
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConcurrencyValue returns the old "concurrency_value" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldConcurrencyValue(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConcurrencyValue is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConcurrencyValue requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConcurrencyValue: %w", err)
+	}
+	return oldValue.ConcurrencyValue, nil
+}
+
+// ClearConcurrencyValue clears the value of the "concurrency_value" field.
+func (m *WorkflowRunMutation) ClearConcurrencyValue() {
+	m.concurrency_value = nil
+	m.clearedFields[workflowrun.FieldConcurrencyValue] = struct{}{}
+}
+
+// ConcurrencyValueCleared returns if the "concurrency_value" field was cleared in this mutation.
+func (m *WorkflowRunMutation) ConcurrencyValueCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldConcurrencyValue]
+	return ok
+}
+
+// ResetConcurrencyValue resets all changes to the "concurrency_value" field.
+func (m *WorkflowRunMutation) ResetConcurrencyValue() {
+	m.concurrency_value = nil
+	delete(m.clearedFields, workflowrun.FieldConcurrencyValue)
+}
+
+// SetRunStatus sets the "run_status" field.
+func (m *WorkflowRunMutation) SetRunStatus(trs types.WorkflowRunStatus) {
+	m.run_status = &trs
+}
+
+// RunStatus returns the value of the "run_status" field in the mutation.
+func (m *WorkflowRunMutation) RunStatus() (r types.WorkflowRunStatus, exists bool) {
+	v := m.run_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRunStatus returns the old "run_status" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldRunStatus(ctx context.Context) (v types.WorkflowRunStatus, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRunStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRunStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRunStatus: %w", err)
+	}
+	return oldValue.RunStatus, nil
+}
+
+// ResetRunStatus resets all changes to the "run_status" field.
+func (m *WorkflowRunMutation) ResetRunStatus() {
+	m.run_status = nil
+}
+
+// SetOutput sets the "output" field.
+func (m *WorkflowRunMutation) SetOutput(tro types.WorkflowRunOutput) {
+	m.output = &tro
+}
+
+// Output returns the value of the "output" field in the mutation.
+func (m *WorkflowRunMutation) Output() (r types.WorkflowRunOutput, exists bool) {
+	v := m.output
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOutput returns the old "output" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldOutput(ctx context.Context) (v types.WorkflowRunOutput, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOutput is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOutput requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOutput: %w", err)
+	}
+	return oldValue.Output, nil
+}
+
+// ClearOutput clears the value of the "output" field.
+func (m *WorkflowRunMutation) ClearOutput() {
+	m.output = nil
+	m.clearedFields[workflowrun.FieldOutput] = struct{}{}
+}
+
+// OutputCleared returns if the "output" field was cleared in this mutation.
+func (m *WorkflowRunMutation) OutputCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldOutput]
+	return ok
+}
+
+// ResetOutput resets all changes to the "output" field.
+func (m *WorkflowRunMutation) ResetOutput() {
+	m.output = nil
+	delete(m.clearedFields, workflowrun.FieldOutput)
+}
+
+// SetStepState sets the "step_state" field.
+func (m *WorkflowRunMutation) SetStepState(tss types.WorkflowStepStates) {
+	m.step_state = &tss
+}
+
+// StepState returns the value of the "step_state" field in the mutation.
+func (m *WorkflowRunMutation) StepState() (r types.WorkflowStepStates, exists bool) {
+	v := m.step_state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStepState returns the old "step_state" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldStepState(ctx context.Context) (v types.WorkflowStepStates, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStepState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStepState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStepState: %w", err)
+	}
+	return oldValue.StepState, nil
+}
+
+// ClearStepState clears the value of the "step_state" field.
+func (m *WorkflowRunMutation) ClearStepState() {
+	m.step_state = nil
+	m.clearedFields[workflowrun.FieldStepState] = struct{}{}
+}
+
+// StepStateCleared returns if the "step_state" field was cleared in this mutation.
+func (m *WorkflowRunMutation) StepStateCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldStepState]
+	return ok
+}
+
+// ResetStepState resets all changes to the "step_state" field.
+func (m *WorkflowRunMutation) ResetStepState() {
+	m.step_state = nil
+	delete(m.clearedFields, workflowrun.FieldStepState)
+}
+
+// SetFailedStepID sets the "failed_step_id" field.
+func (m *WorkflowRunMutation) SetFailedStepID(s string) {
+	m.failed_step_id = &s
+}
+
+// FailedStepID returns the value of the "failed_step_id" field in the mutation.
+func (m *WorkflowRunMutation) FailedStepID() (r string, exists bool) {
+	v := m.failed_step_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFailedStepID returns the old "failed_step_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldFailedStepID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFailedStepID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFailedStepID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFailedStepID: %w", err)
+	}
+	return oldValue.FailedStepID, nil
+}
+
+// ClearFailedStepID clears the value of the "failed_step_id" field.
+func (m *WorkflowRunMutation) ClearFailedStepID() {
+	m.failed_step_id = nil
+	m.clearedFields[workflowrun.FieldFailedStepID] = struct{}{}
+}
+
+// FailedStepIDCleared returns if the "failed_step_id" field was cleared in this mutation.
+func (m *WorkflowRunMutation) FailedStepIDCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldFailedStepID]
+	return ok
+}
+
+// ResetFailedStepID resets all changes to the "failed_step_id" field.
+func (m *WorkflowRunMutation) ResetFailedStepID() {
+	m.failed_step_id = nil
+	delete(m.clearedFields, workflowrun.FieldFailedStepID)
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (m *WorkflowRunMutation) SetFailureReason(s string) {
+	m.failure_reason = &s
+}
+
+// FailureReason returns the value of the "failure_reason" field in the mutation.
+func (m *WorkflowRunMutation) FailureReason() (r string, exists bool) {
+	v := m.failure_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFailureReason returns the old "failure_reason" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldFailureReason(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFailureReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFailureReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFailureReason: %w", err)
+	}
+	return oldValue.FailureReason, nil
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (m *WorkflowRunMutation) ClearFailureReason() {
+	m.failure_reason = nil
+	m.clearedFields[workflowrun.FieldFailureReason] = struct{}{}
+}
+
+// FailureReasonCleared returns if the "failure_reason" field was cleared in this mutation.
+func (m *WorkflowRunMutation) FailureReasonCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldFailureReason]
+	return ok
+}
+
+// ResetFailureReason resets all changes to the "failure_reason" field.
+func (m *WorkflowRunMutation) ResetFailureReason() {
+	m.failure_reason = nil
+	delete(m.clearedFields, workflowrun.FieldFailureReason)
+}
+
+// SetFailureMessage sets the "failure_message" field.
+func (m *WorkflowRunMutation) SetFailureMessage(s string) {
+	m.failure_message = &s
+}
+
+// FailureMessage returns the value of the "failure_message" field in the mutation.
+func (m *WorkflowRunMutation) FailureMessage() (r string, exists bool) {
+	v := m.failure_message
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFailureMessage returns the old "failure_message" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldFailureMessage(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFailureMessage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFailureMessage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFailureMessage: %w", err)
+	}
+	return oldValue.FailureMessage, nil
+}
+
+// ClearFailureMessage clears the value of the "failure_message" field.
+func (m *WorkflowRunMutation) ClearFailureMessage() {
+	m.failure_message = nil
+	m.clearedFields[workflowrun.FieldFailureMessage] = struct{}{}
+}
+
+// FailureMessageCleared returns if the "failure_message" field was cleared in this mutation.
+func (m *WorkflowRunMutation) FailureMessageCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldFailureMessage]
+	return ok
+}
+
+// ResetFailureMessage resets all changes to the "failure_message" field.
+func (m *WorkflowRunMutation) ResetFailureMessage() {
+	m.failure_message = nil
+	delete(m.clearedFields, workflowrun.FieldFailureMessage)
+}
+
+// SetTemporalWorkflowID sets the "temporal_workflow_id" field.
+func (m *WorkflowRunMutation) SetTemporalWorkflowID(s string) {
+	m.temporal_workflow_id = &s
+}
+
+// TemporalWorkflowID returns the value of the "temporal_workflow_id" field in the mutation.
+func (m *WorkflowRunMutation) TemporalWorkflowID() (r string, exists bool) {
+	v := m.temporal_workflow_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTemporalWorkflowID returns the old "temporal_workflow_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldTemporalWorkflowID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTemporalWorkflowID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTemporalWorkflowID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTemporalWorkflowID: %w", err)
+	}
+	return oldValue.TemporalWorkflowID, nil
+}
+
+// ResetTemporalWorkflowID resets all changes to the "temporal_workflow_id" field.
+func (m *WorkflowRunMutation) ResetTemporalWorkflowID() {
+	m.temporal_workflow_id = nil
+}
+
+// SetTemporalRunID sets the "temporal_run_id" field.
+func (m *WorkflowRunMutation) SetTemporalRunID(s string) {
+	m.temporal_run_id = &s
+}
+
+// TemporalRunID returns the value of the "temporal_run_id" field in the mutation.
+func (m *WorkflowRunMutation) TemporalRunID() (r string, exists bool) {
+	v := m.temporal_run_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTemporalRunID returns the old "temporal_run_id" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldTemporalRunID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTemporalRunID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTemporalRunID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTemporalRunID: %w", err)
+	}
+	return oldValue.TemporalRunID, nil
+}
+
+// ClearTemporalRunID clears the value of the "temporal_run_id" field.
+func (m *WorkflowRunMutation) ClearTemporalRunID() {
+	m.temporal_run_id = nil
+	m.clearedFields[workflowrun.FieldTemporalRunID] = struct{}{}
+}
+
+// TemporalRunIDCleared returns if the "temporal_run_id" field was cleared in this mutation.
+func (m *WorkflowRunMutation) TemporalRunIDCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldTemporalRunID]
+	return ok
+}
+
+// ResetTemporalRunID resets all changes to the "temporal_run_id" field.
+func (m *WorkflowRunMutation) ResetTemporalRunID() {
+	m.temporal_run_id = nil
+	delete(m.clearedFields, workflowrun.FieldTemporalRunID)
+}
+
+// SetStartedAt sets the "started_at" field.
+func (m *WorkflowRunMutation) SetStartedAt(t time.Time) {
+	m.started_at = &t
+}
+
+// StartedAt returns the value of the "started_at" field in the mutation.
+func (m *WorkflowRunMutation) StartedAt() (r time.Time, exists bool) {
+	v := m.started_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartedAt returns the old "started_at" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldStartedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartedAt: %w", err)
+	}
+	return oldValue.StartedAt, nil
+}
+
+// ClearStartedAt clears the value of the "started_at" field.
+func (m *WorkflowRunMutation) ClearStartedAt() {
+	m.started_at = nil
+	m.clearedFields[workflowrun.FieldStartedAt] = struct{}{}
+}
+
+// StartedAtCleared returns if the "started_at" field was cleared in this mutation.
+func (m *WorkflowRunMutation) StartedAtCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldStartedAt]
+	return ok
+}
+
+// ResetStartedAt resets all changes to the "started_at" field.
+func (m *WorkflowRunMutation) ResetStartedAt() {
+	m.started_at = nil
+	delete(m.clearedFields, workflowrun.FieldStartedAt)
+}
+
+// SetCompletedAt sets the "completed_at" field.
+func (m *WorkflowRunMutation) SetCompletedAt(t time.Time) {
+	m.completed_at = &t
+}
+
+// CompletedAt returns the value of the "completed_at" field in the mutation.
+func (m *WorkflowRunMutation) CompletedAt() (r time.Time, exists bool) {
+	v := m.completed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCompletedAt returns the old "completed_at" field's value of the WorkflowRun entity.
+// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WorkflowRunMutation) OldCompletedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCompletedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCompletedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCompletedAt: %w", err)
+	}
+	return oldValue.CompletedAt, nil
+}
+
+// ClearCompletedAt clears the value of the "completed_at" field.
+func (m *WorkflowRunMutation) ClearCompletedAt() {
+	m.completed_at = nil
+	m.clearedFields[workflowrun.FieldCompletedAt] = struct{}{}
+}
+
+// CompletedAtCleared returns if the "completed_at" field was cleared in this mutation.
+func (m *WorkflowRunMutation) CompletedAtCleared() bool {
+	_, ok := m.clearedFields[workflowrun.FieldCompletedAt]
+	return ok
+}
+
+// ResetCompletedAt resets all changes to the "completed_at" field.
+func (m *WorkflowRunMutation) ResetCompletedAt() {
+	m.completed_at = nil
+	delete(m.clearedFields, workflowrun.FieldCompletedAt)
+}
+
+// Where appends a list predicates to the WorkflowRunMutation builder.
+func (m *WorkflowRunMutation) Where(ps ...predicate.WorkflowRun) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the WorkflowRunMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *WorkflowRunMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.WorkflowRun, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *WorkflowRunMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *WorkflowRunMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (WorkflowRun).
+func (m *WorkflowRunMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *WorkflowRunMutation) Fields() []string {
+	fields := make([]string, 0, 23)
+	if m.tenant_id != nil {
+		fields = append(fields, workflowrun.FieldTenantID)
+	}
+	if m.status != nil {
+		fields = append(fields, workflowrun.FieldStatus)
+	}
+	if m.created_at != nil {
+		fields = append(fields, workflowrun.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, workflowrun.FieldUpdatedAt)
+	}
+	if m.created_by != nil {
+		fields = append(fields, workflowrun.FieldCreatedBy)
+	}
+	if m.updated_by != nil {
+		fields = append(fields, workflowrun.FieldUpdatedBy)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, workflowrun.FieldEnvironmentID)
+	}
+	if m.workflow_definition_id != nil {
+		fields = append(fields, workflowrun.FieldWorkflowDefinitionID)
+	}
+	if m.workflow_definition_version_id != nil {
+		fields = append(fields, workflowrun.FieldWorkflowDefinitionVersionID)
+	}
+	if m.idempotency_key != nil {
+		fields = append(fields, workflowrun.FieldIdempotencyKey)
+	}
+	if m.request_hash != nil {
+		fields = append(fields, workflowrun.FieldRequestHash)
+	}
+	if m.input != nil {
+		fields = append(fields, workflowrun.FieldInput)
+	}
+	if m.concurrency_value != nil {
+		fields = append(fields, workflowrun.FieldConcurrencyValue)
+	}
+	if m.run_status != nil {
+		fields = append(fields, workflowrun.FieldRunStatus)
+	}
+	if m.output != nil {
+		fields = append(fields, workflowrun.FieldOutput)
+	}
+	if m.step_state != nil {
+		fields = append(fields, workflowrun.FieldStepState)
+	}
+	if m.failed_step_id != nil {
+		fields = append(fields, workflowrun.FieldFailedStepID)
+	}
+	if m.failure_reason != nil {
+		fields = append(fields, workflowrun.FieldFailureReason)
+	}
+	if m.failure_message != nil {
+		fields = append(fields, workflowrun.FieldFailureMessage)
+	}
+	if m.temporal_workflow_id != nil {
+		fields = append(fields, workflowrun.FieldTemporalWorkflowID)
+	}
+	if m.temporal_run_id != nil {
+		fields = append(fields, workflowrun.FieldTemporalRunID)
+	}
+	if m.started_at != nil {
+		fields = append(fields, workflowrun.FieldStartedAt)
+	}
+	if m.completed_at != nil {
+		fields = append(fields, workflowrun.FieldCompletedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *WorkflowRunMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case workflowrun.FieldTenantID:
+		return m.TenantID()
+	case workflowrun.FieldStatus:
+		return m.Status()
+	case workflowrun.FieldCreatedAt:
+		return m.CreatedAt()
+	case workflowrun.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case workflowrun.FieldCreatedBy:
+		return m.CreatedBy()
+	case workflowrun.FieldUpdatedBy:
+		return m.UpdatedBy()
+	case workflowrun.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case workflowrun.FieldWorkflowDefinitionID:
+		return m.WorkflowDefinitionID()
+	case workflowrun.FieldWorkflowDefinitionVersionID:
+		return m.WorkflowDefinitionVersionID()
+	case workflowrun.FieldIdempotencyKey:
+		return m.IdempotencyKey()
+	case workflowrun.FieldRequestHash:
+		return m.RequestHash()
+	case workflowrun.FieldInput:
+		return m.Input()
+	case workflowrun.FieldConcurrencyValue:
+		return m.ConcurrencyValue()
+	case workflowrun.FieldRunStatus:
+		return m.RunStatus()
+	case workflowrun.FieldOutput:
+		return m.Output()
+	case workflowrun.FieldStepState:
+		return m.StepState()
+	case workflowrun.FieldFailedStepID:
+		return m.FailedStepID()
+	case workflowrun.FieldFailureReason:
+		return m.FailureReason()
+	case workflowrun.FieldFailureMessage:
+		return m.FailureMessage()
+	case workflowrun.FieldTemporalWorkflowID:
+		return m.TemporalWorkflowID()
+	case workflowrun.FieldTemporalRunID:
+		return m.TemporalRunID()
+	case workflowrun.FieldStartedAt:
+		return m.StartedAt()
+	case workflowrun.FieldCompletedAt:
+		return m.CompletedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *WorkflowRunMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case workflowrun.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case workflowrun.FieldStatus:
+		return m.OldStatus(ctx)
+	case workflowrun.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case workflowrun.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case workflowrun.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case workflowrun.FieldUpdatedBy:
+		return m.OldUpdatedBy(ctx)
+	case workflowrun.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case workflowrun.FieldWorkflowDefinitionID:
+		return m.OldWorkflowDefinitionID(ctx)
+	case workflowrun.FieldWorkflowDefinitionVersionID:
+		return m.OldWorkflowDefinitionVersionID(ctx)
+	case workflowrun.FieldIdempotencyKey:
+		return m.OldIdempotencyKey(ctx)
+	case workflowrun.FieldRequestHash:
+		return m.OldRequestHash(ctx)
+	case workflowrun.FieldInput:
+		return m.OldInput(ctx)
+	case workflowrun.FieldConcurrencyValue:
+		return m.OldConcurrencyValue(ctx)
+	case workflowrun.FieldRunStatus:
+		return m.OldRunStatus(ctx)
+	case workflowrun.FieldOutput:
+		return m.OldOutput(ctx)
+	case workflowrun.FieldStepState:
+		return m.OldStepState(ctx)
+	case workflowrun.FieldFailedStepID:
+		return m.OldFailedStepID(ctx)
+	case workflowrun.FieldFailureReason:
+		return m.OldFailureReason(ctx)
+	case workflowrun.FieldFailureMessage:
+		return m.OldFailureMessage(ctx)
+	case workflowrun.FieldTemporalWorkflowID:
+		return m.OldTemporalWorkflowID(ctx)
+	case workflowrun.FieldTemporalRunID:
+		return m.OldTemporalRunID(ctx)
+	case workflowrun.FieldStartedAt:
+		return m.OldStartedAt(ctx)
+	case workflowrun.FieldCompletedAt:
+		return m.OldCompletedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown WorkflowRun field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowRunMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case workflowrun.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case workflowrun.FieldStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case workflowrun.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case workflowrun.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case workflowrun.FieldCreatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case workflowrun.FieldUpdatedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedBy(v)
+		return nil
+	case workflowrun.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case workflowrun.FieldWorkflowDefinitionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkflowDefinitionID(v)
+		return nil
+	case workflowrun.FieldWorkflowDefinitionVersionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkflowDefinitionVersionID(v)
+		return nil
+	case workflowrun.FieldIdempotencyKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIdempotencyKey(v)
+		return nil
+	case workflowrun.FieldRequestHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestHash(v)
+		return nil
+	case workflowrun.FieldInput:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInput(v)
+		return nil
+	case workflowrun.FieldConcurrencyValue:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConcurrencyValue(v)
+		return nil
+	case workflowrun.FieldRunStatus:
+		v, ok := value.(types.WorkflowRunStatus)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRunStatus(v)
+		return nil
+	case workflowrun.FieldOutput:
+		v, ok := value.(types.WorkflowRunOutput)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOutput(v)
+		return nil
+	case workflowrun.FieldStepState:
+		v, ok := value.(types.WorkflowStepStates)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStepState(v)
+		return nil
+	case workflowrun.FieldFailedStepID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFailedStepID(v)
+		return nil
+	case workflowrun.FieldFailureReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFailureReason(v)
+		return nil
+	case workflowrun.FieldFailureMessage:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFailureMessage(v)
+		return nil
+	case workflowrun.FieldTemporalWorkflowID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTemporalWorkflowID(v)
+		return nil
+	case workflowrun.FieldTemporalRunID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTemporalRunID(v)
+		return nil
+	case workflowrun.FieldStartedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartedAt(v)
+		return nil
+	case workflowrun.FieldCompletedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCompletedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRun field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *WorkflowRunMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *WorkflowRunMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *WorkflowRunMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown WorkflowRun numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *WorkflowRunMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(workflowrun.FieldCreatedBy) {
+		fields = append(fields, workflowrun.FieldCreatedBy)
+	}
+	if m.FieldCleared(workflowrun.FieldUpdatedBy) {
+		fields = append(fields, workflowrun.FieldUpdatedBy)
+	}
+	if m.FieldCleared(workflowrun.FieldEnvironmentID) {
+		fields = append(fields, workflowrun.FieldEnvironmentID)
+	}
+	if m.FieldCleared(workflowrun.FieldInput) {
+		fields = append(fields, workflowrun.FieldInput)
+	}
+	if m.FieldCleared(workflowrun.FieldConcurrencyValue) {
+		fields = append(fields, workflowrun.FieldConcurrencyValue)
+	}
+	if m.FieldCleared(workflowrun.FieldOutput) {
+		fields = append(fields, workflowrun.FieldOutput)
+	}
+	if m.FieldCleared(workflowrun.FieldStepState) {
+		fields = append(fields, workflowrun.FieldStepState)
+	}
+	if m.FieldCleared(workflowrun.FieldFailedStepID) {
+		fields = append(fields, workflowrun.FieldFailedStepID)
+	}
+	if m.FieldCleared(workflowrun.FieldFailureReason) {
+		fields = append(fields, workflowrun.FieldFailureReason)
+	}
+	if m.FieldCleared(workflowrun.FieldFailureMessage) {
+		fields = append(fields, workflowrun.FieldFailureMessage)
+	}
+	if m.FieldCleared(workflowrun.FieldTemporalRunID) {
+		fields = append(fields, workflowrun.FieldTemporalRunID)
+	}
+	if m.FieldCleared(workflowrun.FieldStartedAt) {
+		fields = append(fields, workflowrun.FieldStartedAt)
+	}
+	if m.FieldCleared(workflowrun.FieldCompletedAt) {
+		fields = append(fields, workflowrun.FieldCompletedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *WorkflowRunMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *WorkflowRunMutation) ClearField(name string) error {
+	switch name {
+	case workflowrun.FieldCreatedBy:
+		m.ClearCreatedBy()
+		return nil
+	case workflowrun.FieldUpdatedBy:
+		m.ClearUpdatedBy()
+		return nil
+	case workflowrun.FieldEnvironmentID:
+		m.ClearEnvironmentID()
+		return nil
+	case workflowrun.FieldInput:
+		m.ClearInput()
+		return nil
+	case workflowrun.FieldConcurrencyValue:
+		m.ClearConcurrencyValue()
+		return nil
+	case workflowrun.FieldOutput:
+		m.ClearOutput()
+		return nil
+	case workflowrun.FieldStepState:
+		m.ClearStepState()
+		return nil
+	case workflowrun.FieldFailedStepID:
+		m.ClearFailedStepID()
+		return nil
+	case workflowrun.FieldFailureReason:
+		m.ClearFailureReason()
+		return nil
+	case workflowrun.FieldFailureMessage:
+		m.ClearFailureMessage()
+		return nil
+	case workflowrun.FieldTemporalRunID:
+		m.ClearTemporalRunID()
+		return nil
+	case workflowrun.FieldStartedAt:
+		m.ClearStartedAt()
+		return nil
+	case workflowrun.FieldCompletedAt:
+		m.ClearCompletedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRun nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *WorkflowRunMutation) ResetField(name string) error {
+	switch name {
+	case workflowrun.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case workflowrun.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case workflowrun.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case workflowrun.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case workflowrun.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case workflowrun.FieldUpdatedBy:
+		m.ResetUpdatedBy()
+		return nil
+	case workflowrun.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case workflowrun.FieldWorkflowDefinitionID:
+		m.ResetWorkflowDefinitionID()
+		return nil
+	case workflowrun.FieldWorkflowDefinitionVersionID:
+		m.ResetWorkflowDefinitionVersionID()
+		return nil
+	case workflowrun.FieldIdempotencyKey:
+		m.ResetIdempotencyKey()
+		return nil
+	case workflowrun.FieldRequestHash:
+		m.ResetRequestHash()
+		return nil
+	case workflowrun.FieldInput:
+		m.ResetInput()
+		return nil
+	case workflowrun.FieldConcurrencyValue:
+		m.ResetConcurrencyValue()
+		return nil
+	case workflowrun.FieldRunStatus:
+		m.ResetRunStatus()
+		return nil
+	case workflowrun.FieldOutput:
+		m.ResetOutput()
+		return nil
+	case workflowrun.FieldStepState:
+		m.ResetStepState()
+		return nil
+	case workflowrun.FieldFailedStepID:
+		m.ResetFailedStepID()
+		return nil
+	case workflowrun.FieldFailureReason:
+		m.ResetFailureReason()
+		return nil
+	case workflowrun.FieldFailureMessage:
+		m.ResetFailureMessage()
+		return nil
+	case workflowrun.FieldTemporalWorkflowID:
+		m.ResetTemporalWorkflowID()
+		return nil
+	case workflowrun.FieldTemporalRunID:
+		m.ResetTemporalRunID()
+		return nil
+	case workflowrun.FieldStartedAt:
+		m.ResetStartedAt()
+		return nil
+	case workflowrun.FieldCompletedAt:
+		m.ResetCompletedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown WorkflowRun field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *WorkflowRunMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *WorkflowRunMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *WorkflowRunMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *WorkflowRunMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *WorkflowRunMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *WorkflowRunMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *WorkflowRunMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown WorkflowRun unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *WorkflowRunMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown WorkflowRun edge %s", name)
 }

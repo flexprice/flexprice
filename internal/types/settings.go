@@ -41,7 +41,7 @@ const (
 	SettingKeyRevenueAnalyticsConfig      SettingKey = "revenue_analytics_config"
 	SettingKeyUsageAlertConfig            SettingKey = "usage_alert_config"
 	SettingKeyTaxConfig                   SettingKey = "tax_config"
-	SettingKeyFlowsConfig                 SettingKey = "flows_config"
+	SettingKeyWorkflowsConfig             SettingKey = "workflows_config"
 	SettingKeyRevenueRecognitionConfig    SettingKey = "revenue_recognition_config"
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
@@ -82,7 +82,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyCustomCurrencyConfig,
 		SettingKeyRevenueAnalyticsConfig,
 		SettingKeyUsageAlertConfig,
-		SettingKeyFlowsConfig,
+		SettingKeyWorkflowsConfig,
 		SettingKeyTaxConfig,
 		SettingKeyRevenueRecognitionConfig,
 		SettingKeyBillingEntityConfig,
@@ -935,10 +935,10 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{},
 			Description:  "Logo and icon image keys of the environment; set only by the environment branding endpoints",
 		},
-		SettingKeyFlowsConfig: {
-			Key:          SettingKeyFlowsConfig,
+		SettingKeyWorkflowsConfig: {
+			Key:          SettingKeyWorkflowsConfig,
 			DefaultValue: map[string]interface{}{"enabled": false},
-			Description:  "Turns flows on for this environment",
+			Description:  "Turns workflows on for this environment",
 		},
 	}, nil
 }
@@ -1171,8 +1171,8 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
-	case SettingKeyFlowsConfig:
-		cfg, err := utils.ToStruct[FlowsConfig](value)
+	case SettingKeyWorkflowsConfig:
+		cfg, err := utils.ToStruct[WorkflowsConfig](value)
 		if err != nil {
 			return err
 		}
@@ -1415,12 +1415,12 @@ func (f FeatureFlag) Validate() error {
 	return nil
 }
 
-// FlowsConfig turns flows on for an environment.
-type FlowsConfig struct {
+// WorkflowsConfig turns workflows on for an environment.
+type WorkflowsConfig struct {
 	Enabled bool `json:"enabled"`
 }
 
-func (c FlowsConfig) Validate() error {
+func (c WorkflowsConfig) Validate() error {
 	return nil
 }
 

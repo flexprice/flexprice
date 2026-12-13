@@ -79,7 +79,7 @@ type Configuration struct {
 	Assets                 AssetsConfig                 `mapstructure:"assets" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
 	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
-	Flows                  FlowsConfig                  `mapstructure:"flows" validate:"omitempty"`
+	Workflows              WorkflowsConfig              `mapstructure:"workflows" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
 	RawEventsReprocessing  RawEventsReprocessingConfig  `mapstructure:"raw_events_reprocessing" validate:"required"`
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
@@ -1524,8 +1524,8 @@ func (c FeatureConfigs) Validate() error {
 	return nil
 }
 
-// FlowsConfig gates flows in this region; off rejects every flow request and aborts running flows.
-type FlowsConfig struct {
+// WorkflowsConfig gates workflows in this region; off rejects every workflow request and aborts running workflows.
+type WorkflowsConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 }
 
@@ -1632,7 +1632,7 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("email_events.enabled", true)
 	v.SetDefault("email_events.consumer_group", "email-events-consumer")
 	v.SetDefault("email_events.rate_limit", 10)
-	v.SetDefault("flows.enabled", false)
+	v.SetDefault("workflows.enabled", false)
 
 	// Step 5: Read the YAML file
 	if err := v.ReadInConfig(); err != nil {

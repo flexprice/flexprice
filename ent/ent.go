@@ -49,9 +49,6 @@ import (
 	"github.com/flexprice/flexprice/ent/environment"
 	"github.com/flexprice/flexprice/ent/eventdeletionrequest"
 	"github.com/flexprice/flexprice/ent/feature"
-	"github.com/flexprice/flexprice/ent/flow"
-	"github.com/flexprice/flexprice/ent/flowrun"
-	"github.com/flexprice/flexprice/ent/flowversion"
 	"github.com/flexprice/flexprice/ent/fxrate"
 	"github.com/flexprice/flexprice/ent/group"
 	"github.com/flexprice/flexprice/ent/hostedinvoicetoken"
@@ -95,7 +92,10 @@ import (
 	"github.com/flexprice/flexprice/ent/user"
 	"github.com/flexprice/flexprice/ent/wallet"
 	"github.com/flexprice/flexprice/ent/wallettransaction"
+	"github.com/flexprice/flexprice/ent/workflowdefinition"
+	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
+	"github.com/flexprice/flexprice/ent/workflowrun"
 )
 
 // ent aliases to avoid import conflicts in user's code.
@@ -194,9 +194,6 @@ func checkColumn(t, c string) error {
 			eventdeletionrequest.Table:             eventdeletionrequest.ValidColumn,
 			fxrate.Table:                           fxrate.ValidColumn,
 			feature.Table:                          feature.ValidColumn,
-			flow.Table:                             flow.ValidColumn,
-			flowrun.Table:                          flowrun.ValidColumn,
-			flowversion.Table:                      flowversion.ValidColumn,
 			group.Table:                            group.ValidColumn,
 			hostedinvoicetoken.Table:               hostedinvoicetoken.ValidColumn,
 			incomingwebhookevent.Table:             incomingwebhookevent.ValidColumn,
@@ -239,7 +236,10 @@ func checkColumn(t, c string) error {
 			user.Table:                             user.ValidColumn,
 			wallet.Table:                           wallet.ValidColumn,
 			wallettransaction.Table:                wallettransaction.ValidColumn,
+			workflowdefinition.Table:               workflowdefinition.ValidColumn,
+			workflowdefinitionversion.Table:        workflowdefinitionversion.ValidColumn,
 			workflowexecution.Table:                workflowexecution.ValidColumn,
+			workflowrun.Table:                      workflowrun.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

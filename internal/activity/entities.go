@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/feature"
-	"github.com/flexprice/flexprice/internal/domain/flow"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/paymentmethod"
@@ -17,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/refund"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -111,15 +111,15 @@ func Registrations() *Registry {
 			Label:    []string{"invoice_label"},
 		},
 		Registration{
-			EntityType: types.SystemEntityTypeFlow, EntName: "Flow",
-			Snapshot: snapshotOf(flow.FromEnt),
+			EntityType: types.SystemEntityTypeWorkflowDefinition, EntName: "Workflow",
+			Snapshot: snapshotOf(workflowdefinition.FromEnt),
 			Label:    []string{"name", "lookup_key"},
-			Actions:  []Action{FlowArchived},
+			Actions:  []Action{WorkflowDefinitionArchived},
 		},
 		Registration{
-			EntityType: types.SystemEntityTypeFlowVersion, EntName: "FlowVersion",
-			Snapshot: snapshotOf(flow.VersionFromEnt),
-			Label:    []string{"flow_id"},
+			EntityType: types.SystemEntityTypeWorkflowDefinitionVersion, EntName: "WorkflowDefinitionVersion",
+			Snapshot: snapshotOf(workflowdefinition.VersionFromEnt),
+			Label:    []string{"workflow_definition_id"},
 		},
 	)
 	if err != nil {
