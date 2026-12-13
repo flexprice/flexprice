@@ -259,10 +259,7 @@ func (s *billingService) adjustMeterUsageGrants(
 	case types.EntitlementGrantMeasureAmount:
 		// Already money — zero the qty so aggregation doesn't double-count.
 		if matchingCharge.Price != nil {
-			billable := res.Overage
-			if outside.IsPositive() {
-				billable = billable.Add(priceService.CalculateCost(ctx, matchingCharge.Price, outside))
-			}
+			billable := res.Overage.Add(priceService.CalculateCost(ctx, matchingCharge.Price, outside))
 			matchingCharge.SetAmountWithCurrencyPrecision(billable, matchingCharge.Price.Currency)
 		} else {
 			matchingCharge.SetAmountDecimal(res.Overage)
@@ -321,6 +318,9 @@ func (s *billingService) usageOutsideGrants(
 	sub *subscription.Subscription,
 	extCustomerIDs []string,
 ) (decimal.Decimal, error) {
+	if !window.End.After(window.Start) {
+		return decimal.Zero, nil
+	}
 	covered := make([]TimeInterval, 0, len(grants))
 	for _, g := range grants {
 		if g != nil {

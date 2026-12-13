@@ -1116,7 +1116,7 @@ func TestAdjustMeterUsageGrants_UnlimitedGrantCoversOnlyItsWindow(t *testing.T) 
 }
 
 func TestAdjustMeterUsageGrants_UsageOutsideGrantWindowsBills(t *testing.T) {
-	// FLE-1830: two daily grants with a gap day between them and nothing after the second.
+	// Two daily grants with a gap day between them and nothing after the second.
 	// Usage in no window has no grant to cover it, so it bills at the line price next to the overage.
 	d1 := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	d3 := d1.Add(48 * time.Hour)
@@ -1147,6 +1147,21 @@ func TestAdjustMeterUsageGrants_GrantsCoveringTheLineNeverQueryOutside(t *testin
 	}
 	got := billSplit(t, newTestBillingService(), nil, grants, []lineUsage{{start: splitT0, end: splitT2, usage: decimal.NewFromInt(230)}})
 	require.True(t, got[0].Equal(decimal.NewFromInt(50)), "billed %s, want 50", got[0])
+}
+
+func TestAdjustMeterUsageGrants_OutsideReadFailureLeavesChargeUntouched(t *testing.T) {
+	// The overage comes from line usage, but the gap after the grant needs ClickHouse; with no usage repo that read fails.
+	mid := splitT0.Add(10 * 24 * time.Hour)
+	grants := []*entitlementgrant.EntitlementGrant{windowedGrant(100, 150, splitT0, mid, types.EntitlementGrantMeasureQuantity)}
+	c := charge(flatPrice(1))
+	c.Amount = 1000
+	_, applied, err := newTestBillingService().adjustMeterUsageGrants(context.Background(), linItem(false, false), c, grants,
+		newTestPriceService(), nil, nil, []string{"cust_ext"}, []lineUsage{{start: splitT0, end: splitT2, usage: decimal.NewFromInt(150)}},
+		TimeInterval{Start: splitT0, End: splitT2})
+	require.Error(t, err)
+	require.False(t, applied)
+	require.Equal(t, float64(1000), c.Quantity)
+	require.Equal(t, float64(1000), c.Amount)
 }
 
 // Events that land after the last alert evaluation reach a feature grant's stored usage before billing.
