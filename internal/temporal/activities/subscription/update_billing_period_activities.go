@@ -600,15 +600,30 @@ func (s *BillingActivities) ProcessPendingPlanChangesActivity(
 			"subscription_id", sub.ID)
 	}
 
-	// A decline changes the subscription's status only after scheduled changes can run.
-	if err := s.subscriptionService.ApplyRenewalPaymentGateAtRollover(ctx, sub); err != nil {
-		return nil, err
-	}
-
 	return &subscriptionModels.ProcessPendingPlanChangesActivityOutput{
 		Success:    true,
 		WasChanged: wasChanged,
 	}, nil
+}
+
+func (s *BillingActivities) ApplyRenewalPaymentGateActivity(
+	ctx context.Context,
+	input subscriptionModels.ProcessSubscriptionBillingWorkflowInput,
+) error {
+	if err := input.Validate(); err != nil {
+		return err
+	}
+
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
+	ctx = types.SetUserID(ctx, input.UserID)
+	ctx = types.WithForceWriter(ctx)
+
+	sub, err := s.serviceParams.SubRepo.Get(ctx, input.SubscriptionID)
+	if err != nil {
+		return err
+	}
+	return s.subscriptionService.ApplyRenewalPaymentGateAtRollover(ctx, sub)
 }
 
 // executeScheduledPlanChange executes a scheduled plan change

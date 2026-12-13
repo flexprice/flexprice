@@ -21,19 +21,12 @@ const (
 	ActivityUpdateCurrentPeriod    = "UpdateCurrentPeriodActivity"
 	ActivityCheckCancellation      = "CheckCancellationActivity"
 	ActivityProcessPlanChange      = "ProcessPendingPlanChangesActivity"
+	ActivityApplyRenewalGate       = "ApplyRenewalPaymentGateActivity"
 	// Activity from invoice package
 	ActivityTriggerInvoiceWorkflow = "TriggerInvoiceWorkflowActivity"
 )
 
-// ProcessSubscriptionBillingWorkflow processes a subscription billing workflow
-// This workflow orchestrates the subscription billing period processing:
-// 1. Check if subscription is draft
-// 2. Calculate billing periods up to current time
-// 3. For each period (except the last), create draft invoice
-// 4. Check for cancellation
-// 5. Process pending plan changes at period end
-// 6. Update subscription to new current period
-// 7. Trigger invoice workflows for processing (fire-and-forget)
+// ProcessSubscriptionBillingWorkflow rolls subscription periods and triggers invoice processing.
 func ProcessSubscriptionBillingWorkflow(
 	ctx workflow.Context,
 	input subscriptionModels.ProcessSubscriptionBillingWorkflowInput,
@@ -255,7 +248,7 @@ func ProcessSubscriptionBillingWorkflow(
 		// next boundary, by which point the schedule is stale. Retry this step only.
 		// A terminal failure is returned non-retryable by the activity, so it stops
 		// immediately rather than burning attempts.
-		planChangeCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		planAndPaymentCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 			StartToCloseTimeout: 10 * time.Minute,
 			RetryPolicy: &temporal.RetryPolicy{
 				InitialInterval:    5 * time.Second,
@@ -265,7 +258,7 @@ func ProcessSubscriptionBillingWorkflow(
 			},
 		})
 
-		err = workflow.ExecuteActivity(planChangeCtx, ActivityProcessPlanChange, planChangeInput).Get(planChangeCtx, &planChangeOutput)
+		err = workflow.ExecuteActivity(planAndPaymentCtx, ActivityProcessPlanChange, planChangeInput).Get(planAndPaymentCtx, &planChangeOutput)
 		if err != nil {
 			// Log error but don't fail the workflow - plan changes can be retried
 			logger.Warn("Failed to process pending plan changes, but continuing",
@@ -276,6 +269,16 @@ func ProcessSubscriptionBillingWorkflow(
 			logger.Info("Processed pending plan changes",
 				"subscription_id", input.SubscriptionID,
 				"was_changed", planChangeOutput.WasChanged)
+		}
+
+		// A decline applies even when a plan change fails, after any plan-change retries finish.
+		if workflow.GetVersion(ctx, "apply-renewal-payment-gate-after-plan-change", workflow.DefaultVersion, 1) == 1 {
+			if err := workflow.ExecuteActivity(planAndPaymentCtx, ActivityApplyRenewalGate, input).Get(planAndPaymentCtx, nil); err != nil {
+				logger.Error("Failed to apply renewal payment gate",
+					"error", err,
+					"subscription_id", input.SubscriptionID)
+				searchattr.UpsertFailureSearchAttributes(ctx, ActivityApplyRenewalGate, err, input.SubscriptionID)
+			}
 		}
 	} else {
 		logger.Info("Step 6: Skipping plan change processing (subscription is cancelled)",

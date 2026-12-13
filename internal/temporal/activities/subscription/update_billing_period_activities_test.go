@@ -506,6 +506,19 @@ func (s *BillingActivitiesSuite) TestDeclinedRenewalGatesAfterScheduledPlanChang
 	updated, err := stores.SubscriptionRepo.Get(ctx, sub.ID)
 	s.Require().NoError(err)
 	s.Equal(target.ID, updated.PlanID)
+	s.Equal(types.SubscriptionStatusActive, updated.SubscriptionStatus)
+
+	s.Require().NoError(s.activities.ApplyRenewalPaymentGateActivity(ctx, subscriptionModels.ProcessSubscriptionBillingWorkflowInput{
+		SubscriptionID: sub.ID,
+		TenantID:       types.GetTenantID(ctx),
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		UserID:         types.GetUserID(ctx),
+		PeriodStart:    x,
+		PeriodEnd:      y,
+	}))
+	updated, err = stores.SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(target.ID, updated.PlanID)
 	s.Equal(types.SubscriptionStatusIncomplete, updated.SubscriptionStatus)
 }
 
