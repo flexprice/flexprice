@@ -5042,8 +5042,14 @@ func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, fi
 	return s.GetInvoice(ctx, id)
 }
 
-// RecalculateInvoice voids a subscription invoice and links its replacement for the same period.
-// If replacement creation fails, the original stays voided and can be retried.
+// RecalculateInvoice voids the subscription invoice (if not already voided) and creates a
+// fresh replacement invoice covering the same billing period. It validates that:
+//   - The invoice is of type SUBSCRIPTION
+//   - The invoice has never been recalculated (RecalculatedInvoiceID == nil)
+//
+// If voiding succeeds but the replacement invoice fails to create, the invoice is left voided —
+// that's the safe terminal state; it is not un-voided, so this is logged as an error for manual retry.
+// On success it links the original voided invoice to the new invoice via RecalculatedInvoiceID.
 func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
 	s.Logger.Info(ctx, "recalculating invoice", "invoice_id", id)
 
