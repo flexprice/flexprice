@@ -1797,11 +1797,11 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		}
 
 		if billingReason == types.InvoiceBillingReasonSubscriptionCycle && len(classification.NextPeriodAdvance) > 0 {
-			covered, err := s.hasRenewalCoverage(ctx, sub, nextPeriodStart)
+			omit, err := s.shouldOmitCycleAdvanceCharges(ctx, sub, nextPeriodStart)
 			if err != nil {
 				return nil, err
 			}
-			if covered {
+			if omit {
 				classification.NextPeriodAdvance = nil
 			}
 		}
@@ -2014,24 +2014,30 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 	return s.mergeGroupedInvoicingChildren(ctx, sub, invReq, params)
 }
 
-func (s *billingService) hasRenewalCoverage(ctx context.Context, sub *subscription.Subscription, start time.Time) (bool, error) {
+func (s *billingService) shouldOmitCycleAdvanceCharges(ctx context.Context, sub *subscription.Subscription, start time.Time) (bool, error) {
+	periodOpen := clock.Now().Before(start)
+	if periodOpen {
+		config, err := GetSetting[types.SubscriptionConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeySubscriptionConfig)
+		if err != nil {
+			return false, err
+		}
+		if config.RenewalInvoiceLeadDays > 0 {
+			return true, nil
+		}
+	}
 	ownerID := sub.ID
 	if sub.SubscriptionType == types.SubscriptionTypeGroupedInvoicing && sub.ParentSubscriptionID != nil {
 		ownerID = *sub.ParentSubscriptionID
 	}
-	return hasRenewalCoverageForOwner(ctx, s.ServiceParams, ownerID, start)
-}
-
-func hasRenewalCoverageForOwner(ctx context.Context, params ServiceParams, ownerID string, start time.Time) (bool, error) {
-	renewal, err := findRenewalInvoice(ctx, params.InvoiceRepo, ownerID, start)
+	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, ownerID, start)
 	if err != nil || renewal == nil {
 		return false, err
 	}
 	// At rollover, wait for a calculation that already took the renewal lock.
-	if !clock.Now().Before(start) &&
+	if !periodOpen &&
 		(renewal.InvoiceStatus == types.InvoiceStatusDraft || renewal.InvoiceStatus == types.InvoiceStatusSkipped) {
-		err = params.DB.WithTx(ctx, func(txCtx context.Context) error {
-			locked, err := params.InvoiceRepo.GetForUpdate(txCtx, renewal.ID)
+		err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+			locked, err := s.InvoiceRepo.GetForUpdate(txCtx, renewal.ID)
 			if err == nil {
 				renewal = locked
 			}

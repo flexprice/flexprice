@@ -57,3 +57,8 @@ Let `[W, X)` be the closing period and `[X, Y)` the next period.
 - Check an existing cycle draft, an interrupted renewal at `X`, an empty renewal, a voided issued renewal, and an invoice awaiting manual finalization.
 - Check payment before and after `X`, an outstanding cycle balance alongside a renewal, and the existing due-date and grace rules.
 - Check upgrades and downgrades after issuance follow the usual subscription change flow while the renewal keeps its charges.
+
+## 8. Decisions
+
+- **Payment gating.** For a payment-gated subscription, a renewal invoice with computed advance charges is the only invoice used to gate access and recurring wallet credits for that period. Paying the renewal can restore access and release those credits while the closing cycle's usage balance is still outstanding. The cycle balance remains payable. When the cycle bills the advance charges, its existing payment rules apply.
+- **Open cycle drafts.** The cycle draft calculation also reads the lead-days setting. While the period is open, positive lead days keep the next period's advance charges out of the draft, including when an existing draft is recomputed. At rollover, the fallback in section 4 applies.

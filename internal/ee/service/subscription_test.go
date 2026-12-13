@@ -12081,23 +12081,22 @@ func (r laggingRenewalInvoiceRepo) List(ctx context.Context, filter *types.Invoi
 
 func (s *SubscriptionServiceSuite) TestCycleAdvanceChargesAfterRenewalWindow() {
 	for _, tt := range []struct {
-		name       string
-		status     types.InvoiceStatus
-		computed   bool
-		covers     bool
-		precompute bool
+		name     string
+		status   types.InvoiceStatus
+		computed bool
+		covers   bool
 	}{
 		{name: "missed"},
 		{name: "interrupted", status: types.InvoiceStatusDraft},
 		{name: "empty", status: types.InvoiceStatusSkipped, computed: true},
 		{name: "manual finalization pending", status: types.InvoiceStatusDraft, computed: true, covers: true},
-		{name: "refresh a precomputed cycle draft before manual finalization", status: types.InvoiceStatusFinalized, computed: true, covers: true, precompute: true},
 		{name: "finalized", status: types.InvoiceStatusFinalized, computed: true, covers: true},
 		{name: "voided after computation", status: types.InvoiceStatusVoided, computed: true, covers: true},
 		{name: "voided before computation", status: types.InvoiceStatusVoided},
 	} {
 		s.Run(tt.name, func() {
 			ctx := s.GetContext()
+			s.createRenewalLeadDaysSetting(ctx, 5)
 			sub := s.createRenewalTestSubscription(ctx, -24*time.Hour, s.testData.prices.fixedMonthly)
 			params := s.service.(*subscriptionService).ServiceParams
 			params.InvoiceRepo = laggingRenewalInvoiceRepo{Repository: params.InvoiceRepo}
@@ -12109,15 +12108,6 @@ func (s *SubscriptionServiceSuite) TestCycleAdvanceChargesAfterRenewalWindow() {
 				ReferencePoint: types.ReferencePointPeriodEnd,
 			})
 			s.Require().NoError(err)
-			if tt.precompute {
-				initial, skipped, err := svc.ComputeInvoice(ctx, cycle.ID, nil)
-				s.Require().NoError(err)
-				s.False(skipped)
-				s.True(initial.Subtotal.IsPositive())
-				initial.LastComputedAt = lo.ToPtr(sub.CurrentPeriodEnd.Add(-2 * time.Hour))
-				s.Require().NoError(params.InvoiceRepo.Update(ctx, initial))
-			}
-
 			if tt.status != "" {
 				s.createRenewalTestInvoice(ctx, sub, tt.status)
 				if tt.computed {
@@ -12127,20 +12117,36 @@ func (s *SubscriptionServiceSuite) TestCycleAdvanceChargesAfterRenewalWindow() {
 				}
 			}
 
-			if tt.precompute {
-				s.Require().NoError(svc.FinalizeInvoice(ctx, cycle.ID, dto.FinalizeInvoiceRequest{}))
-				inv, err := params.InvoiceRepo.Get(ctx, cycle.ID)
-				s.Require().NoError(err)
-				s.Equal(types.InvoiceStatusSkipped, inv.InvoiceStatus)
-				s.True(inv.Subtotal.IsZero())
-				return
-			}
 			inv, skipped, err := svc.ComputeInvoice(ctx, cycle.ID, nil)
 			s.Require().NoError(err)
 			s.Equal(tt.covers, skipped)
 			s.Equal(tt.covers, inv.Subtotal.IsZero())
 		})
 	}
+}
+
+func (s *SubscriptionServiceSuite) TestOpenCycleDraftUsesRenewalLeadDays() {
+	ctx := s.GetContext()
+	sub := s.createRenewalTestSubscription(ctx, 24*time.Hour, s.testData.prices.fixedMonthly)
+	svc := NewInvoiceService(s.service.(*subscriptionService).ServiceParams)
+	draft, skipped, err := svc.GetOrComputeCurrentPeriodDraft(ctx, sub)
+	s.Require().NoError(err)
+	s.Require().False(skipped)
+	s.True(draft.Subtotal.IsPositive())
+
+	s.createRenewalLeadDaysSetting(ctx, 5)
+	recomputed, skipped, err := svc.GetOrComputeCurrentPeriodDraft(ctx, sub)
+	s.Require().NoError(err)
+	s.True(skipped)
+	s.Equal(draft.ID, recomputed.ID)
+	s.True(recomputed.Subtotal.IsZero())
+
+	second := s.createRenewalTestSubscription(ctx, 24*time.Hour, s.testData.prices.fixedMonthly)
+	newDraft, skipped, err := svc.GetOrComputeCurrentPeriodDraft(ctx, second)
+	s.Require().NoError(err)
+	s.True(skipped)
+	s.True(newDraft.Subtotal.IsZero())
+	s.Empty(s.listRenewalInvoices(ctx, second.ID))
 }
 
 func (s *SubscriptionServiceSuite) TestRenewalIncludesSavedFutureLines() {
@@ -12201,7 +12207,7 @@ func (s *SubscriptionServiceSuite) TestParentRenewalIncludesContinuingGroupedChi
 	s.True(invoices[0].Subtotal.Equal(decimal.NewFromInt(20)), "subtotal %s", invoices[0].Subtotal)
 }
 
-func (s *SubscriptionServiceSuite) TestRenewalPaymentRespectsCurrentPeriodAndCycleBalance() {
+func (s *SubscriptionServiceSuite) TestRenewalPaymentControlsStatusWithUnpaidCycleUsage() {
 	ctx := s.GetContext()
 	sub := s.createRenewalTestSubscription(ctx, 3*24*time.Hour, s.testData.prices.fixedMonthly)
 	sub.PaymentBehavior = string(types.PaymentBehaviorAllowIncomplete)
@@ -12252,10 +12258,6 @@ func (s *SubscriptionServiceSuite) TestRenewalPaymentRespectsCurrentPeriodAndCyc
 	s.True(gated, "failed renewal also holds a weekly grant within the billing period")
 	s.Require().NoError(s.service.MarkSubscriptionIncomplete(ctx, renewal.ID))
 	s.Equal(types.SubscriptionStatusActive, state())
-	ids, err := stores.SubscriptionRepo.MarkOverdueGatedSubscriptionsIncomplete(ctx, x.AddDate(0, 0, 11), 10)
-	s.Require().NoError(err)
-	s.Contains(ids, sub.ID)
-	s.Equal(types.SubscriptionStatusIncomplete, state())
 
 	cycle := &invoice.Invoice{
 		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
@@ -12268,27 +12270,31 @@ func (s *SubscriptionServiceSuite) TestRenewalPaymentRespectsCurrentPeriodAndCyc
 		Currency:        "usd",
 		PeriodStart:     lo.ToPtr(x.AddDate(0, -1, 0)),
 		PeriodEnd:       &x,
+		DueDate:         &x,
 		AmountRemaining: decimal.NewFromInt(10),
 		BaseModel:       types.GetDefaultBaseModel(ctx),
 	}
 	s.Require().NoError(stores.InvoiceRepo.Create(ctx, cycle))
+	s.Require().NoError(s.service.MarkSubscriptionIncomplete(ctx, cycle.ID))
+	s.Equal(types.SubscriptionStatusActive, state(), "a failed cycle debit cannot set renewal status")
+	ids, err := stores.SubscriptionRepo.MarkOverdueGatedSubscriptionsIncomplete(ctx, x.AddDate(0, 0, 3), 10)
+	s.Require().NoError(err)
+	s.NotContains(ids, sub.ID)
+	s.Equal(types.SubscriptionStatusActive, state(), "cycle usage cannot shorten renewal grace")
+
+	ids, err = stores.SubscriptionRepo.MarkOverdueGatedSubscriptionsIncomplete(ctx, x.AddDate(0, 0, 11), 10)
+	s.Require().NoError(err)
+	s.Contains(ids, sub.ID)
+	s.Equal(types.SubscriptionStatusIncomplete, state())
+
 	renewal.AmountRemaining = decimal.Zero
 	renewal.PaymentStatus = types.PaymentStatusSucceeded
 	s.Require().NoError(stores.InvoiceRepo.Update(ctx, renewal))
 	s.Require().NoError(s.service.HandleSubscriptionActivatingInvoicePaid(ctx, renewal))
-	s.Equal(types.SubscriptionStatusIncomplete, state())
+	s.Equal(types.SubscriptionStatusActive, state(), "unpaid cycle usage does not hold activation")
 	gated, err = grants.ShouldGateApplicationOnPayment(ctx, sub, cga)
 	s.Require().NoError(err)
-	s.True(gated, "the unpaid cycle still holds the grant")
-
-	cycle.AmountRemaining = decimal.Zero
-	cycle.PaymentStatus = types.PaymentStatusSucceeded
-	s.Require().NoError(stores.InvoiceRepo.Update(ctx, cycle))
-	s.Require().NoError(s.service.HandleSubscriptionActivatingInvoicePaid(ctx, cycle))
-	s.Equal(types.SubscriptionStatusActive, state())
-	gated, err = grants.ShouldGateApplicationOnPayment(ctx, sub, cga)
-	s.Require().NoError(err)
-	s.False(gated)
+	s.False(gated, "the paid renewal releases its period's grant")
 }
 
 func (s *SubscriptionServiceSuite) TestPayingOlderRenewalChecksCurrentAndOverdueBalances() {
@@ -12306,7 +12312,7 @@ func (s *SubscriptionServiceSuite) TestPayingOlderRenewalChecksCurrentAndOverdue
 			s.createRenewalTestInvoice(ctx, sub, types.InvoiceStatusFinalized)
 			old := s.listRenewalInvoices(ctx, sub.ID)[0]
 			old.LastComputedAt = lo.ToPtr(sub.CurrentPeriodEnd.Add(-time.Hour))
-			old.DueDate = lo.ToPtr(clock.Now().Add(-time.Hour))
+			old.DueDate = lo.ToPtr(clock.Now().AddDate(0, 0, -4))
 			s.Require().NoError(stores.InvoiceRepo.Update(ctx, old))
 
 			sub.CurrentPeriodStart = old.PeriodEnd.UTC()
@@ -12319,6 +12325,7 @@ func (s *SubscriptionServiceSuite) TestPayingOlderRenewalChecksCurrentAndOverdue
 			s.Require().NoError(err)
 			s.Require().NotNil(current)
 			current.LastComputedAt = lo.ToPtr(sub.CurrentPeriodStart.Add(-time.Hour))
+			current.DueDate = lo.ToPtr(clock.Now().AddDate(0, 0, -4))
 			s.Require().NoError(stores.InvoiceRepo.Update(ctx, current))
 			ids, err := stores.SubscriptionRepo.MarkOverdueGatedSubscriptionsIncomplete(ctx, clock.Now(), 0)
 			s.Require().NoError(err)

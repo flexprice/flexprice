@@ -38,24 +38,14 @@ func (s *invoiceService) refreshStaleDraft(
 	}
 
 	// A cycle draft has no lines until it is first computed, an hour after the billing run creates it.
-	isCycle := types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionCycle
 	emptyShell := false
-	if inv.LastComputedAt == nil && isCycle {
+	if inv.LastComputedAt == nil && types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionCycle {
 		lines, err := s.InvoiceLineItemRepo.ListByInvoiceID(ctx, inv.ID)
 		if err != nil {
 			return err
 		}
 
 		emptyShell = len(lines) == 0
-	}
-
-	renewalCovered := false
-	if isCycle && inv.PeriodEnd != nil && inv.LastComputedAt != nil && inv.LastComputedAt.Before(*inv.PeriodEnd) {
-		covered, err := hasRenewalCoverageForOwner(ctx, s.ServiceParams, *inv.SubscriptionID, *inv.PeriodEnd)
-		if err != nil {
-			return err
-		}
-		renewalCovered = covered
 	}
 
 	billed, err := s.billedInstalmentIDs(ctx, inv.ID)
@@ -85,7 +75,7 @@ func (s *invoiceService) refreshStaleDraft(
 		}
 	}
 
-	if !emptyShell && !renewalCovered && len(stale) == 0 && len(missing) == 0 && !changed {
+	if !emptyShell && len(stale) == 0 && len(missing) == 0 && !changed {
 		return nil
 	}
 
@@ -93,7 +83,6 @@ func (s *invoiceService) refreshStaleDraft(
 		"operation", "invoice.stale_draft_recomputed",
 		"invoice_id", inv.ID,
 		"empty_shell", emptyShell,
-		"renewal_covered", renewalCovered,
 		"stale_instalment_ids", stale,
 		"missing_instalment_ids", missing,
 		"commitment_changed", changed,

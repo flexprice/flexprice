@@ -1644,23 +1644,18 @@ func (s *creditGrantService) ShouldGateApplicationOnPayment(
 	if err != nil {
 		return false, err
 	}
-	hasRenewal := renewalCoversPeriod(renewal)
-	if hasRenewal && renewal.InvoiceStatus != types.InvoiceStatusVoided &&
-		(renewal.InvoiceStatus != types.InvoiceStatusFinalized || renewal.AmountRemaining.IsPositive()) {
-		return true, nil
+	if renewalCoversPeriod(renewal) {
+		return renewal.InvoiceStatus != types.InvoiceStatusVoided &&
+			(renewal.InvoiceStatus != types.InvoiceStatusFinalized || renewal.AmountRemaining.IsPositive()), nil
 	}
 
-	// A separate closing cycle can still have a balance when the renewal was paid.
+	// The closing cycle covers advance charges when the renewal did not compute them.
 	filter := types.NewInvoiceFilter()
 	filter.Limit = lo.ToPtr(1)
 	filter.Sort = []*types.SortCondition{{Field: "period_end", Direction: types.SortDirectionDesc}}
 	filter.SubscriptionID = sub.ID
 	filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
 	filter.PeriodEndLTE = &cga.PeriodStart
-	if hasRenewal {
-		filter.PeriodEndLTE = renewal.PeriodStart
-		filter.PeriodEndGTE = renewal.PeriodStart
-	}
 	filter.InvoiceStatus = []types.InvoiceStatus{
 		types.InvoiceStatusDraft,
 		types.InvoiceStatusFinalized,

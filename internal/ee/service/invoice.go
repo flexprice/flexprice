@@ -711,6 +711,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 	}
 
 	// 2. Compute the request OUTSIDE the lock (expensive for subscription invoices).
+	computationStartedAt := clock.Now()
 	var applyReq *dto.InvoiceComputeRequest
 	var periodLineItems []*subscription.SubscriptionLineItem
 
@@ -820,6 +821,12 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			// Finalized/voided between our initial read and the lock — nothing to do.
 			return nil
 		}
+		computedAt := clock.Now()
+		// Retry if the period ended between calculating the cycle draft and locking it.
+		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) && inv.PeriodEnd != nil &&
+			computationStartedAt.Before(*inv.PeriodEnd) && !computedAt.Before(*inv.PeriodEnd) {
+			return ierr.NewError("billing period ended during draft computation").Mark(ierr.ErrVersionConflict)
+		}
 		computed = true
 
 		// The math below runs in the denomination; credits applied at expiry must survive recompute.
@@ -848,8 +855,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		}) && !isTrialStart && !creditsAppliedToDraft.IsPositive() {
 			// A skipped renewal never owns advance charges, even if it is later voided.
 			if !isRenewal {
-				now := clock.Now()
-				inv.LastComputedAt = &now
+				inv.LastComputedAt = &computedAt
 			}
 			inv.InvoiceStatus = types.InvoiceStatusSkipped
 			// A closed period with nothing to bill is never finalized, so its paused advance credit is given here.
@@ -913,8 +919,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			}
 		}
 
-		now := clock.Now()
-		inv.LastComputedAt = &now
+		inv.LastComputedAt = &computedAt
 
 		return s.InvoiceRepo.Update(txCtx, inv)
 	})

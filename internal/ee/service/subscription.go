@@ -23,7 +23,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/proration"
-	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
@@ -4969,7 +4968,7 @@ func (s *subscriptionService) PublishCancellationEvents(ctx context.Context, sub
 }
 
 func (s *subscriptionService) RaiseDueRenewalInvoices(ctx context.Context) error {
-	envs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig, settings.TenantEnvironmentIDsOnly)
+	envs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return err
 	}
@@ -6081,68 +6080,53 @@ func (s *subscriptionService) canActivateAfterRenewalPayment(
 ) (bool, error) {
 	boundary := sub.CurrentPeriodStart
 	now := clock.Now()
-	if reason == types.InvoiceBillingReasonSubscriptionRenewal {
-		if paid.PeriodStart == nil || paid.PeriodStart.After(boundary) {
-			return false, nil
+	if reason == types.InvoiceBillingReasonSubscriptionCycle {
+		covered, err := s.cycleHasRenewal(ctx, sub, paid)
+		if err != nil || covered {
+			return false, err
 		}
-		if paid.PeriodStart.Before(boundary) && (paid.DueDate == nil || paid.DueDate.After(now)) {
-			return false, nil
-		}
-	}
-
-	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, boundary)
-	if err != nil {
-		return false, err
-	}
-	if renewalCoversPeriod(renewal) && renewal.InvoiceStatus != types.InvoiceStatusVoided {
-		if renewal.InvoiceStatus != types.InvoiceStatusFinalized || renewal.AmountRemaining.IsPositive() {
-			return false, nil
-		}
-		if reason == types.InvoiceBillingReasonSubscriptionCycle && (paid.PeriodEnd == nil || !paid.PeriodEnd.Equal(boundary)) {
-			return false, nil
-		}
+	} else if paid.PeriodStart == nil || paid.PeriodStart.After(boundary) ||
+		(paid.PeriodStart.Before(boundary) && (paid.DueDate == nil || paid.DueDate.After(now))) {
+		return false, nil
 	}
 	if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete {
-		blocked, err := s.hasOlderOverdueRenewal(ctx, sub.ID, boundary, now)
-		if err != nil || blocked {
-			return false, err
-		}
-	}
-
-	if reason == types.InvoiceBillingReasonSubscriptionRenewal {
-		filter := types.NewNoLimitInvoiceFilter()
-		filter.SubscriptionID = sub.ID
-		filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
-		filter.PeriodEndGTE = &boundary
-		filter.PeriodEndLTE = &boundary
-		filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusFinalized}
-		filter.SkipLineItems = true
-		cycles, err := s.InvoiceRepo.List(ctx, filter)
-		if err != nil {
-			return false, err
-		}
-		for _, cycle := range cycles {
-			if cycle.InvoiceStatus == types.InvoiceStatusDraft || cycle.AmountRemaining.IsPositive() {
-				return false, nil
-			}
-		}
+		blocked, err := s.hasRenewalPastGrace(ctx, sub, now)
+		return !blocked, err
 	}
 	return true, nil
 }
 
-func (s *subscriptionService) hasOlderOverdueRenewal(ctx context.Context, subID string, boundary, now time.Time) (bool, error) {
-	filter := renewalInvoiceFilter(subID)
+func (s *subscriptionService) cycleHasRenewal(ctx context.Context, sub *subscription.Subscription, cycle *invoice.Invoice) (bool, error) {
+	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodStart)
+	if err != nil || renewalCoversPeriod(renewal) || cycle.PeriodEnd == nil || cycle.PeriodEnd.Equal(sub.CurrentPeriodStart) {
+		return renewalCoversPeriod(renewal), err
+	}
+	renewal, err = findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, *cycle.PeriodEnd)
+	return renewalCoversPeriod(renewal), err
+}
+
+func (s *subscriptionService) hasRenewalPastGrace(ctx context.Context, sub *subscription.Subscription, now time.Time) (bool, error) {
+	filter := renewalInvoiceFilter(sub.ID)
 	filter.QueryFilter = types.NewNoLimitPublishedQueryFilter()
-	filter.PeriodStartLT = &boundary
+	filter.PeriodStartLTE = &sub.CurrentPeriodStart
 	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
 	filter.PaymentStatus = []types.PaymentStatus{types.PaymentStatusPending, types.PaymentStatusFailed}
 	filter.AmountRemainingGt = lo.ToPtr(decimal.Zero)
 	renewals, err := s.InvoiceRepo.List(ctx, filter)
+	if err != nil || len(renewals) == 0 {
+		return false, err
+	}
+	config, err := GetSetting[types.SubscriptionConfig](NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return false, err
 	}
+	customer, err := s.CustomerRepo.Get(ctx, sub.CustomerID)
+	if err != nil {
+		return false, err
+	}
+	grace := resolveSubscriptionConfig(config, customer.Settings, sub.Settings).GracePeriodDays
 	for _, renewal := range renewals {
-		if renewal.DueDate != nil && !renewal.DueDate.After(now) {
+		if renewal.DueDate != nil && now.After(renewal.DueDate.AddDate(0, 0, grace)) {
 			return true, nil
 		}
 	}
@@ -6172,6 +6156,10 @@ func (s *subscriptionService) MarkSubscriptionIncomplete(ctx context.Context, in
 	isOverdue := inv.DueDate != nil && !clock.Now().Before(*inv.DueDate)
 	if types.CollectionMethod(sub.CollectionMethod) != types.CollectionMethodChargeAutomatically && !isOverdue {
 		return nil
+	}
+	covered, err := s.cycleHasRenewal(ctx, sub, inv)
+	if err != nil || covered {
+		return err
 	}
 
 	sub.SubscriptionStatus = types.SubscriptionStatusIncomplete

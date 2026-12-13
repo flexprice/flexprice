@@ -745,12 +745,18 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 		return nil, err
 	}
 	dueInvoices := make(map[string][]*invoice.Invoice)
+	computedRenewals := make(map[string][]time.Time)
 	for _, inv := range invoices {
-		if inv.TenantID != tenantID || inv.EnvironmentID != environmentID || inv.SubscriptionID == nil || inv.DueDate == nil {
+		if inv.TenantID != tenantID || inv.EnvironmentID != environmentID || inv.SubscriptionID == nil ||
+			inv.Status != types.StatusPublished || inv.InvoiceType != types.InvoiceTypeSubscription {
 			continue
 		}
-		if inv.Status != types.StatusPublished ||
-			inv.InvoiceType != types.InvoiceTypeSubscription ||
+		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) &&
+			inv.PeriodStart != nil && inv.LastComputedAt != nil &&
+			lo.Contains([]types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusFinalized, types.InvoiceStatusVoided}, inv.InvoiceStatus) {
+			computedRenewals[*inv.SubscriptionID] = append(computedRenewals[*inv.SubscriptionID], *inv.PeriodStart)
+		}
+		if inv.DueDate == nil ||
 			inv.InvoiceStatus != types.InvoiceStatusFinalized ||
 			(inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionCycle) &&
 				inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionRenewal)) ||
@@ -779,7 +785,9 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 				return inv.PeriodStart != nil && !inv.PeriodStart.After(sub.CurrentPeriodStart) &&
 					inv.DueDate.Before(windowStart)
 			}
-			return inv.DueDate.After(windowStart)
+			return inv.DueDate.After(windowStart) && !lo.ContainsBy(computedRenewals[sub.ID], func(start time.Time) bool {
+				return start.Equal(sub.CurrentPeriodStart) || (inv.PeriodEnd != nil && start.Equal(*inv.PeriodEnd))
+			})
 		}) {
 			continue
 		}

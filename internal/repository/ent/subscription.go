@@ -1520,7 +1520,17 @@ const markOverdueGatedIncompleteQuery = `
 				AND i.due_date <= $3
 				AND CASE i.billing_reason
 					WHEN 'SUBSCRIPTION_RENEWAL' THEN i.due_date < grace.cutoff
-					ELSE i.due_date > grace.cutoff
+					ELSE i.due_date > grace.cutoff AND NOT EXISTS (
+						SELECT 1 FROM invoices r
+						WHERE r.tenant_id = s.tenant_id
+							AND r.environment_id = s.environment_id
+							AND r.subscription_id = s.id
+							AND r.status = 'published'
+							AND r.invoice_type = 'SUBSCRIPTION'
+							AND r.billing_reason = 'SUBSCRIPTION_RENEWAL'
+							AND r.period_start IN (s.current_period_start, i.period_end)
+							AND r.last_computed_at IS NOT NULL
+							AND r.invoice_status IN ('DRAFT', 'FINALIZED', 'VOIDED'))
 				END)
 	RETURNING s.id`
 
