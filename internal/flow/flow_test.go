@@ -114,8 +114,8 @@ func TestCatalogSchemas(t *testing.T) {
 		names = append(names, a.Name)
 		categories = append(categories, string(a.Category))
 	}
-	assert.Equal(t, []string{"if", "ensure_customer", "ensure_subscription"}, names)
-	assert.Equal(t, []string{"Logic", "Customer", "Subscription"}, categories)
+	assert.Equal(t, []string{"ensure_customer", "ensure_subscription"}, names)
+	assert.Equal(t, []string{"Customer", "Subscription"}, categories)
 
 	a, err := cat.Lookup("ensure_subscription")
 	require.NoError(t, err)
@@ -245,9 +245,16 @@ func TestValidate(t *testing.T) {
 	tests := []struct {
 		name      string
 		def       string
+		released  bool
 		wantPaths []string
 	}{
 		{name: "example flow", def: example(immediateChange, `"MONTHLY"`)},
+		{
+			name:      "if step is not offered in this release",
+			def:       branchFlow(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
+			released:  true,
+			wantPaths: []string{"steps.route.kind"},
+		},
 		{
 			name:      "reference to a missing step",
 			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), "steps.customer.output.customer_id", "steps.cust.output.customer_id", 1),
@@ -339,12 +346,13 @@ func TestValidate(t *testing.T) {
 		},
 	}
 
-	cat := NewCatalog()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			def, err := ParseDefinition(json.RawMessage(tt.def))
 			require.NoError(t, err)
 
+			cat := NewCatalog()
+			cat.branching = !tt.released
 			err = Validate(def, cat)
 			if len(tt.wantPaths) == 0 {
 				require.NoError(t, err)
