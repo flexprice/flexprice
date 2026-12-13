@@ -84,9 +84,7 @@ func (c *Client) GetRazorpayConfig(ctx context.Context) (*RazorpayConfig, error)
 	// Get Razorpay connection for this environment
 	conn, err := c.connectionRepo.GetByProvider(ctx, types.SecretProviderRazorpay)
 	if err != nil {
-		return nil, ierr.NewError("failed to get Razorpay connection").
-			WithHint("Razorpay connection not configured for this environment").
-			Mark(ierr.ErrNotFound)
+		return nil, err
 	}
 
 	razorpayConfig, err := c.GetDecryptedRazorpayConfig(conn)

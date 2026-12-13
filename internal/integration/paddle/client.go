@@ -74,9 +74,7 @@ func NewClient(
 func (c *Client) GetPaddleConfig(ctx context.Context) (*PaddleConfig, error) {
 	conn, err := c.connectionRepo.GetByProvider(ctx, types.SecretProviderPaddle)
 	if err != nil {
-		return nil, ierr.NewError("failed to get Paddle connection").
-			WithHint("Paddle connection not configured for this environment").
-			Mark(ierr.ErrNotFound)
+		return nil, err
 	}
 
 	config, err := c.GetDecryptedPaddleConfig(conn)

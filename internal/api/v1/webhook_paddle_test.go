@@ -109,7 +109,7 @@ func TestHandlePaddleWebhook_NoConnection_Returns404(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
-func TestHandlePaddleWebhook_ConnectionLookupFailure_Returns500(t *testing.T) {
+func TestWebhookConnectionLookupFailure_Returns500(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	repo := &connectionRepoGetByProviderErr{
@@ -118,8 +118,31 @@ func TestHandlePaddleWebhook_ConnectionLookupFailure_Returns500(t *testing.T) {
 			WithHint("Transient database failure").
 			Mark(ierr.ErrDatabase),
 	}
+	handler := setupPaddleWebhookHandler(t, repo)
 
-	w := paddleWebhookRequest(t, setupPaddleWebhookHandler(t, repo))
+	tests := []struct {
+		provider string
+		handle   gin.HandlerFunc
+		headers  map[string]string
+	}{
+		{"paddle", handler.HandlePaddleWebhook, nil},
+		{"hubspot", handler.HandleHubSpotWebhook, map[string]string{
+			"X-HubSpot-Signature-v3":      "sig",
+			"X-HubSpot-Request-Timestamp": "1",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.provider, func(t *testing.T) {
+			router := gin.New()
+			router.POST("/v1/webhooks/"+tt.provider+"/:tenant_id/:environment_id", tt.handle)
+			req := httptest.NewRequest(http.MethodPost, "/v1/webhooks/"+tt.provider+"/tenant_test/env_test", strings.NewReader(`{}`))
+			for key, value := range tt.headers {
+				req.Header.Set(key, value)
+			}
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
 
-	require.Equal(t, http.StatusInternalServerError, w.Code)
+			require.Equal(t, http.StatusInternalServerError, w.Code)
+		})
+	}
 }

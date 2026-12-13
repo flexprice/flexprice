@@ -832,6 +832,10 @@ func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
 	}
 
 	err = qbIntegration.WebhookHandler.VerifyWebhookSignature(ctx, body, signature)
+	if err != nil && !ierr.IsPermissionDenied(err) {
+		h.rejectWebhookConnection(c, types.SecretProviderQuickBooks, err)
+		return
+	}
 	if err != nil {
 		h.logger.Error(ctx, "failed to verify QuickBooks webhook signature",
 			"tenant_id", tenantID,
@@ -1257,7 +1261,12 @@ func (h *WebhookHandler) HandlePaddleWebhook(c *gin.Context) {
 	}
 
 	signature := c.GetHeader("Paddle-Signature")
-	if err := paddleIntegration.Client.VerifyWebhookSignature(ctx, body, signature); err != nil {
+	err = paddleIntegration.Client.VerifyWebhookSignature(ctx, body, signature)
+	if err != nil && !ierr.IsValidation(err) {
+		h.rejectWebhookConnection(c, types.SecretProviderPaddle, err)
+		return
+	}
+	if err != nil {
 		h.logger.Error(ctx, "Paddle webhook signature verification failed",
 			"error", err,
 			"tenant_id", tenantID,
