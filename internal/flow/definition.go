@@ -32,7 +32,6 @@ const (
 // InputTypeValues lists the run input types.
 var InputTypeValues = []InputType{InputTypeString, InputTypeNumber, InputTypeBoolean, InputTypeTimestamp}
 
-// StepKind is the kind of a step.
 type StepKind string
 
 const (
