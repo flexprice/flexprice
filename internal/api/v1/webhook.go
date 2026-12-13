@@ -146,7 +146,8 @@ func (h *WebhookHandler) rejectWebhookContext(c *gin.Context, err error) {
 	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to process webhook"})
 }
 
-// rejectWebhookConnection answers 404 when the provider has no published connection in scope and 500 otherwise.
+// rejectWebhookConnection answers 404 when the provider has no published connection in scope, 401 when
+// the connection's credentials are unusable (a redelivery cannot fix them), and 500 otherwise.
 func (h *WebhookHandler) rejectWebhookConnection(c *gin.Context, provider types.SecretProvider, err error) {
 	ctx := c.Request.Context()
 	if ierr.IsNotFound(err) {
@@ -155,6 +156,15 @@ func (h *WebhookHandler) rejectWebhookConnection(c *gin.Context, provider types.
 			"tenant_id", c.Param("tenant_id"),
 			"environment_id", c.Param("environment_id"))
 		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "Webhook connection not found"})
+		return
+	}
+	if !webhookRetryable(err) {
+		h.logger.Error(ctx, "webhook connection credentials are unusable",
+			"error", err,
+			"provider", provider,
+			"tenant_id", c.Param("tenant_id"),
+			"environment_id", c.Param("environment_id"))
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Webhook authentication could not be verified"})
 		return
 	}
 	h.logger.Error(ctx, "failed to resolve webhook connection",
@@ -861,18 +871,20 @@ func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
 // Not found and already-exists are retryable: a webhook can outrun our commit, and an in-flight
 // charge is reported as already-exists.
 func webhookRetryable(err error) bool {
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		for _, e := range joined.Unwrap() {
-			if webhookRetryable(e) {
-				return true
-			}
-		}
-		return false
-	}
 	operational := ierr.IsDatabase(err) || ierr.IsSystem(err) || ierr.IsInternal(err) ||
 		ierr.IsHTTPClient(err) || ierr.IsServiceUnavailable(err) || ierr.IsTooManyRequests(err)
 	if operational {
 		return true
+	}
+
+	var joined interface{ Unwrap() []error }
+	if errors.As(err, &joined) {
+		for _, leaf := range joined.Unwrap() {
+			if webhookRetryable(leaf) {
+				return true
+			}
+		}
+		return false
 	}
 
 	terminal := ierr.IsValidation(err) || ierr.IsInvalidOperation(err) || ierr.IsPermissionDenied(err)

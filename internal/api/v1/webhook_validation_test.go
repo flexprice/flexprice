@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +42,7 @@ func TestWebhookRetryable(t *testing.T) {
 		{"mixed joined", errors.Join(validation, notFound), true},
 		{"nested mixed", errors.Join(validation, errors.Join(exists, db)), true},
 		{"database re-marked as validation", ierr.WithError(db).Mark(ierr.ErrValidation), true},
+		{"wrapped mixed join", fmt.Errorf("dispatch: %w", errors.Join(invalidOp, notFound)), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,6 +72,34 @@ func TestFinishWebhook(t *testing.T) {
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/webhooks/paddle/tenant_test/env_test", nil)
 
 			handler.finishWebhook(c, types.SecretProviderPaddle, tt.err, "", "")
+
+			require.Equal(t, tt.want, w.Code)
+		})
+	}
+}
+
+func TestRejectWebhookConnection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := setupPaddleWebhookHandler(t, nil)
+	db := ierr.NewError("x").Mark(ierr.ErrDatabase)
+
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"not found", ierr.NewError("x").Mark(ierr.ErrNotFound), http.StatusNotFound},
+		{"unusable credentials", ierr.NewError("x").Mark(ierr.ErrValidation), http.StatusUnauthorized},
+		{"database", db, http.StatusInternalServerError},
+		{"database re-marked as validation", ierr.WithError(db).Mark(ierr.ErrValidation), http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/webhooks/stripe/tenant_test/env_test", nil)
+
+			handler.rejectWebhookConnection(c, types.SecretProviderStripe, tt.err)
 
 			require.Equal(t, tt.want, w.Code)
 		})
