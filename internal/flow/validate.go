@@ -142,15 +142,15 @@ func (v *validation) walk(steps []Step, listPath string, sc scope) scope {
 			v.add(fmt.Sprintf("%s[%d].id", listPath, i), "must use only lowercase letters, digits and _.")
 		}
 
-		switch s.Kind {
-		case StepKindAction:
+		switch {
+		case s.Kind == StepKindAction:
 			v.checkAction(s, path, sc)
 			sc.available[s.ID] = true
-		case StepKindIf:
+		case s.Kind == StepKindIf && v.cat.branching:
 			v.checkIf(s, path, sc)
 			sc = v.joinBranches(s, path, sc)
 		default:
-			v.add(path+".kind", "must be action or if.")
+			v.add(path+".kind", "must be action.")
 		}
 	}
 	return sc

@@ -113,6 +113,8 @@ func reflectSchema(v any) *jsonschema.Schema {
 // Catalog holds every action a flow can use.
 type Catalog struct {
 	actions map[string]*Action
+	// branching offers if steps; they are built but not part of this release.
+	branching bool
 }
 
 // NewCatalog returns the catalog of this release.
@@ -184,6 +186,9 @@ func (c *Catalog) Lookup(ref string) (*Action, error) {
 func (c *Catalog) List() []*Action {
 	out := make([]*Action, 0, len(c.actions))
 	for _, a := range c.actions {
+		if a.Kind == ActionKindControl && !c.branching {
+			continue
+		}
 		out = append(out, a)
 	}
 
