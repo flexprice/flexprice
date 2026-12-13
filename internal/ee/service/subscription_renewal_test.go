@@ -490,6 +490,56 @@ func (s *SubscriptionServiceSuite) TestRenewalPaymentRespectsCurrentPeriodAndCyc
 	s.False(gated)
 }
 
+func (s *SubscriptionServiceSuite) TestPayingOlderRenewalChecksCurrentAndOverdueBalances() {
+	for _, oldestFirst := range []bool{true, false} {
+		name := "current first"
+		if oldestFirst {
+			name = "oldest first"
+		}
+		s.Run(name, func() {
+			ctx := s.GetContext()
+			sub := s.createRenewalTestSubscription(ctx, -30*24*time.Hour, s.testData.prices.fixedMonthly)
+			sub.PaymentBehavior = string(types.PaymentBehaviorDefaultIncomplete)
+			sub.CollectionMethod = string(types.CollectionMethodSendInvoice)
+			stores := s.GetStores()
+			s.createRenewalTestInvoice(ctx, sub, types.InvoiceStatusFinalized)
+			old := s.listRenewalInvoices(ctx, sub.ID)[0]
+			old.LastComputedAt = lo.ToPtr(sub.CurrentPeriodEnd.Add(-time.Hour))
+			old.DueDate = lo.ToPtr(clock.Now().Add(-time.Hour))
+			s.Require().NoError(stores.InvoiceRepo.Update(ctx, old))
+
+			sub.CurrentPeriodStart = old.PeriodEnd.UTC()
+			sub.CurrentPeriodEnd = sub.CurrentPeriodStart.AddDate(0, 1, 0)
+			s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
+			currentPeriod := *sub
+			currentPeriod.CurrentPeriodEnd = sub.CurrentPeriodStart
+			s.createRenewalTestInvoice(ctx, &currentPeriod, types.InvoiceStatusFinalized)
+			current, err := findRenewalInvoice(ctx, stores.InvoiceRepo, sub.ID, sub.CurrentPeriodStart)
+			s.Require().NoError(err)
+			s.Require().NotNil(current)
+			current.LastComputedAt = lo.ToPtr(sub.CurrentPeriodStart.Add(-time.Hour))
+			s.Require().NoError(stores.InvoiceRepo.Update(ctx, current))
+			s.Require().NoError(s.service.MarkSubscriptionIncomplete(ctx, old.ID))
+
+			pay := func(inv *invoice.Invoice) types.SubscriptionStatus {
+				inv.AmountRemaining = decimal.Zero
+				inv.PaymentStatus = types.PaymentStatusSucceeded
+				s.Require().NoError(stores.InvoiceRepo.Update(ctx, inv))
+				s.Require().NoError(s.service.HandleSubscriptionActivatingInvoicePaid(ctx, inv))
+				state, err := stores.SubscriptionRepo.Get(ctx, sub.ID)
+				s.Require().NoError(err)
+				return state.SubscriptionStatus
+			}
+			first, last := current, old
+			if oldestFirst {
+				first, last = old, current
+			}
+			s.Equal(types.SubscriptionStatusIncomplete, pay(first))
+			s.Equal(types.SubscriptionStatusActive, pay(last))
+		})
+	}
+}
+
 func (s *SubscriptionChangeV2Suite) TestAdvanceRenewalAndScheduledPlanChanges() {
 	ctx := s.GetContext()
 	x := s.openRenewalWindow()

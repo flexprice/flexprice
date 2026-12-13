@@ -5886,10 +5886,36 @@ func (s *subscriptionService) canActivateAfterRenewalPayment(
 	reason types.InvoiceBillingReason,
 ) (bool, error) {
 	boundary := sub.CurrentPeriodStart
+	now := clock.Now()
 	if reason == types.InvoiceBillingReasonSubscriptionRenewal {
-		if paid.PeriodStart == nil || !paid.PeriodStart.Equal(boundary) {
+		if paid.PeriodStart == nil || paid.PeriodStart.After(boundary) {
 			return false, nil
 		}
+		if paid.PeriodStart.Before(boundary) && (paid.DueDate == nil || paid.DueDate.After(now)) {
+			return false, nil
+		}
+	}
+
+	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, boundary)
+	if err != nil {
+		return false, err
+	}
+	if renewalCoversPeriod(renewal) && renewal.InvoiceStatus != types.InvoiceStatusVoided {
+		if renewal.InvoiceStatus != types.InvoiceStatusFinalized || renewal.AmountRemaining.IsPositive() {
+			return false, nil
+		}
+		if reason == types.InvoiceBillingReasonSubscriptionCycle && (paid.PeriodEnd == nil || !paid.PeriodEnd.Equal(boundary)) {
+			return false, nil
+		}
+	}
+	if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete {
+		blocked, err := s.hasOlderOverdueRenewal(ctx, sub.ID, boundary, now)
+		if err != nil || blocked {
+			return false, err
+		}
+	}
+
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal {
 		filter := types.NewNoLimitInvoiceFilter()
 		filter.SubscriptionID = sub.ID
 		filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
@@ -5906,18 +5932,27 @@ func (s *subscriptionService) canActivateAfterRenewalPayment(
 				return false, nil
 			}
 		}
-		return true, nil
 	}
+	return true, nil
+}
 
-	if paid.PeriodEnd == nil {
-		return true, nil
+func (s *subscriptionService) hasOlderOverdueRenewal(ctx context.Context, subID string, boundary, now time.Time) (bool, error) {
+	filter := renewalInvoiceFilter(subID)
+	filter.QueryFilter = types.NewNoLimitPublishedQueryFilter()
+	filter.PeriodStartLT = &boundary
+	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusFinalized}
+	filter.PaymentStatus = []types.PaymentStatus{types.PaymentStatusPending, types.PaymentStatusFailed}
+	filter.AmountRemainingGt = lo.ToPtr(decimal.Zero)
+	renewals, err := s.InvoiceRepo.List(ctx, filter)
+	if err != nil {
+		return false, err
 	}
-	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, boundary)
-	if err != nil || !renewalCoversPeriod(renewal) || renewal.InvoiceStatus == types.InvoiceStatusVoided {
-		return err == nil, err
+	for _, renewal := range renewals {
+		if renewal.DueDate != nil && !renewal.DueDate.After(now) {
+			return true, nil
+		}
 	}
-	return paid.PeriodEnd.Equal(boundary) && renewal.InvoiceStatus == types.InvoiceStatusFinalized &&
-		!renewal.AmountRemaining.IsPositive(), nil
+	return false, nil
 }
 
 // MarkSubscriptionIncomplete moves a gated subscription to incomplete when its renewal invoice goes unpaid.
