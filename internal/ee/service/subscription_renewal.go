@@ -30,6 +30,34 @@ func (s *subscriptionService) RaiseDueRenewalInvoices(ctx context.Context) error
 	return ctx.Err()
 }
 
+func (s *subscriptionService) ApplyRenewalPaymentGateAtRollover(ctx context.Context, sub *subscription.Subscription) error {
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive ||
+		!types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() ||
+		types.CollectionMethod(sub.CollectionMethod) != types.CollectionMethodChargeAutomatically {
+		return nil
+	}
+
+	ctx = types.WithForceWriter(ctx)
+	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodStart)
+	if err != nil || renewal == nil || renewal.InvoiceStatus != types.InvoiceStatusFinalized ||
+		!renewal.AmountRemaining.IsPositive() {
+		return err
+	}
+	if renewal.PaymentStatus != types.PaymentStatusFailed {
+		// A gateway can record an unsuccessful payment while the invoice remains pending.
+		filter := types.NewNoLimitPaymentFilter()
+		filter.Limit = lo.ToPtr(1)
+		filter.DestinationType = lo.ToPtr(string(types.PaymentDestinationTypeInvoice))
+		filter.DestinationID = &renewal.ID
+		filter.PaymentStatus = lo.ToPtr(string(types.PaymentStatusFailed))
+		failed, err := s.PaymentRepo.List(ctx, filter)
+		if err != nil || len(failed) == 0 {
+			return err
+		}
+	}
+	return s.MarkSubscriptionIncomplete(ctx, renewal.ID)
+}
+
 func (s *subscriptionService) raiseEnvironmentRenewals(ctx context.Context) error {
 	settings := NewSettingsService(s.ServiceParams).(*settingsService)
 	config, err := GetSetting[types.SubscriptionConfig](settings, ctx, types.SettingKeySubscriptionConfig)

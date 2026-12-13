@@ -220,6 +220,9 @@ func (s *BillingActivities) UpdateCurrentPeriodActivity(
 	if err != nil {
 		return nil, err
 	}
+	if err := service.NewSubscriptionService(s.serviceParams).ApplyRenewalPaymentGateAtRollover(ctx, sub); err != nil {
+		return nil, err
+	}
 	s.refreshEntitlementGrantsAfterRollover(ctx, append([]*subscription.Subscription{sub}, children...)...)
 
 	service.NotifySubscriptionChanged(ctx, s.serviceParams, sub.ID)

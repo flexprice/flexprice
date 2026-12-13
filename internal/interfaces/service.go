@@ -174,6 +174,7 @@ type SubscriptionService interface {
 	HandleSubscriptionActivatingInvoicePaid(ctx context.Context, inv *invoice.Invoice) error
 	// MarkSubscriptionIncomplete moves an active payment-gated subscription to incomplete when its renewal invoice is unpaid.
 	MarkSubscriptionIncomplete(ctx context.Context, invoiceID string) error
+	ApplyRenewalPaymentGateAtRollover(ctx context.Context, sub *subscription.Subscription) error
 	// HasMarketplaceMapping reports whether the subscription is linked to a marketplace, in any mapping status.
 	HasMarketplaceMapping(ctx context.Context, subscriptionID string) (bool, error)
 	ListSubscriptions(ctx context.Context, filter *types.SubscriptionFilter) (*dto.ListSubscriptionsResponse, error)
