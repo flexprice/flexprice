@@ -827,6 +827,9 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 	}
 
 	// Apply time range filters
+	if f.CurrentPeriodEndGT != nil {
+		query = query.Where(subscription.CurrentPeriodEndGT(*f.CurrentPeriodEndGT))
+	}
 	if f.TimeRangeFilter != nil {
 		if f.TimeRangeFilter.StartTime != nil {
 			query = query.Where(subscription.CurrentPeriodStartGTE(*f.TimeRangeFilter.StartTime))
@@ -1502,7 +1505,8 @@ const markOverdueGatedIncompleteQuery = `
 				AND i.status = 'published'
 				AND i.invoice_type = 'SUBSCRIPTION'
 				AND i.invoice_status = 'FINALIZED'
-				AND i.billing_reason = 'SUBSCRIPTION_CYCLE'
+				AND (i.billing_reason = 'SUBSCRIPTION_CYCLE'
+					OR (i.billing_reason = 'SUBSCRIPTION_RENEWAL' AND i.period_start <= s.current_period_start))
 				AND i.payment_status IN ('PENDING', 'FAILED')
 				AND i.amount_remaining > 0
 				AND i.due_date <= $3

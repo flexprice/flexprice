@@ -5848,14 +5848,23 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 		return nil
 	}
 
+	if reason == types.InvoiceBillingReasonSubscriptionCycle || reason == types.InvoiceBillingReasonSubscriptionRenewal {
+		ctx = types.WithForceWriter(ctx)
+	}
 	sub, err := s.SubRepo.Get(ctx, lo.FromPtr(inv.SubscriptionID))
 	if err != nil {
 		return err
 	}
 
 	// Renewals only gate payment-gated subscriptions; the grants cron applies everyone else's.
-	if reason == types.InvoiceBillingReasonSubscriptionCycle && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
-		return nil
+	if reason == types.InvoiceBillingReasonSubscriptionCycle || reason == types.InvoiceBillingReasonSubscriptionRenewal {
+		if !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
+			return nil
+		}
+		allowed, err := s.canActivateAfterRenewalPayment(ctx, sub, inv, reason)
+		if err != nil || !allowed {
+			return err
+		}
 	}
 
 	if reason == types.InvoiceBillingReasonSubscriptionTrialEnd {
@@ -5870,13 +5879,57 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 	return s.processPendingCreditGrantsForSubscription(ctx, sub)
 }
 
+func (s *subscriptionService) canActivateAfterRenewalPayment(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	paid *invoice.Invoice,
+	reason types.InvoiceBillingReason,
+) (bool, error) {
+	boundary := sub.CurrentPeriodStart
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal {
+		if paid.PeriodStart == nil || !paid.PeriodStart.Equal(boundary) {
+			return false, nil
+		}
+		filter := types.NewNoLimitInvoiceFilter()
+		filter.SubscriptionID = sub.ID
+		filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
+		filter.PeriodEndGTE = &boundary
+		filter.PeriodEndLTE = &boundary
+		filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusFinalized}
+		filter.SkipLineItems = true
+		cycles, err := s.InvoiceRepo.List(ctx, filter)
+		if err != nil {
+			return false, err
+		}
+		for _, cycle := range cycles {
+			if cycle.InvoiceStatus == types.InvoiceStatusDraft || cycle.AmountRemaining.IsPositive() {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+
+	if paid.PeriodEnd == nil {
+		return true, nil
+	}
+	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, boundary)
+	if err != nil || !renewalCoversPeriod(renewal) || renewal.InvoiceStatus == types.InvoiceStatusVoided {
+		return err == nil, err
+	}
+	return paid.PeriodEnd.Equal(boundary) && renewal.InvoiceStatus == types.InvoiceStatusFinalized &&
+		!renewal.AmountRemaining.IsPositive(), nil
+}
+
 // MarkSubscriptionIncomplete moves a gated subscription to incomplete when its renewal invoice goes unpaid.
 func (s *subscriptionService) MarkSubscriptionIncomplete(ctx context.Context, invoiceID string) error {
+	ctx = types.WithForceWriter(ctx)
 	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
 	if err != nil {
 		return err
 	}
-	if inv.SubscriptionID == nil || types.InvoiceBillingReason(inv.BillingReason) != types.InvoiceBillingReasonSubscriptionCycle ||
+	reason := types.InvoiceBillingReason(inv.BillingReason)
+	if inv.SubscriptionID == nil ||
+		(reason != types.InvoiceBillingReasonSubscriptionCycle && reason != types.InvoiceBillingReasonSubscriptionRenewal) ||
 		inv.InvoiceStatus != types.InvoiceStatusFinalized || !inv.AmountRemaining.IsPositive() {
 		return nil
 	}
@@ -5886,6 +5939,11 @@ func (s *subscriptionService) MarkSubscriptionIncomplete(ctx context.Context, in
 		return err
 	}
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive || !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
+		return nil
+	}
+	// Keep the subscription eligible for rollover until it reaches the period this invoice covers.
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal &&
+		(inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart)) {
 		return nil
 	}
 	isOverdue := inv.DueDate != nil && !clock.Now().Before(*inv.DueDate)

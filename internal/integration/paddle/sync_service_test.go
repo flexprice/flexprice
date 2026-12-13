@@ -968,6 +968,7 @@ func TestEnsureBulkProductSynced_AlreadyMapped(t *testing.T) {
 
 // mockSubscriptionService is a minimal implementation of interfaces.SubscriptionService for testing.
 type mockSubscriptionService struct {
+	interfaces.SubscriptionService
 	activateIncompleteSubscriptionFn func(ctx context.Context, subscriptionID string) error
 	activateCalled                   bool
 }

@@ -32,7 +32,8 @@ func (s *invoiceService) refreshStaleDraft(
 ) error {
 	// A manually edited draft is never recomputed; finalizing it fails if it bills a stale instalment.
 	if inv.InvoiceStatus != types.InvoiceStatusDraft || inv.InvoiceType != types.InvoiceTypeSubscription ||
-		inv.SubscriptionID == nil || inv.IsManuallyEdited {
+		inv.SubscriptionID == nil || inv.IsManuallyEdited ||
+		inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) {
 		return nil
 	}
 

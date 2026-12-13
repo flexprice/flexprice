@@ -1636,13 +1636,31 @@ func (s *creditGrantService) ShouldGateApplicationOnPayment(
 		return true, nil
 	}
 
-	// Only the latest renewal invoice decides, so fetch just that one rather than the whole history.
+	ctx = types.WithForceWriter(ctx)
+	renewalFilter := renewalInvoiceFilter(sub.ID)
+	renewalFilter.PeriodStartLTE = &cga.PeriodStart
+	renewalFilter.PeriodEndGT = &cga.PeriodStart
+	renewal, err := firstRenewalInvoice(ctx, s.InvoiceRepo, renewalFilter)
+	if err != nil {
+		return false, err
+	}
+	hasRenewal := renewalCoversPeriod(renewal)
+	if hasRenewal && renewal.InvoiceStatus != types.InvoiceStatusVoided &&
+		(renewal.InvoiceStatus != types.InvoiceStatusFinalized || renewal.AmountRemaining.IsPositive()) {
+		return true, nil
+	}
+
+	// A separate closing cycle can still have a balance when the renewal was paid.
 	filter := types.NewInvoiceFilter()
 	filter.Limit = lo.ToPtr(1)
 	filter.Sort = []*types.SortCondition{{Field: "period_end", Direction: types.SortDirectionDesc}}
 	filter.SubscriptionID = sub.ID
 	filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
-	filter.PeriodEndLTE = lo.ToPtr(cga.PeriodStart)
+	filter.PeriodEndLTE = &cga.PeriodStart
+	if hasRenewal {
+		filter.PeriodEndLTE = renewal.PeriodStart
+		filter.PeriodEndGTE = renewal.PeriodStart
+	}
 	filter.InvoiceStatus = []types.InvoiceStatus{
 		types.InvoiceStatusDraft,
 		types.InvoiceStatusFinalized,

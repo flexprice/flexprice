@@ -290,6 +290,8 @@ type SubscriptionService interface {
 	// ExternalCustomerIDsForSubscription returns distinct non-empty external customer IDs
 	// for the subscription owner plus all active/trialing/draft inherited children.
 	ExternalCustomerIDsForSubscription(ctx context.Context, sub *subscription.Subscription) ([]string, error)
+
+	RaiseDueRenewalInvoices(ctx context.Context) error
 }
 
 // SubscriptionModificationService handles mid-cycle subscription modifications:

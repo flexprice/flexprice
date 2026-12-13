@@ -41846,7 +41846,8 @@
           "SUBSCRIPTION_PAUSED",
           "SUBSCRIPTION_RESUME",
           "BILLING_TERMS",
-          "COMMITMENT_TERMINATION"
+          "COMMITMENT_TERMINATION",
+          "SUBSCRIPTION_RENEWAL"
         ],
         "x-enum-varnames": [
           "InvoiceBillingReasonSubscriptionCreate",
@@ -41861,7 +41862,8 @@
           "InvoiceBillingReasonSubscriptionPaused",
           "InvoiceBillingReasonSubscriptionResume",
           "InvoiceBillingReasonBillingTerms",
-          "InvoiceBillingReasonCommitmentTermination"
+          "InvoiceBillingReasonCommitmentTermination",
+          "InvoiceBillingReasonSubscriptionRenewal"
         ],
         "x-speakeasy-name-override": "InvoiceBillingReason"
       },

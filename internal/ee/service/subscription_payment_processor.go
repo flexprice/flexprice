@@ -78,6 +78,12 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 			"amount_paid", result.AmountPaid,
 		)
 
+		reason := types.InvoiceBillingReason(inv.BillingReason)
+		if reason == types.InvoiceBillingReasonSubscriptionRenewal ||
+			(reason == types.InvoiceBillingReasonSubscriptionCycle && behavior.IsIncompleteType()) {
+			return s.reconcileRenewalPayment(ctx, inv.ID, result.Success)
+		}
+
 		// If payment succeeded completely, mark subscription as active
 		if result.Success && sub.SubscriptionStatus != types.SubscriptionStatusCancelled {
 			s.Logger.Info(ctx, "manual flow payment successful - activating subscription",
@@ -86,11 +92,6 @@ func (s *subscriptionPaymentProcessor) HandlePaymentBehavior(
 			)
 			sub.SubscriptionStatus = types.SubscriptionStatusActive
 			return s.SubRepo.Update(ctx, sub)
-		}
-
-		// A failed renewal charge marks the subscription incomplete.
-		if !result.Success && types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionCycle {
-			return NewSubscriptionService(*s.ServiceParams).MarkSubscriptionIncomplete(ctx, inv.ID)
 		}
 
 		// If payment failed or partial, keep subscription status unchanged
@@ -126,6 +127,9 @@ func (s *subscriptionPaymentProcessor) handleSendInvoiceMethod(
 	behavior types.PaymentBehavior,
 	flowType types.InvoiceFlowType,
 ) error {
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		return nil
+	}
 	switch behavior {
 	case types.PaymentBehaviorDefaultActive:
 		// Default active behavior - always create active subscription without payment attempt
@@ -140,6 +144,9 @@ func (s *subscriptionPaymentProcessor) handleSendInvoiceMethod(
 	case types.PaymentBehaviorDefaultIncomplete:
 		// Nothing owed → active; renewals stay active until the overdue pass flips them at due date.
 		if !inv.AmountRemaining.IsPositive() {
+			if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionCycle {
+				return s.reconcileRenewalPayment(ctx, inv.ID, true)
+			}
 			if sub.SubscriptionStatus == types.SubscriptionStatusActive || sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
 				return nil
 			}
@@ -220,6 +227,11 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 ) error {
 	result := s.processPayment(ctx, sub, inv, types.PaymentBehaviorAllowIncomplete, flowType)
 
+	reason := types.InvoiceBillingReason(inv.BillingReason)
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal || reason == types.InvoiceBillingReasonSubscriptionCycle {
+		return s.reconcileRenewalPayment(ctx, inv.ID, result.Success)
+	}
+
 	// Only creation, trial-end and renewal invoices drive status; threshold and cancel invoices don't.
 	if flowType == types.InvoiceFlowCancel || !types.InvoiceBillingReason(inv.BillingReason).IsPaymentGatingAllowedInvoiceReason() {
 		return nil
@@ -276,6 +288,22 @@ func (s *subscriptionPaymentProcessor) attemptPaymentAllowIncomplete(
 	return nil
 }
 
+func (s *subscriptionPaymentProcessor) reconcileRenewalPayment(ctx context.Context, invoiceID string, paid bool) error {
+	ctx = types.WithForceWriter(ctx)
+	subscriptions := NewSubscriptionService(*s.ServiceParams)
+	if !paid {
+		return subscriptions.MarkSubscriptionIncomplete(ctx, invoiceID)
+	}
+	inv, err := s.InvoiceRepo.Get(ctx, invoiceID)
+	if err != nil {
+		return err
+	}
+	if inv.AmountRemaining.IsPositive() {
+		return nil
+	}
+	return subscriptions.HandleSubscriptionActivatingInvoicePaid(ctx, inv)
+}
+
 // attemptPaymentErrorIfIncomplete attempts payment and returns error on failure
 func (s *subscriptionPaymentProcessor) attemptPaymentErrorIfIncomplete(
 	ctx context.Context,
@@ -325,6 +353,9 @@ func (s *subscriptionPaymentProcessor) attemptPaymentDefaultActive(
 	flowType types.InvoiceFlowType,
 ) error {
 	result := s.processPayment(ctx, sub, inv, types.PaymentBehaviorDefaultActive, flowType)
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		return nil
+	}
 
 	// Get the latest subscription status to check if it was already activated
 	// by payment reconciliation (this can happen when payment succeeds and

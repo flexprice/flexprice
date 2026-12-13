@@ -5,6 +5,7 @@
 Billing is **scheduled and event-driven**:
 
 - **Temporal schedules** instantiated at worker startup (`EnsureSchedules`).
+- The two-minute subscription billing schedule dispatches rollovers before raising advance renewal invoices for environments with `renewal_invoice_lead_days` enabled.
 - Cron-style HTTP stubs under **`/v1/cron/...`** (documented as secondary to Temporal automation).
 - State transitions originating from **`SubscriptionService`** / **`BillingService`** as subscription periods advance, usage aggregates finalize, coupons apply, commitments accrue.
 
@@ -17,6 +18,8 @@ Billing threads multiple engines:
 3. **Proration & tax** calculators (`domain/proration` + tax services).
 4. **Invoice materialization**: line items aggregated, persisted via Ent invoice repositories (**`BillingService`** + **`InvoiceService`** interplay).
 5. **Payment intents / processor routing** delegated to integrations via **`IntegrationFactory`** and payment processor service.
+
+The closing cycle computes its advance charges against the renewal for the upcoming period. When a renewal has computed those charges, the cycle bills its remaining charges only. If the lead window was missed or the renewal was empty or unfinished, the cycle bills the applicable advance charges.
 
 Temporal workflows encapsulate risky multi-step arcs (billing runs, integrations sync) invoked from deeper service methods (`GetGlobalTemporalService` hotspots remain).
 
