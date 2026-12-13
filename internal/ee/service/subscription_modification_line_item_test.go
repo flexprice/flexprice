@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -869,6 +870,107 @@ func (s *SubscriptionModificationServiceSuite) TestApply_RejectedWhenVersionSche
 		s.Require().Error(err)
 		s.Contains(err.Error(), "line item already has a scheduled version")
 	})
+}
+
+func (s *SubscriptionModificationServiceSuite) TestLineItemChange_AtPeriodEndAfterAdvanceRenewal() {
+	tests := []struct {
+		name         string
+		billed, next int64
+		status       types.InvoiceStatus
+		wantCharge   int64
+		wantAdjust   int64
+	}{
+		{"increase bills only two additional units", 1, 3, types.InvoiceStatusFinalized, 40, 0},
+		{"decrease adjusts the unpaid renewal", 3, 1, types.InvoiceStatusFinalized, 0, 40},
+		{"voided renewal is final", 1, 3, types.InvoiceStatusVoided, 0, 0},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			sp := s.buildServiceParams()
+			sp.BillingInstalmentRepo = s.GetStores().BillingInstalmentRepo
+			sp.CommitmentRepo = s.GetStores().CommitmentRepo
+			sp.CreditNoteRepo = s.GetStores().CreditNoteRepo
+			sp.CreditNoteLineItemRepo = s.GetStores().CreditNoteLineItemRepo
+			sub := s.createActiveSub(s.createCustomer(tt.name).ID)
+			start := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+			boundary, nextEnd := start.AddDate(0, 1, 0), start.AddDate(0, 2, 0)
+			sub.StartDate, sub.BillingAnchor, sub.CurrentPeriodStart, sub.CurrentPeriodEnd = start, start, start, boundary
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			price := s.createRepricableFixedPrice(decimal.NewFromInt(20))
+			item := s.createFixedLineItemWithPrice(sub.ID, sub.CustomerID, decimal.NewFromInt(tt.billed), types.InvoiceCadenceAdvance, price.ID)
+			item.StartDate = start
+			s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, item))
+
+			amount := price.Amount.Mul(item.Quantity)
+			renewal := &invoice.Invoice{
+				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+				CustomerID:      sub.CustomerID,
+				SubscriptionID:  &sub.ID,
+				InvoiceType:     types.InvoiceTypeSubscription,
+				InvoiceStatus:   tt.status,
+				PaymentStatus:   types.PaymentStatusPending,
+				BillingReason:   string(types.InvoiceBillingReasonSubscriptionRenewal),
+				Currency:        sub.Currency,
+				Subtotal:        amount,
+				Total:           amount,
+				AmountDue:       amount,
+				AmountRemaining: amount,
+				PeriodStart:     &boundary,
+				PeriodEnd:       &nextEnd,
+				BaseModel:       types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, renewal))
+			s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+				ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
+				InvoiceID:              renewal.ID,
+				CustomerID:             sub.CustomerID,
+				SubscriptionID:         &sub.ID,
+				SubscriptionLineItemID: &item.ID,
+				PriceID:                &price.ID,
+				Amount:                 amount,
+				Quantity:               item.Quantity,
+				Currency:               sub.Currency,
+				PeriodStart:            &boundary,
+				PeriodEnd:              &nextEnd,
+				BaseModel:              types.GetDefaultBaseModel(ctx),
+			}))
+			change, err := s.service.Execute(ctx, sub.ID, s.lineItemChangeRequest(item.ID, lo.ToPtr(decimal.NewFromInt(tt.next)), nil, boundary))
+			s.Require().NoError(err)
+			s.Empty(change.ChangedResources.Invoices)
+
+			subSvc := NewSubscriptionService(sp).(*subscriptionService)
+			s.Require().NoError(subSvc.processSubscriptionPeriod(ctx, sub, boundary.Add(time.Second)))
+			filter := types.NewNoLimitInvoiceFilter()
+			filter.SubscriptionID = sub.ID
+			filter.BillingReason = types.InvoiceBillingReasonSubscriptionCycle
+			filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusSkipped}
+			cycles, err := s.GetStores().InvoiceRepo.List(ctx, filter)
+			s.Require().NoError(err)
+			s.Require().Len(cycles, 1)
+			s.Equal(types.InvoiceStatusSkipped, cycles[0].InvoiceStatus)
+			_, skipped, err := NewInvoiceService(sp).ComputeInvoice(ctx, cycles[0].ID, nil)
+			s.Require().NoError(err)
+			s.True(skipped)
+
+			filter.BillingReason = types.InvoiceBillingReasonSubscriptionUpdate
+			filter.InvoiceStatus = nil
+			invoices, err := s.GetStores().InvoiceRepo.List(ctx, filter)
+			s.Require().NoError(err)
+			if tt.wantCharge > 0 {
+				s.Require().Len(invoices, 1)
+				s.True(decimal.NewFromInt(tt.wantCharge).Equal(invoices[0].AmountDue), "amount due %s", invoices[0].AmountDue)
+				s.Equal(boundary, *invoices[0].PeriodStart)
+				s.Equal(nextEnd, *invoices[0].PeriodEnd)
+			} else {
+				s.Empty(invoices)
+			}
+			credited, err := s.GetStores().InvoiceRepo.Get(ctx, renewal.ID)
+			s.Require().NoError(err)
+			s.True(decimal.NewFromInt(tt.wantAdjust).Equal(credited.AdjustmentAmount), "adjusted %s", credited.AdjustmentAmount)
+			s.True(credited.RefundedAmount.IsZero())
+		})
+	}
 }
 
 func (s *SubscriptionModificationServiceSuite) TestLineItemChange_AtPeriodEnd() {

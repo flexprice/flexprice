@@ -709,6 +709,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 	// 2. Compute the request OUTSIDE the lock (expensive for subscription invoices).
 	var applyReq *dto.InvoiceComputeRequest
 	var periodLineItems []*subscription.SubscriptionLineItem
+	var cycleSub *subscription.Subscription
 	renewalClosed := renewalInvoiceComputeClosed(inv)
 
 	if inv.InvoiceType == types.InvoiceTypeSubscription && inv.SubscriptionID != nil && !renewalClosed {
@@ -726,6 +727,9 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			return nil, false, err
 		}
 		refPoint := subscriptionReferencePoint(types.InvoiceBillingReason(inv.BillingReason))
+		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) {
+			cycleSub = sub
+		}
 		if req != nil && req.ProrationBehavior != nil {
 			sub.ProrationBehavior = *req.ProrationBehavior
 		}
@@ -772,6 +776,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 	// 3. Take the lock — only for DB writes (line items, credits, coupons, taxes, status update).
 	var computed bool
 	var skipped, wasSkipped bool
+	var quantityInvoices []dto.ChangedInvoice
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		var lockErr error
 		inv, lockErr = s.InvoiceRepo.GetForUpdate(txCtx, invoiceID)
@@ -816,6 +821,19 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			return nil
 		}
 		computed = true
+		computedAt := clock.Now()
+
+		// A closed-cycle calculation settles quantity changes in the same transaction as
+		// LastComputedAt, so recomputing cannot reprice a difference we already billed.
+		if cycleSub != nil && !computedAt.Before(*inv.PeriodEnd) &&
+			(inv.LastComputedAt == nil || inv.LastComputedAt.Before(*inv.PeriodEnd)) {
+			var err error
+			subSvc := NewSubscriptionService(s.ServiceParams).(*subscriptionService)
+			quantityInvoices, err = subSvc.settleRenewalQuantityChanges(txCtx, cycleSub, *inv.PeriodEnd)
+			if err != nil {
+				return err
+			}
+		}
 
 		// The math below runs in the denomination; credits applied at expiry must survive recompute.
 		inv.RestoreFromDenomination()
@@ -841,8 +859,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		if inv.InvoiceType == types.InvoiceTypeSubscription && inv.Subtotal.IsZero() && !lo.SomeBy(inv.LineItems, func(item *invoice.InvoiceLineItem) bool {
 			return item != nil && !item.Amount.IsZero()
 		}) && !isTrialStart && !creditsAppliedToDraft.IsPositive() {
-			now := clock.Now()
-			inv.LastComputedAt = &now
+			inv.LastComputedAt = &computedAt
 			inv.InvoiceStatus = types.InvoiceStatusSkipped
 			// A closed period with nothing to bill is never finalized, so its paused advance credit is given here.
 			if err := s.creditPausedAdvanceCharges(txCtx, inv); err != nil {
@@ -905,13 +922,27 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			}
 		}
 
-		now := clock.Now()
-		inv.LastComputedAt = &now
+		inv.LastComputedAt = &computedAt
 
 		return s.InvoiceRepo.Update(txCtx, inv)
 	})
 	if err != nil {
 		return nil, skipped, err
+	}
+
+	if len(quantityInvoices) > 0 {
+		collect := func() {
+			paymentCtx := types.WithoutDBTransaction(ctx)
+			for _, change := range quantityInvoices {
+				if err := s.AttemptPayment(paymentCtx, change.ID); err != nil {
+					s.Logger.Info(paymentCtx, "renewal quantity charge remains collectable",
+						"error", err, "invoice_id", change.ID)
+				}
+			}
+		}
+		if !types.RegisterPostCommit(ctx, collect) {
+			collect()
+		}
 	}
 
 	// Period-end computation also runs for zero-value invoices and after rollover has advanced the subscription.
@@ -2002,7 +2033,7 @@ func (s *invoiceService) VoidInvoice(ctx context.Context, id string, req dto.Inv
 		// Refund only the remaining customer value that has not already been returned.
 		// RefundedAmount tracks prior refunds (e.g. refund credit notes), so voiding must
 		// not credit more than the total value provided for the invoice.
-		fundedAmount := inv.AmountPaid.Add(inv.TotalPrepaidCreditsApplied)
+		fundedAmount := inv.FundedAmount()
 		refundAmount := fundedAmount.Sub(inv.RefundedAmount)
 		if refundAmount.IsNegative() {
 			refundAmount = decimal.Zero

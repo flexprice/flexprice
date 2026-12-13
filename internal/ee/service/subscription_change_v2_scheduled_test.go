@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/coupon_application"
@@ -607,6 +608,55 @@ func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_SettlesAgainstAdvance
 			s.True(decimal.NewFromInt(5).Equal(credited.AmountRemaining), "remaining %s", credited.AmountRemaining)
 		})
 	}
+}
+
+func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RefundsPrepaidRenewalDowngrade() {
+	ctx := s.GetContext()
+	boundary := s.td.periodEnd
+	nextEnd := boundary.AddDate(0, 1, 0)
+	sub := s.currentSub()
+	sub.BillingAnchor = boundary
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	lite := s.createPlan("Lite", "lite")
+	s.createFixedPrice(lite.ID, "base_fee", 5)
+	sched, config := s.createV2Schedule(lite.ID, boundary)
+	s.rollPeriodTo(boundary, nextEnd)
+	renewal := s.createAdvanceRenewalInvoice(boundary, nextEnd, types.InvoiceStatusFinalized, types.PaymentStatusSucceeded)
+	renewal.TotalPrepaidCreditsApplied = renewal.AmountPaid
+	renewal.AmountPaid, renewal.Total, renewal.AmountDue = decimal.Zero, decimal.Zero, decimal.Zero
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, renewal))
+
+	s.Require().NoError(s.svc.ExecuteScheduledPlanChangeV2(ctx, sched, config, s.currentSub()))
+	s.Equal(lite.ID, s.currentSub().PlanID)
+
+	notes, err := s.GetStores().CreditNoteRepo.List(ctx, &types.CreditNoteFilter{
+		QueryFilter: types.NewNoLimitQueryFilter(),
+		InvoiceID:   renewal.ID,
+	})
+	s.Require().NoError(err)
+	s.Require().Len(notes, 1)
+	s.Equal(types.CreditNoteTypeRefund, notes[0].CreditNoteType)
+	s.Equal(types.CreditNoteStatusFinalized, notes[0].CreditNoteStatus)
+	s.True(decimal.NewFromInt(15).Equal(notes[0].TotalAmount))
+	credited, err := s.GetStores().InvoiceRepo.Get(ctx, renewal.ID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusPartiallyRefunded, credited.PaymentStatus)
+	s.True(decimal.NewFromInt(15).Equal(credited.RefundedAmount))
+	s.True(credited.AmountRemaining.IsZero())
+
+	wallets, err := s.GetStores().WalletRepo.GetWalletsByCustomerID(ctx, renewal.CustomerID)
+	s.Require().NoError(err)
+	s.Require().Len(wallets, 1)
+	s.True(decimal.NewFromInt(15).Equal(wallets[0].Balance), "wallet balance %s", wallets[0].Balance)
+
+	voided, err := NewInvoiceService(s.serviceParams()).VoidInvoice(ctx, renewal.ID, dto.InvoiceVoidRequest{})
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusRefunded, voided.PaymentStatus)
+	s.True(decimal.NewFromInt(20).Equal(voided.RefundedAmount), "refunded %s", voided.RefundedAmount)
+	wallet, err := s.GetStores().WalletRepo.GetWalletByID(ctx, wallets[0].ID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(20).Equal(wallet.Balance), "wallet balance %s", wallet.Balance)
 }
 
 func (s *SubscriptionChangeV2Suite) TestExecuteScheduledV2_RenewalDifferenceUsesDiscountAndBilledCurrency() {

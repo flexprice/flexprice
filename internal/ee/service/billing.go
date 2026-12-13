@@ -2029,9 +2029,11 @@ func (s *billingService) filterRenewalCoveredCharges(
 		return nil, err
 	}
 	covered := make(map[string]bool, len(lines))
+	billedByID := make(map[string]*invoice.InvoiceLineItem, len(lines))
 	for _, line := range lines {
 		if line.SubscriptionLineItemID != nil {
 			covered[*line.SubscriptionLineItemID] = true
+			billedByID[*line.SubscriptionLineItemID] = line
 		}
 	}
 	if ownerID == sub.ID {
@@ -2060,7 +2062,7 @@ func (s *billingService) filterRenewalCoveredCharges(
 		}
 	}
 	return lo.Filter(charges, func(charge *subscription.SubscriptionLineItem, _ int) bool {
-		return !covered[charge.ID]
+		return !covered[charge.ID] && !isRenewalQuantityReplacement(charge, billedByID, periodStart)
 	}), nil
 }
 
@@ -2148,6 +2150,10 @@ func (s *billingService) checkIfChargeInvoiced(
 ) bool {
 	for _, item := range invoice.LineItems {
 		if lo.FromPtr(item.PriceID) != charge.PriceID {
+			continue
+		}
+		if invoice.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) &&
+			lo.FromPtr(item.SubscriptionLineItemID) != charge.ID {
 			continue
 		}
 		if item.PeriodStart == nil || item.PeriodEnd == nil {

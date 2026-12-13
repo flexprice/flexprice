@@ -250,6 +250,11 @@ func (i *Invoice) GetRemainingAmount() decimal.Decimal {
 	return i.AmountDue.Sub(i.AmountPaid)
 }
 
+// FundedAmount is the cash and prepaid value collected for the invoice.
+func (i *Invoice) FundedAmount() decimal.Decimal {
+	return i.AmountPaid.Add(i.TotalPrepaidCreditsApplied)
+}
+
 // ResolveServicePeriod returns the coverage envelope of this invoice's selected line items.
 // A nil include selects all items. The end stays exclusive; invalid periods are ignored.
 func (i *Invoice) ResolveServicePeriod(include func(*InvoiceLineItem) bool) (start, end *time.Time) {

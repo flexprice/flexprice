@@ -80,15 +80,8 @@ func (s *creditNoteService) createCreditNote(ctx context.Context, req *dto.Creat
 			"reason", req.Reason,
 			"line_items_count", len(req.LineItems))
 
-		// Lock the invoice row FIRST — before any validation that reads
-		// RefundedAmount. ValidateCreditNoteCreation -> validateCreditNoteAmounts
-		// -> calculateMaxCreditableAmount computes AmountPaid - RefundedAmount,
-		// a read-then-write on a mutable field. With the lock taken after that
-		// check, two concurrent CreateCreditNote calls would both evaluate the
-		// guard against unlocked state, both pass, and both produce valid credit
-		// notes — an over-refund with no finalize-time race
-		// (VAPT SFX-2026-0203-F02-EXT). Finalize and void already take this
-		// lock; creation must too.
+		// Serialize validation with other credit notes and voids so concurrent
+		// requests cannot both claim the same unrefunded invoice funding.
 		if _, err := s.InvoiceRepo.GetForUpdate(tx, req.InvoiceID); err != nil {
 			return err
 		}
@@ -1031,9 +1024,7 @@ func (s *creditNoteService) calculateMaxCreditableAmount(ctx context.Context, in
 	// Calculate max creditable amount based on credit note type using stored amounts
 	var maxCreditableAmount decimal.Decimal
 	if creditNoteType == types.CreditNoteTypeRefund {
-		// For refunds: max = amount_paid - already_refunded
-		// Example: Invoice total=$100, paid=$100, refunded=$30 → max refund=$70
-		maxCreditableAmount = inv.AmountPaid.Sub(inv.RefundedAmount)
+		maxCreditableAmount = creditNoteRefundBasis(inv).Sub(inv.RefundedAmount)
 	} else if creditNoteType == types.CreditNoteTypeAdjustment {
 		// For adjustments: max = total - already_adjusted - amount_paid
 		// Example: Invoice total=$100, paid=$40, adjusted=$0 → max adjustment=$60
@@ -1057,6 +1048,13 @@ func (s *creditNoteService) calculateMaxCreditableAmount(ctx context.Context, in
 		"max_creditable_amount", maxCreditableAmount)
 
 	return maxCreditableAmount
+}
+
+func creditNoteRefundBasis(inv *invoice.Invoice) decimal.Decimal {
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal {
+		return inv.FundedAmount()
+	}
+	return inv.AmountPaid
 }
 
 // validateLineItems validates credit note line items against invoice line items
@@ -1132,14 +1130,16 @@ func (c *creditNoteService) RecalculateInvoiceAmountsForCreditNote(ctx context.C
 	// Update amounts and payment status based on credit note type
 	if cn.CreditNoteType == types.CreditNoteTypeRefund {
 		ctx = activity.WithAction(ctx, inv.ID, activity.InvoiceRefunded)
-		inv.RefundedAmount = inv.RefundedAmount.Add(cn.TotalAmount)
+		refundedAmount := inv.RefundedAmount.Add(cn.TotalAmount)
+		builder := invoice.NewInvoiceBuilder(inv).WithRefundedAmount(refundedAmount)
 
 		// Update payment status based on refund amount
-		if inv.RefundedAmount.Equal(inv.AmountPaid) {
-			inv.PaymentStatus = types.PaymentStatusRefunded
-		} else if inv.RefundedAmount.GreaterThan(decimal.Zero) {
-			inv.PaymentStatus = types.PaymentStatusPartiallyRefunded
+		if refundedAmount.Equal(creditNoteRefundBasis(inv)) {
+			builder.WithPaymentStatus(types.PaymentStatusRefunded)
+		} else if refundedAmount.GreaterThan(decimal.Zero) {
+			builder.WithPaymentStatus(types.PaymentStatusPartiallyRefunded)
 		}
+		*inv = *builder.Build()
 
 	} else if cn.CreditNoteType == types.CreditNoteTypeAdjustment {
 		inv.AdjustmentAmount = inv.AdjustmentAmount.Add(cn.TotalAmount)

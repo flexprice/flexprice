@@ -176,6 +176,9 @@ func (s *SubscriptionActivities) RaiseRenewalInvoicesActivity(ctx context.Contex
 	}
 
 	for i, sub := range subs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		subCtx := context.WithValue(ctx, types.CtxTenantID, sub.TenantID)
 		subCtx = context.WithValue(subCtx, types.CtxEnvironmentID, sub.EnvironmentID)
 		subCtx = context.WithValue(subCtx, types.CtxUserID, sub.CreatedBy)

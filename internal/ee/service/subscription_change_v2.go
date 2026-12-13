@@ -1725,7 +1725,7 @@ func (s *subscriptionService) settleRenewalInvoiceForPlanChange(
 	if err != nil {
 		return nil, nil, err
 	}
-	if renewalInvoice == nil || renewalInvoiceNeedsCompute(renewalInvoice) || renewalInvoice.PeriodEnd == nil {
+	if renewalInvoice == nil || renewalInvoiceNeedsCompute(renewalInvoice) || renewalInvoice.PeriodStart == nil || renewalInvoice.PeriodEnd == nil {
 		return nil, nil, nil
 	}
 
@@ -1737,6 +1737,17 @@ func (s *subscriptionService) settleRenewalInvoiceForPlanChange(
 	for _, move := range r.closingLineItems {
 		outgoingIDs[move.LineItem.ID] = true
 	}
+	key := fmt.Sprintf("renewal_plan_change_%s_%s", renewalInvoice.ID, executingScheduleID)
+	return s.settleRenewalReplacements(ctx, r.updatedSub, renewalInvoice, incomingIDs, outgoingIDs, key, "Plan change from the renewal date")
+}
+
+func (s *subscriptionService) settleRenewalReplacements(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	renewalInvoice *invoice.Invoice,
+	incomingIDs, outgoingIDs map[string]bool,
+	idempotencyKey, description string,
+) ([]dto.ChangedInvoice, []string, error) {
 	renewalLineItems, err := s.InvoiceLineItemRepo.ListByInvoiceID(ctx, renewalInvoice.ID)
 	if err != nil {
 		return nil, nil, err
@@ -1782,8 +1793,8 @@ func (s *subscriptionService) settleRenewalInvoiceForPlanChange(
 
 	billingService := NewBillingService(s.ServiceParams)
 	incoming, err := billingService.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
-		Subscription:              r.updatedSub,
-		PeriodStart:               r.effectiveAt,
+		Subscription:              sub,
+		PeriodStart:               *renewalInvoice.PeriodStart,
 		PeriodEnd:                 *renewalInvoice.PeriodEnd,
 		ReferencePoint:            types.ReferencePointPeriodStart,
 		ExcludeInvoiceID:          renewalInvoice.ID,
@@ -1835,14 +1846,14 @@ func (s *subscriptionService) settleRenewalInvoiceForPlanChange(
 	difference := charged.Sub(billed)
 
 	if difference.IsPositive() {
-		changed, err := s.raiseRenewalDifferenceInvoice(ctx, r, renewalInvoice, replacedLineItems, chargeLineItems, difference, executingScheduleID)
+		changed, err := s.raiseRenewalDifferenceInvoice(ctx, sub, renewalInvoice, replacedLineItems, chargeLineItems, difference, idempotencyKey)
 		if err != nil {
 			return nil, nil, err
 		}
 		return []dto.ChangedInvoice{changed}, coveredLineIDs, nil
 	}
 	if difference.IsNegative() {
-		return nil, coveredLineIDs, s.creditRenewalInvoice(ctx, renewalInvoice, replacedLineItems, difference.Abs(), executingScheduleID)
+		return nil, coveredLineIDs, s.creditRenewalInvoice(ctx, renewalInvoice, replacedLineItems, difference.Abs(), idempotencyKey, description)
 	}
 	return nil, coveredLineIDs, nil
 }
@@ -1942,12 +1953,12 @@ func (s *subscriptionService) quoteRenewalPlanChange(
 // raiseRenewalDifferenceInvoice bills the incoming plan's charges net of what the renewal invoice charged for them.
 func (s *subscriptionService) raiseRenewalDifferenceInvoice(
 	ctx context.Context,
-	r *planChangeRequest,
+	sub *subscription.Subscription,
 	renewalInvoice *invoice.Invoice,
 	replacedLineItems []*invoice.InvoiceLineItem,
 	chargeLineItems []dto.CreateInvoiceLineItemRequest,
 	difference decimal.Decimal,
-	executingScheduleID string,
+	idempotencyKey string,
 ) (dto.ChangedInvoice, error) {
 	lineItems := make([]dto.CreateInvoiceLineItemRequest, 0, len(chargeLineItems)+len(replacedLineItems))
 	lineItems = append(lineItems, chargeLineItems...)
@@ -1967,9 +1978,7 @@ func (s *subscriptionService) raiseRenewalDifferenceInvoice(
 		})
 	}
 
-	sub := r.updatedSub
 	billingPeriod := string(sub.BillingPeriod)
-	idempotencyKey := fmt.Sprintf("renewal_plan_change_%s_%s", renewalInvoice.ID, executingScheduleID)
 	inv, err := NewInvoiceService(s.ServiceParams).CreateInvoice(ctx, dto.CreateInvoiceRequest{
 		CustomerID:     sub.GetInvoicingCustomerID(),
 		SubscriptionID: &sub.ID,
@@ -1989,7 +1998,7 @@ func (s *subscriptionService) raiseRenewalDifferenceInvoice(
 		return dto.ChangedInvoice{}, err
 	}
 
-	s.Logger.Info(ctx, "billed plan change difference against renewal invoice",
+	s.Logger.Info(ctx, "billed difference against renewal invoice",
 		"subscription_id", sub.ID,
 		"renewal_invoice_id", renewalInvoice.ID,
 		"invoice_id", inv.ID,
@@ -2009,7 +2018,7 @@ func (s *subscriptionService) creditRenewalInvoice(
 	renewalInvoice *invoice.Invoice,
 	replacedLineItems []*invoice.InvoiceLineItem,
 	overcharge decimal.Decimal,
-	executingScheduleID string,
+	idempotencyKey, description string,
 ) error {
 	remaining := overcharge
 	creditLineItems := make([]dto.CreateCreditNoteLineItemRequest, 0, len(replacedLineItems))
@@ -2029,10 +2038,9 @@ func (s *subscriptionService) creditRenewalInvoice(
 		remaining = remaining.Sub(amount)
 	}
 
-	idempotencyKey := fmt.Sprintf("renewal_plan_change_%s_%s", renewalInvoice.ID, executingScheduleID)
 	req := &dto.CreateCreditNoteRequest{
 		InvoiceID:         renewalInvoice.ID,
-		Memo:              "Plan change from the renewal date",
+		Memo:              description,
 		Reason:            types.CreditNoteReasonOrderChange,
 		LineItems:         creditLineItems,
 		IdempotencyKey:    &idempotencyKey,
@@ -2046,7 +2054,10 @@ func (s *subscriptionService) creditRenewalInvoice(
 
 	creditNoteService := NewCreditNoteService(s.ServiceParams).(*creditNoteService)
 	if err := creditNoteService.ValidateCreditNoteCreation(ctx, req); err != nil {
-		s.Logger.Error(ctx, "renewal invoice can't take the plan change credit, left to the tenant",
+		if !ierr.IsValidation(err) {
+			return err
+		}
+		s.Logger.Error(ctx, "renewal invoice can't take the credit, left to the tenant",
 			"error", err,
 			"renewal_invoice_id", renewalInvoice.ID,
 			"amount", overcharge)
@@ -2058,7 +2069,7 @@ func (s *subscriptionService) creditRenewalInvoice(
 		return err
 	}
 
-	s.Logger.Info(ctx, "credited renewal invoice for plan change",
+	s.Logger.Info(ctx, "credited renewal invoice",
 		"renewal_invoice_id", renewalInvoice.ID,
 		"credit_note_id", creditNote.ID,
 		"amount", overcharge)
