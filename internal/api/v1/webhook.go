@@ -857,10 +857,9 @@ func (h *WebhookHandler) HandleQuickBooksWebhook(c *gin.Context) {
 }
 
 // webhookRetryable reports whether a redelivery could succeed: false only when every joined leaf
-// is a validation, invalid-operation or permission error. Not found and already-exists count as
-// retryable: a webhook can outrun the commit that creates the row it names, and an in-flight
-// charge is reported as already-exists. An operational mark anywhere in the chain wins, because
-// some layers re-mark a database failure as validation.
+// is a validation, invalid-operation or permission error with no operational mark in its chain.
+// Not found and already-exists are retryable: a webhook can outrun our commit, and an in-flight
+// charge is reported as already-exists.
 func webhookRetryable(err error) bool {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, e := range joined.Unwrap() {
