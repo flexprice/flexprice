@@ -220,9 +220,6 @@ func (s *BillingActivities) UpdateCurrentPeriodActivity(
 	if err != nil {
 		return nil, err
 	}
-	if err := service.NewSubscriptionService(s.serviceParams).ApplyRenewalPaymentGateAtRollover(ctx, sub); err != nil {
-		return nil, err
-	}
 	s.refreshEntitlementGrantsAfterRollover(ctx, append([]*subscription.Subscription{sub}, children...)...)
 
 	service.NotifySubscriptionChanged(ctx, s.serviceParams, sub.ID)
@@ -553,6 +550,7 @@ func (s *BillingActivities) ProcessPendingPlanChangesActivity(
 	ctx = types.SetTenantID(ctx, input.TenantID)
 	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
 	ctx = types.SetUserID(ctx, input.UserID)
+	ctx = types.WithForceWriter(ctx)
 
 	// Get the subscription
 	sub, err := s.serviceParams.SubRepo.Get(ctx, input.SubscriptionID)
@@ -587,55 +585,29 @@ func (s *BillingActivities) ProcessPendingPlanChangesActivity(
 		return nil, err
 	}
 
-	// No pending schedule, nothing to do
-	if schedule == nil {
-		s.logger.Debug(ctx, "no pending plan change found",
+	wasChanged := schedule != nil && !schedule.ScheduledAt.After(clock.Now())
+	if wasChanged {
+		changeService := service.NewSubscriptionChangeService(s.serviceParams)
+		if err := s.executeScheduledPlanChange(ctx, schedule, changeService, s.subscriptionService, sub); err != nil {
+			s.logger.Error(ctx, "failed to execute scheduled plan change",
+				"schedule_id", schedule.ID,
+				"subscription_id", sub.ID,
+				"error", err)
+			return nil, err
+		}
+		s.logger.Info(ctx, "successfully executed plan change at period end",
+			"schedule_id", schedule.ID,
 			"subscription_id", sub.ID)
-		return &subscriptionModels.ProcessPendingPlanChangesActivityOutput{
-			Success:    true,
-			WasChanged: false,
-		}, nil
 	}
 
-	// Guard: Check if schedule is due (scheduled_at <= now)
-	if schedule.ScheduledAt.After(clock.Now()) {
-		s.logger.Info(ctx, "schedule not yet due, skipping execution",
-			"schedule_id", schedule.ID,
-			"subscription_id", sub.ID,
-			"scheduled_at", schedule.ScheduledAt,
-			"current_time", clock.Now())
-		return &subscriptionModels.ProcessPendingPlanChangesActivityOutput{
-			Success:    true,
-			WasChanged: false,
-		}, nil
-	}
-
-	s.logger.Info(ctx, "found pending plan change schedule, executing",
-		"schedule_id", schedule.ID,
-		"subscription_id", sub.ID,
-		"scheduled_at", schedule.ScheduledAt)
-
-	// Execute the plan change using the subscription service
-	subscriptionService := service.NewSubscriptionService(s.serviceParams)
-	changeService := service.NewSubscriptionChangeService(s.serviceParams)
-
-	// Execute the scheduled plan change
-	err = s.executeScheduledPlanChange(ctx, schedule, changeService, subscriptionService, sub)
-	if err != nil {
-		s.logger.Error(ctx, "failed to execute scheduled plan change",
-			"schedule_id", schedule.ID,
-			"subscription_id", sub.ID,
-			"error", err)
+	// A decline changes the subscription's status only after scheduled changes can run.
+	if err := s.subscriptionService.ApplyRenewalPaymentGateAtRollover(ctx, sub); err != nil {
 		return nil, err
 	}
 
-	s.logger.Info(ctx, "successfully executed plan change at period end",
-		"schedule_id", schedule.ID,
-		"subscription_id", sub.ID)
-
 	return &subscriptionModels.ProcessPendingPlanChangesActivityOutput{
 		Success:    true,
-		WasChanged: true,
+		WasChanged: wasChanged,
 	}, nil
 }
 

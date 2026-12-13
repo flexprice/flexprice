@@ -83,6 +83,7 @@ func (s *SubscriptionServiceSuite) createRenewalTestInvoice(ctx context.Context,
 		InvoiceStatus:   status,
 		PaymentStatus:   types.PaymentStatusPending,
 		Currency:        "usd",
+		BillingPeriod:   lo.ToPtr(string(sub.BillingPeriod)),
 		AmountDue:       decimal.NewFromInt(10),
 		AmountRemaining: decimal.NewFromInt(10),
 		BillingReason:   string(types.InvoiceBillingReasonSubscriptionRenewal),
@@ -543,15 +544,24 @@ func (s *SubscriptionServiceSuite) TestPayingOlderRenewalChecksCurrentAndOverdue
 
 func (s *SubscriptionServiceSuite) TestRolloverAppliesRecordedRenewalDecline() {
 	ctx := s.GetContext()
-	sub := s.createRenewalTestSubscription(ctx, 3*24*time.Hour, s.testData.prices.fixedMonthly)
+	sub := s.createRenewalTestSubscription(ctx, -time.Hour, s.testData.prices.fixedMonthly)
 	sub.PaymentBehavior = string(types.PaymentBehaviorAllowIncomplete)
 	sub.CollectionMethod = string(types.CollectionMethodChargeAutomatically)
 	stores := s.GetStores()
 	s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
 	s.createRenewalTestInvoice(ctx, sub, types.InvoiceStatusFinalized)
 	renewal := s.listRenewalInvoices(ctx, sub.ID)[0]
+	renewal.LastComputedAt = lo.ToPtr(sub.CurrentPeriodEnd.Add(-time.Hour))
 	renewal.DueDate = lo.ToPtr(sub.CurrentPeriodEnd.AddDate(0, 0, 5))
 	s.Require().NoError(stores.InvoiceRepo.Update(ctx, renewal))
+	invoices := NewInvoiceService(s.service.(*subscriptionService).ServiceParams)
+	cycle, err := invoices.CreateDraftInvoiceForSubscription(ctx, dto.CreateSubscriptionDraftInvoiceRequest{
+		SubscriptionID: sub.ID,
+		PeriodStart:    sub.CurrentPeriodStart,
+		PeriodEnd:      sub.CurrentPeriodEnd,
+		ReferencePoint: types.ReferencePointPeriodEnd,
+	})
+	s.Require().NoError(err)
 	state := func() types.SubscriptionStatus {
 		current, err := stores.SubscriptionRepo.Get(ctx, sub.ID)
 		s.Require().NoError(err)
@@ -574,6 +584,13 @@ func (s *SubscriptionServiceSuite) TestRolloverAppliesRecordedRenewalDecline() {
 	}))
 	s.Require().NoError(s.service.ApplyRenewalPaymentGateAtRollover(ctx, sub))
 	s.Equal(types.SubscriptionStatusIncomplete, state())
+
+	s.Require().NoError(invoices.UpdatePaymentStatus(ctx, renewal.ID, types.PaymentStatusSucceeded, nil))
+	s.Equal(types.SubscriptionStatusIncomplete, state())
+	_, skipped, err := invoices.ComputeInvoice(ctx, cycle.ID, nil)
+	s.Require().NoError(err)
+	s.True(skipped)
+	s.Equal(types.SubscriptionStatusActive, state())
 }
 
 func (s *SubscriptionChangeV2Suite) TestAdvanceRenewalAndScheduledPlanChanges() {
