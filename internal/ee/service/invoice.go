@@ -1440,8 +1440,12 @@ func (s *invoiceService) FinalizeInvoice(ctx context.Context, id string, req dto
 		return err
 	}
 
+	wasDraft := inv.InvoiceStatus == types.InvoiceStatusDraft
 	if err := s.refreshStaleDraft(ctx, inv, req.InvoiceStateChangeSource); err != nil {
 		return err
+	}
+	if wasDraft && inv.InvoiceStatus == types.InvoiceStatusSkipped {
+		return nil
 	}
 
 	if err := s.performFinalizeInvoiceActions(ctx, inv, req.SourceID()); err != nil {

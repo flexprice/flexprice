@@ -272,6 +272,17 @@ func (s *SubscriptionServiceSuite) TestComputedRenewalDraftResumesFinalization()
 	}
 }
 
+type laggingRenewalInvoiceRepo struct {
+	invoice.Repository
+}
+
+func (r laggingRenewalInvoiceRepo) List(ctx context.Context, filter *types.InvoiceFilter) ([]*invoice.Invoice, error) {
+	if filter.BillingReason == types.InvoiceBillingReasonSubscriptionRenewal && !types.ShouldForceWriter(ctx) {
+		return nil, nil
+	}
+	return r.Repository.List(ctx, filter)
+}
+
 func (s *SubscriptionServiceSuite) TestCycleAdvanceChargesAfterRenewalWindow() {
 	for _, tt := range []struct {
 		name       string
@@ -284,7 +295,7 @@ func (s *SubscriptionServiceSuite) TestCycleAdvanceChargesAfterRenewalWindow() {
 		{name: "interrupted", status: types.InvoiceStatusDraft},
 		{name: "empty", status: types.InvoiceStatusSkipped, computed: true},
 		{name: "manual finalization pending", status: types.InvoiceStatusDraft, computed: true, covers: true},
-		{name: "recompute an existing cycle draft", status: types.InvoiceStatusFinalized, computed: true, covers: true, precompute: true},
+		{name: "refresh a precomputed cycle draft before manual finalization", status: types.InvoiceStatusFinalized, computed: true, covers: true, precompute: true},
 		{name: "finalized", status: types.InvoiceStatusFinalized, computed: true, covers: true},
 		{name: "voided after computation", status: types.InvoiceStatusVoided, computed: true, covers: true},
 		{name: "voided before computation", status: types.InvoiceStatusVoided},
@@ -292,7 +303,9 @@ func (s *SubscriptionServiceSuite) TestCycleAdvanceChargesAfterRenewalWindow() {
 		s.Run(tt.name, func() {
 			ctx := s.GetContext()
 			sub := s.createRenewalTestSubscription(ctx, -24*time.Hour, s.testData.prices.fixedMonthly)
-			svc := NewInvoiceService(s.service.(*subscriptionService).ServiceParams)
+			params := s.service.(*subscriptionService).ServiceParams
+			params.InvoiceRepo = laggingRenewalInvoiceRepo{Repository: params.InvoiceRepo}
+			svc := NewInvoiceService(params)
 			cycle, err := svc.CreateDraftInvoiceForSubscription(ctx, dto.CreateSubscriptionDraftInvoiceRequest{
 				SubscriptionID: sub.ID,
 				PeriodStart:    sub.CurrentPeriodStart,
@@ -305,6 +318,8 @@ func (s *SubscriptionServiceSuite) TestCycleAdvanceChargesAfterRenewalWindow() {
 				s.Require().NoError(err)
 				s.False(skipped)
 				s.True(initial.Subtotal.IsPositive())
+				initial.LastComputedAt = lo.ToPtr(sub.CurrentPeriodEnd.Add(-2 * time.Hour))
+				s.Require().NoError(params.InvoiceRepo.Update(ctx, initial))
 			}
 
 			if tt.status != "" {
@@ -316,6 +331,14 @@ func (s *SubscriptionServiceSuite) TestCycleAdvanceChargesAfterRenewalWindow() {
 				}
 			}
 
+			if tt.precompute {
+				s.Require().NoError(svc.FinalizeInvoice(ctx, cycle.ID, dto.FinalizeInvoiceRequest{}))
+				inv, err := params.InvoiceRepo.Get(ctx, cycle.ID)
+				s.Require().NoError(err)
+				s.Equal(types.InvoiceStatusSkipped, inv.InvoiceStatus)
+				s.True(inv.Subtotal.IsZero())
+				return
+			}
 			inv, skipped, err := svc.ComputeInvoice(ctx, cycle.ID, nil)
 			s.Require().NoError(err)
 			s.Equal(tt.covers, skipped)
