@@ -24,9 +24,9 @@ const (
 type Category string
 
 const (
-	CategoryLogic        Category = "Logic"
-	CategoryCustomer     Category = "Customer"
-	CategorySubscription Category = "Subscription"
+	CategoryLogic        Category = "logic"
+	CategoryCustomer     Category = "customer"
+	CategorySubscription Category = "subscription"
 )
 
 var categoryOrder = []Category{CategoryLogic, CategoryCustomer, CategorySubscription}
