@@ -132,8 +132,10 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 	})
 	defer FinishSpan(span)
 
-	if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
-		return cachedSub, nil
+	if !types.ShouldForceWriter(ctx) {
+		if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
+			return cachedSub, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
