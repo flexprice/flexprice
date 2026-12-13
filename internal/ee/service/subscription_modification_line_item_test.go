@@ -874,16 +874,20 @@ func (s *SubscriptionModificationServiceSuite) TestApply_RejectedWhenVersionSche
 
 func (s *SubscriptionModificationServiceSuite) TestLineItemChange_AtPeriodEndAfterAdvanceRenewal() {
 	tests := []struct {
-		name         string
-		billed, next int64
-		status       types.InvoiceStatus
-		wantCharge   int64
-		wantAdjust   int64
+		name          string
+		billed, next  int64
+		status        types.InvoiceStatus
+		wantCharge    int64
+		wantAdjust    int64
+		beforeRenewal time.Duration
+		twoChanges    bool
 	}{
-		{"increase bills only two additional units", 1, 3, types.InvoiceStatusFinalized, 40, 0},
-		{"decrease adjusts the unpaid renewal", 3, 1, types.InvoiceStatusFinalized, 0, 40},
-		{"voided renewal is final", 1, 3, types.InvoiceStatusVoided, 0, 0},
-		{"manual renewal keeps the difference invoice in draft", 1, 3, types.InvoiceStatusDraft, 40, 0},
+		{"increase bills only two additional units", 1, 3, types.InvoiceStatusFinalized, 40, 0, 0, false},
+		{"decrease adjusts the unpaid renewal", 3, 1, types.InvoiceStatusFinalized, 0, 40, 0, false},
+		{"increase effective before renewal bills only the next period difference", 1, 3, types.InvoiceStatusFinalized, 40, 0, time.Hour, false},
+		{"two increases settle against the quantity billed on renewal", 1, 3, types.InvoiceStatusFinalized, 40, 0, time.Hour, true},
+		{"voided renewal is final", 1, 3, types.InvoiceStatusVoided, 0, 0, 0, false},
+		{"manual renewal keeps the difference invoice in draft", 1, 3, types.InvoiceStatusDraft, 40, 0, 0, false},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -944,9 +948,21 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemChange_AtPeriodEndAft
 				PeriodEnd:              &nextEnd,
 				BaseModel:              types.GetDefaultBaseModel(ctx),
 			}))
-			change, err := s.service.Execute(ctx, sub.ID, s.lineItemChangeRequest(item.ID, lo.ToPtr(decimal.NewFromInt(tt.next)), nil, boundary))
+			lineItemID := item.ID
+			effectiveDate := boundary.Add(-tt.beforeRenewal)
+			if tt.twoChanges {
+				change, err := s.service.Execute(ctx, sub.ID, s.lineItemChangeRequest(lineItemID, lo.ToPtr(decimal.NewFromInt(2)), nil, effectiveDate.Add(-time.Hour)))
+				s.Require().NoError(err)
+				s.Require().Len(change.ChangedResources.LineItems, 2)
+				nextItem := change.ChangedResources.LineItems[1]
+				s.Require().Equal(dto.ChangedLineItemActionCreated, nextItem.ChangeAction)
+				lineItemID = nextItem.ID
+			}
+			change, err := s.service.Execute(ctx, sub.ID, s.lineItemChangeRequest(lineItemID, lo.ToPtr(decimal.NewFromInt(tt.next)), nil, effectiveDate))
 			s.Require().NoError(err)
-			s.Empty(change.ChangedResources.Invoices)
+			if tt.beforeRenewal == 0 {
+				s.Empty(change.ChangedResources.Invoices)
+			}
 
 			subSvc := NewSubscriptionService(sp).(*subscriptionService)
 			s.Require().NoError(subSvc.processSubscriptionPeriod(ctx, sub, boundary.Add(time.Second)))
@@ -964,6 +980,7 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemChange_AtPeriodEndAft
 
 			filter.BillingReason = types.InvoiceBillingReasonSubscriptionUpdate
 			filter.InvoiceStatus = nil
+			filter.PeriodStartGTE = &boundary
 			invoices, err := s.GetStores().InvoiceRepo.List(ctx, filter)
 			s.Require().NoError(err)
 			if tt.wantCharge > 0 {

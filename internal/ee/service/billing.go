@@ -2061,8 +2061,9 @@ func (s *billingService) filterRenewalCoveredCharges(
 			}
 		}
 	}
+	versionsByID := lo.KeyBy(sub.LineItems, func(item *subscription.SubscriptionLineItem) string { return item.ID })
 	return lo.Filter(charges, func(charge *subscription.SubscriptionLineItem, _ int) bool {
-		return !covered[charge.ID] && !isRenewalQuantityReplacement(charge, billedByID, periodStart)
+		return !covered[charge.ID] && billedRenewalQuantityPredecessor(charge, billedByID, versionsByID, periodStart) == ""
 	}), nil
 }
 

@@ -829,7 +829,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			(inv.LastComputedAt == nil || inv.LastComputedAt.Before(*inv.PeriodEnd)) {
 			var err error
 			subSvc := NewSubscriptionService(s.ServiceParams).(*subscriptionService)
-			quantityInvoices, err = subSvc.settleRenewalQuantityChanges(txCtx, cycleSub, *inv.PeriodEnd)
+			quantityInvoices, err = subSvc.settleRenewalQuantityChanges(txCtx, cycleSub, *inv.PeriodStart, *inv.PeriodEnd)
 			if err != nil {
 				return err
 			}
