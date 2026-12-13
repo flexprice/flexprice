@@ -5032,26 +5032,21 @@ func (s *subscriptionService) raiseEnvironmentRenewals(ctx context.Context) erro
 func (s *subscriptionService) raiseRenewalInvoice(ctx context.Context, sub *subscription.Subscription, leadDays int, autoFinalize bool) error {
 	ctx = types.WithForceWriter(ctx)
 	invoices := NewInvoiceService(s.ServiceParams)
-	existing, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodEnd)
+	inv, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodEnd)
 	if err != nil {
 		return err
 	}
-	var draftID string
-	needsCompute := true
-	if existing == nil {
-		draftID, err = s.createRenewalDraft(ctx, sub.ID, leadDays)
-		if err != nil || draftID == "" {
+	if inv == nil {
+		inv, err = s.createRenewalDraft(ctx, sub.ID, leadDays)
+		if err != nil {
 			return err
 		}
-	} else {
-		if existing.InvoiceStatus != types.InvoiceStatusDraft {
-			return nil
-		}
-		draftID = existing.ID
-		needsCompute = existing.LastComputedAt == nil
 	}
-	if needsCompute {
-		_, skipped, err := invoices.ComputeInvoice(ctx, draftID, nil)
+	if inv == nil || inv.InvoiceStatus != types.InvoiceStatusDraft {
+		return nil
+	}
+	if inv.LastComputedAt == nil {
+		_, skipped, err := invoices.ComputeInvoice(ctx, inv.ID, nil)
 		if err != nil || skipped {
 			return err
 		}
@@ -5060,11 +5055,11 @@ func (s *subscriptionService) raiseRenewalInvoice(ctx context.Context, sub *subs
 		return nil
 	}
 	payment := dto.NewPaymentParametersFromSubscription(sub.CollectionMethod, sub.PaymentBehavior, sub.GatewayPaymentMethodID)
-	return invoices.ProcessDraftInvoice(ctx, draftID, payment.NormalizePaymentParameters(), sub, types.InvoiceFlowRenewal)
+	return invoices.ProcessDraftInvoice(ctx, inv.ID, payment.NormalizePaymentParameters(), sub, types.InvoiceFlowRenewal)
 }
 
-func (s *subscriptionService) createRenewalDraft(ctx context.Context, subID string, leadDays int) (string, error) {
-	var draftID string
+func (s *subscriptionService) createRenewalDraft(ctx context.Context, subID string, leadDays int) (*invoice.Invoice, error) {
+	var draft *dto.InvoiceResponse
 	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		sub, err := s.SubRepo.GetForUpdate(txCtx, subID)
 		if err != nil {
@@ -5110,14 +5105,13 @@ func (s *subscriptionService) createRenewalDraft(ctx context.Context, subID stri
 		}
 		draftReq := req.ToDraftRequest(sub.GetInvoicingCustomerID(), subID, sub.Currency, string(sub.BillingPeriod))
 		draftReq.SubscriptionCustomerID = &sub.CustomerID
-		draft, err := NewInvoiceService(s.ServiceParams).CreateEmptyDraftInvoice(txCtx, draftReq)
-		if err != nil {
-			return err
-		}
-		draftID = draft.ID
-		return nil
+		draft, err = NewInvoiceService(s.ServiceParams).CreateEmptyDraftInvoice(txCtx, draftReq)
+		return err
 	})
-	return draftID, err
+	if err != nil || draft == nil {
+		return nil, err
+	}
+	return &draft.Invoice, nil
 }
 
 func findRenewalInvoice(ctx context.Context, repo invoice.Repository, subID string, start time.Time) (*invoice.Invoice, error) {
@@ -6041,7 +6035,9 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 		return nil
 	}
 
-	if reason == types.InvoiceBillingReasonSubscriptionCycle || reason == types.InvoiceBillingReasonSubscriptionRenewal {
+	isCycle := reason == types.InvoiceBillingReasonSubscriptionCycle
+	isRecurring := isCycle || reason == types.InvoiceBillingReasonSubscriptionRenewal
+	if isRecurring {
 		ctx = types.WithForceWriter(ctx)
 	}
 	sub, err := s.SubRepo.Get(ctx, lo.FromPtr(inv.SubscriptionID))
@@ -6050,13 +6046,25 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 	}
 
 	// Renewals only gate payment-gated subscriptions; the grants cron applies everyone else's.
-	if reason == types.InvoiceBillingReasonSubscriptionCycle || reason == types.InvoiceBillingReasonSubscriptionRenewal {
+	if isRecurring {
 		if !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
 			return nil
 		}
-		allowed, err := s.canActivateAfterRenewalPayment(ctx, sub, inv, reason)
-		if err != nil || !allowed {
-			return err
+		now := clock.Now()
+		if isCycle {
+			covered, err := s.cycleHasRenewal(ctx, sub, inv)
+			if err != nil || covered {
+				return err
+			}
+		} else if inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart) ||
+			(inv.PeriodStart.Before(sub.CurrentPeriodStart) && (inv.DueDate == nil || inv.DueDate.After(now))) {
+			return nil
+		}
+		if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete {
+			blocked, err := s.hasRenewalPastGrace(ctx, sub, now)
+			if err != nil || blocked {
+				return err
+			}
 		}
 	}
 
@@ -6068,32 +6076,7 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 		return s.activateIncompleteSubscription(ctx, sub)
 	}
 
-	// when the first renewal charge on subscription succeeds, so we never moved the subscription to incomplete, only held off it's new period benefits.
 	return s.processPendingCreditGrantsForSubscription(ctx, sub)
-}
-
-func (s *subscriptionService) canActivateAfterRenewalPayment(
-	ctx context.Context,
-	sub *subscription.Subscription,
-	paid *invoice.Invoice,
-	reason types.InvoiceBillingReason,
-) (bool, error) {
-	boundary := sub.CurrentPeriodStart
-	now := clock.Now()
-	if reason == types.InvoiceBillingReasonSubscriptionCycle {
-		covered, err := s.cycleHasRenewal(ctx, sub, paid)
-		if err != nil || covered {
-			return false, err
-		}
-	} else if paid.PeriodStart == nil || paid.PeriodStart.After(boundary) ||
-		(paid.PeriodStart.Before(boundary) && (paid.DueDate == nil || paid.DueDate.After(now))) {
-		return false, nil
-	}
-	if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete {
-		blocked, err := s.hasRenewalPastGrace(ctx, sub, now)
-		return !blocked, err
-	}
-	return true, nil
 }
 
 func (s *subscriptionService) cycleHasRenewal(ctx context.Context, sub *subscription.Subscription, cycle *invoice.Invoice) (bool, error) {

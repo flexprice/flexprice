@@ -2034,8 +2034,7 @@ func (s *billingService) shouldOmitCycleAdvanceCharges(ctx context.Context, sub 
 		return false, err
 	}
 	// At rollover, wait for a calculation that already took the renewal lock.
-	if !periodOpen &&
-		(renewal.InvoiceStatus == types.InvoiceStatusDraft || renewal.InvoiceStatus == types.InvoiceStatusSkipped) {
+	if !periodOpen && renewal.InvoiceStatus == types.InvoiceStatusDraft && renewal.LastComputedAt == nil {
 		err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 			locked, err := s.InvoiceRepo.GetForUpdate(txCtx, renewal.ID)
 			if err == nil {

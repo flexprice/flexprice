@@ -789,8 +789,8 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			return nil
 		}
 		if renewalComputationClosed(inv) {
-			skipped = !renewalCoversPeriod(inv)
-			if inv.InvoiceStatus == types.InvoiceStatusDraft && skipped {
+			skipped = true
+			if inv.InvoiceStatus == types.InvoiceStatusDraft {
 				now := clock.Now()
 				inv = invoice.NewInvoiceBuilder(inv).WithInvoiceStatus(types.InvoiceStatusVoided).WithVoidedAt(&now).Build()
 				return s.InvoiceRepo.Update(activity.WithAction(txCtx, inv.ID, activity.InvoiceVoided), inv)
@@ -1445,12 +1445,8 @@ func (s *invoiceService) FinalizeInvoice(ctx context.Context, id string, req dto
 		return err
 	}
 
-	wasDraft := inv.InvoiceStatus == types.InvoiceStatusDraft
 	if err := s.refreshStaleDraft(ctx, inv, req.InvoiceStateChangeSource); err != nil {
 		return err
-	}
-	if wasDraft && inv.InvoiceStatus == types.InvoiceStatusSkipped {
-		return nil
 	}
 
 	if err := s.performFinalizeInvoiceActions(ctx, inv, req.SourceID()); err != nil {
