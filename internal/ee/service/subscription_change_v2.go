@@ -964,7 +964,7 @@ func (s *subscriptionService) executePlanChangeAt(
 func (s *subscriptionService) attemptPlanChangePayment(ctx context.Context, resp *dto.SubscriptionChangeV2Response) {
 	invoiceSvc := NewInvoiceService(s.ServiceParams)
 	for _, changed := range resp.ChangedResources.Invoices {
-		if changed.Invoice == nil || changed.Invoice.ID == "" {
+		if changed.Invoice == nil || changed.Invoice.ID == "" || changed.Invoice.InvoiceStatus != types.InvoiceStatusFinalized {
 			continue
 		}
 
@@ -1979,7 +1979,7 @@ func (s *subscriptionService) raiseRenewalDifferenceInvoice(
 	}
 
 	billingPeriod := string(sub.BillingPeriod)
-	inv, err := NewInvoiceService(s.ServiceParams).CreateInvoice(ctx, dto.CreateInvoiceRequest{
+	req := dto.CreateInvoiceRequest{
 		CustomerID:     sub.GetInvoicingCustomerID(),
 		SubscriptionID: &sub.ID,
 		InvoiceType:    types.InvoiceTypeOneOff,
@@ -1993,7 +1993,15 @@ func (s *subscriptionService) raiseRenewalDifferenceInvoice(
 		BillingPeriod:  &billingPeriod,
 		LineItems:      lineItems,
 		IdempotencyKey: &idempotencyKey,
-	})
+	}
+	invoiceService := NewInvoiceService(s.ServiceParams)
+	var inv *dto.InvoiceResponse
+	var err error
+	if renewalInvoice.InvoiceStatus == types.InvoiceStatusDraft {
+		inv, _, err = invoiceService.CreateComputedDraftInvoice(ctx, req)
+	} else {
+		inv, err = invoiceService.CreateInvoice(ctx, req)
+	}
 	if err != nil {
 		return dto.ChangedInvoice{}, err
 	}

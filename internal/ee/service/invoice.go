@@ -934,6 +934,9 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		collect := func() {
 			paymentCtx := types.WithoutDBTransaction(ctx)
 			for _, change := range quantityInvoices {
+				if change.Invoice == nil || change.Invoice.InvoiceStatus != types.InvoiceStatusFinalized {
+					continue
+				}
 				if err := s.AttemptPayment(paymentCtx, change.ID); err != nil {
 					s.Logger.Info(paymentCtx, "renewal quantity charge remains collectable",
 						"error", err, "invoice_id", change.ID)

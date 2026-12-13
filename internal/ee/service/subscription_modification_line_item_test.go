@@ -883,6 +883,7 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemChange_AtPeriodEndAft
 		{"increase bills only two additional units", 1, 3, types.InvoiceStatusFinalized, 40, 0},
 		{"decrease adjusts the unpaid renewal", 3, 1, types.InvoiceStatusFinalized, 0, 40},
 		{"voided renewal is final", 1, 3, types.InvoiceStatusVoided, 0, 0},
+		{"manual renewal keeps the difference invoice in draft", 1, 3, types.InvoiceStatusDraft, 40, 0},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -919,6 +920,14 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemChange_AtPeriodEndAft
 				PeriodStart:     &boundary,
 				PeriodEnd:       &nextEnd,
 				BaseModel:       types.GetDefaultBaseModel(ctx),
+			}
+			if tt.status == types.InvoiceStatusDraft {
+				renewal.LastComputedAt = lo.ToPtr(boundary.Add(-24 * time.Hour))
+				settingsSvc := NewSettingsService(sp).(*settingsService)
+				config, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+				s.Require().NoError(err)
+				config.AutoFinalize = false
+				s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyInvoiceConfig, config))
 			}
 			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, renewal))
 			s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
@@ -962,6 +971,11 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemChange_AtPeriodEndAft
 				s.True(decimal.NewFromInt(tt.wantCharge).Equal(invoices[0].AmountDue), "amount due %s", invoices[0].AmountDue)
 				s.Equal(boundary, *invoices[0].PeriodStart)
 				s.Equal(nextEnd, *invoices[0].PeriodEnd)
+				s.Equal(tt.status, invoices[0].InvoiceStatus)
+				if tt.status == types.InvoiceStatusDraft {
+					s.NotNil(invoices[0].LastComputedAt)
+					s.Equal(types.PaymentStatusPending, invoices[0].PaymentStatus)
+				}
 			} else {
 				s.Empty(invoices)
 			}
