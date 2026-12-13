@@ -51,11 +51,11 @@ func (s *invoiceService) refreshStaleDraft(
 
 	renewalCovered := false
 	if isCycle && inv.PeriodEnd != nil && inv.LastComputedAt != nil && inv.LastComputedAt.Before(*inv.PeriodEnd) {
-		renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, *inv.SubscriptionID, *inv.PeriodEnd)
+		covered, err := hasRenewalCoverageForOwner(ctx, s.ServiceParams, *inv.SubscriptionID, *inv.PeriodEnd)
 		if err != nil {
 			return err
 		}
-		renewalCovered = renewalCoversPeriod(renewal)
+		renewalCovered = covered
 	}
 
 	billed, err := s.billedInstalmentIDs(ctx, inv.ID)

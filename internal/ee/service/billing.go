@@ -2019,15 +2019,19 @@ func (s *billingService) hasRenewalCoverage(ctx context.Context, sub *subscripti
 	if sub.SubscriptionType == types.SubscriptionTypeGroupedInvoicing && sub.ParentSubscriptionID != nil {
 		ownerID = *sub.ParentSubscriptionID
 	}
-	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, ownerID, start)
+	return hasRenewalCoverageForOwner(ctx, s.ServiceParams, ownerID, start)
+}
+
+func hasRenewalCoverageForOwner(ctx context.Context, params ServiceParams, ownerID string, start time.Time) (bool, error) {
+	renewal, err := findRenewalInvoice(ctx, params.InvoiceRepo, ownerID, start)
 	if err != nil || renewal == nil {
 		return false, err
 	}
 	// At rollover, wait for a calculation that already took the renewal lock.
 	if !clock.Now().Before(start) &&
 		(renewal.InvoiceStatus == types.InvoiceStatusDraft || renewal.InvoiceStatus == types.InvoiceStatusSkipped) {
-		err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-			locked, err := s.InvoiceRepo.GetForUpdate(txCtx, renewal.ID)
+		err = params.DB.WithTx(ctx, func(txCtx context.Context) error {
+			locked, err := params.InvoiceRepo.GetForUpdate(txCtx, renewal.ID)
 			if err == nil {
 				renewal = locked
 			}
