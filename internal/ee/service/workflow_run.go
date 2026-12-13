@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
+	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/converter"
 )
 
@@ -329,9 +330,23 @@ func (s *workflowRunService) refuseConcurrent(ctx context.Context, f *domainWork
 		Mark(ierr.ErrAlreadyExists)
 }
 
+func describeWorkflow(ctx context.Context, temporal temporalservice.TemporalService, workflowID, runID string) (*workflowservice.DescribeWorkflowExecutionResponse, error) {
+	resp, err := temporal.DescribeWorkflowExecution(ctx, workflowID, runID)
+	if err != nil {
+		return nil, err
+	}
+
+	desc, ok := resp.(*workflowservice.DescribeWorkflowExecutionResponse)
+	if !ok {
+		return nil, ierr.NewErrorf("unexpected description of workflow %s", workflowID).
+			Mark(ierr.ErrSystem)
+	}
+	return desc, nil
+}
+
 // describeHolder reads the run id from the memo of the open workflow with this ID.
 func (s *workflowRunService) describeHolder(ctx context.Context, temporal temporalservice.TemporalService, workflowID string) (string, string, error) {
-	resp, err := temporal.DescribeWorkflowExecution(ctx, workflowID, "")
+	resp, err := describeWorkflow(ctx, temporal, workflowID, "")
 	if err != nil {
 		return "", "", err
 	}
@@ -380,7 +395,7 @@ func (s *workflowRunService) workflowClosed(ctx context.Context, run *domainWork
 		return false
 	}
 
-	resp, err := temporal.DescribeWorkflowExecution(ctx, run.TemporalWorkflowID, *run.TemporalRunID)
+	resp, err := describeWorkflow(ctx, temporal, run.TemporalWorkflowID, *run.TemporalRunID)
 	if err != nil {
 		var notFound *serviceerror.NotFound
 		if stderrors.As(err, &notFound) {
