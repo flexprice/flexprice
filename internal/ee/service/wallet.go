@@ -4598,13 +4598,16 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 				)
 				return err
 			}
-			if balance.RealTimeCreditBalance == nil || balance.RealTimeCreditBalance.GreaterThan(*w.AutoTopup.Threshold) {
+			ongoingBalance = decimal.Zero
+			if balance.RealTimeCreditBalance != nil {
+				ongoingBalance = *balance.RealTimeCreditBalance
+			}
+			if ongoingBalance.GreaterThan(*w.AutoTopup.Threshold) {
 				s.Logger.Info(ctx, "balance above auto top-up threshold under lock, skipping",
 					"wallet_id", w.ID,
 				)
 				return nil
 			}
-			ongoingBalance = *balance.RealTimeCreditBalance
 		}
 
 		isInvoiced := w.AutoTopup.Invoicing != nil && *w.AutoTopup.Invoicing
