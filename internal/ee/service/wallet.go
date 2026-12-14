@@ -2081,6 +2081,11 @@ func (s *walletService) UpdateWallet(ctx context.Context, id string, req *dto.Up
 				current.Cooldown = req.AutoTopup.Cooldown
 			}
 		}
+		if lo.FromPtr(current.Enabled) {
+			if err := current.Validate(); err != nil {
+				return nil, err
+			}
+		}
 		existing.AutoTopup = current
 	}
 	if req.Config != nil {
@@ -4533,6 +4538,14 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 
 	if w.AutoTopup == nil || w.AutoTopup.Enabled == nil || !*w.AutoTopup.Enabled {
 		s.Logger.Debug(ctx, "auto top-up not enabled, skipping",
+			"wallet_id", w.ID,
+		)
+		return nil
+	}
+
+	// Rows saved before update validation existed.
+	if w.AutoTopup.Threshold == nil || w.AutoTopup.Amount == nil {
+		s.Logger.Info(ctx, "auto top-up missing threshold or amount, skipping",
 			"wallet_id", w.ID,
 		)
 		return nil

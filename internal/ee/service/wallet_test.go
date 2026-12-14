@@ -3274,6 +3274,69 @@ func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_CooldownZeroClears() {
 	s.Nil(updated.AutoTopup.Cooldown, "omitting cooldown must not restore a cleared cooldown")
 }
 
+func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_EnableRequiresCompleteAutoTopup() {
+	ctx := s.GetContext()
+	s.wallet.AutoTopup = nil
+	s.NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, s.wallet.ID, s.wallet))
+
+	tests := []struct {
+		name      string
+		autoTopup *types.AutoTopup
+		wantErr   bool
+	}{
+		{
+			name:      "enabled without threshold and amount",
+			autoTopup: &types.AutoTopup{Enabled: lo.ToPtr(true)},
+			wantErr:   true,
+		},
+		{
+			name:      "disabled without threshold and amount",
+			autoTopup: &types.AutoTopup{Enabled: lo.ToPtr(false)},
+		},
+		{
+			name: "enabled with complete config",
+			autoTopup: &types.AutoTopup{
+				Enabled:   lo.ToPtr(true),
+				Threshold: lo.ToPtr(decimal.NewFromInt(20)),
+				Amount:    lo.ToPtr(decimal.NewFromInt(30)),
+				Invoicing: lo.ToPtr(false),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			_, err := s.svc().UpdateWallet(ctx, s.wallet.ID, &dto.UpdateWalletRequest{AutoTopup: tt.autoTopup})
+			if tt.wantErr {
+				s.Error(err)
+				s.True(ierr.IsValidation(err))
+				return
+			}
+			s.NoError(err)
+		})
+	}
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, s.wallet.ID)
+	s.NoError(err)
+	s.True(w.AutoTopup.Threshold.Equal(decimal.NewFromInt(20)))
+	s.True(w.AutoTopup.Amount.Equal(decimal.NewFromInt(30)))
+}
+
+func (s *WalletAutoTopupDirectSuite) TestTriggerAutoTopup_SkipsIncompleteStoredConfig() {
+	ctx := s.GetContext()
+	s.wallet.AutoTopup = &types.AutoTopup{Enabled: lo.ToPtr(true)}
+	s.NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, s.wallet.ID, s.wallet))
+
+	s.NotPanics(func() {
+		s.NoError(s.svc().triggerAutoTopup(ctx, s.wallet, decimal.NewFromInt(5), ""))
+	})
+	s.Equal(0, s.countCompletedAutoTopupTxns())
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, s.wallet.ID)
+	s.NoError(err)
+	s.True(w.CreditBalance.Equal(decimal.NewFromInt(5)))
+}
+
 func (s *WalletAutoTopupDirectSuite) TestDirect_WithCooldown_OneShotPerWindow() {
 	ctx := s.GetContext()
 	s.wallet.AutoTopup.Cooldown = &types.Duration{Value: 1, Unit: types.DurationUnitDay}
