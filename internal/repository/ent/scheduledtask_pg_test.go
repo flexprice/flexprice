@@ -175,13 +175,13 @@ func TestScheduledTaskByConnection_MatchesAnyDestination(t *testing.T) {
 	}
 	taskA := newTask("a")
 	taskA.SetDestinations([]types.ExportDestination{
-		{ConnectionID: c1, Bucket: "b1"},
-		{ConnectionID: c2, Bucket: "b2"},
+		{ConnectionID: c1, Bucket: "b1", Region: "us-east-1"},
+		{ConnectionID: c2, Bucket: "b2", Region: "us-east-1"},
 	}, nil)
 	taskB := newTask("b")
 	taskB.ConnectionID = c2
 	taskC := newTask("c")
-	taskC.SetDestinations([]types.ExportDestination{{ConnectionID: c3, Bucket: "b3"}}, nil)
+	taskC.SetDestinations([]types.ExportDestination{{ConnectionID: c3, Bucket: "b3", Region: "us-east-1"}}, nil)
 	for _, task := range []*scheduledtask.ScheduledTask{taskA, taskB, taskC} {
 		require.NoError(t, repo.Create(ctx, task))
 	}
@@ -204,7 +204,7 @@ func TestUpdate_ClearDestinations(t *testing.T) {
 	repo := newScheduledTaskPGRepo(t)
 	runID := types.GenerateUUID()
 	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_"+runID), "user_test")
-	flexprice := &types.S3JobConfig{Bucket: "managed"}
+	flexprice := &types.S3JobConfig{Bucket: "managed", Region: "us-east-1"}
 
 	task := &scheduledtask.ScheduledTask{
 		ID:         "st_" + runID,
@@ -215,7 +215,7 @@ func TestUpdate_ClearDestinations(t *testing.T) {
 		CreatedBy:  "user_test",
 		UpdatedBy:  "user_test",
 	}
-	task.SetDestinations([]types.ExportDestination{{ConnectionID: "c1_" + runID, Bucket: "b1"}}, nil)
+	task.SetDestinations([]types.ExportDestination{{ConnectionID: "c1_" + runID, Bucket: "b1", Region: "us-east-1"}}, nil)
 	require.NoError(t, repo.Create(ctx, task))
 	t.Cleanup(func() { _ = repo.Delete(ctx, task.ID) })
 

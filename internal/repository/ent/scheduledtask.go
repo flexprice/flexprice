@@ -351,22 +351,26 @@ func (r *ScheduledTaskRepository) GetByConnection(ctx context.Context, connectio
 	return r.entSliceToModel(tasks), nil
 }
 
-// connectionMatches matches any destination, or the legacy connection column.
+// connectionMatches matches destinations or legacy column.
 func connectionMatches(connectionID string) predicate.ScheduledTask {
-	needle, _ := json.Marshal([]map[string]string{{"connection_id": connectionID}})
-
 	return func(s *sql.Selector) {
-		column := s.C(scheduledtask.FieldDestinations)
-		s.Where(sql.Or(
-			sql.ExprP(
-				column+" @> ?::jsonb",
-				string(needle),
-			),
-			sql.And(
-				sql.IsNull(column),
-				sql.EQ(s.C(scheduledtask.FieldConnectionID), connectionID),
-			),
-		))
+		contains := sql.P(func(b *sql.Builder) {
+			needle, err := json.Marshal([]map[string]string{{"connection_id": connectionID}})
+			if err != nil {
+				b.AddError(err)
+				return
+			}
+
+			b.WriteString(s.C(scheduledtask.FieldDestinations)).
+				WriteString(" @> ").
+				Arg(string(needle)).
+				WriteString("::jsonb")
+		})
+		legacy := sql.And(
+			sql.IsNull(s.C(scheduledtask.FieldDestinations)),
+			sql.EQ(s.C(scheduledtask.FieldConnectionID), connectionID),
+		)
+		s.Where(sql.Or(contains, legacy))
 	}
 }
 
