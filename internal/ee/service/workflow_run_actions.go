@@ -200,7 +200,7 @@ func (s *workflowRunService) subscriptionFact(ctx context.Context, sub *subscrip
 func (s *workflowRunService) createWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in workflowdef.EnsureSubscriptionInput) (*workflowdef.EnsureSubscriptionOutput, error) {
 	create := lo.FromPtr(in.Create)
 
-	if err := s.stopIfRunFinal(ctx, runID, stepID); err != nil {
+	if err := s.failIfRunClosed(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
 
@@ -223,7 +223,7 @@ func (s *workflowRunService) createWorkflowDefinitionSubscription(ctx context.Co
 }
 
 func (s *workflowRunService) changeWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in workflowdef.EnsureSubscriptionInput, outcome workflowdef.SubscriptionOutcome) (*workflowdef.EnsureSubscriptionOutput, error) {
-	if err := s.stopIfRunFinal(ctx, runID, stepID); err != nil {
+	if err := s.failIfRunClosed(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
 
