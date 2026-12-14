@@ -31,6 +31,7 @@ type ScheduledTaskService interface {
 	ListScheduledTasks(ctx context.Context, filter *types.QueryFilter, connectionID string, entityType types.ScheduledTaskEntityType, interval types.ScheduledTaskInterval, enabled string, origin, excludeOrigin types.ExportOrigin) (*dto.ListScheduledTasksResponse, error)
 	UpdateScheduledTask(ctx context.Context, id string, req dto.UpdateScheduledTaskRequest) (*dto.ScheduledTaskResponse, error)
 	DeleteScheduledTask(ctx context.Context, id string) error
+	RemoveConnection(ctx context.Context, connectionID string) error
 	TriggerForceRun(ctx context.Context, id string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error)
 	GetCapabilities(ctx context.Context) *dto.ScheduledTaskCapabilitiesResponse
 }
@@ -668,6 +669,60 @@ func (s *scheduledTaskService) DeleteScheduledTask(ctx context.Context, id strin
 	return nil
 }
 
+// RemoveConnection drops a deleted connection from every export using it.
+func (s *scheduledTaskService) RemoveConnection(ctx context.Context, connectionID string) error {
+	tasks, err := s.repo.GetByConnection(ctx, connectionID)
+	if err != nil {
+		return err
+	}
+
+	for _, task := range tasks {
+		err := s.removeConnectionFromTask(ctx, task, connectionID)
+		if !ierr.IsVersionConflict(err) {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+
+		fresh, getErr := s.repo.Get(types.WithForceWriter(ctx), task.ID)
+		if getErr != nil {
+			return getErr
+		}
+		if err := s.removeConnectionFromTask(ctx, fresh, connectionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *scheduledTaskService) removeConnectionFromTask(ctx context.Context, task *scheduledtask.ScheduledTask, connectionID string) error {
+	var remaining []types.ExportDestination
+	for _, dest := range task.ResolvedDestinations() {
+		if dest.ConnectionID != connectionID {
+			remaining = append(remaining, dest)
+		}
+	}
+
+	task.UpdatedBy = types.GetUserID(ctx)
+	if len(remaining) > 0 {
+		task.SetDestinations(remaining, nil)
+		return s.repo.UpdateSettings(ctx, task)
+	}
+
+	if s.scheduler != nil && task.UsesTemporal() {
+		if err := s.scheduler.Pause(ctx, task); err != nil {
+			s.logger.Error(ctx, "failed to pause orphaned export", "task_id", task.ID, "error", err)
+			return ierr.WithError(err).
+				WithHint("Failed to pause schedule in Temporal").
+				Mark(ierr.ErrInternal)
+		}
+	}
+
+	task.Orphan()
+	return s.repo.UpdateSettings(ctx, task)
+}
+
 // TriggerForceRun starts an export run now, bypassing the schedule.
 func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error) {
 	if s.scheduler == nil {
@@ -728,6 +783,13 @@ func (s *scheduledTaskService) startForceRun(ctx context.Context, task *schedule
 
 	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
 		return nil, err
+	}
+
+	if task.IsOrphaned() {
+		return nil, ierr.NewError("This export has no destination. Add one to run it.").
+			WithHint("This export has no destination. Add one to run it.").
+			WithReportableDetails(map[string]interface{}{"task_id": taskID}).
+			Mark(ierr.ErrValidation)
 	}
 
 	if !task.Enabled && task.Interval != types.ScheduledTaskIntervalManual {

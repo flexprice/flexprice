@@ -1188,13 +1188,6 @@ func (s *connectionService) DeleteConnection(ctx context.Context, id string) err
 		return err
 	}
 
-	// Get all scheduled tasks for the connection
-	schedTasks, err := s.ScheduledTaskRepo.GetByConnection(ctx, conn.ID)
-	if err != nil {
-		s.Logger.Error(ctx, "failed to get scheduled tasks by connection", "error", err, "connection_id", id)
-		return err
-	}
-
 	scheduledTaskService := NewScheduledTaskService(
 		s.ScheduledTaskRepo,
 		s.TaskRepo,
@@ -1209,14 +1202,9 @@ func (s *connectionService) DeleteConnection(ctx context.Context, id string) err
 		nil,
 	)
 
-	// Scheduled tasks cleanup
-	for _, schedTask := range schedTasks {
-		if err := scheduledTaskService.DeleteScheduledTask(ctx, schedTask.ID); err != nil {
-			s.Logger.Error(ctx, "failed to delete scheduled task", "error", err, "scheduled_task_id", schedTask.ID)
-			return ierr.WithError(err).
-				WithHint("Failed to delete scheduled task").
-				Mark(ierr.ErrDatabase)
-		}
+	if err := scheduledTaskService.RemoveConnection(ctx, conn.ID); err != nil {
+		s.Logger.Error(ctx, "failed to remove connection from exports", "error", err, "connection_id", id)
+		return err
 	}
 
 	conn.UpdatedAt = clock.Now()

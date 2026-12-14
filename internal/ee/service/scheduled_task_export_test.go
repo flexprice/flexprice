@@ -35,6 +35,7 @@ type exportRepoFake struct {
 	created     *scheduledtask.ScheduledTask
 	settings    *scheduledtask.ScheduledTask
 	settingsErr error
+	byConn      []*scheduledtask.ScheduledTask
 	// Committed by a concurrent writer on conflict.
 	winner    *scheduledtask.ScheduledTask
 	createErr error
@@ -78,6 +79,10 @@ func (r *exportRepoFake) Get(context.Context, string) (*scheduledtask.ScheduledT
 	}
 	cp := *r.task
 	return &cp, nil
+}
+
+func (r *exportRepoFake) GetByConnection(context.Context, string) ([]*scheduledtask.ScheduledTask, error) {
+	return r.byConn, r.getErr
 }
 
 var settingsStamp = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)

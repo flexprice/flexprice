@@ -180,7 +180,8 @@ func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *doma
 		UpdateOneID(task.ID).
 		Where(scope...).
 		Where(scheduledtask.UpdatedAt(task.UpdatedAt)).
-		SetUpdatedBy(task.UpdatedBy)
+		SetUpdatedBy(task.UpdatedBy).
+		SetEnabled(task.Enabled)
 
 	if task.Destinations != nil {
 		update = update.
