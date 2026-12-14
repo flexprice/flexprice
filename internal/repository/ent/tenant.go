@@ -137,6 +137,64 @@ func (r *tenantRepository) GetByID(ctx context.Context, id string) (*domainTenan
 	return tenantData, nil
 }
 
+// GetForUpdate row-locks the tenant and bypasses cache so read-decide-write callers see committed state.
+func (r *tenantRepository) GetForUpdate(ctx context.Context, id string) (*domainTenant.Tenant, error) {
+	span := StartRepositorySpan(ctx, "tenant", "get_for_update", map[string]interface{}{
+		"tenant_id": id,
+	})
+	defer FinishSpan(span)
+
+	client := r.client.Writer(ctx)
+	rows, err := client.QueryContext(ctx, `SELECT id FROM tenants WHERE id = $1 FOR UPDATE`, id)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to lock tenant").
+			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+			Mark(ierr.ErrDatabase)
+	}
+	// Check and close before running another query on the same connection.
+	hasRow := rows.Next()
+	rowErr := rows.Err()
+	rows.Close() // #nosec G104 -- best-effort, error non-fatal
+	if rowErr != nil {
+		SetSpanError(span, rowErr)
+		return nil, ierr.WithError(rowErr).
+			WithHint("Failed to lock tenant").
+			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+			Mark(ierr.ErrDatabase)
+	}
+	if !hasRow {
+		err := ierr.NewError("tenant not found").
+			WithHint("Tenant not found").
+			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+			Mark(ierr.ErrNotFound)
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	t, err := client.Tenant.
+		Query().
+		Where(entTenant.ID(id)).
+		Only(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).
+				WithHint("Tenant not found").
+				WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+				Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).
+			WithHint("Failed to retrieve tenant").
+			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainTenant.FromEnt(t), nil
+}
+
 // List retrieves all tenants
 func (r *tenantRepository) List(ctx context.Context) ([]*domainTenant.Tenant, error) {
 	// Start a span for this repository operation
