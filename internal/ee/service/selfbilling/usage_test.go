@@ -249,6 +249,13 @@ func TestPushUsage_MissingUSDRateSendsZero(t *testing.T) {
 
 	require.Equal(t, 1, logs.Len(), "one log names every currency without a rate")
 	assert.Equal(t, "[EUR]", fmt.Sprint(logs.All()[0].ContextMap()["currencies"]))
+
+	// The billing currency's own total needs no rate, but its missing USD value is still reported.
+	s.Config.Billing.Currency = "EUR"
+	fc.usdRates = nil
+	require.NoError(t, s.pushUsage(context.Background(), usageNow))
+	require.Equal(t, 2, logs.Len())
+	assert.ElementsMatch(t, []any{"EUR", "INR"}, logs.All()[1].ContextMap()["currencies"])
 }
 
 func TestPushUsage_USDRatesErrorReturned(t *testing.T) {

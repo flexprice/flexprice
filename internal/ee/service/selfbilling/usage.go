@@ -128,6 +128,8 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 		if hasUSDRate {
 			properties["usd_amount"] = inv.Total.Mul(usdRate).String()
 			properties["usd_rate"] = usdRate.String()
+		} else {
+			missingRates = append(missingRates, currency)
 		}
 
 		// A row without a rate still goes out with amount 0, so Flexprice Cloud keeps its invoice amounts.
@@ -135,11 +137,9 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 		switch {
 		case types.IsMatchingCurrency(inv.Currency, billingCurrency):
 			properties["amount"] = inv.Total.String()
-		case !hasUSDRate:
-			missingRates = append(missingRates, currency)
 		case !hasBillingRate || !billingRate.IsPositive():
 			missingRates = append(missingRates, strings.ToUpper(billingCurrency))
-		default:
+		case hasUSDRate:
 			properties["amount"] = inv.Total.Mul(usdRate).Div(billingRate).String()
 		}
 
@@ -153,7 +153,7 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	}
 
 	if len(missingRates) > 0 {
-		s.Logger.Error(ctx, "self-billing invoice value sent with amount 0 for currencies without a USD rate",
+		s.Logger.Error(ctx, "self-billing invoice value not fully converted for currencies without a USD rate",
 			"error", "no fx rate to usd on flexprice cloud",
 			"currencies", lo.Uniq(missingRates),
 		)
