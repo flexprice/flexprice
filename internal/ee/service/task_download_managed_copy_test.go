@@ -29,7 +29,7 @@ func (d *downloadStore) PresignGet(ctx context.Context, key string, ttl time.Dur
 	if d.presignErr != nil {
 		return "", d.presignErr
 	}
-	return d.fakeImportStorage.PresignGet(ctx, key, ttl)
+	return "https://" + d.bucket + ".store.test/" + key, nil
 }
 
 func (d *downloadStore) Exists(context.Context, string) (bool, error) {
@@ -161,9 +161,7 @@ func (s *TaskServiceSuite) TestDownload_ManagedCopyPresigns() {
 
 	url, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
 	require.NoError(t, err)
-	require.Equal(t, "https://fake/"+key, url)
-	require.Equal(t, 1, f.resolver.platformCall)
-	require.Equal(t, 0, f.resolver.connCall)
+	require.Equal(t, "https://platform-bkt.store.test/"+key, url)
 }
 
 func (s *TaskServiceSuite) requireRejected(f *downloadFixture, id string) {
@@ -223,9 +221,7 @@ func (s *TaskServiceSuite) TestDownload_ConnectionPathUnchanged() {
 
 	url, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
 	require.NoError(t, err)
-	require.Equal(t, "https://fake/some/run.csv", url)
-	require.Equal(t, 1, f.resolver.connCall)
-	require.Equal(t, 0, f.resolver.platformCall)
+	require.Equal(t, "https://cust-bkt.store.test/some/run.csv", url)
 }
 
 func (s *TaskServiceSuite) TestDownload_ManagedCopyRejectsNonExportAndMissingJobConfig() {
@@ -334,7 +330,7 @@ func (s *TaskServiceSuite) TestDownload_ConnectionExistsErrorPresigns() {
 	f.resolver.conn.(*downloadStore).existsErr = errors.New("403")
 	url, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
 	s.Require().NoError(err)
-	s.Require().Equal("https://fake/some/run.csv", url)
+	s.Require().Equal("https://cust-bkt.store.test/some/run.csv", url)
 }
 
 func (s *TaskServiceSuite) TestDownload_ExistsErrorPropagates() {
@@ -377,7 +373,7 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_UsesDeliverySnapshot() {
 
 	url, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
 	s.Require().NoError(err)
-	s.Require().Equal("https://fake/b/run.csv", url)
+	s.Require().Equal("https://cust-bkt.store.test/b/run.csv", url)
 	s.Require().Equal([]string{"conn_2"}, f.resolver.connIDs)
 	s.Require().Equal("eu-west-1", f.resolver.cfgs[0].Region)
 	s.Require().Equal("https://r2.example", f.resolver.cfgs[0].EndpointURL)
@@ -391,7 +387,7 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotConnectionGone() {
 	f := s.snapshotFixture("t2", map[string]bool{"conn_1": true}, d1, d2)
 	url, err := f.svc.GenerateDownloadURL(f.ctx, "t2")
 	s.Require().NoError(err)
-	s.Require().Equal("https://fake/b/run.csv", url)
+	s.Require().Equal("https://cust-bkt.store.test/b/run.csv", url)
 	s.Require().Equal([]string{"conn_2"}, f.resolver.connIDs)
 
 	f = s.snapshotFixture("t3", map[string]bool{"conn_1": true, "conn_2": true}, d1, d2)
@@ -411,9 +407,8 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotBeatsCurrentHostedMod
 
 	url, err := f.svc.GenerateDownloadURL(f.ctx, "t4")
 	s.Require().NoError(err)
-	s.Require().Equal("https://fake/a/run.csv", url)
+	s.Require().Equal("https://cust-bkt.store.test/a/run.csv", url)
 	s.Require().Equal([]string{"conn_1"}, f.resolver.connIDs)
-	s.Require().Equal(0, f.resolver.platformCall)
 }
 
 func (s *TaskServiceSuite) TestDownload_HostedRunAfterSwitchToCustomerConnection() {
@@ -428,9 +423,7 @@ func (s *TaskServiceSuite) TestDownload_HostedRunAfterSwitchToCustomerConnection
 
 	url, err := f.svc.GenerateDownloadURL(f.ctx, "t5")
 	s.Require().NoError(err)
-	s.Require().Equal("https://fake/"+f.prefix+"sched_1/run.csv", url)
-	s.Require().Equal(1, f.resolver.platformCall)
-	s.Require().Equal(0, f.resolver.connCall)
+	s.Require().Equal("https://platform-bkt.store.test/"+f.prefix+"sched_1/run.csv", url)
 }
 
 func (s *TaskServiceSuite) TestGenerateDownloadURL_ManagedSnapshotContainment() {
