@@ -180,8 +180,6 @@ type Tx struct {
 	WorkflowDefinitionVersion *WorkflowDefinitionVersionClient
 	// WorkflowExecution is the client for interacting with the WorkflowExecution builders.
 	WorkflowExecution *WorkflowExecutionClient
-	// WorkflowRun is the client for interacting with the WorkflowRun builders.
-	WorkflowRun *WorkflowRunClient
 
 	// lazily loaded.
 	client     *Client
@@ -396,7 +394,6 @@ func (tx *Tx) init() {
 	tx.WorkflowDefinition = NewWorkflowDefinitionClient(tx.config)
 	tx.WorkflowDefinitionVersion = NewWorkflowDefinitionVersionClient(tx.config)
 	tx.WorkflowExecution = NewWorkflowExecutionClient(tx.config)
-	tx.WorkflowRun = NewWorkflowRunClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

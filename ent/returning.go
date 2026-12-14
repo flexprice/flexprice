@@ -92,7 +92,6 @@ import (
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
 	"github.com/flexprice/flexprice/ent/workflowdefinitionversion"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
-	"github.com/flexprice/flexprice/ent/workflowrun"
 )
 
 // returningDriver turns the one UPDATE or DELETE statement on table into
@@ -5314,68 +5313,6 @@ func scanReturningWorkflowExecution(rows *sql.Rows) ([]*WorkflowExecution, error
 	var out []*WorkflowExecution
 	for rows.Next() {
 		node := &WorkflowExecution{}
-		values, err := node.scanValues(cols)
-		if err != nil {
-			return nil, err
-		}
-		if err := rows.Scan(values...); err != nil {
-			return nil, err
-		}
-		if err := node.assignValues(cols, values); err != nil {
-			return nil, err
-		}
-		out = append(out, node)
-	}
-	return out, rows.Err()
-}
-
-// SaveReturning is like Save but returns the updated rows. Hooks receive []*WorkflowRun.
-func (_u *WorkflowRunUpdate) SaveReturning(ctx context.Context) ([]*WorkflowRun, error) {
-	_u.defaults()
-	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
-}
-
-func (_u *WorkflowRunUpdate) sqlSaveReturning(ctx context.Context) ([]*WorkflowRun, error) {
-	var out []*WorkflowRun
-	c := *_u
-	c.driver = newReturning(_u.driver, "UPDATE", workflowrun.Table, workflowrun.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningWorkflowRun(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlSave(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*WorkflowRun.
-func (_d *WorkflowRunDelete) ExecReturning(ctx context.Context) ([]*WorkflowRun, error) {
-	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
-}
-
-func (_d *WorkflowRunDelete) sqlExecReturning(ctx context.Context) ([]*WorkflowRun, error) {
-	var out []*WorkflowRun
-	c := *_d
-	c.driver = newReturning(_d.driver, "DELETE FROM", workflowrun.Table, workflowrun.Columns, func(rows *sql.Rows) (int, error) {
-		var err error
-		out, err = scanReturningWorkflowRun(rows)
-		return len(out), err
-	})
-	if _, err := c.sqlExec(ctx); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func scanReturningWorkflowRun(rows *sql.Rows) ([]*WorkflowRun, error) {
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-	var out []*WorkflowRun
-	for rows.Next() {
-		node := &WorkflowRun{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err
