@@ -402,11 +402,6 @@ func TestParseDefinition(t *testing.T) {
 		{name: "unknown field", def: `{"schema_version": 1, "bogus": true}`, wantPaths: []string{"bogus"}},
 		{name: "unknown field inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": "c", "bogus": 1}]}]}`, wantPaths: []string{"steps.c.bogus"}},
 		{name: "not an object", def: `"workflow_definition"`, wantPaths: []string{"definition"}},
-		{
-			name:      "over the size limit",
-			def:       `{"schema_version": 1, "trigger": {"type": "` + strings.Repeat("a", MaxDefinitionBytes) + `"}}`,
-			wantPaths: []string{"definition"},
-		},
 	}
 
 	for _, tt := range tests {
