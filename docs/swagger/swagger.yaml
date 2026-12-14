@@ -5620,22 +5620,42 @@ definitions:
     properties:
       completed_at:
         type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
       deleted_events:
         type: integer
         x-nullable: true
       deleted_meter_usage_rows:
         type: integer
         x-nullable: true
+      event_ids_count:
+        type: integer
+      external_customer_ids:
+        items:
+          type: string
+        type: array
       failed_at:
         type: string
       failure_reason:
         type: string
+      feature_ids:
+        items:
+          type: string
+        type: array
       last_error:
+        type: string
+      period_end:
+        type: string
+      period_start:
         type: string
       recheck:
         $ref: '#/definitions/types.EventDeletionRecheck'
       request_id:
         type: string
+      skip_payload:
+        type: boolean
       started_at:
         type: string
       status:
@@ -14485,8 +14505,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 7200000000000
+    - 3600000000000
     - 604800000000000
     properties:
       unit:
@@ -14495,8 +14515,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
+    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
   types.DurationUnit:
     enum:
@@ -18811,6 +18831,15 @@ definitions:
     - JournalEntryStatusPreview
     - JournalEntryStatusDraft
     - JournalEntryStatusFinalized
+  types.ListResponse-dto_EventDeletionStatusResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/EventDeletionStatusResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   types.ListResponse-dto_WalletResponse:
     properties:
       items:
@@ -24766,6 +24795,72 @@ paths:
       tags:
       - Events
   /events/delete:
+    get:
+      description: Lists event deletion requests of the current environment, newest
+        first, one item per request. A bulk request across several customers is one
+        item.
+      operationId: listEventDeletions
+      parameters:
+      - description: Filter by status
+        enum:
+        - DELETING
+        - COMPLETED
+        - FAILED
+        in: query
+        name: status
+        type: string
+      - description: Requests that include this customer
+        in: query
+        name: external_customer_id
+        type: string
+      - collectionFormat: multi
+        description: Requests scoped to any of these features (max 100)
+        in: query
+        items:
+          type: string
+        name: feature_ids
+        type: array
+      - description: Requests started at or after this time (RFC3339)
+        in: query
+        name: start_time
+        type: string
+      - description: Requests started before this time (RFC3339)
+        in: query
+        name: end_time
+        type: string
+      - description: Page size (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Page offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.ListResponse-dto_EventDeletionStatusResponse'
+        "400":
+          description: Invalid filter
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List event deletions
+      tags:
+      - Events
+      x-scope: read
     post:
       consumes:
       - application/json
