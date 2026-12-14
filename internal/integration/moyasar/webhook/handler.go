@@ -16,7 +16,6 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/types/integrations"
 	"github.com/samber/lo"
 )
 
@@ -177,13 +176,22 @@ func (h *Handler) handlePaymentPaid(ctx context.Context, payment *moyasar.Moyasa
 		"environment_id", environmentID,
 	)
 
+	if payment.IsPartialCapture() {
+		h.logger.Error(ctx, "moyasar payment is only partially captured, not recording success",
+			"error", "partial capture",
+			"moyasar_payment_id", payment.ID,
+			"amount", payment.Amount,
+			"captured_amount", payment.CapturedAmount)
+		return nil
+	}
+
 	checkoutPaymentID, err := h.checkoutPaymentID(ctx, payment)
 	if err != nil {
 		return err
 	}
 	if checkoutPaymentID != "" {
 		// The event type is only a trigger: act on a checkout payment only once Moyasar reports it settled.
-		if !integrations.MoyasarPaymentStatus(payment.Status).IsSettled() {
+		if !payment.IsSettled() {
 			h.logger.Info(ctx, "checkout payment is not settled, ignoring payment_paid webhook",
 				"moyasar_payment_id", payment.ID,
 				"status", payment.Status)

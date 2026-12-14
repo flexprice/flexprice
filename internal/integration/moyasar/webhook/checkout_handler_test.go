@@ -126,6 +126,8 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 		name          string
 		event         MoyasarEventType
 		paymentStatus string
+		amount        int
+		captured      int
 		invoiceID     string // defaults to the checkout's invoice
 		sessionStatus types.CheckoutStatus
 		archived      bool
@@ -166,6 +168,23 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 			afterStatus:   types.CheckoutStatusExpired,
 			wantCompleted: true,
 			wantRefunded:  true,
+		},
+		{
+			name:          "captured_in_full_completes_session",
+			event:         EventPaymentCaptured,
+			paymentStatus: "captured",
+			amount:        10000,
+			captured:      10000,
+			sessionStatus: types.CheckoutStatusPending,
+			wantCompleted: true,
+		},
+		{
+			name:          "partial_capture_is_not_recorded",
+			event:         EventPaymentCaptured,
+			paymentStatus: "captured",
+			amount:        10000,
+			captured:      1000,
+			sessionStatus: types.CheckoutStatusPending,
 		},
 		{
 			name:          "paid_as_session_is_cancelled_is_refunded",
@@ -233,11 +252,14 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client := &checkoutClient{payment: &moyasar.MoyasarPayment{
-				ID:        "mpay_1",
-				Status:    tt.paymentStatus,
-				InvoiceID: lo.CoalesceOrEmpty(tt.invoiceID, checkoutMoyasarInvoiceID),
-				Metadata:  map[string]string{"flexprice_payment_id": checkoutPaymentID},
-				Source:    &moyasar.PaymentSource{Message: "INSUFFICIENT FUNDS"},
+				ID:     "mpay_1",
+				Status: tt.paymentStatus,
+
+				Amount:         tt.amount,
+				CapturedAmount: tt.captured,
+				InvoiceID:      lo.CoalesceOrEmpty(tt.invoiceID, checkoutMoyasarInvoiceID),
+				Metadata:       map[string]string{"flexprice_payment_id": checkoutPaymentID},
+				Source:         &moyasar.PaymentSource{Message: "INSUFFICIENT FUNDS"},
 			}}
 			sessions := &checkoutSessions{status: tt.sessionStatus, archived: tt.archived, completeErr: tt.completeErr, afterStatus: tt.afterStatus}
 			payments := &checkoutPayments{status: types.PaymentStatusPending}

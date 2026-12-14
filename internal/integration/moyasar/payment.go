@@ -253,6 +253,8 @@ func (s *PaymentService) GetPaymentStatus(
 		Description: payment.Description,
 		CreatedAt:   payment.CreatedAt,
 		UpdatedAt:   payment.UpdatedAt,
+
+		PartialCapture: payment.IsPartialCapture(),
 	}
 
 	// Extract source information if available

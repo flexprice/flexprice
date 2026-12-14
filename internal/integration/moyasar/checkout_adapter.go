@@ -98,7 +98,8 @@ func buildCheckoutInvoiceRequest(req interfaces.CheckoutProviderRequest) (*Creat
 	return invoiceReq, nil
 }
 
-// FetchPaymentState prefers the payment once known; before that the invoice is the only handle.
+// FetchPaymentState prefers the payment once known. Until then, or when the known payment is not on the checkout's
+// invoice, the invoice decides.
 func (a *CheckoutAdapter) FetchPaymentState(
 	ctx context.Context,
 	req interfaces.PaymentStateRequest,
@@ -113,10 +114,17 @@ func (a *CheckoutAdapter) FetchPaymentState(
 		if err != nil {
 			return nil, err
 		}
-		return &interfaces.PaymentState{
-			Status:           checkoutPaymentStatus(payment.Status),
-			GatewayPaymentID: payment.ID,
-		}, nil
+		if req.GatewayTrackingID == "" || payment.InvoiceID == req.GatewayTrackingID {
+			return &interfaces.PaymentState{
+				Status:           checkoutPaymentStatus(payment),
+				GatewayPaymentID: payment.ID,
+			}, nil
+		}
+		a.Logger.Error(ctx, "moyasar payment is not on the invoice of its checkout, reading the invoice instead",
+			"error", "checkout invoice mismatch",
+			"moyasar_payment_id", payment.ID,
+			"moyasar_invoice_id", payment.InvoiceID,
+			"expected_moyasar_invoice_id", req.GatewayTrackingID)
 	}
 
 	if req.GatewayTrackingID == "" {
@@ -131,17 +139,20 @@ func (a *CheckoutAdapter) FetchPaymentState(
 	if err != nil {
 		return nil, err
 	}
-	return &interfaces.PaymentState{Status: status, GatewayPaymentID: paidPaymentID(inv)}, nil
+	return &interfaces.PaymentState{
+		Status:                  status,
+		GatewayPaymentID:        paidPaymentID(inv),
+		FailedGatewayPaymentIDs: failedPaymentIDs(inv),
+	}, nil
 }
 
 // checkoutPaymentStatus maps a Moyasar payment for reconciliation: anything not settled
 // either way is still pending.
-func checkoutPaymentStatus(status string) types.PaymentStatus {
-	paymentStatus := integrations.MoyasarPaymentStatus(status)
+func checkoutPaymentStatus(payment *MoyasarPayment) types.PaymentStatus {
 	switch {
-	case paymentStatus.IsSettled():
+	case payment.IsSettled():
 		return types.PaymentStatusSucceeded
-	case paymentStatus == integrations.MoyasarPaymentStatusFailed:
+	case payment.Status == string(MoyasarPaymentStatusFailed):
 		return types.PaymentStatusFailed
 	default:
 		return ""
@@ -149,12 +160,23 @@ func checkoutPaymentStatus(status string) types.PaymentStatus {
 }
 
 func paidPaymentID(inv *CreateInvoiceResponse) string {
-	for _, p := range inv.Payments {
-		if checkoutPaymentStatus(p.Status) == types.PaymentStatusSucceeded {
-			return p.ID
+	for i := range inv.Payments {
+		if inv.Payments[i].IsSettled() {
+			return inv.Payments[i].ID
 		}
 	}
 	return ""
+}
+
+// failedPaymentIDs lists the declined attempts, so a poll records the ones whose webhook was lost.
+func failedPaymentIDs(inv *CreateInvoiceResponse) []string {
+	var ids []string
+	for _, p := range inv.Payments {
+		if p.Status == string(MoyasarPaymentStatusFailed) {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids
 }
 
 // ExpirePaymentLink cancels the invoice. One already closed is not an error.

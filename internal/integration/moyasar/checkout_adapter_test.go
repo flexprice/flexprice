@@ -192,8 +192,18 @@ func TestCheckoutAdapter_FetchPaymentState(t *testing.T) {
 		payment       *MoyasarPayment
 		wantStatus    types.PaymentStatus
 		wantPaymentID string
+		wantFailedIDs []string
 		wantErr       bool
 	}{
+		{
+			name: "declined_attempt_is_reported_and_stays_pending",
+			req:  interfaces.PaymentStateRequest{GatewayTrackingID: "minv_1"},
+			invoice: &CreateInvoiceResponse{ID: "minv_1", Status: "initiated", Payments: []MoyasarPayment{
+				{ID: "mpay_declined", Status: "failed"},
+				{ID: "mpay_started", Status: "initiated"},
+			}},
+			wantFailedIDs: []string{"mpay_declined"},
+		},
 		{
 			name:       "open_invoice_is_pending",
 			req:        interfaces.PaymentStateRequest{GatewayTrackingID: "minv_1"},
@@ -209,6 +219,7 @@ func TestCheckoutAdapter_FetchPaymentState(t *testing.T) {
 			}},
 			wantStatus:    types.PaymentStatusSucceeded,
 			wantPaymentID: "mpay_ok",
+			wantFailedIDs: []string{"mpay_declined"},
 		},
 		{
 			name:       "expired_invoice_fails",
@@ -237,7 +248,29 @@ func TestCheckoutAdapter_FetchPaymentState(t *testing.T) {
 		{
 			name:          "known_payment_is_read_directly",
 			req:           interfaces.PaymentStateRequest{GatewayPaymentID: "mpay_ok", GatewayTrackingID: "minv_1"},
-			payment:       &MoyasarPayment{ID: "mpay_ok", Status: "captured"},
+			payment:       &MoyasarPayment{ID: "mpay_ok", InvoiceID: "minv_1", Status: "captured", Amount: 10000, CapturedAmount: 10000},
+			wantStatus:    types.PaymentStatusSucceeded,
+			wantPaymentID: "mpay_ok",
+		},
+		{
+			name:          "partial_capture_is_pending",
+			req:           interfaces.PaymentStateRequest{GatewayPaymentID: "mpay_1", GatewayTrackingID: "minv_1"},
+			payment:       &MoyasarPayment{ID: "mpay_1", InvoiceID: "minv_1", Status: "captured", Amount: 10000, CapturedAmount: 1000},
+			wantPaymentID: "mpay_1",
+		},
+		{
+			name:    "payment_of_another_checkout_does_not_settle_this_one",
+			req:     interfaces.PaymentStateRequest{GatewayPaymentID: "mpay_other", GatewayTrackingID: "minv_1"},
+			payment: &MoyasarPayment{ID: "mpay_other", InvoiceID: "minv_2", Status: "paid"},
+			invoice: &CreateInvoiceResponse{ID: "minv_1", Status: "initiated"},
+		},
+		{
+			name:    "own_paid_invoice_settles_despite_a_foreign_payment_id",
+			req:     interfaces.PaymentStateRequest{GatewayPaymentID: "mpay_other", GatewayTrackingID: "minv_1"},
+			payment: &MoyasarPayment{ID: "mpay_other", Status: "paid"},
+			invoice: &CreateInvoiceResponse{ID: "minv_1", Status: "paid", Payments: []MoyasarPayment{
+				{ID: "mpay_ok", Status: "paid"},
+			}},
 			wantStatus:    types.PaymentStatusSucceeded,
 			wantPaymentID: "mpay_ok",
 		},
@@ -264,6 +297,7 @@ func TestCheckoutAdapter_FetchPaymentState(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantStatus, got.Status)
 			assert.Equal(t, tt.wantPaymentID, got.GatewayPaymentID)
+			assert.Equal(t, tt.wantFailedIDs, got.FailedGatewayPaymentIDs)
 		})
 	}
 }
