@@ -207,7 +207,7 @@ func (s *workflowRunService) loadVersion(ctx context.Context, versionID string) 
 	return version, def, nil
 }
 
-// start starts the run's workflow. While another run holds the concurrency value, the queued row is removed and the caller gets a 409.
+// A run holding the same concurrency value is removed from the queue and the caller gets a 409.
 func (s *workflowRunService) start(ctx context.Context, f *domainWorkflowDefinition.WorkflowDefinition, run *domainWorkflowDefinition.Run, version int, def *workflowdef.Definition) (*dto.WorkflowRunResponse, bool, error) {
 	temporal := temporalservice.GetGlobalTemporalService()
 	if temporal == nil {
