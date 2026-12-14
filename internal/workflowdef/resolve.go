@@ -122,7 +122,7 @@ func SelectBranch(step Step, st RunState) ([]Step, error) {
 
 // CheckRunInput checks a trigger's input against the declared inputs.
 func (d *Definition) CheckRunInput(input map[string]any) error {
-	var problems Problems
+	var fieldErrors FieldErrors
 
 	names := make([]string, 0, len(input))
 	for name := range input {
@@ -132,7 +132,7 @@ func (d *Definition) CheckRunInput(input map[string]any) error {
 
 	for _, name := range names {
 		if _, ok := d.Inputs[name]; !ok {
-			problems = append(problems, Problem{Path: "input." + name, Message: fmt.Sprintf("Input %s isn't defined by this workflow.", name)})
+			fieldErrors = append(fieldErrors, FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s isn't defined by this workflow.", name)})
 		}
 	}
 
@@ -144,22 +144,22 @@ func (d *Definition) CheckRunInput(input map[string]any) error {
 		v, ok := input[name]
 		if !ok || v == nil {
 			if spec.Required {
-				problems = append(problems, Problem{Path: "input." + name, Message: fmt.Sprintf("Input %s is required.", name)})
+				fieldErrors = append(fieldErrors, FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s is required.", name)})
 			}
 			continue
 		}
 
 		if !matchesInputType(v, spec.Type) {
-			problems = append(problems, Problem{Path: "input." + name, Message: fmt.Sprintf("Input %s must be a %s.", name, spec.Type)})
+			fieldErrors = append(fieldErrors, FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s must be a %s.", name, spec.Type)})
 		}
 	}
 
 	if len(d.ConcurrencyValue(input)) > maxConcurrencyValueLength {
 		name := d.concurrencyInput()
-		problems = append(problems, Problem{Path: "input." + name, Message: fmt.Sprintf("Input %s must be at most %d characters.", name, maxConcurrencyValueLength)})
+		fieldErrors = append(fieldErrors, FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s must be at most %d characters.", name, maxConcurrencyValueLength)})
 	}
 
-	return problems.Err()
+	return fieldErrors.Err()
 }
 
 func matchesInputType(v any, t InputType) bool {

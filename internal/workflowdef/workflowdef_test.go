@@ -448,7 +448,7 @@ func TestResolveInputs(t *testing.T) {
 	st := RunState{
 		Input: map[string]any{"x": "org_42"},
 		Outputs: map[string]map[string]any{
-			"a": {"decision": "changed"},
+			"a": {"customer_id": "cus_a"},
 			"b": {"id": "sub_b"},
 		},
 	}
@@ -485,8 +485,8 @@ func TestResolveInputs(t *testing.T) {
 func TestSelectBranch(t *testing.T) {
 	then := []Step{{ID: "then_step"}}
 	els := []Step{{ID: "else_step"}}
-	state := func(decision string) RunState {
-		return RunState{Outputs: map[string]map[string]any{"customer": {"decision": decision}}}
+	state := func(customerID string) RunState {
+		return RunState{Outputs: map[string]map[string]any{"customer": {"customer_id": customerID}}}
 	}
 
 	tests := []struct {
@@ -497,11 +497,11 @@ func TestSelectBranch(t *testing.T) {
 		want      []Step
 		wantErr   bool
 	}{
-		{name: "true takes then", condition: "steps.customer.output.decision == 'created'", els: els, st: state("created"), want: then},
-		{name: "false takes else", condition: "steps.customer.output.decision == 'created'", els: els, st: state("existing"), want: els},
-		{name: "false without else", condition: "steps.customer.output.decision == 'created'", st: state("existing")},
-		{name: "eval error", condition: "steps.customer.output.decision + 1", els: els, st: state("created"), wantErr: true},
-		{name: "not a bool", condition: "'x'", els: els, st: state("created"), wantErr: true},
+		{name: "true takes then", condition: "steps.customer.output.customer_id == 'cus_1'", els: els, st: state("cus_1"), want: then},
+		{name: "false takes else", condition: "steps.customer.output.customer_id == 'cus_1'", els: els, st: state("cus_2"), want: els},
+		{name: "false without else", condition: "steps.customer.output.customer_id == 'cus_1'", st: state("cus_2")},
+		{name: "eval error", condition: "steps.customer.output.customer_id + 1", els: els, st: state("cus_1"), wantErr: true},
+		{name: "not a bool", condition: "'x'", els: els, st: state("cus_1"), wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -552,7 +552,7 @@ func TestCheckRunInput(t *testing.T) {
 				require.NoError(t, err)
 				return
 			}
-			assert.Equal(t, tt.wantPaths, problemPaths(t, err))
+			assert.Equal(t, tt.wantPaths, fieldErrorPaths(t, err))
 		})
 	}
 }
