@@ -3447,10 +3447,7 @@ func (s *walletService) compareUsageRollupBalance(ctx context.Context, w *wallet
 	case err != nil || rollup == nil || rollup.RealTimeBalance == nil:
 		outcome = usageRollupShadowError
 		s.Logger.Error(ctx, "usage rollup shadow balance failed", "error", err, "wallet_id", w.ID)
-	case rollup.RealTimeBalance.Equal(*served.RealTimeBalance):
-	case withinUsageRollupTolerance(*served.RealTimeBalance, *rollup.RealTimeBalance):
-		outcome = usageRollupShadowWithinTolerance
-	default:
+	case !rollup.RealTimeBalance.Equal(*served.RealTimeBalance):
 		outcome = usageRollupShadowMismatch
 		s.logUsageRollupMismatch(ctx, w, *served.RealTimeBalance, *rollup.RealTimeBalance, source)
 	}

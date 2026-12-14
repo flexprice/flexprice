@@ -80,13 +80,7 @@ const (
 	usageRollupShadowMismatch   = "mismatch"
 	usageRollupShadowIneligible = "ineligible"
 	usageRollupShadowError      = "error"
-	// usageRollupShadowWithinTolerance is a difference under usageRollupBalanceTolerance of the old balance,
-	// what ClickHouse lagging the Redis increments of a busy customer produces.
-	usageRollupShadowWithinTolerance = "within_tolerance"
 )
-
-// usageRollupBalanceTolerance is the relative balance difference, 0.01%, counted as within tolerance.
-var usageRollupBalanceTolerance = decimal.NewFromFloat(0.0001)
 
 // Where a compared balance was read: an inline shadow read, or a sampled read in the benchmark consumer.
 const (

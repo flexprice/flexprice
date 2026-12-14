@@ -151,11 +151,6 @@ func recordUsageRollupComparison(ctx context.Context, outcome, source string) {
 		metrics.L(metrics.KeyOutcome, outcome), metrics.L(metrics.KeySource, source))
 }
 
-// withinUsageRollupTolerance reports whether two balances differ by at most usageRollupBalanceTolerance of old.
-func withinUsageRollupTolerance(old, rollup decimal.Decimal) bool {
-	return rollup.Sub(old).Abs().LessThanOrEqual(old.Abs().Mul(usageRollupBalanceTolerance))
-}
-
 // usageRollupChargeDiff is one usage charge that differs between the two paths. A quantity difference points at
 // the usage read (checkpoint rows, Redis hours or the ClickHouse gap); an amount-only one at pricing.
 type usageRollupChargeDiff struct {

@@ -1071,25 +1071,6 @@ func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
 	}
 }
 
-func TestWithinUsageRollupTolerance(t *testing.T) {
-	tests := []struct {
-		name        string
-		old, rollup int64
-		want        bool
-	}{
-		{"equal", 1_000_000, 1_000_000, true},
-		{"0.01% of the old balance", 1_000_000, 999_900, true},
-		{"just over 0.01%", 1_000_000, 999_899, false},
-		{"negative balances compare by magnitude", -49_013_319, -49_013_323, true},
-		{"any difference from zero", 0, 1, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, withinUsageRollupTolerance(decimal.NewFromInt(tt.old), decimal.NewFromInt(tt.rollup)))
-		})
-	}
-}
-
 func TestDiffUsageCharges(t *testing.T) {
 	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	charge := func(priceID string, qty, amount int64) dto.CreateInvoiceLineItemRequest {
