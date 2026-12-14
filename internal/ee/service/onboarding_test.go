@@ -3,8 +3,9 @@ package service
 import (
 	"testing"
 
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
+
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 func TestOnboardingCandidates(t *testing.T) {

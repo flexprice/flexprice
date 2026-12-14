@@ -4,9 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/stretchr/testify/require"
 )
 
 func TestMeterCacheInvalidation(t *testing.T) {
