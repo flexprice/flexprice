@@ -53,7 +53,12 @@ func (c *checker) checkEnumPredicate(fn *ast.FuncDecl) {
 	if fn.Recv != nil || fn.Type.Params == nil || fn.Type.Results == nil {
 		return
 	}
-	if len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) > 1 || len(fn.Type.Results.List) != 1 {
+	// One parameter and one result, counting names: `(a, b types.X)` and
+	// `(editable, terminal bool)` are two of each.
+	if len(fn.Type.Params.List) != 1 || len(fn.Type.Params.List[0].Names) > 1 {
+		return
+	}
+	if len(fn.Type.Results.List) != 1 || len(fn.Type.Results.List[0].Names) > 1 {
 		return
 	}
 	if !isBool(c.pass.TypesInfo.TypeOf(fn.Type.Results.List[0].Type)) {
@@ -91,7 +96,15 @@ func (c *checker) checkEnumSets(decl *ast.GenDecl) {
 // checkInlineEnumSet flags `lo.Contains([]types.X{...}, v)` and the slices
 // equivalent: the set is spelled out at the call instead of named on the type.
 func (c *checker) checkInlineEnumSet(call *ast.CallExpr) {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
+	fun := call.Fun
+	// `lo.Contains[types.X](...)` spells the type argument out; look through it.
+	switch indexed := fun.(type) {
+	case *ast.IndexExpr:
+		fun = indexed.X
+	case *ast.IndexListExpr:
+		fun = indexed.X
+	}
+	sel, ok := fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Contains" || len(call.Args) < 1 {
 		return
 	}

@@ -49,8 +49,16 @@ var openStatuses = []types.ReminderStatus{ // want "CL008: `openStatuses` is a s
 	types.ReminderStatusHeld,
 }
 
+func classify(status types.ReminderStatus) (editable, terminal bool) {
+	return status.IsEditable(), status == types.ReminderStatusSent
+}
+
+func usesExplicitTypeArgument(status types.ReminderStatus, limit int) bool {
+	return limit > 0 && lo.Contains[types.ReminderStatus]([]types.ReminderStatus{types.ReminderStatusPending, types.ReminderStatusHeld}, status) // want "CL008: inline set of types.ReminderStatus values"
+}
+
 func usesMultilineInlineSet(status types.ReminderStatus, limit int) bool {
-	return limit > 0 && lo.Contains([]types.ReminderStatus{ // want "CL008: inline set of types.ReminderStatus values; ask the type \\(`v.IsSomething\\(\\)`\\) or name the set beside it in internal/types \\(lines 53-56\\)"
+	return limit > 0 && lo.Contains([]types.ReminderStatus{ // want "CL008: inline set of types.ReminderStatus values; ask the type \\(`v.IsSomething\\(\\)`\\) or name the set beside it in internal/types \\(lines 61-64\\)"
 		types.ReminderStatusPending,
 		types.ReminderStatusHeld,
 	}, status)
