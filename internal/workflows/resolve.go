@@ -2,16 +2,12 @@ package workflowdef
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
-	"github.com/google/cel-go/cel"
 	"github.com/samber/lo"
 )
-
-const conditionEvalCostLimit = 100000
 
 // RunState is what references can read while a run walks its steps.
 type RunState struct {
@@ -38,13 +34,7 @@ func (st RunState) lookup(raw string) (any, bool) {
 func (st RunState) resolve(v Value) (any, bool) {
 	switch {
 	case v.IsRef():
-		if out, ok := st.lookup(v.Ref); ok {
-			return out, true
-		}
-		if v.Or != nil {
-			return st.resolve(*v.Or)
-		}
-		return nil, false
+		return st.lookup(v.Ref)
 	case v.IsGroup():
 		out := ResolveInputs(v.Fields, st)
 		return out, len(out) > 0
@@ -62,57 +52,6 @@ func ResolveInputs(inputs map[string]Value, st RunState) map[string]any {
 		}
 	}
 	return out
-}
-
-// EvaluateCondition runs a condition against the run state; steps.<id>.output.<key> reads a step's output.
-func EvaluateCondition(expr string, st RunState) (bool, error) {
-	ast, err := CompileCondition(expr)
-	if err != nil {
-		return false, &StepError{Message: fmt.Sprintf("The condition %s.", err)}
-	}
-
-	prg, err := conditionEnv.Program(ast, cel.CostLimit(conditionEvalCostLimit))
-	if err != nil {
-		return false, &StepError{Message: fmt.Sprintf("The condition couldn't be prepared: %s.", err)}
-	}
-
-	steps := make(map[string]any, len(st.Outputs))
-	for id, output := range st.Outputs {
-		steps[id] = map[string]any{"output": output}
-	}
-
-	input := st.Input
-	if input == nil {
-		input = map[string]any{}
-	}
-
-	out, _, err := prg.Eval(map[string]any{"input": input, "steps": steps})
-	if err != nil {
-		return false, &StepError{Message: fmt.Sprintf("The condition couldn't be evaluated: %s.", err)}
-	}
-
-	result, ok := out.Value().(bool)
-	if !ok {
-		return false, &StepError{Message: fmt.Sprintf("The condition must give true or false, not %v.", out.Value())}
-	}
-	return result, nil
-}
-
-// SelectBranch returns the steps an if step runs: then, else, or none.
-func SelectBranch(step Step, st RunState) ([]Step, error) {
-	ok, err := EvaluateCondition(step.Condition, st)
-	if err != nil {
-		var stepErr *StepError
-		if errors.As(err, &stepErr) {
-			stepErr.Message = "Step " + step.ID + ": " + stepErr.Message
-		}
-		return nil, err
-	}
-
-	if ok {
-		return step.Then, nil
-	}
-	return step.Else, nil
 }
 
 // CheckRunInput checks a trigger's input against the declared inputs.
@@ -176,15 +115,4 @@ func matchesInputType(v any, t InputType) bool {
 	default:
 		return false
 	}
-}
-
-// ActionSteps returns every action step, branches included.
-func (d *Definition) ActionSteps() []Step {
-	var out []Step
-	walkSteps(d.Steps, func(s Step) {
-		if s.Kind == StepKindAction {
-			out = append(out, s)
-		}
-	})
-	return out
 }

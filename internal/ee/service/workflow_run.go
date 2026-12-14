@@ -238,7 +238,7 @@ func (s *workflowRunService) start(ctx context.Context, f *domainWorkflowDefinit
 
 func (s *workflowRunService) workflowInput(ctx context.Context, run *domainWorkflowDefinition.Run, def *workflowdef.Definition) (models.WorkflowRunWorkflowInput, error) {
 	actions := make(map[string]models.WorkflowActionOptions)
-	for _, step := range def.ActionSteps() {
+	for _, step := range def.Steps {
 		a, err := s.catalog.Lookup(step.Action)
 		if err != nil {
 			return models.WorkflowRunWorkflowInput{}, err

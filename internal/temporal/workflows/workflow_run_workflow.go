@@ -75,26 +75,11 @@ type workflowRunWalk struct {
 
 func (r *workflowRunWalk) walk(ctx workflow.Context, steps []workflowdef.Step) *types.WorkflowRunError {
 	for _, step := range steps {
-		var failure *types.WorkflowRunError
-		switch step.Kind {
-		case workflowdef.StepKindIf:
-			failure = r.runIf(ctx, step)
-		default:
-			failure = r.runAction(ctx, step)
-		}
-		if failure != nil {
+		if failure := r.runAction(ctx, step); failure != nil {
 			return failure
 		}
 	}
 	return nil
-}
-
-func (r *workflowRunWalk) runIf(ctx workflow.Context, step workflowdef.Step) *types.WorkflowRunError {
-	branch, err := workflowdef.SelectBranch(step, r.state)
-	if err != nil {
-		return r.fail(step.ID, err)
-	}
-	return r.walk(ctx, branch)
 }
 
 func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflowdef.Step) *types.WorkflowRunError {

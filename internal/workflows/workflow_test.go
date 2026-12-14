@@ -371,7 +371,6 @@ func TestResolveInputs(t *testing.T) {
 		Input: map[string]any{"x": "org_42"},
 		Outputs: map[string]map[string]any{
 			"a": {"customer_id": "cus_a"},
-			"b": {"id": "sub_b"},
 		},
 	}
 
@@ -384,9 +383,8 @@ func TestResolveInputs(t *testing.T) {
 		{name: "fixed", value: `"plan_pro"`, want: "plan_pro"},
 		{name: "input present", value: `{"$ref":"input.x"}`, want: "org_42"},
 		{name: "input absent", value: `{"$ref":"input.y"}`, omit: true},
-		{name: "step not run uses or", value: `{"$ref":"steps.c.output.id","$or":{"$ref":"steps.b.output.id"}}`, want: "sub_b"},
-		{name: "key absent uses fixed or", value: `{"$ref":"steps.a.output.previous_plan_id","$or":"none"}`, want: "none"},
-		{name: "or also absent", value: `{"$ref":"steps.c.output.id","$or":{"$ref":"steps.d.output.id"}}`, omit: true},
+		{name: "step output", value: `{"$ref":"steps.a.output.customer_id"}`, want: "cus_a"},
+		{name: "step not run", value: `{"$ref":"steps.c.output.id"}`, omit: true},
 		{name: "group", value: `{"change_at":{"$ref":"input.x"},"proration_behavior":"none"}`, want: map[string]any{"change_at": "org_42", "proration_behavior": "none"}},
 	}
 
@@ -400,42 +398,6 @@ func TestResolveInputs(t *testing.T) {
 			}
 			require.True(t, ok)
 			assert.Equal(t, tt.want, v)
-		})
-	}
-}
-
-func TestSelectBranch(t *testing.T) {
-	then := []Step{{ID: "then_step"}}
-	els := []Step{{ID: "else_step"}}
-	state := func(customerID string) RunState {
-		return RunState{Outputs: map[string]map[string]any{"customer": {"customer_id": customerID}}}
-	}
-
-	tests := []struct {
-		name      string
-		condition string
-		els       []Step
-		st        RunState
-		want      []Step
-		wantErr   bool
-	}{
-		{name: "true takes then", condition: "steps.customer.output.customer_id == 'cus_1'", els: els, st: state("cus_1"), want: then},
-		{name: "false takes else", condition: "steps.customer.output.customer_id == 'cus_1'", els: els, st: state("cus_2"), want: els},
-		{name: "false without else", condition: "steps.customer.output.customer_id == 'cus_1'", st: state("cus_2")},
-		{name: "eval error", condition: "steps.customer.output.customer_id + 1", els: els, st: state("cus_1"), wantErr: true},
-		{name: "not a bool", condition: "'x'", els: els, st: state("cus_1"), wantErr: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := SelectBranch(Step{ID: "route", Kind: StepKindIf, Condition: tt.condition, Then: then, Else: tt.els}, tt.st)
-			if tt.wantErr {
-				var stepErr *StepError
-				require.True(t, ierr.As(err, &stepErr))
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
 		})
 	}
 }
