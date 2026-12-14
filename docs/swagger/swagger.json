@@ -42414,8 +42414,6 @@
                 "commitment",
                 "billing_term",
                 "billing_instalment",
-                "workflow_definition",
-                "workflow_definition_version",
                 "workflow_run"
             ],
             "x-enum-varnames": [
@@ -42436,8 +42434,6 @@
                 "SystemEntityTypeCommitment",
                 "SystemEntityTypeBillingTerm",
                 "SystemEntityTypeBillingInstalment",
-                "SystemEntityTypeWorkflowDefinition",
-                "SystemEntityTypeWorkflowDefinitionVersion",
                 "SystemEntityTypeWorkflowRun"
             ]
         },

@@ -43554,8 +43554,6 @@ const docTemplate = `{
                 "commitment",
                 "billing_term",
                 "billing_instalment",
-                "workflow_definition",
-                "workflow_definition_version",
                 "workflow_run"
             ],
             "x-enum-varnames": [
@@ -43576,8 +43574,6 @@ const docTemplate = `{
                 "SystemEntityTypeCommitment",
                 "SystemEntityTypeBillingTerm",
                 "SystemEntityTypeBillingInstalment",
-                "SystemEntityTypeWorkflowDefinition",
-                "SystemEntityTypeWorkflowDefinitionVersion",
                 "SystemEntityTypeWorkflowRun"
             ]
         },

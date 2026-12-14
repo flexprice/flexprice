@@ -23,7 +23,7 @@ type Version struct {
 	WorkflowDefinitionID string          `json:"workflow_definition_id"`
 	Version              int             `json:"version"`
 	SchemaVersion        int             `json:"schema_version"`
-	Definition           json.RawMessage `json:"definition" activity:"drop"`
+	Definition           json.RawMessage `json:"definition"`
 	EnvironmentID        string          `json:"environment_id"`
 	types.BaseModel
 }

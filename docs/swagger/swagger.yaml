@@ -17015,8 +17015,6 @@ definitions:
     - commitment
     - billing_term
     - billing_instalment
-    - workflow_definition
-    - workflow_definition_version
     - workflow_run
     type: string
     x-enum-varnames:
@@ -17037,8 +17035,6 @@ definitions:
     - SystemEntityTypeCommitment
     - SystemEntityTypeBillingTerm
     - SystemEntityTypeBillingInstalment
-    - SystemEntityTypeWorkflowDefinition
-    - SystemEntityTypeWorkflowDefinitionVersion
     - SystemEntityTypeWorkflowRun
   types.TaskStatus:
     enum:
