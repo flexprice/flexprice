@@ -7280,7 +7280,7 @@ func (s *SubscriptionServiceSuite) TestFilterLineItemsWithEndDate() {
 	}
 }
 
-func setTestPriceOverrideRange(t *testing.T, ctx context.Context, params ServiceParams, enabled bool, minAmount, maxAmount string) {
+func setTestPriceOverrideRange(ctx context.Context, t *testing.T, params ServiceParams, enabled bool, minAmount, maxAmount string) {
 	t.Helper()
 	_, err := NewSettingsService(params).UpdateSettingByKey(ctx, types.SettingKeySubscriptionConfig, &dto.UpdateSettingRequest{
 		Value: map[string]any{
@@ -7305,7 +7305,7 @@ func (h phaseCreateHook) Create(ctx context.Context, phase *subscription.Subscri
 func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 	ctx := s.GetContext()
 	params := s.service.(*subscriptionService).ServiceParams
-	setTestPriceOverrideRange(s.T(), ctx, params, true, "10.01", "20.02")
+	setTestPriceOverrideRange(ctx, s.T(), params, true, "10.01", "20.02")
 
 	start := time.Now().Truncate(time.Second)
 	phaseOverride := dto.OverrideLineItemRequest{
@@ -7703,7 +7703,7 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
 			if tc.rangeEnabled != nil {
-				setTestPriceOverrideRange(s.T(), s.GetContext(), s.service.(*subscriptionService).ServiceParams, *tc.rangeEnabled, "10.01", "20.02")
+				setTestPriceOverrideRange(s.GetContext(), s.T(), s.service.(*subscriptionService).ServiceParams, *tc.rangeEnabled, "10.01", "20.02")
 			}
 			// Create subscription request with overrides
 			req := dto.CreateSubscriptionRequest{

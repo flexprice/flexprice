@@ -765,7 +765,7 @@ func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_PriceO
 		EffectiveFrom: &effectiveFrom,
 	}
 
-	setTestPriceOverrideRange(s.T(), ctx, params, true, "10", "99")
+	setTestPriceOverrideRange(ctx, s.T(), params, true, "10", "99")
 	_, err := s.service.UpdateSubscriptionLineItem(ctx, original.ID, req)
 	s.Require().ErrorContains(err, "outside the price override range")
 	unchanged := s.reloadLineItem(original.ID)
@@ -774,7 +774,7 @@ func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_PriceO
 	s.True(unchanged.EndDate.IsZero())
 	s.Nil(unchanged.SuccessorLineItemID)
 
-	setTestPriceOverrideRange(s.T(), ctx, params, true, "10", "100")
+	setTestPriceOverrideRange(ctx, s.T(), params, true, "10", "100")
 	resp, err := s.service.UpdateSubscriptionLineItem(ctx, original.ID, req)
 	s.Require().NoError(err)
 	s.Equal(resp.ID, lo.FromPtr(s.reloadLineItem(original.ID).SuccessorLineItemID))

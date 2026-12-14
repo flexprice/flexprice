@@ -364,11 +364,11 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemChange_CheckoutReplay
 
 	impl := s.service.(*subscriptionModificationService)
 	request := s.lineItemChangeRequest(li.ID, nil, lo.ToPtr(decimal.NewFromInt(40)), effectiveDate)
-	setTestPriceOverrideRange(s.T(), ctx, impl.serviceParams, true, "10", "40")
+	setTestPriceOverrideRange(ctx, s.T(), impl.serviceParams, true, "10", "40")
 	_, err := s.service.Preview(ctx, sub.ID, request)
 	s.Require().NoError(err)
 
-	setTestPriceOverrideRange(s.T(), ctx, impl.serviceParams, true, "10", "30")
+	setTestPriceOverrideRange(ctx, s.T(), impl.serviceParams, true, "10", "30")
 	_, err = s.service.Preview(ctx, sub.ID, request)
 	s.Require().ErrorContains(err, "outside the price override range")
 	_, err = s.service.Execute(ctx, sub.ID, request)
