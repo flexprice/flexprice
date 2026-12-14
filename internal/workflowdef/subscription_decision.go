@@ -69,18 +69,18 @@ func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
 	}
 
 	if len(subs) > 1 {
-		return failOutcome(fmt.Sprintf("Customer %s has more than one active, trialing, paused or incomplete subscription.", f.CustomerID))
+		return failOutcome(fmt.Sprintf("Customer %s has more than one active, trialing, paused or incomplete subscription. Cancel all but one, then run the workflow again.", f.CustomerID))
 	}
 
 	return decideOne(f, subs[0])
 }
 
 func decideOne(f SubscriptionFacts, sub SubscriptionFact) SubscriptionOutcome {
-	paused := sub.Status == types.SubscriptionStatusPaused ||
-		sub.PauseStatus == types.PauseStatusActive ||
-		sub.PauseStatus == types.PauseStatusScheduled
-	if paused {
+	if sub.Status == types.SubscriptionStatusPaused || sub.PauseStatus == types.PauseStatusActive {
 		return failOutcome(fmt.Sprintf("Subscription %s is paused. Resume it, then run the workflow again.", sub.ID))
+	}
+	if sub.PauseStatus == types.PauseStatusScheduled {
+		return failOutcome(fmt.Sprintf("Subscription %s has a scheduled pause. Cancel it, then run the workflow again.", sub.ID))
 	}
 
 	if sub.Status == types.SubscriptionStatusIncomplete {

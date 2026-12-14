@@ -607,7 +607,7 @@ func TestDecideSubscription(t *testing.T) {
 		}, wantKind: OutcomeFail, wantMessage: "is paused"},
 		{name: "scheduled pause", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.PauseStatus = types.PauseStatusScheduled }),
-		}, wantKind: OutcomeFail, wantMessage: "is paused"},
+		}, wantKind: OutcomeFail, wantMessage: "scheduled pause"},
 		{name: "incomplete", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusIncomplete }),
 		}, wantKind: OutcomeFail, wantMessage: "is incomplete"},
