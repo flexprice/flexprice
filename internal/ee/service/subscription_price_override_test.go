@@ -514,3 +514,35 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemModification_PriceOve
 	_, err = s.service.Execute(ctx, sub.ID, inRangeReq)
 	s.Require().NoError(err)
 }
+
+func (s *SubscriptionModificationServiceSuite) TestApplyModifySubscriptionParams_IgnoresTightenedPriceOverrideRange() {
+	ctx := s.GetContext()
+	settingsSvc := NewSettingsService(s.service.(*subscriptionModificationService).serviceParams).(*settingsService)
+
+	periodStart := s.GetNow()
+	effectiveDate := periodStart.AddDate(0, 0, 15)
+	cust := s.createCustomer("lic-paid-range")
+	sub := s.createActiveSub(cust.ID)
+	oldPrice := s.createRepricableFixedPrice(decimal.NewFromInt(20))
+	li := s.createFixedLineItemWithPrice(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance, oldPrice.ID)
+
+	// Tighten range after checkout was quoted for amount=50.
+	s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{
+		GracePeriodDays: 3,
+		PriceOverrideRange: &types.PriceOverrideRangeConfig{
+			Enabled:   true,
+			MinAmount: lo.ToPtr(decimal.NewFromInt(60)),
+			MaxAmount: lo.ToPtr(decimal.NewFromInt(100)),
+		},
+	}))
+
+	err := s.service.(*subscriptionModificationService).applyModifySubscriptionParams(ctx, &types.ModifySubscriptionParams{
+		SubscriptionID: sub.ID,
+		LineItemModifications: []types.ModifySubscriptionLineItem{{
+			LineItemID:    li.ID,
+			Amount:        lo.ToPtr(decimal.NewFromInt(50)),
+			EffectiveDate: &effectiveDate,
+		}},
+	})
+	s.Require().NoError(err)
+}
