@@ -147,26 +147,6 @@ func (_u *WorkflowRunUpdate) ClearFailedStepID() *WorkflowRunUpdate {
 	return _u
 }
 
-// SetFailureReason sets the "failure_reason" field.
-func (_u *WorkflowRunUpdate) SetFailureReason(v string) *WorkflowRunUpdate {
-	_u.mutation.SetFailureReason(v)
-	return _u
-}
-
-// SetNillableFailureReason sets the "failure_reason" field if the given value is not nil.
-func (_u *WorkflowRunUpdate) SetNillableFailureReason(v *string) *WorkflowRunUpdate {
-	if v != nil {
-		_u.SetFailureReason(*v)
-	}
-	return _u
-}
-
-// ClearFailureReason clears the value of the "failure_reason" field.
-func (_u *WorkflowRunUpdate) ClearFailureReason() *WorkflowRunUpdate {
-	_u.mutation.ClearFailureReason()
-	return _u
-}
-
 // SetFailureMessage sets the "failure_message" field.
 func (_u *WorkflowRunUpdate) SetFailureMessage(v string) *WorkflowRunUpdate {
 	_u.mutation.SetFailureMessage(v)
@@ -356,12 +336,6 @@ func (_u *WorkflowRunUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if _u.mutation.FailedStepIDCleared() {
 		_spec.ClearField(workflowrun.FieldFailedStepID, field.TypeString)
 	}
-	if value, ok := _u.mutation.FailureReason(); ok {
-		_spec.SetField(workflowrun.FieldFailureReason, field.TypeString, value)
-	}
-	if _u.mutation.FailureReasonCleared() {
-		_spec.ClearField(workflowrun.FieldFailureReason, field.TypeString)
-	}
 	if value, ok := _u.mutation.FailureMessage(); ok {
 		_spec.SetField(workflowrun.FieldFailureMessage, field.TypeString, value)
 	}
@@ -524,26 +498,6 @@ func (_u *WorkflowRunUpdateOne) SetNillableFailedStepID(v *string) *WorkflowRunU
 // ClearFailedStepID clears the value of the "failed_step_id" field.
 func (_u *WorkflowRunUpdateOne) ClearFailedStepID() *WorkflowRunUpdateOne {
 	_u.mutation.ClearFailedStepID()
-	return _u
-}
-
-// SetFailureReason sets the "failure_reason" field.
-func (_u *WorkflowRunUpdateOne) SetFailureReason(v string) *WorkflowRunUpdateOne {
-	_u.mutation.SetFailureReason(v)
-	return _u
-}
-
-// SetNillableFailureReason sets the "failure_reason" field if the given value is not nil.
-func (_u *WorkflowRunUpdateOne) SetNillableFailureReason(v *string) *WorkflowRunUpdateOne {
-	if v != nil {
-		_u.SetFailureReason(*v)
-	}
-	return _u
-}
-
-// ClearFailureReason clears the value of the "failure_reason" field.
-func (_u *WorkflowRunUpdateOne) ClearFailureReason() *WorkflowRunUpdateOne {
-	_u.mutation.ClearFailureReason()
 	return _u
 }
 
@@ -765,12 +719,6 @@ func (_u *WorkflowRunUpdateOne) sqlSave(ctx context.Context) (_node *WorkflowRun
 	}
 	if _u.mutation.FailedStepIDCleared() {
 		_spec.ClearField(workflowrun.FieldFailedStepID, field.TypeString)
-	}
-	if value, ok := _u.mutation.FailureReason(); ok {
-		_spec.SetField(workflowrun.FieldFailureReason, field.TypeString, value)
-	}
-	if _u.mutation.FailureReasonCleared() {
-		_spec.ClearField(workflowrun.FieldFailureReason, field.TypeString)
 	}
 	if value, ok := _u.mutation.FailureMessage(); ok {
 		_spec.SetField(workflowrun.FieldFailureMessage, field.TypeString, value)

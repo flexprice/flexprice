@@ -18,7 +18,7 @@ import (
 const MaxSteps = 50
 
 var (
-	stepIDPattern    = regexp.MustCompile(`^[a-z0-9_]+$`)
+	stepIDPattern    = regexp.MustCompile(`^[a-z0-9_]{1,50}$`)
 	inputNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	timeType         = reflect.TypeOf(time.Time{})
 )
@@ -139,7 +139,7 @@ func (v *validation) walk(steps []Step, listPath string, sc scope) scope {
 	for i, s := range steps {
 		path := "steps." + s.ID
 		if !stepIDPattern.MatchString(s.ID) {
-			v.add(fmt.Sprintf("%s[%d].id", listPath, i), "must use only lowercase letters, digits and _.")
+			v.add(fmt.Sprintf("%s[%d].id", listPath, i), "must be 1 to 50 lowercase letters, digits or _.")
 		}
 
 		switch {

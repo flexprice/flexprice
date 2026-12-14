@@ -136,11 +136,6 @@ func FailedStepID(v string) predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldEQ(FieldFailedStepID, v))
 }
 
-// FailureReason applies equality check predicate on the "failure_reason" field. It's identical to FailureReasonEQ.
-func FailureReason(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEQ(FieldFailureReason, v))
-}
-
 // FailureMessage applies equality check predicate on the "failure_message" field. It's identical to FailureMessageEQ.
 func FailureMessage(v string) predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldEQ(FieldFailureMessage, v))
@@ -1113,81 +1108,6 @@ func FailedStepIDEqualFold(v string) predicate.WorkflowRun {
 // FailedStepIDContainsFold applies the ContainsFold predicate on the "failed_step_id" field.
 func FailedStepIDContainsFold(v string) predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldContainsFold(FieldFailedStepID, v))
-}
-
-// FailureReasonEQ applies the EQ predicate on the "failure_reason" field.
-func FailureReasonEQ(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEQ(FieldFailureReason, v))
-}
-
-// FailureReasonNEQ applies the NEQ predicate on the "failure_reason" field.
-func FailureReasonNEQ(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNEQ(FieldFailureReason, v))
-}
-
-// FailureReasonIn applies the In predicate on the "failure_reason" field.
-func FailureReasonIn(vs ...string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldIn(FieldFailureReason, vs...))
-}
-
-// FailureReasonNotIn applies the NotIn predicate on the "failure_reason" field.
-func FailureReasonNotIn(vs ...string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNotIn(FieldFailureReason, vs...))
-}
-
-// FailureReasonGT applies the GT predicate on the "failure_reason" field.
-func FailureReasonGT(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldGT(FieldFailureReason, v))
-}
-
-// FailureReasonGTE applies the GTE predicate on the "failure_reason" field.
-func FailureReasonGTE(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldGTE(FieldFailureReason, v))
-}
-
-// FailureReasonLT applies the LT predicate on the "failure_reason" field.
-func FailureReasonLT(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldLT(FieldFailureReason, v))
-}
-
-// FailureReasonLTE applies the LTE predicate on the "failure_reason" field.
-func FailureReasonLTE(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldLTE(FieldFailureReason, v))
-}
-
-// FailureReasonContains applies the Contains predicate on the "failure_reason" field.
-func FailureReasonContains(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldContains(FieldFailureReason, v))
-}
-
-// FailureReasonHasPrefix applies the HasPrefix predicate on the "failure_reason" field.
-func FailureReasonHasPrefix(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldHasPrefix(FieldFailureReason, v))
-}
-
-// FailureReasonHasSuffix applies the HasSuffix predicate on the "failure_reason" field.
-func FailureReasonHasSuffix(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldHasSuffix(FieldFailureReason, v))
-}
-
-// FailureReasonIsNil applies the IsNil predicate on the "failure_reason" field.
-func FailureReasonIsNil() predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldIsNull(FieldFailureReason))
-}
-
-// FailureReasonNotNil applies the NotNil predicate on the "failure_reason" field.
-func FailureReasonNotNil() predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNotNull(FieldFailureReason))
-}
-
-// FailureReasonEqualFold applies the EqualFold predicate on the "failure_reason" field.
-func FailureReasonEqualFold(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEqualFold(FieldFailureReason, v))
-}
-
-// FailureReasonContainsFold applies the ContainsFold predicate on the "failure_reason" field.
-func FailureReasonContainsFold(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldContainsFold(FieldFailureReason, v))
 }
 
 // FailureMessageEQ applies the EQ predicate on the "failure_message" field.

@@ -46,8 +46,6 @@ const (
 	FieldOutput = "output"
 	// FieldFailedStepID holds the string denoting the failed_step_id field in the database.
 	FieldFailedStepID = "failed_step_id"
-	// FieldFailureReason holds the string denoting the failure_reason field in the database.
-	FieldFailureReason = "failure_reason"
 	// FieldFailureMessage holds the string denoting the failure_message field in the database.
 	FieldFailureMessage = "failure_message"
 	// FieldTemporalWorkflowID holds the string denoting the temporal_workflow_id field in the database.
@@ -81,7 +79,6 @@ var Columns = []string{
 	FieldRunStatus,
 	FieldOutput,
 	FieldFailedStepID,
-	FieldFailureReason,
 	FieldFailureMessage,
 	FieldTemporalWorkflowID,
 	FieldTemporalRunID,
@@ -192,11 +189,6 @@ func ByRunStatus(opts ...sql.OrderTermOption) OrderOption {
 // ByFailedStepID orders the results by the failed_step_id field.
 func ByFailedStepID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldFailedStepID, opts...).ToFunc()
-}
-
-// ByFailureReason orders the results by the failure_reason field.
-func ByFailureReason(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldFailureReason, opts...).ToFunc()
 }
 
 // ByFailureMessage orders the results by the failure_message field.

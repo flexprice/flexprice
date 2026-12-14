@@ -301,6 +301,11 @@ func TestValidate(t *testing.T) {
 			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "x", "kind": "action", "action": "nope"}]}`,
 			wantPaths: []string{"steps.x.action"},
 		},
+		{
+			name:      "step id over 50 characters",
+			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "` + strings.Repeat("a", 51) + `", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}]}`,
+			wantPaths: []string{"steps[0].id"},
+		},
 		{name: "ONETIME billing period", def: example(immediateChange, `"ONETIME"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
 		{name: "unknown billing period", def: example(immediateChange, `"WEEKLY_X"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
 		{
