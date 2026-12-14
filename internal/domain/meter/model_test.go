@@ -3,12 +3,12 @@ package meter
 import (
 	"testing"
 
-	"github.com/flexprice/flexprice/ent"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flexprice/flexprice/ent"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/shopspring/decimal"
 )
 
 func validBase() *Meter {
