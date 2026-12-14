@@ -165,10 +165,12 @@ func (r *tenantRepository) GetForUpdate(ctx context.Context, id string) (*domain
 			Mark(ierr.ErrDatabase)
 	}
 	if !hasRow {
-		return nil, ierr.NewError("tenant not found").
+		err := ierr.NewError("tenant not found").
 			WithHint("Tenant not found").
 			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
 			Mark(ierr.ErrNotFound)
+		SetSpanError(span, err)
+		return nil, err
 	}
 
 	t, err := client.Tenant.

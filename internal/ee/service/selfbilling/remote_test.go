@@ -362,7 +362,25 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 			id := strings.TrimPrefix(r.URL.Path, pathSubscriptions+"/")
 			body["id"] = id
 			f.subUpdates = append(f.subUpdates, body)
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "subscription_status": body["status"]})
+			// Return an expanded plan entitlement with a reporting unit to confirm go-sdk decodes it cleanly.
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":                  id,
+				"subscription_status": body["status"],
+				"plan": map[string]any{
+					"id": "plan_1",
+					"entitlements": []map[string]any{{
+						"id": "ent_1",
+						"feature": map[string]any{
+							"id": "feat_1",
+							"reporting_unit": map[string]any{
+								"unit_singular":   "second",
+								"unit_plural":     "seconds",
+								"conversion_rate": "0.001",
+							},
+						},
+					}},
+				},
+			})
 
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, pathSubscriptions+"/") && strings.HasSuffix(r.URL.Path, "/cancel"):
 			var body map[string]any

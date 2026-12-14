@@ -351,6 +351,18 @@ func (s *selfBillingService) updateTenantStatus(ctx context.Context, t *tenant.T
 			return nil
 		}
 
+		// Re-read Cloud under the lock before transitioning from an earlier snapshot so a concurrent
+		// admin suspension or trial restart is never overwritten with stale remote state.
+		latest, err := s.client.LatestSubscription(txCtx, s.extID(t.ID))
+		if err != nil {
+			return err
+		}
+		sub = latest
+		next, reason = targetStatus(fresh.InternalStatus, sub, clock.Now())
+		if next == fresh.InternalStatus {
+			return nil
+		}
+
 		updated := tenant.NewBuilder(fresh).WithInternalStatus(next).Build()
 		if err := s.TenantRepo.Update(txCtx, updated); err != nil {
 			return err
