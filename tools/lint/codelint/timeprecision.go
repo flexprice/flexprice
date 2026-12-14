@@ -38,7 +38,7 @@ func (c *checker) checkTimePrecision() {
 		if !c.isTimeTruncate(sel) {
 			return
 		}
-		c.report(call.Pos(), codeTimePrecision, "business code never truncates instants; clock.Now(), the bindings, the Temporal interceptor and the ent hook already hold the precision contract")
+		c.reportRange(call.Pos(), call.End()-1, codeTimePrecision, "business code never truncates instants; clock.Now(), the bindings, the Temporal interceptor and the ent hook already hold the precision contract")
 	})
 }
 
@@ -57,12 +57,21 @@ func (c *checker) isTimeTruncate(sel *ast.SelectorExpr) bool {
 	return ok && named.Obj().Name() == "Time"
 }
 
+// isPrecisionBoundary matches a directory boundary anywhere in the path and a
+// file boundary only as the whole file name, so ent_hooks.go_extra.go is not one.
 func isPrecisionBoundary(filename string) bool {
 	if strings.HasSuffix(filename, "_test.go") {
 		return true
 	}
+	slashed := "/" + filename
 	for _, boundary := range precisionBoundaries {
-		if strings.Contains(filename, boundary) {
+		if strings.HasSuffix(boundary, "/") {
+			if strings.Contains(slashed, "/"+boundary) {
+				return true
+			}
+			continue
+		}
+		if strings.HasSuffix(slashed, "/"+boundary) {
 			return true
 		}
 	}

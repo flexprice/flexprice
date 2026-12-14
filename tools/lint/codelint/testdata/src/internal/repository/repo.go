@@ -22,6 +22,13 @@ func (s *Store) archiveCustomers(ctx context.Context) error {
 	return err
 }
 
+func (s *Store) archiveAcrossLines(ctx context.Context) error {
+	_, err := s.client. // want `CL004: Customer.Update\(\).Save drops the rows the activity log needs; use SaveReturning\(ctx\) \(lines \d+-\d+\)`
+				UpdateCustomers().
+				Save(ctx)
+	return err
+}
+
 func (s *Store) fine(ctx context.Context) error {
 	if _, err := s.client.UpdateCustomers().SaveReturning(ctx); err != nil {
 		return err

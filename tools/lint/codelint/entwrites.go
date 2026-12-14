@@ -57,7 +57,9 @@ func (c *checker) checkEntWrites() {
 		if entity == "" || !trackedEntities[entity] {
 			return
 		}
-		c.report(call.Pos(), codeEntWrite, "%s.%s().%s drops the rows the activity log needs; use %s", entity, kind, sel.Sel.Name, returningVariant(kind))
+		// The whole chain is the span, so changing only the terminal Save line
+		// of a multi-line builder keeps the finding through changedlines.
+		c.reportRange(call.Pos(), call.End()-1, codeEntWrite, "%s.%s().%s drops the rows the activity log needs; use %s", entity, kind, sel.Sel.Name, returningVariant(kind))
 	})
 }
 

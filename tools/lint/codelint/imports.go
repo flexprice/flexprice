@@ -73,9 +73,8 @@ func (c *checker) checkPackageName() {
 		if isGenerated(file) || c.isTestFile(file) {
 			continue
 		}
-		name := strings.TrimSuffix(file.Name.Name, "_test")
-		if genericPackageNames[name] {
-			c.report(file.Name.Pos(), codePackageName, "name the package for what it provides, not what it contains; `%s` belongs with the feature that uses it", name)
+		if genericPackageNames[file.Name.Name] {
+			c.report(file.Name.Pos(), codePackageName, "name the package for what it provides, not what it contains; `%s` belongs with the feature that uses it", file.Name.Name)
 		}
 	}
 }

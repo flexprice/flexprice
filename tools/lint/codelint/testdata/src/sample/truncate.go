@@ -20,6 +20,12 @@ func truncatesPromoted(s stamp) time.Time {
 	return s.Truncate(time.Microsecond) // want `CL005: business code never truncates instants`
 }
 
+func truncatesAcrossLines(at time.Time) time.Time {
+	return at.Truncate( // want `CL005: business code never truncates instants.*\(lines \d+-\d+\)`
+		time.Microsecond,
+	)
+}
+
 func roundsDuration(elapsed time.Duration) time.Duration {
 	return elapsed.Truncate(time.Microsecond)
 }
