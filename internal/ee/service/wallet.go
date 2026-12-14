@@ -4598,6 +4598,12 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 				)
 				return err
 			}
+			if balance.IsCachedFallback {
+				s.Logger.Info(ctx, "auto top-up balance re-read fell back to cache, skipping",
+					"wallet_id", w.ID,
+				)
+				return nil
+			}
 			ongoingBalance = decimal.Zero
 			if balance.RealTimeCreditBalance != nil {
 				ongoingBalance = *balance.RealTimeCreditBalance
