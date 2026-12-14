@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/samber/lo"
@@ -66,4 +67,24 @@ func TestCustomerFilter_UnmarshalFrontendSearchJSON(t *testing.T) {
 		assert.True(t, HasFieldFilter(f.Filters, "status"))
 		assert.Equal(t, "", f.GetStatus())
 	})
+}
+
+// Search is at most 200 characters, counted as characters, not bytes.
+func TestCustomerFilter_ValidateSearchLength(t *testing.T) {
+	tests := []struct {
+		name    string
+		search  string
+		wantErr bool
+	}{
+		{"empty", "", false},
+		{"exactly 200 characters", strings.Repeat("a", 200), false},
+		{"200 multi-byte characters", strings.Repeat("é", 200), false},
+		{"201 characters", strings.Repeat("a", 201), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CustomerFilter{Search: tt.search}.Validate()
+			require.Equal(t, tt.wantErr, err != nil, "err: %v", err)
+		})
+	}
 }

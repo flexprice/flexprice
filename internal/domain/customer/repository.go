@@ -44,3 +44,19 @@ type Repository interface {
 	// ClearUsageRollupEligible sets the customers' flag to not evaluated.
 	ClearUsageRollupEligible(ctx context.Context, ids []string) error
 }
+
+// AliasRepository persists customer aliases.
+type AliasRepository interface {
+	// Create saves the alias; the latest wins: one for the same kind and value and another customer is turned off,
+	// one for the same customer is kept and takes this alias's source, so undoing the older confirmation keeps it.
+	Create(ctx context.Context, a *Alias) error
+	// Find returns the customer each (kind, value) maps to; missing pairs are absent.
+	Find(ctx context.Context, kind types.CustomerAliasKind, values []string) (map[string]string, error)
+	Get(ctx context.Context, id string) (*Alias, error)
+	// List returns active aliases, newest first, optionally for one customer.
+	List(ctx context.Context, customerID string, limit, offset int) ([]*Alias, int, error)
+	// Delete deactivates one alias.
+	Delete(ctx context.Context, id string) error
+	// DeactivateLearned deactivates the aliases a bank transaction taught for a customer.
+	DeactivateLearned(ctx context.Context, bankTransactionID, customerID string) error
+}

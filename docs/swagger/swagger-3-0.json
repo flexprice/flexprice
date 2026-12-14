@@ -11724,6 +11724,14 @@
         "operationId": "listPayments",
         "parameters": [
           {
+            "name": "bank_transaction_id",
+            "in": "query",
+            "description": "BankTransactionID keeps the payments a confirmed bank statement line wrote.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "currency",
             "in": "query",
             "schema": {
@@ -40801,6 +40809,11 @@
               "desc"
             ]
           },
+          "search": {
+            "maxLength": 200,
+            "type": "string",
+            "description": "Search matches customers whose name, email or external id contains it, ignoring case."
+          },
           "sort": {
             "type": "array",
             "items": {
@@ -44126,6 +44139,8 @@
           "payment",
           "credit_note",
           "refund",
+          "bank_transaction",
+          "customer_alias",
           "wallet",
           "entitlement",
           "checkout_session",
@@ -44145,6 +44160,8 @@
           "SystemEntityTypePayment",
           "SystemEntityTypeCreditNote",
           "SystemEntityTypeRefund",
+          "SystemEntityTypeBankTransaction",
+          "SystemEntityTypeCustomerAlias",
           "SystemEntityTypeWallet",
           "SystemEntityTypeEntitlement",
           "SystemEntityTypeCheckoutSession",

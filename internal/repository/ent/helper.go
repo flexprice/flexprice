@@ -2,6 +2,7 @@ package ent
 
 import (
 	"context"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
@@ -55,4 +56,8 @@ func afterCommit(ctx context.Context, fn func()) {
 	if !types.RegisterPostCommit(ctx, fn) {
 		fn()
 	}
+}
+
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }

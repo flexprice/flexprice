@@ -172,6 +172,26 @@ func (_u *PaymentUpdate) ClearGatewayPaymentID() *PaymentUpdate {
 	return _u
 }
 
+// SetBankTransactionID sets the "bank_transaction_id" field.
+func (_u *PaymentUpdate) SetBankTransactionID(v string) *PaymentUpdate {
+	_u.mutation.SetBankTransactionID(v)
+	return _u
+}
+
+// SetNillableBankTransactionID sets the "bank_transaction_id" field if the given value is not nil.
+func (_u *PaymentUpdate) SetNillableBankTransactionID(v *string) *PaymentUpdate {
+	if v != nil {
+		_u.SetBankTransactionID(*v)
+	}
+	return _u
+}
+
+// ClearBankTransactionID clears the value of the "bank_transaction_id" field.
+func (_u *PaymentUpdate) ClearBankTransactionID() *PaymentUpdate {
+	_u.mutation.ClearBankTransactionID()
+	return _u
+}
+
 // SetGatewayTrackingID sets the "gateway_tracking_id" field.
 func (_u *PaymentUpdate) SetGatewayTrackingID(v string) *PaymentUpdate {
 	_u.mutation.SetGatewayTrackingID(v)
@@ -557,6 +577,12 @@ func (_u *PaymentUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.GatewayPaymentIDCleared() {
 		_spec.ClearField(payment.FieldGatewayPaymentID, field.TypeString)
 	}
+	if value, ok := _u.mutation.BankTransactionID(); ok {
+		_spec.SetField(payment.FieldBankTransactionID, field.TypeString, value)
+	}
+	if _u.mutation.BankTransactionIDCleared() {
+		_spec.ClearField(payment.FieldBankTransactionID, field.TypeString)
+	}
 	if value, ok := _u.mutation.GatewayTrackingID(); ok {
 		_spec.SetField(payment.FieldGatewayTrackingID, field.TypeString, value)
 	}
@@ -830,6 +856,26 @@ func (_u *PaymentUpdateOne) SetNillableGatewayPaymentID(v *string) *PaymentUpdat
 // ClearGatewayPaymentID clears the value of the "gateway_payment_id" field.
 func (_u *PaymentUpdateOne) ClearGatewayPaymentID() *PaymentUpdateOne {
 	_u.mutation.ClearGatewayPaymentID()
+	return _u
+}
+
+// SetBankTransactionID sets the "bank_transaction_id" field.
+func (_u *PaymentUpdateOne) SetBankTransactionID(v string) *PaymentUpdateOne {
+	_u.mutation.SetBankTransactionID(v)
+	return _u
+}
+
+// SetNillableBankTransactionID sets the "bank_transaction_id" field if the given value is not nil.
+func (_u *PaymentUpdateOne) SetNillableBankTransactionID(v *string) *PaymentUpdateOne {
+	if v != nil {
+		_u.SetBankTransactionID(*v)
+	}
+	return _u
+}
+
+// ClearBankTransactionID clears the value of the "bank_transaction_id" field.
+func (_u *PaymentUpdateOne) ClearBankTransactionID() *PaymentUpdateOne {
+	_u.mutation.ClearBankTransactionID()
 	return _u
 }
 
@@ -1247,6 +1293,12 @@ func (_u *PaymentUpdateOne) sqlSave(ctx context.Context) (_node *Payment, err er
 	}
 	if _u.mutation.GatewayPaymentIDCleared() {
 		_spec.ClearField(payment.FieldGatewayPaymentID, field.TypeString)
+	}
+	if value, ok := _u.mutation.BankTransactionID(); ok {
+		_spec.SetField(payment.FieldBankTransactionID, field.TypeString, value)
+	}
+	if _u.mutation.BankTransactionIDCleared() {
+		_spec.ClearField(payment.FieldBankTransactionID, field.TypeString)
 	}
 	if value, ok := _u.mutation.GatewayTrackingID(); ok {
 		_spec.SetField(payment.FieldGatewayTrackingID, field.TypeString, value)

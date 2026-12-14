@@ -47,6 +47,8 @@ type Payment struct {
 	PaymentGateway *string `json:"payment_gateway,omitempty"`
 	// GatewayPaymentID holds the value of the "gateway_payment_id" field.
 	GatewayPaymentID *string `json:"gateway_payment_id,omitempty"`
+	// BankTransactionID holds the value of the "bank_transaction_id" field.
+	BankTransactionID *string `json:"bank_transaction_id,omitempty"`
 	// GatewayTrackingID holds the value of the "gateway_tracking_id" field.
 	GatewayTrackingID *string `json:"gateway_tracking_id,omitempty"`
 	// GatewayMetadata holds the value of the "gateway_metadata" field.
@@ -110,7 +112,7 @@ func (*Payment) scanValues(columns []string) ([]any, error) {
 			values[i] = new(decimal.Decimal)
 		case payment.FieldTrackAttempts:
 			values[i] = new(sql.NullBool)
-		case payment.FieldID, payment.FieldTenantID, payment.FieldStatus, payment.FieldCreatedBy, payment.FieldUpdatedBy, payment.FieldEnvironmentID, payment.FieldIdempotencyKey, payment.FieldDestinationType, payment.FieldDestinationID, payment.FieldPaymentMethodType, payment.FieldPaymentMethodID, payment.FieldPaymentGateway, payment.FieldGatewayPaymentID, payment.FieldGatewayTrackingID, payment.FieldCurrency, payment.FieldPaymentStatus, payment.FieldErrorMessage, payment.FieldConnectionID:
+		case payment.FieldID, payment.FieldTenantID, payment.FieldStatus, payment.FieldCreatedBy, payment.FieldUpdatedBy, payment.FieldEnvironmentID, payment.FieldIdempotencyKey, payment.FieldDestinationType, payment.FieldDestinationID, payment.FieldPaymentMethodType, payment.FieldPaymentMethodID, payment.FieldPaymentGateway, payment.FieldGatewayPaymentID, payment.FieldBankTransactionID, payment.FieldGatewayTrackingID, payment.FieldCurrency, payment.FieldPaymentStatus, payment.FieldErrorMessage, payment.FieldConnectionID:
 			values[i] = new(sql.NullString)
 		case payment.FieldCreatedAt, payment.FieldUpdatedAt, payment.FieldSucceededAt, payment.FieldFailedAt, payment.FieldRefundedAt, payment.FieldVoidedAt, payment.FieldRecordedAt:
 			values[i] = new(sql.NullTime)
@@ -220,6 +222,13 @@ func (_m *Payment) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.GatewayPaymentID = new(string)
 				*_m.GatewayPaymentID = value.String
+			}
+		case payment.FieldBankTransactionID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field bank_transaction_id", values[i])
+			} else if value.Valid {
+				_m.BankTransactionID = new(string)
+				*_m.BankTransactionID = value.String
 			}
 		case payment.FieldGatewayTrackingID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -401,6 +410,11 @@ func (_m *Payment) String() string {
 	builder.WriteString(", ")
 	if v := _m.GatewayPaymentID; v != nil {
 		builder.WriteString("gateway_payment_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.BankTransactionID; v != nil {
+		builder.WriteString("bank_transaction_id=")
 		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")

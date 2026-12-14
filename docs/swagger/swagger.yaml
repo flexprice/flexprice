@@ -14425,6 +14425,11 @@ definitions:
         - asc
         - desc
         type: string
+      search:
+        description: Search matches customers whose name, email or external id contains
+          it, ignoring case.
+        maxLength: 200
+        type: string
       sort:
         items:
           $ref: '#/definitions/types.SortCondition'
@@ -16894,6 +16899,8 @@ definitions:
     - payment
     - credit_note
     - refund
+    - bank_transaction
+    - customer_alias
     - wallet
     - entitlement
     - checkout_session
@@ -16913,6 +16920,8 @@ definitions:
     - SystemEntityTypePayment
     - SystemEntityTypeCreditNote
     - SystemEntityTypeRefund
+    - SystemEntityTypeBankTransaction
+    - SystemEntityTypeCustomerAlias
     - SystemEntityTypeWallet
     - SystemEntityTypeEntitlement
     - SystemEntityTypeCheckoutSession
@@ -26492,6 +26501,11 @@ paths:
         by customer, invoice, status.
       operationId: listPayments
       parameters:
+      - description: BankTransactionID keeps the payments a confirmed bank statement
+          line wrote.
+        in: query
+        name: bank_transaction_id
+        type: string
       - in: query
         name: currency
         type: string

@@ -69,6 +69,13 @@ func (Payment) Fields() []ent.Field {
 			}).
 			Optional().
 			Nillable(),
+		// bank_transaction_id is the bank statement line whose confirmation wrote this payment.
+		field.String("bank_transaction_id").
+			SchemaType(map[string]string{
+				"postgres": "varchar(50)",
+			}).
+			Optional().
+			Nillable(),
 		field.String("gateway_tracking_id").
 			SchemaType(map[string]string{
 				"postgres": "varchar(255)",
@@ -158,6 +165,9 @@ func (Payment) Indexes() []ent.Index {
 		index.Fields("payment_gateway", "payment_status").
 			StorageKey("idx_in_flight_gateway_payments").
 			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((payment_status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('PROCESSING'::character varying)::text])))")),
+		index.Fields("tenant_id", "environment_id", "bank_transaction_id").
+			StorageKey("idx_payment_tenant_env_bank_transaction").
+			Annotations(entsql.IndexWhere("bank_transaction_id IS NOT NULL")),
 		// Scoped per (tenant, environment) so different tenants can reuse the
 		// same caller-supplied key without colliding.
 		index.Fields("tenant_id", "environment_id", "idempotency_key").

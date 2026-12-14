@@ -1301,10 +1301,13 @@ func (o InvoiceQueryOptions) applyEntityQueryOptions(ctx context.Context, f *typ
 		query = query.Where(invoice.InvoiceType(f.InvoiceType))
 	}
 	if f.Currency != "" {
-		query = query.Where(invoice.Currency(f.Currency))
+		query = query.Where(invoice.CurrencyEqualFold(f.Currency))
 	}
 	if len(f.InvoiceIDs) > 0 {
 		query = query.Where(invoice.IDIn(f.InvoiceIDs...))
+	}
+	if f.InvoiceNumberContains != "" {
+		query = query.Where(invoice.InvoiceNumberContainsFold(f.InvoiceNumberContains))
 	}
 	if len(f.InvoiceStatus) > 0 {
 		query = query.Where(invoice.InvoiceStatusIn(f.InvoiceStatus...))

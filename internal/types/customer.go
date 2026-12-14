@@ -3,6 +3,7 @@ package types
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
@@ -19,6 +20,12 @@ type CustomerFilter struct {
 	ExternalIDs []string           `json:"external_ids,omitempty" form:"external_ids" validate:"omitempty"`
 	ExternalID  string             `json:"external_id,omitempty" form:"external_id" validate:"omitempty"`
 	Email       string             `json:"email,omitempty" form:"email" validate:"omitempty,email"`
+	// Search matches customers whose name, email or external id contains it, ignoring case.
+	Search string `json:"search,omitempty" form:"search" validate:"omitempty,max=200" binding:"omitempty,max=200"`
+	// NamePrefixes keeps customers whose name starts with any of these, ignoring case. Internal only.
+	NamePrefixes []string `json:"-" form:"-"`
+	// NameContains keeps customers whose name contains it, ignoring case. Internal only.
+	NameContains string `json:"-" form:"-"`
 
 	// billing_entity_id filters by the customer's billing entity
 	BillingEntityID string `json:"billing_entity_id,omitempty" form:"billing_entity_id"`
@@ -64,8 +71,17 @@ func (f CustomerFilter) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 
+	if utf8.RuneCountInString(f.Search) > customerSearchMaxLength {
+		return ierr.NewErrorf("search is longer than %d characters", customerSearchMaxLength).
+			WithHintf("Search with at most %d characters", customerSearchMaxLength).
+			Mark(ierr.ErrValidation)
+	}
+
 	return nil
 }
+
+// customerSearchMaxLength is the longest customer search, in characters.
+const customerSearchMaxLength = 200
 
 // GetLimit implements BaseFilter interface
 func (f *CustomerFilter) GetLimit() int {

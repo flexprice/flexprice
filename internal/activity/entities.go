@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
@@ -62,6 +63,17 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypeRefund, EntName: "Refund",
 			Snapshot: snapshotOf(refund.FromEnt),
 			Actions:  []Action{RefundFailed, RefundSucceeded},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypeBankTransaction, EntName: "BankTransaction",
+			Snapshot: snapshotOf(banktransaction.FromEnt),
+			Label:    []string{"file_name", "id"},
+			Actions:  []Action{BankTransactionConfirmed, BankTransactionReversed, BankTransactionIgnored, BankTransactionMarkedDuplicate, BankTransactionReopened},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypeCustomerAlias, EntName: "CustomerAlias",
+			Snapshot: snapshotOf(customer.AliasFromEnt),
+			Label:    []string{"kind"},
 		},
 		Registration{
 			EntityType: types.SystemEntityTypeCheckoutSession, EntName: "CheckoutSession",

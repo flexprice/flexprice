@@ -512,6 +512,9 @@ type InvoiceFilter struct {
 	// Use this to retrieve specific invoices when you know their exact identifiers
 	InvoiceIDs []string `json:"invoice_ids,omitempty" form:"invoice_ids"`
 
+	// InvoiceNumberContains keeps invoices whose number contains it, ignoring case. Internal only.
+	InvoiceNumberContains string `json:"-" form:"-"`
+
 	// customer_id filters invoices for a specific customer using FlexPrice's internal customer ID
 	// This is the ID returned by FlexPrice when creating or retrieving customers
 	CustomerID string `json:"customer_id,omitempty" form:"customer_id"`
