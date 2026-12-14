@@ -671,7 +671,7 @@ func (s *S3JobConfig) GetExportMetadataFields() ExportMetadataFields {
 // MaxExportDestinations caps destinations per export.
 const MaxExportDestinations = 10
 
-// ExportDestination is one export storage target.
+// ExportDestination is one storage target.
 type ExportDestination struct {
 	ConnectionID string           `json:"connection_id"`
 	Bucket       string           `json:"bucket"`
@@ -683,7 +683,7 @@ type ExportDestination struct {
 	Provider     SecretProvider   `json:"provider,omitempty"`
 }
 
-// JobConfig returns the storage job config for this destination.
+// JobConfig builds the destination's storage config.
 func (d ExportDestination) JobConfig(file *S3JobConfig) *S3JobConfig {
 	cfg := &S3JobConfig{
 		Bucket:       d.Bucket,
@@ -699,11 +699,11 @@ func (d ExportDestination) JobConfig(file *S3JobConfig) *S3JobConfig {
 	}
 
 	cfg.Compression = file.Compression
-	cfg.ExportMetadataFields = file.GetExportMetadataFields()
+	cfg.ExportMetadataFields = file.ExportMetadataFields
 	return cfg
 }
 
-// DestinationFromJobConfig maps a legacy job config to one destination.
+// DestinationFromJobConfig maps a legacy job config.
 func DestinationFromJobConfig(connectionID string, cfg *S3JobConfig, provider SecretProvider) ExportDestination {
 	dest := ExportDestination{
 		ConnectionID: connectionID,
@@ -722,7 +722,7 @@ func DestinationFromJobConfig(connectionID string, cfg *S3JobConfig, provider Se
 	return dest
 }
 
-// ValidateDestinations checks count, storage config and duplicates.
+// ValidateDestinations checks count, config and duplicates.
 func ValidateDestinations(dests []ExportDestination) error {
 	if len(dests) > MaxExportDestinations {
 		return ierr.NewErrorf("an export can have at most %d destinations", MaxExportDestinations).

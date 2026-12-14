@@ -135,9 +135,9 @@ func TestS3JobConfig_Validate_VirtualHostedBucketHost(t *testing.T) {
 
 func TestValidateDestinations(t *testing.T) {
 	tests := []struct {
-		name    string
-		dests   []ExportDestination
-		wantErr bool
+		name       string
+		dests      []ExportDestination
+		wantErrMsg string
 	}{
 		{
 			name: "ok_two_buckets",
@@ -151,7 +151,7 @@ func TestValidateDestinations(t *testing.T) {
 			dests: []ExportDestination{
 				{ConnectionID: "conn_1", Region: "us-west-2"},
 			},
-			wantErr: true,
+			wantErrMsg: "bucket is required",
 		},
 		{
 			name: "duplicate_across_connections",
@@ -159,7 +159,7 @@ func TestValidateDestinations(t *testing.T) {
 				{ConnectionID: "conn_1", Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"},
 				{ConnectionID: "conn_2", Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"},
 			},
-			wantErr: true,
+			wantErrMsg: "duplicate",
 		},
 		{
 			name: "same_conn_diff_prefix",
@@ -169,21 +169,22 @@ func TestValidateDestinations(t *testing.T) {
 			},
 		},
 		{
-			name:    "eleven",
-			dests:   makeDestinations(MaxExportDestinations + 1),
-			wantErr: true,
+			name:       "eleven",
+			dests:      makeDestinations(MaxExportDestinations + 1),
+			wantErrMsg: "at most 10 destinations",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := ValidateDestinations(tt.dests)
-			if tt.wantErr {
-				require.Error(t, err)
-				assert.True(t, ierr.IsValidation(err))
+			if tt.wantErrMsg == "" {
+				require.NoError(t, err)
 				return
 			}
-			require.NoError(t, err)
+			require.Error(t, err)
+			assert.True(t, ierr.IsValidation(err))
+			assert.Contains(t, err.Error(), tt.wantErrMsg)
 		})
 	}
 }
