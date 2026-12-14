@@ -20,4 +20,5 @@ BEGIN
 END $$;
 
 -- migrate:down
+-- keep user-edited destinations
 SELECT 1;
