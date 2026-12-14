@@ -1026,6 +1026,12 @@ func (s *InvoiceServiceSuite) TestSyncInvoiceToMoyasarIfEnabled_EnabledButUnconf
 
 	err = s.service.SyncInvoiceToMoyasarIfEnabled(ctx, &resp.Invoice)
 	s.Require().Error(err, "missing Moyasar credentials should surface as an error to the caller")
+
+	paid, err := s.GetStores().InvoiceRepo.Get(ctx, resp.ID)
+	s.Require().NoError(err)
+	paid.PaymentStatus = types.PaymentStatusSucceeded
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, paid))
+	s.Require().NoError(s.service.SyncInvoiceToMoyasarIfEnabled(ctx, paid), "a paid invoice never reaches Moyasar")
 }
 
 func (s *InvoiceServiceSuite) TestCreateOneOffInvoice_ForceSyncInvoice_NoConnectionStillSucceeds() {

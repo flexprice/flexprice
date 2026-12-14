@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -35,6 +36,71 @@ type stubMoyasarClient struct {
 
 func (s *stubMoyasarClient) GetConnection(ctx context.Context) (*connection.Connection, error) {
 	return s.conn, s.err
+}
+
+type syncClient struct {
+	MoyasarClient
+	created int
+}
+
+func (c *syncClient) HasMoyasarConnection(context.Context) bool { return true }
+
+func (c *syncClient) GetConnection(context.Context) (*connection.Connection, error) {
+	return &connection.Connection{}, nil
+}
+
+func (c *syncClient) CreateInvoice(context.Context, *CreateInvoiceRequest) (*CreateInvoiceResponse, error) {
+	c.created++
+	return &CreateInvoiceResponse{ID: "minv_1"}, nil
+}
+
+type syncInvoices struct {
+	invoice.Repository
+	inv *invoice.Invoice
+}
+
+func (r *syncInvoices) Get(context.Context, string) (*invoice.Invoice, error) { return r.inv, nil }
+func (r *syncInvoices) Update(context.Context, *invoice.Invoice) error        { return nil }
+
+type syncMappings struct {
+	entityintegrationmapping.Repository
+}
+
+func (syncMappings) List(context.Context, *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+	return nil, nil
+}
+
+func (syncMappings) Create(context.Context, *entityintegrationmapping.EntityIntegrationMapping) error {
+	return nil
+}
+
+func TestSyncInvoiceToMoyasar_SkipsPaidInvoice(t *testing.T) {
+	tests := []struct {
+		status      types.PaymentStatus
+		wantCreated int
+	}{
+		{types.PaymentStatusPending, 1},
+		{types.PaymentStatusSucceeded, 0},
+		{types.PaymentStatusOverpaid, 0},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.status), func(t *testing.T) {
+			invoices := &syncInvoices{inv: &invoice.Invoice{
+				ID:            "inv_1",
+				PaymentStatus: tt.status,
+				Currency:      "sar",
+				Total:         decimal.NewFromInt(185),
+				AmountDue:     decimal.NewFromInt(185),
+			}}
+			client := &syncClient{}
+			svc := NewInvoiceSyncService(client, invoices, syncMappings{}, mustTestLogger(t))
+
+			resp, err := svc.SyncInvoiceToMoyasar(context.Background(), MoyasarInvoiceSyncRequest{InvoiceID: "inv_1"}, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCreated, client.created)
+			assert.Equal(t, tt.wantCreated == 1, resp != nil)
+		})
+	}
 }
 
 func TestBuildInvoiceRequest(t *testing.T) {

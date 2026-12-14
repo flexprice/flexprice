@@ -97,6 +97,10 @@ func (a *InvoiceSyncActivities) SyncInvoiceToMoyasar(
 		return err
 	}
 
+	if syncResp == nil {
+		return nil // Already paid, nothing to collect
+	}
+
 	a.logger.Info(ctx, "invoice synced to Moyasar",
 		"invoice_id", input.InvoiceID,
 		"moyasar_invoice_id", syncResp.MoyasarInvoiceID)

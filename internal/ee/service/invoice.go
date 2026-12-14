@@ -2712,6 +2712,9 @@ func (s *invoiceService) SyncInvoiceToMoyasarIfEnabled(ctx context.Context, inv 
 	if err != nil {
 		return err
 	}
+	if syncResp == nil {
+		return nil // Already paid, nothing to collect
+	}
 
 	s.Logger.Info(ctx, "successfully synced invoice to Moyasar",
 		"invoice_id", inv.ID,

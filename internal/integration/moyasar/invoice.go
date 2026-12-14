@@ -59,6 +59,7 @@ func NewInvoiceSyncService(
 
 // SyncInvoiceToMoyasar syncs a FlexPrice invoice to Moyasar
 // This creates an invoice in Moyasar and returns the payment URL
+// Returns nil for an invoice already paid: Moyasar must not collect it again.
 func (s *InvoiceSyncService) SyncInvoiceToMoyasar(
 	ctx context.Context,
 	req MoyasarInvoiceSyncRequest,
@@ -80,6 +81,13 @@ func (s *InvoiceSyncService) SyncInvoiceToMoyasar(
 		return nil, ierr.WithError(err).
 			WithHint("Failed to get FlexPrice invoice").
 			Mark(ierr.ErrDatabase)
+	}
+
+	if flexInvoice.PaymentStatus == types.PaymentStatusSucceeded || flexInvoice.PaymentStatus == types.PaymentStatusOverpaid {
+		s.logger.Info(ctx, "invoice already paid, skipping Moyasar sync",
+			"invoice_id", req.InvoiceID,
+			"payment_status", flexInvoice.PaymentStatus)
+		return nil, nil
 	}
 
 	// Step 3: Check if invoice is already synced to avoid duplicates
