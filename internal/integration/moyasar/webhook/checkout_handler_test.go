@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,11 +30,14 @@ type checkoutMappings struct {
 
 func (checkoutMappings) List(_ context.Context, f *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
 	if f.EntityType != types.IntegrationEntityTypePayment ||
-		len(f.ProviderTypes) != 1 || f.ProviderTypes[0] != string(types.CheckoutPaymentProviderMoyasar) ||
-		len(f.ProviderEntityIDs) != 1 || f.ProviderEntityIDs[0] != checkoutMoyasarInvoiceID {
+		len(f.ProviderTypes) != 1 || f.ProviderTypes[0] != string(types.CheckoutPaymentProviderMoyasar) {
 		return nil, nil
 	}
-	return []*entityintegrationmapping.EntityIntegrationMapping{{EntityID: checkoutPaymentID}}, nil
+	byInvoice := len(f.ProviderEntityIDs) == 1 && f.ProviderEntityIDs[0] == checkoutMoyasarInvoiceID
+	if !byInvoice && f.EntityID != checkoutPaymentID {
+		return nil, nil
+	}
+	return []*entityintegrationmapping.EntityIntegrationMapping{{EntityID: checkoutPaymentID, ProviderEntityID: checkoutMoyasarInvoiceID}}, nil
 }
 
 type checkoutClient struct {
@@ -65,15 +69,18 @@ func (grantingLocker) AcquireLock(context.Context, string, time.Duration) (cache
 // checkoutPayments is the FlexPrice payment a checkout created; the late refund records onto it.
 type checkoutPayments struct {
 	interfaces.PaymentService
-	status types.PaymentStatus
+	status     types.PaymentStatus
+	attempts   []dto.RecordAttemptRequest
+	attemptErr error
 }
 
 func (p *checkoutPayments) GetPayment(context.Context, dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
 	return &dto.PaymentResponse{ID: checkoutPaymentID, PaymentStatus: p.status}, nil
 }
 
-func (p *checkoutPayments) RecordAttempt(context.Context, string, dto.RecordAttemptRequest) error {
-	return nil
+func (p *checkoutPayments) RecordAttempt(_ context.Context, _ string, req dto.RecordAttemptRequest) error {
+	p.attempts = append(p.attempts, req)
+	return p.attemptErr
 }
 
 func (p *checkoutPayments) UpdatePayment(_ context.Context, _ string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
@@ -119,12 +126,14 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 		name          string
 		event         MoyasarEventType
 		paymentStatus string
+		invoiceID     string // defaults to the checkout's invoice
 		sessionStatus types.CheckoutStatus
 		archived      bool
 		completeErr   error
 		afterStatus   types.CheckoutStatus
 		wantCompleted bool
 		wantRefunded  bool
+		wantAttempt   *dto.RecordAttemptRequest
 	}{
 		{
 			name:          "paid_completes_pending_session",
@@ -159,6 +168,25 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 			wantRefunded:  true,
 		},
 		{
+			name:          "paid_as_session_is_cancelled_is_refunded",
+			event:         EventPaymentPaid,
+			paymentStatus: "paid",
+			sessionStatus: types.CheckoutStatusPending,
+			completeErr:   ierr.NewError("invoice version mismatch").Mark(ierr.ErrVersionConflict),
+			afterStatus:   types.CheckoutStatusExpired,
+			wantCompleted: true,
+			wantRefunded:  true,
+		},
+		{
+			name:          "completed_by_a_concurrent_webhook_is_not_refunded",
+			event:         EventPaymentPaid,
+			paymentStatus: "paid",
+			sessionStatus: types.CheckoutStatusPending,
+			completeErr:   ierr.NewError("invoice version mismatch").Mark(ierr.ErrVersionConflict),
+			afterStatus:   types.CheckoutStatusCompleted,
+			wantCompleted: true,
+		},
+		{
 			name:          "paid_event_for_unsettled_payment_is_ignored",
 			event:         EventPaymentPaid,
 			paymentStatus: "failed",
@@ -177,9 +205,28 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 			sessionStatus: types.CheckoutStatusCompleted,
 		},
 		{
-			name:          "declined_attempt_leaves_checkout_open",
+			name:          "declined_attempt_is_recorded_and_leaves_checkout_open",
 			event:         EventPaymentFailed,
 			paymentStatus: "failed",
+			sessionStatus: types.CheckoutStatusPending,
+			wantAttempt: &dto.RecordAttemptRequest{
+				PaymentStatus:    types.PaymentStatusFailed,
+				GatewayAttemptID: "mpay_1",
+				ErrorMessage:     "INSUFFICIENT FUNDS",
+				Details:          &types.PaymentAttemptDetails{Error: &types.PaymentAttemptError{Reason: "INSUFFICIENT FUNDS"}},
+			},
+		},
+		{
+			name:          "failed_payment_on_another_invoice_is_ignored",
+			event:         EventPaymentFailed,
+			paymentStatus: "failed",
+			invoiceID:     "minv_other",
+			sessionStatus: types.CheckoutStatusPending,
+		},
+		{
+			name:          "failed_event_for_a_payment_since_paid_is_ignored",
+			event:         EventPaymentFailed,
+			paymentStatus: "paid",
 			sessionStatus: types.CheckoutStatusPending,
 		},
 	}
@@ -188,8 +235,9 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 			client := &checkoutClient{payment: &moyasar.MoyasarPayment{
 				ID:        "mpay_1",
 				Status:    tt.paymentStatus,
-				InvoiceID: checkoutMoyasarInvoiceID,
+				InvoiceID: lo.CoalesceOrEmpty(tt.invoiceID, checkoutMoyasarInvoiceID),
 				Metadata:  map[string]string{"flexprice_payment_id": checkoutPaymentID},
+				Source:    &moyasar.PaymentSource{Message: "INSUFFICIENT FUNDS"},
 			}}
 			sessions := &checkoutSessions{status: tt.sessionStatus, archived: tt.archived, completeErr: tt.completeErr, afterStatus: tt.afterStatus}
 			payments := &checkoutPayments{status: types.PaymentStatusPending}
@@ -208,6 +256,11 @@ func TestHandleWebhookEvent_CheckoutInvoice(t *testing.T) {
 				assert.Equal(t, "mpay_1", sessions.completed[0].ProviderPaymentIntentID)
 			} else {
 				assert.Empty(t, sessions.completed)
+			}
+			if tt.wantAttempt != nil {
+				assert.Equal(t, []dto.RecordAttemptRequest{*tt.wantAttempt}, payments.attempts)
+			} else if !tt.wantRefunded {
+				assert.Empty(t, payments.attempts)
 			}
 			if tt.wantRefunded {
 				assert.Equal(t, []string{"mpay_1"}, client.refunds)

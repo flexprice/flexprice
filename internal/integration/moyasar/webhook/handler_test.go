@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -164,6 +165,8 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 		expected      decimal.Decimal
 		amount        int
 		currency      string
+		paymentID     string // defaults to a payment with no checkout
+		invoiceID     string
 		voidErr       error
 		refundErr     error
 		wantSettled   bool
@@ -187,6 +190,14 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 			wantSettled: true, wantReconcile: []decimal.Decimal{decimal.NewFromInt(500)},
 		},
 		{
+			name: "payment claiming another checkout's payment", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "SAR",
+			paymentID: checkoutPaymentID, wantVoided: []string{"moy_001"},
+		},
+		{
+			name: "payment on another invoice than its checkout's", destination: types.PaymentDestinationTypeInvoice, expected: decimal.NewFromInt(500), amount: 50000, currency: "SAR",
+			paymentID: checkoutPaymentID, invoiceID: "minv_other", wantVoided: []string{"moy_001"},
+		},
+		{
 			name: "matching tokenization payment", destination: types.PaymentDestinationTypeCustomer, expected: decimal.NewFromInt(1), amount: 100, currency: "SAR",
 			wantSettled: true, wantVoided: []string{"moy_001"},
 		},
@@ -195,8 +206,9 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_test"), "env_test")
+			paymentID := lo.CoalesceOrEmpty(tt.paymentID, "pay_flex_001")
 			paymentSvc := &fakePaymentService{payment: &dto.PaymentResponse{
-				ID:              "pay_flex_001",
+				ID:              paymentID,
 				Amount:          tt.expected,
 				Currency:        "SAR",
 				PaymentStatus:   types.PaymentStatusPending,
@@ -206,14 +218,15 @@ func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
 			invoiceSvc := &fakeInvoiceService{}
 			client := &fakeMoyasarClient{voidErr: tt.voidErr, refundErr: tt.refundErr}
 			lifecycle := payments.NewPaymentLifecycle(paymentSvc, invoiceSvc, logger.NewNoopLogger())
-			h := NewHandler(client, nil, nil, nil, lifecycle, logger.NewNoopLogger())
+			h := NewHandler(client, nil, checkoutMappings{}, nil, lifecycle, logger.NewNoopLogger())
 
 			payment := &moyasar.MoyasarPayment{
-				ID:       "moy_001",
-				Status:   "paid",
-				Amount:   tt.amount,
-				Currency: tt.currency,
-				Metadata: map[string]string{"flexprice_payment_id": "pay_flex_001"},
+				ID:        "moy_001",
+				Status:    "paid",
+				Amount:    tt.amount,
+				Currency:  tt.currency,
+				InvoiceID: tt.invoiceID,
+				Metadata:  map[string]string{"flexprice_payment_id": paymentID},
 			}
 
 			err := h.handlePaymentPaid(ctx, payment, "env_test", &ServiceDependencies{PaymentService: paymentSvc, InvoiceService: invoiceSvc})
