@@ -56,6 +56,7 @@ const (
 
 // WorkflowRunError is the failure recorded on a step.
 type WorkflowRunError struct {
+	// StepID is the failed step; empty when the run stopped outside a step.
 	StepID  string `json:"step_id,omitempty"`
 	Message string `json:"message"`
 }

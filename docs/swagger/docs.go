@@ -46612,6 +46612,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "step_id": {
+                    "description": "StepID is the failed step; empty when the run stopped outside a step.",
                     "type": "string"
                 }
             }

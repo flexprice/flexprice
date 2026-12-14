@@ -408,25 +408,30 @@ func (s *workflowRunService) workflowClosed(ctx context.Context, run *domainWork
 
 func (s *workflowRunService) markFailedWorkflowClosed(ctx context.Context, run *domainWorkflowDefinition.Run) (*domainWorkflowDefinition.Run, error) {
 	failure := types.WorkflowRunError{Message: workflowRunClosedMessage}
-	if _, err := s.WorkflowRunRepo.MarkFailed(ctx, run.ID, run.Output, failure, clock.Now()); err != nil {
-		return run, err
-	}
-
-	updated, err := s.WorkflowRunRepo.Get(ctx, run.ID)
+	moved, err := s.WorkflowRunRepo.MarkFailed(ctx, run.ID, run.Output, failure, clock.Now())
 	if err != nil {
 		return run, err
 	}
 
-	if updated.RunStatus == types.WorkflowRunStatusFailed {
-		return updated, s.publishRunEvent(ctx, updated)
+	// Published from the committed update, so a failed read below can't lose the webhook.
+	if moved {
+		failed := *run
+		failed.RunStatus = types.WorkflowRunStatusFailed
+		if err := s.publishRunEvent(ctx, &failed); err != nil {
+			return run, err
+		}
 	}
-	return updated, nil
+
+	return s.WorkflowRunRepo.Get(ctx, run.ID)
 }
 
 func (s *workflowRunService) GetRun(ctx context.Context, id string) (*dto.WorkflowRunResponse, error) {
 	if err := requireWorkflowsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
+
+	// A lagging replica could show a finished run as running and send it to the closed-workflow check.
+	ctx = types.WithForceWriter(ctx)
 
 	run, err := s.WorkflowRunRepo.Get(ctx, id)
 	if err != nil {
