@@ -166,12 +166,8 @@ func (h *Handler) handleWebhookVerification(ctx context.Context, event *MoyasarW
 	)
 }
 
-// handlePaymentPaid dispatches payment_paid / payment_captured events.
-//
-// Priority:
-//  0. invoice_id of a checkout invoice → checkout session completion
-//  1. flexprice_payment_id in metadata → lifecycle-managed payment (CUSTOMER or INVOICE autopay)
-//  2. invoice_id in payment body      → Moyasar invoice-link flow (external / manual pay)
+// handlePaymentPaid dispatches payment_paid / payment_captured events. The order matters: a checkout's invoice_id
+// first, then flexprice_payment_id in metadata (lifecycle-managed), then any other invoice_id (external or manual pay).
 func (h *Handler) handlePaymentPaid(ctx context.Context, payment *moyasar.MoyasarPayment, environmentID string, services *ServiceDependencies) error {
 	h.logger.Info(ctx, "received payment_paid webhook",
 		"moyasar_payment_id", payment.ID,

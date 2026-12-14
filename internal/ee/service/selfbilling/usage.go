@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -62,12 +61,16 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 
 	// Flexprice Cloud's FX rates are read only when a row needs converting, so a USD-only push never depends on them.
 	usdRates := map[string]decimal.Decimal{usdCurrency: decimal.NewFromInt(1)}
-	needsRates := lo.SomeBy(invoices, func(inv *domainsb.TenantHourInvoices) bool {
+	needsRates := false
+	for _, inv := range invoices {
 		if s.Config.Billing.IsBillingTenant(inv.TenantID) {
-			return false
+			continue
 		}
-		return !types.IsMatchingCurrency(inv.Currency, usdCurrency) || !types.IsMatchingCurrency(inv.Currency, billingCurrency)
-	})
+		if !types.IsMatchingCurrency(inv.Currency, usdCurrency) || !types.IsMatchingCurrency(inv.Currency, billingCurrency) {
+			needsRates = true
+			break
+		}
+	}
 	if needsRates {
 		cloudRates, err := s.client.USDRates(ctx)
 		if err != nil {

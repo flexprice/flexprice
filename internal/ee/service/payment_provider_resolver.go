@@ -2,9 +2,9 @@ package service
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/api/dto"
 	"sort"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
