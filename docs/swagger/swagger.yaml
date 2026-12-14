@@ -4244,6 +4244,11 @@ definitions:
     properties:
       connection_id:
         type: string
+      destinations:
+        description: Storage targets; excludes connection_id.
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         allOf:
         - $ref: '#/definitions/types.ExportEmailConfig'
@@ -9094,6 +9099,9 @@ definitions:
         type: boolean
       email:
         $ref: '#/definitions/ExportEmailCapability'
+      multi_destination:
+        description: MultiDestination is true when exports may have several destinations.
+        type: boolean
     type: object
   ScheduledTaskResponse:
     properties:
@@ -9101,6 +9109,10 @@ definitions:
         type: string
       created_at:
         type: string
+      destinations:
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         $ref: '#/definitions/types.ExportEmailConfig'
       enabled:
@@ -11753,6 +11765,11 @@ definitions:
     type: object
   UpdateScheduledTaskRequest:
     properties:
+      destinations:
+        description: Absent keeps; empty goes to Flexprice storage; a list replaces.
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         allOf:
         - $ref: '#/definitions/types.ExportEmailConfig'
@@ -14444,9 +14461,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
-    - 7200000000000
     - 3600000000000
+    - 7200000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14454,9 +14471,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -18696,6 +18713,25 @@ definitions:
     - EventDeletionStepCompleting
     - EventDeletionStepRechecking
     - EventDeletionStepDone
+  types.ExportDestination:
+    properties:
+      bucket:
+        type: string
+      connection_id:
+        type: string
+      encryption:
+        $ref: '#/definitions/types.S3EncryptionType'
+      endpoint_url:
+        type: string
+      key_prefix:
+        type: string
+      provider:
+        $ref: '#/definitions/types.SecretProvider'
+      region:
+        type: string
+      use_path_style:
+        type: boolean
+    type: object
   types.ExportEmailConfig:
     properties:
       recipients:

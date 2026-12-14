@@ -25425,6 +25425,13 @@ const docTemplate = `{
                 "connection_id": {
                     "type": "string"
                 },
+                "destinations": {
+                    "description": "Storage targets; excludes connection_id.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
+                },
                 "email_config": {
                     "description": "Run recipients; daily, weekly, monthly, manual only.",
                     "allOf": [
@@ -32116,6 +32123,10 @@ const docTemplate = `{
                 },
                 "email": {
                     "$ref": "#/definitions/ExportEmailCapability"
+                },
+                "multi_destination": {
+                    "description": "MultiDestination is true when exports may have several destinations.",
+                    "type": "boolean"
                 }
             }
         },
@@ -32127,6 +32138,12 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "destinations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
                 },
                 "email_config": {
                     "$ref": "#/definitions/types.ExportEmailConfig"
@@ -35805,6 +35822,13 @@ const docTemplate = `{
         "UpdateScheduledTaskRequest": {
             "type": "object",
             "properties": {
+                "destinations": {
+                    "description": "Absent keeps; empty goes to Flexprice storage; a list replaces.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
+                },
                 "email_config": {
                     "description": "Absent keeps; empty clears; daily/weekly/monthly/manual only.",
                     "allOf": [
@@ -39591,9 +39615,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
+                3600000000000,
                 7200000000000,
-                3600000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -39604,9 +39628,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -45163,6 +45187,35 @@ const docTemplate = `{
                 "EventDeletionStepRechecking",
                 "EventDeletionStepDone"
             ]
+        },
+        "types.ExportDestination": {
+            "type": "object",
+            "properties": {
+                "bucket": {
+                    "type": "string"
+                },
+                "connection_id": {
+                    "type": "string"
+                },
+                "encryption": {
+                    "$ref": "#/definitions/types.S3EncryptionType"
+                },
+                "endpoint_url": {
+                    "type": "string"
+                },
+                "key_prefix": {
+                    "type": "string"
+                },
+                "provider": {
+                    "$ref": "#/definitions/types.SecretProvider"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "use_path_style": {
+                    "type": "boolean"
+                }
+            }
         },
         "types.ExportEmailConfig": {
             "type": "object",

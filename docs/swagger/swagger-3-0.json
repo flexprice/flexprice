@@ -27109,6 +27109,13 @@
           "connection_id": {
             "type": "string"
           },
+          "destinations": {
+            "type": "array",
+            "description": "Storage targets; excludes connection_id.",
+            "items": {
+              "$ref": "#/components/schemas/types.ExportDestination"
+            }
+          },
           "email_config": {
             "$ref": "#/components/schemas/types.ExportEmailConfig"
           },
@@ -33509,6 +33516,10 @@
           },
           "email": {
             "$ref": "#/components/schemas/ExportEmailCapability"
+          },
+          "multi_destination": {
+            "type": "boolean",
+            "description": "MultiDestination is true when exports may have several destinations."
           }
         }
       },
@@ -33521,6 +33532,12 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.ExportDestination"
+            }
           },
           "email_config": {
             "$ref": "#/components/schemas/types.ExportEmailConfig"
@@ -36933,6 +36950,13 @@
       "UpdateScheduledTaskRequest": {
         "type": "object",
         "properties": {
+          "destinations": {
+            "type": "array",
+            "description": "Absent keeps; empty goes to Flexprice storage; a list replaces.",
+            "items": {
+              "$ref": "#/components/schemas/types.ExportDestination"
+            }
+          },
           "email_config": {
             "$ref": "#/components/schemas/types.ExportEmailConfig"
           },
@@ -40707,14 +40731,14 @@
           }
         },
         "enum": [
-          "604800000000000",
+          "3600000000000",
           "7200000000000",
-          "3600000000000"
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
+          "EntitlementGrantMinDuration",
           "ExportWorkflowTimeout",
-          "EntitlementGrantMinDuration"
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -46404,6 +46428,36 @@
           "EventDeletionStepDone"
         ],
         "x-speakeasy-name-override": "EventDeletionStep"
+      },
+      "types.ExportDestination": {
+        "type": "object",
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "connection_id": {
+            "type": "string"
+          },
+          "encryption": {
+            "$ref": "#/components/schemas/types.S3EncryptionType"
+          },
+          "endpoint_url": {
+            "type": "string"
+          },
+          "key_prefix": {
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/types.SecretProvider"
+          },
+          "region": {
+            "type": "string"
+          },
+          "use_path_style": {
+            "type": "boolean"
+          }
+        },
+        "x-speakeasy-name-override": "ExportDestination"
       },
       "types.ExportEmailConfig": {
         "type": "object",
