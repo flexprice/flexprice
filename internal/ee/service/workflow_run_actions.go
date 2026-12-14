@@ -20,7 +20,7 @@ func (s *workflowRunService) EnsureCustomer(ctx context.Context, runID, stepID s
 		return nil, err
 	}
 
-	if err := s.stopIfRunFinal(ctx, runID, stepID); err != nil {
+	if err := s.failIfRunClosed(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
 

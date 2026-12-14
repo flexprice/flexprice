@@ -531,8 +531,8 @@ func (s *workflowRunService) MarkStarted(ctx context.Context, runID, temporalRun
 	return run.RunStatus.IsFinal(), nil
 }
 
-// stopIfRunFinal stops a step before it writes when its run is already final.
-func (s *workflowRunService) stopIfRunFinal(ctx context.Context, runID, stepID string) error {
+// failIfRunClosed fails a step before it writes when its run is already final.
+func (s *workflowRunService) failIfRunClosed(ctx context.Context, runID, stepID string) error {
 	run, err := s.WorkflowRunRepo.Get(ctx, runID)
 	if err != nil {
 		return err
