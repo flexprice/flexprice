@@ -50,6 +50,8 @@ type Handlers struct {
 	Entitlement              *v1.EntitlementHandler
 	CreditGrant              *v1.CreditGrantHandler
 	Payment                  *v1.PaymentHandler
+	BankTransaction          *v1.BankTransactionHandler
+	CustomerAlias            *v1.CustomerAliasHandler
 	Task                     *v1.TaskHandler
 	Secret                   *v1.SecretHandler
 	Costsheet                *v1.CostsheetHandler
@@ -336,6 +338,9 @@ func NewRouter(
 			customer.POST("", write(types.EntityCustomer, types.ActionWrite), handlers.Customer.CreateCustomer)
 			customer.GET("", observe(types.EntityCustomer), handlers.Customer.ListCustomers)
 			customer.PUT("", write(types.EntityCustomer, types.ActionWrite), handlers.Customer.UpdateCustomer)
+			// Payer details learned from confirmed bank lines; scoped like the bank transactions that teach them.
+			customer.GET("/aliases", observe(types.EntityPayment), handlers.CustomerAlias.ListCustomerAliases)
+			customer.DELETE("/aliases/:id", write(types.EntityPayment, types.ActionWrite), handlers.CustomerAlias.DeleteCustomerAlias)
 			customer.GET("/:id", observe(types.EntityCustomer), handlers.Customer.GetCustomer)
 			customer.PUT("/:id", write(types.EntityCustomer, types.ActionWrite), handlers.Customer.UpdateCustomer)
 			customer.DELETE("/:id", write(types.EntityCustomer, types.ActionWrite), handlers.Customer.DeleteCustomer)
@@ -550,6 +555,7 @@ func NewRouter(
 			invoices.POST("", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.CreateOneOffInvoice)
 			invoices.GET("", observe(types.EntityInvoice), handlers.Invoice.ListInvoices)
 			invoices.GET("/:id", observe(types.EntityInvoice), handlers.Invoice.GetInvoice)
+			invoices.GET("/:id/payment-candidates", observe(types.EntityPayment), handlers.BankTransaction.InvoiceCandidates)
 			invoices.PUT("/:id", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.UpdateInvoice)
 			invoices.POST("/:id/modify/execute", write(types.EntityInvoice, types.ActionWrite), handlers.InvoiceModification.Execute)
 			invoices.POST("/:id/finalize", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.FinalizeInvoice)
@@ -629,6 +635,23 @@ func NewRouter(
 			creditGrant.GET("/:id", observe(types.EntityCreditGrant), handlers.CreditGrant.GetCreditGrant)
 			creditGrant.PUT("/:id", write(types.EntityCreditGrant, types.ActionWrite), handlers.CreditGrant.UpdateCreditGrant)
 			creditGrant.DELETE("/:id", write(types.EntityCreditGrant, types.ActionWrite), handlers.CreditGrant.DeleteCreditGrant)
+		}
+
+		v1Private.GET("/transactions", observe(types.EntityPayment), handlers.BankTransaction.ListTransactions)
+		bankTransactions := v1Private.Group("/bank-transactions")
+		{
+			bankTransactions.POST("/imports/preview", middleware.BodyLimitMiddleware(middleware.MaxPaymentImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.PreviewImport)
+			bankTransactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxPaymentImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.CommitImport)
+			bankTransactions.GET("/imports", observe(types.EntityPayment), handlers.BankTransaction.ListImports)
+			bankTransactions.GET("/imports/:content_sha256/progress", observe(types.EntityPayment), handlers.BankTransaction.GetImportProgress)
+			bankTransactions.POST("/imports/:content_sha256/classify", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ResumeImportClassification)
+			bankTransactions.POST("/confirm-batch", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBatch)
+			bankTransactions.GET("/:id", observe(types.EntityPayment), handlers.BankTransaction.GetBankTransaction)
+			bankTransactions.PUT("/:id", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.UpdateBankTransaction)
+			bankTransactions.POST("/:id/confirm", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBankTransaction)
+			bankTransactions.POST("/:id/reopen", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ReopenBankTransaction)
+			bankTransactions.POST("/:id/ignore", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.IgnoreBankTransaction)
+			bankTransactions.POST("/:id/duplicate", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.MarkBankTransactionDuplicate)
 		}
 
 		payments := v1Private.Group("/payments")

@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -15,6 +16,9 @@ import (
 // Sustained volume is bounded separately by the per-pipeline consumer
 // throttles (see EventProcessing.RateLimit and friends).
 const MaxEventIngestionBodyBytes = 32 << 20 // 32 MiB
+
+// MaxPaymentImportBodyBytes caps a bank statement upload: a 10 MiB file plus its multipart envelope.
+const MaxPaymentImportBodyBytes = types.MaxBankStatementBytes + 64<<10
 
 // BodyLimitMiddleware caps the request body at limitBytes.
 //
