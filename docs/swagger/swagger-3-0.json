@@ -33519,7 +33519,7 @@
           },
           "multi_destination": {
             "type": "boolean",
-            "description": "MultiDestination is true when exports may have several destinations."
+            "description": "MultiDestination enables several destinations."
           }
         }
       },
@@ -36952,7 +36952,7 @@
         "properties": {
           "destinations": {
             "type": "array",
-            "description": "Absent keeps; empty goes to Flexprice storage; a list replaces.",
+            "description": "Nil keeps; empty uses Flexprice storage.",
             "items": {
               "$ref": "#/components/schemas/types.ExportDestination"
             }
@@ -40731,13 +40731,13 @@
           }
         },
         "enum": [
-          "3600000000000",
           "7200000000000",
+          "3600000000000",
           "604800000000000"
         ],
         "x-enum-varnames": [
-          "EntitlementGrantMinDuration",
           "ExportWorkflowTimeout",
+          "EntitlementGrantMinDuration",
           "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"

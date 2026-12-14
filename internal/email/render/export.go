@@ -16,7 +16,7 @@ type ExportRun struct {
 	WindowEnd   time.Time
 	// Rows is shown only when the file was delivered.
 	Rows int
-	// Summary is set when a run has several destinations.
+	// Summary covers multi-destination runs.
 	Summary string
 	ViewURL string
 }

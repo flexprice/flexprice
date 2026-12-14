@@ -206,7 +206,7 @@ func (a *ExportActivity) ExportData(ctx context.Context, input ExportDataInput) 
 	}, nil
 }
 
-// ExportDataToDestinationsInput is ExportDataInput plus the destinations to upload to.
+// ExportDataToDestinationsInput adds destinations.
 type ExportDataToDestinationsInput struct {
 	ExportDataInput
 	Destinations []types.ExportDestination
@@ -218,7 +218,7 @@ type ExportDataToDestinationsOutput struct {
 	Results []syncExport.DestinationUpload
 }
 
-// ExportDataToDestinations builds the export once and uploads it to every destination.
+// ExportDataToDestinations uploads to every destination.
 func (a *ExportActivity) ExportDataToDestinations(ctx context.Context, input ExportDataToDestinationsInput) (*ExportDataToDestinationsOutput, error) {
 	if len(input.Destinations) == 0 {
 		return a.exportManagedCopy(ctx, input)

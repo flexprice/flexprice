@@ -9100,7 +9100,7 @@ definitions:
       email:
         $ref: '#/definitions/ExportEmailCapability'
       multi_destination:
-        description: MultiDestination is true when exports may have several destinations.
+        description: MultiDestination enables several destinations.
         type: boolean
     type: object
   ScheduledTaskResponse:
@@ -11766,7 +11766,7 @@ definitions:
   UpdateScheduledTaskRequest:
     properties:
       destinations:
-        description: Absent keeps; empty goes to Flexprice storage; a list replaces.
+        description: Nil keeps; empty uses Flexprice storage.
         items:
           $ref: '#/definitions/types.ExportDestination'
         type: array
@@ -14461,8 +14461,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 7200000000000
+    - 3600000000000
     - 604800000000000
     properties:
       unit:
@@ -14471,8 +14471,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
+    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
   types.DurationUnit:
     enum:

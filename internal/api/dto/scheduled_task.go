@@ -206,7 +206,7 @@ type UpdateScheduledTaskRequest struct {
 	Schedule *types.ExportSchedule `json:"schedule,omitempty"`
 	// Absent keeps; empty clears; daily/weekly/monthly/manual only.
 	EmailConfig *types.ExportEmailConfig `json:"email_config,omitempty"`
-	// Absent keeps; empty goes to Flexprice storage; a list replaces.
+	// Nil keeps; empty uses Flexprice storage.
 	Destinations *[]types.ExportDestination `json:"destinations,omitempty"`
 }
 
@@ -236,7 +236,7 @@ type ScheduledTaskCapabilitiesResponse struct {
 	Email ExportEmailCapability `json:"email"`
 	// CustomerFilter is true when customer_filter exports are enabled.
 	CustomerFilter bool `json:"customer_filter"`
-	// MultiDestination is true when exports may have several destinations.
+	// MultiDestination enables several destinations.
 	MultiDestination bool `json:"multi_destination"`
 }
 

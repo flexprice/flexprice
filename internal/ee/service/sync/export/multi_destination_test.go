@@ -1,6 +1,8 @@
 package export
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
@@ -59,11 +61,14 @@ func TestExportToDestinations(t *testing.T) {
 		wantErr      bool
 		wantStatuses []string
 		wantDetail   string
+		nonStreaming bool
+		gzip         bool
 	}{
-		{"two_ok", nil, nil, false, []string{"delivered", "delivered"}, ""},
-		{"one_fails", nil, map[string]bool{"c2": true}, false, []string{"delivered", "failed"}, DestinationWriteMessage},
-		{"all_fail", nil, map[string]bool{"c1": true, "c2": true}, true, nil, ""},
-		{"missing_connection", map[string]bool{"c1": true}, nil, false, []string{"failed", "delivered"}, "Connection no longer exists"},
+		{"two_ok", nil, nil, false, []string{"delivered", "delivered"}, "", false, false},
+		{"two_ok_non_streaming_gzip", nil, nil, false, []string{"delivered", "delivered"}, "", true, true},
+		{"one_fails", nil, map[string]bool{"c2": true}, false, []string{"delivered", "failed"}, DestinationWriteMessage, false, false},
+		{"all_fail", nil, map[string]bool{"c1": true, "c2": true}, true, nil, "", false, false},
+		{"missing_connection", map[string]bool{"c1": true}, nil, false, []string{"failed", "delivered"}, "Connection no longer exists", false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,23 +91,42 @@ func TestExportToDestinations(t *testing.T) {
 				return ctx, nil
 			}
 			exp := &countingStreamExporter{}
-			req := managedRequest(false, &types.S3JobConfig{})
+			var exporter Exporter = exp
+			if tt.nonStreaming {
+				exporter = csvExporter{}
+			}
+			cfg := &types.S3JobConfig{}
+			if tt.gzip {
+				cfg.Compression = types.S3CompressionTypeGzip
+			}
+			req := managedRequest(false, cfg)
 
-			resp, results, err := svc.exportToDestinations(context.Background(), req, exp, dests, scope)
+			resp, results, err := svc.exportToDestinations(context.Background(), req, exporter, dests, scope)
 
 			if tt.wantErr {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
-			require.Equal(t, 1, exp.writes)
+			if !tt.nonStreaming {
+				require.Equal(t, 1, exp.writes)
+			}
 			require.Len(t, results, 2)
 			for i, status := range tt.wantStatuses {
 				require.Equal(t, status, results[i].Status)
 			}
-			if tt.name == "two_ok" {
+			if tt.name == "two_ok" || tt.nonStreaming {
 				require.Equal(t, s1.bodies[0], s2.bodies[0])
-				require.Equal(t, "a,b\n1,2\n", string(s1.bodies[0]))
+				body := s1.bodies[0]
+				if tt.gzip {
+					require.Equal(t, []bool{true}, s1.gzipped)
+					require.Equal(t, []bool{true}, s2.gzipped)
+					reader, err := gzip.NewReader(bytes.NewReader(body))
+					require.NoError(t, err)
+					body, err = io.ReadAll(reader)
+					require.NoError(t, err)
+				}
+				require.Equal(t, "a,b\n1,2\n", string(body))
 				require.Contains(t, s1.keys[0], "p1/")
 				require.Contains(t, s2.keys[0], "p2/")
 				require.Equal(t, []string{"c1", "c2"}, scoped)

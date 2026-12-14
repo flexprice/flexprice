@@ -58,7 +58,7 @@ func (j *ScheduledTask) GetS3JobConfig() (*types.S3JobConfig, error) {
 	return j.JobConfig, j.JobConfig.Validate()
 }
 
-// SetDestinations stores and mirrors first.
+// SetDestinations sets destinations, mirrors first.
 func (j *ScheduledTask) SetDestinations(dests []types.ExportDestination, flexprice *types.S3JobConfig) {
 	if dests == nil {
 		dests = []types.ExportDestination{}
@@ -81,7 +81,7 @@ func (j *ScheduledTask) Orphan() {
 	j.Enabled = false
 }
 
-// IsOrphaned reports a disabled, destination-less task.
+// IsOrphaned reports lost destinations.
 func (j *ScheduledTask) IsOrphaned() bool {
 	return j != nil && j.Destinations != nil && len(j.Destinations) == 0 && j.ConnectionID != ""
 }

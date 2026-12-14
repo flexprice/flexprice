@@ -32125,7 +32125,7 @@ const docTemplate = `{
                     "$ref": "#/definitions/ExportEmailCapability"
                 },
                 "multi_destination": {
-                    "description": "MultiDestination is true when exports may have several destinations.",
+                    "description": "MultiDestination enables several destinations.",
                     "type": "boolean"
                 }
             }
@@ -35823,7 +35823,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "destinations": {
-                    "description": "Absent keeps; empty goes to Flexprice storage; a list replaces.",
+                    "description": "Nil keeps; empty uses Flexprice storage.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/types.ExportDestination"
@@ -39615,8 +39615,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 7200000000000,
+                3600000000000,
                 604800000000000
             ],
             "properties": {
@@ -39628,8 +39628,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow"
             ]
         },

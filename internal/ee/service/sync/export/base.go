@@ -230,7 +230,7 @@ func (s *ExportService) executeExport(ctx context.Context, request *dto.ExportRe
 	return s.uploadToStorage(ctx, request, exporter, store, csvBytes, recordCount)
 }
 
-// stageExportFile writes the export CSV to a temp file; callers must discard it.
+// stageExportFile writes the CSV to disk.
 func (s *ExportService) stageExportFile(ctx context.Context, request *dto.ExportRequest, exporter StreamingExporter) (*os.File, int, int64, error) {
 	tmp, err := os.CreateTemp("", "flexprice-export-*.csv")
 	if err != nil {
@@ -253,7 +253,7 @@ func discardExportFile(tmp *os.File) {
 	_ = os.Remove(tmp.Name())
 }
 
-// streamToStorage stages CSV on disk for upload and removes the temporary file.
+// streamToStorage uploads from a staged file.
 func (s *ExportService) streamToStorage(ctx context.Context, request *dto.ExportRequest, exporter StreamingExporter, store storage.Storage) (*dto.ExportResponse, error) {
 	tmp, recordCount, csvSize, err := s.stageExportFile(ctx, request, exporter)
 	if err != nil {
@@ -544,7 +544,7 @@ func jsonDigest(v any) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// DestinationUpload is one destination's outcome for a run.
+// DestinationUpload is one destination's outcome.
 type DestinationUpload struct {
 	Destination types.ExportDestination
 	ObjectKey   string
@@ -553,7 +553,7 @@ type DestinationUpload struct {
 	Detail      string
 }
 
-// ExportToDestinations builds the export once and uploads it to each destination.
+// ExportToDestinations uploads one export everywhere.
 func (s *ExportService) ExportToDestinations(ctx context.Context, request *dto.ExportRequest, dests []types.ExportDestination, scope func(ctx context.Context, conn *connection.Connection) (context.Context, error)) (*dto.ExportResponse, []DestinationUpload, error) {
 	ctx = types.SetTenantID(ctx, request.TenantID)
 	ctx = types.SetEnvironmentID(ctx, request.EnvID)
@@ -644,7 +644,7 @@ func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.E
 	return response, results, nil
 }
 
-// uploadToDestination returns the upload response only on success.
+// uploadToDestination uploads to one destination.
 func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dest types.ExportDestination, scope func(ctx context.Context, conn *connection.Connection) (context.Context, error), body io.ReadSeeker, csvSize int64, gzipped bool) (DestinationUpload, *storage.UploadResponse) {
 	result := DestinationUpload{Destination: dest, Status: types.ExportDeliveryStatusFailed}
 
