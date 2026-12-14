@@ -21,7 +21,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "flexprice-ui.fullname" . }}-{{ printf "%s|%s|%s" .Values.source .Values.ref (toYaml .Values.buildEnv) | sha256sum | trunc 8 }}
+  name: {{ include "flexprice-ui.fullname" . }}-{{ include "flexprice-ui.hash" . }}
   labels:
     {{- include "flexprice-ui.labels" . | nindent 4 }}
   {{- if .Values.asHook }}
@@ -33,7 +33,9 @@ metadata:
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+  {{- if .Values.asHook }}
   ttlSecondsAfterFinished: {{ .Values.ttlSecondsAfterFinished }}
+  {{- end }}
   template:
     metadata:
       labels:
@@ -138,6 +140,7 @@ spec:
                 eval "val=\$$v"
                 echo "$v=$val" >> .env
               done
+              export VITE_APP_VERSION="${VITE_APP_VERSION:-$SHA}"
               {{ $p.install }}
               {{ $p.build }}
               test -f {{ $p.dist }}/index.html || { echo "no {{ $p.dist }}/index.html"; exit 1; }
@@ -175,20 +178,37 @@ spec:
               cd /workspace/dist
               {{- if $aws }}
               echo "identity: $(aws sts get-caller-identity --query Arn --output text)"
-              aws s3 sync . "s3://$BUCKET" --delete \
-                --exclude index.html \
+              aws s3 sync . "s3://$BUCKET" \
+                --exclude index.html --exclude meta.json --exclude build-info.json \
                 --cache-control "public,max-age=31536000,immutable"
               aws s3 cp index.html "s3://$BUCKET/index.html" \
                 --cache-control "no-cache, must-revalidate" \
                 --content-type "text/html; charset=utf-8"
+              for f in meta.json build-info.json; do
+                if [ -f "$f" ]; then
+                  aws s3 cp "$f" "s3://$BUCKET/$f" \
+                    --cache-control "no-cache, must-revalidate" \
+                    --content-type "application/json"
+                fi
+              done
+              aws s3 sync . "s3://$BUCKET" --delete \
+                --exclude index.html --exclude meta.json --exclude build-info.json
               echo "Synced dist/ -> s3://$BUCKET"
               {{- else }}
               echo "identity: $(gcloud auth list --filter=status:ACTIVE --format='value(account)')"
               gcloud storage rsync . "gs://$BUCKET" \
                 --recursive \
-                --delete-unmatched-destination-objects \
+                --exclude '^(index\.html|meta\.json|build-info\.json)$' \
                 --cache-control="public,max-age=31536000,immutable"
-              gcloud storage objects update "gs://$BUCKET/index.html" \
-                --cache-control="no-cache, must-revalidate"
+              for f in index.html meta.json build-info.json; do
+                if [ -f "$f" ]; then
+                  gcloud storage cp "$f" "gs://$BUCKET/$f" \
+                    --cache-control="no-cache, must-revalidate"
+                fi
+              done
+              gcloud storage rsync . "gs://$BUCKET" \
+                --recursive \
+                --delete-unmatched-destination-objects \
+                --exclude '^(index\.html|meta\.json|build-info\.json)$'
               echo "Synced dist/ -> gs://$BUCKET"
               {{- end }}

@@ -38,3 +38,7 @@ app.kubernetes.io/component: ui-build
 {{- $_ := set $p "image" (default $p.image .Values.image) -}}
 {{- toYaml $p -}}
 {{- end -}}
+
+{{- define "flexprice-ui.hash" -}}
+{{- printf "%s|%s|%s|%s" .Values.source .Values.ref .Values.bucket (toYaml .Values.buildEnv) | sha256sum | trunc 8 -}}
+{{- end -}}

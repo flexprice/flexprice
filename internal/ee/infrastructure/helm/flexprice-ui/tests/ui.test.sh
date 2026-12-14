@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# helm-template assertions for the flexprice-ui chart.
-# Run: bash tests/ui.test.sh
+# Helm template assertions.
 set -euo pipefail
 
 CHART_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -70,6 +69,24 @@ echo "== gcp =="
 OUT="$(render --set source=front --set cloud=gcp --set tokenAudience=p.svc.id.goog)"
 check "gcloud rsync"        has 'gcloud storage rsync'
 check "automount off"       has 'automountServiceAccountToken: false'
+
+echo "== configmap, SA, order =="
+OUT="$(render --set source=front)"
+CM="$(awk '/^kind: ConfigMap/{c=1} /^---/{c=0} c' <<<"$OUT")"
+SAY="$(awk '/^kind: ServiceAccount/{c=1} /^---/{c=0} c' <<<"$OUT")"
+check "configmap has ref"    grep -q "$SHA" <<<"$CM"
+check "configmap not hook"   bash -c '! grep -q helm.sh/hook <<<"$0"' "$CM"
+check "SA rendered"          test -n "$SAY"
+check "SA not hook"          bash -c '! grep -q helm.sh/hook <<<"$0"' "$SAY"
+check "bucket changes name"  test "$(jobname --set source=front)" != "$(jobname --set source=front --set bucket=other)"
+check "VITE_APP_VERSION"     has 'export VITE_APP_VERSION="\$\{VITE_APP_VERSION:-\$SHA\}"'
+check "first sync no delete" bash -c '! grep -q -- --delete <<<"$0"' "$(grep -A1 "aws s3 sync" <<<"$OUT" | sed -n 1,2p)"
+CPN="$(grep -n "aws s3 cp index.html" <<<"$OUT" | cut -d: -f1)"
+PRN="$(grep -n -- "--delete" <<<"$OUT" | grep -v GCS | tail -1 | cut -d: -f1)"
+check "prune after cp"       test "$PRN" -gt "$CPN"
+check "ttl on hook"          has ttlSecondsAfterFinished
+OUT="$(render --set source=front --set asHook=false)"
+check "no ttl without hook"  hasnt ttlSecondsAfterFinished
 
 echo "== failures =="
 expect_fail "branch ref"    "40-char" --set ref=main --set bucket=b --set awsRegion=r --set source=front
