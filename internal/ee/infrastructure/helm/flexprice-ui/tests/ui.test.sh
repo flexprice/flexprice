@@ -80,10 +80,24 @@ check "SA rendered"          test -n "$SAY"
 check "SA not hook"          bash -c '! grep -q helm.sh/hook <<<"$0"' "$SAY"
 check "bucket changes name"  test "$(jobname --set source=front)" != "$(jobname --set source=front --set bucket=other)"
 check "VITE_APP_VERSION"     has 'export VITE_APP_VERSION="\$\{VITE_APP_VERSION:-\$SHA\}"'
-check "first sync no delete" bash -c '! grep -q -- --delete <<<"$0"' "$(grep -A1 "aws s3 sync" <<<"$OUT" | sed -n 1,2p)"
+FIRST="$(awk '/aws s3 sync/ && !d {p=1} p {print} p && !/\\$/ {exit}' <<<"$OUT")"
+check "first sync no delete" bash -c '! grep -q -- --delete <<<"$0"' "$FIRST"
+check "first sync has excludes" grep -q -- '--exclude meta.json' <<<"$FIRST"
+check "default no S3 delete" hasnt '[-][-]delete'
+check "default no GCS delete" hasnt 'delete-unmatched'
+check "aws sync image digest" has 'amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd'
+OUT="$(render --set source=front --set prune=true)"
 CPN="$(grep -n "aws s3 cp index.html" <<<"$OUT" | cut -d: -f1)"
-PRN="$(grep -n -- "--delete" <<<"$OUT" | grep -v GCS | tail -1 | cut -d: -f1)"
+PRN="$(grep -n -- "--delete" <<<"$OUT" | tail -1 | cut -d: -f1)"
 check "prune after cp"       test "$PRN" -gt "$CPN"
+OUT="$(render --set source=front --set cloud=gcp --set tokenAudience=p.svc.id.goog --set prune=true)"
+check "gcs prune"            has 'delete-unmatched'
+check "gcp sync image digest" has 'google/cloud-sdk:595.0.0-alpine@sha256:d023d877b0c9dca91ca95c45ed72e2c504a2598b9deb737594eb942b7f075277'
+OUT="$(render --set source=front)"
+base="$(jobname --set source=front)"
+check "buildCommand changes name" test "$base" != "$(jobname --set source=front --set buildCommand=x)"
+check "image changes name"  test "$base" != "$(jobname --set source=front --set image=n:1)"
+check "cloud changes name"  test "$base" != "$(jobname --set source=front --set cloud=gcp --set tokenAudience=a)"
 check "ttl on hook"          has ttlSecondsAfterFinished
 OUT="$(render --set source=front --set asHook=false)"
 check "no ttl without hook"  hasnt ttlSecondsAfterFinished

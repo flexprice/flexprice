@@ -149,7 +149,7 @@ spec:
               echo "dist ready: $(find /workspace/dist -type f | wc -l) files"
       containers:
         - name: sync
-          image: {{ .Values.syncImage | default (ternary "amazon/aws-cli:latest" "google/cloud-sdk:alpine" $aws) | quote }}
+          image: {{ .Values.syncImage | default (ternary "amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd" "google/cloud-sdk:595.0.0-alpine@sha256:d023d877b0c9dca91ca95c45ed72e2c504a2598b9deb737594eb942b7f075277" $aws) | quote }}
           imagePullPolicy: {{ .Values.imagePullPolicy }}
           env:
             - name: BUCKET
@@ -191,8 +191,10 @@ spec:
                     --content-type "application/json"
                 fi
               done
+              {{- if .Values.prune }}
               aws s3 sync . "s3://$BUCKET" --delete \
                 --exclude index.html --exclude meta.json --exclude build-info.json
+              {{- end }}
               echo "Synced dist/ -> s3://$BUCKET"
               {{- else }}
               echo "identity: $(gcloud auth list --filter=status:ACTIVE --format='value(account)')"
@@ -206,9 +208,11 @@ spec:
                     --cache-control="no-cache, must-revalidate"
                 fi
               done
+              {{- if .Values.prune }}
               gcloud storage rsync . "gs://$BUCKET" \
                 --recursive \
                 --delete-unmatched-destination-objects \
                 --exclude '^(index\.html|meta\.json|build-info\.json)$'
+              {{- end }}
               echo "Synced dist/ -> gs://$BUCKET"
               {{- end }}

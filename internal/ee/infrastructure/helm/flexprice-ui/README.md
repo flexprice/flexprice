@@ -17,6 +17,7 @@ post-install/post-upgrade hook Job. Touches no backend objects.
 | `awsRegion` | required on aws | |
 | `tokenAudience` | `""` | gcp only, `<project>.svc.id.goog` |
 | `serviceAccount.create`, `.name`, `.annotations` | `true`, `""`, `{}` | IRSA or Workload Identity binding |
+| `prune` | `false` | delete bucket objects missing from the build; keeps old chunks for open tabs by default |
 | `asHook` | `true` | `false` renders a plain Job |
 | `maxOldSpaceMb` | `6144` | keep below the memory limit |
 | `resources`, `syncResources`, `nodeSelector`, `tolerations` | | passthrough |
@@ -42,6 +43,6 @@ serviceAccount:
 - Deploy: commit a new `ref`, sync.
 - Auto-sync works because the `<fullname>-build` ConfigMap changes with `ref`.
 - Rebuild: sync again.
-- A failed Job stays `ttlSecondsAfterFinished` (default 1h) for logs, then retry by Sync.
+- A failed Job stays `ttlSecondsAfterFinished` (default 1h) for logs, then retry by Sync. To retry the same inputs sooner, `kubectl delete job <name>` first.
 - Rollback: set `ref` to the previous sha, sync.
 - Workload Identity is pod-wide on GCP: scope the GSA to this bucket only. Same for the IRSA role on AWS.

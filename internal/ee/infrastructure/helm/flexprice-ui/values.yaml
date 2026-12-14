@@ -26,6 +26,8 @@ serviceAccount:
   create: true
   name: ""
   annotations: {}
+# Delete stale bucket objects
+prune: false
 asHook: true
 maxOldSpaceMb: 6144
 resources:
