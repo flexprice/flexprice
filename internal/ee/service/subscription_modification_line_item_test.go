@@ -363,6 +363,17 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemChange_CheckoutReplay
 	li := s.createFixedLineItemWithPrice(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance, oldPrice.ID)
 
 	impl := s.service.(*subscriptionModificationService)
+	request := s.lineItemChangeRequest(li.ID, nil, lo.ToPtr(decimal.NewFromInt(40)), effectiveDate)
+	setTestPriceOverrideRange(s.T(), ctx, impl.serviceParams, true, "10", "40")
+	_, err := s.service.Preview(ctx, sub.ID, request)
+	s.Require().NoError(err)
+
+	setTestPriceOverrideRange(s.T(), ctx, impl.serviceParams, true, "10", "30")
+	_, err = s.service.Preview(ctx, sub.ID, request)
+	s.Require().ErrorContains(err, "outside the price override range")
+	_, err = s.service.Execute(ctx, sub.ID, request)
+	s.Require().ErrorContains(err, "outside the price override range")
+
 	params := &types.ModifySubscriptionParams{
 		SubscriptionID: sub.ID,
 		ModifyType:     types.ModifySubscriptionTypeLineItemChange,
@@ -378,6 +389,11 @@ func (s *SubscriptionModificationServiceSuite) TestLineItemChange_CheckoutReplay
 	s.Equal(effectiveDate, ended.EndDate)
 	successorID := lo.FromPtr(ended.SuccessorLineItemID)
 	s.Require().NotEmpty(successorID)
+	successor, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, successorID)
+	s.Require().NoError(err)
+	replayedPrice, err := s.GetStores().PriceRepo.Get(ctx, successor.PriceID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(40).Equal(replayedPrice.Amount))
 
 	s.Require().NoError(impl.applyModifySubscriptionParams(ctx, params), "duplicate delivery must not error")
 

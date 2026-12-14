@@ -6,12 +6,76 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/price"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
+
+func TestOverrideLineItemRequest_ValidatePriceOverrideRange(t *testing.T) {
+	bounds := &types.PriceOverrideRange{
+		Enabled:   true,
+		MinAmount: lo.ToPtr(decimal.NewFromInt(10)),
+		MaxAmount: lo.ToPtr(decimal.NewFromInt(20)),
+	}
+	transform := &price.TransformQuantity{DivideBy: 100, Round: types.ROUND_DOWN}
+	for _, tc := range []struct {
+		name       string
+		override   OverrideLineItemRequest
+		outOfRange bool
+	}{
+		{
+			name: "custom amount within range",
+			override: OverrideLineItemRequest{
+				PriceUnitAmount: lo.ToPtr(decimal.NewFromInt(20)),
+			},
+		},
+		{
+			name: "custom amount above range",
+			override: OverrideLineItemRequest{
+				PriceUnitAmount: lo.ToPtr(decimal.NewFromInt(21)),
+			},
+			outOfRange: true,
+		},
+		{
+			name: "custom package amount before quantity transform",
+			override: OverrideLineItemRequest{
+				PriceUnitAmount:   lo.ToPtr(decimal.NewFromInt(10)),
+				TransformQuantity: transform,
+			},
+		},
+		{
+			name: "tier amount before quantity transform",
+			override: OverrideLineItemRequest{
+				Tiers: []CreatePriceTier{{UnitAmount: decimal.NewFromInt(10), TransformQuantity: transform}},
+			},
+		},
+		{
+			name: "custom tier amount before quantity transform",
+			override: OverrideLineItemRequest{
+				PriceUnitTiers: []CreatePriceTier{{UnitAmount: decimal.NewFromInt(10), TransformQuantity: transform}},
+			},
+		},
+		{
+			name: "custom tier amount above range",
+			override: OverrideLineItemRequest{
+				PriceUnitTiers: []CreatePriceTier{{UnitAmount: decimal.NewFromInt(21), TransformQuantity: transform}},
+			},
+			outOfRange: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.override.ValidatePriceOverrideRange(bounds)
+			if tc.outOfRange {
+				require.ErrorContains(t, err, "outside the price override range")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
 
 func TestLineItemCommitmentConfig_Validate_OverageFactor(t *testing.T) {
 	amount := decimal.NewFromInt(100)

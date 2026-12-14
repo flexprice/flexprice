@@ -755,6 +755,34 @@ func (s *SubscriptionLineItemServiceSuite) TestDeleteSubscriptionLineItem_Backda
 	s.Empty(wallets, "known limitation: backdating an already-terminated line item does not currently produce a proration credit")
 }
 
+func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_PriceOverrideRange() {
+	ctx := s.GetContext()
+	params := s.service.(*subscriptionService).ServiceParams
+	original := *s.testData.lineItem
+	effectiveFrom := s.GetNow().AddDate(0, 0, 1)
+	req := dto.UpdateSubscriptionLineItemRequest{
+		Amount:        lo.ToPtr(decimal.NewFromInt(100)),
+		EffectiveFrom: &effectiveFrom,
+	}
+
+	setTestPriceOverrideRange(s.T(), ctx, params, true, "10", "99")
+	_, err := s.service.UpdateSubscriptionLineItem(ctx, original.ID, req)
+	s.Require().ErrorContains(err, "outside the price override range")
+	unchanged := s.reloadLineItem(original.ID)
+	s.Equal(types.StatusPublished, unchanged.Status)
+	s.Equal(original.PriceID, unchanged.PriceID)
+	s.True(unchanged.EndDate.IsZero())
+	s.Nil(unchanged.SuccessorLineItemID)
+
+	setTestPriceOverrideRange(s.T(), ctx, params, true, "10", "100")
+	resp, err := s.service.UpdateSubscriptionLineItem(ctx, original.ID, req)
+	s.Require().NoError(err)
+	s.Equal(resp.ID, lo.FromPtr(s.reloadLineItem(original.ID).SuccessorLineItemID))
+	overridePrice, err := s.GetStores().PriceRepo.Get(ctx, resp.PriceID)
+	s.Require().NoError(err)
+	s.True(req.Amount.Equal(overridePrice.Amount))
+}
+
 // An effective date before the only version's start replaces it: the replacement
 // becomes the first version and the original is retired, not ended.
 func (s *SubscriptionLineItemServiceSuite) TestUpdateSubscriptionLineItem_EffectiveFromBeforeStartDate_ReplacesVersion() {

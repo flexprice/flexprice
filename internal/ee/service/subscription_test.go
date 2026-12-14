@@ -32,6 +32,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -7279,64 +7280,14 @@ func (s *SubscriptionServiceSuite) TestFilterLineItemsWithEndDate() {
 	}
 }
 
-func (s *SubscriptionServiceSuite) setPriceOverrideRange(enabled bool) {
-	_, err := NewSettingsService(s.service.(*subscriptionService).ServiceParams).UpdateSettingByKey(s.GetContext(), types.SettingKeySubscriptionConfig, &dto.UpdateSettingRequest{
-		Value: map[string]interface{}{
-			"price_override_range": map[string]interface{}{"enabled": enabled, "min_amount": "10.01", "max_amount": "20.02"},
+func setTestPriceOverrideRange(t *testing.T, ctx context.Context, params ServiceParams, enabled bool, minAmount, maxAmount string) {
+	t.Helper()
+	_, err := NewSettingsService(params).UpdateSettingByKey(ctx, types.SettingKeySubscriptionConfig, &dto.UpdateSettingRequest{
+		Value: map[string]any{
+			"price_override_range": map[string]any{"enabled": enabled, "min_amount": minAmount, "max_amount": maxAmount},
 		},
 	})
-	s.Require().NoError(err)
-}
-
-func (s *SubscriptionServiceSuite) TestSubscriptionPriceOverrideRange() {
-	ctx := s.GetContext()
-	createSubscription := func(overrides ...dto.OverrideLineItemRequest) error {
-		_, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
-			CustomerID:         s.testData.customer.ID,
-			PlanID:             s.testData.plan.ID,
-			Currency:           "usd",
-			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-			BillingPeriodCount: 1,
-			BillingCycle:       types.BillingCycleAnniversary,
-			SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-				OverrideLineItems: overrides,
-			},
-		})
-		return err
-	}
-	overrideAmount := func(amount string) error {
-		return createSubscription(dto.OverrideLineItemRequest{
-			PriceID: s.testData.prices.storage.ID,
-			Amount:  lo.ToPtr(decimal.RequireFromString(amount)),
-		})
-	}
-	overrideTier := func(unitAmount, flatAmount string) error {
-		return createSubscription(dto.OverrideLineItemRequest{
-			PriceID: s.testData.prices.apiCalls.ID,
-			Tiers: []dto.CreatePriceTier{{
-				UnitAmount: decimal.RequireFromString(unitAmount),
-				FlatAmount: lo.ToPtr(decimal.RequireFromString(flatAmount)),
-			}},
-		})
-	}
-
-	s.setPriceOverrideRange(true)
-	s.NoError(createSubscription())
-	s.ErrorContains(overrideAmount("10.00999999"), "outside the price override range")
-	s.ErrorContains(overrideAmount("20.02000001"), "outside the price override range")
-	s.NoError(overrideAmount("10.01"))
-	s.NoError(overrideAmount("20.02"))
-	s.ErrorContains(createSubscription(dto.OverrideLineItemRequest{
-		PriceID: s.testData.prices.storage.ID,
-		Amount:  lo.ToPtr(decimal.RequireFromString("20.03")),
-		Tiers:   []dto.CreatePriceTier{{UnitAmount: decimal.RequireFromString("10.01")}},
-	}), "tiers can only be set on a TIERED price")
-	s.ErrorContains(overrideTier("10", "0"), "outside the price override range")
-	s.ErrorContains(overrideTier("10.01", "20.03"), "outside the price override range")
-	s.NoError(overrideTier("10.01", "0"))
-
-	s.setPriceOverrideRange(false)
-	s.NoError(overrideAmount("20.02000001"))
+	require.NoError(t, err)
 }
 
 type phaseCreateHook struct {
@@ -7353,7 +7304,8 @@ func (h phaseCreateHook) Create(ctx context.Context, phase *subscription.Subscri
 
 func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 	ctx := s.GetContext()
-	s.setPriceOverrideRange(true)
+	params := s.service.(*subscriptionService).ServiceParams
+	setTestPriceOverrideRange(s.T(), ctx, params, true, "10.01", "20.02")
 
 	start := time.Now().Truncate(time.Second)
 	phaseOverride := dto.OverrideLineItemRequest{
@@ -7395,7 +7347,6 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 	s.Len(after, len(before))
 
 	phasedRequest.Phases[1].OverrideLineItems[0].Amount = lo.ToPtr(decimal.RequireFromString("20.02"))
-	params := s.service.(*subscriptionService).ServiceParams
 	settingsSvc := NewSettingsService(params)
 	params.SubscriptionPhaseRepo = phaseCreateHook{
 		SubscriptionPhaseRepository: params.SubscriptionPhaseRepo,
@@ -7431,6 +7382,31 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 }
 
 func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
+	const rangeError = "outside the price override range"
+	amount := func(value string) dto.OverrideLineItemRequest {
+		return dto.OverrideLineItemRequest{
+			PriceID: s.testData.prices.storage.ID,
+			Amount:  lo.ToPtr(decimal.RequireFromString(value)),
+		}
+	}
+	tier := func(unitAmount, flatAmount string) dto.OverrideLineItemRequest {
+		return dto.OverrideLineItemRequest{
+			PriceID: s.testData.prices.apiCalls.ID,
+			Tiers: []dto.CreatePriceTier{{
+				UnitAmount: decimal.RequireFromString(unitAmount),
+				FlatAmount: lo.ToPtr(decimal.RequireFromString(flatAmount)),
+			}},
+		}
+	}
+	packagePrice := func(value string) dto.OverrideLineItemRequest {
+		override := amount(value)
+		override.BillingModel = types.BILLING_MODEL_PACKAGE
+		override.TransformQuantity = &price.TransformQuantity{DivideBy: 10, Round: types.ROUND_DOWN}
+		return override
+	}
+	invalidFlatOverride := amount("20.03")
+	invalidFlatOverride.Tiers = []dto.CreatePriceTier{{UnitAmount: decimal.RequireFromString("10.01")}}
+
 	// Test cases for price overrides functionality
 	testCases := []struct {
 		name                   string
@@ -7440,7 +7416,90 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 		description            string
 		shouldSucceed          bool
 		expectedError          string
+		rangeEnabled           *bool
 	}{
+		{
+			name:          "with_range_and_no_overrides",
+			rangeEnabled:  lo.ToPtr(true),
+			shouldSucceed: true,
+		},
+		{
+			name:              "below_override_minimum",
+			overrideLineItems: []dto.OverrideLineItemRequest{amount("10.00999999")},
+			rangeEnabled:      lo.ToPtr(true),
+			expectedError:     rangeError,
+		},
+		{
+			name:              "above_override_maximum",
+			overrideLineItems: []dto.OverrideLineItemRequest{amount("20.02000001")},
+			rangeEnabled:      lo.ToPtr(true),
+			expectedError:     rangeError,
+		},
+		{
+			name:                   "at_override_minimum",
+			overrideLineItems:      []dto.OverrideLineItemRequest{amount("10.01")},
+			rangeEnabled:           lo.ToPtr(true),
+			shouldSucceed:          true,
+			expectedPriceOverrides: 1,
+		},
+		{
+			name:                   "at_override_maximum",
+			overrideLineItems:      []dto.OverrideLineItemRequest{amount("20.02")},
+			rangeEnabled:           lo.ToPtr(true),
+			shouldSucceed:          true,
+			expectedPriceOverrides: 1,
+		},
+		{
+			name:              "existing_validation_before_range",
+			overrideLineItems: []dto.OverrideLineItemRequest{invalidFlatOverride},
+			rangeEnabled:      lo.ToPtr(true),
+			expectedError:     "tiers can only be set on a TIERED price",
+		},
+		{
+			name:              "tier_below_minimum",
+			overrideLineItems: []dto.OverrideLineItemRequest{tier("10", "0")},
+			rangeEnabled:      lo.ToPtr(true),
+			expectedError:     rangeError,
+		},
+		{
+			name:              "free_tier_below_minimum",
+			overrideLineItems: []dto.OverrideLineItemRequest{tier("0", "0")},
+			rangeEnabled:      lo.ToPtr(true),
+			expectedError:     rangeError,
+		},
+		{
+			name:              "tier_flat_fee_above_maximum",
+			overrideLineItems: []dto.OverrideLineItemRequest{tier("10.01", "20.03")},
+			rangeEnabled:      lo.ToPtr(true),
+			expectedError:     rangeError,
+		},
+		{
+			name:                   "zero_tier_flat_fee",
+			overrideLineItems:      []dto.OverrideLineItemRequest{tier("10.01", "0")},
+			rangeEnabled:           lo.ToPtr(true),
+			shouldSucceed:          true,
+			expectedPriceOverrides: 1,
+		},
+		{
+			name:              "package_above_maximum",
+			overrideLineItems: []dto.OverrideLineItemRequest{packagePrice("20.03")},
+			rangeEnabled:      lo.ToPtr(true),
+			expectedError:     rangeError,
+		},
+		{
+			name:                   "package_at_maximum",
+			overrideLineItems:      []dto.OverrideLineItemRequest{packagePrice("20.02")},
+			rangeEnabled:           lo.ToPtr(true),
+			shouldSucceed:          true,
+			expectedPriceOverrides: 1,
+		},
+		{
+			name:                   "above_maximum_with_range_disabled",
+			overrideLineItems:      []dto.OverrideLineItemRequest{amount("20.02000001")},
+			rangeEnabled:           lo.ToPtr(false),
+			shouldSucceed:          true,
+			expectedPriceOverrides: 1,
+		},
 		{
 			name: "override_amount_only",
 			overrideLineItems: []dto.OverrideLineItemRequest{
@@ -7643,6 +7702,9 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
+			if tc.rangeEnabled != nil {
+				setTestPriceOverrideRange(s.T(), s.GetContext(), s.service.(*subscriptionService).ServiceParams, *tc.rangeEnabled, "10.01", "20.02")
+			}
 			// Create subscription request with overrides
 			req := dto.CreateSubscriptionRequest{
 				CustomerID:         s.testData.customer.ID,
