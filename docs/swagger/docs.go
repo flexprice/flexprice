@@ -38341,6 +38341,9 @@ const docTemplate = `{
                 "workflow_definition_lookup_key": {
                     "type": "string"
                 },
+                "workflow_definition_version": {
+                    "type": "integer"
+                },
                 "workflow_definition_version_id": {
                     "type": "string"
                 }
