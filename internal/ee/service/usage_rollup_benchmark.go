@@ -33,14 +33,20 @@ func NewUsageRollupBenchmarkService(params ServiceParams) UsageRollupBenchmarkSe
 	return &usageRollupBenchmarkService{ServiceParams: params}
 }
 
+// usageBenchmarkSource names what a usage benchmark message samples; the consumer routes on it.
+type usageBenchmarkSource string
+
+// usageBenchmarkSourceWalletBalance is a wallet balance read of a tenant served from the usage rollup.
+const usageBenchmarkSourceWalletBalance usageBenchmarkSource = "wallet_balance"
+
 // usageBenchmarkMessage is one sampled read on the usage benchmark topic.
 type usageBenchmarkMessage struct {
-	Source        types.UsageBenchmarkSource `json:"source"`
-	TenantID      string                     `json:"tenant_id"`
-	EnvironmentID string                     `json:"environment_id"`
-	CustomerID    string                     `json:"customer_id"`
-	WalletID      string                     `json:"wallet_id"`
-	RequestedAt   time.Time                  `json:"requested_at"`
+	Source        usageBenchmarkSource `json:"source"`
+	TenantID      string               `json:"tenant_id"`
+	EnvironmentID string               `json:"environment_id"`
+	CustomerID    string               `json:"customer_id"`
+	WalletID      string               `json:"wallet_id"`
+	RequestedAt   time.Time            `json:"requested_at"`
 }
 
 func (s *usageRollupBenchmarkService) RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration) {
@@ -68,7 +74,7 @@ func (s *usageRollupBenchmarkService) processMessage(ctx context.Context, msg *m
 		s.Logger.Error(ctx, "invalid usage benchmark message", "error", err, "message_uuid", msg.UUID)
 		return nil
 	}
-	if sample.Source != types.UsageBenchmarkSourceWalletBalance {
+	if sample.Source != usageBenchmarkSourceWalletBalance {
 		s.Logger.Info(ctx, "skipping usage benchmark message with unknown source", "source", sample.Source, "message_uuid", msg.UUID)
 		return nil
 	}
@@ -90,7 +96,7 @@ func (s *walletService) sampleUsageRollupBenchmark(ctx context.Context, w *walle
 	}
 
 	sample := usageBenchmarkMessage{
-		Source:        types.UsageBenchmarkSourceWalletBalance,
+		Source:        usageBenchmarkSourceWalletBalance,
 		TenantID:      types.GetTenantID(ctx),
 		EnvironmentID: types.GetEnvironmentID(ctx),
 		CustomerID:    w.CustomerID,

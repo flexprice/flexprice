@@ -1053,7 +1053,7 @@ func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
 	case msg := <-samples:
 		var sample usageBenchmarkMessage
 		s.Require().NoError(json.Unmarshal(msg.Payload, &sample))
-		s.Equal(types.UsageBenchmarkSourceWalletBalance, sample.Source)
+		s.Equal(usageBenchmarkSourceWalletBalance, sample.Source)
 		s.Equal(w.ID, sample.WalletID)
 		s.Equal(sub.CustomerID, sample.CustomerID)
 		s.Equal(types.GetTenantID(ctx), sample.TenantID)

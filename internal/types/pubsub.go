@@ -26,9 +26,3 @@ type EmailEventsPubSub struct {
 type UsageBenchmarkPubSub struct {
 	pubsub.PubSub
 }
-
-// UsageBenchmarkSource names what a usage benchmark message samples; the benchmark consumer routes on it.
-type UsageBenchmarkSource string
-
-// UsageBenchmarkSourceWalletBalance is a wallet balance read of a tenant served from the usage rollup.
-const UsageBenchmarkSourceWalletBalance UsageBenchmarkSource = "wallet_balance"
