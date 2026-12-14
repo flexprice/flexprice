@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
@@ -146,7 +145,6 @@ func TestContractIngestServiceProviders(t *testing.T) {
 			openrouter.NewClient,
 			provideContractExtractionService,
 			customersuggestion.NewCustomerSuggestionService,
-			suggestion.NewInvoiceSuggestionService,
 			contractsvc.NewContractIngestService,
 		),
 		fx.Populate(&ingest),

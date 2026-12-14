@@ -22,7 +22,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	"github.com/flexprice/flexprice/internal/ee/analytics"
 	"github.com/flexprice/flexprice/internal/ee/auth/saml"
@@ -370,7 +369,6 @@ func main() {
 			openrouter.NewClient,
 			provideContractExtractionService,
 			customersuggestion.NewCustomerSuggestionService,
-			suggestion.NewInvoiceSuggestionService,
 			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,
 			accountingperiodsvc.NewAccountingPeriodService,

@@ -5,7 +5,6 @@ import (
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
 )
 
 // SuggestionService suggests one kind of answer from a typed request, with AI, rules or both.
@@ -19,13 +18,12 @@ type SuggestionType string
 
 const (
 	SuggestionTypeCustomer SuggestionType = "customer"
-	SuggestionTypeInvoice  SuggestionType = "invoice"
 )
 
 func (t SuggestionType) Validate() error {
-	if !lo.Contains([]SuggestionType{SuggestionTypeCustomer, SuggestionTypeInvoice}, t) {
+	if !lo.Contains([]SuggestionType{SuggestionTypeCustomer}, t) {
 		return ierr.NewErrorf("invalid suggestion type %q", t).
-			WithHint("Suggestion type is customer or invoice").
+			WithHint("Suggestion type is customer").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -50,7 +48,6 @@ func (s SuggestionSource) Validate() error {
 type Suggestion struct {
 	Type     SuggestionType      `json:"type"`
 	Customer *CustomerSuggestion `json:"customer,omitempty"`
-	Invoice  *InvoiceSuggestion  `json:"invoice,omitempty"`
 }
 
 // SuggestionEvidence is how a suggestion was made and how sure it is. Signals are what it matched on.
@@ -75,18 +72,4 @@ type CustomerCandidate struct {
 	Name       string              `json:"name"`
 	Email      string              `json:"email,omitempty"`
 	Evidence   *SuggestionEvidence `json:"evidence"`
-}
-
-// InvoiceSuggestion is how a payment splits across invoices; WrittenOffAmount is the part left unapplied.
-type InvoiceSuggestion struct {
-	Invoices         []*InvoiceCandidate `json:"invoices"`
-	WrittenOffAmount decimal.Decimal     `json:"written_off_amount" swaggertype:"string"`
-	Evidence         *SuggestionEvidence `json:"evidence"`
-}
-
-type InvoiceCandidate struct {
-	InvoiceID     string              `json:"invoice_id"`
-	InvoiceNumber string              `json:"invoice_number"`
-	Amount        decimal.Decimal     `json:"amount" swaggertype:"string"`
-	Evidence      *SuggestionEvidence `json:"evidence"`
 }
