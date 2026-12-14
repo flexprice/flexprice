@@ -22,7 +22,12 @@ func getPriceOverrideRange(ctx context.Context, sp ServiceParams) (*types.PriceO
 }
 
 // Later phases use the same override flow, but run after the opening invoice commits.
-func validatePhasePriceOverrideRanges(ctx context.Context, sp ServiceParams, phases []dto.SubscriptionPhaseCreateRequest) error {
+func validatePhasePriceOverrideRanges(
+	ctx context.Context,
+	sp ServiceParams,
+	phases []dto.SubscriptionPhaseCreateRequest,
+	pricesByID map[string]*dto.PriceResponse,
+) error {
 	var overrides []dto.OverrideLineItemRequest
 	for _, phase := range phases {
 		overrides = append(overrides, phase.OverrideLineItems...)
@@ -31,10 +36,14 @@ func validatePhasePriceOverrideRanges(ctx context.Context, sp ServiceParams, pha
 		return nil
 	}
 	bounds, err := getPriceOverrideRange(ctx, sp)
-	if err != nil {
+	if err != nil || bounds == nil {
 		return err
 	}
 	for _, override := range overrides {
+		// Phase line items are built later. Validate request fields and the plan price now.
+		if err := override.Validate(pricesByID, nil, ""); err != nil {
+			return err
+		}
 		if err := validatePriceOverrideRange(bounds, override); err != nil {
 			return err
 		}

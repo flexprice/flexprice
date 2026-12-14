@@ -124,12 +124,6 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 
-	if req.SubscriptionStatus != types.SubscriptionStatusDraft && len(req.Phases) > 1 {
-		if err := validatePhasePriceOverrideRanges(ctx, s.ServiceParams, req.Phases[1:]); err != nil {
-			return nil, err
-		}
-	}
-
 	commitmentSvc := newCommitmentService(s.ServiceParams)
 
 	// Get and validate customer
@@ -204,6 +198,12 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	priceMap := make(map[string]*dto.PriceResponse, len(validPrices))
 	for _, p := range validPrices {
 		priceMap[p.Price.ID] = p
+	}
+
+	if req.SubscriptionStatus != types.SubscriptionStatusDraft && len(req.Phases) > 1 {
+		if err := validatePhasePriceOverrideRanges(ctx, s.ServiceParams, req.Phases[1:], priceMap); err != nil {
+			return nil, err
+		}
 	}
 
 	// Create phases array if phases are provided

@@ -7326,6 +7326,11 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPriceOverrideRange() {
 	s.ErrorContains(overrideAmount("20.02000001"), "outside the price override range")
 	s.NoError(overrideAmount("10.01"))
 	s.NoError(overrideAmount("20.02"))
+	s.ErrorContains(createSubscription(dto.OverrideLineItemRequest{
+		PriceID: s.testData.prices.storage.ID,
+		Amount:  lo.ToPtr(decimal.RequireFromString("20.03")),
+		Tiers:   []dto.CreatePriceTier{{UnitAmount: decimal.RequireFromString("10.01")}},
+	}), "tiers can only be set on a TIERED price")
 	s.ErrorContains(overrideTier("10", "0"), "outside the price override range")
 	s.ErrorContains(overrideTier("10.01", "20.03"), "outside the price override range")
 	s.NoError(overrideTier("10.01", "0"))
@@ -7365,6 +7370,12 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 	subscriptionFilter.CustomerID = phasedRequest.CustomerID
 	before, err := s.GetStores().SubscriptionRepo.List(ctx, subscriptionFilter)
 	s.Require().NoError(err)
+
+	phasedRequest.Phases[1].OverrideLineItems[0].Amount = lo.ToPtr(decimal.NewFromInt(-1))
+	_, err = s.service.CreateSubscription(ctx, phasedRequest)
+	s.Require().ErrorContains(err, "amount must be non-negative")
+
+	phasedRequest.Phases[1].OverrideLineItems[0] = phaseOverride
 	_, err = s.service.CreateSubscription(ctx, phasedRequest)
 	s.Require().ErrorContains(err, "outside the price override range")
 	after, err := s.GetStores().SubscriptionRepo.List(ctx, subscriptionFilter)
