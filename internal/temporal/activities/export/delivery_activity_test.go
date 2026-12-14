@@ -413,3 +413,30 @@ func TestSendExportEmails_DeliveredButStatusNotSaved(t *testing.T) {
 	require.Contains(t, sender.sent[0].Text, "Rows: 42")
 	require.Contains(t, sender.sent[0].Text, "Status: Delivered\nThe file was delivered, but the run status could not be saved.")
 }
+
+func TestSendExportEmails_DestinationSummary(t *testing.T) {
+	tests := []struct {
+		name     string
+		outcomes []DestinationOutcome
+		want     string
+	}{
+		{"one of one", []DestinationOutcome{{Target: "b/p", Status: "delivered"}}, ""},
+		{"two of three", []DestinationOutcome{{Target: "a", Status: "delivered"}, {Target: "b", Status: "delivered"}, {Target: "c", Status: "failed"}}, "Delivered to 2 of 3 destinations"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sender := &fakeSender{}
+			a := newDeliveryActivity(sender, &fakeUsers{known: map[string]bool{"a@x.com": true}}, &fakeCounter{enabled: true, n: map[string]int64{}}, true, 5)
+			in := baseInput("a@x.com")
+			in.Destinations = tc.outcomes
+			_, err := a.SendExportEmails(context.Background(), in)
+			require.NoError(t, err)
+			if tc.want == "" {
+				require.NotContains(t, sender.sent[0].Text, "Delivered to")
+				return
+			}
+			require.Contains(t, sender.sent[0].Text, tc.want)
+			require.Contains(t, sender.sent[0].HTML, tc.want)
+		})
+	}
+}

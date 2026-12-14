@@ -9,6 +9,9 @@
 {{- if .Note}}
 <tr><td colspan="2" style="padding-top:8px;font-size:14px;color:#7a4b00;">{{.Note}}</td></tr>
 {{- end}}
+{{- if .Summary}}
+<tr><td colspan="2" style="padding-top:8px;font-size:14px;">{{.Summary}}</td></tr>
+{{- end}}
 <tr><td colspan="2" style="padding-top:18px;"><div style="border-top:1px solid #e8e8e8;"></div></td></tr>
 <tr>
 <td style="padding-top:14px;font-size:14px;color:#6b6b6b;">Data</td>

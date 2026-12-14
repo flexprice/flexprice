@@ -87,6 +87,13 @@ type SendExportEmailsInput struct {
 	RecordCount     int
 	// FileDelivered is true when the file was written.
 	FileDelivered bool
+	Destinations  []DestinationOutcome
+}
+
+// DestinationOutcome is one file destination's result.
+type DestinationOutcome struct {
+	Target string
+	Status string
 }
 
 // SendExportEmailsOutput holds one delivery per recipient.
@@ -244,8 +251,23 @@ func (a *DeliveryActivity) compose(in SendExportEmailsInput) (render.Content, er
 		WindowStart: in.WindowStart,
 		WindowEnd:   in.WindowEnd,
 		Rows:        in.RecordCount,
+		Summary:     destinationSummary(in.Destinations),
 		ViewURL:     link,
 	})
+}
+
+func destinationSummary(outcomes []DestinationOutcome) string {
+	if len(outcomes) < 2 {
+		return ""
+	}
+
+	delivered := 0
+	for _, o := range outcomes {
+		if o.Status == types.ExportDeliveryStatusDelivered {
+			delivered++
+		}
+	}
+	return fmt.Sprintf("Delivered to %d of %d destinations", delivered, len(outcomes))
 }
 
 func exportLabel(in SendExportEmailsInput) string {

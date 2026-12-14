@@ -771,6 +771,24 @@ type ExportDelivery struct {
 	Destination  *ExportDestination `json:"destination,omitempty"`
 }
 
+// NewDestinationDelivery returns one destination's result.
+func NewDestinationDelivery(d ExportDestination, objectKey, status, detail string, at time.Time) ExportDelivery {
+	deliveryType := ExportDeliveryTypeS3
+	if d.Provider == SecretProviderGCS {
+		deliveryType = ExportDeliveryTypeGCS
+	}
+	return ExportDelivery{
+		Type:         deliveryType,
+		Target:       d.Bucket + "/" + d.KeyPrefix,
+		Status:       status,
+		Detail:       detail,
+		At:           at,
+		ConnectionID: d.ConnectionID,
+		ObjectKey:    objectKey,
+		Destination:  &d,
+	}
+}
+
 // NewFileDelivery returns a delivered entry for the run's file destination.
 func NewFileDelivery(connectionID string, cfg *S3JobConfig, at time.Time) ExportDelivery {
 	d := ExportDelivery{
