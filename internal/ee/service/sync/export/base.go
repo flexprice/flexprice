@@ -230,25 +230,38 @@ func (s *ExportService) executeExport(ctx context.Context, request *dto.ExportRe
 	return s.uploadToStorage(ctx, request, exporter, store, csvBytes, recordCount)
 }
 
-// streamToStorage stages CSV on disk for upload and removes the temporary file.
-func (s *ExportService) streamToStorage(ctx context.Context, request *dto.ExportRequest, exporter StreamingExporter, store storage.Storage) (*dto.ExportResponse, error) {
+// stageExportFile writes the export CSV to a temp file; callers must discard it.
+func (s *ExportService) stageExportFile(ctx context.Context, request *dto.ExportRequest, exporter StreamingExporter) (*os.File, int, int64, error) {
 	tmp, err := os.CreateTemp("", "flexprice-export-*.csv")
 	if err != nil {
-		return nil, ierr.WithError(err).
+		return nil, 0, 0, ierr.WithError(err).
 			WithHint("Failed to create temp file for export").
 			Mark(ierr.ErrSystem)
 	}
-	defer func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-	}()
 
 	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
 	recordCount, csvSize, err := writeExportCSV(ctx, request, exporter, tmp, gzipped)
 	if err != nil {
+		discardExportFile(tmp)
+		return nil, 0, 0, err
+	}
+	return tmp, recordCount, csvSize, nil
+}
+
+func discardExportFile(tmp *os.File) {
+	_ = tmp.Close()
+	_ = os.Remove(tmp.Name())
+}
+
+// streamToStorage stages CSV on disk for upload and removes the temporary file.
+func (s *ExportService) streamToStorage(ctx context.Context, request *dto.ExportRequest, exporter StreamingExporter, store storage.Storage) (*dto.ExportResponse, error) {
+	tmp, recordCount, csvSize, err := s.stageExportFile(ctx, request, exporter)
+	if err != nil {
 		return nil, err
 	}
+	defer discardExportFile(tmp)
 
+	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
 	key := exportObjectKey(request, exporter)
 	s.logger.Info(ctx, "uploading export",
 		"connection_id", request.ConnectionID,
@@ -529,4 +542,155 @@ func jsonDigest(v any) string {
 	encoded, _ := json.Marshal(v)
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:6])
+}
+
+// DestinationUpload is one destination's outcome for a run.
+type DestinationUpload struct {
+	Destination types.ExportDestination
+	ObjectKey   string
+	FileURL     string
+	Status      string
+	Detail      string
+}
+
+// ExportToDestinations builds the export once and uploads it to each destination.
+func (s *ExportService) ExportToDestinations(ctx context.Context, request *dto.ExportRequest, dests []types.ExportDestination, scope func(ctx context.Context, conn *connection.Connection) (context.Context, error)) (*dto.ExportResponse, []DestinationUpload, error) {
+	ctx = types.SetTenantID(ctx, request.TenantID)
+	ctx = types.SetEnvironmentID(ctx, request.EnvID)
+
+	if request.JobConfig == nil {
+		return nil, nil, ierr.NewError("job configuration is required").
+			WithHint("job configuration must be provided for exports").
+			Mark(ierr.ErrValidation)
+	}
+
+	if len(request.JobConfig.GetExportMetadataFields()) > 0 {
+		if err := request.JobConfig.GetExportMetadataFields().ValidateAndDefault(request.EntityType); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	exporter := s.getExporter(request.EntityType)
+	if exporter == nil {
+		return nil, nil, ierr.NewError("unknown entity type").
+			WithHintf("entity type '%s' is not supported", request.EntityType).
+			Mark(ierr.ErrValidation)
+	}
+
+	return s.exportToDestinations(ctx, request, exporter, dests, scope)
+}
+
+func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dests []types.ExportDestination, scope func(ctx context.Context, conn *connection.Connection) (context.Context, error)) (*dto.ExportResponse, []DestinationUpload, error) {
+	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
+
+	var (
+		recordCount int
+		csvSize     int64
+		open        func() io.ReadSeeker
+	)
+
+	if streaming, ok := exporter.(StreamingExporter); ok {
+		tmp, count, size, err := s.stageExportFile(ctx, request, streaming)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer discardExportFile(tmp)
+
+		info, err := tmp.Stat()
+		if err != nil {
+			return nil, nil, ierr.WithError(err).
+				WithHint("Failed to read staged export").
+				Mark(ierr.ErrSystem)
+		}
+		recordCount, csvSize = count, size
+		open = func() io.ReadSeeker {
+			return io.NewSectionReader(tmp, 0, info.Size())
+		}
+	} else {
+		csvBytes, count, err := exporter.PrepareData(ctx, request)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		body := csvBytes
+		if gzipped {
+			body, err = storagetypes.Gzip(csvBytes)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		recordCount, csvSize = count, int64(len(csvBytes))
+		open = func() io.ReadSeeker {
+			return bytes.NewReader(body)
+		}
+	}
+
+	results := make([]DestinationUpload, 0, len(dests))
+	var response *dto.ExportResponse
+
+	for _, dest := range dests {
+		result, upload := s.uploadToDestination(ctx, request, exporter, dest, scope, open(), csvSize, gzipped)
+		results = append(results, result)
+		if upload != nil && response == nil {
+			response = s.exportResponse(ctx, request, exporter, recordCount, upload)
+		}
+	}
+
+	if response == nil {
+		return nil, results, ierr.NewError("export failed for every destination").
+			WithHint(DestinationWriteMessage).
+			Mark(ierr.ErrHTTPClient)
+	}
+	return response, results, nil
+}
+
+// uploadToDestination returns the upload response only on success.
+func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dest types.ExportDestination, scope func(ctx context.Context, conn *connection.Connection) (context.Context, error), body io.ReadSeeker, csvSize int64, gzipped bool) (DestinationUpload, *storage.UploadResponse) {
+	result := DestinationUpload{Destination: dest, Status: types.ExportDeliveryStatusFailed}
+
+	conn, err := s.connectionRepo.Get(ctx, dest.ConnectionID)
+	if err != nil {
+		if ierr.IsNotFound(err) {
+			result.Detail = "Connection no longer exists"
+			return result, nil
+		}
+		s.logger.Error(ctx, "failed to load export destination connection", "error", err, "connection_id", dest.ConnectionID)
+		result.Detail = DestinationWriteMessage
+		return result, nil
+	}
+
+	destCtx, err := scope(ctx, conn)
+	if err != nil {
+		s.logger.Error(ctx, "failed to scope export destination", "error", err, "connection_id", dest.ConnectionID)
+		result.Detail = DestinationWriteMessage
+		return result, nil
+	}
+
+	destRequest := *request
+	destRequest.JobConfig = dest.JobConfig(request.JobConfig)
+	result.ObjectKey = exportObjectKey(&destRequest, exporter)
+
+	store, err := s.storageResolver.ForConnectionExport(destCtx, conn.ID, destRequest.JobConfig)
+	if err != nil {
+		s.logger.Error(ctx, "failed to resolve export destination storage", "error", err, "connection_id", dest.ConnectionID)
+		result.Detail = DestinationWriteMessage
+		return result, nil
+	}
+
+	upload, err := store.UploadStream(destCtx, &storage.StreamUploadRequest{
+		Key:              result.ObjectKey,
+		Body:             body,
+		Format:           storage.UploadFormatCSV,
+		Gzipped:          gzipped,
+		UncompressedSize: csvSize,
+	})
+	if err != nil {
+		s.logger.Error(ctx, "failed to upload export to destination", "error", err, "connection_id", dest.ConnectionID)
+		result.Detail = DestinationWriteMessage
+		return result, nil
+	}
+
+	result.Status = types.ExportDeliveryStatusDelivered
+	result.FileURL = upload.FileURL
+	return result, upload
 }
