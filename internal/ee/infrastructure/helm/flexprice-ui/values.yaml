@@ -1,0 +1,44 @@
+# front | portal
+source: portal
+# 40-char commit sha
+ref: ""
+# Empty means preset
+repoUrl: ""
+installCommand: ""
+buildCommand: ""
+distDir: ""
+image: ""
+cloneImage: alpine/git:v2.47.2@sha256:062a01ad7a0eb17cff382bc5e26086b4d710e56dfdfdf001109a49b6d9bd378c
+syncImage: ""
+imagePullPolicy: IfNotPresent
+# Baked into the bundle
+buildEnv: {}
+gitToken:
+  existingSecret: ""
+  key: token
+# aws | gcp
+cloud: aws
+bucket: ""
+awsRegion: ""
+# GCP only
+tokenAudience: ""
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+asHook: true
+maxOldSpaceMb: 6144
+resources:
+  requests: {cpu: "1", memory: "4Gi"}
+  limits: {cpu: "2", memory: "8Gi"}
+syncResources:
+  requests: {cpu: "100m", memory: "256Mi"}
+  limits: {cpu: "500m", memory: "512Mi"}
+cloneResources:
+  requests: {cpu: "50m", memory: "64Mi"}
+  limits: {cpu: "250m", memory: "256Mi"}
+nodeSelector: {}
+tolerations: []
+imagePullSecrets: []
+activeDeadlineSeconds: 2400
+ttlSecondsAfterFinished: 3600

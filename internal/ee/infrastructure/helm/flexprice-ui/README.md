@@ -1,0 +1,44 @@
+# flexprice-ui
+
+Builds one commit of a Flexprice UI and syncs it to S3 or GCS as a
+post-install/post-upgrade hook Job. Touches no backend objects.
+
+## Values
+
+| Key | Default | Notes |
+|---|---|---|
+| `source` | `portal` | `front` (public, npm) or `portal` (private, pnpm) |
+| `ref` | required | 40-char commit sha |
+| `repoUrl`, `installCommand`, `buildCommand`, `distDir`, `image` | preset | override the source preset |
+| `buildEnv` | `{}` | `VITE_*` values baked into the bundle |
+| `gitToken.existingSecret`, `gitToken.key` | `""`, `token` | read-only token; required for `portal` |
+| `cloud` | `aws` | `aws` or `gcp` |
+| `bucket` | required | target bucket |
+| `awsRegion` | required on aws | |
+| `tokenAudience` | `""` | gcp only, `<project>.svc.id.goog` |
+| `serviceAccount.create`, `.name`, `.annotations` | `true`, `""`, `{}` | IRSA or Workload Identity binding |
+| `asHook` | `true` | `false` renders a plain Job |
+| `maxOldSpaceMb` | `6144` | keep below the memory limit |
+| `resources`, `syncResources`, `nodeSelector`, `tolerations` | | passthrough |
+
+## Example: portal on AWS
+
+```yaml
+source: portal
+ref: 0123456789abcdef0123456789abcdef01234567
+bucket: example-ui-bucket
+awsRegion: us-east-1
+gitToken:
+  existingSecret: portal-git-token
+buildEnv:
+  VITE_API_URL: https://api.example.com
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/ui-sync
+```
+
+## Operate
+
+- Deploy: commit a new `ref`, sync.
+- Rebuild: sync again. A failed Job stays; delete it first.
+- Rollback: set `ref` to the previous sha, sync.

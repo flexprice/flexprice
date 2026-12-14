@@ -1,0 +1,191 @@
+{{- $p := include "flexprice-ui.preset" . | fromYaml }}
+{{- if not (regexMatch "^[0-9a-f]{40}$" (.Values.ref | toString)) }}
+{{- fail "ref must be a 40-char commit sha" }}
+{{- end }}
+{{- $bucket := required "bucket is required" .Values.bucket }}
+{{- if and (eq .Values.source "portal") (not .Values.gitToken.existingSecret) }}
+{{- fail "gitToken.existingSecret is required for source=portal" }}
+{{- end }}
+{{- if not (has .Values.cloud (list "aws" "gcp")) }}
+{{- fail "cloud must be aws or gcp" }}
+{{- end }}
+{{- $aws := eq .Values.cloud "aws" }}
+{{- $region := "" }}
+{{- if $aws }}
+{{- $region = required "awsRegion is required when cloud is aws" .Values.awsRegion }}
+{{- end }}
+{{- $sa := include "flexprice-ui.sa" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "flexprice-ui.fullname" . }}-{{ printf "%s|%s|%s" .Values.source .Values.ref (toYaml .Values.buildEnv) | sha256sum | trunc 8 }}
+  labels:
+    {{- include "flexprice-ui.labels" . | nindent 4 }}
+  {{- if .Values.asHook }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": hook-succeeded
+  {{- end }}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "flexprice-ui.labels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ $sa }}
+      restartPolicy: Never
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: {{ $aws }}
+      volumes:
+        - name: workspace
+          emptyDir: {}
+        {{- if .Values.tokenAudience }}
+        - name: gcp-sa-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+                  audience: {{ .Values.tokenAudience | quote }}
+        {{- end }}
+      initContainers:
+        - name: clone
+          image: {{ .Values.cloneImage | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: REPO_URL
+              value: {{ $p.repoUrl | quote }}
+            - name: REPO_REF
+              value: {{ .Values.ref | quote }}
+            {{- if .Values.gitToken.existingSecret }}
+            - name: GIT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.gitToken.existingSecret }}
+                  key: {{ .Values.gitToken.key }}
+            {{- end }}
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+          resources:
+            {{- toYaml .Values.cloneResources | nindent 12 }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              git init /workspace/src
+              cd /workspace/src
+              git remote add origin "$REPO_URL"
+              {{- if .Values.gitToken.existingSecret }}
+              AUTH=$(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 | tr -d '\n')
+              git -c "http.extraHeader=Authorization: Basic $AUTH" fetch --depth 1 origin "$REPO_REF"
+              {{- else }}
+              git fetch --depth 1 origin "$REPO_REF"
+              {{- end }}
+              git checkout --detach FETCH_HEAD
+              printf '%s' "$REPO_REF" > /workspace/src/.flexprice-sha
+              rm -rf .git
+        - name: build
+          image: {{ $p.image | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            {{- range $k, $v := .Values.buildEnv }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+            - name: REPO_URL
+              value: {{ $p.repoUrl | quote }}
+            - name: UI_SOURCE
+              value: {{ .Values.source | quote }}
+            - name: BUILD_KEYS
+              value: {{ keys .Values.buildEnv | sortAlpha | join " " | quote }}
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size={{ .Values.maxOldSpaceMb }}"
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              cd /workspace/src
+              SHA=$(cat .flexprice-sha)
+              rm -f .env.local .env.local.bak .env.local.disabled
+              : > .env
+              for v in $BUILD_KEYS; do
+                eval "val=\$$v"
+                echo "$v=$val" >> .env
+              done
+              {{ $p.install }}
+              {{ $p.build }}
+              test -f {{ $p.dist }}/index.html || { echo "no {{ $p.dist }}/index.html"; exit 1; }
+              printf '{"repo":"%s","source":"%s","commit":"%s"}\n' "$REPO_URL" "$UI_SOURCE" "$SHA" > {{ $p.dist }}/build-info.json
+              cp -r {{ $p.dist }} /workspace/dist
+              echo "dist ready: $(find /workspace/dist -type f | wc -l) files"
+      containers:
+        - name: sync
+          image: {{ .Values.syncImage | default (ternary "amazon/aws-cli:latest" "google/cloud-sdk:alpine" $aws) | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - name: BUCKET
+              value: {{ $bucket | quote }}
+            {{- if $aws }}
+            - name: AWS_REGION
+              value: {{ $region | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+              readOnly: true
+            {{- if .Values.tokenAudience }}
+            - name: gcp-sa-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            {{- end }}
+          resources:
+            {{- toYaml .Values.syncResources | nindent 12 }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              test -f /workspace/dist/index.html || { echo "no dist; refusing to sync"; exit 1; }
+              cd /workspace/dist
+              {{- if $aws }}
+              echo "identity: $(aws sts get-caller-identity --query Arn --output text)"
+              aws s3 sync . "s3://$BUCKET" --delete \
+                --exclude index.html \
+                --cache-control "public,max-age=31536000,immutable"
+              aws s3 cp index.html "s3://$BUCKET/index.html" \
+                --cache-control "no-cache, must-revalidate" \
+                --content-type "text/html; charset=utf-8"
+              echo "Synced dist/ -> s3://$BUCKET"
+              {{- else }}
+              echo "identity: $(gcloud auth list --filter=status:ACTIVE --format='value(account)')"
+              gcloud storage rsync . "gs://$BUCKET" \
+                --recursive \
+                --delete-unmatched-destination-objects \
+                --cache-control="public,max-age=31536000,immutable"
+              gcloud storage objects update "gs://$BUCKET/index.html" \
+                --cache-control="no-cache, must-revalidate"
+              echo "Synced dist/ -> gs://$BUCKET"
+              {{- end }}

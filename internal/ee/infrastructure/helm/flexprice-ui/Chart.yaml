@@ -1,0 +1,10 @@
+apiVersion: v2
+name: flexprice-ui
+description: Build a Flexprice UI at a pinned commit and sync it to object storage
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+maintainers:
+  - name: FlexPrice Team
+    email: support@flexprice.io
+    url: https://flexprice.io
