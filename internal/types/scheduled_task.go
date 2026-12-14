@@ -668,6 +668,84 @@ func (s *S3JobConfig) GetExportMetadataFields() ExportMetadataFields {
 	return s.ExportMetadataFields
 }
 
+// MaxExportDestinations caps destinations per export.
+const MaxExportDestinations = 10
+
+// ExportDestination is one export storage target.
+type ExportDestination struct {
+	ConnectionID string           `json:"connection_id"`
+	Bucket       string           `json:"bucket"`
+	Region       string           `json:"region,omitempty"`
+	KeyPrefix    string           `json:"key_prefix,omitempty"`
+	Encryption   S3EncryptionType `json:"encryption,omitempty"`
+	EndpointURL  string           `json:"endpoint_url,omitempty"`
+	UsePathStyle bool             `json:"use_path_style,omitempty"`
+	Provider     SecretProvider   `json:"provider,omitempty"`
+}
+
+// JobConfig returns the storage job config for this destination.
+func (d ExportDestination) JobConfig(file *S3JobConfig) *S3JobConfig {
+	cfg := &S3JobConfig{
+		Bucket:       d.Bucket,
+		Region:       d.Region,
+		KeyPrefix:    d.KeyPrefix,
+		Encryption:   d.Encryption,
+		EndpointURL:  d.EndpointURL,
+		UsePathStyle: d.UsePathStyle,
+		Provider:     d.Provider,
+	}
+	if file == nil {
+		return cfg
+	}
+
+	cfg.Compression = file.Compression
+	cfg.ExportMetadataFields = file.GetExportMetadataFields()
+	return cfg
+}
+
+// DestinationFromJobConfig maps a legacy job config to one destination.
+func DestinationFromJobConfig(connectionID string, cfg *S3JobConfig, provider SecretProvider) ExportDestination {
+	dest := ExportDestination{
+		ConnectionID: connectionID,
+		Provider:     provider,
+	}
+	if cfg == nil {
+		return dest
+	}
+
+	dest.Bucket = cfg.Bucket
+	dest.Region = cfg.Region
+	dest.KeyPrefix = cfg.KeyPrefix
+	dest.Encryption = cfg.Encryption
+	dest.EndpointURL = cfg.EndpointURL
+	dest.UsePathStyle = cfg.UsePathStyle
+	return dest
+}
+
+// ValidateDestinations checks count, storage config and duplicates.
+func ValidateDestinations(dests []ExportDestination) error {
+	if len(dests) > MaxExportDestinations {
+		return ierr.NewErrorf("an export can have at most %d destinations", MaxExportDestinations).
+			Mark(ierr.ErrValidation)
+	}
+
+	seen := make(map[[3]string]struct{}, len(dests))
+	for _, dest := range dests {
+		if err := dest.JobConfig(nil).Validate(); err != nil {
+			return err
+		}
+
+		key := [3]string{dest.EndpointURL, dest.Bucket, dest.KeyPrefix}
+		if _, duplicate := seen[key]; duplicate {
+			return ierr.NewError("duplicate export destination").
+				WithHint("two destinations write to the same bucket and key prefix").
+				Mark(ierr.ErrValidation)
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
 // Export delivery types and statuses.
 const (
 	ExportDeliveryTypeFlexprice = "flexprice"
@@ -683,11 +761,14 @@ const (
 
 // ExportDelivery is one destination result.
 type ExportDelivery struct {
-	Type   string    `json:"type"`
-	Target string    `json:"target"`
-	Status string    `json:"status"`
-	Detail string    `json:"detail,omitempty"`
-	At     time.Time `json:"at"`
+	Type         string             `json:"type"`
+	Target       string             `json:"target"`
+	Status       string             `json:"status"`
+	Detail       string             `json:"detail,omitempty"`
+	At           time.Time          `json:"at"`
+	ConnectionID string             `json:"connection_id,omitempty"`
+	ObjectKey    string             `json:"object_key,omitempty"`
+	Destination  *ExportDestination `json:"destination,omitempty"`
 }
 
 // NewFileDelivery returns a delivered entry for the run's file destination.
