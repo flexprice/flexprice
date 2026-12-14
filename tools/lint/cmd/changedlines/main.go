@@ -1,8 +1,7 @@
 // changedlines reads `file:line:col: message` diagnostics on stdin and keeps
-// codelint findings on lines added or edited since the merge base with -base,
-// plus every line of untracked files. loglint findings under internal/ are
-// kept wherever they are, because that tree is a whole-repo gate and this is
-// the one vet run that sees it. It exits 1 when anything is kept.
+// codelint findings on lines added or edited since the merge base with -base
+// (every line of an untracked file counts), plus every loglint finding under
+// internal/, which is a whole-repo gate. It exits 1 when anything is kept.
 package main
 
 import (
