@@ -18,11 +18,13 @@ linters:
     - nolintlint
     - revive
   settings:
-    # AGENTS.md "Functions": over about 80 lines or three levels of nesting,
-    # extract a function named for what it does.
+    # AGENTS.md "Functions": over about 100 lines or three levels of nesting,
+    # extract a function named for what it does. golangci's default is 60/40;
+    # 100/60 fits a service method that validates, loads, computes and persists
+    # with guard clauses, and still flags the ones that have grown past that.
     funlen:
-      lines: 80
-      statements: 50
+      lines: 100
+      statements: 60
       ignore-comments: true
     gocognit:
       min-complexity: 30
