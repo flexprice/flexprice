@@ -29,12 +29,10 @@ type WorkflowRunActivityInterceptor struct {
 	enabled bool
 }
 
-// NewWorkflowRunActivityInterceptor constructs the interceptor for the workflows task queue.
 func NewWorkflowRunActivityInterceptor(enabled bool) *WorkflowRunActivityInterceptor {
 	return &WorkflowRunActivityInterceptor{enabled: enabled}
 }
 
-// InterceptActivity wraps every activity on the workflows worker.
 func (f *WorkflowRunActivityInterceptor) InterceptActivity(_ context.Context, next interceptor.ActivityInboundInterceptor) interceptor.ActivityInboundInterceptor {
 	return &workflowDefinitionActivityInterceptor{
 		ActivityInboundInterceptorBase: interceptor.ActivityInboundInterceptorBase{Next: next},

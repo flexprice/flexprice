@@ -36,7 +36,6 @@ type WorkflowActionOptions struct {
 	Retry        workflowdef.RetryPolicy `json:"retry"`
 }
 
-// WorkflowActionInput is the input of an action activity.
 type WorkflowActionInput struct {
 	TenantID      string         `json:"tenant_id"`
 	EnvironmentID string         `json:"environment_id"`
@@ -46,7 +45,6 @@ type WorkflowActionInput struct {
 	Inputs        map[string]any `json:"inputs"`
 }
 
-// MarkWorkflowRunStartedInput is the input of the mark started local activity.
 type MarkWorkflowRunStartedInput struct {
 	TenantID      string `json:"tenant_id"`
 	EnvironmentID string `json:"environment_id"`
@@ -60,7 +58,6 @@ type MarkWorkflowRunStartedOutput struct {
 	Final bool `json:"final"`
 }
 
-// FinishWorkflowRunInput is the input of the finish activity.
 type FinishWorkflowRunInput struct {
 	TenantID      string                  `json:"tenant_id"`
 	EnvironmentID string                  `json:"environment_id"`
