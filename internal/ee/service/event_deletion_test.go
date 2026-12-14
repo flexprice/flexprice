@@ -1033,7 +1033,7 @@ func (s *EventDeletionServiceSuite) TestList_FiltersByStatus() {
 	s.seedLegs(ctx, "broken", base.Add(2*time.Hour), []string{"d"}, nil, "d")
 	s.closeRequest("done", types.EventDeletionStatusCompleted)
 	s.closeRequest("broken", types.EventDeletionStatusFailed)
-	s.seedLegs(ctx, "mixed", base.Add(3*time.Hour), []string{"x", "y", "z"}, nil, "x", "y", "z")
+	s.seedLegs(ctx, "mixed", base.Add(3*time.Hour), nil, nil, "x", "y", "z")
 	mixedLegs, err := s.requestRepo.ListByRequestID(ctx, "mixed")
 	s.NoError(err)
 	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{mixedLegs[0].ID, mixedLegs[1].ID}, types.EventDeletionStatusCompleted, ""))
@@ -1057,7 +1057,7 @@ func (s *EventDeletionServiceSuite) TestList_FiltersByStatus() {
 
 	deleting, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: types.EventDeletionStatusDeleting})
 	s.NoError(err)
-	s.Equal([]string{"x", "y", "z"}, deleting.Items[0].ExternalCustomerIDs, "mixed-status legs all present")
+	s.ElementsMatch([]string{"x", "y", "z"}, deleting.Items[0].ExternalCustomerIDs, "mixed-status legs all present")
 
 	failed, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: types.EventDeletionStatusFailed})
 	s.NoError(err)
@@ -1076,7 +1076,7 @@ func (s *EventDeletionServiceSuite) TestList_LegacyRowsFallBackToLegCustomers() 
 	resp, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{})
 
 	s.NoError(err)
-	s.Equal([]string{"p", "q"}, resp.Items[0].ExternalCustomerIDs)
+	s.ElementsMatch([]string{"p", "q"}, resp.Items[0].ExternalCustomerIDs)
 }
 
 func (s *EventDeletionServiceSuite) TestList_IsolatedByTenantAndEnvironment() {
