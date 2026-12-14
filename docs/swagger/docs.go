@@ -27090,7 +27090,7 @@ const docTemplate = `{
                 },
                 "input": {
                     "type": "object",
-                    "additionalProperties": {}
+                    "additionalProperties": true
                 },
                 "workflow_definition_id": {
                     "type": "string"
@@ -38324,7 +38324,7 @@ const docTemplate = `{
                 },
                 "input": {
                     "type": "object",
-                    "additionalProperties": {}
+                    "additionalProperties": true
                 },
                 "output": {
                     "$ref": "#/definitions/types.WorkflowRunOutput"
@@ -46646,7 +46646,7 @@ const docTemplate = `{
                 },
                 "output": {
                     "type": "object",
-                    "additionalProperties": {}
+                    "additionalProperties": true
                 },
                 "status": {
                     "$ref": "#/definitions/types.WorkflowStepStatus"

@@ -28856,9 +28856,7 @@
           },
           "input": {
             "type": "object",
-            "additionalProperties": {
-              "type": "object"
-            }
+            "additionalProperties": true
           },
           "workflow_definition_id": {
             "type": "string"
@@ -39564,9 +39562,7 @@
           },
           "input": {
             "type": "object",
-            "additionalProperties": {
-              "type": "object"
-            }
+            "additionalProperties": true
           },
           "output": {
             "$ref": "#/components/schemas/types.WorkflowRunOutput"
@@ -48119,9 +48115,7 @@
           },
           "output": {
             "type": "object",
-            "additionalProperties": {
-              "type": "object"
-            }
+            "additionalProperties": true
           },
           "status": {
             "$ref": "#/components/schemas/types.WorkflowStepStatus"

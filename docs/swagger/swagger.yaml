@@ -4838,7 +4838,7 @@ definitions:
         maxLength: 255
         type: string
       input:
-        additionalProperties: {}
+        additionalProperties: true
         type: object
       workflow_definition_id:
         type: string
@@ -12904,7 +12904,7 @@ definitions:
       idempotency_key:
         type: string
       input:
-        additionalProperties: {}
+        additionalProperties: true
         type: object
       output:
         $ref: '#/definitions/types.WorkflowRunOutput'
@@ -19126,7 +19126,7 @@ definitions:
       error:
         $ref: '#/definitions/types.WorkflowRunError'
       output:
-        additionalProperties: {}
+        additionalProperties: true
         type: object
       status:
         $ref: '#/definitions/types.WorkflowStepStatus'
