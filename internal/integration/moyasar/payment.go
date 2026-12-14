@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/samber/lo"
@@ -13,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	apidto "github.com/flexprice/flexprice/internal/api/dto"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/integration/payments"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -23,6 +25,7 @@ type PaymentService struct {
 	client         MoyasarClient
 	customerSvc    MoyasarCustomerService
 	invoiceSyncSvc *InvoiceSyncService
+	locker         cache.Locker
 	logger         *logger.Logger
 }
 
@@ -31,12 +34,14 @@ func NewPaymentService(
 	client MoyasarClient,
 	customerSvc MoyasarCustomerService,
 	invoiceSyncSvc *InvoiceSyncService,
+	locker cache.Locker,
 	logger *logger.Logger,
 ) *PaymentService {
 	return &PaymentService{
 		client:         client,
 		customerSvc:    customerSvc,
 		invoiceSyncSvc: invoiceSyncSvc,
+		locker:         locker,
 		logger:         logger,
 	}
 }
@@ -248,6 +253,8 @@ func (s *PaymentService) GetPaymentStatus(
 		Description: payment.Description,
 		CreatedAt:   payment.CreatedAt,
 		UpdatedAt:   payment.UpdatedAt,
+
+		PartialCapture: payment.IsPartialCapture(),
 	}
 
 	// Extract source information if available
@@ -729,4 +736,39 @@ func (s *PaymentService) GetCustomerPaymentMethods(
 		"count", len(paymentMethods))
 
 	return paymentMethods, nil
+}
+
+// RefundLateCapturedPayment fully refunds a payment that settled after its checkout session
+// ended, and records the refund on the FlexPrice payment.
+func (s *PaymentService) RefundLateCapturedPayment(
+	ctx context.Context,
+	flexpricePaymentID string,
+	payment *MoyasarPayment,
+	paymentService interfaces.PaymentService,
+) error {
+	return payments.NewLateRefunder(s.locker, s.logger).Refund(ctx, payments.LateRefundParams{
+		Gateway:            types.PaymentGatewayTypeMoyasar,
+		FlexpricePaymentID: flexpricePaymentID,
+		GatewayPaymentID:   payment.ID,
+		LockPrefix:         cache.PrefixMoyasarWebhookRefundLock,
+		RefundIDKey:        "moyasar_refund_id",
+		Refund: func(ctx context.Context, _ *dto.PaymentResponse) (string, error) {
+			return s.ensureRefunded(ctx, payment)
+		},
+	}, paymentService)
+}
+
+// ensureRefunded submits a full refund unless Moyasar already reports the payment refunded.
+func (s *PaymentService) ensureRefunded(ctx context.Context, payment *MoyasarPayment) (string, error) {
+	if payment.Status == string(MoyasarPaymentStatusRefunded) || (payment.Amount > 0 && payment.RefundedAmount >= payment.Amount) {
+		s.logger.Info(ctx, "payment already refunded at Moyasar, skipping duplicate submission",
+			"moyasar_payment_id", payment.ID)
+		return "", nil
+	}
+
+	refund, err := s.client.RefundPayment(ctx, payment.ID, 0)
+	if err != nil {
+		return "", err
+	}
+	return refund.ID, nil
 }

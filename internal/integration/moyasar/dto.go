@@ -1,6 +1,8 @@
 package moyasar
 
 import (
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/types/integrations"
 	"github.com/shopspring/decimal"
 )
 
@@ -92,6 +94,16 @@ type MoyasarPayment struct {
 	UpdatedAt      string            `json:"updated_at"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
 	Source         *PaymentSource    `json:"source,omitempty"`
+}
+
+// IsPartialCapture reports a capture of less than the payment's amount, which Moyasar also calls "captured".
+func (p *MoyasarPayment) IsPartialCapture() bool {
+	return p.Status == string(MoyasarPaymentStatusCaptured) && p.CapturedAmount < p.Amount
+}
+
+// IsSettled reports whether the payment's full amount has been taken.
+func (p *MoyasarPayment) IsSettled() bool {
+	return integrations.MoyasarPaymentStatus(p.Status).IsSettled() && !p.IsPartialCapture()
 }
 
 // CreatePaymentRequest represents a request to create a Moyasar payment
@@ -227,6 +239,15 @@ type PaymentStatusResponse struct {
 	FlexPricePaymentID string            // FlexPrice payment ID (from metadata)
 	CreatedAt          string            // Creation timestamp
 	UpdatedAt          string            // Update timestamp
+	PartialCapture     bool              // Less than Amount was captured
+}
+
+// ToFlexpricePaymentStatus maps the payment to a FlexPrice status; a partial capture is still pending, so it is empty.
+func (r *PaymentStatusResponse) ToFlexpricePaymentStatus() (types.PaymentStatus, error) {
+	if r.PartialCapture {
+		return "", nil
+	}
+	return integrations.MoyasarPaymentStatus(r.Status).ToFlexpricePaymentStatus()
 }
 
 // ============================================================================

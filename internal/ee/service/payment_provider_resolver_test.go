@@ -61,6 +61,18 @@ func (s *PaymentProviderResolverSuite) TestResolvesSoleCandidate() {
 	s.Equal(types.PaymentGatewayTypeChargebee, gw)
 }
 
+func (s *PaymentProviderResolverSuite) TestMoyasarHostsCheckoutOnly() {
+	s.connect(types.SecretProviderMoyasar)
+	ctx := s.GetContext()
+
+	gw, err := s.svc.ResolveProvider(ctx, "cust_1", types.IntegrationCapabilityCheckout, "")
+	s.NoError(err)
+	s.Equal(types.PaymentGatewayTypeMoyasar, gw)
+
+	_, err = s.svc.ResolveProvider(ctx, "cust_1", types.IntegrationCapabilityAutoCharge, "")
+	s.True(ierr.IsNotFound(err))
+}
+
 // The capability intersection is the point of the resolver: a Stripe+Nomod
 // tenant has exactly one checkout provider and both do payment links.
 func (s *PaymentProviderResolverSuite) TestIntersectionNarrowsPerCapability() {

@@ -1,6 +1,8 @@
 package types
 
 import (
+	"strings"
+
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 )
@@ -72,6 +74,7 @@ const (
 	IntegrationProviderTypeAWSMarketplace   IntegrationProviderType = "aws_marketplace"
 	IntegrationProviderTypeGCPMarketplace   IntegrationProviderType = "gcp_marketplace"
 	IntegrationProviderTypeAzureMarketplace IntegrationProviderType = "azure_marketplace"
+	IntegrationProviderTypeMoyasar          IntegrationProviderType = "moyasar"
 )
 
 func (p IntegrationProviderType) Validate() error {
@@ -87,10 +90,15 @@ func (p IntegrationProviderType) Validate() error {
 		IntegrationProviderTypeAWSMarketplace,
 		IntegrationProviderTypeGCPMarketplace,
 		IntegrationProviderTypeAzureMarketplace,
+		IntegrationProviderTypeMoyasar,
 	}
 	if !lo.Contains(allowed, p) {
+		names := lo.Map(allowed, func(provider IntegrationProviderType, _ int) string {
+			return string(provider)
+		})
+
 		return ierr.NewError("invalid provider type").
-			WithHint("Provider type must be one of: stripe, razorpay, paypal, quickbooks, zoho_books, paddle, aws_marketplace, gcp_marketplace, azure_marketplace").
+			WithHintf("Provider type must be one of: %s", strings.Join(names, ", ")).
 			Mark(ierr.ErrValidation)
 	}
 	return nil

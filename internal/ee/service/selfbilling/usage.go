@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -58,11 +57,20 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 		return err
 	}
 
+	billingCurrency := s.Config.Billing.BillingCurrency()
+
 	// Flexprice Cloud's FX rates are read only when a row needs converting, so a USD-only push never depends on them.
 	usdRates := map[string]decimal.Decimal{usdCurrency: decimal.NewFromInt(1)}
-	needsRates := lo.SomeBy(invoices, func(inv *domainsb.TenantHourInvoices) bool {
-		return !s.Config.Billing.IsBillingTenant(inv.TenantID) && !types.IsMatchingCurrency(inv.Currency, usdCurrency)
-	})
+	needsRates := false
+	for _, inv := range invoices {
+		if s.Config.Billing.IsBillingTenant(inv.TenantID) {
+			continue
+		}
+		if !types.IsMatchingCurrency(inv.Currency, usdCurrency) || !types.IsMatchingCurrency(inv.Currency, billingCurrency) {
+			needsRates = true
+			break
+		}
+	}
 	if needsRates {
 		cloudRates, err := s.client.USDRates(ctx)
 		if err != nil {
@@ -92,7 +100,8 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 		})
 	}
 
-	// amount repeats usd_amount, the field the invoice_value meter sums; the other amounts stay in the invoice currency.
+	// amount is the total in the billing currency, so a price on it matches the plan; usd_amount is the same total in USD.
+	// The other amounts stay in the invoice currency.
 	var missingRates []string
 	for _, inv := range invoices {
 		if s.Config.Billing.IsBillingTenant(inv.TenantID) {
@@ -117,15 +126,24 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 			"region":                        region,
 		}
 
-		// A row without a rate still goes out with amount 0 and no usd_* fields, so Flexprice Cloud keeps its invoice amounts.
-		if usdRate, ok := usdRates[strings.ToLower(inv.Currency)]; ok {
-			// Not rounded: the meter sums sub-cent hourly values exactly and the Flexprice Cloud invoice rounds once.
-			usdAmount := inv.Total.Mul(usdRate)
-			properties["amount"] = usdAmount.String()
-			properties["usd_amount"] = usdAmount.String()
+		// Not rounded: the meter sums sub-cent hourly values exactly and the Flexprice Cloud invoice rounds once.
+		usdRate, hasUSDRate := usdRates[strings.ToLower(inv.Currency)]
+		if hasUSDRate {
+			properties["usd_amount"] = inv.Total.Mul(usdRate).String()
 			properties["usd_rate"] = usdRate.String()
 		} else {
 			missingRates = append(missingRates, currency)
+		}
+
+		// A row without a rate still goes out with amount 0, so Flexprice Cloud keeps its invoice amounts.
+		billingRate, hasBillingRate := usdRates[billingCurrency]
+		switch {
+		case types.IsMatchingCurrency(inv.Currency, billingCurrency):
+			properties["amount"] = inv.Total.String()
+		case !hasBillingRate || !billingRate.IsPositive():
+			missingRates = append(missingRates, strings.ToUpper(billingCurrency))
+		case hasUSDRate:
+			properties["amount"] = inv.Total.Mul(usdRate).Div(billingRate).String()
 		}
 
 		events = append(events, usageEvent{
@@ -138,7 +156,7 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	}
 
 	if len(missingRates) > 0 {
-		s.Logger.Error(ctx, "self-billing invoice value sent with amount 0 for currencies without a USD rate",
+		s.Logger.Error(ctx, "self-billing invoice value not fully converted for currencies without a USD rate",
 			"error", "no fx rate to usd on flexprice cloud",
 			"currencies", lo.Uniq(missingRates),
 		)

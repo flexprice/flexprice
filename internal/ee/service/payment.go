@@ -1244,7 +1244,7 @@ func (s *paymentService) fetchMoyasarPaymentStatus(ctx context.Context, gatewayP
 	if err != nil {
 		return "", err
 	}
-	return integrations.MoyasarPaymentStatus(resp.Status).ToFlexpricePaymentStatus()
+	return resp.ToFlexpricePaymentStatus()
 }
 
 // gatewayConnectionID is the payment's connection, else its gateway's connection in scope; nil when there is none.

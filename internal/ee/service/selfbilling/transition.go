@@ -2,6 +2,7 @@ package selfbilling
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -219,7 +220,7 @@ func (s *selfBillingService) restartTrial(ctx context.Context, t *tenant.Tenant,
 		}
 		if !usable {
 			return false, ierr.NewError("plan cannot start a trial on Flexprice Cloud").
-				WithHint("plan_id must be a plan on Flexprice Cloud with a USD monthly price; omit it to use the default plan").
+				WithHintf("plan_id must be a plan on Flexprice Cloud with a %s monthly price; omit it to use the default plan", strings.ToUpper(s.Config.Billing.BillingCurrency())).
 				WithReportableDetails(map[string]any{"plan_id": change.PlanID}).
 				Mark(ierr.ErrValidation)
 		}

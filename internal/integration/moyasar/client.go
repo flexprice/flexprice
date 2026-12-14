@@ -29,6 +29,8 @@ type MoyasarClient interface {
 	GetConnection(ctx context.Context) (*connection.Connection, error)
 	CreatePayment(ctx context.Context, req *CreatePaymentRequest) (*CreatePaymentResponse, error)
 	CreateInvoice(ctx context.Context, req *CreateInvoiceRequest) (*CreateInvoiceResponse, error)
+	GetInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error)
+	CancelInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error)
 	GetPayment(ctx context.Context, paymentID string) (*MoyasarPayment, error)
 	RefundPayment(ctx context.Context, paymentID string, amount int) (*RefundPaymentResponse, error)
 	VoidPayment(ctx context.Context, paymentID string) (*MoyasarPayment, error)
@@ -334,6 +336,72 @@ func (c *Client) CreateInvoice(ctx context.Context, req *CreateInvoiceRequest) (
 		"amount", invoice.Amount,
 		"url_present", invoice.URL != "")
 
+	return &invoice, nil
+}
+
+// GetInvoice retrieves an invoice (hosted payment page) by ID from Moyasar.
+func (c *Client) GetInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error) {
+	return c.invoiceRequest(ctx, http.MethodGet, "/invoices/"+invoiceID, invoiceID)
+}
+
+// CancelInvoice closes an invoice so its hosted page no longer accepts payment.
+func (c *Client) CancelInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error) {
+	return c.invoiceRequest(ctx, http.MethodPut, "/invoices/"+invoiceID+"/cancel", invoiceID)
+}
+
+func (c *Client) invoiceRequest(ctx context.Context, method, path, invoiceID string) (*CreateInvoiceResponse, error) {
+	config, err := c.GetMoyasarConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, method, BaseURL+path, nil)
+	if err != nil {
+		return nil, ierr.NewError("failed to create HTTP request").Mark(ierr.ErrInternal)
+	}
+	httpReq.SetBasicAuth(config.SecretKey, "")
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		c.logger.Error(ctx, "failed to call Moyasar invoice API", "error", err, "invoice_id", invoiceID, "method", method)
+		return nil, ierr.NewError("failed to call Moyasar invoice API").
+			WithHint("Unable to connect to Moyasar API").
+			Mark(ierr.ErrInternal)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, ierr.NewError("failed to read Moyasar response").Mark(ierr.ErrInternal)
+	}
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, ierr.NewError("invoice not found").
+			WithHint(fmt.Sprintf("Invoice %s not found in Moyasar", invoiceID)).
+			Mark(ierr.ErrNotFound)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var errResp ErrorResponse
+		if err := json.Unmarshal(respBody, &errResp); err == nil && errResp.Message != "" {
+			return nil, ierr.NewError(errResp.Message).
+				WithHint("Moyasar invoice request failed").
+				WithReportableDetails(map[string]interface{}{
+					"type":       errResp.Type,
+					"status":     resp.StatusCode,
+					"invoice_id": invoiceID,
+				}).
+				Mark(ierr.ErrHTTPClient)
+		}
+		return nil, ierr.NewError("Moyasar API error").
+			WithHint(fmt.Sprintf("HTTP status %d", resp.StatusCode)).
+			Mark(ierr.ErrHTTPClient)
+	}
+
+	var invoice CreateInvoiceResponse
+	if err := json.Unmarshal(respBody, &invoice); err != nil {
+		return nil, ierr.NewError("failed to parse Moyasar invoice response").Mark(ierr.ErrInternal)
+	}
 	return &invoice, nil
 }
 

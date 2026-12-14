@@ -1020,6 +1020,10 @@ type BillingConfig struct {
 	// PaymentProvider is the provider of Flexprice Cloud's trial-end checkout; empty means stripe.
 	PaymentProvider types.CheckoutPaymentProvider `mapstructure:"payment_provider"`
 
+	// Currency is what tenants are billed in; the plans' prices must be in it. Empty means usd.
+	// Customers already on Flexprice Cloud keep their billing currency and need updating before a change.
+	Currency string `mapstructure:"currency"`
+
 	// UsageLookbackHours is how many closed hours each usage push re-sends, so a missed run is recovered.
 	UsageLookbackHours int `mapstructure:"usage_lookback_hours" default:"6"`
 
@@ -1054,6 +1058,25 @@ func (c BillingConfig) CheckoutProvider() types.CheckoutPaymentProvider {
 		return types.CheckoutPaymentProviderStripe
 	}
 	return c.PaymentProvider
+}
+
+// BillingCurrency returns the lower-cased billing currency, defaulting to usd.
+func (c BillingConfig) BillingCurrency() string {
+	if c.Currency == "" {
+		return "usd"
+	}
+	return strings.ToLower(c.Currency)
+}
+
+// validateCurrency rejects an unknown billing currency; it applies only when self-billing is on.
+func (c BillingConfig) validateCurrency() error {
+	if !c.Enabled {
+		return nil
+	}
+	if _, ok := types.CURRENCY_CONFIG[c.BillingCurrency()]; !ok {
+		return fmt.Errorf("billing.currency %q is not a supported currency", c.Currency)
+	}
+	return nil
 }
 
 // hasSecureAPIHost reports whether APIHost is an https URL; plain http is allowed only for localhost.
@@ -1723,6 +1746,9 @@ func NewValidatedConfig() (*Configuration, error) {
 		return nil, err
 	}
 	if err := cfg.validateEmail(); err != nil {
+		return nil, err
+	}
+	if err := cfg.Billing.validateCurrency(); err != nil {
 		return nil, err
 	}
 	return cfg, nil

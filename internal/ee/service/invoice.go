@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/domain/payment"
 	"math"
 	"sort"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/payment"
 
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -2711,6 +2711,9 @@ func (s *invoiceService) SyncInvoiceToMoyasarIfEnabled(ctx context.Context, inv 
 	)
 	if err != nil {
 		return err
+	}
+	if syncResp == nil {
+		return nil // Already paid, nothing to collect
 	}
 
 	s.Logger.Info(ctx, "successfully synced invoice to Moyasar",

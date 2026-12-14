@@ -2,9 +2,9 @@ package service
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/api/dto"
 	"sort"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -37,6 +37,10 @@ var gatewayCapabilities = map[types.PaymentGatewayType][]types.IntegrationCapabi
 		types.IntegrationCapabilityListPaymentMethods,
 		types.IntegrationCapabilityAddPaymentMethod,
 		types.IntegrationCapabilityDeletePaymentMethod,
+	},
+	// Checkout only: charging saved cards is not supported yet.
+	types.PaymentGatewayTypeMoyasar: {
+		types.IntegrationCapabilityCheckout,
 	},
 	types.PaymentGatewayTypeNomod: {
 		types.IntegrationCapabilityPaymentLink,

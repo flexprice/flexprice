@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // Handler handles Moyasar webhook events
@@ -164,11 +165,8 @@ func (h *Handler) handleWebhookVerification(ctx context.Context, event *MoyasarW
 	)
 }
 
-// handlePaymentPaid dispatches payment_paid / payment_captured events.
-//
-// Priority:
-//  1. flexprice_payment_id in metadata → lifecycle-managed payment (CUSTOMER or INVOICE autopay)
-//  2. invoice_id in payment body      → Moyasar invoice-link flow (external / manual pay)
+// handlePaymentPaid dispatches payment_paid / payment_captured events. The order matters: a checkout's invoice_id
+// first, then flexprice_payment_id in metadata (lifecycle-managed), then any other invoice_id (external or manual pay).
 func (h *Handler) handlePaymentPaid(ctx context.Context, payment *moyasar.MoyasarPayment, environmentID string, services *ServiceDependencies) error {
 	h.logger.Info(ctx, "received payment_paid webhook",
 		"moyasar_payment_id", payment.ID,
@@ -177,6 +175,33 @@ func (h *Handler) handlePaymentPaid(ctx context.Context, payment *moyasar.Moyasa
 		"status", payment.Status,
 		"environment_id", environmentID,
 	)
+
+	if payment.IsPartialCapture() {
+		h.logger.Error(ctx, "moyasar payment is only partially captured, not recording success",
+			"error", "partial capture",
+			"moyasar_payment_id", payment.ID,
+			"amount", payment.Amount,
+			"captured_amount", payment.CapturedAmount)
+		return nil
+	}
+
+	checkoutPaymentID, err := h.checkoutPaymentID(ctx, payment)
+	if err != nil {
+		return err
+	}
+	if checkoutPaymentID != "" {
+		// The event type is only a trigger: act on a checkout payment only once Moyasar reports it settled.
+		if !payment.IsSettled() {
+			h.logger.Info(ctx, "checkout payment is not settled, ignoring payment_paid webhook",
+				"moyasar_payment_id", payment.ID,
+				"status", payment.Status)
+			return nil
+		}
+		handled, err := h.handleCheckoutSessionForPayment(ctx, checkoutPaymentID, payment, services)
+		if err != nil || handled {
+			return err
+		}
+	}
 
 	// Path 1: lifecycle-managed payment — flexprice_payment_id is the anchor
 	if payment.Metadata != nil {
@@ -221,6 +246,23 @@ func (h *Handler) handlePaymentLifecycle(ctx context.Context, payment *moyasar.M
 			"moyasar_currency", payment.Currency,
 			"expected_amount", flexpricePayment.Amount.String(),
 			"expected_currency", flexpricePayment.Currency,
+		)
+		h.returnMismatchedPayment(ctx, flexpricePaymentID, payment.ID)
+		return nil
+	}
+
+	// The metadata is set by the payer's client, so a checkout's payment must also be on the invoice created for it.
+	checkoutInvoiceID, err := h.checkoutInvoiceID(ctx, flexpricePaymentID)
+	if err != nil {
+		return err
+	}
+	if checkoutInvoiceID != "" && checkoutInvoiceID != payment.InvoiceID {
+		h.logger.Error(ctx, "moyasar payment is not on the invoice of its checkout, not recording success",
+			"error", "checkout invoice mismatch",
+			"flexprice_payment_id", flexpricePaymentID,
+			"moyasar_payment_id", payment.ID,
+			"moyasar_invoice_id", payment.InvoiceID,
+			"expected_moyasar_invoice_id", checkoutInvoiceID,
 		)
 		h.returnMismatchedPayment(ctx, flexpricePaymentID, payment.ID)
 		return nil
@@ -547,6 +589,16 @@ func (h *Handler) handlePaymentFailed(ctx context.Context, payment *moyasar.Moya
 		"status", payment.Status,
 	)
 
+	// A checkout invoice stays payable after a declined attempt; the session's expiry ends it.
+	checkoutPaymentID, err := h.checkoutPaymentID(ctx, payment)
+	if err != nil {
+		return err
+	}
+	if checkoutPaymentID != "" {
+		h.recordDeclinedCheckoutAttempt(ctx, checkoutPaymentID, payment, services)
+		return nil
+	}
+
 	flexpricePaymentID := payment.Metadata["flexprice_payment_id"]
 	if flexpricePaymentID == "" {
 		if payment.InvoiceID != "" {
@@ -556,6 +608,23 @@ func (h *Handler) handlePaymentFailed(ctx context.Context, payment *moyasar.Moya
 		h.logger.Info(ctx, "payment_failed has no known anchor, skipping", "moyasar_payment_id", payment.ID)
 		return nil
 	}
+
+	// This payment is not on a checkout invoice, so it cannot fail a checkout's payment whatever its metadata says.
+	checkoutInvoiceID, err := h.checkoutInvoiceID(ctx, flexpricePaymentID)
+	if err != nil {
+		return err
+	}
+	if checkoutInvoiceID != "" {
+		h.logger.Error(ctx, "failed moyasar payment is not on the invoice of its checkout, ignoring",
+			"error", "checkout invoice mismatch",
+			"flexprice_payment_id", flexpricePaymentID,
+			"moyasar_payment_id", payment.ID,
+			"moyasar_invoice_id", payment.InvoiceID,
+			"expected_moyasar_invoice_id", checkoutInvoiceID,
+		)
+		return nil
+	}
+
 	errorMessage := "payment failed"
 	if payment.Source != nil && payment.Source.Message != "" {
 		errorMessage = payment.Source.Message
@@ -580,4 +649,171 @@ func (h *Handler) handlePaymentFailed(ctx context.Context, payment *moyasar.Moya
 		"moyasar_payment_id", payment.ID,
 	)
 	return nil
+}
+
+// recordDeclinedCheckoutAttempt adds the declined attempt to the checkout's payment and leaves the payment open.
+func (h *Handler) recordDeclinedCheckoutAttempt(
+	ctx context.Context,
+	flexpricePaymentID string,
+	payment *moyasar.MoyasarPayment,
+	services *ServiceDependencies,
+) {
+	if payment.Status != string(moyasar.MoyasarPaymentStatusFailed) {
+		h.logger.Info(ctx, "checkout payment is not failed, ignoring payment_failed webhook",
+			"moyasar_payment_id", payment.ID,
+			"status", payment.Status)
+		return
+	}
+
+	req := dto.RecordAttemptRequest{
+		PaymentStatus:    types.PaymentStatusFailed,
+		GatewayAttemptID: payment.ID,
+	}
+	if payment.Source != nil && payment.Source.Message != "" {
+		req.ErrorMessage = payment.Source.Message
+		req.Details = &types.PaymentAttemptDetails{Error: &types.PaymentAttemptError{Reason: payment.Source.Message}}
+	}
+
+	if err := services.PaymentService.RecordAttempt(ctx, flexpricePaymentID, req); err != nil {
+		h.logger.Error(ctx, "failed to record declined checkout attempt",
+			"error", err,
+			"flexprice_payment_id", flexpricePaymentID,
+			"moyasar_payment_id", payment.ID)
+	}
+}
+
+// checkoutInvoiceID returns the Moyasar invoice a checkout created for this FlexPrice payment,
+// or "" when the payment is not a checkout's.
+func (h *Handler) checkoutInvoiceID(ctx context.Context, flexpricePaymentID string) (string, error) {
+	mappings, err := h.entityIntegrationMappingRepo.List(ctx, &types.EntityIntegrationMappingFilter{
+		QueryFilter:   types.NewDefaultQueryFilter(),
+		EntityType:    types.IntegrationEntityTypePayment,
+		EntityID:      flexpricePaymentID,
+		ProviderTypes: []string{string(types.CheckoutPaymentProviderMoyasar)},
+	})
+	if err != nil {
+		h.logger.Error(ctx, "failed to look up the checkout invoice of a payment",
+			"error", err,
+			"flexprice_payment_id", flexpricePaymentID)
+		return "", err
+	}
+	if len(mappings) == 0 {
+		return "", nil
+	}
+	return mappings[0].ProviderEntityID, nil
+}
+
+// checkoutPaymentID returns the FlexPrice payment a checkout created this payment's Moyasar
+// invoice for, or "" when the payment did not come through a checkout.
+func (h *Handler) checkoutPaymentID(ctx context.Context, payment *moyasar.MoyasarPayment) (string, error) {
+	if payment.InvoiceID == "" {
+		return "", nil
+	}
+
+	mappings, err := h.entityIntegrationMappingRepo.List(ctx, &types.EntityIntegrationMappingFilter{
+		QueryFilter:       types.NewDefaultQueryFilter(),
+		EntityType:        types.IntegrationEntityTypePayment,
+		ProviderTypes:     []string{string(types.CheckoutPaymentProviderMoyasar)},
+		ProviderEntityIDs: []string{payment.InvoiceID},
+	})
+	if err != nil {
+		h.logger.Error(ctx, "failed to look up checkout payment for Moyasar invoice",
+			"error", err,
+			"moyasar_invoice_id", payment.InvoiceID)
+		return "", err
+	}
+	if len(mappings) == 0 {
+		return "", nil
+	}
+	return mappings[0].EntityID, nil
+}
+
+// handleCheckoutSessionForPayment completes the pending checkout this payment settles, and
+// refunds a payment that arrived after its session ended. Returns false when the payment
+// has no checkout session.
+func (h *Handler) handleCheckoutSessionForPayment(
+	ctx context.Context,
+	flexpricePaymentID string,
+	payment *moyasar.MoyasarPayment,
+	services *ServiceDependencies,
+) (bool, error) {
+	session, err := h.findCheckoutSessionForPayment(ctx, flexpricePaymentID, services)
+	if err != nil {
+		h.logger.Error(ctx, "failed to look up checkout session for payment",
+			"error", err,
+			"flexprice_payment_id", flexpricePaymentID,
+			"moyasar_payment_id", payment.ID)
+		return false, err
+	}
+	if session == nil {
+		return false, nil
+	}
+
+	if session.CheckoutStatus == types.CheckoutStatusInitiated || session.CheckoutStatus == types.CheckoutStatusPending {
+		err := services.CheckoutSessionService.CompleteCheckoutSession(ctx, session.ID, &types.CheckoutProviderResult{
+			ProviderPaymentIntentID: payment.ID,
+		})
+		if err == nil {
+			return true, nil
+		}
+
+		// The session may have ended meanwhile, by expiry or a cancel that won the race: the payment is then late and refunded below.
+		current, getErr := services.CheckoutSessionService.Get(types.WithForceWriter(ctx), session.ID)
+		if getErr != nil {
+			h.logger.Error(ctx, "failed to reload checkout session after a failed completion",
+				"error", getErr,
+				"completion_error", err,
+				"session_id", session.ID,
+				"moyasar_payment_id", payment.ID)
+			return false, getErr
+		}
+		if !current.CheckoutStatus.IsTerminal() {
+			h.logger.Error(ctx, "failed to complete checkout session",
+				"error", err,
+				"session_id", session.ID,
+				"flexprice_payment_id", flexpricePaymentID,
+				"moyasar_payment_id", payment.ID)
+			return false, err
+		}
+		session = current
+	}
+
+	switch session.CheckoutStatus {
+	case types.CheckoutStatusExpired, types.CheckoutStatusFailed:
+		if err := h.paymentSvc.RefundLateCapturedPayment(ctx, flexpricePaymentID, payment, services.PaymentService); err != nil {
+			h.logger.Error(ctx, "failed to refund payment on an ended checkout, manual reconciliation required",
+				"error", err,
+				"flexprice_payment_id", flexpricePaymentID,
+				"moyasar_payment_id", payment.ID)
+		}
+	default:
+		h.logger.Info(ctx, "checkout session in non-actionable status, ignoring webhook",
+			"session_id", session.ID,
+			"session_status", session.CheckoutStatus,
+			"moyasar_payment_id", payment.ID)
+	}
+	return true, nil
+}
+
+func (h *Handler) findCheckoutSessionForPayment(
+	ctx context.Context,
+	flexpricePaymentID string,
+	services *ServiceDependencies,
+) (*dto.CheckoutSessionResponse, error) {
+	// A deleted checkout is ended and then archived, so a payment settling after deletion still finds it.
+	for _, status := range []types.Status{types.StatusPublished, types.StatusArchived} {
+		filter := types.NewDefaultCheckoutSessionFilter()
+		filter.CheckoutPaymentIDs = []string{flexpricePaymentID}
+		filter.Limit = lo.ToPtr(1)
+		filter.Status = lo.ToPtr(status)
+
+		sessions, err := services.CheckoutSessionService.List(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		if sessions != nil && len(sessions.Items) > 0 {
+			return sessions.Items[0], nil
+		}
+	}
+	return nil, nil
 }
