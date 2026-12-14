@@ -180,11 +180,8 @@ func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *t
 		if err != nil || sub == nil {
 			return false, err
 		}
-		switch sub.status {
-		case types.SubscriptionStatusTrialing:
+		if sub.status == types.SubscriptionStatusTrialing {
 			return false, s.client.ActivateTrial(ctx, sub.id)
-		case types.SubscriptionStatusIncomplete:
-			return false, s.client.ActivateSubscription(ctx, sub.id)
 		}
 		return false, nil
 

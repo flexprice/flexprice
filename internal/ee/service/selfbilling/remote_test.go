@@ -1269,17 +1269,6 @@ func TestRemoteClient_ActivateTrial(t *testing.T) {
 	})
 }
 
-func TestRemoteClient_ActivateSubscription(t *testing.T) {
-	f := newFakeCloud(map[string]string{})
-	c := newTestRemoteClient(t, f)
-
-	err := c.ActivateSubscription(context.Background(), "sub_1")
-	require.NoError(t, err)
-	require.Len(t, f.subUpdates, 1)
-	assert.Equal(t, "sub_1", f.subUpdates[0]["id"])
-	assert.Equal(t, "active", f.subUpdates[0]["status"])
-}
-
 func TestRemoteClient_CancelSubscription(t *testing.T) {
 	f := newFakeCloud(map[string]string{})
 	c := newTestRemoteClient(t, f)

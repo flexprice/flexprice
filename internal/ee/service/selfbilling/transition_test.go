@@ -356,36 +356,6 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Equal(t, active, alerts[0].ToStatus)
 	})
 
-	t.Run("trialing to active activates incomplete remote subscription on retry", func(t *testing.T) {
-		fc := newFakeClient()
-		fc.subs["us:t1"] = &remoteSubscription{id: "sub_inc", planID: "plan_1", status: types.SubscriptionStatusIncomplete}
-		s, d := newTestService(fc)
-		seedTenant(t, d, "t1", trialing)
-
-		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
-		require.NoError(t, err)
-		assert.Equal(t, active, got.InternalStatus)
-		assert.Empty(t, fc.activatedSubs)
-		assert.Equal(t, []string{"sub_inc"}, fc.activatedExistingSubs)
-		assert.Equal(t, types.SubscriptionStatusActive, fc.subs["us:t1"].status)
-		assert.Equal(t, 1, productionEnvs(t, d, "t1"))
-	})
-
-	t.Run("suspended to active activates incomplete remote subscription", func(t *testing.T) {
-		fc := newFakeClient()
-		fc.subs["us:t1"] = &remoteSubscription{id: "sub_inc", planID: "plan_1", status: types.SubscriptionStatusIncomplete}
-		s, d := newTestService(fc)
-		seedTenant(t, d, "t1", suspended)
-
-		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
-		require.NoError(t, err)
-		assert.Equal(t, active, got.InternalStatus)
-		assert.Empty(t, fc.activatedSubs)
-		assert.Equal(t, []string{"sub_inc"}, fc.activatedExistingSubs)
-		assert.Equal(t, types.SubscriptionStatusActive, fc.subs["us:t1"].status)
-		assert.Equal(t, 1, productionEnvs(t, d, "t1"))
-	})
-
 	t.Run("trialing to active leaves tenant unchanged when remote fails", func(t *testing.T) {
 		fc := newFakeClient()
 		fc.subs["us:t1"] = &remoteSubscription{id: "sub_trial", planID: "plan_1", status: types.SubscriptionStatusTrialing}

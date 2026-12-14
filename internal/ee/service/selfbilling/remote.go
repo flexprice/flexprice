@@ -228,12 +228,7 @@ func (c *remoteClient) ActivateTrial(ctx context.Context, subscriptionID string)
 	if err != nil {
 		return cloudErr(err)
 	}
-	return c.ActivateSubscription(ctx, subscriptionID)
-}
-
-// ActivateSubscription marks an existing subscription active on Flexprice Cloud.
-func (c *remoteClient) ActivateSubscription(ctx context.Context, subscriptionID string) error {
-	_, err := c.sdk.Subscriptions.UpdateSubscription(ctx, subscriptionID, sdktypes.UpdateSubscriptionRequest{
+	_, err = c.sdk.Subscriptions.UpdateSubscription(ctx, subscriptionID, sdktypes.UpdateSubscriptionRequest{
 		Status: lo.ToPtr(sdktypes.SubscriptionStatusActive),
 	})
 	return cloudErr(err)

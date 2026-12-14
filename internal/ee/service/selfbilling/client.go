@@ -40,9 +40,6 @@ type billingClient interface {
 	// ActivateTrial ends a trialing subscription immediately on its current plan without a checkout and marks it active.
 	ActivateTrial(ctx context.Context, subscriptionID string) error
 
-	// ActivateSubscription marks an existing subscription active on Flexprice Cloud.
-	ActivateSubscription(ctx context.Context, subscriptionID string) error
-
 	// CancelSubscription immediately cancels a subscription without generating a final invoice.
 	CancelSubscription(ctx context.Context, subscriptionID, reason string) error
 
