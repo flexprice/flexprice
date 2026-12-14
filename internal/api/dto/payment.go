@@ -15,7 +15,7 @@ import (
 // CreatePaymentRequest represents a request to create a payment
 type CreatePaymentRequest struct {
 	IdempotencyKey    string                       `json:"idempotency_key,omitempty"`
-	DestinationType   types.PaymentDestinationType `json:"destination_type" binding:"required"`
+	DestinationType   types.PaymentDestinationType `json:"destination_type" binding:"required" swaggertype:"string" enums:"INVOICE,CUSTOMER"`
 	DestinationID     string                       `json:"destination_id" binding:"required"`
 	PaymentMethodType types.PaymentMethodType      `json:"payment_method_type" binding:"required"`
 	PaymentMethodID   string                       `json:"payment_method_id"`
@@ -31,6 +31,9 @@ type CreatePaymentRequest struct {
 	GatewayOptions         *PaymentGatewayOptions `json:"gateway_options,omitempty"`
 	// PaymentTrigger marks a payment Flexprice created itself; only internal callers can set it.
 	PaymentTrigger string `json:"-"`
+	// BankTransactionID marks a payment a confirmed bank line writes: OFFLINE, recorded SUCCEEDED when it is created
+	// (the line keeps the day the money arrived) and never processed. Only bank-line confirm sets it.
+	BankTransactionID *string `json:"-"`
 }
 
 // PaymentGatewayOptions holds typed, per-gateway payment options. Adding
@@ -102,6 +105,9 @@ type UpdatePaymentRequest struct {
 	VoidedAt          *time.Time       `json:"voided_at,omitempty"`
 	RefundedAt        *time.Time       `json:"refunded_at,omitempty"`
 	ErrorMessage      *string          `json:"error_message,omitempty"`
+	// BankLineUndoFrom is set only by undoing a bank line's confirmation, with the status undo read the payment in: it
+	// lets a bank-line payment change status and marks it undone, and the update is a conflict if the payment moved since.
+	BankLineUndoFrom *types.PaymentStatus `json:"-"`
 }
 
 // RecordAttemptRequest captures the gateway's outcome for a single charge attempt.
@@ -140,6 +146,7 @@ type PaymentResponse struct {
 	PaymentGateway         *string                   `json:"payment_gateway,omitempty"`
 	GatewayPaymentID       *string                   `json:"gateway_payment_id,omitempty"`
 	GatewayTrackingID      *string                   `json:"gateway_tracking_id,omitempty"`
+	BankTransactionID      *string                   `json:"bank_transaction_id,omitempty"`
 	GatewayMetadata        types.Metadata            `json:"gateway_metadata,omitempty"`
 	PaymentURL             *string                   `json:"payment_url,omitempty"`
 	Metadata               types.Metadata            `json:"metadata,omitempty"`
@@ -150,13 +157,16 @@ type PaymentResponse struct {
 	ErrorMessage           *string                   `json:"error_message,omitempty"`
 	Attempts               []*PaymentAttemptResponse `json:"attempts,omitempty"`
 	InvoiceNumber          *string                   `json:"invoice_number,omitempty"`
-	TenantID               string                    `json:"tenant_id"`
-	SaveCardAndMakeDefault bool                      `json:"save_card_and_make_default"`
-	CreatedAt              time.Time                 `json:"created_at"`
-	UpdatedAt              time.Time                 `json:"updated_at"`
-	CreatedBy              string                    `json:"created_by"`
-	UpdatedBy              string                    `json:"updated_by"`
-	EnvironmentID          string                    `json:"environment_id"`
+	// CustomerID and CustomerName are the paying customer: the invoice's customer, or the customer paid.
+	CustomerID             *string   `json:"customer_id,omitempty"`
+	CustomerName           *string   `json:"customer_name,omitempty"`
+	TenantID               string    `json:"tenant_id"`
+	SaveCardAndMakeDefault bool      `json:"save_card_and_make_default"`
+	CreatedAt              time.Time `json:"created_at"`
+	UpdatedAt              time.Time `json:"updated_at"`
+	CreatedBy              string    `json:"created_by"`
+	UpdatedBy              string    `json:"updated_by"`
+	EnvironmentID          string    `json:"environment_id"`
 }
 
 func (p *PaymentResponse) ToPayment() *payment.Payment {
@@ -235,6 +245,7 @@ func NewPaymentResponse(p *payment.Payment) *PaymentResponse {
 		PaymentGateway:         p.PaymentGateway,
 		GatewayPaymentID:       p.GatewayPaymentID,
 		GatewayTrackingID:      p.GatewayTrackingID,
+		BankTransactionID:      p.BankTransactionID,
 		GatewayMetadata:        p.GatewayMetadata,
 		ConnectionID:           p.ConnectionID,
 		Metadata:               p.Metadata,
@@ -299,6 +310,11 @@ func (r *CreatePaymentRequest) ToPayment(ctx context.Context) (*payment.Payment,
 	// Validate currency
 	if err := types.ValidateCurrencyCode(r.Currency); err != nil {
 		return nil, err
+	}
+	if !r.Amount.Equal(types.RoundToCurrencyPrecision(r.Amount, r.Currency)) {
+		return nil, ierr.NewErrorf("amount %s has more decimals than %s allows", r.Amount, strings.ToUpper(r.Currency)).
+			WithHintf("Round each amount to %d decimal places", types.GetCurrencyPrecision(r.Currency)).
+			Mark(ierr.ErrValidation)
 	}
 
 	if err := r.GatewayOptions.Validate(r.PaymentMethodType, r.PaymentGateway); err != nil {
@@ -415,7 +431,31 @@ func (r *CreatePaymentRequest) ToPayment(ctx context.Context) (*payment.Payment,
 		p.TrackAttempts = true
 	}
 
+	if r.BankTransactionID != nil {
+		if err := r.validateBankLinePayment(); err != nil {
+			return nil, err
+		}
+		// The money is already in the bank: the payment is recorded settled as it is created.
+		p.BankTransactionID = r.BankTransactionID
+		p.PaymentStatus = types.PaymentStatusSucceeded
+		p.SucceededAt = lo.ToPtr(p.CreatedAt)
+	}
+
 	return p, nil
+}
+
+// validateBankLinePayment checks a bank-line payment is a recorded offline payment.
+func (r *CreatePaymentRequest) validateBankLinePayment() error {
+	if r.PaymentMethodType == types.PaymentMethodTypeOffline && !r.ProcessPayment {
+		return nil
+	}
+	return ierr.NewError("a bank-line payment is a recorded offline payment").
+		WithHint("Record a bank-line payment as OFFLINE and unprocessed").
+		WithReportableDetails(map[string]interface{}{
+			"payment_method_type": r.PaymentMethodType,
+			"process_payment":     r.ProcessPayment,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 // AllowedMethodsPerGateway lists the saved methods each gateway can charge; an empty gateway means Stripe.

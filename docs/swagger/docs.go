@@ -25220,7 +25220,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "destination_type": {
-                    "$ref": "#/definitions/types.PaymentDestinationType"
+                    "type": "string",
+                    "enum": [
+                        "INVOICE",
+                        "CUSTOMER"
+                    ]
                 },
                 "gateway_options": {
                     "$ref": "#/definitions/PaymentGatewayOptions"
@@ -30484,6 +30488,9 @@ const docTemplate = `{
                         "$ref": "#/definitions/PaymentAttemptResponse"
                     }
                 },
+                "bank_transaction_id": {
+                    "type": "string"
+                },
                 "connection_id": {
                     "description": "connection_id is the connection that took this payment; null when no gateway connection was used",
                     "type": "string"
@@ -30495,6 +30502,13 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "currency": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "description": "CustomerID and CustomerName are the paying customer: the invoice's customer, or the customer paid.",
+                    "type": "string"
+                },
+                "customer_name": {
                     "type": "string"
                 },
                 "destination_id": {

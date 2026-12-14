@@ -247,11 +247,10 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 	p.ConnectionID = connectionID
 
 	if err := s.PaymentRepo.Create(ctx, p); err != nil {
-		// Concurrent request already inserted with this key — return theirs.
-		// Gated on the idempotency-key conflict specifically: any other
-		// constraint violation is also ErrAlreadyExists, and re-fetching by a
-		// key that was never inserted would turn it into a misleading 404.
-		if payment.IsIdempotencyKeyConflict(err) {
+		// A concurrent request inserted this key: return theirs. Only on a key conflict (another violation re-fetched by
+		// key would be a misleading 404), and never for a bank line, whose keys are fresh per confirmation and whose
+		// caller applies the payment it gets back: returning another payment would apply that one twice.
+		if payment.IsIdempotencyKeyConflict(err) && p.BankTransactionID == nil {
 			existing, fetchErr := s.PaymentRepo.GetByIdempotencyKey(ctx, p.IdempotencyKey)
 			if fetchErr != nil {
 				// The row is gone or unreadable — report the original conflict
@@ -263,7 +262,7 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 		return nil, err
 	}
 
-	s.recordPaymentTransition(ctx, p, "")
+	s.recordPaymentSaved(ctx, p, "")
 
 	if req.ProcessPayment {
 		paymentProcessor := NewPaymentProcessorService(s.ServiceParams)
@@ -483,19 +482,79 @@ func (s *paymentService) GetPayment(ctx context.Context, req dto.GetPaymentReque
 	return s.paymentResponse(ctx, p)
 }
 
-// paymentResponse converts p and adds its invoice number.
+// paymentResponse converts p and adds its invoice number and customer.
 func (s *paymentService) paymentResponse(ctx context.Context, p *payment.Payment) (*dto.PaymentResponse, error) {
-	response := dto.NewPaymentResponse(p)
-	if p.DestinationType == types.PaymentDestinationTypeInvoice {
-		invoice, err := s.InvoiceRepo.Get(ctx, p.DestinationID)
+	responses, err := s.paymentResponses(ctx, []*payment.Payment{p})
+	if err != nil {
+		return nil, err
+	}
+	return responses[0], nil
+}
+
+// paymentResponses converts the payments and adds each one's invoice number and customer (the invoice's customer, or
+// the customer it pays), with one read per kind for the whole page.
+func (s *paymentService) paymentResponses(ctx context.Context, payments []*payment.Payment) ([]*dto.PaymentResponse, error) {
+	var invoiceIDs []string
+	for _, p := range payments {
+		if p.DestinationType == types.PaymentDestinationTypeInvoice {
+			invoiceIDs = append(invoiceIDs, p.DestinationID)
+		}
+	}
+
+	invoiceNumbers := map[string]*string{}
+	customerByDestination := map[string]string{}
+	if len(invoiceIDs) > 0 {
+		invoices, err := s.InvoiceRepo.List(ctx, &types.InvoiceFilter{QueryFilter: types.NewNoLimitQueryFilter(), InvoiceIDs: lo.Uniq(invoiceIDs)})
 		if err != nil {
 			return nil, err
 		}
-		if invoice.InvoiceNumber != nil {
-			response.InvoiceNumber = invoice.InvoiceNumber
+		for _, inv := range invoices {
+			invoiceNumbers[inv.ID] = inv.InvoiceNumber
+			customerByDestination[inv.ID] = inv.CustomerID
 		}
 	}
-	return response, nil
+
+	customerIDs := make([]string, len(payments))
+	for i, p := range payments {
+		if p.DestinationType == types.PaymentDestinationTypeCustomer {
+			customerIDs[i] = p.DestinationID
+			continue
+		}
+		customerIDs[i] = customerByDestination[p.DestinationID]
+	}
+	customerNames := map[string]string{}
+	if ids := lo.Uniq(lo.Compact(customerIDs)); len(ids) > 0 {
+		filter := types.NewNoLimitCustomerFilter()
+		filter.CustomerIDs = ids
+		customers, err := s.CustomerRepo.ListAll(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range customers {
+			customerNames[c.ID] = c.Name
+		}
+	}
+
+	responses := make([]*dto.PaymentResponse, len(payments))
+	for i, p := range payments {
+		response := dto.NewPaymentResponse(p)
+		if p.DestinationType == types.PaymentDestinationTypeInvoice {
+			response.InvoiceNumber = invoiceNumbers[p.DestinationID]
+		}
+		response.CustomerID = lo.EmptyableToPtr(customerIDs[i])
+		response.CustomerName = lo.EmptyableToPtr(customerNames[customerIDs[i]])
+		responses[i] = response
+	}
+	return responses, nil
+}
+
+// recordPaymentSaved is what follows a stored payment create (from "") or update: the transition metric and the
+// payment webhooks, which the publisher holds until the transaction commits.
+func (s *paymentService) recordPaymentSaved(ctx context.Context, p *payment.Payment, from types.PaymentStatus) {
+	s.recordPaymentTransition(ctx, p, from)
+	if from != "" {
+		s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, p.ID)
+	}
 }
 
 // recordPaymentTransition runs after every saved payment create (from "") or status change:
@@ -576,11 +635,26 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 	// so the lifecycle check and the update apply as one atomic step.
 	observedStatus := p.PaymentStatus
 
+	// Undo read the payment without a lock: a refund or void since then refuses the undo.
+	if req.BankLineUndoFrom != nil && observedStatus != *req.BankLineUndoFrom {
+		return nil, ierr.NewError("payment changed since it was read").
+			WithHint("This payment changed meanwhile; reload it and try again").
+			WithReportableDetails(map[string]interface{}{
+				"payment_id":     id,
+				"read_status":    *req.BankLineUndoFrom,
+				"current_status": observedStatus,
+			}).
+			Mark(ierr.ErrVersionConflict)
+	}
+
 	if req.PaymentStatus != nil {
 		// Payment status must follow the lifecycle: without this check the update
 		// API would accept any status for any payment, including settling one
 		// without the gateway ever being involved.
 		target := types.PaymentStatus(*req.PaymentStatus)
+		if target != p.PaymentStatus && p.BankTransactionID != nil && req.BankLineUndoFrom == nil {
+			return nil, errBankLinePayment(p)
+		}
 		if err := p.PaymentStatus.ValidateTransitionTo(target); err != nil {
 			return nil, err
 		}
@@ -689,7 +763,11 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 		p.ErrorMessage = req.ErrorMessage
 	}
 	if req.Metadata != nil {
-		p.Metadata = *req.Metadata
+		p.Metadata = bankLineMetadata(p, *req.Metadata)
+	}
+	if req.BankLineUndoFrom != nil {
+		// Leaves the payment out of the line's payments, so a later confirmation of the line starts afresh.
+		p.Metadata = lo.Assign(p.Metadata, types.Metadata{types.PaymentMetadataBankTransactionUndone: "true"})
 	}
 
 	// Conditioned on the status observed before any mutation, whether or not
@@ -700,12 +778,10 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 	if err := s.PaymentRepo.UpdateWithExpectedStatus(ctx, p, observedStatus); err != nil {
 		return nil, err // Repository already using ierr
 	}
-	s.recordPaymentTransition(ctx, p, observedStatus)
+	s.recordPaymentSaved(ctx, p, observedStatus)
 	if p.PaymentStatus != observedStatus {
-		postPaymentJournal(ctx, s.ServiceParams, p.ID)
+		PostPaymentJournal(ctx, s.ServiceParams, p.ID)
 	}
-
-	s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, p.ID)
 
 	return dto.NewPaymentResponse(p), nil
 }
@@ -904,41 +980,9 @@ func (s *paymentService) ListPayments(ctx context.Context, filter *types.Payment
 		return nil, err // Repository already using ierr
 	}
 
-	// Collect all invoice IDs from payments
-	invoiceIDs := make([]string, 0)
-	for _, p := range payments {
-		if p.DestinationType == types.PaymentDestinationTypeInvoice {
-			invoiceIDs = append(invoiceIDs, p.DestinationID)
-		}
-	}
-	invoiceIDs = lo.Uniq(invoiceIDs)
-
-	// Create a map of invoice ID to invoice number
-	invoiceNumberMap := make(map[string]*string)
-	if len(invoiceIDs) > 0 {
-		// Fetch all invoices in a single query
-		invoiceFilter := &types.InvoiceFilter{
-			QueryFilter: types.NewDefaultQueryFilter(),
-			InvoiceIDs:  invoiceIDs,
-		}
-		invoices, err := s.InvoiceRepo.List(ctx, invoiceFilter)
-		if err != nil {
-			return nil, err
-		}
-		for _, inv := range invoices {
-			invoiceNumberMap[inv.ID] = inv.InvoiceNumber
-		}
-	}
-
-	items := make([]*dto.PaymentResponse, len(payments))
-	for i, p := range payments {
-		response := dto.NewPaymentResponse(p)
-		if p.DestinationType == types.PaymentDestinationTypeInvoice {
-			if invoiceNumber, exists := invoiceNumberMap[p.DestinationID]; exists {
-				response.InvoiceNumber = invoiceNumber
-			}
-		}
-		items[i] = response
+	items, err := s.paymentResponses(ctx, payments)
+	if err != nil {
+		return nil, err
 	}
 
 	return &dto.ListPaymentsResponse{
@@ -963,6 +1007,9 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 	if err != nil {
 		return err // Repository already using ierr
 	}
+	if p.BankTransactionID != nil {
+		return errBankLinePayment(p)
+	}
 
 	// Payments that represent settled money movement must not be deletable:
 	// deleting one removes it from reconciliation views while the money it
@@ -982,6 +1029,30 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 	// payment that becomes non-deletable between the read and the write is not
 	// deleted on the strength of a stale check.
 	return s.PaymentRepo.DeleteWithExpectedStatus(ctx, id, p.PaymentStatus) // Repository already using ierr
+}
+
+// bankLineMetadata is a metadata edit with the bank-line undo marker kept as it was: only undoing the line sets it.
+func bankLineMetadata(p *payment.Payment, edited types.Metadata) types.Metadata {
+	if p.BankTransactionID == nil {
+		return edited
+	}
+	kept := lo.OmitByKeys(edited, []string{types.PaymentMetadataBankTransactionUndone})
+	if marker, ok := p.Metadata[types.PaymentMetadataBankTransactionUndone]; ok {
+		if kept == nil {
+			kept = types.Metadata{}
+		}
+		kept[types.PaymentMetadataBankTransactionUndone] = marker
+	}
+	return kept
+}
+
+// errBankLinePayment refuses a status change or delete on a payment a confirmed bank line wrote: only undoing the line
+// keeps the line and the invoice consistent.
+func errBankLinePayment(p *payment.Payment) error {
+	return ierr.NewError("this payment came from a bank line").
+		WithHint("This payment came from a bank line; undo the bank line instead.").
+		WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
+		Mark(ierr.ErrVersionConflict)
 }
 
 func (s *paymentService) publishSystemEvent(ctx context.Context, eventName types.WebhookEventName, paymentID string) {

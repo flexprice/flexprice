@@ -24,10 +24,16 @@ func NewInMemoryWebhookPublisher() *InMemoryWebhookPublisher {
 	return &InMemoryWebhookPublisher{}
 }
 
-func (p *InMemoryWebhookPublisher) PublishWebhook(_ context.Context, event *types.WebhookEvent) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.events = append(p.events, event)
+// PublishWebhook captures the event; inside a transaction, once it commits, as the real publisher sends it.
+func (p *InMemoryWebhookPublisher) PublishWebhook(ctx context.Context, event *types.WebhookEvent) error {
+	capture := func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.events = append(p.events, event)
+	}
+	if !types.RegisterPostCommit(ctx, capture) {
+		capture()
+	}
 	return nil
 }
 

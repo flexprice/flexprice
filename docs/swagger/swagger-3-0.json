@@ -26941,7 +26941,11 @@
             "type": "string"
           },
           "destination_type": {
-            "$ref": "#/components/schemas/types.PaymentDestinationType"
+            "type": "string",
+            "enum": [
+              "INVOICE",
+              "CUSTOMER"
+            ]
           },
           "gateway_options": {
             "$ref": "#/components/schemas/PaymentGatewayOptions"
@@ -31987,6 +31991,9 @@
               "$ref": "#/components/schemas/PaymentAttemptResponse"
             }
           },
+          "bank_transaction_id": {
+            "type": "string"
+          },
           "connection_id": {
             "type": "string",
             "description": "connection_id is the connection that took this payment; null when no gateway connection was used"
@@ -31999,6 +32006,13 @@
             "type": "string"
           },
           "currency": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "description": "CustomerID and CustomerName are the paying customer: the invoice's customer, or the customer paid."
+          },
+          "customer_name": {
             "type": "string"
           },
           "destination_id": {

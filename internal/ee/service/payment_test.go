@@ -487,6 +487,50 @@ func (s *PaymentServiceSuite) TestGetPayment_SkipGatewaySync() {
 	s.Equal(s.testData.invoice.InvoiceNumber, got.InvoiceNumber)
 }
 
+// Every payment on the list and detail names its customer: the invoice's, or the one it pays.
+func (s *PaymentServiceSuite) TestPaymentResponsesNameTheCustomer() {
+	ctx := s.GetContext()
+	other := &customer.Customer{ID: "cust_paid", ExternalID: "ext_paid", Name: "Paid Customer", BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, other))
+
+	tests := []struct {
+		id              string
+		destinationType types.PaymentDestinationType
+		destinationID   string
+		wantID          string
+		wantName        string
+	}{
+		{"pay_to_invoice", types.PaymentDestinationTypeInvoice, s.testData.invoice.ID, s.testData.customer.ID, "Test Customer"},
+		{"pay_to_customer", types.PaymentDestinationTypeCustomer, other.ID, other.ID, "Paid Customer"},
+		{"pay_to_missing_invoice", types.PaymentDestinationTypeInvoice, "inv_missing", "", ""},
+	}
+	for _, tt := range tests {
+		s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, &payment.Payment{
+			ID: tt.id, IdempotencyKey: tt.id, DestinationType: tt.destinationType, DestinationID: tt.destinationID,
+			PaymentMethodType: types.PaymentMethodTypeOffline, PaymentStatus: types.PaymentStatusSucceeded,
+			Amount: decimal.NewFromInt(10), Currency: "usd", BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+	}
+
+	list, err := s.service.ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	byID := lo.SliceToMap(list.Items, func(p *dto.PaymentResponse) (string, *dto.PaymentResponse) { return p.ID, p })
+	for _, tt := range tests {
+		s.Run(tt.id, func() {
+			listed := byID[tt.id]
+			s.Require().NotNil(listed)
+			s.Equal(tt.wantID, lo.FromPtr(listed.CustomerID))
+			s.Equal(tt.wantName, lo.FromPtr(listed.CustomerName))
+
+			got, err := s.service.GetPayment(ctx, dto.GetPaymentRequest{ID: tt.id, SkipGatewaySync: true})
+			s.Require().NoError(err)
+			s.Equal(tt.wantID, lo.FromPtr(got.CustomerID))
+			s.Equal(tt.wantName, lo.FromPtr(got.CustomerName))
+		})
+	}
+	s.Equal(s.testData.invoice.InvoiceNumber, byID["pay_to_invoice"].InvoiceNumber)
+}
+
 // TestCreatePayment_CustomerDestination_ValidatesCustomer covers the VAPT fix:
 // CUSTOMER destination must now verify the customer exists in this tenant/env,
 // so bogus/foreign customer_ids fail-fast at CreatePayment rather than producing
@@ -508,6 +552,19 @@ func (s *PaymentServiceSuite) TestCreatePayment_CustomerDestination_ValidatesCus
 		s.True(ierr.IsValidation(err), "expected validation-class error (not 500), got: %v", err)
 	})
 
+	s.Run("amount_finer_than_the_currency_rejected", func() {
+		req := &dto.CreatePaymentRequest{
+			DestinationType:   types.PaymentDestinationTypeCustomer,
+			DestinationID:     s.testData.customer.ID,
+			PaymentMethodType: types.PaymentMethodTypeCard,
+			Amount:            decimal.RequireFromString("12.345"),
+			Currency:          "usd",
+			ProcessPayment:    false,
+		}
+		_, err := s.service.CreatePayment(ctx, req)
+		s.True(ierr.IsValidation(err), "a third decimal on USD is refused, not rounded: %v", err)
+	})
+
 	s.Run("existing_customer_ok", func() {
 		req := &dto.CreatePaymentRequest{
 			DestinationType:   types.PaymentDestinationTypeCustomer,
@@ -522,6 +579,119 @@ func (s *PaymentServiceSuite) TestCreatePayment_CustomerDestination_ValidatesCus
 		s.Equal(types.PaymentDestinationTypeCustomer, resp.DestinationType)
 		s.Equal(s.testData.customer.ID, resp.DestinationID)
 	})
+}
+
+// A bank line's payment is recorded succeeded when it is created, and is never processed.
+func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
+
+	bankLine := func(destination types.PaymentDestinationType, destinationID, currency string) *dto.CreatePaymentRequest {
+		return &dto.CreatePaymentRequest{
+			IdempotencyKey:    types.GenerateUUID(),
+			DestinationType:   destination,
+			DestinationID:     destinationID,
+			PaymentMethodType: types.PaymentMethodTypeOffline,
+			Amount:            decimal.NewFromInt(40),
+			Currency:          currency,
+			BankTransactionID: lo.ToPtr("btxn_test"),
+		}
+	}
+	tests := []struct {
+		name    string
+		req     *dto.CreatePaymentRequest
+		wantErr func(error) bool
+	}{
+		{"a bank line pays an invoice", bankLine(types.PaymentDestinationTypeInvoice, s.testData.invoice.ID, "usd"), nil},
+		{"a processed bank-line payment is refused", func() *dto.CreatePaymentRequest {
+			req := bankLine(types.PaymentDestinationTypeInvoice, s.testData.invoice.ID, "usd")
+			req.ProcessPayment = true
+			return req
+		}(), ierr.IsValidation},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			resp, err := s.service.CreatePayment(ctx, tt.req)
+			if tt.wantErr != nil {
+				s.True(tt.wantErr(err), "%v", err)
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(types.PaymentStatusSucceeded, resp.PaymentStatus)
+			s.Equal(resp.CreatedAt, lo.FromPtr(resp.SucceededAt), "succeeded when recorded, not on the day the money arrived")
+			s.Equal("btxn_test", lo.FromPtr(resp.BankTransactionID))
+		})
+	}
+
+	listed, err := s.service.ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr("btxn_test")})
+	s.Require().NoError(err)
+	s.Len(listed.Items, 1, "the payments list filters by bank transaction")
+}
+
+// A bank line's keys are fresh per confirmation, so a key conflict is an error, never another payment to apply.
+func (s *PaymentServiceSuite) TestCreatePayment_BankLineKeyConflictIsAnError() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
+	req := func() *dto.CreatePaymentRequest {
+		return &dto.CreatePaymentRequest{
+			IdempotencyKey:    "btxn:conflict",
+			DestinationType:   types.PaymentDestinationTypeInvoice,
+			DestinationID:     s.testData.invoice.ID,
+			PaymentMethodType: types.PaymentMethodTypeOffline,
+			Amount:            decimal.NewFromInt(40),
+			Currency:          "usd",
+			BankTransactionID: lo.ToPtr("btxn_test"),
+		}
+	}
+	_, err := s.service.CreatePayment(ctx, req())
+	s.Require().NoError(err)
+
+	_, err = s.service.CreatePayment(ctx, req())
+	s.True(payment.IsIdempotencyKeyConflict(err), "%v", err)
+}
+
+// A bank line's payment changes status only as its line's confirmation is undone, and only from the status undo read.
+func (s *PaymentServiceSuite) TestUpdatePayment_BankLinePaymentStatus() {
+	ctx := s.GetContext()
+	tests := []struct {
+		name       string
+		undoFrom   *types.PaymentStatus
+		wantStatus types.PaymentStatus
+		wantErr    func(error) bool
+	}{
+		{"the payments API cannot void it", nil, types.PaymentStatusSucceeded, ierr.IsVersionConflict},
+		{"undo voids it and marks it undone", lo.ToPtr(types.PaymentStatusSucceeded), types.PaymentStatusVoided, nil},
+		{"undo from a status it no longer has is a conflict", lo.ToPtr(types.PaymentStatusPending), types.PaymentStatusSucceeded, ierr.IsVersionConflict},
+	}
+	for i, tt := range tests {
+		s.Run(tt.name, func() {
+			p := &payment.Payment{
+				ID:                fmt.Sprintf("pay_bank_line_%d", i),
+				IdempotencyKey:    fmt.Sprintf("bank-line-%d", i),
+				DestinationType:   types.PaymentDestinationTypeInvoice,
+				DestinationID:     s.testData.invoice.ID,
+				PaymentMethodType: types.PaymentMethodTypeOffline,
+				PaymentStatus:     types.PaymentStatusSucceeded,
+				Amount:            decimal.NewFromInt(40),
+				Currency:          "usd",
+				BankTransactionID: lo.ToPtr("btxn_test"),
+				BaseModel:         types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, p))
+
+			_, err := s.service.UpdatePayment(ctx, p.ID, dto.UpdatePaymentRequest{
+				PaymentStatus:    lo.ToPtr(string(types.PaymentStatusVoided)),
+				BankLineUndoFrom: tt.undoFrom,
+			})
+			if tt.wantErr != nil {
+				s.True(tt.wantErr(err), "%v", err)
+			} else {
+				s.Require().NoError(err)
+			}
+			stored, err := s.GetStores().PaymentRepo.Get(ctx, p.ID)
+			s.Require().NoError(err)
+			s.Equal(tt.wantStatus, stored.PaymentStatus)
+			s.Equal(tt.wantErr == nil, stored.Metadata[types.PaymentMetadataBankTransactionUndone] == "true")
+		})
+	}
 }
 
 // The VAPT finding: CreatePayment previously auto-generated its idempotency key
