@@ -77,7 +77,7 @@ type WorkflowRunFilter struct {
 	*TimeRangeFilter
 
 	WorkflowDefinitionID string              `form:"workflow_definition_id" json:"workflow_definition_id"`
-	RunStatus            []WorkflowRunStatus `form:"status" json:"status"`
+	RunStatus            []WorkflowRunStatus `form:"status" json:"status" collection_format:"csv"`
 }
 
 func NewWorkflowRunFilter() *WorkflowRunFilter {
