@@ -327,13 +327,7 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 
 	taskID := types.GenerateUUIDWithPrefix("schtask")
 
-	var jobConfig *types.S3JobConfig
-	var err error
-	if req.ConnectionID == "" {
-		jobConfig, err = s.flexpriceJobConfig(ctx, req, taskID)
-	} else {
-		jobConfig, err = s.connectionJobConfig(ctx, req)
-	}
+	jobConfig, destinations, err := s.createStorage(ctx, req, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -357,6 +351,10 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 		UpdatedAt:     now,
 		CreatedBy:     types.GetUserID(ctx),
 		UpdatedBy:     types.GetUserID(ctx),
+	}
+
+	if destinations != nil {
+		task.SetDestinations(destinations, jobConfig)
 	}
 
 	if req.Enabled && s.scheduler != nil && task.UsesTemporal() {
@@ -531,7 +529,7 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 		}
 	}
 
-	if req.Name != nil || req.Schedule != nil || req.EmailConfig != nil {
+	if req.Name != nil || req.Schedule != nil || req.EmailConfig != nil || req.Destinations != nil {
 		if err := s.updateExportSettings(ctx, task, req); err != nil {
 			return nil, err
 		}
@@ -837,6 +835,7 @@ func (s *scheduledTaskService) GetCapabilities(_ context.Context) *dto.Scheduled
 			Available:     s.config.ExportEmailAvailable(),
 			MaxRecipients: types.MaxExportEmailRecipients,
 		},
-		CustomerFilter: s.config.Exports.CustomerFilterEnabled,
+		CustomerFilter:   s.config.Exports.CustomerFilterEnabled,
+		MultiDestination: s.config.Exports.MultiDestinationEnabled,
 	}
 }

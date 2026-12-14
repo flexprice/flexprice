@@ -108,9 +108,14 @@ type exportConnRepoFake struct {
 	connection.Repository
 	conn *connection.Connection
 	err  error
+	// Looked up by id before conn.
+	byID map[string]*connection.Connection
 }
 
-func (c exportConnRepoFake) Get(context.Context, string) (*connection.Connection, error) {
+func (c exportConnRepoFake) Get(_ context.Context, id string) (*connection.Connection, error) {
+	if found, ok := c.byID[id]; ok {
+		return found, nil
+	}
 	return c.conn, c.err
 }
 
@@ -788,7 +793,7 @@ func TestConnectionJobConfig(t *testing.T) {
 				tt.cfg(s.config)
 			}
 
-			got, err := s.connectionJobConfig(exportCtx(), dto.CreateScheduledTaskRequest{
+			got, _, err := s.connectionJobConfig(exportCtx(), dto.CreateScheduledTaskRequest{
 				ConnectionID: "conn_1",
 				EntityType:   types.ScheduledTaskEntityTypeInvoice,
 				JobConfig:    tt.job,
@@ -850,10 +855,7 @@ func TestFlexpriceJobConfig(t *testing.T) {
 				tt.cfg(s.config)
 			}
 
-			got, err := s.flexpriceJobConfig(exportCtx(), dto.CreateScheduledTaskRequest{
-				EntityType: types.ScheduledTaskEntityTypeInvoice,
-				JobConfig:  tt.job,
-			}, "st_9")
+			got, err := s.flexpriceJobConfig(exportCtx(), types.ScheduledTaskEntityTypeInvoice, tt.job, "st_9")
 			if tt.wantIs != nil {
 				require.ErrorIs(t, err, tt.wantIs)
 				return
@@ -1250,4 +1252,181 @@ func TestGetAndListScheduledTasks(t *testing.T) {
 			require.Equal(t, "conn_1", repo.listed.ConnectionID)
 		})
 	}
+}
+
+func publishedS3Conn(id string) *connection.Connection {
+	return &connection.Connection{
+		ID:           id,
+		ProviderType: types.SecretProviderS3,
+		BaseModel:    types.BaseModel{Status: types.StatusPublished},
+	}
+}
+
+func destService(repo *exportRepoFake, probed *[]string) *scheduledTaskService {
+	s := newExportService(repo, &exportTemporalFake{})
+	s.config.Exports.MultiDestinationEnabled = true
+	s.connectionRepo = exportConnRepoFake{byID: map[string]*connection.Connection{
+		"c1":      publishedS3Conn("c1"),
+		"c2":      publishedS3Conn("c2"),
+		"managed": managedS3Conn(),
+		"gcs": func() *connection.Connection {
+			c := publishedS3Conn("gcs")
+			c.ProviderType = types.SecretProviderGCS
+			return c
+		}(),
+	}}
+	s.storageResolver = exportResolverFake{
+		provider:    storage.ProviderS3,
+		exportStore: exportStorageFake{writtenKeys: probed},
+	}
+	return s
+}
+
+func dest(connectionID, bucket string) types.ExportDestination {
+	return types.ExportDestination{ConnectionID: connectionID, Bucket: bucket, Region: "us-east-1"}
+}
+
+func TestCreate_Destinations(t *testing.T) {
+	legacyJob := &types.S3JobConfig{Bucket: "b", Region: "r", KeyPrefix: "p"}
+	tests := []struct {
+		name         string
+		flagOff      bool
+		req          dto.CreateScheduledTaskRequest
+		wantErr      bool
+		wantDests    int
+		wantConn     string
+		wantNilDests bool
+	}{
+		{
+			name:      "two destinations flag on",
+			req:       dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")}},
+			wantDests: 2, wantConn: "c1",
+		},
+		{
+			name:    "two destinations flag off",
+			flagOff: true,
+			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")}},
+			wantErr: true,
+		},
+		{
+			name:    "both shapes",
+			req:     dto.CreateScheduledTaskRequest{ConnectionID: "c1", JobConfig: legacyJob, Destinations: []types.ExportDestination{dest("c2", "b2")}},
+			wantErr: true,
+		},
+		{
+			name:      "legacy shape",
+			req:       dto.CreateScheduledTaskRequest{ConnectionID: "c1", JobConfig: legacyJob},
+			wantDests: 1, wantConn: "c1",
+		},
+		{
+			name:         "managed legacy",
+			req:          dto.CreateScheduledTaskRequest{ConnectionID: "managed", JobConfig: &types.S3JobConfig{}},
+			wantNilDests: true, wantConn: "managed",
+		},
+		{
+			name:    "gcs destination",
+			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("gcs", "b1")}},
+			wantErr: true,
+		},
+		{
+			name:    "managed destination",
+			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("managed", "b1")}},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &exportRepoFake{}
+			var probed []string
+			s := destService(repo, &probed)
+			s.config.Exports.MultiDestinationEnabled = !tt.flagOff
+			tt.req.EntityType = types.ScheduledTaskEntityTypeInvoice
+			tt.req.Interval = types.ScheduledTaskIntervalManual
+
+			resp, err := s.CreateScheduledTask(exportCtx(), tt.req)
+			if tt.wantErr {
+				require.Error(t, err)
+				require.Nil(t, repo.created)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.wantConn, repo.created.ConnectionID)
+			if tt.wantNilDests {
+				require.Nil(t, repo.created.Destinations)
+				return
+			}
+			require.Len(t, repo.created.Destinations, tt.wantDests)
+			require.Len(t, resp.Destinations, tt.wantDests)
+			require.Len(t, probed, tt.wantDests)
+		})
+	}
+
+	t.Run("legacy shape equals converted job config", func(t *testing.T) {
+		repo := &exportRepoFake{}
+		s := destService(repo, nil)
+		_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
+			ConnectionID: "c1", JobConfig: &types.S3JobConfig{Bucket: "b", Region: "r", KeyPrefix: "p"},
+			EntityType: types.ScheduledTaskEntityTypeInvoice, Interval: types.ScheduledTaskIntervalManual,
+		})
+		require.NoError(t, err)
+		want := types.ExportDestination{
+			ConnectionID: "c1", Bucket: "b", Region: "r", KeyPrefix: "p",
+			Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3,
+		}
+		require.Equal(t, []types.ExportDestination{want}, repo.created.Destinations)
+	})
+}
+
+func TestUpdate_Destinations(t *testing.T) {
+	existing := types.ExportDestination{
+		ConnectionID: "c1", Bucket: "b1", Region: "us-east-1",
+		Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3,
+	}
+	row := func() *scheduledtask.ScheduledTask {
+		task := scheduledRow(nil)
+		task.Interval = types.ScheduledTaskIntervalManual
+		task.SetDestinations([]types.ExportDestination{existing}, nil)
+		return task
+	}
+	tests := []struct {
+		name       string
+		dests      []types.ExportDestination
+		wantProbes int
+		wantConn   string
+		wantLen    int
+	}{
+		{name: "clear destinations", dests: []types.ExportDestination{}, wantConn: "", wantLen: 0},
+		{name: "unchanged skips probe", dests: []types.ExportDestination{dest("c1", "b1")}, wantConn: "c1", wantLen: 1},
+		{
+			name:       "added destination probes once",
+			dests:      []types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")},
+			wantProbes: 1, wantConn: "c1", wantLen: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &exportRepoFake{task: row()}
+			var probed []string
+			s := destService(repo, &probed)
+
+			resp, err := s.UpdateScheduledTask(exportCtx(), "st_1", dto.UpdateScheduledTaskRequest{Destinations: &tt.dests})
+			require.NoError(t, err)
+			require.Len(t, probed, tt.wantProbes)
+			require.Equal(t, tt.wantConn, repo.settings.ConnectionID)
+			require.Len(t, repo.settings.Destinations, tt.wantLen)
+			require.NotNil(t, repo.settings.Destinations)
+			require.Equal(t, tt.wantLen == 0, repo.settings.IsManagedCopy())
+			require.Len(t, resp.Destinations, tt.wantLen)
+		})
+	}
+}
+
+func TestResponse_LegacyRowHasOneDestination(t *testing.T) {
+	task := scheduledRow(nil)
+	task.ConnectionID = "c1"
+	task.JobConfig = &types.S3JobConfig{Bucket: "b", Region: "r", Provider: types.SecretProviderS3}
+
+	resp := dto.ToScheduledTaskResponse(task)
+	require.Len(t, resp.Destinations, 1)
+	require.Equal(t, "c1", resp.Destinations[0].ConnectionID)
 }

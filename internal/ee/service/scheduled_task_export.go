@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/flexprice/flexprice/internal/clock"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -15,20 +16,20 @@ import (
 
 const runNowRollbackTimeout = 10 * time.Second
 
-// connectionJobConfig validates connection-backed job config.
-func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.CreateScheduledTaskRequest) (*types.S3JobConfig, error) {
+// connectionJobConfig validates connection-backed job config; managed reports a Flexprice-managed connection.
+func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.CreateScheduledTaskRequest) (jobConfig *types.S3JobConfig, managed bool, err error) {
 	tenantID := types.GetTenantID(ctx)
 	envID := types.GetEnvironmentID(ctx)
 
 	conn, err := s.connectionRepo.Get(ctx, req.ConnectionID)
 	if err != nil {
 		s.logger.Error(ctx, "failed to get connection", "connection_id", req.ConnectionID, "error", err)
-		return nil, ierr.WithError(err).
+		return nil, false, ierr.WithError(err).
 			WithHint("Connection not found").
 			Mark(ierr.ErrNotFound)
 	}
 
-	jobConfig := req.JobConfig
+	jobConfig = req.JobConfig
 	isManaged := conn.SyncConfig != nil && conn.SyncConfig.Storage != nil && conn.SyncConfig.Storage.IsFlexpriceManaged
 
 	if conn.ProviderType == types.SecretProviderGCS && isManaged {
@@ -37,17 +38,17 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 			"tenant_id", tenantID)
 
 		if req.JobConfig == nil {
-			return nil, ierr.NewError("job config is required for flexprice-managed GCS").
+			return nil, false, ierr.NewError("job config is required for flexprice-managed GCS").
 				WithHint("Storage job configuration must be provided").
 				Mark(ierr.ErrValidation)
 		}
 
 		if err := req.JobConfig.Compression.Validate(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
 		if err := s.config.FlexpriceGCSExports.Validate(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
 		jobConfig = &types.S3JobConfig{
@@ -62,7 +63,7 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 		}
 
 		if err := jobConfig.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
 		s.logger.Info(ctx, "populated job config for flexprice-managed GCS",
@@ -77,14 +78,14 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 			"tenant_id", tenantID)
 
 		if req.JobConfig == nil {
-			return nil, ierr.NewError("job config is required for flexprice-managed S3").
+			return nil, false, ierr.NewError("job config is required for flexprice-managed S3").
 				WithHint("S3 job configuration must be provided").
 				Mark(ierr.ErrValidation)
 		}
 
 		if err := req.JobConfig.ValidateForFlexpriceManaged(); err != nil {
 			s.logger.Error(ctx, "invalid job config for flexprice-managed S3", "error", err)
-			return nil, err
+			return nil, false, err
 		}
 
 		jobConfig = &types.S3JobConfig{
@@ -114,14 +115,14 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 
 		if err := jobConfig.Validate(); err != nil {
 			s.logger.Error(ctx, "invalid populated job config for flexprice-managed S3", "error", err)
-			return nil, err
+			return nil, false, err
 		}
 		if err := jobConfig.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	} else {
 		if conn.ProviderType == types.SecretProviderGCS {
-			return nil, ierr.NewError("custom GCS storage is not supported").
+			return nil, false, ierr.NewError("custom GCS storage is not supported").
 				WithHint("Only Flexprice-managed GCS storage is supported").
 				Mark(ierr.ErrValidation)
 		}
@@ -130,10 +131,10 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 		}
 		if err := req.JobConfig.Validate(); err != nil {
 			s.logger.Error(ctx, "invalid job config for custom S3 connection", "error", err)
-			return nil, err
+			return nil, false, err
 		}
 		if err := req.JobConfig.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		jobConfig = req.JobConfig
 	}
@@ -142,38 +143,45 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 	if err != nil {
 		s.logger.Error(ctx, "export storage is not resolvable for scheduled task",
 			"error", err, "connection_id", req.ConnectionID)
-		return nil, err
+		return nil, false, err
 	}
 
-	// Probe customer buckets before saving.
 	if !isManaged {
-		probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		if err := exportStorage.ValidateConnection(probeCtx); err != nil {
-			s.logger.Error(ctx, "export bucket is not reachable with the connection's credentials",
-				"connection_id", req.ConnectionID,
-				"bucket", jobConfig.Bucket,
-				"region", jobConfig.Region,
-				"error", err)
-			return nil, err
-		}
-
-		markerKey := storage.ObjectKey(jobConfig.KeyPrefix, string(req.EntityType), "flexprice-write-check", "txt", false)
-		if err := exportStorage.ValidateWrite(probeCtx, markerKey); err != nil {
-			s.logger.Error(ctx, "export bucket is not writable with the connection's credentials",
-				"connection_id", req.ConnectionID,
-				"bucket", jobConfig.Bucket,
-				"key", markerKey,
-				"error", err)
-			return nil, err
+		if err := s.probeExportStorage(ctx, req.ConnectionID, jobConfig, string(req.EntityType), exportStorage); err != nil {
+			return nil, false, err
 		}
 	}
 
-	return jobConfig, nil
+	return jobConfig, isManaged, nil
 }
 
-// flexpriceJobConfig targets the Flexprice bucket.
-func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, req dto.CreateScheduledTaskRequest, taskID string) (*types.S3JobConfig, error) {
+// probeExportStorage proves a customer bucket is reachable and writable.
+func (s *scheduledTaskService) probeExportStorage(ctx context.Context, connectionID string, jobConfig *types.S3JobConfig, entitySegment string, exportStorage storage.Storage) error {
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := exportStorage.ValidateConnection(probeCtx); err != nil {
+		s.logger.Error(ctx, "export bucket is not reachable with the connection's credentials",
+			"connection_id", connectionID,
+			"bucket", jobConfig.Bucket,
+			"region", jobConfig.Region,
+			"error", err)
+		return err
+	}
+
+	markerKey := storage.ObjectKey(jobConfig.KeyPrefix, entitySegment, "flexprice-write-check", "txt", false)
+	if err := exportStorage.ValidateWrite(probeCtx, markerKey); err != nil {
+		s.logger.Error(ctx, "export bucket is not writable with the connection's credentials",
+			"connection_id", connectionID,
+			"bucket", jobConfig.Bucket,
+			"key", markerKey,
+			"error", err)
+		return err
+	}
+	return nil
+}
+
+// flexpriceJobConfig targets the Flexprice bucket; file carries compression and metadata.
+func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, entityType types.ScheduledTaskEntityType, file *types.S3JobConfig, taskID string) (*types.S3JobConfig, error) {
 	store, err := s.storageResolver.ForPlatform(ctx, storage.PurposeExport)
 	if err != nil {
 		return nil, err
@@ -182,9 +190,9 @@ func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, req dto.C
 	jobConfig := &types.S3JobConfig{
 		KeyPrefix: storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx)) + taskID,
 	}
-	if req.JobConfig != nil {
-		jobConfig.Compression = req.JobConfig.Compression
-		jobConfig.ExportMetadataFields = req.JobConfig.ExportMetadataFields
+	if file != nil {
+		jobConfig.Compression = file.Compression
+		jobConfig.ExportMetadataFields = file.ExportMetadataFields
 	}
 	if jobConfig.Compression == "" {
 		jobConfig.Compression = types.S3CompressionTypeNone
@@ -206,10 +214,110 @@ func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, req dto.C
 		}
 	}
 
-	if err := jobConfig.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
+	if err := jobConfig.ExportMetadataFields.ValidateAndDefault(entityType); err != nil {
 		return nil, err
 	}
 	return jobConfig, nil
+}
+
+// createStorage resolves the file config and destinations; nil destinations keep the legacy shape.
+func (s *scheduledTaskService) createStorage(ctx context.Context, req dto.CreateScheduledTaskRequest, taskID string) (*types.S3JobConfig, []types.ExportDestination, error) {
+	if len(req.Destinations) > 0 {
+		file := &types.S3JobConfig{Compression: types.S3CompressionTypeNone}
+		if req.JobConfig != nil {
+			file.Compression = req.JobConfig.Compression
+			file.ExportMetadataFields = req.JobConfig.ExportMetadataFields
+		}
+		if file.Compression == "" {
+			file.Compression = types.S3CompressionTypeNone
+		}
+		if err := file.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
+			return nil, nil, err
+		}
+
+		dests, err := s.resolveDestinations(ctx, req.Destinations, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		return file, dests, nil
+	}
+
+	if req.ConnectionID == "" {
+		jobConfig, err := s.flexpriceJobConfig(ctx, req.EntityType, req.JobConfig, taskID)
+		return jobConfig, nil, err
+	}
+
+	jobConfig, managed, err := s.connectionJobConfig(ctx, req)
+	if err != nil || managed {
+		return jobConfig, nil, err
+	}
+	return jobConfig, []types.ExportDestination{types.DestinationFromJobConfig(req.ConnectionID, jobConfig, jobConfig.Provider)}, nil
+}
+
+// resolveDestinations validates destinations and probes those not in previous.
+func (s *scheduledTaskService) resolveDestinations(ctx context.Context, dests []types.ExportDestination, previous []types.ExportDestination) ([]types.ExportDestination, error) {
+	if len(dests) > 1 && !s.config.Exports.MultiDestinationEnabled {
+		return nil, ierr.NewError("multiple destinations are not enabled").
+			WithHint("An export can have one destination for now.").
+			Mark(ierr.ErrValidation)
+	}
+
+	resolved := make([]types.ExportDestination, 0, len(dests))
+	for _, dest := range dests {
+		conn, err := s.connectionRepo.Get(ctx, dest.ConnectionID)
+		if err != nil {
+			s.logger.Error(ctx, "failed to get connection", "connection_id", dest.ConnectionID, "error", err)
+			return nil, ierr.WithError(err).
+				WithHint("Connection not found").
+				Mark(ierr.ErrNotFound)
+		}
+		if conn.Status != types.StatusPublished {
+			return nil, ierr.NewError("connection is not active").
+				WithHint("Choose a published storage connection").
+				WithReportableDetails(map[string]interface{}{"connection_id": dest.ConnectionID}).
+				Mark(ierr.ErrValidation)
+		}
+		if conn.SyncConfig != nil && conn.SyncConfig.Storage != nil && conn.SyncConfig.Storage.IsFlexpriceManaged {
+			return nil, ierr.NewError("Flexprice-managed storage cannot be a destination").
+				WithHint("Remove destinations to export to Flexprice storage.").
+				WithReportableDetails(map[string]interface{}{"connection_id": dest.ConnectionID}).
+				Mark(ierr.ErrValidation)
+		}
+		if conn.ProviderType != types.SecretProviderS3 {
+			return nil, ierr.NewError("custom GCS storage is not supported").
+				WithHint("Only Flexprice-managed GCS storage is supported").
+				Mark(ierr.ErrValidation)
+		}
+
+		cfg := dest.JobConfig(nil)
+		cfg.Provider = conn.ProviderType
+		if err := cfg.Validate(); err != nil {
+			return nil, err
+		}
+		resolved = append(resolved, types.DestinationFromJobConfig(dest.ConnectionID, cfg, conn.ProviderType))
+	}
+
+	if err := types.ValidateDestinations(resolved); err != nil {
+		return nil, err
+	}
+
+	for _, dest := range resolved {
+		if slices.Contains(previous, dest) {
+			continue
+		}
+
+		cfg := dest.JobConfig(nil)
+		exportStorage, err := s.storageResolver.ForConnectionExport(ctx, dest.ConnectionID, cfg)
+		if err != nil {
+			s.logger.Error(ctx, "export storage is not resolvable for destination",
+				"error", err, "connection_id", dest.ConnectionID)
+			return nil, err
+		}
+		if err := s.probeExportStorage(ctx, dest.ConnectionID, cfg, "export", exportStorage); err != nil {
+			return nil, err
+		}
+	}
+	return resolved, nil
 }
 
 // updateExportSettings applies name, schedule.
@@ -229,6 +337,22 @@ func (s *scheduledTaskService) updateExportSettings(ctx context.Context, task *s
 		}
 	}
 
+	var destinations []types.ExportDestination
+	var flexprice *types.S3JobConfig
+	if req.Destinations != nil {
+		var err error
+		destinations, err = s.resolveDestinations(ctx, *req.Destinations, task.ResolvedDestinations())
+		if err != nil {
+			return err
+		}
+		if len(destinations) == 0 {
+			flexprice, err = s.flexpriceJobConfig(ctx, task.EntityType, task.JobConfig, task.ID)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
 	previous := *task
 	scheduleChanged := req.Schedule != nil && !reflect.DeepEqual(task.Schedule, req.Schedule)
 	if req.Name != nil {
@@ -239,6 +363,9 @@ func (s *scheduledTaskService) updateExportSettings(ctx context.Context, task *s
 	}
 	if req.EmailConfig != nil {
 		task.EmailConfig = emailConfigOrNil(req.EmailConfig)
+	}
+	if req.Destinations != nil {
+		task.SetDestinations(destinations, flexprice)
 	}
 	task.UpdatedBy = types.GetUserID(ctx)
 

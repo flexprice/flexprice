@@ -13,7 +13,9 @@ import (
 
 // CreateScheduledTaskRequest represents a request to create a scheduled task
 type CreateScheduledTaskRequest struct {
-	ConnectionID string                        `json:"connection_id,omitempty"`
+	ConnectionID string `json:"connection_id,omitempty"`
+	// Storage targets; excludes connection_id.
+	Destinations []types.ExportDestination     `json:"destinations,omitempty"`
 	Name         string                        `json:"name,omitempty"`
 	EntityType   types.ScheduledTaskEntityType `json:"entity_type" binding:"required" validate:"required"`
 	Interval     types.ScheduledTaskInterval   `json:"interval" binding:"required" validate:"required" enums:"hourly,daily,weekly,monthly,manual"`
@@ -85,6 +87,12 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 		if err := r.validateReportSource(); err != nil {
 			return err
 		}
+	}
+
+	if r.ConnectionID != "" && len(r.Destinations) > 0 {
+		return ierr.NewError("connection_id and destinations are mutually exclusive").
+			WithHint("Send destinations, or connection_id with job_config").
+			Mark(ierr.ErrValidation)
 	}
 
 	if r.ConnectionID != "" {
@@ -198,13 +206,15 @@ type UpdateScheduledTaskRequest struct {
 	Schedule *types.ExportSchedule `json:"schedule,omitempty"`
 	// Absent keeps; empty clears; daily/weekly/monthly/manual only.
 	EmailConfig *types.ExportEmailConfig `json:"email_config,omitempty"`
+	// Absent keeps; empty goes to Flexprice storage; a list replaces.
+	Destinations *[]types.ExportDestination `json:"destinations,omitempty"`
 }
 
 // Validate validates the update request
 func (r *UpdateScheduledTaskRequest) Validate() error {
-	if r.Enabled == nil && r.Name == nil && r.Schedule == nil && r.EmailConfig == nil {
+	if r.Enabled == nil && r.Name == nil && r.Schedule == nil && r.EmailConfig == nil && r.Destinations == nil {
 		return ierr.NewError("no fields to update").
-			WithHint("Provide enabled, name, schedule or email_config").
+			WithHint("Provide enabled, name, schedule, email_config or destinations").
 			Mark(ierr.ErrValidation)
 	}
 	if r.Name != nil && len(*r.Name) > maxScheduledTaskNameLength {
@@ -226,6 +236,8 @@ type ScheduledTaskCapabilitiesResponse struct {
 	Email ExportEmailCapability `json:"email"`
 	// CustomerFilter is true when customer_filter exports are enabled.
 	CustomerFilter bool `json:"customer_filter"`
+	// MultiDestination is true when exports may have several destinations.
+	MultiDestination bool `json:"multi_destination"`
 }
 
 // ScheduledTaskResponse represents a scheduled task response
@@ -234,6 +246,7 @@ type ScheduledTaskResponse struct {
 	TenantID      string                        `json:"tenant_id"`
 	EnvironmentID string                        `json:"environment_id"`
 	ConnectionID  string                        `json:"connection_id"`
+	Destinations  []types.ExportDestination     `json:"destinations"`
 	EntityType    types.ScheduledTaskEntityType `json:"entity_type"`
 	Interval      types.ScheduledTaskInterval   `json:"interval" enums:"hourly,daily,weekly,monthly,manual"`
 	Enabled       bool                          `json:"enabled"`
@@ -261,6 +274,7 @@ func ToScheduledTaskResponse(task *scheduledtask.ScheduledTask) *ScheduledTaskRe
 		TenantID:      task.TenantID,
 		EnvironmentID: task.EnvironmentID,
 		ConnectionID:  task.ConnectionID,
+		Destinations:  task.ResolvedDestinations(),
 		EntityType:    task.EntityType,
 		Interval:      task.Interval,
 		Enabled:       task.Enabled,
