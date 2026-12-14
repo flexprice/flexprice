@@ -742,6 +742,8 @@ feature_configs:
     enabled: false
   revrec:
     enabled: false
+  transactions:
+    enabled: false
 
 onboarding:
   default_tenant_name: "Flexprice"

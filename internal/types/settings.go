@@ -44,6 +44,7 @@ const (
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
+	SettingKeyTransactionsConfig          SettingKey = "transactions_config"
 )
 
 func (s *SettingKey) Validate() error {
@@ -74,6 +75,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
+		SettingKeyTransactionsConfig,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1005,6 +1007,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Collections (the board and payment reminders); needs emails to be enabled",
 		},
+		SettingKeyTransactionsConfig: {
+			Key:          SettingKeyTransactionsConfig,
+			DefaultValue: map[string]interface{}{"enabled": false},
+			Description:  "Enable Transactions (payments and reconciliation)",
+		},
 	}, nil
 }
 
@@ -1202,6 +1209,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
+	case SettingKeyTransactionsConfig:
+		cfg, err := utils.ToStruct[TransactionsConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
 	default:
 		return ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -1361,28 +1375,55 @@ func (c CollectionsConfig) Validate() error {
 	return nil
 }
 
+type TransactionsConfig struct {
+	Enabled bool `json:"enabled"`
+}
+
+func (c TransactionsConfig) Validate() error {
+	return nil
+}
+
 type FeatureFlag string
 
 const (
-	FeatureFlagDunning FeatureFlag = "dunning"
-	FeatureFlagRevRec  FeatureFlag = "revrec"
+	FeatureFlagDunning      FeatureFlag = "dunning"
+	FeatureFlagRevRec       FeatureFlag = "revrec"
+	FeatureFlagTransactions FeatureFlag = "transactions"
 )
 
 func AllFeatureFlags() []FeatureFlag {
 	return []FeatureFlag{
 		FeatureFlagDunning,
 		FeatureFlagRevRec,
+		FeatureFlagTransactions,
 	}
 }
 
 var featureFlagSettings = map[FeatureFlag]SettingKey{
-	FeatureFlagDunning: SettingKeyCollectionsConfig,
-	FeatureFlagRevRec:  SettingKeyRevenueRecognitionConfig,
+	FeatureFlagDunning:      SettingKeyCollectionsConfig,
+	FeatureFlagRevRec:       SettingKeyRevenueRecognitionConfig,
+	FeatureFlagTransactions: SettingKeyTransactionsConfig,
 }
 
 func (f FeatureFlag) SettingKey() SettingKey {
 	return featureFlagSettings[f]
 }
+
+func FeatureFlagForSetting(key SettingKey) (FeatureFlag, bool) {
+	for flag, settingKey := range featureFlagSettings {
+		if settingKey == key {
+			return flag, true
+		}
+	}
+	return "", false
+}
+
+type SettingSource string
+
+const (
+	SettingSourceDefault  SettingSource = "default"
+	SettingSourceOverride SettingSource = "override"
+)
 
 func (f FeatureFlag) Validate() error {
 	if _, ok := featureFlagSettings[f]; !ok {

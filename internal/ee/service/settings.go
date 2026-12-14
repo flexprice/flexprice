@@ -219,23 +219,28 @@ func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{
 }
 
 func (s *settingsService) IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error) {
+	enabled, _, _, err := s.resolveFeatureFlag(ctx, flag)
+	return enabled, err
+}
+
+func (s *settingsService) resolveFeatureFlag(ctx context.Context, flag types.FeatureFlag) (bool, types.SettingSource, *settings.Setting, error) {
 	if err := flag.Validate(); err != nil {
-		return false, err
+		return false, "", nil, err
 	}
 
 	setting, err := s.fetchSetting(ctx, flag.SettingKey())
 	if ierr.IsNotFound(err) {
-		return s.Config.FeatureConfigs.IsEnabled(flag), nil
+		return s.Config.FeatureConfigs.IsEnabled(flag), types.SettingSourceDefault, nil, nil
 	}
 	if err != nil {
-		return false, err
+		return false, "", nil, err
 	}
 
 	enabled, ok := setting.Value["enabled"].(bool)
 	if !ok {
-		return s.Config.FeatureConfigs.IsEnabled(flag), nil
+		return s.Config.FeatureConfigs.IsEnabled(flag), types.SettingSourceDefault, setting, nil
 	}
-	return enabled, nil
+	return enabled, types.SettingSourceOverride, setting, nil
 }
 
 // GetSetting retrieves a setting and returns it as a typed struct
@@ -427,7 +432,7 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 	case types.SettingKeyTaxConfig:
 		return getSettingByKey[types.TaxConfig](s, ctx, key)
 	case types.SettingKeyRevenueRecognitionConfig:
-		return getSettingByKey[types.RevenueRecognitionConfig](s, ctx, key)
+		return getFeatureFlagSettingByKey[types.RevenueRecognitionConfig](s, ctx, types.FeatureFlagRevRec)
 	case types.SettingKeyRevenueAnalyticsConfig:
 		return getSettingByKey[types.RevenueAnalyticsConfig](s, ctx, key)
 	case types.SettingKeyBillingEntityConfig:
@@ -435,7 +440,9 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 	case types.SettingKeyEmailNotificationConfig:
 		return getSettingByKey[types.EmailNotificationConfig](s, ctx, key)
 	case types.SettingKeyCollectionsConfig:
-		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
+		return getFeatureFlagSettingByKey[types.CollectionsConfig](s, ctx, types.FeatureFlagDunning)
+	case types.SettingKeyTransactionsConfig:
+		return getFeatureFlagSettingByKey[types.TransactionsConfig](s, ctx, types.FeatureFlagTransactions)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -520,6 +527,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 			return nil, err
 		}
 		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
+	case types.SettingKeyTransactionsConfig:
+		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -590,6 +599,35 @@ func getSettingByKey[T any](s *settingsService, ctx context.Context, key types.S
 		return nil, err
 	}
 
+	resp, err := settingResponse[T](key, setting)
+	if err != nil {
+		return nil, err
+	}
+
+	resp.Source = types.SettingSourceDefault
+	if setting != nil {
+		resp.Source = types.SettingSourceOverride
+	}
+	return resp, nil
+}
+
+func getFeatureFlagSettingByKey[T any](s *settingsService, ctx context.Context, flag types.FeatureFlag) (*dto.SettingResponse, error) {
+	enabled, source, setting, err := s.resolveFeatureFlag(ctx, flag)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := settingResponse[T](flag.SettingKey(), setting)
+	if err != nil {
+		return nil, err
+	}
+
+	resp.Value["enabled"] = enabled
+	resp.Source = source
+	return resp, nil
+}
+
+func settingResponse[T any](key types.SettingKey, setting *settings.Setting) (*dto.SettingResponse, error) {
 	var fetched map[string]interface{}
 	if setting != nil {
 		fetched = setting.Value
@@ -599,7 +637,6 @@ func getSettingByKey[T any](s *settingsService, ctx context.Context, key types.S
 		return nil, err
 	}
 
-	// Persisted setting: include ID, base model, key, value, and environment ID.
 	if setting != nil {
 		return dto.NewSettingResponse(&settings.Setting{
 			ID:            setting.ID,
@@ -609,7 +646,6 @@ func getSettingByKey[T any](s *settingsService, ctx context.Context, key types.S
 			EnvironmentID: setting.EnvironmentID,
 		}), nil
 	}
-	// Default setting: no ID, base model, key, value, and environment ID (no DB record yet).
 	return dto.NewSettingResponse(&settings.Setting{Key: key, Value: valueMap}), nil
 }
 

@@ -119,8 +119,8 @@ func TestFeatureConfigsValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "no flags", flags: nil},
-		{name: "known flags", flags: FeatureConfigs{types.FeatureFlagDunning: {Enabled: true}, types.FeatureFlagRevRec: {}}},
-		{name: "unknown flag", flags: FeatureConfigs{"transactions": {Enabled: true}}, wantErr: true},
+		{name: "known flags", flags: FeatureConfigs{types.FeatureFlagDunning: {Enabled: true}, types.FeatureFlagRevRec: {}, types.FeatureFlagTransactions: {Enabled: true}}},
+		{name: "unknown flag", flags: FeatureConfigs{"billing": {Enabled: true}}, wantErr: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
