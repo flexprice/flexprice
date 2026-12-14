@@ -119286,7 +119286,6 @@ type WorkflowRunMutation struct {
 	concurrency_value              *string
 	run_status                     *types.WorkflowRunStatus
 	output                         *types.WorkflowRunOutput
-	step_state                     *types.WorkflowStepStates
 	failed_step_id                 *string
 	failure_reason                 *string
 	failure_message                *string
@@ -120022,55 +120021,6 @@ func (m *WorkflowRunMutation) ResetOutput() {
 	delete(m.clearedFields, workflowrun.FieldOutput)
 }
 
-// SetStepState sets the "step_state" field.
-func (m *WorkflowRunMutation) SetStepState(tss types.WorkflowStepStates) {
-	m.step_state = &tss
-}
-
-// StepState returns the value of the "step_state" field in the mutation.
-func (m *WorkflowRunMutation) StepState() (r types.WorkflowStepStates, exists bool) {
-	v := m.step_state
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldStepState returns the old "step_state" field's value of the WorkflowRun entity.
-// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *WorkflowRunMutation) OldStepState(ctx context.Context) (v types.WorkflowStepStates, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldStepState is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldStepState requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldStepState: %w", err)
-	}
-	return oldValue.StepState, nil
-}
-
-// ClearStepState clears the value of the "step_state" field.
-func (m *WorkflowRunMutation) ClearStepState() {
-	m.step_state = nil
-	m.clearedFields[workflowrun.FieldStepState] = struct{}{}
-}
-
-// StepStateCleared returns if the "step_state" field was cleared in this mutation.
-func (m *WorkflowRunMutation) StepStateCleared() bool {
-	_, ok := m.clearedFields[workflowrun.FieldStepState]
-	return ok
-}
-
-// ResetStepState resets all changes to the "step_state" field.
-func (m *WorkflowRunMutation) ResetStepState() {
-	m.step_state = nil
-	delete(m.clearedFields, workflowrun.FieldStepState)
-}
-
 // SetFailedStepID sets the "failed_step_id" field.
 func (m *WorkflowRunMutation) SetFailedStepID(s string) {
 	m.failed_step_id = &s
@@ -120435,7 +120385,7 @@ func (m *WorkflowRunMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkflowRunMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 22)
 	if m.tenant_id != nil {
 		fields = append(fields, workflowrun.FieldTenantID)
 	}
@@ -120480,9 +120430,6 @@ func (m *WorkflowRunMutation) Fields() []string {
 	}
 	if m.output != nil {
 		fields = append(fields, workflowrun.FieldOutput)
-	}
-	if m.step_state != nil {
-		fields = append(fields, workflowrun.FieldStepState)
 	}
 	if m.failed_step_id != nil {
 		fields = append(fields, workflowrun.FieldFailedStepID)
@@ -120543,8 +120490,6 @@ func (m *WorkflowRunMutation) Field(name string) (ent.Value, bool) {
 		return m.RunStatus()
 	case workflowrun.FieldOutput:
 		return m.Output()
-	case workflowrun.FieldStepState:
-		return m.StepState()
 	case workflowrun.FieldFailedStepID:
 		return m.FailedStepID()
 	case workflowrun.FieldFailureReason:
@@ -120598,8 +120543,6 @@ func (m *WorkflowRunMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldRunStatus(ctx)
 	case workflowrun.FieldOutput:
 		return m.OldOutput(ctx)
-	case workflowrun.FieldStepState:
-		return m.OldStepState(ctx)
 	case workflowrun.FieldFailedStepID:
 		return m.OldFailedStepID(ctx)
 	case workflowrun.FieldFailureReason:
@@ -120728,13 +120671,6 @@ func (m *WorkflowRunMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetOutput(v)
 		return nil
-	case workflowrun.FieldStepState:
-		v, ok := value.(types.WorkflowStepStates)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetStepState(v)
-		return nil
 	case workflowrun.FieldFailedStepID:
 		v, ok := value.(string)
 		if !ok {
@@ -120832,9 +120768,6 @@ func (m *WorkflowRunMutation) ClearedFields() []string {
 	if m.FieldCleared(workflowrun.FieldOutput) {
 		fields = append(fields, workflowrun.FieldOutput)
 	}
-	if m.FieldCleared(workflowrun.FieldStepState) {
-		fields = append(fields, workflowrun.FieldStepState)
-	}
 	if m.FieldCleared(workflowrun.FieldFailedStepID) {
 		fields = append(fields, workflowrun.FieldFailedStepID)
 	}
@@ -120884,9 +120817,6 @@ func (m *WorkflowRunMutation) ClearField(name string) error {
 		return nil
 	case workflowrun.FieldOutput:
 		m.ClearOutput()
-		return nil
-	case workflowrun.FieldStepState:
-		m.ClearStepState()
 		return nil
 	case workflowrun.FieldFailedStepID:
 		m.ClearFailedStepID()
@@ -120958,9 +120888,6 @@ func (m *WorkflowRunMutation) ResetField(name string) error {
 		return nil
 	case workflowrun.FieldOutput:
 		m.ResetOutput()
-		return nil
-	case workflowrun.FieldStepState:
-		m.ResetStepState()
 		return nil
 	case workflowrun.FieldFailedStepID:
 		m.ResetFailedStepID()

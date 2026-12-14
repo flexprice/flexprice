@@ -203,7 +203,7 @@ func branchWorkflowDefinition(elseSteps, tail string) string {
   "steps": [
     {"id": "customer", "kind": "action", "action": "ensure_customer",
      "inputs": {"external_id": {"$ref": "input.external_customer_id"}}},
-    {"id": "route", "kind": "if", "condition": "steps.customer.output.decision == 'created'",
+    {"id": "route", "kind": "if", "condition": "steps.customer.output.customer_id != ''",
      "then": [{"id": "starter", "kind": "action", "action": "ensure_subscription", "inputs": {
        "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_basic",
        "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]
@@ -219,7 +219,7 @@ const upgradeElse = `, "else": [{"id": "upgrade", "kind": "action", "action": "e
        "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
        "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]`
 
-const nestedElse = `, "else": [{"id": "inner", "kind": "if", "condition": "steps.customer.output.decision == 'found'",
+const nestedElse = `, "else": [{"id": "inner", "kind": "if", "condition": "steps.customer.output.customer_id == 'cust_found'",
      "then": [{"id": "deep", "kind": "action", "action": "ensure_subscription", "inputs": {
        "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
        "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]}]`
@@ -238,7 +238,7 @@ func withCreate(fields string) string {
 
 func withCondition(condition string) string {
 	return strings.Replace(branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
-		`"steps.customer.output.decision == 'created'"`, condition, 1)
+		`"steps.customer.output.customer_id != ''"`, condition, 1)
 }
 
 func TestValidate(t *testing.T) {
@@ -289,11 +289,11 @@ func TestValidate(t *testing.T) {
 			name: "condition reads a step inside an earlier if",
 			def: strings.Replace(branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
 				`{"id": "next", "kind": "action"`,
-				`{"id": "again", "kind": "if", "condition": "steps.starter.output.decision == 'created'", "then": [{"id": "c2", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}]},
+				`{"id": "again", "kind": "if", "condition": "steps.starter.output.subscription_id != ''", "then": [{"id": "c2", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}]},
     {"id": "next", "kind": "action"`, 1),
 			wantPaths: []string{"steps.again.condition"},
 		},
-		{name: "condition on decision", def: withCondition(`"steps.customer.output.decision == 'created'"`)},
+		{name: "condition on an output", def: withCondition(`"steps.customer.output.customer_id != ''"`)},
 		{name: "condition does not compile", def: withCondition(`"1 +"`), wantPaths: []string{"steps.route.condition"}},
 		{name: "condition is not boolean", def: withCondition(`"1 + 2"`), wantPaths: []string{"steps.route.condition"}},
 		{

@@ -49,8 +49,6 @@ type WorkflowRun struct {
 	RunStatus types.WorkflowRunStatus `json:"run_status,omitempty"`
 	// Output holds the value of the "output" field.
 	Output types.WorkflowRunOutput `json:"output,omitempty"`
-	// StepState holds the value of the "step_state" field.
-	StepState types.WorkflowStepStates `json:"step_state,omitempty"`
 	// FailedStepID holds the value of the "failed_step_id" field.
 	FailedStepID *string `json:"failed_step_id,omitempty"`
 	// FailureReason holds the value of the "failure_reason" field.
@@ -73,7 +71,7 @@ func (*WorkflowRun) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case workflowrun.FieldInput, workflowrun.FieldOutput, workflowrun.FieldStepState:
+		case workflowrun.FieldInput, workflowrun.FieldOutput:
 			values[i] = new([]byte)
 		case workflowrun.FieldID, workflowrun.FieldTenantID, workflowrun.FieldStatus, workflowrun.FieldCreatedBy, workflowrun.FieldUpdatedBy, workflowrun.FieldEnvironmentID, workflowrun.FieldWorkflowDefinitionID, workflowrun.FieldWorkflowDefinitionVersionID, workflowrun.FieldIdempotencyKey, workflowrun.FieldRequestHash, workflowrun.FieldConcurrencyValue, workflowrun.FieldRunStatus, workflowrun.FieldFailedStepID, workflowrun.FieldFailureReason, workflowrun.FieldFailureMessage, workflowrun.FieldTemporalWorkflowID, workflowrun.FieldTemporalRunID:
 			values[i] = new(sql.NullString)
@@ -193,14 +191,6 @@ func (_m *WorkflowRun) assignValues(columns []string, values []any) error {
 			} else if value != nil && len(*value) > 0 {
 				if err := json.Unmarshal(*value, &_m.Output); err != nil {
 					return fmt.Errorf("unmarshal field output: %w", err)
-				}
-			}
-		case workflowrun.FieldStepState:
-			if value, ok := values[i].(*[]byte); !ok {
-				return fmt.Errorf("unexpected type %T for field step_state", values[i])
-			} else if value != nil && len(*value) > 0 {
-				if err := json.Unmarshal(*value, &_m.StepState); err != nil {
-					return fmt.Errorf("unmarshal field step_state: %w", err)
 				}
 			}
 		case workflowrun.FieldFailedStepID:
@@ -333,9 +323,6 @@ func (_m *WorkflowRun) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("output=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Output))
-	builder.WriteString(", ")
-	builder.WriteString("step_state=")
-	builder.WriteString(fmt.Sprintf("%v", _m.StepState))
 	builder.WriteString(", ")
 	if v := _m.FailedStepID; v != nil {
 		builder.WriteString("failed_step_id=")

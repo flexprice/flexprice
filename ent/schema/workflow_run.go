@@ -85,12 +85,6 @@ func (WorkflowRun) Fields() []ent.Field {
 				"postgres": "jsonb",
 			}),
 
-		field.JSON("step_state", types.WorkflowStepStates{}).
-			Optional().
-			SchemaType(map[string]string{
-				"postgres": "jsonb",
-			}),
-
 		field.String("failed_step_id").
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",

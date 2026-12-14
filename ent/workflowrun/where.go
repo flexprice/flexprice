@@ -1040,16 +1040,6 @@ func OutputNotNil() predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldNotNull(FieldOutput))
 }
 
-// StepStateIsNil applies the IsNil predicate on the "step_state" field.
-func StepStateIsNil() predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldIsNull(FieldStepState))
-}
-
-// StepStateNotNil applies the NotNil predicate on the "step_state" field.
-func StepStateNotNil() predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNotNull(FieldStepState))
-}
-
 // FailedStepIDEQ applies the EQ predicate on the "failed_step_id" field.
 func FailedStepIDEQ(v string) predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldEQ(FieldFailedStepID, v))
