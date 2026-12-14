@@ -242,19 +242,19 @@ func (s *subscriptionModificationService) resolveLineItemChangeMod(
 			return nil, err
 		}
 
-		newPriceReq, err = buildOverridePriceRequest(oldPrice, override, sub.ID)
-		if err != nil {
-			return nil, err
-		}
 		// Checkout completion replays a modification accepted before payment.
 		if !allowAlreadyApplied {
 			bounds, err := getPriceOverrideRange(ctx, sp)
 			if err != nil {
 				return nil, err
 			}
-			if err := validatePriceOverrideRange(bounds, oldPrice, override, newPriceReq); err != nil {
+			if err := validatePriceOverrideRange(bounds, override); err != nil {
 				return nil, err
 			}
+		}
+		newPriceReq, err = buildOverridePriceRequest(oldPrice, override, sub.ID)
+		if err != nil {
+			return nil, err
 		}
 	}
 

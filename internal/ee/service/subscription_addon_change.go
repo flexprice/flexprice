@@ -1045,12 +1045,11 @@ func (s *addonChangeService) previewPriceOverrides(ctx context.Context, config *
 			if err := override.Validate(priceMap, lineItems, sub.PlanID); err != nil {
 				return err
 			}
-			originalPrice := priceMap[override.PriceID]
-			priceReq, err := buildOverridePriceRequest(originalPrice, override, sub.ID)
-			if err != nil {
+			if err := validatePriceOverrideRange(bounds, override); err != nil {
 				return err
 			}
-			if err := validatePriceOverrideRange(bounds, originalPrice, override, priceReq); err != nil {
+			priceReq, err := buildOverridePriceRequest(priceMap[override.PriceID], override, sub.ID)
+			if err != nil {
 				return err
 			}
 			if err := priceReq.Validate(); err != nil {

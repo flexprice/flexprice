@@ -105,7 +105,7 @@ type SubscriptionConfig struct {
 	PriceOverrideRange   *PriceOverrideRange `json:"price_override_range,omitempty"`
 }
 
-// PriceOverrideRange bounds new subscription charge overrides in the environment.
+// PriceOverrideRange bounds new subscription price overrides in the environment.
 type PriceOverrideRange struct {
 	Enabled   bool             `json:"enabled"`
 	MinAmount *decimal.Decimal `json:"min_amount,omitempty" swaggertype:"string"`
@@ -922,7 +922,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		SettingKeySubscriptionConfig: {
 			Key:          SettingKeySubscriptionConfig,
 			DefaultValue: subscriptionConfigMap,
-			Description:  "Environment configuration for subscription cancellation and charge override limits",
+			Description:  "Environment configuration for subscription cancellation and the price override range",
 		},
 		SettingKeyInvoicePDFConfig: {
 			Key:          SettingKeyInvoicePDFConfig,

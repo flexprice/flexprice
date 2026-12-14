@@ -17,12 +17,6 @@
 
 Dominant hotspot: **`internal/ee/service/subscription.go`** (multi-thousand-line orchestrator—see hotspots doc).
 
-## Price override range
-
-The environment's `subscription_config.price_override_range` setting controls new price overrides. Set `enabled` to `true` and supply `min_amount` and `max_amount` as non-negative decimal strings. Both bounds are inclusive. The same range applies to every subscription in the environment.
-
-The service checks overridden flat fees and package amounts in the price's currency or custom price unit. For a tiered override, it checks each tier's unit amount and any nonzero flat fee. This applies to subscription creation and phases, charge repricing, and add-on change previews and application. Quantity-only edits can keep their existing price.
-
 ## Modules touched
 
 - `internal/ee/service/subscription*.go`

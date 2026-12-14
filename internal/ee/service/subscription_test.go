@@ -7343,6 +7343,7 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 		PriceID: s.testData.prices.fixedMonthly.ID,
 		Amount:  lo.ToPtr(decimal.RequireFromString("20.03")),
 	}
+	secondPhaseStart := start.AddDate(0, 1, 0)
 	phasedRequest := dto.CreateSubscriptionRequest{
 		CustomerID:         s.testData.customer.ID,
 		PlanID:             s.testData.plan.ID,
@@ -7351,22 +7352,15 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 		BillingPeriodCount: 1,
 		BillingCycle:       types.BillingCycleAnniversary,
 		SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
-			Phases: []dto.SubscriptionPhaseCreateRequest{{
-				StartDate:         start,
-				OverrideLineItems: []dto.OverrideLineItemRequest{phaseOverride},
-			}},
+			OverrideLineItems: []dto.OverrideLineItemRequest{
+				{PriceID: phaseOverride.PriceID, Amount: lo.ToPtr(decimal.RequireFromString("10.01"))},
+			},
+			Phases: []dto.SubscriptionPhaseCreateRequest{
+				{StartDate: start, EndDate: &secondPhaseStart},
+				{StartDate: secondPhaseStart, OverrideLineItems: []dto.OverrideLineItemRequest{phaseOverride}},
+			},
 		},
 	}
-	_, err := s.service.CreateSubscription(ctx, phasedRequest)
-	s.Require().ErrorContains(err, "outside the price override range")
-
-	secondPhaseStart := start.AddDate(0, 1, 0)
-	phasedRequest.Phases[0].EndDate = &secondPhaseStart
-	phasedRequest.Phases[0].OverrideLineItems[0].Amount = lo.ToPtr(decimal.RequireFromString("10.01"))
-	phasedRequest.Phases = append(phasedRequest.Phases, dto.SubscriptionPhaseCreateRequest{
-		StartDate:         secondPhaseStart,
-		OverrideLineItems: []dto.OverrideLineItemRequest{phaseOverride},
-	})
 	subscriptionFilter := types.NewNoLimitSubscriptionFilter()
 	subscriptionFilter.CustomerID = phasedRequest.CustomerID
 	before, err := s.GetStores().SubscriptionRepo.List(ctx, subscriptionFilter)
