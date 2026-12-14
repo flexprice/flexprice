@@ -8,7 +8,7 @@ installCommand: ""
 buildCommand: ""
 distDir: ""
 image: ""
-cloneImage: alpine/git:v2.47.2@sha256:062a01ad7a0eb17cff382bc5e26086b4d710e56dfdfdf001109a49b6d9bd378c
+cloneImage: alpine/git:v2.52.0@sha256:4a0e72d49596a1f5d3701aeedafdadc5c0da4062be4657c7bdc4017387f591cc
 syncImage: ""
 imagePullPolicy: IfNotPresent
 # Baked into the bundle

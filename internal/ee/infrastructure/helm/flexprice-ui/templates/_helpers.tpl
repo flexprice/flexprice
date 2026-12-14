@@ -27,7 +27,7 @@ app.kubernetes.io/component: ui-build
 {{- if eq .Values.source "front" -}}
 {{- $p = dict "repoUrl" "https://github.com/flexprice/flexprice-front.git" "install" "npm ci" "build" "npm run build" "dist" "dist" "image" "node:22-bookworm@sha256:0557ac14e0d45d02ed563067b82856ca5e7aa3437fa28d98d4350ea9c3d9494a" -}}
 {{- else if eq .Values.source "portal" -}}
-{{- $p = dict "repoUrl" "https://github.com/flexprice/portal.git" "install" "corepack enable && pnpm install --frozen-lockfile" "build" "pnpm --filter console build" "dist" "apps/console/dist" "image" "node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624" -}}
+{{- $p = dict "repoUrl" "https://github.com/flexprice/portal.git" "install" "corepack enable && pnpm install --frozen-lockfile" "build" "pnpm --filter console build" "dist" "apps/console/dist" "image" "node:24-bookworm@sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc" -}}
 {{- else -}}
 {{- fail (printf "source must be front or portal, got %q" .Values.source) -}}
 {{- end -}}

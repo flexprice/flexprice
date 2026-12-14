@@ -9,6 +9,9 @@
 {{- if not (has .Values.cloud (list "aws" "gcp")) }}
 {{- fail "cloud must be aws or gcp" }}
 {{- end }}
+{{- if and (eq .Values.cloud "gcp") (not .Values.tokenAudience) }}
+{{- fail "tokenAudience is required when cloud is gcp" }}
+{{- end }}
 {{- $aws := eq .Values.cloud "aws" }}
 {{- $region := "" }}
 {{- if $aws }}

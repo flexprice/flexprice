@@ -36,7 +36,8 @@ echo "== source=portal =="
 OUT="$(render --set source=portal --set gitToken.existingSecret=gt)"
 check "pnpm build"          has 'pnpm --filter console build'
 check "portal dist"         has 'apps/console/dist'
-check "node24 digest"       has 'node:24-bookworm@sha256:2eff7bfe'
+check "node24 digest"       has 'node:24-bookworm@sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc'
+check "clone digest"        has 'alpine/git:v2.52.0@sha256:4a0e72d49596a1f5d3701aeedafdadc5c0da4062be4657c7bdc4017387f591cc'
 check "secret referenced once" test "$(grep -c 'name: gt' <<<"$OUT")" -eq 1
 CLONE="$(awk '/- name: clone/{c=1;next} /- name: build/{c=0} c' <<<"$OUT")"
 check "secret under clone" grep -q 'name: gt' <<<"$CLONE"
@@ -78,6 +79,7 @@ expect_fail "portal no token" "gitToken.existingSecret" --set ref=$SHA --set buc
 expect_fail "aws no region" "awsRegion is required" --set ref=$SHA --set bucket=b --set source=front
 expect_fail "bad source"    "source must be" --set ref=$SHA --set bucket=b --set awsRegion=r --set source=other
 expect_fail "sa no name"    "serviceAccount.name is required" --set ref=$SHA --set bucket=b --set awsRegion=r --set source=front --set serviceAccount.create=false
+expect_fail "gcp no audience" "tokenAudience is required" --set ref=$SHA --set bucket=b --set source=front --set cloud=gcp
 
 echo
 if [[ "$fail" -gt 0 ]]; then
