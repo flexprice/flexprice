@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -167,6 +168,96 @@ func (s *InMemoryEventDeletionRequestStore) ListByRequestID(
 	return lo.Filter(rows, func(row *events.DeletionRequest, _ int) bool {
 		return row.RequestID == requestID
 	}), nil
+}
+
+func (s *InMemoryEventDeletionRequestStore) ListRequests(
+	ctx context.Context,
+	filter *types.EventDeletionRequestFilter,
+) ([]*events.DeletionRequest, int, error) {
+	if filter == nil {
+		filter = types.NewNoLimitEventDeletionRequestFilter()
+	}
+
+	unpaged := *filter
+	unpaged.QueryFilter = types.NewNoLimitQueryFilter()
+	unpaged.DeletionStatus = ""
+	rows, err := s.InMemoryStore.List(ctx, &unpaged, eventDeletionRequestFilterFn, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	matching := make(map[string]bool)
+	for _, row := range rows {
+		if legMatchesRequestFilter(row, filter) {
+			matching[row.RequestID] = true
+		}
+	}
+
+	var requestIDs []string
+	startedAt := make(map[string]time.Time)
+	legs := make(map[string][]*events.DeletionRequest)
+	for _, row := range rows {
+		if !matching[row.RequestID] {
+			continue
+		}
+		if _, seen := startedAt[row.RequestID]; !seen {
+			requestIDs = append(requestIDs, row.RequestID)
+			startedAt[row.RequestID] = row.StartedAt
+		}
+		if row.StartedAt.Before(startedAt[row.RequestID]) {
+			startedAt[row.RequestID] = row.StartedAt
+		}
+		legs[row.RequestID] = append(legs[row.RequestID], row)
+	}
+
+	sort.Slice(requestIDs, func(i, j int) bool {
+		a, b := requestIDs[i], requestIDs[j]
+		if !startedAt[a].Equal(startedAt[b]) {
+			return startedAt[a].After(startedAt[b])
+		}
+		return a > b
+	})
+
+	total := len(requestIDs)
+	offset := filter.GetOffset()
+	if offset >= total {
+		return nil, total, nil
+	}
+	requestIDs = requestIDs[offset:]
+	if filter.QueryFilter != nil && !filter.IsUnlimited() && filter.GetLimit() < len(requestIDs) {
+		requestIDs = requestIDs[:filter.GetLimit()]
+	}
+
+	var page []*events.DeletionRequest
+	for _, id := range requestIDs {
+		page = append(page, legs[id]...)
+	}
+	return page, total, nil
+}
+
+func legMatchesRequestFilter(row *events.DeletionRequest, filter *types.EventDeletionRequestFilter) bool {
+	if filter.DeletionStatus != "" && row.DeletionStatus != filter.DeletionStatus {
+		return false
+	}
+
+	if filter.ExternalCustomerID != "" &&
+		row.ExternalCustomerID != filter.ExternalCustomerID &&
+		!lo.Contains(row.ExternalCustomerIDs, filter.ExternalCustomerID) {
+		return false
+	}
+
+	if len(filter.FeatureIDs) > 0 && !lo.Some(row.FeatureIDs, filter.FeatureIDs) {
+		return false
+	}
+
+	if filter.StartTime != nil && row.StartedAt.Before(*filter.StartTime) {
+		return false
+	}
+	if filter.EndTime != nil && !row.StartedAt.Before(*filter.EndTime) {
+		return false
+	}
+
+	return true
 }
 
 func (s *InMemoryEventDeletionRequestStore) UpdateProgress(

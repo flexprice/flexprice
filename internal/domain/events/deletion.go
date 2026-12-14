@@ -148,6 +148,10 @@ type DeletionRequestRepository interface {
 
 	ListByRequestID(ctx context.Context, requestID string) ([]*DeletionRequest, error)
 
+	// ListRequests pages by request_id, newest first. It returns every leg of the
+	// page's requests, grouped in page order, and the total request count.
+	ListRequests(ctx context.Context, filter *types.EventDeletionRequestFilter) ([]*DeletionRequest, int, error)
+
 	UpdateProgress(ctx context.Context, requestID string, progress *DeletionProgress) error
 }
 

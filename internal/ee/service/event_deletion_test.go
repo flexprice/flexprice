@@ -949,6 +949,215 @@ func (s *EventDeletionServiceSuite) TestGet_ReportsProgress() {
 	}
 }
 
+func (s *EventDeletionServiceSuite) seedLegs(ctx context.Context, reqID string, startedAt time.Time, named []string, eventIDs []string, fenced ...string) {
+	s.seedLegsWithFeatures(ctx, reqID, startedAt, named, eventIDs, []string{"feat_1"}, fenced...)
+}
+
+func (s *EventDeletionServiceSuite) seedLegsWithFeatures(ctx context.Context, reqID string, startedAt time.Time, named []string, eventIDs []string, features []string, fenced ...string) {
+	rows := make([]*events.DeletionRequest, 0, len(fenced))
+	for _, ext := range fenced {
+		rows = append(rows, &events.DeletionRequest{
+			ID:                  types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT_DELETION_REQUEST),
+			RequestID:           reqID,
+			ExternalCustomerID:  ext,
+			PeriodStart:         s.periodStart,
+			PeriodEnd:           s.periodEnd,
+			DeletionStatus:      types.EventDeletionStatusDeleting,
+			StartedAt:           startedAt,
+			Step:                types.EventDeletionStepWaiting,
+			SkipPayload:         true,
+			ExternalCustomerIDs: named,
+			EventIDs:            eventIDs,
+			FeatureIDs:          features,
+			BaseModel:           types.BaseModel{CreatedBy: "user_1", CreatedAt: startedAt},
+		})
+	}
+	s.NoError(s.requestRepo.CreateBulk(ctx, rows))
+}
+
+func (s *EventDeletionServiceSuite) closeRequest(reqID string, status types.EventDeletionStatus) {
+	ctx := s.GetContext()
+	rows, err := s.requestRepo.ListByRequestID(ctx, reqID)
+	s.NoError(err)
+	ids := lo.Map(rows, func(r *events.DeletionRequest, _ int) string { return r.ID })
+	s.NoError(s.requestRepo.MarkTerminal(ctx, ids, status, types.EventDeletionReasonTooManyEvents))
+}
+
+func (s *EventDeletionServiceSuite) listRequestIDs(resp *types.ListResponse[*dto.EventDeletionStatusResponse]) []string {
+	return lo.Map(resp.Items, func(item *dto.EventDeletionStatusResponse, _ int) string { return item.RequestID })
+}
+
+func (s *EventDeletionServiceSuite) TestList_AggregatesLegsNewestFirstAndPagesByRequest() {
+	ctx := s.GetContext()
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	s.seedLegs(ctx, "oldest", base, []string{"a"}, nil, "a")
+	s.seedLegs(ctx, "bulk", base.Add(time.Hour), []string{"b", "c", "d"}, nil, "b", "c", "d")
+	s.seedLegs(ctx, "newest", base.Add(2*time.Hour), []string{"e"}, []string{"ev_1", "ev_2"}, "e")
+
+	resp, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{})
+
+	s.NoError(err)
+	s.Equal([]string{"newest", "bulk", "oldest"}, s.listRequestIDs(resp))
+	s.Equal(3, resp.Pagination.Total)
+
+	newest := resp.Items[0]
+	s.Equal(2, newest.EventIDsCount)
+	s.Equal([]string{"e"}, newest.ExternalCustomerIDs)
+	s.Equal([]string{"feat_1"}, newest.FeatureIDs)
+	s.Equal(s.periodStart, newest.PeriodStart)
+	s.Equal(s.periodEnd, newest.PeriodEnd)
+	s.True(newest.SkipPayload)
+	s.Equal("user_1", newest.CreatedBy)
+	s.Equal(base.Add(2*time.Hour), newest.StartedAt)
+	s.Equal(types.EventDeletionStepWaiting, newest.Step)
+
+	bulk := resp.Items[1]
+	s.Equal([]string{"b", "c", "d"}, bulk.ExternalCustomerIDs, "three legs surface as one item")
+
+	page, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Limit: lo.ToPtr(1), Offset: lo.ToPtr(1)})
+
+	s.NoError(err)
+	s.Equal([]string{"bulk"}, s.listRequestIDs(page), "paging counts requests, not legs")
+	s.Equal(3, page.Pagination.Total)
+	s.Equal(1, page.Pagination.Limit)
+	s.Equal(1, page.Pagination.Offset)
+
+	past, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Limit: lo.ToPtr(5), Offset: lo.ToPtr(3)})
+
+	s.NoError(err)
+	s.Empty(past.Items)
+	s.Equal(3, past.Pagination.Total)
+}
+
+func (s *EventDeletionServiceSuite) TestList_FiltersByStatus() {
+	ctx := s.GetContext()
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	s.seedLegs(ctx, "running", base, []string{"a"}, nil, "a")
+	s.seedLegs(ctx, "done", base.Add(time.Hour), []string{"b", "c"}, nil, "b", "c")
+	s.seedLegs(ctx, "broken", base.Add(2*time.Hour), []string{"d"}, nil, "d")
+	s.closeRequest("done", types.EventDeletionStatusCompleted)
+	s.closeRequest("broken", types.EventDeletionStatusFailed)
+	s.seedLegs(ctx, "mixed", base.Add(3*time.Hour), nil, nil, "x", "y", "z")
+	mixedLegs, err := s.requestRepo.ListByRequestID(ctx, "mixed")
+	s.NoError(err)
+	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{mixedLegs[0].ID, mixedLegs[1].ID}, types.EventDeletionStatusCompleted, ""))
+
+	tests := []struct {
+		status types.EventDeletionStatus
+		want   []string
+	}{
+		{types.EventDeletionStatusDeleting, []string{"mixed", "running"}},
+		{types.EventDeletionStatusCompleted, []string{"mixed", "done"}},
+		{types.EventDeletionStatusFailed, []string{"broken"}},
+		{"", []string{"mixed", "broken", "done", "running"}},
+	}
+	for _, tt := range tests {
+		resp, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: tt.status})
+
+		s.NoError(err, tt.status)
+		s.Equal(tt.want, s.listRequestIDs(resp), tt.status)
+		s.Equal(len(tt.want), resp.Pagination.Total, tt.status)
+	}
+
+	deleting, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: types.EventDeletionStatusDeleting})
+	s.NoError(err)
+	s.ElementsMatch([]string{"x", "y", "z"}, deleting.Items[0].ExternalCustomerIDs, "mixed-status legs all present")
+
+	failed, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: types.EventDeletionStatusFailed})
+	s.NoError(err)
+	s.Equal(lo.ToPtr(types.EventDeletionReasonTooManyEvents.String()), failed.Items[0].FailureReason)
+	s.NotNil(failed.Items[0].FailedAt)
+
+	_, err = s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: "BOGUS"})
+	s.True(ierr.IsValidation(err))
+}
+
+func (s *EventDeletionServiceSuite) TestList_FiltersByCustomerFeatureAndTime() {
+	ctx := s.GetContext()
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	s.seedLegsWithFeatures(ctx, "r1", base, []string{"a"}, nil, []string{"f1"}, "a")
+	s.seedLegsWithFeatures(ctx, "r2", base.Add(time.Hour), []string{"b", "c"}, nil, []string{"f2", "f3"}, "b", "c")
+	s.seedLegsWithFeatures(ctx, "r3", base.Add(2*time.Hour), nil, nil, []string{"f1", "f3"}, "d")
+	s.closeRequest("r3", types.EventDeletionStatusCompleted)
+
+	tests := []struct {
+		name string
+		req  dto.ListEventDeletionsRequest
+		want []string
+	}{
+		{"customer in scope", dto.ListEventDeletionsRequest{ExternalCustomerID: "c"}, []string{"r2"}},
+		{"customer on leg only", dto.ListEventDeletionsRequest{ExternalCustomerID: "d"}, []string{"r3"}},
+		{"unknown customer", dto.ListEventDeletionsRequest{ExternalCustomerID: "zzz"}, []string{}},
+		{"any feature", dto.ListEventDeletionsRequest{FeatureIDs: []string{"f1", "f2"}}, []string{"r3", "r2", "r1"}},
+		{"single feature", dto.ListEventDeletionsRequest{FeatureIDs: []string{"f3"}}, []string{"r3", "r2"}},
+		{"unknown feature", dto.ListEventDeletionsRequest{FeatureIDs: []string{"nope"}}, []string{}},
+		{"start inclusive", dto.ListEventDeletionsRequest{StartTime: lo.ToPtr(base.Add(time.Hour))}, []string{"r3", "r2"}},
+		{"end exclusive", dto.ListEventDeletionsRequest{EndTime: lo.ToPtr(base.Add(time.Hour))}, []string{"r1"}},
+		{"window", dto.ListEventDeletionsRequest{StartTime: lo.ToPtr(base.Add(time.Hour)), EndTime: lo.ToPtr(base.Add(2 * time.Hour))}, []string{"r2"}},
+		{"feature and status", dto.ListEventDeletionsRequest{FeatureIDs: []string{"f3"}, Status: types.EventDeletionStatusCompleted}, []string{"r3"}},
+		{"customer and feature", dto.ListEventDeletionsRequest{ExternalCustomerID: "a", FeatureIDs: []string{"f3"}}, []string{}},
+		{"all filters", dto.ListEventDeletionsRequest{
+			ExternalCustomerID: "d", FeatureIDs: []string{"f1"}, Status: types.EventDeletionStatusCompleted,
+			StartTime: lo.ToPtr(base), EndTime: lo.ToPtr(base.Add(3 * time.Hour)),
+		}, []string{"r3"}},
+	}
+	for _, tt := range tests {
+		req := tt.req
+		resp, err := s.svc.List(ctx, &req)
+
+		s.NoError(err, tt.name)
+		s.Equal(tt.want, s.listRequestIDs(resp), tt.name)
+		s.Equal(len(tt.want), resp.Pagination.Total, tt.name)
+	}
+
+	bulk, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{ExternalCustomerID: "b"})
+	s.NoError(err)
+	s.ElementsMatch([]string{"b", "c"}, bulk.Items[0].ExternalCustomerIDs, "all legs of a matching request")
+
+	otherTenant := types.SetTenantID(ctx, "tenant_other")
+	isolated, err := s.svc.List(otherTenant, &dto.ListEventDeletionsRequest{ExternalCustomerID: "a", FeatureIDs: []string{"f1"}})
+	s.NoError(err)
+	s.Empty(isolated.Items)
+
+	_, err = s.svc.List(ctx, &dto.ListEventDeletionsRequest{StartTime: lo.ToPtr(base), EndTime: lo.ToPtr(base)})
+	s.True(ierr.IsValidation(err))
+
+	_, err = s.svc.List(ctx, &dto.ListEventDeletionsRequest{FeatureIDs: make([]string, 101)})
+	s.True(ierr.IsValidation(err))
+}
+
+func (s *EventDeletionServiceSuite) TestList_LegacyRowsFallBackToLegCustomers() {
+	ctx := s.GetContext()
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	s.seedLegs(ctx, "legacy", base, nil, nil, "p", "q")
+
+	resp, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{})
+
+	s.NoError(err)
+	s.ElementsMatch([]string{"p", "q"}, resp.Items[0].ExternalCustomerIDs)
+}
+
+func (s *EventDeletionServiceSuite) TestList_IsolatedByTenantAndEnvironment() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_mine")
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	s.seedLegs(ctx, "mine", base, []string{"a"}, nil, "a")
+
+	otherTenant := types.SetTenantID(ctx, "tenant_other")
+	s.seedLegs(otherTenant, "other_tenant", base.Add(time.Hour), []string{"b"}, nil, "b")
+	otherEnv := types.SetEnvironmentID(ctx, "env_other")
+	s.seedLegs(otherEnv, "other_env", base.Add(2*time.Hour), []string{"c"}, nil, "c")
+
+	resp, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{})
+
+	s.NoError(err)
+	s.Equal([]string{"mine"}, s.listRequestIDs(resp))
+	s.Equal(1, resp.Pagination.Total)
+
+	theirs, err := s.svc.List(otherTenant, &dto.ListEventDeletionsRequest{})
+	s.NoError(err)
+	s.Equal([]string{"other_tenant"}, s.listRequestIDs(theirs))
+}
+
 func (s *EventDeletionServiceSuite) TestRetry_RefusesCompletedFailedAndQueued() {
 	ctx := s.GetContext()
 	s.seedRequest("queued", []string{"ext_1"}, nil, "ext_1")
