@@ -36,7 +36,6 @@ type StepKind string
 
 const (
 	StepKindAction StepKind = "action"
-	StepKindIf     StepKind = "if"
 )
 
 // Definition is the saved body of a workflow definition version.
@@ -58,15 +57,12 @@ type InputSpec struct {
 	Required bool      `json:"required,omitempty"`
 }
 
-// Step is one node of the step tree.
+// Step is one step of the workflow; steps run in order.
 type Step struct {
-	ID        string           `json:"id"`
-	Kind      StepKind         `json:"kind"`
-	Action    string           `json:"action,omitempty"`
-	Inputs    map[string]Value `json:"inputs,omitempty"`
-	Condition string           `json:"condition,omitempty"`
-	Then      []Step           `json:"then,omitempty"`
-	Else      []Step           `json:"else,omitempty"`
+	ID     string           `json:"id"`
+	Kind   StepKind         `json:"kind"`
+	Action string           `json:"action,omitempty"`
+	Inputs map[string]Value `json:"inputs,omitempty"`
 }
 
 // MaxDefinitionBytes is the size limit of a definition sent to be saved.
@@ -138,8 +134,8 @@ func decoderPath(field string) string {
 	return b.String()
 }
 
-// stepsPath turns a decoder field path such as steps.1.then.0.id into an error path that names each step by its id,
-// as Validate does: steps.c.id, or steps.b.then[0].id when the step at then[0] has no valid id.
+// stepsPath turns a decoder field path such as steps.1.id into an error path that names the step by its id,
+// as Validate does: steps.c.id, or steps[1].id when that step has no valid id.
 func stepsPath(raw json.RawMessage, field string) string {
 	if field == "" {
 		return ""
@@ -171,9 +167,9 @@ func stepsPath(raw json.RawMessage, field string) string {
 	return path
 }
 
-// stepAt returns item index of the step list called list in the object node.
+// stepAt returns item index of the steps list in the object node.
 func stepAt(node json.RawMessage, list, index string) (json.RawMessage, bool) {
-	if list != "steps" && list != "then" && list != "else" {
+	if list != "steps" {
 		return nil, false
 	}
 	i, err := strconv.Atoi(index)

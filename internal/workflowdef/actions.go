@@ -112,8 +112,3 @@ func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {
 type EnsureSubscriptionOutput struct {
 	SubscriptionID string `json:"subscription_id" jsonschema:"title=Subscription id"`
 }
-
-// IfInput describes the fields of an if step for the dashboard.
-type IfInput struct {
-	Condition string `json:"condition" jsonschema:"title=Condition,description=CEL expression over input and steps"`
-}

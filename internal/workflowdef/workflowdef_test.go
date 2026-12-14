@@ -22,16 +22,6 @@ func TestValueJSON(t *testing.T) {
 		{name: "fixed", in: `"plan_pro"`, check: func(t *testing.T, v Value) { assert.Equal(t, "plan_pro", v.Fixed) }},
 		{name: "ref", in: `{"$ref":"input.x"}`, check: func(t *testing.T, v Value) {
 			assert.Equal(t, "input.x", v.Ref)
-			assert.Nil(t, v.Or)
-		}},
-		{name: "ref with or", in: `{"$ref":"steps.a.output.id","$or":{"$ref":"steps.b.output.id"}}`, check: func(t *testing.T, v Value) {
-			assert.Equal(t, "steps.a.output.id", v.Ref)
-			require.NotNil(t, v.Or)
-			assert.Equal(t, "steps.b.output.id", v.Or.Ref)
-		}},
-		{name: "ref with fixed or", in: `{"$ref":"input.x","$or":"z"}`, check: func(t *testing.T, v Value) {
-			require.NotNil(t, v.Or)
-			assert.Equal(t, "z", v.Or.Fixed)
 		}},
 		{name: "group", in: `{"change_at":"immediate"}`, check: func(t *testing.T, v Value) {
 			require.True(t, v.IsGroup())
@@ -41,10 +31,8 @@ func TestValueJSON(t *testing.T) {
 		{name: "group in a group", in: `{"a":{"b":"c"}}`, check: func(t *testing.T, v Value) {
 			assert.Equal(t, "c", v.Fields["a"].Fields["b"].Fixed)
 		}},
-		{name: "nested or", in: `{"$ref":"input.x","$or":{"$ref":"input.y","$or":"z"}}`, wantInvalid: true},
 		{name: "extra key next to ref", in: `{"$ref":"input.x","extra":1}`, wantInvalid: true},
-		{name: "or without ref", in: `{"$or":"z"}`, wantInvalid: true},
-		{name: "group in or", in: `{"$ref":"input.x","$or":{"a":"b"}}`, wantInvalid: true},
+		{name: "$or next to ref", in: `{"$ref":"input.x","$or":"z"}`, wantInvalid: true},
 		{name: "ref that is not a string", in: `{"$ref":5}`, wantInvalid: true},
 		{name: "group three deep", in: `{"a":{"b":{"c":"d"}}}`, wantInvalid: true},
 	}
@@ -193,36 +181,6 @@ func example(change, period string) string {
 	return fmt.Sprintf(exampleWorkflowDefinition, change, period)
 }
 
-// branchWorkflowDefinition is the route workflow; next reads tail as its customer_id.
-func branchWorkflowDefinition(elseSteps, tail string) string {
-	return fmt.Sprintf(`{
-  "schema_version": 1,
-  "trigger": {"type": "api"},
-  "inputs": {"external_customer_id": {"type": "string", "required": true}},
-  "steps": [
-    {"id": "customer", "kind": "action", "action": "ensure_customer",
-     "inputs": {"external_id": {"$ref": "input.external_customer_id"}}},
-    {"id": "route", "kind": "if", "condition": "steps.customer.output.customer_id != ''",
-     "then": [{"id": "starter", "kind": "action", "action": "ensure_subscription", "inputs": {
-       "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_basic",
-       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]
-     %s},
-    {"id": "next", "kind": "action", "action": "ensure_subscription", "inputs": {
-       "customer_id": %s, "plan_id": "plan_pro",
-       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}
-  ]
-}`, elseSteps, tail)
-}
-
-const upgradeElse = `, "else": [{"id": "upgrade", "kind": "action", "action": "ensure_subscription", "inputs": {
-       "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
-       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]`
-
-const nestedElse = `, "else": [{"id": "inner", "kind": "if", "condition": "steps.customer.output.customer_id == 'cust_found'",
-     "then": [{"id": "deep", "kind": "action", "action": "ensure_subscription", "inputs": {
-       "customer_id": {"$ref": "steps.customer.output.customer_id"}, "plan_id": "plan_pro",
-       "change": {"proration_behavior": "none"}, "create": {"currency": "usd", "billing_period": "MONTHLY"}}}]}]`
-
 func manyCustomers(n int) string {
 	steps := make([]string, n)
 	for i := range steps {
@@ -235,24 +193,22 @@ func withCreate(fields string) string {
 	return strings.Replace(example(immediateChange, `"MONTHLY"`), `"currency": "usd", `, `"currency": "usd", `+fields+`, `, 1)
 }
 
-func withCondition(condition string) string {
-	return strings.Replace(branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
-		`"steps.customer.output.customer_id != ''"`, condition, 1)
-}
-
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		name      string
 		def       string
-		released  bool
 		wantPaths []string
 	}{
 		{name: "example workflow", def: example(immediateChange, `"MONTHLY"`)},
 		{
-			name:      "if step is not offered in this release",
-			def:       branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
-			released:  true,
+			name:      "if step is refused",
+			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "route", "kind": "if"}]}`,
 			wantPaths: []string{"steps.route.kind"},
+		},
+		{
+			name:      "$or is refused",
+			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `{"$ref": "steps.customer.output.customer_id"}`, `{"$ref": "steps.customer.output.customer_id", "$or": "cust_x"}`, 1),
+			wantPaths: []string{"steps.plan.inputs.customer_id"},
 		},
 		{
 			name:      "reference to a missing step",
@@ -266,35 +222,6 @@ func TestValidate(t *testing.T) {
 			def:       example(`{"change_at": "end_of_period", "proration_behavior": "create_prorations"}`, `"MONTHLY"`),
 			wantPaths: []string{"steps.plan.inputs.change"},
 		},
-		{name: "or to the other branch", def: branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.upgrade.output.subscription_id"}}`)},
-		{name: "branch step without or", def: branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.starter.output.subscription_id"}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
-		{name: "or fixed", def: branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": "sub_fixed"}`)},
-		{name: "or null", def: branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": null}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
-		{
-			name: "or to an optional input",
-			def: strings.Replace(branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "input.fallback_id"}}`),
-				`"inputs": {"external_customer_id"`, `"inputs": {"fallback_id": {"type": "string"}, "external_customer_id"`, 1),
-			wantPaths: []string{"steps.next.inputs.customer_id"},
-		},
-		{name: "or to a step that doesn't exist", def: branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.customer.output.customer_id", "$or": {"$ref": "steps.typo.output.x"}}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
-		{name: "or to a step inside a nested if", def: branchWorkflowDefinition(nestedElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.deep.output.subscription_id"}}`), wantPaths: []string{"steps.next.inputs.customer_id"}},
-		{name: "or to a step that always runs", def: branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.customer.output.customer_id"}}`)},
-		{
-			name:      "if without else, or to the same branch",
-			def:       branchWorkflowDefinition("", `{"$ref": "steps.starter.output.subscription_id", "$or": {"$ref": "steps.upgrade.output.subscription_id"}}`),
-			wantPaths: []string{"steps.next.inputs.customer_id"},
-		},
-		{
-			name: "condition reads a step inside an earlier if",
-			def: strings.Replace(branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`),
-				`{"id": "next", "kind": "action"`,
-				`{"id": "again", "kind": "if", "condition": "steps.starter.output.subscription_id != ''", "then": [{"id": "c2", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}]},
-    {"id": "next", "kind": "action"`, 1),
-			wantPaths: []string{"steps.again.condition"},
-		},
-		{name: "condition on an output", def: withCondition(`"steps.customer.output.customer_id != ''"`)},
-		{name: "condition does not compile", def: withCondition(`"1 +"`), wantPaths: []string{"steps.route.condition"}},
-		{name: "condition is not boolean", def: withCondition(`"1 + 2"`), wantPaths: []string{"steps.route.condition"}},
 		{
 			name:      "unknown action",
 			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "x", "kind": "action", "action": "nope"}]}`,
@@ -307,11 +234,7 @@ func TestValidate(t *testing.T) {
 		},
 		{name: "ONETIME billing period", def: example(immediateChange, `"ONETIME"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
 		{name: "unknown billing period", def: example(immediateChange, `"WEEKLY_X"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
-		{
-			name:      "duplicate step id inside a branch",
-			def:       strings.Replace(branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`), `"id": "upgrade"`, `"id": "starter"`, 1),
-			wantPaths: []string{"steps.starter"},
-		},
+		{name: "duplicate step id", def: strings.Replace(manyCustomers(2), `"c1"`, `"c0"`, 1), wantPaths: []string{"steps.c0"}},
 		{
 			name:      "unknown input name",
 			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"replace": "any"`, `"replaces": "any"`, 1),
@@ -352,9 +275,7 @@ func TestValidate(t *testing.T) {
 			def, err := ParseDefinition(json.RawMessage(tt.def))
 			require.NoError(t, err)
 
-			cat := NewCatalog()
-			cat.branching = !tt.released
-			err = Validate(def, cat)
+			err = Validate(def, NewCatalog())
 			if len(tt.wantPaths) == 0 {
 				require.NoError(t, err)
 				return
@@ -394,9 +315,10 @@ func TestParseDefinition(t *testing.T) {
 			wantSteps: []string{"b"},
 		},
 		{name: "wrong type", def: `{"schema_version": "1"}`, wantPaths: []string{"schema_version"}},
-		{name: "wrong type inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": 5}]}]}`, wantPaths: []string{"steps.b.then[0].id"}},
+		{name: "wrong type inside a step", def: `{"steps": [{"id": "a"}, {"id": "b", "kind": 5}]}`, wantPaths: []string{"steps.b.kind"}},
 		{name: "unknown field", def: `{"schema_version": 1, "bogus": true}`, wantPaths: []string{"bogus"}},
-		{name: "unknown field inside a branch", def: `{"steps": [{"id": "a"}, {"id": "b", "then": [{"id": "c", "bogus": 1}]}]}`, wantPaths: []string{"steps.c.bogus"}},
+		{name: "unknown field inside a step", def: `{"steps": [{"id": "a"}, {"id": "c", "bogus": 1}]}`, wantPaths: []string{"steps.c.bogus"}},
+		{name: "then is not a step field", def: `{"steps": [{"id": "b", "then": []}]}`, wantPaths: []string{"steps.b.then"}},
 		{name: "not an object", def: `"workflow_definition"`, wantPaths: []string{"definition"}},
 	}
 

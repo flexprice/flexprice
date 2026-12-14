@@ -12,24 +12,20 @@ import (
 	"github.com/invopop/jsonschema"
 )
 
-// ActionKind says whether a catalog entry runs an activity or controls the step tree.
+// ActionKind is the kind of a catalog entry; every entry runs an activity in this release.
 type ActionKind string
 
-const (
-	ActionKindAction  ActionKind = "action"
-	ActionKindControl ActionKind = "control"
-)
+const ActionKindAction ActionKind = "action"
 
 // Category groups actions in the dashboard palette.
 type Category string
 
 const (
-	CategoryLogic        Category = "logic"
 	CategoryCustomer     Category = "customer"
 	CategorySubscription Category = "subscription"
 )
 
-var categoryOrder = []Category{CategoryLogic, CategoryCustomer, CategorySubscription}
+var categoryOrder = []Category{CategoryCustomer, CategorySubscription}
 
 // RetryPolicy is the Temporal retry policy of an action's activity.
 type RetryPolicy struct {
@@ -70,10 +66,9 @@ type Action struct {
 	output func() any
 }
 
-// NewInput returns an empty input struct of the action, or nil for a control step.
+// NewInput returns an empty input struct of the action.
 func (a *Action) NewInput() Input {
-	in, _ := a.input().(Input)
-	return in
+	return a.input().(Input)
 }
 
 // InputSchema returns the JSON Schema of the action's input.
@@ -83,17 +78,11 @@ func (a *Action) InputSchema() *jsonschema.Schema {
 
 // OutputSchema returns the JSON Schema of the action's output.
 func (a *Action) OutputSchema() *jsonschema.Schema {
-	if a.output == nil {
-		return &jsonschema.Schema{Type: "object"}
-	}
 	return reflectSchema(a.output())
 }
 
 // outputKeys lists the keys a later step may reference.
 func (a *Action) outputKeys() []string {
-	if a.output == nil {
-		return nil
-	}
 	return jsonFieldNames(reflect.TypeOf(a.output()))
 }
 
@@ -108,21 +97,10 @@ func reflectSchema(v any) *jsonschema.Schema {
 // Catalog holds every action a workflow can use.
 type Catalog struct {
 	actions map[string]*Action
-	// branching offers if steps; they are built but not part of this release.
-	branching bool
 }
 
 func NewCatalog() *Catalog {
 	actions := []*Action{
-		{
-			Name:        "if",
-			Version:     1,
-			Kind:        ActionKindControl,
-			Category:    CategoryLogic,
-			Title:       "If",
-			Description: "Runs the then steps when the condition is true, otherwise the else steps.",
-			input:       func() any { return &IfInput{} },
-		},
 		{
 			Name:         "ensure_customer",
 			Version:      1,
@@ -180,9 +158,6 @@ func (c *Catalog) Lookup(ref string) (*Action, error) {
 func (c *Catalog) List() []*Action {
 	out := make([]*Action, 0, len(c.actions))
 	for _, a := range c.actions {
-		if a.Kind == ActionKindControl && !c.branching {
-			continue
-		}
 		out = append(out, a)
 	}
 
@@ -201,29 +176,18 @@ func (c *Catalog) List() []*Action {
 // Entities returns the sorted entities the definition's actions write.
 func (c *Catalog) Entities(def *Definition) []types.Entity {
 	var out []types.Entity
-	walkSteps(def.Steps, func(s Step) {
-		if s.Kind != StepKindAction {
-			return
-		}
+	for _, s := range def.Steps {
 		a, err := c.Lookup(s.Action)
 		if err != nil {
-			return
+			continue
 		}
 		for _, e := range a.Entities {
 			if !slices.Contains(out, e) {
 				out = append(out, e)
 			}
 		}
-	})
+	}
 
 	slices.Sort(out)
 	return out
-}
-
-func walkSteps(steps []Step, visit func(Step)) {
-	for _, s := range steps {
-		visit(s)
-		walkSteps(s.Then, visit)
-		walkSteps(s.Else, visit)
-	}
 }

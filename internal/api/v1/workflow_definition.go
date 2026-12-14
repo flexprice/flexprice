@@ -216,7 +216,7 @@ func (h *WorkflowDefinitionHandler) DeleteWorkflowDefinition(c *gin.Context) {
 
 // @Summary List workflow actions
 // @ID listWorkflowActions
-// @Description Use when building the workflow editor palette: every action and control step a workflow can use, with its kind, category and version.
+// @Description Use when building the workflow editor palette: every action a workflow can use, with its kind, category and version.
 // @Tags Workflow Actions
 // @Produce json
 // @Security ApiKeyAuth
