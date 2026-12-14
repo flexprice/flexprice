@@ -188,7 +188,7 @@ func (s *InMemoryEventDeletionRequestStore) ListRequests(
 
 	matching := make(map[string]bool)
 	for _, row := range rows {
-		if filter.DeletionStatus == "" || row.DeletionStatus == filter.DeletionStatus {
+		if legMatchesRequestFilter(row, filter) {
 			matching[row.RequestID] = true
 		}
 	}
@@ -233,6 +233,31 @@ func (s *InMemoryEventDeletionRequestStore) ListRequests(
 		page = append(page, legs[id]...)
 	}
 	return page, total, nil
+}
+
+func legMatchesRequestFilter(row *events.DeletionRequest, filter *types.EventDeletionRequestFilter) bool {
+	if filter.DeletionStatus != "" && row.DeletionStatus != filter.DeletionStatus {
+		return false
+	}
+
+	if filter.ExternalCustomerID != "" &&
+		row.ExternalCustomerID != filter.ExternalCustomerID &&
+		!lo.Contains(row.ExternalCustomerIDs, filter.ExternalCustomerID) {
+		return false
+	}
+
+	if len(filter.FeatureIDs) > 0 && !lo.Some(row.FeatureIDs, filter.FeatureIDs) {
+		return false
+	}
+
+	if filter.StartTime != nil && row.StartedAt.Before(*filter.StartTime) {
+		return false
+	}
+	if filter.EndTime != nil && !row.StartedAt.Before(*filter.EndTime) {
+		return false
+	}
+
+	return true
 }
 
 func (s *InMemoryEventDeletionRequestStore) UpdateProgress(

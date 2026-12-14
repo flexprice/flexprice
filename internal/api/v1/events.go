@@ -728,6 +728,10 @@ func (h *EventsHandler) GetEventDeletion(c *gin.Context) {
 // @Security ApiKeyAuth
 // @x-scope "read"
 // @Param status query string false "Filter by status" Enums(DELETING, COMPLETED, FAILED)
+// @Param external_customer_id query string false "Requests that include this customer"
+// @Param feature_ids query []string false "Requests scoped to any of these features (max 100)" collectionFormat(multi)
+// @Param start_time query string false "Requests started at or after this time (RFC3339)"
+// @Param end_time query string false "Requests started before this time (RFC3339)"
 // @Param limit query int false "Page size (default 50, max 100)"
 // @Param offset query int false "Page offset"
 // @Success 200 {object} types.ListResponse[dto.EventDeletionStatusResponse]

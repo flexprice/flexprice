@@ -130,9 +130,13 @@ type EventDeletionStatusResponse struct {
 
 // ListEventDeletionsRequest pages deletion requests, newest first.
 type ListEventDeletionsRequest struct {
-	Status types.EventDeletionStatus `form:"status" validate:"omitempty"`
-	Limit  *int                      `form:"limit" validate:"omitempty,min=1,max=100"`
-	Offset *int                      `form:"offset" validate:"omitempty,min=0"`
+	Status             types.EventDeletionStatus `form:"status" validate:"omitempty"`
+	ExternalCustomerID string                    `form:"external_customer_id" validate:"omitempty"`
+	FeatureIDs         []string                  `form:"feature_ids" validate:"omitempty,max=100"`
+	StartTime          *time.Time                `form:"start_time" validate:"omitempty"`
+	EndTime            *time.Time                `form:"end_time" validate:"omitempty"`
+	Limit              *int                      `form:"limit" validate:"omitempty,min=1,max=100"`
+	Offset             *int                      `form:"offset" validate:"omitempty,min=0"`
 }
 
 func (r *ListEventDeletionsRequest) Filter() (*types.EventDeletionRequestFilter, error) {
@@ -145,7 +149,11 @@ func (r *ListEventDeletionsRequest) Filter() (*types.EventDeletionRequestFilter,
 			Limit:  lo.ToPtr(lo.FromPtrOr(r.Limit, 50)),
 			Offset: lo.ToPtr(lo.FromPtr(r.Offset)),
 		},
-		DeletionStatus: r.Status,
+		DeletionStatus:     r.Status,
+		ExternalCustomerID: r.ExternalCustomerID,
+		FeatureIDs:         r.FeatureIDs,
+		StartTime:          r.StartTime,
+		EndTime:            r.EndTime,
 	}
 	if err := filter.Validate(); err != nil {
 		return nil, err

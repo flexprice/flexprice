@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
@@ -99,12 +100,16 @@ func TestEventsHandler_ListEventDeletions(t *testing.T) {
 	router.GET("/v1/events/delete/:request_id", handler.GetEventDeletion)
 
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/events/delete?status=FAILED&limit=10&offset=20", nil))
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/events/delete?status=FAILED&limit=10&offset=20&external_customer_id=cus_1&feature_ids=f1&feature_ids=f2&start_time=2026-04-01T00:00:00Z&end_time=2026-04-02T00:00:00Z", nil))
 
 	require.Equal(t, http.StatusOK, recorder.Code)
 	require.Equal(t, types.EventDeletionStatusFailed, svc.gotList.Status)
 	require.Equal(t, 10, *svc.gotList.Limit)
 	require.Equal(t, 20, *svc.gotList.Offset)
+	require.Equal(t, "cus_1", svc.gotList.ExternalCustomerID)
+	require.Equal(t, []string{"f1", "f2"}, svc.gotList.FeatureIDs)
+	require.Equal(t, time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), *svc.gotList.StartTime)
+	require.Equal(t, time.Date(2026, 4, 2, 0, 0, 0, 0, time.UTC), *svc.gotList.EndTime)
 	require.Contains(t, recorder.Body.String(), `"pagination":{"total":1,"limit":10,"offset":0}`)
 
 	byID := httptest.NewRecorder()

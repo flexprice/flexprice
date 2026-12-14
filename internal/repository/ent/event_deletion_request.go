@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -255,10 +256,7 @@ func (r *eventDeletionRequestRepository) ListRequests(
 		entDeletion.EnvironmentID(types.GetEnvironmentID(ctx)),
 		entDeletion.Status(string(types.StatusPublished)),
 	}
-	idScope := scope
-	if filter.DeletionStatus != "" {
-		idScope = append(append([]predicate.EventDeletionRequest{}, scope...), entDeletion.DeletionStatus(filter.DeletionStatus))
-	}
+	idScope := append(append([]predicate.EventDeletionRequest{}, scope...), requestFilterPredicates(filter)...)
 
 	var requestIDs []string
 	err := r.client.Reader(ctx).EventDeletionRequest.Query().
@@ -306,6 +304,42 @@ func (r *eventDeletionRequestRepository) ListRequests(
 
 	SetSpanSuccess(span)
 	return domainEvents.DeletionRequestListFromEnt(rows), total, nil
+}
+
+func requestFilterPredicates(filter *types.EventDeletionRequestFilter) []predicate.EventDeletionRequest {
+	var predicates []predicate.EventDeletionRequest
+
+	if filter.DeletionStatus != "" {
+		predicates = append(predicates, entDeletion.DeletionStatus(filter.DeletionStatus))
+	}
+
+	if filter.ExternalCustomerID != "" {
+		predicates = append(predicates, predicate.EventDeletionRequest(func(s *sql.Selector) {
+			s.Where(sql.Or(
+				sql.EQ(s.C(entDeletion.FieldExternalCustomerID), filter.ExternalCustomerID),
+				sqljson.ValueContains(entDeletion.FieldScope, filter.ExternalCustomerID, sqljson.Path("external_customer_ids")),
+			))
+		}))
+	}
+
+	if len(filter.FeatureIDs) > 0 {
+		predicates = append(predicates, predicate.EventDeletionRequest(func(s *sql.Selector) {
+			matches := make([]*sql.Predicate, 0, len(filter.FeatureIDs))
+			for _, featureID := range filter.FeatureIDs {
+				matches = append(matches, sqljson.ValueContains(entDeletion.FieldScope, featureID, sqljson.Path("feature_ids")))
+			}
+			s.Where(sql.Or(matches...))
+		}))
+	}
+
+	if filter.StartTime != nil {
+		predicates = append(predicates, entDeletion.StartedAtGTE(*filter.StartTime))
+	}
+	if filter.EndTime != nil {
+		predicates = append(predicates, entDeletion.StartedAtLT(*filter.EndTime))
+	}
+
+	return predicates
 }
 
 func paginateIDs(ids []string, offset, limit int, unlimited bool) []string {

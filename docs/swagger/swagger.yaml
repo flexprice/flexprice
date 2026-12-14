@@ -14464,9 +14464,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 7200000000000
     - 3600000000000
     - 604800000000000
-    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14474,9 +14474,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
     - CollectionsPaidWindow
-    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -24764,6 +24764,25 @@ paths:
         - FAILED
         in: query
         name: status
+        type: string
+      - description: Requests that include this customer
+        in: query
+        name: external_customer_id
+        type: string
+      - collectionFormat: multi
+        description: Requests scoped to any of these features (max 100)
+        in: query
+        items:
+          type: string
+        name: feature_ids
+        type: array
+      - description: Requests started at or after this time (RFC3339)
+        in: query
+        name: start_time
+        type: string
+      - description: Requests started before this time (RFC3339)
+        in: query
+        name: end_time
         type: string
       - description: Page size (default 50, max 100)
         in: query

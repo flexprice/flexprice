@@ -7102,6 +7102,34 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "Requests that include this customer",
+                        "name": "external_customer_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Requests scoped to any of these features (max 100)",
+                        "name": "feature_ids",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requests started at or after this time (RFC3339)",
+                        "name": "start_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requests started before this time (RFC3339)",
+                        "name": "end_time",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "description": "Page size (default 50, max 100)",
                         "name": "limit",
@@ -39689,9 +39717,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
+                7200000000000,
                 3600000000000,
-                604800000000000,
-                7200000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -39702,9 +39730,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
+                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow",
-                "ExportWorkflowTimeout"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {

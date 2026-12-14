@@ -245,3 +245,60 @@ func TestListRequests_PagesByRequestNewestFirst(t *testing.T) {
 	require.Zero(t, total)
 	require.Empty(t, rows)
 }
+
+func TestListRequests_FiltersByCustomerFeatureAndTime(t *testing.T) {
+	startedAt := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond)
+	f := newDeletionFixture(t, startedAt, "a1", "a2")
+	run := strings.TrimPrefix(f.requestID, "req_")
+	f.exec(t, `UPDATE event_deletion_requests SET scope = '{"external_customer_ids":["scoped_cus"],"feature_ids":["feat_x","feat_y"]}'::jsonb WHERE request_id = $1`, f.requestID)
+
+	otherID := f.requestID + "_other"
+	require.NoError(t, f.repo.CreateBulk(f.ctx, []*events.DeletionRequest{{
+		ID:                 "evtdel_" + otherID,
+		RequestID:          otherID,
+		ExternalCustomerID: "b1_" + run,
+		PeriodStart:        startedAt,
+		PeriodEnd:          startedAt.Add(time.Hour),
+		DeletionStatus:     types.EventDeletionStatusCompleted,
+		StartedAt:          startedAt.Add(time.Hour),
+		FeatureIDs:         []string{"feat_z"},
+	}}))
+	f.exec(t, `UPDATE event_deletion_requests SET scope = '{"feature_ids":["feat_z"]}'::jsonb WHERE request_id = $1`, otherID)
+
+	tests := []struct {
+		name   string
+		filter types.EventDeletionRequestFilter
+		want   []string
+	}{
+		{"scope customer", types.EventDeletionRequestFilter{ExternalCustomerID: "scoped_cus"}, []string{f.requestID}},
+		{"leg customer", types.EventDeletionRequestFilter{ExternalCustomerID: "b1_" + run}, []string{otherID}},
+		{"unknown customer", types.EventDeletionRequestFilter{ExternalCustomerID: "nobody"}, nil},
+		{"any feature", types.EventDeletionRequestFilter{FeatureIDs: []string{"feat_y", "feat_z"}}, []string{otherID, f.requestID}},
+		{"feature and status", types.EventDeletionRequestFilter{FeatureIDs: []string{"feat_y", "feat_z"}, DeletionStatus: types.EventDeletionStatusCompleted}, []string{otherID}},
+		{"customer and feature mismatch", types.EventDeletionRequestFilter{ExternalCustomerID: "scoped_cus", FeatureIDs: []string{"feat_z"}}, nil},
+		{"time window", types.EventDeletionRequestFilter{StartTime: lo.ToPtr(startedAt.Add(30 * time.Minute)), EndTime: lo.ToPtr(startedAt.Add(2 * time.Hour))}, []string{otherID}},
+		{"end exclusive", types.EventDeletionRequestFilter{EndTime: lo.ToPtr(startedAt.Add(time.Hour))}, []string{f.requestID}},
+	}
+	for _, tt := range tests {
+		filter := tt.filter
+		filter.QueryFilter = &types.QueryFilter{Limit: lo.ToPtr(10)}
+
+		rows, total, err := f.repo.ListRequests(f.ctx, &filter)
+		require.NoError(t, err, tt.name)
+
+		var got []string
+		for _, row := range rows {
+			if len(got) == 0 || got[len(got)-1] != row.RequestID {
+				got = append(got, row.RequestID)
+			}
+		}
+		require.Equal(t, tt.want, got, tt.name)
+		require.Equal(t, len(tt.want), total, tt.name)
+	}
+
+	other := types.SetTenantID(f.ctx, "tenant_unrelated")
+	rows, total, err := f.repo.ListRequests(other, &types.EventDeletionRequestFilter{ExternalCustomerID: "scoped_cus"})
+	require.NoError(t, err)
+	require.Zero(t, total)
+	require.Empty(t, rows)
+}

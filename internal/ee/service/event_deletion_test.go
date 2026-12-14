@@ -950,6 +950,10 @@ func (s *EventDeletionServiceSuite) TestGet_ReportsProgress() {
 }
 
 func (s *EventDeletionServiceSuite) seedLegs(ctx context.Context, reqID string, startedAt time.Time, named []string, eventIDs []string, fenced ...string) {
+	s.seedLegsWithFeatures(ctx, reqID, startedAt, named, eventIDs, []string{"feat_1"}, fenced...)
+}
+
+func (s *EventDeletionServiceSuite) seedLegsWithFeatures(ctx context.Context, reqID string, startedAt time.Time, named []string, eventIDs []string, features []string, fenced ...string) {
 	rows := make([]*events.DeletionRequest, 0, len(fenced))
 	for _, ext := range fenced {
 		rows = append(rows, &events.DeletionRequest{
@@ -964,7 +968,7 @@ func (s *EventDeletionServiceSuite) seedLegs(ctx context.Context, reqID string, 
 			SkipPayload:         true,
 			ExternalCustomerIDs: named,
 			EventIDs:            eventIDs,
-			FeatureIDs:          []string{"feat_1"},
+			FeatureIDs:          features,
 			BaseModel:           types.BaseModel{CreatedBy: "user_1", CreatedAt: startedAt},
 		})
 	}
@@ -1065,6 +1069,60 @@ func (s *EventDeletionServiceSuite) TestList_FiltersByStatus() {
 	s.NotNil(failed.Items[0].FailedAt)
 
 	_, err = s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: "BOGUS"})
+	s.True(ierr.IsValidation(err))
+}
+
+func (s *EventDeletionServiceSuite) TestList_FiltersByCustomerFeatureAndTime() {
+	ctx := s.GetContext()
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	s.seedLegsWithFeatures(ctx, "r1", base, []string{"a"}, nil, []string{"f1"}, "a")
+	s.seedLegsWithFeatures(ctx, "r2", base.Add(time.Hour), []string{"b", "c"}, nil, []string{"f2", "f3"}, "b", "c")
+	s.seedLegsWithFeatures(ctx, "r3", base.Add(2*time.Hour), nil, nil, []string{"f1", "f3"}, "d")
+	s.closeRequest("r3", types.EventDeletionStatusCompleted)
+
+	tests := []struct {
+		name string
+		req  dto.ListEventDeletionsRequest
+		want []string
+	}{
+		{"customer in scope", dto.ListEventDeletionsRequest{ExternalCustomerID: "c"}, []string{"r2"}},
+		{"customer on leg only", dto.ListEventDeletionsRequest{ExternalCustomerID: "d"}, []string{"r3"}},
+		{"unknown customer", dto.ListEventDeletionsRequest{ExternalCustomerID: "zzz"}, []string{}},
+		{"any feature", dto.ListEventDeletionsRequest{FeatureIDs: []string{"f1", "f2"}}, []string{"r3", "r2", "r1"}},
+		{"single feature", dto.ListEventDeletionsRequest{FeatureIDs: []string{"f3"}}, []string{"r3", "r2"}},
+		{"unknown feature", dto.ListEventDeletionsRequest{FeatureIDs: []string{"nope"}}, []string{}},
+		{"start inclusive", dto.ListEventDeletionsRequest{StartTime: lo.ToPtr(base.Add(time.Hour))}, []string{"r3", "r2"}},
+		{"end exclusive", dto.ListEventDeletionsRequest{EndTime: lo.ToPtr(base.Add(time.Hour))}, []string{"r1"}},
+		{"window", dto.ListEventDeletionsRequest{StartTime: lo.ToPtr(base.Add(time.Hour)), EndTime: lo.ToPtr(base.Add(2 * time.Hour))}, []string{"r2"}},
+		{"feature and status", dto.ListEventDeletionsRequest{FeatureIDs: []string{"f3"}, Status: types.EventDeletionStatusCompleted}, []string{"r3"}},
+		{"customer and feature", dto.ListEventDeletionsRequest{ExternalCustomerID: "a", FeatureIDs: []string{"f3"}}, []string{}},
+		{"all filters", dto.ListEventDeletionsRequest{
+			ExternalCustomerID: "d", FeatureIDs: []string{"f1"}, Status: types.EventDeletionStatusCompleted,
+			StartTime: lo.ToPtr(base), EndTime: lo.ToPtr(base.Add(3 * time.Hour)),
+		}, []string{"r3"}},
+	}
+	for _, tt := range tests {
+		req := tt.req
+		resp, err := s.svc.List(ctx, &req)
+
+		s.NoError(err, tt.name)
+		s.Equal(tt.want, s.listRequestIDs(resp), tt.name)
+		s.Equal(len(tt.want), resp.Pagination.Total, tt.name)
+	}
+
+	bulk, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{ExternalCustomerID: "b"})
+	s.NoError(err)
+	s.ElementsMatch([]string{"b", "c"}, bulk.Items[0].ExternalCustomerIDs, "all legs of a matching request")
+
+	otherTenant := types.SetTenantID(ctx, "tenant_other")
+	isolated, err := s.svc.List(otherTenant, &dto.ListEventDeletionsRequest{ExternalCustomerID: "a", FeatureIDs: []string{"f1"}})
+	s.NoError(err)
+	s.Empty(isolated.Items)
+
+	_, err = s.svc.List(ctx, &dto.ListEventDeletionsRequest{StartTime: lo.ToPtr(base), EndTime: lo.ToPtr(base)})
+	s.True(ierr.IsValidation(err))
+
+	_, err = s.svc.List(ctx, &dto.ListEventDeletionsRequest{FeatureIDs: make([]string, 101)})
 	s.True(ierr.IsValidation(err))
 }
 
