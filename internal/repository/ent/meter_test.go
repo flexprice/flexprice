@@ -7,6 +7,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
+	entgen "github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/cache"
 	domainMeter "github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -87,4 +88,39 @@ func TestMeterUpdateFiltersLocksCurrentRow(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, append(m.Filters, addition), stored.Filters)
 	require.Equal(t, stored.Filters, updated.Filters)
+}
+
+func TestMeterEventNameCache(t *testing.T) {
+	ctx := entitlementCacheTestContext()
+	local := cache.NewInMemoryCache()
+	client := &stubClient{ent: entgen.NewClient(entgen.Driver(&stubDriver{}))}
+	queries := 0
+	client.ent.Meter.Intercept(entgen.InterceptFunc(func(entgen.Querier) entgen.Querier {
+		return entgen.QuerierFunc(func(context.Context, entgen.Query) (entgen.Value, error) {
+			queries++
+			return []*entgen.Meter{{ID: "meter1"}}, nil
+		})
+	}))
+	repo := NewMeterRepository(client, logger.NewNoopLogger(), local).(*meterRepository)
+	name := types.GenerateUUIDWithPrefix("request")
+	key := cache.GenerateKey(ctx, cache.PrefixMeter, "event_name", name)
+	t.Cleanup(func() { local.ForceCacheDelete(ctx, key) })
+
+	for range 200 {
+		meters, err := repo.GetMatchingMetersByEventName(ctx, name)
+		require.NoError(t, err)
+		require.Len(t, meters, 1)
+		require.Equal(t, "meter1", meters[0].ID)
+	}
+	require.Equal(t, 1, queries)
+
+	txCtx := context.WithValue(ctx, txFlagKey{}, true)
+	_, err := repo.GetMatchingMetersByEventName(txCtx, name)
+	require.NoError(t, err)
+	require.Equal(t, 2, queries)
+
+	repo.invalidateCache(ctx, "meter1", name)
+	_, err = repo.GetMatchingMetersByEventName(ctx, name)
+	require.NoError(t, err)
+	require.Equal(t, 3, queries)
 }

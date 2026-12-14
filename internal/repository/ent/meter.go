@@ -3,7 +3,6 @@ package ent
 import (
 	"context"
 	"strings"
-	"time"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
@@ -17,11 +16,9 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
 )
-
-// API writes and ingestion run in different processes, so both lookups use the shared cache.
-const matchingMetersByEventNameCacheTTL = 10 * time.Minute
 
 type meterRepository struct {
 	client    postgres.IClient
@@ -232,14 +229,15 @@ func (r *meterRepository) List(ctx context.Context, filter *types.MeterFilter) (
 	return result, nil
 }
 
-// GetMatchingMetersByEventName fetches published meters for the event name using the shared cache outside transactions.
+// GetMatchingMetersByEventName caches published meters by event name outside transactions.
 func (r *meterRepository) GetMatchingMetersByEventName(ctx context.Context, eventName string) ([]*domainMeter.Meter, error) {
 	eventName = strings.TrimSpace(eventName)
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixMeter, "event_name", eventName)
 
 	inTx := r.client.TxFromContext(ctx) != nil
+	// Ingestion needs this lookup even when general caching is disabled.
 	if !inTx {
-		if cached, found := r.cache.Get(ctx, cacheKey); found {
+		if cached, found := r.cache.ForceCacheGet(ctx, cacheKey); found {
 			meters, ok := cache.UnmarshalCacheValue[[]*domainMeter.Meter](cached)
 			if ok {
 				return *meters, nil
@@ -248,7 +246,7 @@ func (r *meterRepository) GetMatchingMetersByEventName(ctx context.Context, even
 				"cache_key", cacheKey,
 				"event_name", eventName,
 			)
-			r.cache.Delete(ctx, cacheKey)
+			r.cache.ForceCacheDelete(ctx, cacheKey)
 		}
 	}
 
@@ -261,7 +259,7 @@ func (r *meterRepository) GetMatchingMetersByEventName(ctx context.Context, even
 		return nil, err
 	}
 	if !inTx && len(meters) > 0 {
-		r.cache.Set(ctx, cacheKey, meters, matchingMetersByEventNameCacheTTL)
+		r.cache.ForceCacheSet(ctx, cacheKey, meters, cache.ExpiryDefaultInMemory)
 	}
 	return meters, nil
 }
@@ -482,24 +480,31 @@ func (o MeterQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.M
 	return query
 }
 
+func (r *meterRepository) startCacheSpan(ctx context.Context, operation string, fields map[string]any) (*tracing.Span, context.Context) {
+	if _, local := r.cache.(cache.InMemoryCache); local {
+		return cache.StartInMemoryCacheSpan(ctx, "meter", operation, fields)
+	}
+	return cache.StartRedisCacheSpan(ctx, "meter", operation, fields)
+}
+
 func (r *meterRepository) SetCache(ctx context.Context, meter *domainMeter.Meter) {
 	if r.client.TxFromContext(ctx) != nil {
 		return
 	}
-	span, ctx := cache.StartRedisCacheSpan(ctx, "meter", "set", map[string]interface{}{
+	span, ctx := r.startCacheSpan(ctx, "set", map[string]interface{}{
 		"meter_id": meter.ID,
 	})
 	defer cache.FinishSpan(span)
 
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixMeter, meter.ID)
-	r.cache.Set(ctx, cacheKey, meter, cache.ExpiryDefaultRedis)
+	r.cache.Set(ctx, cacheKey, meter, cache.ExpiryDefaultInMemory)
 }
 
 func (r *meterRepository) GetCache(ctx context.Context, id string) *domainMeter.Meter {
 	if r.client.TxFromContext(ctx) != nil {
 		return nil
 	}
-	span, ctx := cache.StartRedisCacheSpan(ctx, "meter", "get", map[string]interface{}{
+	span, ctx := r.startCacheSpan(ctx, "get", map[string]interface{}{
 		"meter_id": id,
 	})
 	defer cache.FinishSpan(span)
@@ -518,13 +523,13 @@ func (r *meterRepository) GetCache(ctx context.Context, id string) *domainMeter.
 
 func (r *meterRepository) invalidateCache(ctx context.Context, meterID, eventName string) {
 	afterCommit(ctx, func() {
-		span, ctx := cache.StartRedisCacheSpan(ctx, "meter", "delete", map[string]interface{}{
+		span, ctx := r.startCacheSpan(ctx, "delete", map[string]interface{}{
 			"meter_id": meterID,
 		})
 		defer cache.FinishSpan(span)
 
 		cacheKey := cache.GenerateKey(ctx, cache.PrefixMeter, meterID)
 		r.cache.Delete(ctx, cacheKey)
-		r.cache.Delete(ctx, cache.GenerateKey(ctx, cache.PrefixMeter, "event_name", strings.TrimSpace(eventName)))
+		r.cache.ForceCacheDelete(ctx, cache.GenerateKey(ctx, cache.PrefixMeter, "event_name", strings.TrimSpace(eventName)))
 	})
 }
