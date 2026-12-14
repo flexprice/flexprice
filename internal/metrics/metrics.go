@@ -67,7 +67,7 @@ var catalog = map[Name]definition{
 	UsageCheckpointCustomers: {"Customer billing periods handled by the usage checkpoint job, by outcome", "{period}"},
 	UsageRollupReads:         {"Wallet usage reads: fast (from the usage rollup) or why they read ClickHouse instead", "{read}"},
 	UsageRollupGapQueries:    {"ClickHouse queries a fast wallet read made for usage not in the checkpoint or Redis", "{query}"},
-	UsageRollupShadowReads:   {"Shadow tenant wallet balances computed on both paths, by outcome (match, mismatch, ineligible, error)", "{read}"},
+	UsageRollupShadowReads:   {"Wallet balances computed on both paths, by source (shadow, benchmark) and outcome (match, within_tolerance, mismatch, ineligible, error)", "{read}"},
 
 	ActivityDropped:            {"Activity entries dropped before reaching Kafka, by reason", "{entry}"},
 	ActivityUncaptured:         {"Bulk writes on a logged entity that returned only a row count, by entity", "{write}"},
@@ -103,6 +103,7 @@ const (
 	KeyReason        LabelKey = "reason"
 	KeyEntity        LabelKey = "entity"
 	KeyConsumer      LabelKey = "consumer"
+	KeySource        LabelKey = "source"
 )
 
 type Label struct {
