@@ -62,6 +62,8 @@ type ScheduledTaskDetails struct {
 	Name            string
 	Interval        types.ScheduledTaskInterval
 	EmailRecipients []string
+	Destinations    []types.ExportDestination
+	Orphaned        bool
 }
 
 // GetScheduledTaskDetails fetches scheduled task and calculates time range
@@ -165,6 +167,8 @@ func (a *ScheduledTaskActivity) GetScheduledTaskDetails(ctx context.Context, inp
 		ManagedCopy:     task.IsManagedCopy(),
 		HasSchedule:     task.Schedule != nil,
 		SourceConfig:    task.SourceConfig,
+		Destinations:    task.ResolvedDestinations(),
+		Orphaned:        task.IsOrphaned(),
 	}, nil
 }
 

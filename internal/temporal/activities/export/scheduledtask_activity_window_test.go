@@ -148,3 +148,27 @@ func TestDetails_NilEmailConfigHasNoRecipients(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, got.EmailRecipients)
 }
+
+func TestGetScheduledTaskDetails_Destinations(t *testing.T) {
+	list := []types.ExportDestination{{ConnectionID: "c1", Bucket: "b"}, {ConnectionID: "c2", Bucket: "b"}}
+	tests := []struct {
+		name         string
+		row          *scheduledtask.ScheduledTask
+		wantDests    int
+		wantOrphaned bool
+	}{
+		{"legacy row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "c1", Interval: types.ScheduledTaskIntervalManual, JobConfig: &types.S3JobConfig{Bucket: "b", Region: "us-east-1"}}, 1, false},
+		{"list row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "c1", Destinations: list, Interval: types.ScheduledTaskIntervalManual}, 2, false},
+		{"flexprice hosted", &scheduledtask.ScheduledTask{ID: "st1", Interval: types.ScheduledTaskIntervalManual}, 0, false},
+		{"orphaned row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "gone", Destinations: []types.ExportDestination{}, Interval: types.ScheduledTaskIntervalManual}, 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := newDetailsActivity(t, tt.row)
+			got, err := a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{ScheduledTaskID: "st1"})
+			require.NoError(t, err)
+			require.Len(t, got.Destinations, tt.wantDests)
+			require.Equal(t, tt.wantOrphaned, got.Orphaned)
+		})
+	}
+}

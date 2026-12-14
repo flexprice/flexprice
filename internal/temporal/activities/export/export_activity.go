@@ -21,11 +21,13 @@ import (
 	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
+	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -47,6 +49,7 @@ type ExportActivity struct {
 	subscriptionLineItemRepo subscription.LineItemRepository
 	revenueFactRepo          revenuefact.Repository
 	reportRunner             syncExport.ReportRunner
+	billingEntityService     interfaces.BillingEntityScope
 }
 
 // NewExportActivity creates a new export activity
@@ -67,6 +70,7 @@ func NewExportActivity(
 	subscriptionLineItemRepo subscription.LineItemRepository,
 	revenueFactRepo revenuefact.Repository,
 	reportRunner syncExport.ReportRunner,
+	billingEntityService interfaces.BillingEntityScope,
 ) *ExportActivity {
 	return &ExportActivity{
 		meterUsageRepo:           meterUsageRepo,
@@ -85,6 +89,7 @@ func NewExportActivity(
 		subscriptionLineItemRepo: subscriptionLineItemRepo,
 		revenueFactRepo:          revenueFactRepo,
 		reportRunner:             reportRunner,
+		billingEntityService:     billingEntityService,
 	}
 }
 
@@ -174,22 +179,10 @@ func (a *ExportActivity) ExportData(ctx context.Context, input ExportDataInput) 
 	ctx = types.SetEnvironmentID(ctx, input.EnvID)
 
 	// Create export request
-	request := &dto.ExportRequest{
-		EntityType:          input.EntityType,
-		ConnectionID:        input.ConnectionID,
-		TenantID:            input.TenantID,
-		EnvID:               input.EnvID,
-		StartTime:           input.StartTime,
-		EndTime:             input.EndTime,
-		JobConfig:           input.JobConfig,
-		CustomerExternalIDs: input.CustomerExternalIDs,
-		ManagedCopy:         input.ManagedCopy,
-		TaskID:              input.TaskID,
-		SourceConfig:        input.SourceConfig,
-	}
+	request := a.exportRequest(input)
 
 	// Use the ExportService which handles routing to the correct exporter
-	exportService := syncExport.NewExportServiceWithWallet(a.meterUsageRepo, a.priceRepo, a.invoiceRepo, a.walletRepo, a.walletBalanceGetter, a.customerRepo, a.connectionRepo, a.integrationFactory, a.storageResolver, a.config, a.logger, a.usageAnalyticsGetter, a.eventRepo, a.subscriptionLineItemRepo, a.revenueFactRepo, a.reportRunner)
+	exportService := a.exportService()
 	stopHeartbeat := startHeartbeat(ctx, heartbeatInterval)
 	defer stopHeartbeat()
 
@@ -211,4 +204,93 @@ func (a *ExportActivity) ExportData(ctx context.Context, input ExportDataInput) 
 		FileSizeBytes: response.FileSizeBytes,
 		Metadata:      response.Metadata,
 	}, nil
+}
+
+// ExportDataToDestinationsInput is ExportDataInput plus the destinations to upload to.
+type ExportDataToDestinationsInput struct {
+	ExportDataInput
+	Destinations []types.ExportDestination
+}
+
+// ExportDataToDestinationsOutput adds one result per destination.
+type ExportDataToDestinationsOutput struct {
+	ExportDataOutput
+	Results []syncExport.DestinationUpload
+}
+
+// ExportDataToDestinations builds the export once and uploads it to every destination.
+func (a *ExportActivity) ExportDataToDestinations(ctx context.Context, input ExportDataToDestinationsInput) (*ExportDataToDestinationsOutput, error) {
+	if len(input.Destinations) == 0 {
+		return a.exportManagedCopy(ctx, input)
+	}
+
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.String("tenant_id", input.TenantID),
+		attribute.String("environment_id", input.EnvID),
+	)
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.SetEnvironmentID(ctx, input.EnvID)
+
+	request := a.exportRequest(input.ExportDataInput)
+	exportService := a.exportService()
+	stopHeartbeat := startHeartbeat(ctx, heartbeatInterval)
+	defer stopHeartbeat()
+
+	scope := func(ctx context.Context, conn *connection.Connection) (context.Context, error) {
+		if activity.IsActivity(ctx) {
+			activity.RecordHeartbeat(ctx, conn.ID)
+		}
+		return a.billingEntityService.ScopeToConnection(ctx, conn.ID, conn.ProviderType)
+	}
+
+	response, results, err := exportService.ExportToDestinations(ctx, request, input.Destinations, scope)
+	if err != nil {
+		a.logger.Error(ctx, "multi-destination export failed", "error", err, "entity_type", input.EntityType)
+		return nil, exportFailure(err)
+	}
+
+	return &ExportDataToDestinationsOutput{
+		ExportDataOutput: ExportDataOutput{
+			FileURL:       response.FileURL,
+			RecordCount:   response.RecordCount,
+			FileSizeBytes: response.FileSizeBytes,
+			Metadata:      response.Metadata,
+		},
+		Results: results,
+	}, nil
+}
+
+func (a *ExportActivity) exportManagedCopy(ctx context.Context, input ExportDataToDestinationsInput) (*ExportDataToDestinationsOutput, error) {
+	out, err := a.ExportData(ctx, input.ExportDataInput)
+	if err != nil {
+		return nil, err
+	}
+
+	return &ExportDataToDestinationsOutput{
+		ExportDataOutput: *out,
+		Results: []syncExport.DestinationUpload{{
+			FileURL: out.FileURL,
+			Status:  types.ExportDeliveryStatusDelivered,
+		}},
+	}, nil
+}
+
+func (a *ExportActivity) exportRequest(input ExportDataInput) *dto.ExportRequest {
+	return &dto.ExportRequest{
+		EntityType:          input.EntityType,
+		ConnectionID:        input.ConnectionID,
+		TenantID:            input.TenantID,
+		EnvID:               input.EnvID,
+		StartTime:           input.StartTime,
+		EndTime:             input.EndTime,
+		JobConfig:           input.JobConfig,
+		CustomerExternalIDs: input.CustomerExternalIDs,
+		ManagedCopy:         input.ManagedCopy,
+		TaskID:              input.TaskID,
+		SourceConfig:        input.SourceConfig,
+	}
+}
+
+func (a *ExportActivity) exportService() *syncExport.ExportService {
+	return syncExport.NewExportServiceWithWallet(a.meterUsageRepo, a.priceRepo, a.invoiceRepo, a.walletRepo, a.walletBalanceGetter, a.customerRepo, a.connectionRepo, a.integrationFactory, a.storageResolver, a.config, a.logger, a.usageAnalyticsGetter, a.eventRepo, a.subscriptionLineItemRepo, a.revenueFactRepo, a.reportRunner)
 }
