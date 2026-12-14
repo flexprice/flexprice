@@ -151,10 +151,6 @@ func entryStatusForDate(lastDay, openMonthStart time.Time) types.JournalEntrySta
 	return types.JournalEntryStatusDraft
 }
 
-func isRecognitionEvent(t types.JournalEventType) bool {
-	return t == types.JournalEventRevenueEarned || t == types.JournalEventRevenueOffset
-}
-
 // localMidnight is the local midnight of a month end, as the earning functions read it.
 func localMidnight(monthEnd time.Time, loc *time.Location) time.Time {
 	return time.Date(monthEnd.Year(), monthEnd.Month(), monthEnd.Day(), 0, 0, 0, 0, loc)

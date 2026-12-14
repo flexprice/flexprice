@@ -3051,10 +3051,7 @@ func allocateBilledPeriods(data *AnalyticsData, groups []*events.DetailedUsageAn
 
 	// Billed usage adds up across windows for sums, counts and any bucketed price. Other aggregations' points don't, so a
 	// group using the line in a period weighs its range usage.
-	additive := bucket != "" || lo.Contains(
-		[]types.AggregationType{types.AggregationSum, types.AggregationCount, types.AggregationSumWithMultiplier},
-		groups[0].AggregationType,
-	)
+	additive := bucket != "" || groups[0].AggregationType.AdditiveAcrossWindows()
 	for i, bp := range periods {
 		// A point counts toward the period holding the middle of its window, so windows cut on other edges or in another
 		// timezone still land on the period they mostly cover. The first and last periods take the points beyond them.

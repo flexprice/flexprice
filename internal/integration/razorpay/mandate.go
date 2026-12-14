@@ -87,9 +87,7 @@ func (t Token) recurringDetails() *interfaces.ProviderRecurringPaymentDetails {
 		expiresAt := time.Unix(t.ExpiredAt, 0).UTC()
 		out.AutoChargeableTill = &expiresAt
 
-		if clock.Now().After(expiresAt) && !lo.Contains([]types.RecurringPaymentStatus{
-			types.RecurringPaymentStatusRejected, types.RecurringPaymentStatusCancelled,
-		}, out.Status) {
+		if clock.Now().After(expiresAt) && !out.Status.IsRejectedOrCancelled() {
 			out.Status = types.RecurringPaymentStatusExpired
 		}
 	}

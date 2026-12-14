@@ -70,6 +70,11 @@ var allAlertEntityTypes = []AlertEntityType{
 	AlertEntityTypeEntitlementGrant,
 }
 
+// SupportsAlertSettings identifies entities that accept spend alert configuration.
+func (aet AlertEntityType) SupportsAlertSettings() bool {
+	return aet == AlertEntityTypeSubscription || aet == AlertEntityTypeSubscriptionLineItem || aet == AlertEntityTypeGroup
+}
+
 func (aet AlertEntityType) Validate() error {
 	if !lo.Contains(allAlertEntityTypes, aet) {
 		return ierr.NewError("invalid alert entity type").

@@ -71,6 +71,15 @@ const (
 	TransactionReasonPurchasedCreditBonus    TransactionReason = "PURCHASED_CREDIT_BONUS"
 )
 
+// CreditTopupReasons lists the wallet credits counted as top-ups in reports.
+var CreditTopupReasons = []TransactionReason{
+	TransactionReasonPurchasedCreditDirect,
+	TransactionReasonPurchasedCreditInvoiced,
+	TransactionReasonPurchasedCreditBonus,
+	TransactionReasonFreeCredit,
+	TransactionReasonSubscriptionCredit,
+}
+
 func (t TransactionReason) Validate() error {
 	if t == "" {
 		return nil

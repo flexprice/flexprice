@@ -49,15 +49,6 @@ func NewSettingsService(params ServiceParams) SettingsService {
 	}
 }
 
-// isTenantLevelSetting checks if a setting is tenant-level (no environment_id)
-// Tenant-level settings apply across all environments for a tenant
-func isTenantLevelSetting(key types.SettingKey) bool {
-	// SAML is tenant-level because an identity provider is per-organisation, and
-	// because the pre-login endpoints run with no environment in context.
-	return key == types.SettingKeyTenantConfig ||
-		key == types.SettingKeySAMLConfig
-}
-
 // requireSAMLEnabled refuses a saml_config request on a deployment that does not
 // offer SAML.
 //
@@ -173,7 +164,7 @@ func mergePreservingImmutableFields(key types.SettingKey, stored, update map[str
 //   - Use this helper instead of calling repository methods directly
 //   - This ensures consistent handling of tenant-level vs environment-level settings
 func (s *settingsService) fetchSetting(ctx context.Context, key types.SettingKey) (*settings.Setting, error) {
-	if isTenantLevelSetting(key) {
+	if key.IsTenantLevel() {
 		return s.SettingsRepo.GetTenantLevelSettingByKey(ctx, key)
 	}
 	return s.SettingsRepo.GetByKey(ctx, key)
@@ -327,7 +318,7 @@ func UpdateSetting[T types.SettingConfig](s *settingsService, ctx context.Contex
 			Value:     valueMap,
 		}
 		// Set environment_id only for environment-level settings
-		if !isTenantLevelSetting(key) {
+		if !key.IsTenantLevel() {
 			newSetting.EnvironmentID = types.GetEnvironmentID(ctx)
 		}
 		return s.SettingsRepo.Create(ctx, newSetting)
@@ -557,7 +548,7 @@ func (s *settingsService) DeleteSettingByKey(ctx context.Context, key types.Sett
 
 // deleteSetting deletes a tenant-level or environment-level setting by key.
 func (s *settingsService) deleteSetting(ctx context.Context, key types.SettingKey) error {
-	if isTenantLevelSetting(key) {
+	if key.IsTenantLevel() {
 		return s.SettingsRepo.DeleteTenantLevelSettingByKey(ctx, key)
 	}
 	return s.SettingsRepo.DeleteByKey(ctx, key)

@@ -47,6 +47,12 @@ const (
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
 )
 
+// IsTenantLevel reports whether the setting applies across all environments.
+// SAML must be available before login, when the context has no environment.
+func (s SettingKey) IsTenantLevel() bool {
+	return s == SettingKeyTenantConfig || s == SettingKeySAMLConfig
+}
+
 func (s *SettingKey) Validate() error {
 
 	allowedKeys := []SettingKey{
