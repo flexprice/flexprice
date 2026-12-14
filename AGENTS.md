@@ -17,7 +17,7 @@ We like small systems that make the correct behaviour unsurprising. Find the rea
 
 Reuse before you add. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
 
-Write for the reader, not for the token count. A 20-line function with a guard clause and a named intermediate value beats a 6-line one that nests three calls. Never compress code to save output. Never widen a function because it is the one you happen to be in; `subscription.go` and `invoice.go` are already too long, and new behaviour goes in a file named for its concern (`make check-file-growth` fails a PR that grows a file already over 2,000 lines).
+Write for the reader, not for the token count. A 20-line function with a guard clause and a named intermediate value beats a 6-line one that nests three calls. Never compress code to save output. Never widen a function because it is the one you happen to be in; `subscription.go` and `invoice.go` are already too long, and new behaviour goes in a file named for its concern (`make check-file-growth` fails a PR that leaves a file over 2,000 lines and larger than it was, whether it crossed the limit or was already past it).
 
 These are good defaults, not laws. The developer's preferences override them. If a rule here fights the task in front of you, say so plainly and get a human decision before breaking it.
 
@@ -173,7 +173,7 @@ Prose above says what a rule is for; these make it stick.
 | `make lint-changed` (codelint CL000–CL003, CL007–CL009; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, type-suffixed names, enum predicates and sets declared outside `internal/types`, `lo` calls that hide a loop; also every loglint finding under `internal/` | codelint on lines changed since `develop`, loglint on all of `internal/`; CI |
 | `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed since `develop`, CI |
 | `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` resolves | all `AGENTS.md`, CI |
-| `make check-file-growth` | a handwritten Go file already over 2,000 lines may shrink but not grow; a new file over the limit fails too | files changed since `develop`, CI |
+| `make check-file-growth` | a handwritten Go file may not end a change over 2,000 lines and larger than it was: growing past the limit, growing while already over it, or arriving new over it all fail; shrinking is always fine | files changed since `develop`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests |
