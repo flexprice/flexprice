@@ -23,7 +23,7 @@ func NewWorkflowDefinitionHandler(service service.WorkflowDefinitionService, log
 
 // @Summary Create workflow definition
 // @ID createWorkflowDefinition
-// @Description Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every problem in details.errors.
+// @Description Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.
 // @Tags Workflow
 // @Accept json
 // @Produce json

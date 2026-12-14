@@ -13,23 +13,23 @@ import (
 )
 
 // validateStruct runs the validate tags and reports each failure at its JSON path.
-func validateStruct(in any) Problems {
+func validateStruct(in any) FieldErrors {
 	err := validator.GetValidator().Struct(in)
 	if err == nil {
 		return nil
 	}
 
-	var fieldErrs playground.ValidationErrors
-	if !ierr.As(err, &fieldErrs) {
-		return Problems{NewProblem("input", "is invalid.")}
+	var playgroundErrs playground.ValidationErrors
+	if !ierr.As(err, &playgroundErrs) {
+		return FieldErrors{NewFieldError("input", "is invalid.")}
 	}
 
 	t := reflect.TypeOf(in)
-	problems := make(Problems, 0, len(fieldErrs))
-	for _, fe := range fieldErrs {
-		problems = append(problems, NewProblem(jsonPath(t, fe.StructNamespace()), tagReason(fe)))
+	fieldErrors := make(FieldErrors, 0, len(playgroundErrs))
+	for _, fe := range playgroundErrs {
+		fieldErrors = append(fieldErrors, NewFieldError(jsonPath(t, fe.StructNamespace()), tagReason(fe)))
 	}
-	return problems
+	return fieldErrors
 }
 
 func tagReason(fe playground.FieldError) string {
@@ -53,7 +53,7 @@ func jsonPath(t reflect.Type, namespace string) string {
 	names := make([]string, 0, len(parts))
 
 	for _, goName := range parts[1:] {
-		t = indirect(t)
+		t = derefType(t)
 		f, ok := structFields(t)[goName]
 		if !ok {
 			names = append(names, goName)
@@ -83,22 +83,22 @@ func structFields(t reflect.Type) map[string]reflect.StructField {
 	return cached.(map[string]reflect.StructField)
 }
 
-// appendEnumProblem reports a non-empty value outside allowed.
-func appendEnumProblem[T ~string](problems Problems, path string, value T, allowed []T) Problems {
+// checkEnum reports a non-empty value outside allowed.
+func checkEnum[T ~string](fieldErrors FieldErrors, path string, value T, allowed []T) FieldErrors {
 	if value == "" || slices.Contains(allowed, value) {
-		return problems
+		return fieldErrors
 	}
 
 	names := make([]string, len(allowed))
 	for i, v := range allowed {
 		names[i] = string(v)
 	}
-	return append(problems, NewProblem(path, "must be one of "+strings.Join(names, ", ")+"."))
+	return append(fieldErrors, NewFieldError(path, "must be one of "+strings.Join(names, ", ")+"."))
 }
 
 // jsonFieldNames lists the JSON names of a struct's fields.
 func jsonFieldNames(t reflect.Type) []string {
-	t = indirect(t)
+	t = derefType(t)
 	names := make([]string, 0, t.NumField())
 	for i := range t.NumField() {
 		if name := jsonName(t.Field(i)); name != "-" {
@@ -116,7 +116,7 @@ func jsonName(f reflect.StructField) string {
 	return name
 }
 
-func indirect(t reflect.Type) reflect.Type {
+func derefType(t reflect.Type) reflect.Type {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}

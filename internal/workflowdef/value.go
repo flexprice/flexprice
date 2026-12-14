@@ -21,8 +21,8 @@ type Value struct {
 	Fixed  any
 	Fields map[string]Value
 
-	// invalid is the problem with a malformed reference or group; Validate reports it at the value's path.
-	invalid string
+	// parseError says what is wrong with a malformed reference or group; Validate reports it at the value's path.
+	parseError string
 }
 
 // IsRef reports whether the value is a reference.
@@ -61,11 +61,11 @@ func (v *Value) decode(data []byte, depth int) error {
 	rawRef, isRef := obj[refKey]
 	if !isRef {
 		if _, ok := obj[orKey]; ok {
-			*v = Value{invalid: "has a $or without a $ref next to it."}
+			*v = Value{parseError: "has a $or without a $ref next to it."}
 			return nil
 		}
 		if depth >= maxGroupDepth {
-			*v = Value{invalid: fmt.Sprintf("nests objects more than %d deep.", maxGroupDepth)}
+			*v = Value{parseError: fmt.Sprintf("nests objects more than %d deep.", maxGroupDepth)}
 			return nil
 		}
 
@@ -83,14 +83,14 @@ func (v *Value) decode(data []byte, depth int) error {
 
 	for name := range obj {
 		if name != refKey && name != orKey {
-			*v = Value{invalid: "is a reference, so it can only have $ref and $or keys."}
+			*v = Value{parseError: "is a reference, so it can only have $ref and $or keys."}
 			return nil
 		}
 	}
 
 	var ref string
 	if err := json.Unmarshal(rawRef, &ref); err != nil || ref == "" {
-		*v = Value{invalid: "has a $ref that is not a reference string."}
+		*v = Value{parseError: "has a $ref that is not a reference string."}
 		return nil
 	}
 	out := Value{Ref: ref}
@@ -100,7 +100,7 @@ func (v *Value) decode(data []byte, depth int) error {
 		var orObj map[string]json.RawMessage
 		if json.Unmarshal(rawOr, &orObj) == nil {
 			if _, nested := orObj[orKey]; nested {
-				*v = Value{invalid: "has a $or that holds another $or."}
+				*v = Value{parseError: "has a $or that holds another $or."}
 				return nil
 			}
 		}
@@ -110,14 +110,14 @@ func (v *Value) decode(data []byte, depth int) error {
 			return err
 		}
 		switch {
-		case or.invalid != "":
-			*v = Value{invalid: or.invalid}
+		case or.parseError != "":
+			*v = Value{parseError: or.parseError}
 			return nil
 		case or.Or != nil:
-			*v = Value{invalid: "has a $or that holds another $or."}
+			*v = Value{parseError: "has a $or that holds another $or."}
 			return nil
 		case or.IsGroup():
-			*v = Value{invalid: "has a $or that is an object; use a reference or a single value."}
+			*v = Value{parseError: "has a $or that is an object; use a reference or a single value."}
 			return nil
 		}
 		out.Or = &or

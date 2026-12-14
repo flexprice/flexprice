@@ -13,38 +13,38 @@ func (e *StepError) Error() string {
 	return e.Message
 }
 
-// Problem is one invalid field, with its JSON path.
-type Problem struct {
+// FieldError is one invalid field, with its JSON path.
+type FieldError struct {
 	Path    string `json:"path"`
 	Message string `json:"message"`
 	reason  string
 }
 
-// NewProblem reports reason, a finished sentence such as "must be a string.", at path.
-func NewProblem(path, reason string) Problem {
-	return Problem{Path: path, Message: path + " " + reason, reason: reason}
+// NewFieldError reports reason, a finished sentence such as "must be a string.", at path.
+func NewFieldError(path, reason string) FieldError {
+	return FieldError{Path: path, Message: path + " " + reason, reason: reason}
 }
 
-// under moves the problem below prefix.
-func (p Problem) under(prefix string) Problem {
+// under moves the field error below prefix.
+func (p FieldError) under(prefix string) FieldError {
 	if p.reason == "" {
-		return Problem{Path: prefix + "." + p.Path, Message: p.Message}
+		return FieldError{Path: prefix + "." + p.Path, Message: p.Message}
 	}
-	return NewProblem(prefix+"."+p.Path, p.reason)
+	return NewFieldError(prefix+"."+p.Path, p.reason)
 }
 
-// Problems is a list of invalid fields.
-type Problems []Problem
+// FieldErrors is a list of invalid fields.
+type FieldErrors []FieldError
 
-func (p Problems) Error() string {
+func (p FieldErrors) Error() string {
 	if len(p) == 0 {
 		return "invalid"
 	}
 	return p[0].Message
 }
 
-// Err returns nil or an ErrValidation hinted with the first problem and listing all of them.
-func (p Problems) Err() error {
+// Err returns nil or an ErrValidation hinted with the first field error and listing all of them.
+func (p FieldErrors) Err() error {
 	if len(p) == 0 {
 		return nil
 	}
