@@ -806,6 +806,7 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 		name          string
 		row           *scheduledtask.ScheduledTask
 		pauseErr      error
+		settingsErr   error
 		wantErr       bool
 		wantUntouched bool
 		wantDests     []types.ExportDestination
@@ -818,11 +819,12 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 		{name: "legacy export orphans", row: removeConnectionRow(nil), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
 		{name: "manual export skips scheduler", row: manual, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
 		{name: "already detached is left alone", row: removeConnectionRow([]types.ExportDestination{c2}), wantUntouched: true},
-		{name: "pause failure keeps export", row: removeConnectionRow([]types.ExportDestination{c1}), pauseErr: errBoom, wantErr: true, wantUntouched: true},
+		{name: "pause failure after save", row: removeConnectionRow([]types.ExportDestination{c1}), pauseErr: errBoom, wantErr: true, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
+		{name: "failed save never pauses", row: removeConnectionRow([]types.ExportDestination{c1}), settingsErr: errBoom, wantErr: true, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &exportRepoFake{task: tt.row, byConn: []*scheduledtask.ScheduledTask{tt.row}}
+			repo := &exportRepoFake{task: tt.row, byConn: []*scheduledtask.ScheduledTask{tt.row}, settingsErr: tt.settingsErr}
 			handle := &exportHandleFake{pauseErr: tt.pauseErr}
 			s := newExportService(repo, &exportTemporalFake{handle: handle})
 

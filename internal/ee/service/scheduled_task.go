@@ -721,6 +721,12 @@ func (s *scheduledTaskService) removeConnectionFromTask(ctx context.Context, tas
 		return s.repo.UpdateSettings(ctx, task)
 	}
 
+	task.Orphan()
+	if err := s.repo.UpdateSettings(ctx, task); err != nil {
+		return err
+	}
+
+	// Pause only after the save commits.
 	if s.scheduler != nil && task.UsesTemporal() {
 		if err := s.scheduler.Pause(ctx, task); err != nil {
 			s.logger.Error(ctx, "failed to pause orphaned export", "task_id", task.ID, "error", err)
@@ -729,9 +735,7 @@ func (s *scheduledTaskService) removeConnectionFromTask(ctx context.Context, tas
 				Mark(ierr.ErrInternal)
 		}
 	}
-
-	task.Orphan()
-	return s.repo.UpdateSettings(ctx, task)
+	return nil
 }
 
 // TriggerForceRun starts an export run now, bypassing the schedule.
