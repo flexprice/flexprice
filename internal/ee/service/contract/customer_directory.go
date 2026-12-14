@@ -2,11 +2,11 @@ package contract
 
 import (
 	"context"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	"strings"
 	"unicode"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/types"
@@ -28,17 +28,17 @@ func newCustomerDirectory(customers interfaces.CustomerService) *customerDirecto
 	return &customerDirectory{customers: customers}
 }
 
-func (d *customerDirectory) SearchByName(ctx context.Context, query string, limit int) ([]customermatch.CustomerRecord, error) {
+func (d *customerDirectory) SearchByName(ctx context.Context, query string, limit int) ([]suggestion.CustomerRecord, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return []customermatch.CustomerRecord{}, nil
+		return []suggestion.CustomerRecord{}, nil
 	}
 	return d.scan(ctx, d.contains("name", query), limit, func(c *customer.Customer) bool {
 		return strings.Contains(strings.ToLower(c.Name), strings.ToLower(query))
 	})
 }
 
-func (d *customerDirectory) SearchByEmail(ctx context.Context, emailOrDomain string, limit int) ([]customermatch.CustomerRecord, error) {
+func (d *customerDirectory) SearchByEmail(ctx context.Context, emailOrDomain string, limit int) ([]suggestion.CustomerRecord, error) {
 	value := strings.ToLower(strings.TrimSpace(emailOrDomain))
 	if strings.Contains(value, "@") {
 		return d.scan(ctx, d.contains("email", value), limit, func(c *customer.Customer) bool { return strings.EqualFold(c.Email, value) })
@@ -53,7 +53,7 @@ func (d *customerDirectory) SearchByEmail(ctx context.Context, emailOrDomain str
 	return d.scan(ctx, d.contains("email", "@"+domain), limit, func(c *customer.Customer) bool { return d.companyDomain(c.Email) == domain })
 }
 
-func (d *customerDirectory) Get(ctx context.Context, id string) (*customermatch.CustomerRecord, error) {
+func (d *customerDirectory) Get(ctx context.Context, id string) (*suggestion.CustomerRecord, error) {
 	resp, err := d.customers.GetCustomer(ctx, id)
 	if err != nil {
 		return nil, err
@@ -82,8 +82,8 @@ func (d *customerDirectory) list(ctx context.Context, filter *types.CustomerFilt
 
 // scan pages through the substring matches and keeps those that pass the exact check, so rows
 // that fail it cannot use up the limit. It reads at most directoryMaxPages pages.
-func (d *customerDirectory) scan(ctx context.Context, cond *types.FilterCondition, limit int, keep func(*customer.Customer) bool) ([]customermatch.CustomerRecord, error) {
-	out := []customermatch.CustomerRecord{}
+func (d *customerDirectory) scan(ctx context.Context, cond *types.FilterCondition, limit int, keep func(*customer.Customer) bool) ([]suggestion.CustomerRecord, error) {
+	out := []suggestion.CustomerRecord{}
 	for page := 0; page < directoryMaxPages; page++ {
 		rows, err := d.list(ctx, &types.CustomerFilter{
 			QueryFilter: d.pageQuery(page),
@@ -108,8 +108,8 @@ func (d *customerDirectory) scan(ctx context.Context, cond *types.FilterConditio
 	return out, nil
 }
 
-func (d *customerDirectory) record(c *customer.Customer) customermatch.CustomerRecord {
-	return customermatch.CustomerRecord{
+func (d *customerDirectory) record(c *customer.Customer) suggestion.CustomerRecord {
+	return suggestion.CustomerRecord{
 		ID:         c.ID,
 		Name:       c.Name,
 		Email:      c.Email,

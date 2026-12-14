@@ -1,4 +1,4 @@
-package customermatch
+package suggestion
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"github.com/samber/lo"
 )
 
-type CustomerMatchService struct {
+type CustomerSuggestionService struct {
 	client       openrouter.OpenRouterClient
 	logger       *logger.Logger
 	model        string
@@ -23,8 +23,8 @@ type CustomerMatchService struct {
 	timeout      time.Duration
 }
 
-func NewCustomerMatchService(client openrouter.OpenRouterClient, cfg *config.Configuration, logger *logger.Logger) CustomerMatchServiceInterface {
-	s := &CustomerMatchService{
+func NewCustomerSuggestionService(client openrouter.OpenRouterClient, cfg *config.Configuration, logger *logger.Logger) SuggestionService[*CustomerRequest] {
+	s := &CustomerSuggestionService{
 		client:       client,
 		logger:       logger,
 		maxSteps:     defaultMaxSteps,
@@ -48,11 +48,46 @@ func NewCustomerMatchService(client openrouter.OpenRouterClient, cfg *config.Con
 	return s
 }
 
-func (s *CustomerMatchService) IsConfigured() bool {
+func (s *CustomerSuggestionService) Type() Type {
+	return TypeCustomer
+}
+
+func (s *CustomerSuggestionService) IsConfigured() bool {
 	return s.client != nil && s.client.IsConfigured() && s.modelName() != ""
 }
 
-func (s *CustomerMatchService) Match(ctx context.Context, req *MatchRequest, directory CustomerDirectory) (*MatchResult, error) {
+// Suggest runs the matching agent over the request's directory and returns its candidates and best pick.
+func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) (*Suggestion, error) {
+	var directory CustomerDirectory
+	if req != nil {
+		directory = req.Directory
+	}
+	res, err := s.match(ctx, req, directory)
+	if err != nil {
+		return nil, err
+	}
+	customer := &CustomerSuggestion{
+		Evidence:   &SuggestionEvidence{Source: SourceAI, Model: res.Model, Steps: res.Steps},
+		Candidates: make([]*CustomerCandidate, 0, len(res.Candidates)),
+	}
+	for _, c := range res.Candidates {
+		evidence := &SuggestionEvidence{Source: SourceAI, Confidence: c.Confidence, Signals: c.Evidence, Reason: c.Reason}
+		record := res.records[c.CustomerID]
+		customer.Candidates = append(customer.Candidates, &CustomerCandidate{
+			CustomerID: c.CustomerID,
+			Name:       record.Name,
+			Email:      record.Email,
+			Evidence:   evidence,
+		})
+		if c.CustomerID == res.BestCustomerID {
+			customer.CustomerID = c.CustomerID
+			customer.Evidence.Confidence, customer.Evidence.Signals, customer.Evidence.Reason = evidence.Confidence, evidence.Signals, evidence.Reason
+		}
+	}
+	return &Suggestion{Type: TypeCustomer, Customer: customer}, nil
+}
+
+func (s *CustomerSuggestionService) match(ctx context.Context, req *CustomerRequest, directory CustomerDirectory) (*matchResult, error) {
 	if err := s.validateRequest(req, directory); err != nil {
 		return nil, err
 	}
@@ -61,8 +96,8 @@ func (s *CustomerMatchService) Match(ctx context.Context, req *MatchRequest, dir
 
 	run := &matchRun{
 		messages: []openrouter.Message{s.textMessage(openrouter.RoleSystem, systemPrompt), s.textMessage(openrouter.RoleUser, s.userPrompt(req))},
-		seen:     map[string]bool{},
-		result:   &MatchResult{Candidates: []Candidate{}, Usage: &openrouter.Usage{}},
+		seen:     map[string]CustomerRecord{},
+		result:   &matchResult{Candidates: []matchCandidate{}, Usage: &openrouter.Usage{}},
 	}
 
 	for run.result.Steps < s.maxSteps {
@@ -93,12 +128,12 @@ func (s *CustomerMatchService) Match(ctx context.Context, req *MatchRequest, dir
 
 type matchRun struct {
 	messages []openrouter.Message
-	seen     map[string]bool
-	result   *MatchResult
+	seen     map[string]CustomerRecord
+	result   *matchResult
 }
 
 // step sends one turn to the model and runs the tools it calls. It reports done once submit_match is called.
-func (s *CustomerMatchService) step(ctx context.Context, run *matchRun, directory CustomerDirectory, choice openrouter.ToolChoice) (bool, error) {
+func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, directory CustomerDirectory, choice openrouter.ToolChoice) (bool, error) {
 	resp, err := s.client.Complete(ctx, &openrouter.Request{
 		Model:      s.modelName(),
 		Messages:   run.messages,
@@ -144,7 +179,7 @@ func (s *CustomerMatchService) step(ctx context.Context, run *matchRun, director
 }
 
 // applySubmission keeps only candidates the tools actually returned, so the model cannot invent ids.
-func (s *CustomerMatchService) applySubmission(run *matchRun, arguments string) error {
+func (s *CustomerSuggestionService) applySubmission(run *matchRun, arguments string) error {
 	var sub submission
 	if err := json.Unmarshal([]byte(arguments), &sub); err != nil {
 		return ierr.WithError(err).
@@ -152,15 +187,15 @@ func (s *CustomerMatchService) applySubmission(run *matchRun, arguments string) 
 			Mark(ierr.ErrHTTPClient)
 	}
 
-	byID := map[string]Candidate{}
+	byID := map[string]matchCandidate{}
 	for _, c := range sub.Candidates {
 		id := strings.TrimSpace(c.CustomerID)
-		if !run.seen[id] {
+		if _, ok := run.seen[id]; !ok {
 			continue
 		}
 		c.CustomerID = id
 		c.Confidence = max(0, min(maxConfidence, c.Confidence))
-		c.Evidence = lo.Uniq(lo.Filter(c.Evidence, func(e string, _ int) bool { return lo.Contains(evidenceKinds, e) }))
+		c.Evidence = lo.Uniq(lo.Filter(c.Evidence, func(e string, _ int) bool { return lo.Contains(customerSignals, e) }))
 		c.Reason = strings.TrimSpace(c.Reason)
 		if prev, ok := byID[id]; !ok || c.Confidence > prev.Confidence {
 			byID[id] = c
@@ -187,7 +222,8 @@ func (s *CustomerMatchService) applySubmission(run *matchRun, arguments string) 
 	return nil
 }
 
-func (s *CustomerMatchService) finish(ctx context.Context, run *matchRun) *MatchResult {
+func (s *CustomerSuggestionService) finish(ctx context.Context, run *matchRun) *matchResult {
+	run.result.records = run.seen
 	s.logger.Info(ctx, "customer match finished",
 		"model", run.result.Model,
 		"steps", run.result.Steps,
@@ -197,7 +233,7 @@ func (s *CustomerMatchService) finish(ctx context.Context, run *matchRun) *Match
 	return run.result
 }
 
-func (s *CustomerMatchService) validateRequest(req *MatchRequest, directory CustomerDirectory) error {
+func (s *CustomerSuggestionService) validateRequest(req *CustomerRequest, directory CustomerDirectory) error {
 	if directory == nil {
 		return ierr.NewError("customer directory is required").
 			WithHint("Customer matching is not set up").
@@ -216,16 +252,16 @@ func (s *CustomerMatchService) validateRequest(req *MatchRequest, directory Cust
 	return nil
 }
 
-func (s *CustomerMatchService) userPrompt(req *MatchRequest) string {
+func (s *CustomerSuggestionService) userPrompt(req *CustomerRequest) string {
 	b, _ := json.MarshalIndent(req, "", "  ")
 	return "Customer details extracted from the contract:\n" + string(b)
 }
 
-func (s *CustomerMatchService) textMessage(role, text string) openrouter.Message {
+func (s *CustomerSuggestionService) textMessage(role, text string) openrouter.Message {
 	return openrouter.Message{Role: role, Content: []openrouter.ContentPart{{Type: openrouter.ContentTypeText, Text: text}}}
 }
 
-func (s *CustomerMatchService) modelName() string {
+func (s *CustomerSuggestionService) modelName() string {
 	if s.model != "" {
 		return s.model
 	}
@@ -235,7 +271,7 @@ func (s *CustomerMatchService) modelName() string {
 	return s.client.DefaultModel()
 }
 
-func (s *CustomerMatchService) addUsage(total, u *openrouter.Usage) {
+func (s *CustomerSuggestionService) addUsage(total, u *openrouter.Usage) {
 	if u == nil {
 		return
 	}

@@ -1,4 +1,4 @@
-package customermatch
+package suggestion
 
 import "context"
 
@@ -8,9 +8,4 @@ type CustomerDirectory interface {
 	SearchByName(ctx context.Context, query string, limit int) ([]CustomerRecord, error)
 	SearchByEmail(ctx context.Context, emailOrDomain string, limit int) ([]CustomerRecord, error)
 	Get(ctx context.Context, id string) (*CustomerRecord, error)
-}
-
-type CustomerMatchServiceInterface interface {
-	Match(ctx context.Context, req *MatchRequest, directory CustomerDirectory) (*MatchResult, error)
-	IsConfigured() bool
 }

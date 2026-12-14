@@ -20,9 +20,9 @@ import (
 	"github.com/flexprice/flexprice/internal/dynamodb"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/analytics"
 	"github.com/flexprice/flexprice/internal/ee/auth/saml"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -368,7 +368,8 @@ func main() {
 			reducto.NewClient,
 			openrouter.NewClient,
 			provideContractExtractionService,
-			customermatch.NewCustomerMatchService,
+			suggestion.NewCustomerSuggestionService,
+			suggestion.NewInvoiceSuggestionService,
 			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,
 			accountingperiodsvc.NewAccountingPeriodService,

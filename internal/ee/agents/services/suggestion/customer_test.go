@@ -1,4 +1,4 @@
-package customermatch
+package suggestion
 
 import (
 	"context"
@@ -101,18 +101,18 @@ func toolReply(calls ...openrouter.ToolCall) *openrouter.Response {
 		Usage: &openrouter.Usage{PromptTokens: 100, CompletionTokens: 10, CostUSD: 0.001}}
 }
 
-func submit(best *string, candidates ...Candidate) openrouter.ToolCall {
+func submit(best *string, candidates ...matchCandidate) openrouter.ToolCall {
 	return call("call_submit", toolSubmitMatch, submission{BestCustomerID: best, Candidates: candidates})
 }
 
 func strPtr(s string) *string { return &s }
 
-func newService(llm *fakeLLM, cfg config.CustomerMatchConfig) *CustomerMatchService {
-	return NewCustomerMatchService(llm, &config.Configuration{CustomerMatch: cfg}, logger.NewNoopLogger()).(*CustomerMatchService)
+func newService(llm *fakeLLM, cfg config.CustomerMatchConfig) *CustomerSuggestionService {
+	return NewCustomerSuggestionService(llm, &config.Configuration{CustomerMatch: cfg}, logger.NewNoopLogger()).(*CustomerSuggestionService)
 }
 
-func request() *MatchRequest {
-	return &MatchRequest{LegalName: "Süppmayer GmbH", BillingEmail: "finance@suppmayer.de"}
+func request() *CustomerRequest {
+	return &CustomerRequest{LegalName: "Süppmayer GmbH", BillingEmail: "finance@suppmayer.de"}
 }
 
 func TestMatch_SearchesThenSubmits(t *testing.T) {
@@ -120,13 +120,13 @@ func TestMatch_SearchesThenSubmits(t *testing.T) {
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(call("c2", toolGetCustomer, getCustomerArgs{CustomerID: "cust_supp"})),
 		toolReply(submit(strPtr("cust_supp"),
-			Candidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{EvidenceNameVariant}, Reason: "Same name, US entity"},
-			Candidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{EvidenceNameVariant, EvidenceEmailDomain}, Reason: "Name and domain match"},
+			matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{SignalNameVariant}, Reason: "Same name, US entity"},
+			matchCandidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{SignalNameVariant, SignalEmailDomain}, Reason: "Name and domain match"},
 		)),
 	}}
 	dir := directory()
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "match/model"}).Match(context.Background(), request(), dir)
+	res, err := newService(llm, config.CustomerMatchConfig{Model: "match/model"}).match(context.Background(), request(), dir)
 	require.NoError(t, err)
 	require.Equal(t, "cust_supp", res.BestCustomerID)
 	require.Equal(t, []string{"cust_supp", "cust_supp_us"}, []string{res.Candidates[0].CustomerID, res.Candidates[1].CustomerID})
@@ -148,20 +148,59 @@ func TestMatch_SearchesThenSubmits(t *testing.T) {
 	require.Contains(t, toolMsg.Content[0].Text, `"id":"cust_supp"`)
 }
 
+// Suggest returns the agent's candidates with the names and emails the tools returned, and its best pick.
+func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
+	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
+		toolReply(submit(strPtr("cust_supp"),
+			matchCandidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{SignalEmailDomain}, Reason: "Name and domain match"},
+			matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{SignalNameVariant}, Reason: "US entity"},
+		)),
+	}}
+	req := request()
+	req.Directory = directory()
+
+	got, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
+	require.NoError(t, err)
+	require.Equal(t, &Suggestion{Type: TypeCustomer, Customer: &CustomerSuggestion{
+		CustomerID: "cust_supp",
+		Evidence: &SuggestionEvidence{Source: SourceAI, Model: "test/model", Steps: 2, Confidence: 93,
+			Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"},
+		Candidates: []*CustomerCandidate{
+			{CustomerID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Evidence: &SuggestionEvidence{
+				Source: SourceAI, Confidence: 93, Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"}},
+			{CustomerID: "cust_supp_us", Name: "Suppmayer Inc", Email: "ap@suppmayer.com", Evidence: &SuggestionEvidence{
+				Source: SourceAI, Confidence: 45, Signals: []string{SignalNameVariant}, Reason: "US entity"}},
+		},
+	}}, got)
+
+	_, err = newService(&fakeLLM{configured: true}, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), nil)
+	require.Error(t, err)
+}
+
+func TestTypeAndSourceValidate(t *testing.T) {
+	require.NoError(t, TypeCustomer.Validate())
+	require.NoError(t, TypeInvoice.Validate())
+	require.Error(t, Type("reminder").Validate())
+	require.NoError(t, SourceAI.Validate())
+	require.NoError(t, SourceRules.Validate())
+	require.Error(t, Source("").Validate())
+}
+
 func TestMatch_DropsIDsTheToolsNeverReturned(t *testing.T) {
 	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Northwind"})),
 		toolReply(submit(strPtr("cust_invented"),
-			Candidate{CustomerID: "cust_invented", Confidence: 99},
-			Candidate{CustomerID: "cust_other", Confidence: 150, Evidence: []string{"made_up", EvidenceExactName, EvidenceExactName}},
+			matchCandidate{CustomerID: "cust_invented", Confidence: 99},
+			matchCandidate{CustomerID: "cust_other", Confidence: 150, Evidence: []string{"made_up", SignalExactName, SignalExactName}},
 		)),
 	}}
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Match(context.Background(), request(), directory())
+	res, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), request(), directory())
 	require.NoError(t, err)
 	require.Empty(t, res.BestCustomerID)
 	require.Len(t, res.Candidates, 1)
-	require.Equal(t, Candidate{CustomerID: "cust_other", Confidence: 100, Evidence: []string{EvidenceExactName}}, res.Candidates[0])
+	require.Equal(t, matchCandidate{CustomerID: "cust_other", Confidence: 100, Evidence: []string{SignalExactName}}, res.Candidates[0])
 }
 
 func TestMatch_NoMatchIsAValidAnswer(t *testing.T) {
@@ -170,7 +209,7 @@ func TestMatch_NoMatchIsAValidAnswer(t *testing.T) {
 		toolReply(submit(nil)),
 	}}
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Match(context.Background(), request(), directory())
+	res, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), request(), directory())
 	require.NoError(t, err)
 	require.Empty(t, res.BestCustomerID)
 	require.Empty(t, res.Candidates)
@@ -182,7 +221,7 @@ func TestMatch_ForcesSubmitWhenToolBudgetIsSpent(t *testing.T) {
 		toolReply(submit(nil)),
 	}}
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxToolCalls: 2}).Match(context.Background(), request(), directory())
+	_, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxToolCalls: 2}).match(context.Background(), request(), directory())
 	require.NoError(t, err)
 	require.Len(t, llm.requests, 2)
 	require.Equal(t, toolSubmitMatch, llm.requests[1].ToolChoice.Function)
@@ -191,7 +230,7 @@ func TestMatch_ForcesSubmitWhenToolBudgetIsSpent(t *testing.T) {
 func TestMatch_StopsAfterMaxStepsWithOneForcedSubmit(t *testing.T) {
 	llm := &fakeLLM{configured: true}
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxSteps: 3}).Match(context.Background(), request(), directory())
+	_, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxSteps: 3}).match(context.Background(), request(), directory())
 	require.Error(t, err, "a run that never submits is not a no-match answer")
 	require.Len(t, llm.requests, 4)
 	require.Equal(t, toolSubmitMatch, llm.requests[3].ToolChoice.Function)
@@ -204,7 +243,7 @@ func TestMatch_ForcedSubmitAfterMaxStepsIsKept(t *testing.T) {
 		toolReply(submit(nil)),
 	}}
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxSteps: 1}).Match(context.Background(), request(), directory())
+	res, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxSteps: 1}).match(context.Background(), request(), directory())
 	require.NoError(t, err)
 	require.Len(t, llm.requests, 2)
 	require.Empty(t, res.Candidates)
@@ -215,7 +254,7 @@ func TestMatch_MalformedSubmissionIsAnError(t *testing.T) {
 		toolReply(openrouter.ToolCall{ID: "s", Function: openrouter.ToolCallFunction{Name: toolSubmitMatch, Arguments: "{not json"}}),
 	}}
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Match(context.Background(), request(), directory())
+	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), request(), directory())
 	require.Error(t, err)
 }
 
@@ -230,7 +269,7 @@ func TestMatch_ParallelCallsStayWithinTheLookupBudget(t *testing.T) {
 	}}
 	dir := directory()
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxToolCalls: 1}).Match(context.Background(), request(), dir)
+	res, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxToolCalls: 1}).match(context.Background(), request(), dir)
 	require.NoError(t, err)
 	require.Equal(t, 1, res.ToolCalls)
 	require.Equal(t, []string{"Supp"}, dir.nameCalls)
@@ -256,7 +295,7 @@ func TestMatch_ToolProblemsGoBackToTheModel(t *testing.T) {
 		toolReply(submit(nil)),
 	}}
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Match(context.Background(), request(), directory())
+	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), request(), directory())
 	require.NoError(t, err)
 	msgs := llm.requests[1].Messages
 	results := map[string]string{}
@@ -279,7 +318,7 @@ func TestMatch_SearchFailureAbortsTheRun(t *testing.T) {
 	dir := directory()
 	dir.err = errors.New("db down")
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Match(context.Background(), request(), dir)
+	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), request(), dir)
 	require.Error(t, err)
 	require.True(t, ierr.IsDatabase(err))
 	require.Len(t, llm.requests, 1, "a failed lookup is never sent to the model as an empty result")
@@ -295,7 +334,7 @@ func TestMatch_RefusedSearchGoesBackToTheModel(t *testing.T) {
 		WithHint("Search a company domain, not a free mail provider").
 		Mark(ierr.ErrValidation)
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Match(context.Background(), request(), dir)
+	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), request(), dir)
 	require.NoError(t, err)
 	msgs := llm.requests[1].Messages
 	require.Contains(t, msgs[len(msgs)-1].Content[0].Text, "free mail provider")
@@ -305,18 +344,18 @@ func TestMatch_Errors(t *testing.T) {
 	tests := []struct {
 		name string
 		llm  *fakeLLM
-		req  *MatchRequest
+		req  *CustomerRequest
 		dir  CustomerDirectory
 		mark error
 	}{
-		{name: "nothing to match", llm: &fakeLLM{configured: true}, req: &MatchRequest{BillingAddress: "Berlin"}, dir: directory(), mark: ierr.ErrValidation},
+		{name: "nothing to match", llm: &fakeLLM{configured: true}, req: &CustomerRequest{BillingAddress: "Berlin"}, dir: directory(), mark: ierr.ErrValidation},
 		{name: "not configured", llm: &fakeLLM{}, req: request(), dir: directory(), mark: ierr.ErrServiceUnavailable},
 		{name: "no directory", llm: &fakeLLM{configured: true}, req: request(), dir: nil, mark: ierr.ErrInternal},
 		{name: "provider error", llm: &fakeLLM{configured: true, err: ierr.NewError("x").Mark(ierr.ErrTooManyRequests)}, req: request(), dir: directory(), mark: ierr.ErrTooManyRequests},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := newService(tt.llm, config.CustomerMatchConfig{Model: "m"}).Match(context.Background(), tt.req, tt.dir)
+			_, err := newService(tt.llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), tt.req, tt.dir)
 			require.Error(t, err)
 			require.True(t, cerrors.Is(err, tt.mark), err.Error())
 		})
@@ -325,7 +364,7 @@ func TestMatch_Errors(t *testing.T) {
 
 func TestMatch_FallsBackToClientDefaultModel(t *testing.T) {
 	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit(nil))}}
-	_, err := newService(llm, config.CustomerMatchConfig{}).Match(context.Background(), request(), directory())
+	_, err := newService(llm, config.CustomerMatchConfig{}).match(context.Background(), request(), directory())
 	require.NoError(t, err)
 	require.Equal(t, "default/model", llm.requests[0].Model)
 }

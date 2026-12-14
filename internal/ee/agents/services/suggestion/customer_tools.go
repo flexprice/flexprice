@@ -1,4 +1,4 @@
-package customermatch
+package suggestion
 
 import (
 	"context"
@@ -20,7 +20,7 @@ type toolOutput struct {
 	Error     string           `json:"error,omitempty"`
 }
 
-func (s *CustomerMatchService) tools() []openrouter.Tool {
+func (s *CustomerSuggestionService) tools() []openrouter.Tool {
 	return []openrouter.Tool{
 		s.tool(toolSearchByName,
 			"Find customers whose name contains the query, case-insensitive. Call it again with variants of the name.",
@@ -53,7 +53,7 @@ func (s *CustomerMatchService) tools() []openrouter.Tool {
 						"confidence":  map[string]any{"type": "integer", "description": "0-100"},
 						"evidence": map[string]any{
 							"type":  "array",
-							"items": map[string]any{"type": "string", "enum": evidenceKinds},
+							"items": map[string]any{"type": "string", "enum": customerSignals},
 						},
 						"reason": s.str("One short sentence explaining the score"),
 					}),
@@ -62,7 +62,7 @@ func (s *CustomerMatchService) tools() []openrouter.Tool {
 	}
 }
 
-func (s *CustomerMatchService) tool(name, description string, params map[string]any) openrouter.Tool {
+func (s *CustomerSuggestionService) tool(name, description string, params map[string]any) openrouter.Tool {
 	raw, _ := json.Marshal(params)
 	return openrouter.Tool{
 		Type: openrouter.ToolTypeFunction,
@@ -75,7 +75,7 @@ func (s *CustomerMatchService) tool(name, description string, params map[string]
 	}
 }
 
-func (s *CustomerMatchService) object(props map[string]any) map[string]any {
+func (s *CustomerSuggestionService) object(props map[string]any) map[string]any {
 	required := lo.Keys(props)
 	sort.Strings(required)
 	return map[string]any{
@@ -86,14 +86,14 @@ func (s *CustomerMatchService) object(props map[string]any) map[string]any {
 	}
 }
 
-func (s *CustomerMatchService) str(description string) map[string]any {
+func (s *CustomerSuggestionService) str(description string) map[string]any {
 	return map[string]any{"type": "string", "description": description}
 }
 
 // runTool executes one lookup tool and returns its JSON result. Bad arguments, refused searches and unknown
 // customers go back to the model so it can try again. A failed lookup aborts the run, so it is never
 // mistaken for "no customer matched".
-func (s *CustomerMatchService) runTool(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory, seen map[string]bool) (string, error) {
+func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory, seen map[string]CustomerRecord) (string, error) {
 	out, err := s.dispatch(ctx, call, directory)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ierr.WithError(ctxErr).
@@ -106,16 +106,16 @@ func (s *CustomerMatchService) runTool(ctx context.Context, call openrouter.Tool
 			Mark(ierr.ErrDatabase)
 	}
 	for _, c := range out.Customers {
-		seen[c.ID] = true
+		seen[c.ID] = c
 	}
 	if out.Customer != nil {
-		seen[out.Customer.ID] = true
+		seen[out.Customer.ID] = *out.Customer
 	}
 	b, _ := json.Marshal(out)
 	return string(b), nil
 }
 
-func (s *CustomerMatchService) dispatch(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory) (toolOutput, error) {
+func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory) (toolOutput, error) {
 	switch call.Function.Name {
 	case toolSearchByName:
 		var args nameSearchArgs
@@ -156,7 +156,7 @@ func (s *CustomerMatchService) dispatch(ctx context.Context, call openrouter.Too
 }
 
 // listOutput turns a refused search into a message for the model and returns any other failure.
-func (s *CustomerMatchService) listOutput(records []CustomerRecord, err error) (toolOutput, error) {
+func (s *CustomerSuggestionService) listOutput(records []CustomerRecord, err error) (toolOutput, error) {
 	if ierr.IsValidation(err) {
 		return toolOutput{Error: "search refused: " + cerrors.FlattenHints(err)}, nil
 	}
@@ -166,7 +166,7 @@ func (s *CustomerMatchService) listOutput(records []CustomerRecord, err error) (
 	return toolOutput{Customers: records, Count: lo.ToPtr(len(records))}, nil
 }
 
-func (s *CustomerMatchService) limit(requested int) int {
+func (s *CustomerSuggestionService) limit(requested int) int {
 	if requested <= 0 {
 		return defaultSearchLimit
 	}

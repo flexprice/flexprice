@@ -14,9 +14,9 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -74,7 +74,7 @@ type contractIngestService struct {
 	plans           interfaces.PlanService
 	storage         storage.Resolver
 	extractor       extraction.ExtractionServiceInterface
-	matcher         customermatch.CustomerMatchServiceInterface
+	matcher         suggestion.SuggestionService[*suggestion.CustomerRequest]
 	directory       *customerDirectory
 	catalog         *productCatalog
 	config          *config.Configuration
@@ -91,7 +91,7 @@ func NewContractIngestService(
 	pobs pobsvc.PerformanceObligationService,
 	storageResolver storage.Resolver,
 	extractor extraction.ExtractionServiceInterface,
-	matcher customermatch.CustomerMatchServiceInterface,
+	matcher suggestion.SuggestionService[*suggestion.CustomerRequest],
 	customers interfaces.CustomerService,
 	products interfaces.ProductService,
 	plans interfaces.PlanService,

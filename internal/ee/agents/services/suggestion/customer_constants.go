@@ -1,4 +1,4 @@
-package customermatch
+package suggestion
 
 import "time"
 
@@ -26,15 +26,15 @@ const (
 const budgetSpentOutput = `{"error":"lookup budget used up, call submit_match now"}`
 
 const (
-	EvidenceExactName     = "exact_name"
-	EvidenceNameVariant   = "name_variant"
-	EvidenceEmailExact    = "email_exact"
-	EvidenceEmailDomain   = "email_domain"
-	EvidenceAddress       = "address"
-	EvidenceContactPerson = "contact_person"
+	SignalExactName     = "exact_name"
+	SignalNameVariant   = "name_variant"
+	SignalEmailExact    = "email_exact"
+	SignalEmailDomain   = "email_domain"
+	SignalAddress       = "address"
+	SignalContactPerson = "contact_person"
 )
 
-var evidenceKinds = []string{
-	EvidenceExactName, EvidenceNameVariant, EvidenceEmailExact, EvidenceEmailDomain,
-	EvidenceAddress, EvidenceContactPerson,
+var customerSignals = []string{
+	SignalExactName, SignalNameVariant, SignalEmailExact, SignalEmailDomain,
+	SignalAddress, SignalContactPerson,
 }

@@ -1,4 +1,4 @@
-package customermatch
+package suggestion
 
 import (
 	"time"
@@ -6,11 +6,13 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 )
 
-type MatchRequest struct {
-	LegalName      string `json:"legal_name"`
-	BillingEmail   string `json:"billing_email"`
-	BillingAddress string `json:"billing_address"`
-	PrimaryContact string `json:"primary_contact"`
+// CustomerRequest is the customer details to match and the caller's read-only view of its customers.
+type CustomerRequest struct {
+	LegalName      string            `json:"legal_name"`
+	BillingEmail   string            `json:"billing_email"`
+	BillingAddress string            `json:"billing_address"`
+	PrimaryContact string            `json:"primary_contact"`
+	Directory      CustomerDirectory `json:"-"`
 }
 
 type CustomerRecord struct {
@@ -25,25 +27,27 @@ type CustomerRecord struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-type Candidate struct {
+type matchCandidate struct {
 	CustomerID string   `json:"customer_id"`
 	Confidence int      `json:"confidence"`
 	Evidence   []string `json:"evidence"`
 	Reason     string   `json:"reason"`
 }
 
-type MatchResult struct {
+type matchResult struct {
 	BestCustomerID string            `json:"best_customer_id,omitempty"`
-	Candidates     []Candidate       `json:"candidates"`
+	Candidates     []matchCandidate  `json:"candidates"`
 	Model          string            `json:"model"`
 	Steps          int               `json:"steps"`
 	ToolCalls      int               `json:"tool_calls"`
 	Usage          *openrouter.Usage `json:"usage,omitempty"`
+	// records are the customers the tools returned, by id.
+	records map[string]CustomerRecord
 }
 
 type submission struct {
-	BestCustomerID *string     `json:"best_customer_id"`
-	Candidates     []Candidate `json:"candidates"`
+	BestCustomerID *string          `json:"best_customer_id"`
+	Candidates     []matchCandidate `json:"candidates"`
 }
 
 type nameSearchArgs struct {

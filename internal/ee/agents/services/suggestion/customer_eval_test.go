@@ -1,6 +1,6 @@
 //go:build agenteval
 
-package customermatch
+package suggestion
 
 import (
 	"context"
@@ -21,16 +21,16 @@ import (
 
 // Run against the real model:
 //
-//	FLEXPRICE_OPENROUTER_API_KEY=... CUSTOMER_MATCH_EVAL_MODEL=... go test -tags=agenteval -run TestEval -v ./internal/ee/agents/services/customermatch/
+//	FLEXPRICE_OPENROUTER_API_KEY=... CUSTOMER_MATCH_EVAL_MODEL=... go test -tags=agenteval -run TestEval -v ./internal/ee/agents/services/suggestion/
 //
 // Optional: CUSTOMER_MATCH_EVAL_CASES (comma-separated case names), CUSTOMER_MATCH_EVAL_PAUSE (e.g. 20s, for rate-limited free models).
 type evalSet struct {
 	Customers []CustomerRecord `json:"customers"`
 	Cases     []struct {
-		Name       string       `json:"name"`
-		Request    MatchRequest `json:"request"`
-		Best       *string      `json:"best"`
-		Acceptable []string     `json:"acceptable"`
+		Name       string          `json:"name"`
+		Request    CustomerRequest `json:"request"`
+		Best       *string         `json:"best"`
+		Acceptable []string        `json:"acceptable"`
 	} `json:"cases"`
 }
 
@@ -78,7 +78,7 @@ func TestEval(t *testing.T) {
 	if key == "" || model == "" {
 		t.Skip("set FLEXPRICE_OPENROUTER_API_KEY and CUSTOMER_MATCH_EVAL_MODEL")
 	}
-	raw, err := os.ReadFile("testdata/eval.json")
+	raw, err := os.ReadFile("testdata/customer_eval.json")
 	require.NoError(t, err)
 	var set evalSet
 	require.NoError(t, json.Unmarshal(raw, &set))
@@ -88,7 +88,7 @@ func TestEval(t *testing.T) {
 		CustomerMatch: config.CustomerMatchConfig{Model: model, TimeoutSeconds: 120},
 	}
 	log := logger.NewNoopLogger()
-	svc := NewCustomerMatchService(openrouter.NewClient(cfg, log), cfg, log)
+	svc := NewCustomerSuggestionService(openrouter.NewClient(cfg, log), cfg, log).(*CustomerSuggestionService)
 	dir := &evalDirectory{customers: set.Customers}
 
 	only := lo.Filter(strings.Split(os.Getenv("CUSTOMER_MATCH_EVAL_CASES"), ","), func(s string, _ int) bool { return s != "" })
@@ -104,7 +104,7 @@ func TestEval(t *testing.T) {
 			time.Sleep(pause)
 		}
 		run++
-		res, err := svc.Match(context.Background(), &tc.Request, dir)
+		res, err := svc.match(context.Background(), &tc.Request, dir)
 		if err != nil {
 			t.Errorf("%-34s ERROR %v", tc.Name, err)
 			continue

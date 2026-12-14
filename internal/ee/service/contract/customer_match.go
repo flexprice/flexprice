@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -19,7 +19,7 @@ const (
 	runnerUpMargin            = 10
 )
 
-var identityEvidence = []string{customermatch.EvidenceExactName, customermatch.EvidenceEmailExact, customermatch.EvidenceEmailDomain}
+var identityEvidence = []string{suggestion.SignalExactName, suggestion.SignalEmailExact, suggestion.SignalEmailDomain}
 
 // MatchCustomer runs the matching agent for a completed extraction and stores its verified answer.
 // It does nothing once the match has left the pending state, so retries are safe.
@@ -76,31 +76,32 @@ func (c *contractIngestService) initialMatch() *extraction.CustomerMatch {
 }
 
 func (c *contractIngestService) findCustomer(ctx context.Context, cust extraction.Customer) (*extraction.CustomerMatch, error) {
-	req := &customermatch.MatchRequest{
+	req := &suggestion.CustomerRequest{
 		LegalName:      strings.TrimSpace(cust.LegalName.Value),
 		BillingEmail:   strings.TrimSpace(cust.BillingEmail.Value),
 		BillingAddress: strings.TrimSpace(cust.BillingAddress.Value),
 		PrimaryContact: strings.TrimSpace(cust.PrimaryContact.Value),
+		Directory:      c.directory,
 	}
 	if req.LegalName == "" && req.BillingEmail == "" {
 		return &extraction.CustomerMatch{Status: CustomerMatchNew, Reason: "No customer name or email in the contract"}, nil
 	}
 
-	res, err := c.matcher.Match(ctx, req, c.directory)
+	suggested, err := c.matcher.Suggest(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 
-	return c.verify(ctx, req, res)
+	return c.verify(ctx, req, suggested.Customer)
 }
 
 // verify re-reads every candidate and re-checks the evidence that can be checked, lowering the score
 // of claims that do not hold, then decides the status from the thresholds. A candidate is linked
 // automatically only when every claim it makes holds.
-func (c *contractIngestService) verify(ctx context.Context, req *customermatch.MatchRequest, res *customermatch.MatchResult) (*extraction.CustomerMatch, error) {
+func (c *contractIngestService) verify(ctx context.Context, req *suggestion.CustomerRequest, suggested *suggestion.CustomerSuggestion) (*extraction.CustomerMatch, error) {
 	candidates := []extraction.MatchCandidate{}
 	unsupported := map[string]bool{}
-	for _, cand := range res.Candidates {
+	for _, cand := range suggested.Candidates {
 		record, err := c.directory.Get(ctx, cand.CustomerID)
 		if ierr.IsNotFound(err) {
 			continue
@@ -108,9 +109,9 @@ func (c *contractIngestService) verify(ctx context.Context, req *customermatch.M
 		if err != nil {
 			return nil, err
 		}
-		evidence, dropped := c.checkEvidence(req, record, cand.Evidence)
+		evidence, dropped := c.checkEvidence(req, record, cand.Evidence.Signals)
 		unsupported[record.ID] = dropped > 0 || !lo.Some(evidence, identityEvidence)
-		confidence := max(0, cand.Confidence-dropped*unverifiedEvidencePenalty)
+		confidence := max(0, cand.Evidence.Confidence-dropped*unverifiedEvidencePenalty)
 		if confidence < c.possibleThreshold() {
 			continue
 		}
@@ -120,12 +121,12 @@ func (c *contractIngestService) verify(ctx context.Context, req *customermatch.M
 			Email:      record.Email,
 			Confidence: confidence,
 			MatchedOn:  evidence,
-			Reason:     cand.Reason,
+			Reason:     cand.Evidence.Reason,
 		})
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].Confidence > candidates[j].Confidence })
 
-	match := &extraction.CustomerMatch{Status: CustomerMatchNew, Candidates: candidates, Model: res.Model, Steps: res.Steps}
+	match := &extraction.CustomerMatch{Status: CustomerMatchNew, Candidates: candidates, Model: suggested.Evidence.Model, Steps: suggested.Evidence.Steps}
 	if len(candidates) == 0 {
 		match.Reason = "No existing customer matched"
 		return match, nil
@@ -133,7 +134,7 @@ func (c *contractIngestService) verify(ctx context.Context, req *customermatch.M
 
 	top := candidates[0]
 	clearWinner := len(candidates) == 1 || candidates[1].Confidence < top.Confidence-runnerUpMargin
-	if top.CustomerID == res.BestCustomerID && top.Confidence >= c.existingThreshold() && clearWinner && !unsupported[top.CustomerID] {
+	if top.CustomerID == suggested.CustomerID && top.Confidence >= c.existingThreshold() && clearWinner && !unsupported[top.CustomerID] {
 		match.Status = CustomerMatchExisting
 		match.CustomerID = top.CustomerID
 		match.Name = top.Name
@@ -149,7 +150,7 @@ func (c *contractIngestService) verify(ctx context.Context, req *customermatch.M
 }
 
 // checkEvidence keeps the evidence that holds against the stored customer and counts the claims that do not.
-func (c *contractIngestService) checkEvidence(req *customermatch.MatchRequest, record *customermatch.CustomerRecord, claimed []string) ([]string, int) {
+func (c *contractIngestService) checkEvidence(req *suggestion.CustomerRequest, record *suggestion.CustomerRecord, claimed []string) ([]string, int) {
 	kept := []string{}
 	dropped := 0
 	for _, e := range lo.Uniq(claimed) {
@@ -162,24 +163,24 @@ func (c *contractIngestService) checkEvidence(req *customermatch.MatchRequest, r
 	return kept, dropped
 }
 
-func (c *contractIngestService) evidenceHolds(req *customermatch.MatchRequest, record *customermatch.CustomerRecord, evidence string) bool {
+func (c *contractIngestService) evidenceHolds(req *suggestion.CustomerRequest, record *suggestion.CustomerRecord, evidence string) bool {
 	switch evidence {
-	case customermatch.EvidenceExactName:
+	case suggestion.SignalExactName:
 		name := c.directory.normalizeName(req.LegalName)
 		return name != "" && name == c.directory.normalizeName(record.Name)
-	case customermatch.EvidenceEmailExact:
+	case suggestion.SignalEmailExact:
 		return req.BillingEmail != "" && strings.EqualFold(req.BillingEmail, record.Email)
-	case customermatch.EvidenceEmailDomain:
+	case suggestion.SignalEmailDomain:
 		domain := c.directory.companyDomain(req.BillingEmail)
 		return domain != "" && domain == c.directory.companyDomain(record.Email)
-	case customermatch.EvidenceAddress, customermatch.EvidenceContactPerson:
+	case suggestion.SignalAddress, suggestion.SignalContactPerson:
 		text, stored := req.BillingAddress, record.City
-		if evidence == customermatch.EvidenceContactPerson {
+		if evidence == suggestion.SignalContactPerson {
 			text, stored = req.PrimaryContact, record.Contact
 		}
 		want := c.directory.normalizeName(stored)
 		return want != "" && strings.Contains(" "+c.directory.normalizeName(text)+" ", " "+want+" ")
-	case customermatch.EvidenceNameVariant:
+	case suggestion.SignalNameVariant:
 		return true
 	default:
 		return false
