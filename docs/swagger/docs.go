@@ -9638,6 +9638,12 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
+                        "description": "BankTransactionID keeps the payments a confirmed bank statement line wrote.",
+                        "name": "bank_transaction_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "name": "currency",
                         "in": "query"
                     },
@@ -42895,6 +42901,8 @@ const docTemplate = `{
                 "payment",
                 "credit_note",
                 "refund",
+                "bank_transaction",
+                "alias",
                 "wallet",
                 "entitlement",
                 "checkout_session",
@@ -42914,6 +42922,8 @@ const docTemplate = `{
                 "SystemEntityTypePayment",
                 "SystemEntityTypeCreditNote",
                 "SystemEntityTypeRefund",
+                "SystemEntityTypeBankTransaction",
+                "SystemEntityTypeAlias",
                 "SystemEntityTypeWallet",
                 "SystemEntityTypeEntitlement",
                 "SystemEntityTypeCheckoutSession",

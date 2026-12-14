@@ -17,8 +17,10 @@ import (
 	"github.com/flexprice/flexprice/ent/addonassociation"
 	"github.com/flexprice/flexprice/ent/alertlogs"
 	"github.com/flexprice/flexprice/ent/alertsettings"
+	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -155,8 +157,10 @@ func checkColumn(t, c string) error {
 			addonassociation.Table:                 addonassociation.ValidColumn,
 			alertlogs.Table:                        alertlogs.ValidColumn,
 			alertsettings.Table:                    alertsettings.ValidColumn,
+			alias.Table:                            alias.ValidColumn,
 			analyticsview.Table:                    analyticsview.ValidColumn,
 			auth.Table:                             auth.ValidColumn,
+			banktransaction.Table:                  banktransaction.ValidColumn,
 			billingentity.Table:                    billingentity.ValidColumn,
 			billinginstalment.Table:                billinginstalment.ValidColumn,
 			billingsequence.Table:                  billingsequence.ValidColumn,

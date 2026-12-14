@@ -245,12 +245,16 @@ type PaymentFilter struct {
 	Currency          *string  `form:"currency"`
 	GatewayPaymentID  *string  `form:"gateway_payment_id"`
 	GatewayTrackingID *string  `form:"gateway_tracking_id"` // For filtering by gateway tracking ID
+	// BankTransactionID keeps the payments a confirmed bank statement line wrote.
+	BankTransactionID *string `form:"bank_transaction_id"`
 
 	// UpdatedAtGTE bounds updated_at, which every lifecycle change bumps.
 	UpdatedAtGTE *time.Time `form:"updated_at_gte"`
 
 	// PaymentStatuses matches any of these statuses; internal only.
 	PaymentStatuses []PaymentStatus `form:"-" json:"-"`
+	// BankTransactionIDs keeps the payments any of these bank lines wrote; internal only.
+	BankTransactionIDs []string `form:"-" json:"-"`
 }
 
 // NewNoLimitPaymentFilter creates a new payment filter with no limit

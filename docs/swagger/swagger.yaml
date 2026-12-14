@@ -16894,6 +16894,8 @@ definitions:
     - payment
     - credit_note
     - refund
+    - bank_transaction
+    - alias
     - wallet
     - entitlement
     - checkout_session
@@ -16913,6 +16915,8 @@ definitions:
     - SystemEntityTypePayment
     - SystemEntityTypeCreditNote
     - SystemEntityTypeRefund
+    - SystemEntityTypeBankTransaction
+    - SystemEntityTypeAlias
     - SystemEntityTypeWallet
     - SystemEntityTypeEntitlement
     - SystemEntityTypeCheckoutSession
@@ -26492,6 +26496,11 @@ paths:
         by customer, invoice, status.
       operationId: listPayments
       parameters:
+      - description: BankTransactionID keeps the payments a confirmed bank statement
+          line wrote.
+        in: query
+        name: bank_transaction_id
+        type: string
       - in: query
         name: currency
         type: string

@@ -136,6 +136,11 @@ func GatewayPaymentID(v string) predicate.Payment {
 	return predicate.Payment(sql.FieldEQ(FieldGatewayPaymentID, v))
 }
 
+// BankTransactionID applies equality check predicate on the "bank_transaction_id" field. It's identical to BankTransactionIDEQ.
+func BankTransactionID(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldEQ(FieldBankTransactionID, v))
+}
+
 // GatewayTrackingID applies equality check predicate on the "gateway_tracking_id" field. It's identical to GatewayTrackingIDEQ.
 func GatewayTrackingID(v string) predicate.Payment {
 	return predicate.Payment(sql.FieldEQ(FieldGatewayTrackingID, v))
@@ -1114,6 +1119,81 @@ func GatewayPaymentIDEqualFold(v string) predicate.Payment {
 // GatewayPaymentIDContainsFold applies the ContainsFold predicate on the "gateway_payment_id" field.
 func GatewayPaymentIDContainsFold(v string) predicate.Payment {
 	return predicate.Payment(sql.FieldContainsFold(FieldGatewayPaymentID, v))
+}
+
+// BankTransactionIDEQ applies the EQ predicate on the "bank_transaction_id" field.
+func BankTransactionIDEQ(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldEQ(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDNEQ applies the NEQ predicate on the "bank_transaction_id" field.
+func BankTransactionIDNEQ(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldNEQ(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDIn applies the In predicate on the "bank_transaction_id" field.
+func BankTransactionIDIn(vs ...string) predicate.Payment {
+	return predicate.Payment(sql.FieldIn(FieldBankTransactionID, vs...))
+}
+
+// BankTransactionIDNotIn applies the NotIn predicate on the "bank_transaction_id" field.
+func BankTransactionIDNotIn(vs ...string) predicate.Payment {
+	return predicate.Payment(sql.FieldNotIn(FieldBankTransactionID, vs...))
+}
+
+// BankTransactionIDGT applies the GT predicate on the "bank_transaction_id" field.
+func BankTransactionIDGT(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldGT(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDGTE applies the GTE predicate on the "bank_transaction_id" field.
+func BankTransactionIDGTE(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldGTE(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDLT applies the LT predicate on the "bank_transaction_id" field.
+func BankTransactionIDLT(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldLT(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDLTE applies the LTE predicate on the "bank_transaction_id" field.
+func BankTransactionIDLTE(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldLTE(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDContains applies the Contains predicate on the "bank_transaction_id" field.
+func BankTransactionIDContains(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldContains(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDHasPrefix applies the HasPrefix predicate on the "bank_transaction_id" field.
+func BankTransactionIDHasPrefix(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldHasPrefix(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDHasSuffix applies the HasSuffix predicate on the "bank_transaction_id" field.
+func BankTransactionIDHasSuffix(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldHasSuffix(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDIsNil applies the IsNil predicate on the "bank_transaction_id" field.
+func BankTransactionIDIsNil() predicate.Payment {
+	return predicate.Payment(sql.FieldIsNull(FieldBankTransactionID))
+}
+
+// BankTransactionIDNotNil applies the NotNil predicate on the "bank_transaction_id" field.
+func BankTransactionIDNotNil() predicate.Payment {
+	return predicate.Payment(sql.FieldNotNull(FieldBankTransactionID))
+}
+
+// BankTransactionIDEqualFold applies the EqualFold predicate on the "bank_transaction_id" field.
+func BankTransactionIDEqualFold(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldEqualFold(FieldBankTransactionID, v))
+}
+
+// BankTransactionIDContainsFold applies the ContainsFold predicate on the "bank_transaction_id" field.
+func BankTransactionIDContainsFold(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldContainsFold(FieldBankTransactionID, v))
 }
 
 // GatewayTrackingIDEQ applies the EQ predicate on the "gateway_tracking_id" field.
