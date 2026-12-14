@@ -64,7 +64,7 @@ func (a *WorkflowRunActivities) EnsureSubscriptionActivity(ctx context.Context, 
 	}
 
 	if err := input.Validate(); err != nil {
-		return nil, &workflowdef.StepError{Code: workflowdef.ErrorCodeInvalidInput, Message: ierr.DisplayMessage(err)}
+		return nil, &workflowdef.StepError{Message: ierr.DisplayMessage(err)}
 	}
 
 	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)

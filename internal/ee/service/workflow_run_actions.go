@@ -65,7 +65,7 @@ func (s *workflowRunService) EnsureSubscription(ctx context.Context, runID, step
 		return nil, err
 	}
 	if err != nil || p.Status != types.StatusPublished {
-		return nil, &workflowdef.StepError{Code: workflowdef.ErrorCodePlanNotFound, Message: fmt.Sprintf("Plan %s was not found.", in.PlanID)}
+		return nil, &workflowdef.StepError{Message: fmt.Sprintf("Plan %s was not found.", in.PlanID)}
 	}
 
 	var (
@@ -129,7 +129,7 @@ func (s *workflowRunService) decideAfterRefusal(ctx context.Context, in workflow
 	case workflowdef.OutcomeUnchanged, workflowdef.OutcomeScheduled:
 		return &workflowdef.EnsureSubscriptionOutput{SubscriptionID: outcome.SubscriptionID}, nil
 	default:
-		return nil, &workflowdef.StepError{Code: workflowdef.ErrorCodePlanChangeRejected, Message: ierr.DisplayMessage(refusal)}
+		return nil, &workflowdef.StepError{Message: ierr.DisplayMessage(refusal)}
 	}
 }
 
