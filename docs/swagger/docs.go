@@ -17319,7 +17319,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. Send a non-empty idempotency_key that is unique per debit: reusing a non-empty key does not debit twice. An empty key is accepted but gives no protection, so a retry with it debits again.\nThe debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when it does not cover the debit. That check is not atomic: two debits at the same time can both pass it and take the balance below zero.",
+                "description": "Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. Send a non-empty idempotency_key that is unique per debit: reusing a non-empty key returns a 409 and debits nothing. Keys are shared by every wallet transaction in the environment, including top-ups and other wallets, so a 409 alone does not prove that this debit went through before. An empty key is accepted but gives no protection, so a retry with it debits again.\nThe debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when real_time_credit_balance does not cover the debit. Do not rely on a response where is_cached_fallback is true: that balance can be older than the latest debits. Even a fresh check is not atomic: two debits at the same time can both pass it and take the balance below zero.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17364,6 +17364,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "idempotency_key was already used in this environment; this request debited nothing",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }

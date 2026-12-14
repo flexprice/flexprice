@@ -529,8 +529,8 @@ func (h *WalletHandler) ModifyWallet(c *gin.Context) {
 // ManualBalanceDebit godoc
 // @Summary Debit wallet
 // @ID debitWallet
-// @Description Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. Send a non-empty idempotency_key that is unique per debit: reusing a non-empty key does not debit twice. An empty key is accepted but gives no protection, so a retry with it debits again.
-// @Description The debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when it does not cover the debit. That check is not atomic: two debits at the same time can both pass it and take the balance below zero.
+// @Description Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. Send a non-empty idempotency_key that is unique per debit: reusing a non-empty key returns a 409 and debits nothing. Keys are shared by every wallet transaction in the environment, including top-ups and other wallets, so a 409 alone does not prove that this debit went through before. An empty key is accepted but gives no protection, so a retry with it debits again.
+// @Description The debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when real_time_credit_balance does not cover the debit. Do not rely on a response where is_cached_fallback is true: that balance can be older than the latest debits. Even a fresh check is not atomic: two debits at the same time can both pass it and take the balance below zero.
 // @Tags Wallets
 // @Accept json
 // @Produce json
@@ -540,6 +540,7 @@ func (h *WalletHandler) ModifyWallet(c *gin.Context) {
 // @Success 200 {object} dto.WalletResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request or wallet not active"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 409 {object} ierr.ErrorResponse "idempotency_key was already used in this environment; this request debited nothing"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /wallets/{id}/debit [post]
 func (h *WalletHandler) ManualBalanceDebit(c *gin.Context) {
