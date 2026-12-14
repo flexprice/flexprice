@@ -76,8 +76,9 @@ type awsConnectionMappings struct {
 
 // gcpPlanMapping holds the plan-level GCP configuration resolved from the plan's entity mapping.
 type gcpPlanMapping struct {
-	serviceName string
-	metricName  string
+	serviceName     string
+	metricName      string
+	metricValueType types.GCPMetricValueType
 }
 
 // gcpConnectionMappings holds the GCP identifiers for a connection, indexed by Flexprice entity id.
@@ -521,14 +522,24 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 		return types.UsageRecordSyncEntry{}, false
 	}
 
-	// Only called for USD records (see isEligibleForReport). GCP accepts an int64 value, and
-	// ToSmallestUnit already returns int64, so unlike AWS's int32 Quantity there's no overflow guard.
+	if err := plan.metricValueType.Validate(); err != nil {
+		r.logger.Error(ctx, "marketplace usage report: gcp plan mapping has an invalid metric value type", "marketplace", marketplaceConn.conn.ProviderType,
+			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
+			"usage_record_id", rec.ID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
+			"metric_value_type", plan.metricValueType, "error", err, "stage", "resolve_record")
+		return types.UsageRecordSyncEntry{}, false
+	}
+
+	// Only called for USD records (see isEligibleForReport). Always a whole number of cents, sent as
+	// the metric's value type; ToSmallestUnit returns int64, so unlike AWS's int32 Quantity there's no
+	// overflow guard.
 	cents := types.ToSmallestUnit(rec.Amount, marketplaceReportingCurrency)
 
 	reportResult, err := r.gcpClient.Report(ctx, marketplaceConn.gcpSvc, gcpmarketplace.UsageReportInput{
 		ServiceName: plan.serviceName,
 		ConsumerID:  consumerID,
 		MetricName:  plan.metricName,
+		ValueType:   plan.metricValueType,
 		ValueCents:  cents,
 		// OperationID = the record's own id, so a retry sends an identical operation and GCP de-dupes.
 		OperationID: rec.ID,
@@ -594,9 +605,14 @@ func (r *MarketplaceReporter) loadGCPMappings(ctx context.Context, connectionID 
 	}
 	for _, pm := range planMappings {
 		metricName, _ := pm.Metadata["metric_name"].(string)
+		metricValueType := types.GCPMetricValueTypeInt64
+		if value, _ := pm.Metadata[types.GCPPlanMetadataMetricValueType].(string); value != "" {
+			metricValueType = types.GCPMetricValueType(value)
+		}
 		m.plan[pm.EntityID] = gcpPlanMapping{
-			serviceName: pm.ProviderEntityID,
-			metricName:  metricName,
+			serviceName:     pm.ProviderEntityID,
+			metricName:      metricName,
+			metricValueType: metricValueType,
 		}
 	}
 	return m, nil

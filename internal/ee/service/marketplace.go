@@ -56,6 +56,9 @@ func (s *marketplaceService) RegisterAgreement(ctx context.Context, req dto.Regi
 		planMetadata = map[string]interface{}{
 			"metric_name": req.GCP.MetricName,
 		}
+		if req.GCP.MetricValueType != "" {
+			planMetadata[types.GCPPlanMetadataMetricValueType] = string(req.GCP.MetricValueType)
+		}
 		subProviderEntityID = req.GCP.UsageReportingID
 		custProviderEntityID = req.GCP.AccountID
 	case types.SecretProviderAzureMarketplace:
