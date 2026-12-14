@@ -888,6 +888,9 @@ test-suite:
 LINT_BASE ?= origin/develop
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+# Same x/tools version as tools/lint/go.mod; whole-file, so a missing group
+# separator before a new import is not hidden behind an unchanged line.
+GOIMPORTS = go run golang.org/x/tools/cmd/goimports@v0.49.0 -local github.com/flexprice/flexprice
 
 .PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-go fmt-changed test-changed check-agent-docs check-changed
 
@@ -915,13 +918,15 @@ lint-changed: build-flexlint
 lint-go:
 	$(GOLANGCI_LINT) run --new-from-merge-base=$(LINT_BASE) ./internal/... ./cmd/...
 
-## fmt-changed: gofmt check on Go files changed since LINT_BASE
+## fmt-changed: gofmt and goimports check, whole-file, on Go files changed since LINT_BASE
 fmt-changed:
 	@base=$$(git merge-base $(LINT_BASE) HEAD) || { echo "fmt-changed: cannot resolve LINT_BASE=$(LINT_BASE)"; exit 1; }; \
 	files=$$(git diff --name-only --diff-filter=AMR $$base -- '*.go'; git ls-files --others --exclude-standard -- '*.go'); \
 	if [ -z "$$files" ]; then echo "no Go files changed"; exit 0; fi; \
 	unformatted=$$(gofmt -l $$files) || exit 1; \
-	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi
+	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi; \
+	ungrouped=$$($(GOIMPORTS) -l $$files) || exit 1; \
+	if [ -n "$$ungrouped" ]; then echo "goimports -local github.com/flexprice/flexprice -w these files:"; echo "$$ungrouped"; exit 1; fi
 
 ## test-changed: go test -race for the packages whose files changed since LINT_BASE, from the module that owns each
 test-changed:
