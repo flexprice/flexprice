@@ -70,6 +70,14 @@ func (b *invoiceBuilder) WithAmountPaid(amount decimal.Decimal) *invoiceBuilder 
 	return b
 }
 
+func (b *invoiceBuilder) WithAmountRemaining(amount decimal.Decimal) *invoiceBuilder {
+	if b == nil || b.inv == nil {
+		return b
+	}
+	b.inv.AmountRemaining = amount
+	return b
+}
+
 func (b *invoiceBuilder) WithTotalPrepaidCreditsApplied(amount decimal.Decimal) *invoiceBuilder {
 	if b == nil || b.inv == nil {
 		return b

@@ -646,6 +646,10 @@ customer_match:
   timeout_seconds: 60
   existing_threshold: 85
   possible_threshold: 40
+  payment_calls_per_hour: 1000
+  payment_cost_usd_per_day: 5
+  payment_ai_concurrency: 8
+  payment_ai_retries: 2
 
 whop:
   base_url: "" # "https://sandbox-api.whop.com" - for sandbox whop testing

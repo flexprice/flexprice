@@ -77,6 +77,35 @@ func (p SecretProvider) Validate() error {
 	return nil
 }
 
+// secretProviderDisplayNames are the providers' names as people write them.
+var secretProviderDisplayNames = map[SecretProvider]string{
+	SecretProviderFlexPrice:        "Flexprice",
+	SecretProviderStripe:           "Stripe",
+	SecretProviderS3:               "Amazon S3",
+	SecretProviderGCS:              "Google Cloud Storage",
+	SecretProviderHubSpot:          "HubSpot",
+	SecretProviderRazorpay:         "Razorpay",
+	SecretProviderChargebee:        "Chargebee",
+	SecretProviderQuickBooks:       "QuickBooks",
+	SecretProviderZohoBooks:        "Zoho Books",
+	SecretProviderNomod:            "Nomod",
+	SecretProviderMoyasar:          "Moyasar",
+	SecretProviderPaddle:           "Paddle",
+	SecretProviderWhop:             "Whop",
+	SecretProviderTabs:             "Tabs",
+	SecretProviderAWSMarketplace:   "AWS Marketplace",
+	SecretProviderGCPMarketplace:   "Google Cloud Marketplace",
+	SecretProviderAzureMarketplace: "Azure Marketplace",
+}
+
+// DisplayName is the provider's name for messages people read; an unknown provider keeps its value.
+func (p SecretProvider) DisplayName() string {
+	if name, ok := secretProviderDisplayNames[p]; ok {
+		return name
+	}
+	return string(p)
+}
+
 // SecretFilter defines the filter criteria for secrets
 type SecretFilter struct {
 	*QueryFilter

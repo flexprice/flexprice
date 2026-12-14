@@ -3018,6 +3018,67 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.Rec
 	return nil
 }
 
+// UnapplyPayment takes a payment's amount back off an invoice it paid: amount_paid drops, and amount_remaining,
+// payment_status and paid_at follow. Call it holding the invoice row lock, in the transaction that voids the payment.
+// What the payment triggered when the invoice became paid (a subscription activated, a provider marked paid) stays.
+func (s *invoiceService) UnapplyPayment(ctx context.Context, id string, amount decimal.Decimal) error {
+	inv, err := s.InvoiceRepo.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	// A voided invoice moved its payments to the wallet and a refunded one paid money back: taking a payment off
+	// either would hand the customer the money twice.
+	switch {
+	case inv.InvoiceStatus != types.InvoiceStatusFinalized:
+		return ierr.NewErrorf("invoice is %s", inv.InvoiceStatus).
+			WithHint("A payment can be taken back only from a finalized invoice").
+			WithReportableDetails(map[string]any{"invoice_id": id}).
+			Mark(ierr.ErrVersionConflict)
+	case inv.RefundedAmount.IsPositive():
+		return ierr.NewError("invoice was refunded").
+			WithHint("A payment cannot be taken back from a refunded invoice").
+			WithReportableDetails(map[string]any{"invoice_id": id}).
+			Mark(ierr.ErrVersionConflict)
+	}
+	amountPaid := decimal.Max(inv.AmountPaid.Sub(amount), decimal.Zero)
+	status := InvoicePaymentStatus(inv.AmountDue, amountPaid)
+	b := invoice.NewInvoiceBuilder(inv).
+		WithAmountPaid(amountPaid).
+		WithAmountRemaining(decimal.Max(inv.AmountDue.Sub(amountPaid), decimal.Zero)).
+		WithPaymentStatus(status)
+	if status == types.PaymentStatusPending {
+		b.WithPaidAt(nil)
+	}
+	inv = b.Build()
+	if err := inv.Validate(); err != nil {
+		return err
+	}
+	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
+		return err
+	}
+	publish := func() {
+		s.publishSystemEvent(types.WithoutDBTransaction(ctx), types.WebhookEventInvoiceUpdatePayment, inv.ID)
+	}
+	if !types.RegisterPostCommit(ctx, publish) {
+		publish()
+	}
+	return nil
+}
+
+// InvoicePaymentStatus is an invoice's payment status once amountPaid of its amountDue is paid: overpaid above it,
+// succeeded at it, pending below it (or with nothing paid).
+func InvoicePaymentStatus(amountDue, amountPaid decimal.Decimal) types.PaymentStatus {
+	remaining := amountDue.Sub(amountPaid)
+	switch {
+	case remaining.IsNegative():
+		return types.PaymentStatusOverpaid
+	case remaining.IsZero() && amountPaid.IsPositive():
+		return types.PaymentStatusSucceeded
+	default:
+		return types.PaymentStatusPending
+	}
+}
+
 func (s *invoiceService) CreateSubscriptionInvoice(ctx context.Context, req *dto.CreateSubscriptionInvoiceRequest, paymentParams *dto.PaymentParameters, flowType types.InvoiceFlowType, isDraftSubscription bool) (*dto.InvoiceResponse, *subscription.Subscription, error) {
 	s.Logger.Info(ctx, "creating subscription invoice",
 		"subscription_id", req.SubscriptionID,

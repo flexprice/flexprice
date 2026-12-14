@@ -94,6 +94,8 @@ type InvoiceService interface {
 	UpdateInvoice(ctx context.Context, id string, req dto.UpdateInvoiceRequest) (*dto.InvoiceResponse, error)
 	DeleteInvoice(ctx context.Context, id string) error
 	ReconcilePaymentStatus(ctx context.Context, req dto.ReconcilePaymentStatusRequest) error
+	// UnapplyPayment takes a payment's amount back off an invoice; call it holding the invoice row lock.
+	UnapplyPayment(ctx context.Context, invoiceID string, amount decimal.Decimal) error
 
 	ApplyExternalInvoiceDiscount(ctx context.Context, invoiceID string, req dto.ApplyExternalInvoiceDiscountRequest) error
 	// VoidInvoice voids the invoice and returns its updated (voided) state.

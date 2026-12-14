@@ -67,6 +67,9 @@ type StartWorkflowOptions struct {
 	// WorkflowExecutionErrorWhenAlreadyStarted returns WorkflowExecutionAlreadyStarted when a run
 	// with this ID is still open. Without it the SDK silently hands back the running workflow.
 	WorkflowExecutionErrorWhenAlreadyStarted bool
+
+	// Memo is stored with the run and returned by DescribeWorkflowExecution, without a worker.
+	Memo map[string]interface{}
 }
 
 // ToSDKOptions converts StartWorkflowOptions to Temporal SDK client.StartWorkflowOptions
@@ -80,6 +83,7 @@ func (o *StartWorkflowOptions) ToSDKOptions() client.StartWorkflowOptions {
 		WorkflowIDReusePolicy:    o.WorkflowIDReusePolicy,
 
 		WorkflowExecutionErrorWhenAlreadyStarted: o.WorkflowExecutionErrorWhenAlreadyStarted,
+		Memo:                                     o.Memo,
 	}
 
 	if o.StartDelay.Seconds() > 0 {

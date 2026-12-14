@@ -38,4 +38,6 @@ type Actor struct {
 const (
 	ActorIDOperatorKey           = "config"
 	ActorIDCreditPurchaseBilling = "credit_purchase_billing"
+	// ActorIDBankAutoApply confirms bank lines whose match is certain, when the environment turned auto-apply on.
+	ActorIDBankAutoApply = "bank_auto_apply"
 )
