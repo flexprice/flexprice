@@ -93,7 +93,7 @@ func (s *workflowRunService) EnsureSubscription(ctx context.Context, runID, step
 }
 
 func (s *workflowRunService) decideAndApplySubscription(ctx context.Context, runID, stepID string, in workflowdef.EnsureSubscriptionInput) (*workflowdef.EnsureSubscriptionOutput, error) {
-	facts, err := s.subscriptionFacts(ctx, runID, stepID, in)
+	facts, err := s.subscriptionFacts(ctx, in)
 	if err != nil {
 		return nil, err
 	}
@@ -109,49 +109,35 @@ func (s *workflowRunService) decideAndApplySubscription(ctx context.Context, run
 		if err == nil || !(ierr.IsValidation(err) || ierr.IsNotFound(err)) {
 			return out, err
 		}
-		return s.decideAfterRefusal(ctx, runID, stepID, in, err)
+		return s.decideAfterRefusal(ctx, in, err)
 	default:
-		return reportedSubscription(facts, outcome), nil
+		return &workflowdef.EnsureSubscriptionOutput{SubscriptionID: outcome.SubscriptionID}, nil
 	}
 }
 
 // decideAfterRefusal decides once more after plan change v2 refused, for a state the facts didn't show.
-func (s *workflowRunService) decideAfterRefusal(ctx context.Context, runID, stepID string, in workflowdef.EnsureSubscriptionInput, refusal error) (*workflowdef.EnsureSubscriptionOutput, error) {
-	facts, err := s.subscriptionFacts(ctx, runID, stepID, in)
+func (s *workflowRunService) decideAfterRefusal(ctx context.Context, in workflowdef.EnsureSubscriptionInput, refusal error) (*workflowdef.EnsureSubscriptionOutput, error) {
+	facts, err := s.subscriptionFacts(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	facts.Recorded = nil
 
 	outcome := workflowdef.DecideSubscription(facts)
 	switch outcome.Kind {
 	case workflowdef.OutcomeFail:
 		return nil, outcome.Err
 	case workflowdef.OutcomeUnchanged, workflowdef.OutcomeScheduled:
-		out := reportedSubscription(facts, outcome)
-		decision := types.WorkflowStepDecision{Decision: out.Decision, SubscriptionID: out.SubscriptionID}
-		if _, err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
-			return nil, err
-		}
-		return out, nil
+		return &workflowdef.EnsureSubscriptionOutput{SubscriptionID: outcome.SubscriptionID}, nil
 	default:
 		return nil, &workflowdef.StepError{Code: workflowdef.ErrorCodePlanChangeRejected, Message: ierr.DisplayMessage(refusal)}
 	}
 }
 
-func (s *workflowRunService) subscriptionFacts(ctx context.Context, runID, stepID string, in workflowdef.EnsureSubscriptionInput) (workflowdef.SubscriptionFacts, error) {
+func (s *workflowRunService) subscriptionFacts(ctx context.Context, in workflowdef.EnsureSubscriptionInput) (workflowdef.SubscriptionFacts, error) {
 	facts := workflowdef.SubscriptionFacts{
 		CustomerID: in.CustomerID,
 		PlanID:     in.PlanID,
 		ChangeAt:   in.Change.ChangeAt,
-	}
-
-	run, err := s.WorkflowRunRepo.Get(ctx, runID)
-	if err != nil {
-		return facts, err
-	}
-	if recorded, ok := run.StepState[stepID]; ok {
-		facts.Recorded = &recorded
 	}
 
 	filter := types.NewNoLimitSubscriptionFilter()
@@ -181,7 +167,6 @@ func (s *workflowRunService) subscriptionFact(ctx context.Context, sub *subscrip
 		Status:              sub.SubscriptionStatus,
 		PauseStatus:         sub.PauseStatus,
 		PendingCancellation: sub.CancelAtPeriodEnd || sub.CancelAt != nil,
-		CurrentPeriodEnd:    sub.CurrentPeriodEnd,
 	}
 	for _, item := range sub.LineItems {
 		if item.SubscriptionPhaseID != nil {
@@ -215,7 +200,7 @@ func (s *workflowRunService) subscriptionFact(ctx context.Context, sub *subscrip
 func (s *workflowRunService) createWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in workflowdef.EnsureSubscriptionInput) (*workflowdef.EnsureSubscriptionOutput, error) {
 	create := lo.FromPtr(in.Create)
 
-	if _, err := s.RecordStepDecision(ctx, runID, stepID, types.WorkflowStepDecision{Decision: workflowdef.DecisionCreated}); err != nil {
+	if err := s.stopIfRunFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
 
@@ -234,20 +219,11 @@ func (s *workflowRunService) createWorkflowDefinitionSubscription(ctx context.Co
 		return nil, err
 	}
 
-	return &workflowdef.EnsureSubscriptionOutput{
-		SubscriptionID:   created.ID,
-		Decision:         workflowdef.DecisionCreated,
-		CurrentPeriodEnd: lo.ToPtr(created.CurrentPeriodEnd),
-	}, nil
+	return &workflowdef.EnsureSubscriptionOutput{SubscriptionID: created.ID}, nil
 }
 
 func (s *workflowRunService) changeWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in workflowdef.EnsureSubscriptionInput, outcome workflowdef.SubscriptionOutcome) (*workflowdef.EnsureSubscriptionOutput, error) {
-	decision := types.WorkflowStepDecision{
-		Decision:       workflowdef.DecisionChanged,
-		SubscriptionID: outcome.SubscriptionID,
-		PreviousPlanID: outcome.PreviousPlanID,
-	}
-	if _, err := s.RecordStepDecision(ctx, runID, stepID, decision); err != nil {
+	if err := s.stopIfRunFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
 
@@ -263,51 +239,9 @@ func (s *workflowRunService) changeWorkflowDefinitionSubscription(ctx context.Co
 		req.OnConflictPolicies = &dto.SubscriptionChangeConflictPolicies{OnPendingSchedule: types.OnPendingSchedulePolicySupersede}
 	}
 
-	resp, err := NewSubscriptionService(s.ServiceParams).ExecutePlanChange(ctx, outcome.SubscriptionID, req, clock.Now())
-	if err != nil {
+	if _, err := NewSubscriptionService(s.ServiceParams).ExecutePlanChange(ctx, outcome.SubscriptionID, req, clock.Now()); err != nil {
 		return nil, err
 	}
 
-	if resp.IsScheduled {
-		scheduled := types.WorkflowStepDecision{Decision: workflowdef.DecisionScheduled, SubscriptionID: outcome.SubscriptionID}
-		if _, err := s.RecordStepDecision(ctx, runID, stepID, scheduled); err != nil {
-			return nil, err
-		}
-	}
-
-	sub, err := s.SubRepo.Get(ctx, outcome.SubscriptionID)
-	if err != nil {
-		return nil, err
-	}
-
-	if resp.IsScheduled {
-		return &workflowdef.EnsureSubscriptionOutput{
-			SubscriptionID:   sub.ID,
-			Decision:         workflowdef.DecisionScheduled,
-			CurrentPeriodEnd: lo.ToPtr(sub.CurrentPeriodEnd),
-		}, nil
-	}
-
-	return &workflowdef.EnsureSubscriptionOutput{
-		SubscriptionID:   sub.ID,
-		PreviousPlanID:   outcome.PreviousPlanID,
-		Decision:         workflowdef.DecisionChanged,
-		CurrentPeriodEnd: lo.ToPtr(sub.CurrentPeriodEnd),
-	}, nil
-}
-
-// reportedSubscription is the output of an outcome that writes nothing.
-func reportedSubscription(facts workflowdef.SubscriptionFacts, outcome workflowdef.SubscriptionOutcome) *workflowdef.EnsureSubscriptionOutput {
-	out := &workflowdef.EnsureSubscriptionOutput{
-		SubscriptionID: outcome.SubscriptionID,
-		PreviousPlanID: outcome.PreviousPlanID,
-		Decision:       string(outcome.Kind),
-	}
-	for _, sub := range facts.Subscriptions {
-		if sub.ID == outcome.SubscriptionID {
-			out.CurrentPeriodEnd = lo.ToPtr(sub.CurrentPeriodEnd)
-		}
-	}
-
-	return out
+	return &workflowdef.EnsureSubscriptionOutput{SubscriptionID: outcome.SubscriptionID}, nil
 }

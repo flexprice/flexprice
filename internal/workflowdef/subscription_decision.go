@@ -2,7 +2,6 @@ package workflowdef
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -17,9 +16,6 @@ const (
 	OutcomeUnchanged OutcomeKind = "unchanged"
 	OutcomeScheduled OutcomeKind = "scheduled"
 	OutcomeFail      OutcomeKind = "fail"
-	// OutcomeCreated and OutcomeChanged report a recorded create or change that already applied.
-	OutcomeCreated OutcomeKind = "created"
-	OutcomeChanged OutcomeKind = "changed"
 )
 
 // BillableSubscriptionStatuses are the statuses ensure_subscription counts; others are ignored.
@@ -34,7 +30,6 @@ var BillableSubscriptionStatuses = []types.SubscriptionStatus{
 type SubscriptionFacts struct {
 	CustomerID    string
 	Subscriptions []SubscriptionFact
-	Recorded      *types.WorkflowStepDecision
 	PlanID        string
 	ChangeAt      types.ScheduleType
 }
@@ -49,31 +44,24 @@ type SubscriptionFact struct {
 	PendingCancellation bool
 	// PendingPlanChangeTo is the target plan of a pending plan change, "" when none.
 	PendingPlanChangeTo string
-	CurrentPeriodEnd    time.Time
 }
 
 // SubscriptionOutcome is the decision of ensure_subscription.
 type SubscriptionOutcome struct {
 	Kind           OutcomeKind
 	SubscriptionID string
-	PreviousPlanID string
 	// Supersede cancels a pending change to the same plan so the change applies now.
 	Supersede bool
 	Err       *StepError
 }
 
-// DecideSubscription decides what ensure_subscription does. A recorded create or change that already applied is
-// reported, never applied again.
+// DecideSubscription decides what ensure_subscription does; a retry decides again from the current subscriptions.
 func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
 	var subs []SubscriptionFact
 	for _, sub := range f.Subscriptions {
 		if lo.Contains(BillableSubscriptionStatuses, sub.Status) {
 			subs = append(subs, sub)
 		}
-	}
-
-	if outcome, ok := recordedOutcome(f, subs); ok {
-		return outcome
 	}
 
 	if len(subs) == 0 {
@@ -120,32 +108,7 @@ func decideOne(f SubscriptionFacts, sub SubscriptionFact) SubscriptionOutcome {
 		return failOutcome(ErrorCodeSubscriptionHasPhases, fmt.Sprintf("Subscription %s has phases and can't change plan in a workflow.", sub.ID))
 	}
 
-	return SubscriptionOutcome{Kind: OutcomeChange, SubscriptionID: sub.ID, PreviousPlanID: sub.PlanID, Supersede: supersede}
-}
-
-// recordedOutcome reports a recorded decision once the subscriptions show it applied.
-func recordedOutcome(f SubscriptionFacts, subs []SubscriptionFact) (SubscriptionOutcome, bool) {
-	if f.Recorded == nil || len(subs) != 1 {
-		return SubscriptionOutcome{}, false
-	}
-	sub := subs[0]
-
-	switch f.Recorded.Decision {
-	case DecisionCreated:
-		if sub.PlanID == f.PlanID {
-			return SubscriptionOutcome{Kind: OutcomeCreated, SubscriptionID: sub.ID}, true
-		}
-	case DecisionChanged:
-		if sub.ID == f.Recorded.SubscriptionID && sub.PlanID == f.PlanID {
-			return SubscriptionOutcome{Kind: OutcomeChanged, SubscriptionID: sub.ID, PreviousPlanID: f.Recorded.PreviousPlanID}, true
-		}
-	case DecisionScheduled:
-		if sub.ID == f.Recorded.SubscriptionID && sub.PendingPlanChangeTo == f.PlanID {
-			return SubscriptionOutcome{Kind: OutcomeScheduled, SubscriptionID: sub.ID}, true
-		}
-	}
-
-	return SubscriptionOutcome{}, false
+	return SubscriptionOutcome{Kind: OutcomeChange, SubscriptionID: sub.ID, Supersede: supersede}
 }
 
 func failOutcome(code ErrorCode, message string) SubscriptionOutcome {
