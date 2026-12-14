@@ -136,10 +136,11 @@ func (s *eventDeletionService) List(
 	ctx context.Context,
 	req *dto.ListEventDeletionsRequest,
 ) (*types.ListResponse[*dto.EventDeletionStatusResponse], error) {
-	filter, err := req.Filter()
-	if err != nil {
+	if err := req.Validate(); err != nil {
 		return nil, err
 	}
+
+	filter := req.Filter()
 
 	rows, total, err := s.EventDeletionRequestRepo.ListRequests(ctx, filter)
 	if err != nil {

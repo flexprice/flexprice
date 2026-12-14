@@ -139,12 +139,16 @@ type ListEventDeletionsRequest struct {
 	Offset             *int                      `form:"offset" validate:"omitempty,min=0"`
 }
 
-func (r *ListEventDeletionsRequest) Filter() (*types.EventDeletionRequestFilter, error) {
+func (r *ListEventDeletionsRequest) Validate() error {
 	if err := validator.ValidateRequest(r); err != nil {
-		return nil, err
+		return err
 	}
 
-	filter := &types.EventDeletionRequestFilter{
+	return r.Filter().Validate()
+}
+
+func (r *ListEventDeletionsRequest) Filter() *types.EventDeletionRequestFilter {
+	return &types.EventDeletionRequestFilter{
 		QueryFilter: &types.QueryFilter{
 			Limit:  lo.ToPtr(lo.FromPtrOr(r.Limit, 50)),
 			Offset: lo.ToPtr(lo.FromPtr(r.Offset)),
@@ -155,9 +159,4 @@ func (r *ListEventDeletionsRequest) Filter() (*types.EventDeletionRequestFilter,
 		StartTime:          r.StartTime,
 		EndTime:            r.EndTime,
 	}
-	if err := filter.Validate(); err != nil {
-		return nil, err
-	}
-
-	return filter, nil
 }
