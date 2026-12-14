@@ -39,23 +39,30 @@ func (s *CustomerSuggestionService) tools() []openrouter.Tool {
 				"customer_id": s.str("A customer id returned by a search"),
 			})),
 		s.tool(toolSubmitMatch,
-			"Submit the final answer. Call exactly once.",
+			"Submit the final answer for every item. Call exactly once.",
 			s.object(map[string]any{
-				"best_customer_id": map[string]any{
-					"type":        []string{"string", "null"},
-					"description": "The matching customer id, or null when there is no single confident match",
-				},
-				"candidates": map[string]any{
+				"results": map[string]any{
 					"type":        "array",
-					"description": "Plausible customers, best first; empty when nothing fits",
+					"description": "One result per item, keyed by its ref",
 					"items": s.object(map[string]any{
-						"customer_id": s.str("A customer id returned by a tool"),
-						"confidence":  map[string]any{"type": "integer", "description": "0-100"},
-						"evidence": map[string]any{
-							"type":  "array",
-							"items": map[string]any{"type": "string", "enum": customerSignals},
+						"ref": s.str("The item's ref"),
+						"best_customer_id": map[string]any{
+							"type":        []string{"string", "null"},
+							"description": "The matching customer id, or null when there is no single confident match",
 						},
-						"reason": s.str("One short sentence explaining the score"),
+						"candidates": map[string]any{
+							"type":        "array",
+							"description": "Plausible customers, best first; empty when nothing fits",
+							"items": s.object(map[string]any{
+								"customer_id": s.str("A customer id returned by a tool"),
+								"confidence":  map[string]any{"type": "integer", "description": "0-100"},
+								"evidence": map[string]any{
+									"type":  "array",
+									"items": map[string]any{"type": "string", "enum": customerSignals},
+								},
+								"reason": s.str("One short sentence explaining the score"),
+							}),
+						},
 					}),
 				},
 			})),

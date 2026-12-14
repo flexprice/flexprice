@@ -3,15 +3,17 @@ package customer
 import (
 	"context"
 	"encoding/json"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
 
@@ -49,30 +51,86 @@ func NewCustomerSuggestionService(client openrouter.OpenRouterClient, cfg *confi
 	return s
 }
 
-func (s *CustomerSuggestionService) Type() suggestion.SuggestionType {
-	return suggestion.SuggestionTypeCustomer
+func (s *CustomerSuggestionService) Type() types.SuggestionType {
+	return types.SuggestionTypeCustomer
 }
 
 func (s *CustomerSuggestionService) IsConfigured() bool {
 	return s.client != nil && s.client.IsConfigured() && s.modelName() != ""
 }
 
-// Suggest runs the matching agent over the request's directory and returns its candidates and best pick.
-func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) (*suggestion.Suggestion, error) {
-	var directory CustomerDirectory
-	if req != nil {
-		directory = req.Directory
-	}
-	res, err := s.match(ctx, req, directory)
-	if err != nil {
+// Suggest returns one suggestion per item, in item order. Names that match exactly one customer are
+// resolved by rule; the rest go to the matching agent in chunks.
+func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) ([]*suggestion.Suggestion, error) {
+	if err := s.validateRequest(req); err != nil {
 		return nil, err
 	}
-	customer := &suggestion.CustomerSuggestion{
-		Evidence:   &suggestion.SuggestionEvidence{Source: suggestion.SuggestionSourceAI, Model: res.Model, Steps: res.Steps},
-		Candidates: make([]*suggestion.CustomerCandidate, 0, len(res.Candidates)),
+
+	names := lo.Uniq(lo.FilterMap(req.Items, func(q *CustomerQuery, _ int) (string, bool) {
+		name := s.normalizeName(q.Name)
+		return name, name != ""
+	}))
+	resolved := map[string]*CustomerRecord{}
+	if len(names) > 0 {
+		var err error
+		if resolved, err = req.Directory.Resolve(ctx, names); err != nil {
+			return nil, ierr.WithError(err).
+				WithHint("Customer lookup failed").
+				Mark(ierr.ErrDatabase)
+		}
 	}
-	for _, c := range res.Candidates {
-		evidence := &suggestion.SuggestionEvidence{Source: suggestion.SuggestionSourceAI, Confidence: c.Confidence, Signals: c.Evidence, Reason: c.Reason}
+
+	byRef := map[string]*suggestion.Suggestion{}
+	pending := []*CustomerQuery{}
+	for _, q := range req.Items {
+		record := resolved[s.normalizeName(q.Name)]
+		if record == nil {
+			pending = append(pending, q)
+			continue
+		}
+		evidence := &suggestion.SuggestionEvidence{
+			Source:     types.SuggestionSourceRules,
+			Confidence: maxConfidence,
+			Signals:    []string{SignalExactName},
+			Reason:     "The name matches one customer exactly",
+		}
+		byRef[q.Ref] = &suggestion.Suggestion{Ref: q.Ref, Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{
+			CustomerID: record.ID,
+			Evidence:   evidence,
+			Candidates: []*suggestion.CustomerCandidate{{CustomerID: record.ID, Name: record.Name, Email: record.Email, Evidence: evidence}},
+		}}
+	}
+
+	if len(pending) > 0 && !s.IsConfigured() {
+		return nil, ierr.NewError("customer matching not configured").
+			WithHint("AI customer matching is not configured on this server").
+			Mark(ierr.ErrServiceUnavailable)
+	}
+	for _, chunk := range lo.Chunk(pending, chunkSize) {
+		res, err := s.match(ctx, req.Subject, chunk, req.Directory)
+		if err != nil {
+			return nil, err
+		}
+		for _, q := range chunk {
+			byRef[q.Ref] = s.aiSuggestion(q.Ref, res)
+		}
+	}
+
+	return lo.Map(req.Items, func(q *CustomerQuery, _ int) *suggestion.Suggestion { return byRef[q.Ref] }), nil
+}
+
+// aiSuggestion turns the agent's answer for one ref into a suggestion; a ref it did not answer gets no pick.
+func (s *CustomerSuggestionService) aiSuggestion(ref string, res *matchResult) *suggestion.Suggestion {
+	customer := &suggestion.CustomerSuggestion{
+		Evidence:   &suggestion.SuggestionEvidence{Source: types.SuggestionSourceAI, Model: res.Model, Steps: res.Steps},
+		Candidates: []*suggestion.CustomerCandidate{},
+	}
+	m := res.Matches[ref]
+	if m == nil {
+		return &suggestion.Suggestion{Ref: ref, Type: types.SuggestionTypeCustomer, Customer: customer}
+	}
+	for _, c := range m.Candidates {
+		evidence := &suggestion.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: c.Confidence, Signals: c.Evidence, Reason: c.Reason}
 		record := res.records[c.CustomerID]
 		customer.Candidates = append(customer.Candidates, &suggestion.CustomerCandidate{
 			CustomerID: c.CustomerID,
@@ -80,32 +138,32 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 			Email:      record.Email,
 			Evidence:   evidence,
 		})
-		if c.CustomerID == res.BestCustomerID {
+		if c.CustomerID == m.BestCustomerID {
 			customer.CustomerID = c.CustomerID
 			customer.Evidence.Confidence = evidence.Confidence
 			customer.Evidence.Signals = evidence.Signals
 			customer.Evidence.Reason = evidence.Reason
 		}
 	}
-	return &suggestion.Suggestion{Type: suggestion.SuggestionTypeCustomer, Customer: customer}, nil
+	return &suggestion.Suggestion{Ref: ref, Type: types.SuggestionTypeCustomer, Customer: customer}
 }
 
-func (s *CustomerSuggestionService) match(ctx context.Context, req *CustomerRequest, directory CustomerDirectory) (*matchResult, error) {
-	if err := s.validateRequest(req, directory); err != nil {
-		return nil, err
-	}
+// match runs the agent over one chunk of items. The lookup budget is per item.
+func (s *CustomerSuggestionService) match(ctx context.Context, subject types.SuggestionSubject, items []*CustomerQuery, directory CustomerDirectory) (*matchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
 	run := &matchRun{
-		messages: []openrouter.Message{s.textMessage(openrouter.RoleSystem, systemPrompt), s.textMessage(openrouter.RoleUser, s.userPrompt(req))},
-		seen:     map[string]*CustomerRecord{},
-		result:   &matchResult{Candidates: []*matchCandidate{}, Usage: &openrouter.Usage{}},
+		messages:     []openrouter.Message{s.textMessage(openrouter.RoleSystem, basePrompt+subjectPrompts[subject]), s.textMessage(openrouter.RoleUser, s.userPrompt(items))},
+		refs:         lo.Map(items, func(q *CustomerQuery, _ int) string { return q.Ref }),
+		maxToolCalls: s.maxToolCalls * len(items),
+		seen:         map[string]*CustomerRecord{},
+		result:       &matchResult{Matches: map[string]*refMatch{}, Usage: &openrouter.Usage{}},
 	}
 
 	for run.result.Steps < s.maxSteps {
 		choice := openrouter.ToolChoice{Mode: openrouter.ToolChoiceRequired}
-		if run.result.ToolCalls >= s.maxToolCalls {
+		if run.result.ToolCalls >= run.maxToolCalls {
 			choice = openrouter.ToolChoice{Function: toolSubmitMatch}
 		}
 		done, err := s.step(ctx, run, directory, choice)
@@ -130,9 +188,11 @@ func (s *CustomerSuggestionService) match(ctx context.Context, req *CustomerRequ
 }
 
 type matchRun struct {
-	messages []openrouter.Message
-	seen     map[string]*CustomerRecord
-	result   *matchResult
+	messages     []openrouter.Message
+	refs         []string
+	maxToolCalls int
+	seen         map[string]*CustomerRecord
+	result       *matchResult
 }
 
 // step sends one turn to the model and runs the tools it calls. It reports done once submit_match is called.
@@ -166,7 +226,7 @@ func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, dir
 			return true, nil
 		}
 		output := budgetSpentOutput
-		if run.result.ToolCalls < s.maxToolCalls {
+		if run.result.ToolCalls < run.maxToolCalls {
 			run.result.ToolCalls++
 			if output, err = s.runTool(ctx, call, directory, run.seen); err != nil {
 				return false, err
@@ -181,7 +241,8 @@ func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, dir
 	return false, nil
 }
 
-// applySubmission keeps only candidates the tools actually returned, so the model cannot invent ids.
+// applySubmission keeps only candidates the tools actually returned, so the model cannot invent ids,
+// and only refs from the chunk.
 func (s *CustomerSuggestionService) applySubmission(run *matchRun, arguments string) error {
 	var sub submission
 	if err := json.Unmarshal([]byte(arguments), &sub); err != nil {
@@ -190,8 +251,22 @@ func (s *CustomerSuggestionService) applySubmission(run *matchRun, arguments str
 			Mark(ierr.ErrHTTPClient)
 	}
 
+	for _, r := range sub.Results {
+		if r == nil {
+			continue
+		}
+		ref := strings.TrimSpace(r.Ref)
+		if !lo.Contains(run.refs, ref) || run.result.Matches[ref] != nil {
+			continue
+		}
+		run.result.Matches[ref] = s.toRefMatch(run, r)
+	}
+	return nil
+}
+
+func (s *CustomerSuggestionService) toRefMatch(run *matchRun, r *refSubmission) *refMatch {
 	byID := map[string]*matchCandidate{}
-	for _, c := range sub.Candidates {
+	for _, c := range r.Candidates {
 		if c == nil {
 			continue
 		}
@@ -217,15 +292,15 @@ func (s *CustomerSuggestionService) applySubmission(run *matchRun, arguments str
 	if len(candidates) > maxCandidates {
 		candidates = candidates[:maxCandidates]
 	}
-	run.result.Candidates = candidates
 
-	if sub.BestCustomerID != nil {
-		best := strings.TrimSpace(*sub.BestCustomerID)
+	m := &refMatch{Candidates: candidates}
+	if r.BestCustomerID != nil {
+		best := strings.TrimSpace(*r.BestCustomerID)
 		if _, ok := byID[best]; ok {
-			run.result.BestCustomerID = best
+			m.BestCustomerID = best
 		}
 	}
-	return nil
+	return m
 }
 
 func (s *CustomerSuggestionService) finish(ctx context.Context, run *matchRun) *matchResult {
@@ -234,33 +309,60 @@ func (s *CustomerSuggestionService) finish(ctx context.Context, run *matchRun) *
 		"model", run.result.Model,
 		"steps", run.result.Steps,
 		"tool_calls", run.result.ToolCalls,
-		"candidates", len(run.result.Candidates),
-		"has_best", run.result.BestCustomerID != "")
+		"items", len(run.refs),
+		"answered", len(run.result.Matches))
 	return run.result
 }
 
-func (s *CustomerSuggestionService) validateRequest(req *CustomerRequest, directory CustomerDirectory) error {
-	if directory == nil {
+func (s *CustomerSuggestionService) validateRequest(req *CustomerRequest) error {
+	if req == nil || req.Directory == nil {
 		return ierr.NewError("customer directory is required").
 			WithHint("Customer matching is not set up").
 			Mark(ierr.ErrInternal)
 	}
-	if req == nil || (strings.TrimSpace(req.LegalName) == "" && strings.TrimSpace(req.BillingEmail) == "") {
-		return ierr.NewError("legal name or billing email is required").
-			WithHint("The contract has no customer name or email to match").
+	if err := req.Subject.Validate(); err != nil {
+		return err
+	}
+	if len(req.Items) == 0 {
+		return ierr.NewError("items are required").
+			WithHint("There is nothing to match").
 			Mark(ierr.ErrValidation)
 	}
-	if !s.IsConfigured() {
-		return ierr.NewError("customer matching not configured").
-			WithHint("AI customer matching is not configured on this server").
-			Mark(ierr.ErrServiceUnavailable)
+	refs := map[string]bool{}
+	for _, q := range req.Items {
+		if q == nil || strings.TrimSpace(q.Ref) == "" || refs[q.Ref] {
+			return ierr.NewError("every item needs a unique ref").
+				WithHint("Each item to match needs its own reference").
+				Mark(ierr.ErrValidation)
+		}
+		refs[q.Ref] = true
+		if strings.TrimSpace(q.Name) == "" && strings.TrimSpace(q.Email) == "" && strings.TrimSpace(q.Narration) == "" {
+			return ierr.NewErrorf("item %q has no name, email or narration", q.Ref).
+				WithHint("Each item needs a name, email or narration to match").
+				Mark(ierr.ErrValidation)
+		}
 	}
 	return nil
 }
 
-func (s *CustomerSuggestionService) userPrompt(req *CustomerRequest) string {
-	b, _ := json.MarshalIndent(req, "", "  ")
-	return "Customer details extracted from the contract:\n" + string(b)
+func (s *CustomerSuggestionService) userPrompt(items []*CustomerQuery) string {
+	b, _ := json.MarshalIndent(items, "", "  ")
+	return string(b)
+}
+
+// normalizeName uppercases a name, turns punctuation into spaces, collapses spaces and drops leading
+// payment-rail prefixes such as NEFT or UPI.
+func (s *CustomerSuggestionService) normalizeName(name string) string {
+	words := strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return ' '
+	}, strings.ToUpper(name)))
+	for len(words) > 0 && lo.Contains(bankPrefixes, words[0]) {
+		words = words[1:]
+	}
+	return strings.Join(words, " ")
 }
 
 func (s *CustomerSuggestionService) textMessage(role, text string) openrouter.Message {

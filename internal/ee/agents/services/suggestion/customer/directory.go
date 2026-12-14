@@ -8,4 +8,6 @@ type CustomerDirectory interface {
 	SearchByName(ctx context.Context, query string, limit int) ([]*CustomerRecord, error)
 	SearchByEmail(ctx context.Context, emailOrDomain string, limit int) ([]*CustomerRecord, error)
 	Get(ctx context.Context, id string) (*CustomerRecord, error)
+	// Resolve returns, for each name that matches exactly one customer, that customer, keyed by the name given.
+	Resolve(ctx context.Context, names []string) (map[string]*CustomerRecord, error)
 }

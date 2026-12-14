@@ -13,6 +13,9 @@ const (
 	maxQueryLength     = 100
 	maxCandidates      = 5
 	maxConfidence      = 100
+
+	// chunkSize is how many unresolved items one agent run matches.
+	chunkSize = 20
 )
 
 const (
@@ -33,6 +36,9 @@ const (
 	SignalAddress       = "address"
 	SignalContactPerson = "contact_person"
 )
+
+// bankPrefixes are payment rails banks put before the payer's name in a narration.
+var bankPrefixes = []string{"NEFT", "IMPS", "UPI", "RTGS"}
 
 var customerSignals = []string{
 	SignalExactName, SignalNameVariant, SignalEmailExact, SignalEmailDomain,

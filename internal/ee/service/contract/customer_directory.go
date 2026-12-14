@@ -65,6 +65,25 @@ func (d *customerDirectory) Get(ctx context.Context, id string) (*customersugges
 	return d.record(c), nil
 }
 
+// Resolve looks each name up by its normalized form and keeps the names exactly one customer has.
+func (d *customerDirectory) Resolve(ctx context.Context, names []string) (map[string]*customersuggestion.CustomerRecord, error) {
+	out := map[string]*customersuggestion.CustomerRecord{}
+	for _, name := range names {
+		want := d.normalizeName(name)
+		if want == "" {
+			continue
+		}
+		records, err := d.scan(ctx, d.contains("name", want), 2, func(c *customer.Customer) bool { return d.normalizeName(c.Name) == want })
+		if err != nil {
+			return nil, err
+		}
+		if len(records) == 1 {
+			out[name] = records[0]
+		}
+	}
+	return out, nil
+}
+
 func (d *customerDirectory) list(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
 	resp, err := d.customers.GetCustomers(ctx, filter)
 	if err != nil {

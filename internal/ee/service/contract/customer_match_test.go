@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,17 +27,17 @@ type fakeMatcher struct {
 	requests   []*customersuggestion.CustomerRequest
 }
 
-func (f *fakeMatcher) Type() suggestion.SuggestionType { return suggestion.SuggestionTypeCustomer }
+func (f *fakeMatcher) Type() types.SuggestionType { return types.SuggestionTypeCustomer }
 
-func (f *fakeMatcher) Suggest(_ context.Context, req *customersuggestion.CustomerRequest) (*suggestion.Suggestion, error) {
+func (f *fakeMatcher) Suggest(_ context.Context, req *customersuggestion.CustomerRequest) ([]*suggestion.Suggestion, error) {
 	f.requests = append(f.requests, req)
 	if f.err != nil {
 		return nil, f.err
 	}
 	if f.result.Evidence == nil {
-		f.result.Evidence = &suggestion.SuggestionEvidence{Source: suggestion.SuggestionSourceAI}
+		f.result.Evidence = &suggestion.SuggestionEvidence{Source: types.SuggestionSourceAI}
 	}
-	return &suggestion.Suggestion{Type: suggestion.SuggestionTypeCustomer, Customer: f.result}, nil
+	return []*suggestion.Suggestion{{Ref: req.Items[0].Ref, Type: types.SuggestionTypeCustomer, Customer: f.result}}, nil
 }
 
 func (f *fakeMatcher) IsConfigured() bool { return f.configured }
@@ -105,7 +106,7 @@ func storedMatch(t *testing.T, ctx context.Context, f *ingestFixture, id string)
 
 func candidate(id string, confidence int, signals ...string) *suggestion.CustomerCandidate {
 	return &suggestion.CustomerCandidate{CustomerID: id, Evidence: &suggestion.SuggestionEvidence{
-		Source: suggestion.SuggestionSourceAI, Confidence: confidence, Signals: signals, Reason: "reason " + id}}
+		Source: types.SuggestionSourceAI, Confidence: confidence, Signals: signals, Reason: "reason " + id}}
 }
 
 func TestMatchCustomer_Statuses(t *testing.T) {
@@ -251,8 +252,11 @@ func TestMatchCustomer_ExistingCarriesCustomerDetails(t *testing.T) {
 		}},
 	}, match)
 	require.Equal(t, &customersuggestion.CustomerRequest{
-		LegalName: "Northwind Health, Inc.", BillingEmail: "ap@northwindhealth.org",
-		BillingAddress: "1200 Harbor Boulevard, Seattle, WA 98101", PrimaryContact: "Dana Whitfield, Chief Financial Officer",
+		Subject: types.SuggestionSubjectContract,
+		Items: []*customersuggestion.CustomerQuery{{
+			Ref: "customer", Name: "Northwind Health, Inc.", Email: "ap@northwindhealth.org",
+			Address: "1200 Harbor Boulevard, Seattle, WA 98101", Contact: "Dana Whitfield, Chief Financial Officer",
+		}},
 		Directory: f.svc.directory,
 	}, f.matcher.requests[0])
 }
@@ -390,6 +394,12 @@ func TestCustomerDirectory(t *testing.T) {
 	_, err = d.Get(ctx, "cust_old")
 	require.Error(t, err)
 
+	resolved, err := d.Resolve(ctx, []string{"NORTHWIND HEALTH INC", "NORTHWIND", "NORTHWIND OLD", "SOLO FOUNDER"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"NORTHWIND HEALTH INC": "cust_nw", "SOLO FOUNDER": "cust_gmail"},
+		lo.MapValues(resolved, func(r *customersuggestion.CustomerRecord, _ string) string { return r.ID }),
+		"only names exactly one published customer has")
+
 	other := testutil.SetupContext()
 	other = context.WithValue(other, types.CtxEnvironmentID, "env_other")
 	none, err := d.SearchByName(other, "northwind", 10)
@@ -422,6 +432,11 @@ func TestCustomerDirectory_ExactMatchesAreNotCrowdedOut(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, byDomain, 1)
 	require.Contains(t, []string{"cust_ap", "cust_billing"}, byDomain[0].ID)
+
+	resolved, err := d.Resolve(ctx, []string{"EXAMPLE", "LOOKALIKE"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"EXAMPLE"}, lo.Keys(resolved), "a name many customers share is not resolved")
+	require.Equal(t, "cust_ap", resolved["EXAMPLE"].ID)
 }
 
 func recordIDs(records []*customersuggestion.CustomerRecord) []string {
