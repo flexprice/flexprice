@@ -417,22 +417,21 @@ func TestSelectBranch(t *testing.T) {
 		els       []Step
 		st        RunState
 		want      []Step
-		wantCode  ErrorCode
+		wantErr   bool
 	}{
 		{name: "true takes then", condition: "steps.customer.output.decision == 'created'", els: els, st: state("created"), want: then},
 		{name: "false takes else", condition: "steps.customer.output.decision == 'created'", els: els, st: state("existing"), want: els},
 		{name: "false without else", condition: "steps.customer.output.decision == 'created'", st: state("existing")},
-		{name: "eval error", condition: "steps.customer.output.decision + 1", els: els, st: state("created"), wantCode: ErrorCodeConditionError},
-		{name: "not a bool", condition: "'x'", els: els, st: state("created"), wantCode: ErrorCodeConditionError},
+		{name: "eval error", condition: "steps.customer.output.decision + 1", els: els, st: state("created"), wantErr: true},
+		{name: "not a bool", condition: "'x'", els: els, st: state("created"), wantErr: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := SelectBranch(Step{ID: "route", Kind: StepKindIf, Condition: tt.condition, Then: then, Else: tt.els}, tt.st)
-			if tt.wantCode != "" {
+			if tt.wantErr {
 				var stepErr *StepError
 				require.True(t, ierr.As(err, &stepErr))
-				assert.Equal(t, tt.wantCode, stepErr.Code)
 				return
 			}
 			require.NoError(t, err)

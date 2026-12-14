@@ -49,7 +49,7 @@ func (a *WorkflowRunActivities) EnsureCustomerActivity(ctx context.Context, in m
 	}
 
 	if err := input.Validate(); err != nil {
-		return nil, &workflowdef.StepError{Code: workflowdef.ErrorCodeInvalidInput, Message: ierr.DisplayMessage(err)}
+		return nil, &workflowdef.StepError{Message: ierr.DisplayMessage(err)}
 	}
 
 	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
@@ -63,7 +63,7 @@ func decodeInputs(in models.WorkflowActionInput, out any) error {
 		err = json.Unmarshal(raw, out)
 	}
 	if err != nil {
-		return &workflowdef.StepError{Code: workflowdef.ErrorCodeInvalidInput, Message: "The inputs of step " + in.StepID + " don't match the action: " + strings.TrimPrefix(err.Error(), "json: ") + "."}
+		return &workflowdef.StepError{Message: "The inputs of step " + in.StepID + " don't match the action: " + strings.TrimPrefix(err.Error(), "json: ") + "."}
 	}
 	return nil
 }

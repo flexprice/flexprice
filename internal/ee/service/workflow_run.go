@@ -407,7 +407,7 @@ func (s *workflowRunService) workflowClosed(ctx context.Context, run *domainWork
 }
 
 func (s *workflowRunService) markFailedWorkflowClosed(ctx context.Context, run *domainWorkflowDefinition.Run) (*domainWorkflowDefinition.Run, error) {
-	failure := types.WorkflowRunError{Code: string(workflowdef.ErrorCodeInternalError), Message: workflowRunClosedMessage}
+	failure := types.WorkflowRunError{Message: workflowRunClosedMessage}
 	if _, err := s.WorkflowRunRepo.MarkFailed(ctx, run.ID, run.Output, failure, clock.Now()); err != nil {
 		return run, err
 	}
@@ -537,7 +537,7 @@ func (s *workflowRunService) stopIfRunFinal(ctx context.Context, runID, stepID s
 	}
 
 	s.Logger.Info(ctx, "workflow run already final, step stopped", "workflow_run_id", runID, "step_id", stepID)
-	return &workflowdef.StepError{Code: workflowdef.ErrorCodeInternalError, Message: workflowRunClosedMessage}
+	return &workflowdef.StepError{Message: workflowRunClosedMessage}
 }
 
 func (s *workflowRunService) FinishRun(ctx context.Context, runID string, output types.WorkflowRunOutput, runErr *types.WorkflowRunError) error {

@@ -466,7 +466,7 @@ func WebhookEventWorkflowRunCompleted() {}
 
 // WebhookEventWorkflowRunFailed godoc
 // @Summary workflow_run.failed
-// @Description Fired when a workflow run fails. `workflow_run.error` names the failed step, its code and message. Doc-only for parsing.
+// @Description Fired when a workflow run fails. `workflow_run.error` names the failed step and its message. Doc-only for parsing.
 // @Tags Workflow Runs
 // @Accept json
 // @Produce json

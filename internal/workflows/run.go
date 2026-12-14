@@ -19,7 +19,6 @@ type Run struct {
 	RunStatus                   types.WorkflowRunStatus `json:"run_status"`
 	Output                      types.WorkflowRunOutput `json:"output"`
 	FailedStepID                *string                 `json:"failed_step_id"`
-	FailureReason               *string                 `json:"failure_reason"`
 	FailureMessage              *string                 `json:"failure_message"`
 	TemporalWorkflowID          string                  `json:"temporal_workflow_id"`
 	TemporalRunID               *string                 `json:"temporal_run_id"`
@@ -31,16 +30,13 @@ type Run struct {
 
 // Failure returns the run's error, or nil unless it failed.
 func (r *Run) Failure() *types.WorkflowRunError {
-	if r.RunStatus != types.WorkflowRunStatusFailed || r.FailureReason == nil {
+	if r.RunStatus != types.WorkflowRunStatusFailed || r.FailureMessage == nil {
 		return nil
 	}
 
-	out := &types.WorkflowRunError{Code: *r.FailureReason}
+	out := &types.WorkflowRunError{Message: *r.FailureMessage}
 	if r.FailedStepID != nil {
 		out.StepID = *r.FailedStepID
-	}
-	if r.FailureMessage != nil {
-		out.Message = *r.FailureMessage
 	}
 	return out
 }
@@ -62,7 +58,6 @@ func RunFromEnt(e *ent.WorkflowRun) *Run {
 		RunStatus:                   e.RunStatus,
 		Output:                      e.Output,
 		FailedStepID:                e.FailedStepID,
-		FailureReason:               e.FailureReason,
 		FailureMessage:              e.FailureMessage,
 		TemporalWorkflowID:          e.TemporalWorkflowID,
 		TemporalRunID:               e.TemporalRunID,

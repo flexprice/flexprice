@@ -73,12 +73,12 @@ func ResolveInputs(inputs map[string]Value, st RunState) map[string]any {
 func EvaluateCondition(expr string, st RunState) (bool, error) {
 	ast, err := CompileCondition(expr)
 	if err != nil {
-		return false, &StepError{Code: ErrorCodeConditionError, Message: fmt.Sprintf("The condition %s.", err)}
+		return false, &StepError{Message: fmt.Sprintf("The condition %s.", err)}
 	}
 
 	prg, err := conditionEnv.Program(ast, cel.CostLimit(conditionEvalCostLimit))
 	if err != nil {
-		return false, &StepError{Code: ErrorCodeConditionError, Message: fmt.Sprintf("The condition couldn't be prepared: %s.", err)}
+		return false, &StepError{Message: fmt.Sprintf("The condition couldn't be prepared: %s.", err)}
 	}
 
 	steps := make(map[string]any, len(st.Outputs))
@@ -93,12 +93,12 @@ func EvaluateCondition(expr string, st RunState) (bool, error) {
 
 	out, _, err := prg.Eval(map[string]any{"input": input, "steps": steps})
 	if err != nil {
-		return false, &StepError{Code: ErrorCodeConditionError, Message: fmt.Sprintf("The condition couldn't be evaluated: %s.", err)}
+		return false, &StepError{Message: fmt.Sprintf("The condition couldn't be evaluated: %s.", err)}
 	}
 
 	result, ok := out.Value().(bool)
 	if !ok {
-		return false, &StepError{Code: ErrorCodeConditionError, Message: fmt.Sprintf("The condition must give true or false, not %v.", out.Value())}
+		return false, &StepError{Message: fmt.Sprintf("The condition must give true or false, not %v.", out.Value())}
 	}
 	return result, nil
 }
