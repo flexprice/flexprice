@@ -1033,12 +1033,20 @@ func (s *addonChangeService) previewPriceOverrides(ctx context.Context, config *
 		return nil
 	}
 
+	priceOverrideRange, err := loadPriceOverrideRange(ctx, s.ServiceParams)
+	if err != nil {
+		return err
+	}
+
 	sub := config.getSubscription()
 	for _, attach := range config.getAttaches() {
 		priceMap := attach.getPriceMap()
 		lineItems := lo.KeyBy(attach.getLineItems(), func(li *subscription.SubscriptionLineItem) string { return li.PriceID })
 		for _, override := range attach.getRequest().OverrideLineItems {
 			if err := override.Validate(priceMap, lineItems, sub.PlanID); err != nil {
+				return err
+			}
+			if err := validateOverrideAmountRange(priceOverrideRange, override); err != nil {
 				return err
 			}
 			priceReq, err := buildOverridePriceRequest(priceMap[override.PriceID], override, sub.ID)

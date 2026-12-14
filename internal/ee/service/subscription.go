@@ -1573,10 +1573,18 @@ func (s *subscriptionService) ProcessSubscriptionPriceOverrides(
 	// Create price service instance
 	priceService := NewPriceService(s.ServiceParams)
 
+	priceOverrideRange, err := loadPriceOverrideRange(ctx, s.ServiceParams)
+	if err != nil {
+		return err
+	}
+
 	// Process each override request
 	for _, override := range overrideRequests {
 		// Validate the override request with context
 		if err := override.Validate(priceMap, lineItemsByPriceID, sub.PlanID); err != nil {
+			return err
+		}
+		if err := validateOverrideAmountRange(priceOverrideRange, override); err != nil {
 			return err
 		}
 

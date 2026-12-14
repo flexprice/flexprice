@@ -242,6 +242,14 @@ func (s *subscriptionModificationService) resolveLineItemChangeMod(
 			return nil, err
 		}
 
+		priceOverrideRange, err := loadPriceOverrideRange(ctx, sp)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateOverrideAmountRange(priceOverrideRange, override); err != nil {
+			return nil, err
+		}
+
 		newPriceReq, err = buildOverridePriceRequest(oldPrice, override, sub.ID)
 		if err != nil {
 			return nil, err

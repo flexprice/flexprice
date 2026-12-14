@@ -96,12 +96,99 @@ type DefaultSettingValue struct {
 	Description  string                 `json:"description"`
 }
 
-// SubscriptionConfig represents the configuration for subscription auto-cancellation
+// SubscriptionConfig represents the configuration for subscription settings.
 type SubscriptionConfig struct {
 	GracePeriodDays         int  `json:"grace_period_days" validate:"required,min=1"`
 	AutoCancellationEnabled bool `json:"auto_cancellation_enabled"`
 	// PauseGracePeriodDays cancels a paused subscription not resumed within these days, capped at the period end. Unset cancels at the period end.
-	PauseGracePeriodDays *int `json:"pause_grace_period_days,omitempty" validate:"omitempty,min=1"`
+	PauseGracePeriodDays *int                      `json:"pause_grace_period_days,omitempty" validate:"omitempty,min=1"`
+	PriceOverrideRange   *PriceOverrideRangeConfig `json:"price_override_range,omitempty"`
+}
+
+// PriceOverrideRangeConfig configures the allowed amount range for subscription price overrides.
+type PriceOverrideRangeConfig struct {
+	Enabled   bool             `json:"enabled"`
+	MinAmount *decimal.Decimal `json:"min_amount,omitempty" swaggertype:"string"`
+	MaxAmount *decimal.Decimal `json:"max_amount,omitempty" swaggertype:"string"`
+}
+
+// Validate checks that configured override amount bounds are non-negative, ordered,
+// and that at least one bound is set when the range is enabled.
+func (c PriceOverrideRangeConfig) Validate() error {
+	if c.MinAmount != nil && c.MinAmount.IsNegative() {
+		return ierr.NewError("price override min_amount cannot be negative").
+			WithHint("Provide a non-negative min_amount for price_override_range").
+			WithReportableDetails(map[string]any{
+				"min_amount": c.MinAmount.String(),
+			}).
+			Mark(ierr.ErrValidation)
+	}
+	if c.MaxAmount != nil && c.MaxAmount.IsNegative() {
+		return ierr.NewError("price override max_amount cannot be negative").
+			WithHint("Provide a non-negative max_amount for price_override_range").
+			WithReportableDetails(map[string]any{
+				"max_amount": c.MaxAmount.String(),
+			}).
+			Mark(ierr.ErrValidation)
+	}
+	if c.MinAmount != nil && c.MaxAmount != nil && c.MinAmount.GreaterThan(*c.MaxAmount) {
+		return ierr.NewError("price override min_amount cannot exceed max_amount").
+			WithHint("Set min_amount less than or equal to max_amount").
+			WithReportableDetails(map[string]any{
+				"min_amount": c.MinAmount.String(),
+				"max_amount": c.MaxAmount.String(),
+			}).
+			Mark(ierr.ErrValidation)
+	}
+	if c.Enabled && c.MinAmount == nil && c.MaxAmount == nil {
+		return ierr.NewError("price_override_range requires min_amount or max_amount when enabled").
+			WithHint("Configure at least one of min_amount or max_amount, or set enabled to false").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// IsActive reports whether override range enforcement is enabled and configured.
+func (c *PriceOverrideRangeConfig) IsActive() bool {
+	return c != nil && c.Enabled && (c.MinAmount != nil || c.MaxAmount != nil)
+}
+
+// ValidateAmount checks that amount is within the configured inclusive [MinAmount, MaxAmount] range.
+func (c *PriceOverrideRangeConfig) ValidateAmount(amount decimal.Decimal) error {
+	if !c.IsActive() {
+		return nil
+	}
+	if c.MinAmount != nil && amount.LessThan(*c.MinAmount) {
+		return c.outOfRangeError(amount)
+	}
+	if c.MaxAmount != nil && amount.GreaterThan(*c.MaxAmount) {
+		return c.outOfRangeError(amount)
+	}
+	return nil
+}
+
+func (c *PriceOverrideRangeConfig) outOfRangeError(amount decimal.Decimal) error {
+	details := map[string]any{
+		"amount": amount.String(),
+	}
+	var hint string
+	switch {
+	case c.MinAmount != nil && c.MaxAmount != nil:
+		details["min_amount"] = c.MinAmount.String()
+		details["max_amount"] = c.MaxAmount.String()
+		hint = "Override amount must be between " + c.MinAmount.String() + " and " + c.MaxAmount.String()
+	case c.MinAmount != nil:
+		details["min_amount"] = c.MinAmount.String()
+		hint = "Override amount must be at least " + c.MinAmount.String()
+	case c.MaxAmount != nil:
+		details["max_amount"] = c.MaxAmount.String()
+		hint = "Override amount must be at most " + c.MaxAmount.String()
+	}
+
+	return ierr.NewError("override amount is outside the configured allowed range").
+		WithHint(hint).
+		WithReportableDetails(details).
+		Mark(ierr.ErrValidation)
 }
 
 // SettingsOverride holds the environment settings a customer or subscription overrides; unset fields inherit.
@@ -117,7 +204,15 @@ type SubscriptionConfigOverride struct {
 
 // Validate implements SettingConfig interface
 func (c SubscriptionConfig) Validate() error {
-	return validator.ValidateRequest(c)
+	if err := validator.ValidateRequest(c); err != nil {
+		return err
+	}
+	if c.PriceOverrideRange != nil {
+		if err := c.PriceOverrideRange.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // InvoicePDFConfig represents configuration for invoice PDF generation
