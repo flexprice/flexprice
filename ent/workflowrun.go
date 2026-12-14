@@ -43,8 +43,6 @@ type WorkflowRun struct {
 	RequestHash string `json:"request_hash,omitempty"`
 	// Input holds the value of the "input" field.
 	Input map[string]interface{} `json:"input,omitempty"`
-	// ConcurrencyValue holds the value of the "concurrency_value" field.
-	ConcurrencyValue *string `json:"concurrency_value,omitempty"`
 	// RunStatus holds the value of the "run_status" field.
 	RunStatus types.WorkflowRunStatus `json:"run_status,omitempty"`
 	// Output holds the value of the "output" field.
@@ -71,7 +69,7 @@ func (*WorkflowRun) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case workflowrun.FieldInput, workflowrun.FieldOutput:
 			values[i] = new([]byte)
-		case workflowrun.FieldID, workflowrun.FieldTenantID, workflowrun.FieldStatus, workflowrun.FieldCreatedBy, workflowrun.FieldUpdatedBy, workflowrun.FieldEnvironmentID, workflowrun.FieldWorkflowDefinitionID, workflowrun.FieldWorkflowDefinitionVersionID, workflowrun.FieldIdempotencyKey, workflowrun.FieldRequestHash, workflowrun.FieldConcurrencyValue, workflowrun.FieldRunStatus, workflowrun.FieldFailedStepID, workflowrun.FieldFailureMessage, workflowrun.FieldTemporalWorkflowID, workflowrun.FieldTemporalRunID:
+		case workflowrun.FieldID, workflowrun.FieldTenantID, workflowrun.FieldStatus, workflowrun.FieldCreatedBy, workflowrun.FieldUpdatedBy, workflowrun.FieldEnvironmentID, workflowrun.FieldWorkflowDefinitionID, workflowrun.FieldWorkflowDefinitionVersionID, workflowrun.FieldIdempotencyKey, workflowrun.FieldRequestHash, workflowrun.FieldRunStatus, workflowrun.FieldFailedStepID, workflowrun.FieldFailureMessage, workflowrun.FieldTemporalWorkflowID, workflowrun.FieldTemporalRunID:
 			values[i] = new(sql.NullString)
 		case workflowrun.FieldCreatedAt, workflowrun.FieldUpdatedAt, workflowrun.FieldStartedAt, workflowrun.FieldCompletedAt:
 			values[i] = new(sql.NullTime)
@@ -169,13 +167,6 @@ func (_m *WorkflowRun) assignValues(columns []string, values []any) error {
 				if err := json.Unmarshal(*value, &_m.Input); err != nil {
 					return fmt.Errorf("unmarshal field input: %w", err)
 				}
-			}
-		case workflowrun.FieldConcurrencyValue:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field concurrency_value", values[i])
-			} else if value.Valid {
-				_m.ConcurrencyValue = new(string)
-				*_m.ConcurrencyValue = value.String
 			}
 		case workflowrun.FieldRunStatus:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -303,11 +294,6 @@ func (_m *WorkflowRun) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("input=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Input))
-	builder.WriteString(", ")
-	if v := _m.ConcurrencyValue; v != nil {
-		builder.WriteString("concurrency_value=")
-		builder.WriteString(*v)
-	}
 	builder.WriteString(", ")
 	builder.WriteString("run_status=")
 	builder.WriteString(fmt.Sprintf("%v", _m.RunStatus))

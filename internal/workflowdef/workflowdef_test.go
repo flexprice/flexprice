@@ -173,7 +173,6 @@ const exampleWorkflowDefinition = `{
   "schema_version": 1,
   "trigger": {"type": "api"},
   "inputs": {"external_customer_id": {"type": "string", "required": true}},
-  "concurrency": {"key": {"$ref": "input.external_customer_id"}},
   "steps": [
     {"id": "customer", "kind": "action", "action": "ensure_customer",
      "inputs": {"external_id": {"$ref": "input.external_customer_id"}}},
@@ -312,11 +311,6 @@ func TestValidate(t *testing.T) {
 			name:      "duplicate step id inside a branch",
 			def:       strings.Replace(branchWorkflowDefinition(upgradeElse, `{"$ref": "steps.customer.output.customer_id"}`), `"id": "upgrade"`, `"id": "starter"`, 1),
 			wantPaths: []string{"steps.starter"},
-		},
-		{
-			name:      "concurrency key on an undeclared input",
-			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"key": {"$ref": "input.external_customer_id"}`, `"key": {"$ref": "input.missing"}`, 1),
-			wantPaths: []string{"concurrency.key"},
 		},
 		{
 			name:      "unknown input name",

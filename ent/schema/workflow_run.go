@@ -65,13 +65,6 @@ func (WorkflowRun) Fields() []ent.Field {
 				"postgres": "jsonb",
 			}),
 
-		field.String("concurrency_value").
-			SchemaType(map[string]string{
-				"postgres": "varchar(255)",
-			}).
-			Optional().
-			Nillable(),
-
 		field.String("run_status").
 			SchemaType(map[string]string{
 				"postgres": "varchar(20)",
@@ -131,8 +124,6 @@ func (WorkflowRun) Indexes() []ent.Index {
 			StorageKey(WorkflowRunWorkflowDefinitionIDIdempotencyKeyConstraint),
 		index.Fields("tenant_id", "environment_id", "workflow_definition_id", "created_at").
 			StorageKey("idx_workflow_runs_tenant_env_definition_created"),
-		index.Fields("tenant_id", "environment_id", "workflow_definition_id", "concurrency_value", "run_status").
-			StorageKey("idx_workflow_runs_tenant_env_definition_concurrency_status"),
 		index.Fields("tenant_id", "environment_id", "created_at").
 			StorageKey("idx_workflow_runs_tenant_env_created"),
 	}

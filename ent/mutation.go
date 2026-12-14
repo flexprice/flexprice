@@ -123571,7 +123571,6 @@ type WorkflowRunMutation struct {
 	idempotency_key                *string
 	request_hash                   *string
 	input                          *map[string]interface{}
-	concurrency_value              *string
 	run_status                     *types.WorkflowRunStatus
 	output                         *types.WorkflowRunOutput
 	failed_step_id                 *string
@@ -124174,55 +124173,6 @@ func (m *WorkflowRunMutation) ResetInput() {
 	delete(m.clearedFields, workflowrun.FieldInput)
 }
 
-// SetConcurrencyValue sets the "concurrency_value" field.
-func (m *WorkflowRunMutation) SetConcurrencyValue(s string) {
-	m.concurrency_value = &s
-}
-
-// ConcurrencyValue returns the value of the "concurrency_value" field in the mutation.
-func (m *WorkflowRunMutation) ConcurrencyValue() (r string, exists bool) {
-	v := m.concurrency_value
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldConcurrencyValue returns the old "concurrency_value" field's value of the WorkflowRun entity.
-// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *WorkflowRunMutation) OldConcurrencyValue(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldConcurrencyValue is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldConcurrencyValue requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldConcurrencyValue: %w", err)
-	}
-	return oldValue.ConcurrencyValue, nil
-}
-
-// ClearConcurrencyValue clears the value of the "concurrency_value" field.
-func (m *WorkflowRunMutation) ClearConcurrencyValue() {
-	m.concurrency_value = nil
-	m.clearedFields[workflowrun.FieldConcurrencyValue] = struct{}{}
-}
-
-// ConcurrencyValueCleared returns if the "concurrency_value" field was cleared in this mutation.
-func (m *WorkflowRunMutation) ConcurrencyValueCleared() bool {
-	_, ok := m.clearedFields[workflowrun.FieldConcurrencyValue]
-	return ok
-}
-
-// ResetConcurrencyValue resets all changes to the "concurrency_value" field.
-func (m *WorkflowRunMutation) ResetConcurrencyValue() {
-	m.concurrency_value = nil
-	delete(m.clearedFields, workflowrun.FieldConcurrencyValue)
-}
-
 // SetRunStatus sets the "run_status" field.
 func (m *WorkflowRunMutation) SetRunStatus(trs types.WorkflowRunStatus) {
 	m.run_status = &trs
@@ -124623,7 +124573,7 @@ func (m *WorkflowRunMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkflowRunMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 20)
 	if m.tenant_id != nil {
 		fields = append(fields, workflowrun.FieldTenantID)
 	}
@@ -124659,9 +124609,6 @@ func (m *WorkflowRunMutation) Fields() []string {
 	}
 	if m.input != nil {
 		fields = append(fields, workflowrun.FieldInput)
-	}
-	if m.concurrency_value != nil {
-		fields = append(fields, workflowrun.FieldConcurrencyValue)
 	}
 	if m.run_status != nil {
 		fields = append(fields, workflowrun.FieldRunStatus)
@@ -124719,8 +124666,6 @@ func (m *WorkflowRunMutation) Field(name string) (ent.Value, bool) {
 		return m.RequestHash()
 	case workflowrun.FieldInput:
 		return m.Input()
-	case workflowrun.FieldConcurrencyValue:
-		return m.ConcurrencyValue()
 	case workflowrun.FieldRunStatus:
 		return m.RunStatus()
 	case workflowrun.FieldOutput:
@@ -124770,8 +124715,6 @@ func (m *WorkflowRunMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldRequestHash(ctx)
 	case workflowrun.FieldInput:
 		return m.OldInput(ctx)
-	case workflowrun.FieldConcurrencyValue:
-		return m.OldConcurrencyValue(ctx)
 	case workflowrun.FieldRunStatus:
 		return m.OldRunStatus(ctx)
 	case workflowrun.FieldOutput:
@@ -124881,13 +124824,6 @@ func (m *WorkflowRunMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetInput(v)
 		return nil
-	case workflowrun.FieldConcurrencyValue:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetConcurrencyValue(v)
-		return nil
 	case workflowrun.FieldRunStatus:
 		v, ok := value.(types.WorkflowRunStatus)
 		if !ok {
@@ -124986,9 +124922,6 @@ func (m *WorkflowRunMutation) ClearedFields() []string {
 	if m.FieldCleared(workflowrun.FieldInput) {
 		fields = append(fields, workflowrun.FieldInput)
 	}
-	if m.FieldCleared(workflowrun.FieldConcurrencyValue) {
-		fields = append(fields, workflowrun.FieldConcurrencyValue)
-	}
 	if m.FieldCleared(workflowrun.FieldOutput) {
 		fields = append(fields, workflowrun.FieldOutput)
 	}
@@ -125032,9 +124965,6 @@ func (m *WorkflowRunMutation) ClearField(name string) error {
 		return nil
 	case workflowrun.FieldInput:
 		m.ClearInput()
-		return nil
-	case workflowrun.FieldConcurrencyValue:
-		m.ClearConcurrencyValue()
 		return nil
 	case workflowrun.FieldOutput:
 		m.ClearOutput()
@@ -125097,9 +125027,6 @@ func (m *WorkflowRunMutation) ResetField(name string) error {
 		return nil
 	case workflowrun.FieldInput:
 		m.ResetInput()
-		return nil
-	case workflowrun.FieldConcurrencyValue:
-		m.ResetConcurrencyValue()
 		return nil
 	case workflowrun.FieldRunStatus:
 		m.ResetRunStatus()

@@ -44,7 +44,6 @@ type Definition struct {
 	SchemaVersion int                  `json:"schema_version"`
 	Trigger       Trigger              `json:"trigger"`
 	Inputs        map[string]InputSpec `json:"inputs,omitempty"`
-	Concurrency   *Concurrency         `json:"concurrency,omitempty"`
 	Steps         []Step               `json:"steps"`
 }
 
@@ -57,11 +56,6 @@ type Trigger struct {
 type InputSpec struct {
 	Type     InputType `json:"type"`
 	Required bool      `json:"required,omitempty"`
-}
-
-// Concurrency allows at most one open run per key value.
-type Concurrency struct {
-	Key Value `json:"key"`
 }
 
 // Step is one node of the step tree.

@@ -81,26 +81,6 @@ func (_u *WorkflowRunUpdate) ClearInput() *WorkflowRunUpdate {
 	return _u
 }
 
-// SetConcurrencyValue sets the "concurrency_value" field.
-func (_u *WorkflowRunUpdate) SetConcurrencyValue(v string) *WorkflowRunUpdate {
-	_u.mutation.SetConcurrencyValue(v)
-	return _u
-}
-
-// SetNillableConcurrencyValue sets the "concurrency_value" field if the given value is not nil.
-func (_u *WorkflowRunUpdate) SetNillableConcurrencyValue(v *string) *WorkflowRunUpdate {
-	if v != nil {
-		_u.SetConcurrencyValue(*v)
-	}
-	return _u
-}
-
-// ClearConcurrencyValue clears the value of the "concurrency_value" field.
-func (_u *WorkflowRunUpdate) ClearConcurrencyValue() *WorkflowRunUpdate {
-	_u.mutation.ClearConcurrencyValue()
-	return _u
-}
-
 // SetRunStatus sets the "run_status" field.
 func (_u *WorkflowRunUpdate) SetRunStatus(v types.WorkflowRunStatus) *WorkflowRunUpdate {
 	_u.mutation.SetRunStatus(v)
@@ -315,12 +295,6 @@ func (_u *WorkflowRunUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if _u.mutation.InputCleared() {
 		_spec.ClearField(workflowrun.FieldInput, field.TypeJSON)
 	}
-	if value, ok := _u.mutation.ConcurrencyValue(); ok {
-		_spec.SetField(workflowrun.FieldConcurrencyValue, field.TypeString, value)
-	}
-	if _u.mutation.ConcurrencyValueCleared() {
-		_spec.ClearField(workflowrun.FieldConcurrencyValue, field.TypeString)
-	}
 	if value, ok := _u.mutation.RunStatus(); ok {
 		_spec.SetField(workflowrun.FieldRunStatus, field.TypeString, value)
 	}
@@ -432,26 +406,6 @@ func (_u *WorkflowRunUpdateOne) SetInput(v map[string]interface{}) *WorkflowRunU
 // ClearInput clears the value of the "input" field.
 func (_u *WorkflowRunUpdateOne) ClearInput() *WorkflowRunUpdateOne {
 	_u.mutation.ClearInput()
-	return _u
-}
-
-// SetConcurrencyValue sets the "concurrency_value" field.
-func (_u *WorkflowRunUpdateOne) SetConcurrencyValue(v string) *WorkflowRunUpdateOne {
-	_u.mutation.SetConcurrencyValue(v)
-	return _u
-}
-
-// SetNillableConcurrencyValue sets the "concurrency_value" field if the given value is not nil.
-func (_u *WorkflowRunUpdateOne) SetNillableConcurrencyValue(v *string) *WorkflowRunUpdateOne {
-	if v != nil {
-		_u.SetConcurrencyValue(*v)
-	}
-	return _u
-}
-
-// ClearConcurrencyValue clears the value of the "concurrency_value" field.
-func (_u *WorkflowRunUpdateOne) ClearConcurrencyValue() *WorkflowRunUpdateOne {
-	_u.mutation.ClearConcurrencyValue()
 	return _u
 }
 
@@ -698,12 +652,6 @@ func (_u *WorkflowRunUpdateOne) sqlSave(ctx context.Context) (_node *WorkflowRun
 	}
 	if _u.mutation.InputCleared() {
 		_spec.ClearField(workflowrun.FieldInput, field.TypeJSON)
-	}
-	if value, ok := _u.mutation.ConcurrencyValue(); ok {
-		_spec.SetField(workflowrun.FieldConcurrencyValue, field.TypeString, value)
-	}
-	if _u.mutation.ConcurrencyValueCleared() {
-		_spec.ClearField(workflowrun.FieldConcurrencyValue, field.TypeString)
 	}
 	if value, ok := _u.mutation.RunStatus(); ok {
 		_spec.SetField(workflowrun.FieldRunStatus, field.TypeString, value)

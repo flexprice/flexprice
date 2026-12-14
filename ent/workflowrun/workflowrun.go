@@ -38,8 +38,6 @@ const (
 	FieldRequestHash = "request_hash"
 	// FieldInput holds the string denoting the input field in the database.
 	FieldInput = "input"
-	// FieldConcurrencyValue holds the string denoting the concurrency_value field in the database.
-	FieldConcurrencyValue = "concurrency_value"
 	// FieldRunStatus holds the string denoting the run_status field in the database.
 	FieldRunStatus = "run_status"
 	// FieldOutput holds the string denoting the output field in the database.
@@ -75,7 +73,6 @@ var Columns = []string{
 	FieldIdempotencyKey,
 	FieldRequestHash,
 	FieldInput,
-	FieldConcurrencyValue,
 	FieldRunStatus,
 	FieldOutput,
 	FieldFailedStepID,
@@ -174,11 +171,6 @@ func ByIdempotencyKey(opts ...sql.OrderTermOption) OrderOption {
 // ByRequestHash orders the results by the request_hash field.
 func ByRequestHash(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRequestHash, opts...).ToFunc()
-}
-
-// ByConcurrencyValue orders the results by the concurrency_value field.
-func ByConcurrencyValue(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldConcurrencyValue, opts...).ToFunc()
 }
 
 // ByRunStatus orders the results by the run_status field.

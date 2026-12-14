@@ -126,7 +126,6 @@ type WorkflowRunFilter struct {
 
 	WorkflowDefinitionID string              `form:"workflow_definition_id" json:"workflow_definition_id"`
 	RunStatus            []WorkflowRunStatus `form:"status" json:"status"`
-	ConcurrencyValue     string              `form:"concurrency_value" json:"concurrency_value"`
 }
 
 func NewWorkflowRunFilter() *WorkflowRunFilter {

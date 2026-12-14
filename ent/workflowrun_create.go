@@ -141,20 +141,6 @@ func (_c *WorkflowRunCreate) SetInput(v map[string]interface{}) *WorkflowRunCrea
 	return _c
 }
 
-// SetConcurrencyValue sets the "concurrency_value" field.
-func (_c *WorkflowRunCreate) SetConcurrencyValue(v string) *WorkflowRunCreate {
-	_c.mutation.SetConcurrencyValue(v)
-	return _c
-}
-
-// SetNillableConcurrencyValue sets the "concurrency_value" field if the given value is not nil.
-func (_c *WorkflowRunCreate) SetNillableConcurrencyValue(v *string) *WorkflowRunCreate {
-	if v != nil {
-		_c.SetConcurrencyValue(*v)
-	}
-	return _c
-}
-
 // SetRunStatus sets the "run_status" field.
 func (_c *WorkflowRunCreate) SetRunStatus(v types.WorkflowRunStatus) *WorkflowRunCreate {
 	_c.mutation.SetRunStatus(v)
@@ -438,10 +424,6 @@ func (_c *WorkflowRunCreate) createSpec() (*WorkflowRun, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Input(); ok {
 		_spec.SetField(workflowrun.FieldInput, field.TypeJSON, value)
 		_node.Input = value
-	}
-	if value, ok := _c.mutation.ConcurrencyValue(); ok {
-		_spec.SetField(workflowrun.FieldConcurrencyValue, field.TypeString, value)
-		_node.ConcurrencyValue = &value
 	}
 	if value, ok := _c.mutation.RunStatus(); ok {
 		_spec.SetField(workflowrun.FieldRunStatus, field.TypeString, value)

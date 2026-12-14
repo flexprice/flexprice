@@ -4195,7 +4195,7 @@ func init() {
 	// workflowrun.DefaultEnvironmentID holds the default value on creation for the environment_id field.
 	workflowrun.DefaultEnvironmentID = workflowrunDescEnvironmentID.Default.(string)
 	// workflowrunDescRunStatus is the schema descriptor for run_status field.
-	workflowrunDescRunStatus := workflowrunFields[7].Descriptor()
+	workflowrunDescRunStatus := workflowrunFields[6].Descriptor()
 	// workflowrun.DefaultRunStatus holds the default value on creation for the run_status field.
 	workflowrun.DefaultRunStatus = types.WorkflowRunStatus(workflowrunDescRunStatus.Default.(string))
 }
