@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/storage"
@@ -16,7 +17,7 @@ import (
 
 const runNowRollbackTimeout = 10 * time.Second
 
-// connectionJobConfig validates connection-backed job config; managed reports a Flexprice-managed connection.
+// connectionJobConfig validates connection-backed job config.
 func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.CreateScheduledTaskRequest) (jobConfig *types.S3JobConfig, managed bool, err error) {
 	tenantID := types.GetTenantID(ctx)
 	envID := types.GetEnvironmentID(ctx)
@@ -139,7 +140,9 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 		jobConfig = req.JobConfig
 	}
 
-	exportStorage, err := s.storageResolver.ForConnectionExport(ctx, req.ConnectionID, jobConfig)
+	scopedCtx := connection.WithOwner(ctx, conn)
+
+	exportStorage, err := s.storageResolver.ForConnectionExport(scopedCtx, req.ConnectionID, jobConfig)
 	if err != nil {
 		s.logger.Error(ctx, "export storage is not resolvable for scheduled task",
 			"error", err, "connection_id", req.ConnectionID)
@@ -147,7 +150,7 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 	}
 
 	if !isManaged {
-		if err := s.probeExportStorage(ctx, req.ConnectionID, jobConfig, string(req.EntityType), exportStorage); err != nil {
+		if err := s.probeExportStorage(scopedCtx, req.ConnectionID, jobConfig, string(req.EntityType), exportStorage); err != nil {
 			return nil, false, err
 		}
 	}
@@ -155,7 +158,7 @@ func (s *scheduledTaskService) connectionJobConfig(ctx context.Context, req dto.
 	return jobConfig, isManaged, nil
 }
 
-// probeExportStorage proves a customer bucket is reachable and writable.
+// probeExportStorage checks bucket access.
 func (s *scheduledTaskService) probeExportStorage(ctx context.Context, connectionID string, jobConfig *types.S3JobConfig, entitySegment string, exportStorage storage.Storage) error {
 	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -180,7 +183,7 @@ func (s *scheduledTaskService) probeExportStorage(ctx context.Context, connectio
 	return nil
 }
 
-// flexpriceJobConfig targets the Flexprice bucket; file carries compression and metadata.
+// flexpriceJobConfig targets the Flexprice bucket.
 func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, entityType types.ScheduledTaskEntityType, file *types.S3JobConfig, taskID string) (*types.S3JobConfig, error) {
 	store, err := s.storageResolver.ForPlatform(ctx, storage.PurposeExport)
 	if err != nil {
@@ -220,10 +223,10 @@ func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, entityTyp
 	return jobConfig, nil
 }
 
-// createStorage resolves the file config and destinations; nil destinations keep the legacy shape.
+// createStorage resolves job config and destinations.
 func (s *scheduledTaskService) createStorage(ctx context.Context, req dto.CreateScheduledTaskRequest, taskID string) (*types.S3JobConfig, []types.ExportDestination, error) {
 	if len(req.Destinations) > 0 {
-		file := &types.S3JobConfig{Compression: types.S3CompressionTypeNone}
+		file := &types.S3JobConfig{}
 		if req.JobConfig != nil {
 			file.Compression = req.JobConfig.Compression
 			file.ExportMetadataFields = req.JobConfig.ExportMetadataFields
@@ -254,7 +257,7 @@ func (s *scheduledTaskService) createStorage(ctx context.Context, req dto.Create
 	return jobConfig, []types.ExportDestination{types.DestinationFromJobConfig(req.ConnectionID, jobConfig, jobConfig.Provider)}, nil
 }
 
-// resolveDestinations validates destinations and probes those not in previous.
+// resolveDestinations validates and probes new destinations.
 func (s *scheduledTaskService) resolveDestinations(ctx context.Context, dests []types.ExportDestination, previous []types.ExportDestination) ([]types.ExportDestination, error) {
 	if len(dests) > 1 && !s.config.Exports.MultiDestinationEnabled {
 		return nil, ierr.NewError("multiple destinations are not enabled").
@@ -263,6 +266,7 @@ func (s *scheduledTaskService) resolveDestinations(ctx context.Context, dests []
 	}
 
 	resolved := make([]types.ExportDestination, 0, len(dests))
+	connsByID := make(map[string]*connection.Connection, len(dests))
 	for _, dest := range dests {
 		conn, err := s.connectionRepo.Get(ctx, dest.ConnectionID)
 		if err != nil {
@@ -283,12 +287,18 @@ func (s *scheduledTaskService) resolveDestinations(ctx context.Context, dests []
 				WithReportableDetails(map[string]interface{}{"connection_id": dest.ConnectionID}).
 				Mark(ierr.ErrValidation)
 		}
-		if conn.ProviderType != types.SecretProviderS3 {
+		if conn.ProviderType == types.SecretProviderGCS {
 			return nil, ierr.NewError("custom GCS storage is not supported").
 				WithHint("Only Flexprice-managed GCS storage is supported").
 				Mark(ierr.ErrValidation)
 		}
+		if conn.ProviderType != types.SecretProviderS3 {
+			return nil, ierr.NewError("This connection is not a storage connection.").
+				WithHint("This connection is not a storage connection.").
+				Mark(ierr.ErrValidation)
+		}
 
+		connsByID[dest.ConnectionID] = conn
 		cfg := dest.JobConfig(nil)
 		cfg.Provider = conn.ProviderType
 		if err := cfg.Validate(); err != nil {
@@ -307,20 +317,21 @@ func (s *scheduledTaskService) resolveDestinations(ctx context.Context, dests []
 		}
 
 		cfg := dest.JobConfig(nil)
-		exportStorage, err := s.storageResolver.ForConnectionExport(ctx, dest.ConnectionID, cfg)
+		scopedCtx := connection.WithOwner(ctx, connsByID[dest.ConnectionID])
+		exportStorage, err := s.storageResolver.ForConnectionExport(scopedCtx, dest.ConnectionID, cfg)
 		if err != nil {
 			s.logger.Error(ctx, "export storage is not resolvable for destination",
 				"error", err, "connection_id", dest.ConnectionID)
 			return nil, err
 		}
-		if err := s.probeExportStorage(ctx, dest.ConnectionID, cfg, "export", exportStorage); err != nil {
+		if err := s.probeExportStorage(scopedCtx, dest.ConnectionID, cfg, "export", exportStorage); err != nil {
 			return nil, err
 		}
 	}
 	return resolved, nil
 }
 
-// updateExportSettings applies name, schedule.
+// updateExportSettings applies editable settings.
 func (s *scheduledTaskService) updateExportSettings(ctx context.Context, task *scheduledtask.ScheduledTask, req dto.UpdateScheduledTaskRequest) error {
 	if req.Schedule != nil {
 		if err := scheduledtask.ValidateExportSchedule(task.Interval, req.Schedule, clock.Now()); err != nil {

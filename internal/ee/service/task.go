@@ -16,6 +16,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	"github.com/flexprice/flexprice/internal/domain/task"
@@ -1347,7 +1348,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 			WithHint("Cannot generate download URL without job_config").
 			Mark(ierr.ErrValidation)
 	}
-	store, err := s.StorageResolver.ForConnectionExport(ctx, scheduledTask.ConnectionID, jobCfg)
+	store, err := s.StorageResolver.ForConnectionExport(connection.WithOwner(ctx, conn), scheduledTask.ConnectionID, jobCfg)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to get storage provider", "error", err)
 		return "", ierr.WithError(err).
@@ -1388,7 +1389,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 	return url, nil
 }
 
-// Delivered file deliveries carrying a destination snapshot.
+// deliverySnapshots returns deliveries with a destination.
 func deliverySnapshots(t *task.Task) []types.ExportDelivery {
 	raw, ok := t.Metadata["deliveries"]
 	if !ok || raw == nil {
@@ -1412,7 +1413,7 @@ func deliverySnapshots(t *task.Task) []types.ExportDelivery {
 	return snapshots
 }
 
-// Presigns from the first delivered, still-existing destination.
+// presignDelivered presigns the first delivered destination.
 func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *scheduledtask.ScheduledTask, snapshots []types.ExportDelivery) (string, error) {
 	jobCfg, _ := st.GetS3JobConfig()
 	for _, d := range snapshots {
