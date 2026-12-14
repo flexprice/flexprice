@@ -21,7 +21,7 @@ func SupportsAggregation(aggregation types.AggregationType) bool {
 }
 
 // HourlyUsage is one customer's quantity for one meter in one UTC hour. For COUNT the quantity
-// is the number of events.
+// is the number of events. Reads set Aggregation only for MAX; SUM and COUNT share one Redis field per meter.
 type HourlyUsage struct {
 	ExternalCustomerID string
 	Hour               time.Time
@@ -35,4 +35,6 @@ type Repository interface {
 	// Increment merges usage into Redis: SUM and COUNT add, MAX keeps the higher value. Entries for
 	// the same customer, meter and hour may repeat.
 	Increment(ctx context.Context, usage []HourlyUsage) error
+	// ListCustomerHourlyUsage reads one customer's usage for the given hours in one round trip.
+	ListCustomerHourlyUsage(ctx context.Context, externalCustomerID string, hours []time.Time) ([]HourlyUsage, error)
 }

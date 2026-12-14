@@ -30,7 +30,7 @@ func TestLineItemChange_UsesSumCommitPrice(t *testing.T) {
 		t.Errorf("start_date = %v, want %v", req.StartDate, d.now)
 	}
 	sub := d.fc.Subscription.Items[r.Attrs["ephemeral_subscription_id"]]
-	if planPrices := len(d.fc.Price.Items); len(sub.LineItems) != planPrices+1 {
+	if planPrices := sharedPlanPrices(d); len(sub.LineItems) != planPrices+1 {
 		t.Errorf("clone has %d line items, want %d", len(sub.LineItems), planPrices+1)
 	}
 }
@@ -42,7 +42,7 @@ func TestLineItemChange_MismatchWhenNothingAdded(t *testing.T) {
 	if r.Status != e2eprobe.StatusFail || r.Step != "assert_line_item" || r.Infra {
 		t.Fatalf("result = %+v", r)
 	}
-	n := len(d.fc.Price.Items)
+	n := sharedPlanPrices(d)
 	if want := fmt.Sprintf("line items: want %d, got %d", n+1, n); len(r.Mismatches) != 1 || r.Mismatches[0] != want {
 		t.Errorf("mismatches = %v, want %q", r.Mismatches, want)
 	}
@@ -60,4 +60,16 @@ func TestLineItemChange_CreateErrorIsInfra(t *testing.T) {
 	if r.Attrs["ephemeral_subscription_id"] == "" {
 		t.Errorf("a failure must still name the clone: %v", r.Attrs)
 	}
+}
+
+// sharedPlanPrices counts the shared plan's prices; the fake also holds the usage rollup plan's.
+func sharedPlanPrices(d *testDeps) int {
+	planID := d.World.Fixtures().PlanID()
+	n := 0
+	for _, p := range d.fc.Price.Items {
+		if p.EntityID != nil && *p.EntityID == planID {
+			n++
+		}
+	}
+	return n
 }

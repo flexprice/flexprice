@@ -2,7 +2,9 @@ package testutil
 
 import (
 	"context"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -13,6 +15,7 @@ import (
 // InMemoryCustomerStore implements customer.Repository
 type InMemoryCustomerStore struct {
 	*InMemoryStore[*customer.Customer]
+	realtimeEligible sync.Map // customer ID -> bool
 }
 
 // NewInMemoryCustomerStore creates a new in-memory customer store
@@ -129,18 +132,76 @@ func (s *InMemoryCustomerStore) List(ctx context.Context, filter *types.Customer
 	}), nil
 }
 
+func (s *InMemoryCustomerStore) ListByFilterPage(ctx context.Context, filter *types.CustomerFilter, afterID string, limit int) ([]*customer.Customer, error) {
+	if filter == nil {
+		filter = types.NewNoLimitCustomerFilter()
+	}
+	items, err := s.ListAll(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	items = lo.Filter(items, func(c *customer.Customer, _ int) bool { return c.ID > afterID })
+	if limit > 0 && len(items) > limit {
+		items = items[:limit]
+	}
+	return items, nil
+}
+
+func (s *InMemoryCustomerStore) ListMetadataPageByFilter(ctx context.Context, filter *types.CustomerFilter, afterID string, limit int) ([]*customer.Customer, error) {
+	return s.ListByFilterPage(ctx, filter, afterID, limit)
+}
+
+func (s *InMemoryCustomerStore) ListRefsByFilter(ctx context.Context, filter *types.CustomerFilter, max int) ([]customer.Ref, error) {
+	if filter == nil {
+		filter = types.NewNoLimitCustomerFilter()
+	}
+	items, err := s.ListAll(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if max > 0 && len(items) > max {
+		return nil, ierr.NewErrorf("Filter matches more than %d customers; narrow it", max).
+			WithHintf("Filter matches more than %d customers; narrow it", max).
+			Mark(ierr.ErrValidation)
+	}
+	return lo.Map(items, func(c *customer.Customer, _ int) customer.Ref {
+		return customer.Ref{ID: c.ID, ExternalID: c.ExternalID}
+	}), nil
+}
+
 func (s *InMemoryCustomerStore) Count(ctx context.Context, filter *types.CustomerFilter) (int, error) {
 	return s.InMemoryStore.Count(ctx, filter, customerFilterFn)
 }
 
 func (s *InMemoryCustomerStore) ListAll(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
 	f := *filter
-	f.QueryFilter = types.NewNoLimitQueryFilter()
+	qf := types.NewNoLimitQueryFilter()
+	if filter.QueryFilter != nil {
+		qf.Status = filter.QueryFilter.Status
+	}
+	f.QueryFilter = qf
 	return s.List(ctx, &f)
 }
 
+// Update leaves billing_entity_id as stored, like the ent repository: only UpdateBillingEntity moves it.
 func (s *InMemoryCustomerStore) Update(ctx context.Context, c *customer.Customer) error {
-	return s.InMemoryStore.Update(ctx, c.ID, copyCustomer(c))
+	updated := copyCustomer(c)
+	if stored, err := s.InMemoryStore.Get(ctx, c.ID); err == nil && stored.BillingEntityID != nil {
+		updated.BillingEntityID = stored.BillingEntityID
+	}
+	return s.InMemoryStore.Update(ctx, c.ID, updated)
+}
+
+func (s *InMemoryCustomerStore) UpdateBillingEntity(ctx context.Context, c *customer.Customer) error {
+	stored, err := s.InMemoryStore.Get(ctx, c.ID)
+	if err != nil {
+		return err
+	}
+	updated := copyCustomer(stored)
+	updated.BillingEntityID = c.BillingEntityID
+	updated.Metadata = c.Metadata
+	return s.InMemoryStore.Update(ctx, c.ID, updated)
 }
 
 func (s *InMemoryCustomerStore) UpdateStatus(ctx context.Context, customerID string, status types.Status) error {
@@ -271,6 +332,32 @@ func (s *InMemoryCustomerStore) ListByFilter(ctx context.Context, filter *types.
 // CountByFilter counts customers based on filter
 func (s *InMemoryCustomerStore) CountByFilter(ctx context.Context, filter *types.CustomerFilter) (int, error) {
 	return s.Count(ctx, filter)
+}
+
+func (s *InMemoryCustomerStore) GetUsageRollupEligible(ctx context.Context, id string) (*bool, error) {
+	if _, err := s.InMemoryStore.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	eligible, ok := s.realtimeEligible.Load(id)
+	if !ok {
+		return nil, nil
+	}
+	return lo.ToPtr(eligible.(bool)), nil
+}
+
+func (s *InMemoryCustomerStore) SetUsageRollupEligible(ctx context.Context, id string, eligible bool) error {
+	if _, err := s.InMemoryStore.Get(ctx, id); err != nil {
+		return nil
+	}
+	s.realtimeEligible.Store(id, eligible)
+	return nil
+}
+
+func (s *InMemoryCustomerStore) ClearUsageRollupEligible(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		s.realtimeEligible.Delete(id)
+	}
+	return nil
 }
 
 // AssignDefaultBillingEntities needs the raw SQL join; it is covered by e2e only.

@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"errors"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/types"
@@ -20,6 +21,7 @@ type Entry struct {
 	contractID         string
 	currency           string
 	reversalOf         string
+	entryStatus        types.JournalEntryStatus
 	lines              []*Line
 	createdAt          time.Time
 }
@@ -103,6 +105,13 @@ func (e *Entry) ReversalOf() string {
 	return e.reversalOf
 }
 
+func (e *Entry) EntryStatus() types.JournalEntryStatus {
+	if e == nil {
+		return ""
+	}
+	return e.entryStatus
+}
+
 func (e *Entry) Lines() []*Line {
 	if e == nil {
 		return nil
@@ -179,6 +188,11 @@ func (b *Builder) WithCurrency(currency string) *Builder {
 
 func (b *Builder) WithReversalOf(entryID string) *Builder {
 	b.entry.reversalOf = entryID
+	return b
+}
+
+func (b *Builder) WithEntryStatus(status types.JournalEntryStatus) *Builder {
+	b.entry.entryStatus = status
 	return b
 }
 
@@ -294,3 +308,51 @@ func (b *LineBuilder) Build() *Line {
 	l := b.line
 	return &l
 }
+
+// Posting is a signed amount on an account, with its POB: positive credits, negative debits.
+type Posting struct {
+	Account types.LedgerAccountKey
+	Amount  decimal.Decimal
+	POBID   string
+}
+
+// LinesFrom turns postings into lines, dropping zeros.
+// e.g. [{revenue, 100}, {deferred, −100}, {tax, 0}] → Cr revenue 100, Dr deferred 100
+func LinesFrom(postings []Posting) []*Line {
+	var lines []*Line
+	for _, p := range postings {
+		if p.Amount.IsZero() {
+			continue
+		}
+		direction := types.JournalDirectionDebit
+		if p.Amount.IsPositive() {
+			direction = types.JournalDirectionCredit
+		}
+		lines = append(lines, NewLineBuilder(nil).WithAccount(p.Account).WithDirection(direction).WithAmount(p.Amount.Abs()).WithPOBID(p.POBID).Build())
+	}
+	return lines
+}
+
+// Reversed negates every posting.
+func Reversed(postings []Posting) []Posting {
+	out := make([]Posting, len(postings))
+	for i, p := range postings {
+		out[i] = Posting{Account: p.Account, Amount: p.Amount.Neg(), POBID: p.POBID}
+	}
+	return out
+}
+
+// Scope limits a reconciliation or a recognition run to one contract or one customer; empty means the environment.
+type Scope struct {
+	ContractID string
+	CustomerID string
+}
+
+// ErrUnitFailed marks the failure of one recognition unit or billing source; the run goes on with the others.
+var ErrUnitFailed = errors.New("unit failed")
+
+// ContractLockKey and InvoiceLockKey serialize everything that reads and posts a contract's, or a standalone
+// invoice's, deferred revenue: billing posts and recognition runs.
+func ContractLockKey(contractID string) string { return "revrec:contract:" + contractID }
+
+func InvoiceLockKey(invoiceID string) string { return "revrec:invoice:" + invoiceID }

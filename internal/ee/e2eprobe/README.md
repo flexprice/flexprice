@@ -100,7 +100,7 @@ the **suite file**.
 | `E2EPROBE_WEBHOOK_TOKEN` | shared secret the inbox requires in `X-E2EProbe-Token` | empty: no check |
 | `E2EPROBE_SLACK_WEBHOOK_URL`, `E2EPROBE_SLACK_BOT_TOKEN`, `E2EPROBE_SLACK_CHANNEL` | Slack delivery; bot token wins and needs a channel | empty: Slack off |
 | `E2EPROBE_REGION` | label on every alert, `/status` and the bundle | empty: the API host |
-| `E2EPROBE_TENANT_ID`, `E2EPROBE_ENVIRONMENT_ID` | tenant and environment on every alert | empty: read off the first customer response |
+| `E2EPROBE_TENANT_ID`, `E2EPROBE_ENVIRONMENT_ID` | tenant and environment on every alert until the API names them | empty: read off the first customer response, which wins over a configured value |
 | `E2EPROBE_ENABLED`, `E2EPROBE_DRY_RUN`, `E2EPROBE_LOG_LEVEL`, `E2EPROBE_LISTENER_PORT`, `E2EPROBE_OTEL_ENABLED` | process knobs | `true`, `false`, `info`, `8765`, `false` |
 
 Removed: `E2EPROBE_CHECK_*`, `E2EPROBE_PAYMENTS_*`, `E2EPROBE_BILLING_MATRIX_*`,
@@ -145,10 +145,11 @@ skip on a gap with that reason instead of failing.
 | `bucketed` | subscription carries the bucketed prices (plan price sync repairs drift) |
 | `multi_cadence` | quarterly subscription with monthly items |
 | `payment` | gateway connection expected; optional fixed customer with hand-saved cards |
+| `usage_rollup` | subscription on `e2eprobe_rollup_plan` instead: one $0.01 `sum_commit` usage price, nothing else, so the server can serve its wallet reads from the usage rollup once the tenant is in `usage_rollup.enabled_tenants`. The price is never edited: an edit after the subscription starts takes it off the rollup |
 
 Default personas: `baseline-a`, `baseline-b`, `taxed` (tax + multi_cadence),
-`couponed`, `committed`, `wallet-a`, `alert-canary`, `entitled`, `granted`,
-`bucketed`; each is a fresh customer named `e2eprobe-<name>`. The example suite
+`couponed`, `committed`, `wallet-a`, `wallet-rollup` (wallet + usage_rollup),
+`alert-canary`, `entitled`, `granted`, `bucketed`; each is a fresh customer named `e2eprobe-<name>`. The example suite
 adds `payer-stripe` and shows `external_id` adopting the previous probe's
 customers, which keeps their invoice history feeding the invariants.
 
@@ -161,8 +162,8 @@ server. The `standard` profile is 27 events across every unbucketed meter plus
 the hour-bucketed ones; `bucketed` is 6 events on the 15MIN, HOUR and DAY meters.
 Default budget: profile batches from seven standard personas and one bucketed
 persona come to about 28k events a day; the flows that drive their own usage
-(wallet-debit, the previews, enforcement, grants) add about 25k, so the default
-suite sends about 54k a day against a 100k cap, versus about 430k for the
+(wallet-debit, the previews, enforcement, grants) add about 37k, so the default
+suite sends about 65k a day against a 100k cap, versus about 430k for the
 previous random driver. Every flow declares its ingest at registration
 (`ingests(n)`), `describe` prints the split and `validate` refuses a suite over
 its cap.
@@ -180,7 +181,7 @@ aggregate each meter must show for any window. A window with a missing batch
 | ingest | probe (every tick) | events | one bulk batch per tick | ingest |
 | usage | probe | events | exact totals for every meter over the last full hour | `events/analytics` |
 | analytics-hourly | probe | events | every hourly window over the last three closed hours equals the oracle for each unbucketed meter | `events/analytics` with `window_size=HOUR` |
-| wallet-debit | probe | wallet-a | top-up read-after-write; a 500-unit `sum_commit` ingest debits exactly $5.00 | wallet balance |
+| wallet-debit | probe | wallet-a, wallet-rollup | top-up read-after-write; a 500-unit `sum_commit` ingest debits exactly $5.00 (on wallet-rollup, through the usage rollup read) | wallet balance |
 | low-balance-alert | probe | alerts | drives the canary below critical, awaits `wallet.ongoing_balance.dropped`; a miss is attributed to the alert pipeline or to delivery via alert logs | wallet balance, inbox, `alerts/search` |
 | invoice-freshness | probe | subscription | latest cycle invoice within 2 cycles | invoices |
 | invoice-tax, -coupon, -commitment, -multi-cadence | probe | tax, coupon, commitment, multi_cadence | shared rate on the latest finalized invoice after activation; coupon on the oldest invoice; true-up math; monthly fan-out | invoices |
@@ -202,37 +203,47 @@ client). The one ClickHouse read is `/events/analytics`, served from
 
 Every run reports pass, fail or skip. A binding (scenario × persona) opens an
 incident when it has failed `after_failures` times in a row **and** for
-`after_duration`. A binding that skips for `skip_after` opens a coverage
-incident. Infrastructure errors (5xx, timeouts) never page per binding; three or
-more bindings seeing them within 15 minutes open one region-level incident. A
-result a scenario marks as a setup need (a connection, a tenant setting the
-probe may not write, webhooks that never reach the probe) opens a setup
-incident on first sight: it is an operator's job, not a product failure, so it
-is announced once and afterwards repeated only by the digest. Provisioning
-first writes the settings the suite declares itself (a bootstrapped key belongs
-to a super-admin user, which the settings API accepts); only a refused write
-becomes a need. A scenario whose last step waits on setup another scenario reports skips
-without ever becoming a coverage incident; an incident it had open keeps its
-verdict, shows the wait in the digest and stays quiet until a pass resolves it
-or a judgement of the other class reclassifies it.
+`after_duration`. Infrastructure errors (5xx, timeouts) never page per binding;
+three or more bindings seeing them within 15 minutes open one region-level
+incident. A result a scenario marks as a setup need (a connection, a tenant
+setting the probe may not write, webhooks that never reach the probe) opens a
+setup incident on first sight, and a binding that skips for `skip_after` a
+coverage incident; neither pages. They are an operator's to-do, not an alert,
+so the startup report and the daily digest list them, each setup need with its
+fix, and nothing else repeats them. Provisioning first writes the settings the
+suite declares itself (a bootstrapped key belongs to a super-admin user, which
+the settings API accepts) and judges each by the write's own response; a read
+of that key within three minutes is not held against it, since reads come from
+a replica and each API pod caches a setting for two minutes. Only a refused
+write, or one the API accepts but does not hold, becomes a need. A scenario whose last step waits on setup another
+scenario reports skips without ever becoming a coverage incident; an incident
+it had open keeps its verdict, shows the wait in the digest and stays quiet
+until a pass resolves it or a judgement of the other class reclassifies it.
 
-Every Slack message reads the same way: the severity, the binding and where the
-probe runs; what is wrong, one bullet per line; the numbers and ids behind it;
-and the tenant and environment last.
+A 404 answered within three seconds of one of the probe's own writes is
+retried until the read succeeds or the grace ends: the replica serving reads
+may trail the writer, and a monitor that fails on that moment measures the
+replica, not the product. The digest counts the reads it retried and the ones
+still missing when the grace ended; a 404 past the grace fails the run.
+
+Only a failure and the API-errors rollup send a message when they open, and
+only they send a recovery. Every Slack message reads the same way: the
+severity, the binding and where the probe runs; what is wrong, one bullet per
+line; the numbers and ids behind it; and the tenant and environment last.
 
 | Message | When |
 | --- | --- |
 | `:rotating_light: FAILING · usage · taxed · staging-mumbai` | the product answered wrong past the thresholds; needs engineering |
 | `:fire: API ERRORS · staging-mumbai` | the region-level rollup: the API is erroring or unreachable |
-| `:wrench: SETUP NEEDED · preflight · staging-mumbai` | a setting, connection or webhook route the operator must provide; the fix is in the message |
-| `:warning: NO COVERAGE · lifecycle · baseline-a · staging-mumbai` | a binding has skipped for `skip_after`; the reason says what would make it run |
-| `:hourglass_flowing_sand: STILL OPEN · staging-mumbai · 3 incidents` | one reminder per `renotify_every` listing every open failure, not one message each; setup and coverage incidents never remind |
-| `:white_check_mark: RECOVERED · usage · taxed · staging-mumbai · after 1h35m` | the next pass (`SETUP COMPLETE` and `RUNNING AGAIN` for the other kinds) |
-| `:clipboard: DIGEST · staging-mumbai · 2026-12-06 14:13 UTC` | every `digest.every`: totals, open incidents by severity, skipping bindings with reasons |
+| `:white_check_mark: RECOVERED · usage · taxed · staging-mumbai · after 1h35m` | the next pass of a binding that paged |
+| `:clipboard: STARTED · staging-mumbai · 2026-12-08 04:10 UTC` | once every binding has run after a start: totals, setup needs with their fix, skipping bindings with reasons |
+| `:clipboard: DIGEST · staging-mumbai · 2026-12-09 04:10 UTC` | every `digest.every` after the startup report: the same, plus open incidents by severity |
+| `:hourglass_flowing_sand: STILL OPEN · staging-mumbai · 3 incidents` | only with `renotify_every` set: one reminder per window listing every open failure |
 
-The place is `E2EPROBE_REGION`, else the API host; the tenant and environment are
-`E2EPROBE_TENANT_ID` and `E2EPROBE_ENVIRONMENT_ID`, else read off the first
-customer the probe provisions. State is snapshotted to `E2EPROBE_STATE_FILE` so
+The place is `E2EPROBE_REGION`, else the API host; the tenant and environment
+are what the API answers for the probe's key, read off the first customer it
+provisions, with `E2EPROBE_TENANT_ID` and `E2EPROBE_ENVIRONMENT_ID` standing
+in until then. State is snapshotted to `E2EPROBE_STATE_FILE` so
 a restart keeps open incidents; a rescheduled pod without the chart's
 `state.persistence` starts clean and announces still-failing bindings again.
 
@@ -243,9 +254,10 @@ Point the tenant's webhook delivery at `http://<probe-service>:8765/webhook`
 endpoint). Optionally send `X-E2EProbe-Token` and set `E2EPROBE_WEBHOOK_TOKEN`.
 The inbox keeps the last 10k deliveries for 48h; scenarios await the one they
 caused. When nothing arrives for `tenant.webhooks.silence_after` after clones
-were created, `webhook-wiring` opens one setup incident with the fix hint, and
-`low-balance-alert` skips its delivery check (the alert itself is still
-verified) until the first webhook lands.
+were created, `webhook-wiring` opens one setup incident, which the startup
+report and the digest list with the fix (no page), and `low-balance-alert`
+skips its delivery check (the alert itself is still verified) until the first
+webhook lands.
 
 ## Airgapped bootstrap
 

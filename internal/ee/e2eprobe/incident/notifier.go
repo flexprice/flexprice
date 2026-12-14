@@ -120,6 +120,7 @@ func (l logNotifier) Resolved(ctx context.Context, inc Incident, _ BindingState,
 func (l logNotifier) Digest(ctx context.Context, d Digest) error {
 	l.lg.Info(ctx, "e2eprobe digest",
 		"event", "e2eprobe.digest",
+		"startup", d.Startup,
 		"open_incidents", len(d.Open),
 		"bindings", len(d.Bindings),
 		"digest", FormatDigest(d, Identity{}),

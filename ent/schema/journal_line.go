@@ -45,18 +45,17 @@ func (JournalLine) Fields() []ent.Field {
 			Immutable().
 			NotEmpty(),
 
+		// Direction and amount change only on a preview entry's lines; see Repository.UpdatePreviewLines.
 		field.String("direction").
 			SchemaType(map[string]string{
 				"postgres": "varchar(10)",
 			}).
-			Immutable().
 			NotEmpty(),
 
 		field.Other("amount", decimal.Decimal{}).
 			SchemaType(map[string]string{
 				"postgres": "numeric(20,8)",
-			}).
-			Immutable(),
+			}),
 
 		field.String("pob_id").
 			SchemaType(map[string]string{

@@ -49,3 +49,16 @@ func TestAllTemporalScheduleConfigs_BillingInstalmentsDue(t *testing.T) {
 func funcName(fn any) string {
 	return runtime.FuncForPC(reflect.ValueOf(fn).Pointer()).Name()
 }
+
+func TestAllTemporalScheduleConfigs_EventDeletion(t *testing.T) {
+	t.Parallel()
+	config, found := lo.Find(AllTemporalScheduleConfigs(), func(cfg types.ScheduleConfig) bool {
+		return cfg.ID == types.ScheduleIDEventDeletion
+	})
+	require.True(t, found, "the event deletion run must be scheduled")
+	require.Equal(t, 30*time.Minute, config.Interval)
+	require.Equal(t, types.TemporalTaskQueueEventDeletion, config.TaskQueue)
+	require.Equal(t, "EventDeletionSchedulerWorkflow", config.Workflow)
+	require.Equal(t, types.TemporalTaskQueueEventDeletion, types.TemporalEventDeletionSchedulerWorkflow.TaskQueue())
+	require.NoError(t, types.ScheduleIDEventDeletion.Validate())
+}

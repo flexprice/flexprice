@@ -38,8 +38,8 @@ type ZohoClient interface {
 	SubmitInvoiceForApproval(ctx context.Context, zohoInvoiceID string) error
 	CreateItem(ctx context.Context, req *ItemCreateRequest) (*ItemResponse, error)
 	SearchItemByName(ctx context.Context, name string) (*ItemResponse, error)
-	// ResolveInvoiceCurrency returns currency_code and exchange_rate for Zoho create-invoice (base-currency conversion per Zoho Books).
-	ResolveInvoiceCurrency(ctx context.Context, invoiceCurrency string) (currencyCode string, exchangeRate float64, err error)
+	// ResolveInvoiceCurrency returns the Zoho currency_id and exchange_rate (vs the org base currency) for a currency code.
+	ResolveInvoiceCurrency(ctx context.Context, invoiceCurrency string) (currencyID string, exchangeRate float64, err error)
 	// GetZohoBooksWebhookConfig loads the published connection and returns the decrypted webhook signing secret (empty if unset).
 	GetZohoBooksWebhookConfig(ctx context.Context) (*connection.Connection, string, error)
 	// ListTaxes returns a paginated list of taxes from Zoho Books settings.
@@ -263,9 +263,8 @@ func (c *Client) ListTaxExemptions(ctx context.Context) ([]TaxExemption, error) 
 	return resp.TaxExemptions, nil
 }
 
-// ResolveInvoiceCurrency maps a FlexPrice invoice currency to Zoho Books invoice fields.
-// If the invoice currency matches the Zoho organization base currency, exchange_rate is 1.
-// Otherwise the rate comes from Zoho Settings → Currencies (invoice currency must be enabled there).
+// ResolveInvoiceCurrency maps a FlexPrice currency to its Zoho Books currency_id and exchange rate.
+// The org base currency has rate 1; any other must be enabled under Zoho Settings → Currencies.
 func (c *Client) ResolveInvoiceCurrency(ctx context.Context, invoiceCurrency string) (string, float64, error) {
 	code := strings.TrimSpace(strings.ToUpper(invoiceCurrency))
 	if code == "" {
@@ -274,89 +273,48 @@ func (c *Client) ResolveInvoiceCurrency(ctx context.Context, invoiceCurrency str
 			Mark(ierr.ErrValidation)
 	}
 
-	base, err := c.getOrganizationBaseCurrency(ctx)
+	cur, err := c.getBooksCurrency(ctx, code)
 	if err != nil {
 		return "", 0, err
 	}
-	base = strings.TrimSpace(strings.ToUpper(base))
-	if base == "" {
-		return "", 0, ierr.NewError("Zoho organization base currency is empty").
-			WithHint("Check Zoho Books organization settings").
-			Mark(ierr.ErrInternal)
+	if cur.IsBaseCurrency {
+		return cur.CurrencyID, 1, nil
 	}
 
-	if code == base {
-		return code, 1, nil
-	}
-
-	rate, err := c.getBooksExchangeRate(ctx, code)
-	if err != nil {
-		return "", 0, err
-	}
-	if rate <= 0 {
+	if cur.ExchangeRate <= 0 {
 		err := ierr.NewError("invalid Zoho exchange rate for invoice currency").
 			WithHintf("Set a positive exchange rate for %s under Zoho Books → Settings → Currencies", code).
 			Mark(ierr.ErrValidation)
 		c.logger.Error(ctx, "resolved non-positive Zoho exchange rate",
 			"error", err,
 			"invoice_currency", code,
-			"base_currency", base,
-			"resolved_rate", rate)
+			"resolved_rate", cur.ExchangeRate)
 		return "", 0, err
 	}
 	c.logger.Info(ctx, "resolved Zoho exchange rate for invoice currency",
 		"invoice_currency", code,
-		"base_currency", base,
-		"exchange_rate", rate)
-	return code, rate, nil
+		"zoho_currency_id", cur.CurrencyID,
+		"exchange_rate", cur.ExchangeRate)
+	return cur.CurrencyID, cur.ExchangeRate, nil
 }
 
-func (c *Client) getOrganizationBaseCurrency(ctx context.Context) (string, error) {
-	conn, err := c.connectionRepo.GetByProvider(ctx, types.SecretProviderZohoBooks)
-	if err != nil {
-		return "", err
-	}
-	if conn == nil || conn.EncryptedSecretData.ZohoBooks == nil {
-		return "", ierr.NewError("Zoho Books connection not configured").Mark(ierr.ErrNotFound)
-	}
-	orgID := strings.TrimSpace(conn.EncryptedSecretData.ZohoBooks.OrganizationID)
-	if orgID == "" {
-		return "", ierr.NewError("Zoho organization_id missing on connection").Mark(ierr.ErrValidation)
-	}
-
+func (c *Client) getBooksCurrency(ctx context.Context, code string) (*booksCurrency, error) {
 	var resp struct {
-		Organization struct {
-			CurrencyCode string `json:"currency_code"`
-		} `json:"organization"`
-	}
-	path := fmt.Sprintf("/books/v3/organizations/%s", url.PathEscape(orgID))
-	if err := c.doBooksRequest(ctx, http.MethodGet, path, nil, nil, &resp); err != nil {
-		return "", err
-	}
-	return resp.Organization.CurrencyCode, nil
-}
-
-func (c *Client) getBooksExchangeRate(ctx context.Context, invoiceCurrency string) (float64, error) {
-	var resp struct {
-		Currencies []struct {
-			CurrencyCode string  `json:"currency_code"`
-			ExchangeRate float64 `json:"exchange_rate"`
-		} `json:"currencies"`
+		Currencies []booksCurrency `json:"currencies"`
 	}
 	if err := c.doBooksRequest(ctx, http.MethodGet, "/books/v3/settings/currencies", nil, nil, &resp); err != nil {
-		return 0, err
+		return nil, err
 	}
-	want := strings.TrimSpace(strings.ToUpper(invoiceCurrency))
-	for _, cur := range resp.Currencies {
-		if strings.EqualFold(strings.TrimSpace(cur.CurrencyCode), want) {
-			return cur.ExchangeRate, nil
+	for i := range resp.Currencies {
+		if strings.EqualFold(strings.TrimSpace(resp.Currencies[i].CurrencyCode), code) {
+			return &resp.Currencies[i], nil
 		}
 	}
 	available := make([]string, 0, len(resp.Currencies))
 	for _, cur := range resp.Currencies {
 		available = append(available, cur.CurrencyCode)
 	}
-	return 0, ierr.NewError(fmt.Sprintf("currency %s is not enabled in Zoho Books, currencies available: %v", want, available)).
+	return nil, ierr.NewError(fmt.Sprintf("currency %s is not enabled in Zoho Books, currencies available: %v", code, available)).
 		WithHint("Add it under Zoho Books → Settings → Currencies with an exchange rate vs your base currency, then retry.").
 		Mark(ierr.ErrValidation)
 }

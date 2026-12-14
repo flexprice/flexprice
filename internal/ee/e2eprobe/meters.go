@@ -6,6 +6,9 @@ const (
 	PlanLookupKey     = "e2eprobe_plan"
 	SharedCouponCode  = "E2EPROBE_COUPON_10PCT"
 	SharedTaxRateCode = "E2EPROBE_TAX_10PCT"
+
+	// RollupPlanLookupKey is a plan with only usage-rollup-eligible prices: no base fee, entitlements or buckets.
+	RollupPlanLookupKey = "e2eprobe_rollup_plan"
 )
 
 // Meter is one metered feature the probe provisions; the key names it in

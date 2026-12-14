@@ -33,6 +33,8 @@ const (
 	TraitBucketed      Trait = "bucketed"
 	TraitMultiCadence  Trait = "multi_cadence"
 	TraitPayment       Trait = "payment"
+	// TraitUsageRollup subscribes the persona to the plan whose usage the server can serve from the usage rollup.
+	TraitUsageRollup Trait = "usage_rollup"
 )
 
 // Area is a product surface a scenario exercises; describe groups coverage by
@@ -73,6 +75,7 @@ var allTraits = []Trait{
 	TraitBucketed,
 	TraitMultiCadence,
 	TraitPayment,
+	TraitUsageRollup,
 }
 
 // Traits lists every known trait in catalog order.

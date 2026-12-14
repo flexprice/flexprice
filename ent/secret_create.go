@@ -224,6 +224,12 @@ func (_c *SecretCreate) SetNillableUserID(v *string) *SecretCreate {
 	return _c
 }
 
+// SetAllowedCidrs sets the "allowed_cidrs" field.
+func (_c *SecretCreate) SetAllowedCidrs(v []string) *SecretCreate {
+	_c.mutation.SetAllowedCidrs(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *SecretCreate) SetID(v string) *SecretCreate {
 	_c.mutation.SetID(v)
@@ -288,6 +294,10 @@ func (_c *SecretCreate) defaults() {
 	if _, ok := _c.mutation.UserType(); !ok {
 		v := secret.DefaultUserType
 		_c.mutation.SetUserType(v)
+	}
+	if _, ok := _c.mutation.AllowedCidrs(); !ok {
+		v := secret.DefaultAllowedCidrs
+		_c.mutation.SetAllowedCidrs(v)
 	}
 }
 
@@ -440,6 +450,10 @@ func (_c *SecretCreate) createSpec() (*Secret, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.UserID(); ok {
 		_spec.SetField(secret.FieldUserID, field.TypeString, value)
 		_node.UserID = value
+	}
+	if value, ok := _c.mutation.AllowedCidrs(); ok {
+		_spec.SetField(secret.FieldAllowedCidrs, field.TypeJSON, value)
+		_node.AllowedCidrs = value
 	}
 	return _node, _spec
 }

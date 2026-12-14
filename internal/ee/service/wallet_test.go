@@ -1378,11 +1378,12 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 	)
 
 	tests := []struct {
-		name              string
-		walletType        types.WalletType
-		allowedPriceTypes []types.WalletConfigPriceType
-		wantRealtime      decimal.Decimal
-		wantUnpaidAmount  decimal.Decimal
+		name                           string
+		walletType                     types.WalletType
+		allowedPriceTypes              []types.WalletConfigPriceType
+		excludeInvoicedOverdraftAmount bool
+		wantRealtime                   decimal.Decimal
+		wantUnpaidAmount               decimal.Decimal
 	}{
 		{
 			name:              "postpaid_ignores_unpaid_invoices",
@@ -1428,10 +1429,35 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 			wantRealtime:     decimal.NewFromInt(1000).Sub(decimal.NewFromInt(85)),
 			wantUnpaidAmount: decimal.NewFromInt(115),
 		},
+		{
+			name:                           "prepaid_exclude_invoiced_overdraft_skips_unpaid_invoices",
+			walletType:                     types.WalletTypePrePaid,
+			allowedPriceTypes:              []types.WalletConfigPriceType{types.WalletConfigPriceTypeUsage},
+			excludeInvoicedOverdraftAmount: true,
+			// pending = live usage only = 0; unpaid invoices still reported
+			wantRealtime:     decimal.NewFromInt(1000),
+			wantUnpaidAmount: decimal.NewFromInt(115),
+		},
+		{
+			name:                           "prepaid_exclude_invoiced_overdraft_overrides_all_price_types",
+			walletType:                     types.WalletTypePrePaid,
+			allowedPriceTypes:              []types.WalletConfigPriceType{types.WalletConfigPriceTypeAll},
+			excludeInvoicedOverdraftAmount: true,
+			wantRealtime:                   decimal.NewFromInt(1000),
+			wantUnpaidAmount:               decimal.NewFromInt(115),
+		},
 	}
+
+	settingsSvc := NewSettingsService(s.service.(*walletService).ServiceParams).(*settingsService)
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
+			// The exclusion is an environment setting, read at computation time: every
+			// case writes it explicitly so subtests cannot leak it into each other.
+			s.NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyWalletBalanceConfig, types.WalletBalanceConfig{
+				ExcludeInvoicedOverdraftAmount: tt.excludeInvoicedOverdraftAmount,
+			}))
+
 			w := &wallet.Wallet{
 				ID:                  fmt.Sprintf("wallet_balance_%s", s.GetUUID()),
 				CustomerID:          cust.ID,
@@ -4178,6 +4204,93 @@ func (s *WalletServiceSuite) TestWalletTopupConfig_RejectsNegativeLimit() {
 		Value: map[string]interface{}{"free_credit_limit_per_transaction": "-1"},
 	})
 	s.ErrorContains(err, "cannot be negative", "a negative limit must be rejected on its own merits")
+}
+
+// TestWalletBalanceConfig_APIDispatch covers the three separate switches a new setting key has to
+// be registered in — types.ValidateSettingValue plus the service's Get/Update dispatchers — none
+// of which the generic GetSetting/UpdateSetting helpers exercise.
+func (s *WalletServiceSuite) TestWalletBalanceConfig_APIDispatch() {
+	svc := NewSettingsService(s.service.(*walletService).ServiceParams)
+
+	updateResp, err := svc.UpdateSettingByKey(s.GetContext(), types.SettingKeyWalletBalanceConfig, &dto.UpdateSettingRequest{
+		Value: map[string]interface{}{"exclude_invoiced_overdraft_amount": true},
+	})
+	s.NoError(err, "UpdateSettingByKey must recognize wallet_balance_config")
+	s.Equal(types.SettingKeyWalletBalanceConfig, updateResp.Key)
+
+	getResp, err := svc.GetSettingByKey(s.GetContext(), types.SettingKeyWalletBalanceConfig)
+	s.NoError(err, "GetSettingByKey must recognize wallet_balance_config")
+	s.Equal(true, getResp.Value["exclude_invoiced_overdraft_amount"])
+}
+
+// The environment's wallet_balance_config governs every wallet's balance at read
+// time: toggling it changes an existing wallet's real-time balance, no per-wallet change.
+func (s *WalletServiceSuite) TestWalletBalanceConfig_ExcludeAppliesToExistingWallets() {
+	ctx := s.GetContext()
+
+	s.NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{
+		ID:         "customer-rtb-toggle",
+		ExternalID: "ext-rtb-toggle",
+		Name:       "RTB Toggle Customer",
+		Email:      "rtbtoggle@test.com",
+		BaseModel:  types.GetDefaultBaseModel(ctx),
+	}))
+
+	w := &wallet.Wallet{
+		ID:                  "wallet_rtb_toggle",
+		CustomerID:          "customer-rtb-toggle",
+		Currency:            "usd",
+		WalletType:          types.WalletTypePrePaid,
+		Balance:             decimal.NewFromInt(1000),
+		CreditBalance:       decimal.NewFromInt(1000),
+		ConversionRate:      decimal.NewFromInt(1),
+		TopupConversionRate: decimal.NewFromInt(1),
+		WalletStatus:        types.WalletStatusActive,
+		Config: types.WalletConfig{
+			AllowedPriceTypes: []types.WalletConfigPriceType{types.WalletConfigPriceTypeUsage},
+		},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().WalletRepo.CreateWallet(ctx, w))
+
+	s.NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(ctx, &invoice.Invoice{
+		ID:              "inv_rtb_toggle",
+		CustomerID:      "customer-rtb-toggle",
+		Currency:        "usd",
+		InvoiceType:     types.InvoiceTypeOneOff,
+		InvoiceStatus:   types.InvoiceStatusFinalized,
+		PaymentStatus:   types.PaymentStatusPending,
+		AmountPaid:      decimal.Zero,
+		AmountRemaining: decimal.NewFromInt(50),
+		AmountDue:       decimal.NewFromInt(50),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+		LineItems: []*invoice.InvoiceLineItem{
+			{
+				ID:         "li_rtb_toggle_usage",
+				CustomerID: "customer-rtb-toggle",
+				Currency:   "usd",
+				Amount:     decimal.NewFromInt(50),
+				PriceType:  lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
+				BaseModel:  types.GetDefaultBaseModel(ctx),
+			},
+		},
+	}))
+
+	// Default off: the unpaid invoice drags the real-time balance down.
+	before, err := s.service.GetWalletBalanceV2(ctx, w.ID)
+	s.NoError(err)
+	s.True(decimal.NewFromInt(950).Equal(lo.FromPtr(before.RealTimeBalance)),
+		"expected 950 before enabling, got %s", lo.FromPtr(before.RealTimeBalance))
+
+	svc := NewSettingsService(s.service.(*walletService).ServiceParams).(*settingsService)
+	s.NoError(UpdateSetting(svc, ctx, types.SettingKeyWalletBalanceConfig, types.WalletBalanceConfig{
+		ExcludeInvoicedOverdraftAmount: true,
+	}))
+
+	after, err := s.service.GetWalletBalanceV2(ctx, w.ID)
+	s.NoError(err)
+	s.True(decimal.NewFromInt(1000).Equal(lo.FromPtr(after.RealTimeBalance)),
+		"expected 1000 after enabling, got %s", lo.FromPtr(after.RealTimeBalance))
 }
 
 func (s *WalletServiceSuite) TestFreeCreditLimit_DefaultIsUnlimited() {

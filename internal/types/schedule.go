@@ -9,6 +9,9 @@ import (
 	"github.com/samber/lo"
 )
 
+// ExportWorkflowTimeout bounds one export run, queue wait included.
+const ExportWorkflowTimeout = 2 * time.Hour
+
 // ScheduleID is the Temporal server schedule ID for a recurring workflow.
 type ScheduleID string
 
@@ -43,8 +46,12 @@ const (
 	ScheduleIDBillingInstalmentsDue ScheduleID = "billing-instalments-due"
 	// ScheduleIDEmailDispatch drives EmailDispatchWorkflow, sending queued customer emails.
 	ScheduleIDEmailDispatch ScheduleID = "email-dispatch"
+	// ScheduleIDEventDeletion runs due deletions.
+	ScheduleIDEventDeletion ScheduleID = "event-deletion"
 	// ScheduleIDMeterUsageOptimize drives MeterUsageOptimizeWorkflow; a no-op unless clickhouse.meter_usage_optimize.enabled.
 	ScheduleIDMeterUsageOptimize ScheduleID = "meter-usage-optimize"
+	// ScheduleIDStaleExportSweep drives StaleExportSweepWorkflow.
+	ScheduleIDStaleExportSweep ScheduleID = "stale-export-sweep"
 )
 
 // String returns the raw schedule id.
@@ -78,6 +85,8 @@ func AllTemporalServerScheduleIDs() []ScheduleID {
 		ScheduleIDBillingInstalmentsDue,
 		ScheduleIDEmailDispatch,
 		ScheduleIDMeterUsageOptimize,
+		ScheduleIDEventDeletion,
+		ScheduleIDStaleExportSweep,
 	}
 }
 

@@ -100,6 +100,42 @@ func (h *SecretHandler) CreateAPIKey(c *gin.Context) {
 	})
 }
 
+// UpdateAPIKey godoc
+// @Summary Update an API key's allowed IPs
+// @ID updateApiKey
+// @Description Use when changing which source IPs may use a private API key. Replaces the whole list; an empty list allows all IPs. Changes take up to 2 minutes to apply.
+// @Tags Secrets
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "API key ID"
+// @Param request body dto.UpdateAPIKeyRequest true "API key update request"
+// @Success 200 {object} dto.SecretResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request or not a private key"
+// @Failure 403 {object} ierr.ErrorResponse "Key owned by another principal; IP denials use a plain error body"
+// @Failure 404 {object} ierr.ErrorResponse "Resource not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /secrets/api/keys/{id} [patch]
+func (h *SecretHandler) UpdateAPIKey(c *gin.Context) {
+	var req dto.UpdateAPIKeyRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.logger.Error(c.Request.Context(), "failed to bind request", "error", err)
+		c.Error(ierr.WithError(err).
+			WithHint("Please provide allowed_cidrs (an empty list allows all IPs)").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	secret, err := h.service.UpdateAPIKey(c.Request.Context(), c.Param("id"), &req)
+	if err != nil {
+		h.logger.Error(c.Request.Context(), "failed to update api key", "error", err)
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.ToSecretResponse(secret))
+}
+
 // DeleteAPIKey godoc
 // @Summary Delete an API key
 // @ID deleteApiKey

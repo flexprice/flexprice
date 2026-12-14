@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/user"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -248,6 +249,17 @@ func TestUpdateTenantStatusRequest_Validate(t *testing.T) {
 		{name: "active", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusActive}},
 		{name: "trialing", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing}},
 		{name: "suspended", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusSuspended}},
+		{name: "trialing with trial days", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing, TrialDays: lo.ToPtr(30)}},
+		{name: "trialing with longest trial", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing, TrialDays: lo.ToPtr(maxTrialDays)}},
+		{name: "trialing with plan and trial days", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing, TrialDays: lo.ToPtr(14), PlanID: "plan_custom"}},
+		{name: "trialing with plan but no trial days", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing, PlanID: "plan_custom"}, wantErr: true},
+		{name: "plan with active", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusActive, PlanID: "plan_custom"}, wantErr: true},
+		{name: "blank plan with suspended", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusSuspended, PlanID: "  "}},
+		{name: "zero trial days", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing, TrialDays: lo.ToPtr(0)}, wantErr: true},
+		{name: "negative trial days", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing, TrialDays: lo.ToPtr(-1)}, wantErr: true},
+		{name: "trial days over the cap", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusTrialing, TrialDays: lo.ToPtr(maxTrialDays + 1)}, wantErr: true},
+		{name: "trial days with active", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusActive, TrialDays: lo.ToPtr(30)}, wantErr: true},
+		{name: "trial days with suspended", req: &UpdateTenantStatusRequest{InternalStatus: types.TenantInternalStatusSuspended, TrialDays: lo.ToPtr(30)}, wantErr: true},
 		{name: "empty status", req: &UpdateTenantStatusRequest{}, wantErr: true},
 		{name: "unknown status", req: &UpdateTenantStatusRequest{InternalStatus: "deleted"}, wantErr: true},
 		{name: "nil request", req: nil, wantErr: true},

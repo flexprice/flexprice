@@ -92,8 +92,8 @@ func TestTrait_Valid(t *testing.T) {
 	if Trait("nope").Valid() {
 		t.Error("unknown trait must be invalid")
 	}
-	if len(Traits()) != 12 {
-		t.Errorf("expected 12 traits, got %d", len(Traits()))
+	if len(Traits()) != 13 {
+		t.Errorf("expected 13 traits, got %d", len(Traits()))
 	}
 }
 

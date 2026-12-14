@@ -70,6 +70,8 @@ type ContactCreateRequest struct {
 	BillingAddress  *ContactAddress `json:"billing_address,omitempty"`
 	ShippingAddress *ContactAddress `json:"shipping_address,omitempty"`
 	ContactPersons  []ContactPerson `json:"contact_persons,omitempty"`
+	// CurrencyID is set only on create; Zoho may reject changing it once the contact has transactions.
+	CurrencyID string `json:"currency_id,omitempty"`
 
 	// India (GST) edition fields. Omitted entirely for non-Indian contacts.
 	GSTNo          string `json:"gst_no,omitempty"`
@@ -80,6 +82,14 @@ type ContactCreateRequest struct {
 // ContactUpdateRequest is the body for PUT /books/v3/contacts/{id}. Zoho replaces
 // the contact wholesale, so this carries the same shape as the create request.
 type ContactUpdateRequest = ContactCreateRequest
+
+// booksCurrency is one entry of GET /books/v3/settings/currencies.
+type booksCurrency struct {
+	CurrencyID     string  `json:"currency_id"`
+	CurrencyCode   string  `json:"currency_code"`
+	IsBaseCurrency bool    `json:"is_base_currency"`
+	ExchangeRate   float64 `json:"exchange_rate"`
+}
 
 type ContactResponse struct {
 	ContactID      string          `json:"contact_id"`
@@ -161,7 +171,7 @@ func NewCustomField(ref, value string) CustomField {
 
 type InvoiceCreateRequest struct {
 	CustomerID          string            `json:"customer_id"`
-	CurrencyCode        string            `json:"currency_code,omitempty"`
+	CurrencyID          string            `json:"currency_id,omitempty"`
 	ExchangeRate        float64           `json:"exchange_rate,omitempty"`
 	Date                string            `json:"date,omitempty"`
 	DueDate             string            `json:"due_date,omitempty"`

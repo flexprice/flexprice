@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 )
 
 const usageRollupHourLayout = "2006010215"
@@ -24,6 +25,17 @@ type hourlyUsageRepository struct {
 func NewHourlyUsageRepository(cfg *config.Configuration, redisCache rediscache.RedisCache, log *logger.Logger) (usagerollup.Repository, error) {
 	if err := cfg.ValidateUsageRollup(); err != nil {
 		return nil, err
+	}
+	// Without dedup a redelivered batch counts twice until the checkpoint job finalizes its hour.
+	if cfg.UsageRollup.IsEnabledForAnyTenant() {
+		if cfg.MeterUsageTracking.Enabled && !cfg.MeterUsageTracking.RedisDeduplicationEnabled {
+			log.Warn(context.Background(), "usage rollup is on but meter usage tracking has Redis dedup off",
+				"set", "meter_usage_tracking.redis_deduplication_enabled=true")
+		}
+		if cfg.BulkMeterUsageTracking.Enabled && !cfg.BulkMeterUsageTracking.RedisDeduplicationEnabled {
+			log.Warn(context.Background(), "usage rollup is on but bulk meter usage tracking has Redis dedup off",
+				"set", "bulk_meter_usage_tracking.redis_deduplication_enabled=true")
+		}
 	}
 	if redisCache == nil {
 		if cfg.UsageRollup.IsEnabledForAnyTenant() {
@@ -46,16 +58,8 @@ func newUsageRollupKeys(ctx context.Context, b usagerollup.HourlyUsage) usageRol
 	return usageRollupKeys{
 		qty:   rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupQty, b.ExternalCustomerID, hour),
 		max:   rediscache.GenerateKey(ctx, rediscache.PrefixUsageRollupMax, b.ExternalCustomerID, hour),
-		field: usageRollupField(b),
+		field: b.MeterID,
 	}
-}
-
-// usageRollupField carries the aggregation in the field name so readers merge without loading the meter.
-func usageRollupField(b usagerollup.HourlyUsage) string {
-	if b.Aggregation == types.AggregationCount {
-		return "count:" + b.MeterID
-	}
-	return "sum:" + b.MeterID
 }
 
 func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usagerollup.HourlyUsage) error {
@@ -82,15 +86,56 @@ func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usageroll
 		}
 	}
 
-	err := s.cache.HSetIncrementBulk(ctx, increments)
-	if err == nil {
-		err = s.cache.SetMaxBulk(ctx, maxima)
-	}
-	if err != nil {
+	if err := s.cache.HSetIncrementBulk(ctx, increments); err != nil {
 		rediscache.SetSpanError(span, err)
 		return fmt.Errorf("usage rollup increment: %w", err)
 	}
+	if err := s.cache.SetMaxBulk(ctx, maxima); err != nil {
+		rediscache.SetSpanError(span, err)
+		return fmt.Errorf("usage rollup max: %w", err)
+	}
 	return nil
+}
+
+func (s *hourlyUsageRepository) ListCustomerHourlyUsage(ctx context.Context, externalCustomerID string, hours []time.Time) ([]usagerollup.HourlyUsage, error) {
+	if len(hours) == 0 {
+		return nil, nil
+	}
+	if types.GetTenantID(ctx) == "" || types.GetEnvironmentID(ctx) == "" {
+		return nil, fmt.Errorf("usage rollup hourly quantities: tenant and environment are required")
+	}
+
+	qtyKeys := make([]string, len(hours))
+	maxKeys := make([]string, len(hours))
+	for i, hour := range hours {
+		keys := newUsageRollupKeys(ctx, usagerollup.HourlyUsage{ExternalCustomerID: externalCustomerID, Hour: hour})
+		qtyKeys[i], maxKeys[i] = keys.qty, keys.max
+	}
+	quantities, err := s.cache.GetHashBulk(ctx, qtyKeys)
+	if err != nil {
+		return nil, fmt.Errorf("usage rollup hourly quantities: %w", err)
+	}
+	maxima, err := s.cache.GetMaxBulk(ctx, maxKeys)
+	if err != nil {
+		return nil, fmt.Errorf("usage rollup hourly quantities: %w", err)
+	}
+
+	var usage []usagerollup.HourlyUsage
+	for i, hour := range hours {
+		for meterID, value := range quantities[i] {
+			quantity, err := decimal.NewFromString(value)
+			if err != nil {
+				return nil, fmt.Errorf("usage rollup hourly quantities: meter %q: %w", meterID, err)
+			}
+			usage = append(usage, usagerollup.HourlyUsage{ExternalCustomerID: externalCustomerID, Hour: hour, MeterID: meterID,
+				Quantity: quantity})
+		}
+		for meterID, score := range maxima[i] {
+			usage = append(usage, usagerollup.HourlyUsage{ExternalCustomerID: externalCustomerID, Hour: hour, MeterID: meterID,
+				Aggregation: types.AggregationMax, Quantity: decimal.NewFromFloat(score)})
+		}
+	}
+	return usage, nil
 }
 
 // hourlyUsageKey identifies one Redis field: a customer's meter in one hour.

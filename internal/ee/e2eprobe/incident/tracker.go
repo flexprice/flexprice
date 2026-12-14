@@ -17,7 +17,9 @@ import (
 //
 // An incident is narrated by its verdict, the run that last judged it; a
 // binding's latest run only counts and is never what an announcement, a
-// reminder or the digest describe.
+// reminder or the digest describe. Only failures and the API-errors rollup
+// page; setup and coverage incidents are kept for the startup report and the
+// digest and never send a message of their own.
 type Tracker struct {
 	mu       sync.Mutex
 	policy   func(Key) Policy
@@ -39,6 +41,15 @@ func NewTracker(policy func(Key) Policy, rollup Rollup, n Notifier, store Store,
 	}
 	if state.InfraSeen == nil {
 		state.InfraSeen = map[string]time.Time{}
+	}
+	// Snapshots from before incidents recorded their announcement show it as last_notified.
+	for _, st := range state.Bindings {
+		if st.Incident != nil && !st.Incident.LastNotified.IsZero() {
+			st.Incident.Announced = true
+		}
+	}
+	if state.Infra != nil && !state.Infra.LastNotified.IsZero() {
+		state.Infra.Announced = true
 	}
 	return &Tracker{
 		policy:   policy,
@@ -113,8 +124,8 @@ func (t *Tracker) Observe(ctx context.Context, k Key, r e2eprobe.Result) {
 // refresh folds a failing run into the open incident. An error from the API
 // verifies nothing and only counts; a run that judged the product or the setup
 // becomes the incident's verdict, and one whose class differs from the
-// incident's (setup need against product failure) reclassifies it in place and
-// announces the new severity, never a recovery.
+// incident's (setup need against product failure) reclassifies it in place:
+// a failure is announced anew, a setup need goes quiet, neither recovers.
 func (t *Tracker) refresh(st *BindingState, r e2eprobe.Result, out []delivery) []delivery {
 	inc := st.Incident
 	inc.Runs = st.Consecutive
@@ -126,7 +137,9 @@ func (t *Tracker) refresh(st *BindingState, r e2eprobe.Result, out []delivery) [
 		inc.Kind = kind
 		inc.Revision++
 		inc.LastNotified = time.Time{}
-		return append(out, delivery{kind: deliverOpened, inc: *inc, st: *st})
+		if pages(kind) {
+			return append(out, delivery{kind: deliverOpened, inc: *inc, st: *st})
+		}
 	}
 	return out
 }
@@ -156,8 +169,8 @@ func verdictOf(r e2eprobe.Result) e2eprobe.Result {
 // Tick evaluates the infra rollup first, then pages infrastructure failures
 // that are not covered by it, opens coverage incidents, retries undelivered
 // messages and sends one reminder for every open failure once the oldest of
-// them reaches its renotify window. Setup and coverage incidents never
-// remind; the digest lists them.
+// them reaches its renotify window. Setup and coverage incidents are never
+// delivered or reminded; the reports list them.
 func (t *Tracker) Tick(ctx context.Context) {
 	t.mu.Lock()
 	now := t.now()
@@ -179,12 +192,14 @@ func (t *Tracker) Tick(ctx context.Context) {
 		case st.Incident == nil && infraFailing(st) && t.state.Infra == nil && meetsThresholds(st, policy, now):
 			out = t.open(st, KindFailure, st.Last, now, out)
 		case st.Incident == nil:
+		case !pages(st.Incident.Kind):
+			// Setup and coverage are the reports' to list.
 		case infraFailing(st) && t.state.Infra != nil:
 			// Covered by the region-wide incident; its own page or reminder would only repeat it.
 		case st.Incident.LastNotified.IsZero():
 			out = append(out, delivery{kind: deliverOpened, inc: *st.Incident, st: *st})
-		case st.Incident.Kind != KindFailure || policy.RenotifyEvery <= 0:
-			// Setup and coverage wait for the digest; renotify_every 0 opts a scenario out.
+		case policy.RenotifyEvery <= 0:
+			// Reminders are opt-in: renotify_every 0 leaves the digest as the only repeat.
 		case st.Incident.WaitingOn != "":
 			// Waiting on setup another scenario reports; the digest says so.
 		default:
@@ -282,15 +297,23 @@ func reminderDue(inc Incident, policy Policy, now time.Time) bool {
 func (t *Tracker) open(st *BindingState, kind IncidentKind, r e2eprobe.Result, now time.Time, out []delivery) []delivery {
 	inc := Incident{ID: incidentID(st.Key, now), Key: st.Key, Kind: kind, OpenedAt: now, Summary: r.Summary(), Runs: st.Consecutive, Verdict: verdictOf(r)}
 	st.Incident = &inc
+	if !pages(kind) {
+		return out
+	}
 	return append(out, delivery{kind: deliverOpened, inc: inc, st: *st})
 }
 
+// resolve closes the binding's incident; only one that was announced sends a
+// recovery, so a page always gets its closure and nothing else is sent.
 func (t *Tracker) resolve(st *BindingState, now time.Time, out []delivery) []delivery {
 	if st.Incident == nil {
 		return out
 	}
 	inc := *st.Incident
 	st.Incident = nil
+	if !inc.Announced {
+		return out
+	}
 	return append(out, delivery{kind: deliverResolved, inc: inc, st: *st, closedAt: now})
 }
 
@@ -354,12 +377,12 @@ func (t *Tracker) deliver(ctx context.Context, out []delivery, now time.Time) {
 func (t *Tracker) stamp(inc Incident, now time.Time) {
 	if inc.Key == infraKey {
 		if t.state.Infra != nil && t.state.Infra.ID == inc.ID {
-			t.state.Infra.LastNotified = now
+			t.state.Infra.LastNotified, t.state.Infra.Announced = now, true
 		}
 		return
 	}
 	if st := t.state.Bindings[inc.Key.String()]; st != nil && st.Incident != nil && st.Incident.ID == inc.ID && st.Incident.Revision == inc.Revision {
-		st.Incident.LastNotified = now
+		st.Incident.LastNotified, st.Incident.Announced = now, true
 	}
 }
 
@@ -424,9 +447,11 @@ func (t *Tracker) openLocked() []Incident {
 }
 
 // Digest is the periodic summary: open incidents, every binding's state and
-// whatever extra facts the runner adds (inbox counts, event budget).
+// whatever extra facts the runner adds (inbox counts, event budget). The first
+// one, sent once every binding has run, is the startup report.
 type Digest struct {
 	GeneratedAt time.Time
+	Startup     bool
 	Open        []Incident
 	Bindings    []BindingState
 	Extra       map[string]string

@@ -49,6 +49,7 @@ type Configuration struct {
 	S3                     S3Config                     `validate:"required"`
 	Storage                StorageConfig                `mapstructure:"storage" validate:"omitempty"`
 	GCS                    GCSConfig                    `mapstructure:"gcs" validate:"omitempty"`
+	Exports                ExportsConfig                `mapstructure:"exports" validate:"omitempty"`
 	FlexpriceS3Exports     FlexpriceS3ExportsConfig     `mapstructure:"flexprice_s3_exports" validate:"omitempty"`
 	FlexpriceGCSExports    FlexpriceGCSExportsConfig    `mapstructure:"flexprice_gcs_exports" validate:"omitempty"`
 	FlexpriceS3Imports     FlexpriceS3ImportsConfig     `mapstructure:"flexprice_s3_imports" validate:"omitempty"`
@@ -190,6 +191,30 @@ type BucketConfig struct {
 	Bucket                string `mapstructure:"bucket" validate:"required"`
 	PresignExpiryDuration string `mapstructure:"presign_expiry_duration" validate:"required"`
 	KeyPrefix             string `mapstructure:"key_prefix" validate:"omitempty"`
+}
+
+// ExportsConfig holds scheduled export delivery settings.
+type ExportsConfig struct {
+	ConsoleBaseURL   string `mapstructure:"console_base_url" validate:"omitempty"`
+	MaxEmailsPerHour int    `mapstructure:"max_emails_per_hour" validate:"omitempty"`
+	// Overrides email.from_address for exports.
+	FromAddress string `mapstructure:"from_address" validate:"omitempty"`
+	// Enable after workers understand customer filters.
+	CustomerFilterEnabled bool `mapstructure:"customer_filter_enabled"`
+}
+
+// ExportEmailAvailable reports email delivery readiness.
+func (c *Configuration) ExportEmailAvailable() bool {
+	return c.Email.IsProviderConfigured() && c.ExportEmailSender() != "" && c.Exports.ConsoleBaseURL != "" &&
+		c.Cache.Enabled && c.Cache.Redis.Enabled
+}
+
+// ExportEmailSender is the From address for export emails.
+func (c *Configuration) ExportEmailSender() string {
+	if from := strings.TrimSpace(c.Exports.FromAddress); from != "" {
+		return from
+	}
+	return c.Email.FromAddress
 }
 
 // Credential sources for FlexpriceS3ExportsConfig. Exactly one is active per
@@ -426,6 +451,8 @@ type ServerConfig struct {
 	// Grace period for in-flight requests to finish after SIGTERM.
 	// Must stay below the ECS task stopTimeout.
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
+	// Load balancer CIDRs; empty keeps gin trust-all.
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }
 
 // GetShutdownTimeout clamps the configured drain so it cannot outlive the fx stop budget.
@@ -1100,9 +1127,12 @@ type MeterUsageTrackingConfig struct {
 
 // UsageRollupConfig gates writing hourly per-customer meter quantities to Redis on ingest.
 type UsageRollupConfig struct {
-	// Enabled is the master switch; usage rollup runs only for the tenants in EnabledTenants.
+	// Enabled is the master switch; usage rollup runs only for the tenants in EnabledTenants and ShadowTenants.
 	Enabled        bool     `mapstructure:"enabled" default:"false"`
 	EnabledTenants []string `mapstructure:"enabled_tenants"`
+	// ShadowTenants keep the usage rollup current; their wallet reads are served from the old path and also
+	// computed on the usage rollup path to record whether the two match.
+	ShadowTenants []string `mapstructure:"shadow_tenants"`
 	// LateWindow is how far behind now usage stays in Redis before the checkpoint job finalizes it.
 	LateWindow time.Duration `mapstructure:"late_window" default:"3h"`
 	// CutoffGrace delays the cutoff so events stamped just before an hour boundary
@@ -1144,24 +1174,33 @@ func (c UsageRollupConfig) Cutoff(now time.Time) time.Time {
 	return now.UTC().Add(-c.GetLateWindow() - c.GetCutoffGrace()).Truncate(time.Hour)
 }
 
-// IsEnabledForTenant reports whether ingestion writes usage rollup for tenantID.
+// IsEnabledForTenant reports whether the usage rollup is kept current for tenantID: ingestion, checkpoints and
+// eligibility. True for enabled and shadow tenants.
 func (c UsageRollupConfig) IsEnabledForTenant(tenantID string) bool {
-	return c.Enabled && slices.Contains(c.EnabledTenants, tenantID)
+	return c.Enabled && (slices.Contains(c.EnabledTenants, tenantID) || slices.Contains(c.ShadowTenants, tenantID))
 }
 
-// IsEnabledForAnyTenant reports whether usage rollup is on for at least one tenant.
+// IsEnabledForAnyTenant reports whether usage rollup is on for at least one enabled or shadow tenant.
 func (c UsageRollupConfig) IsEnabledForAnyTenant() bool {
-	return c.Enabled && len(c.EnabledTenants) > 0
+	return c.Enabled && (len(c.EnabledTenants) > 0 || len(c.ShadowTenants) > 0)
 }
 
-// ValidateUsageRollup rejects an enabled usage rollup without Redis event dedup on both meter
-// usage consumers: without it a redelivered batch would be counted twice in real time.
+// Tenants is every tenant whose usage rollup is kept current: enabled and shadow, without duplicates.
+func (c UsageRollupConfig) Tenants() []string {
+	tenants := slices.Clone(c.EnabledTenants)
+	for _, tenantID := range c.ShadowTenants {
+		if !slices.Contains(tenants, tenantID) {
+			tenants = append(tenants, tenantID)
+		}
+	}
+	return tenants
+}
+
+// ValidateUsageRollup rejects an enabled usage rollup whose Redis hours would expire before the checkpoint job
+// reads them.
 func (c *Configuration) ValidateUsageRollup() error {
 	if !c.UsageRollup.IsEnabledForAnyTenant() {
 		return nil
-	}
-	if !c.MeterUsageTracking.RedisDeduplicationEnabled || !c.BulkMeterUsageTracking.RedisDeduplicationEnabled {
-		return fmt.Errorf("usage_rollup is enabled but Redis event dedup is off: set meter_usage_tracking.redis_deduplication_enabled=true and bulk_meter_usage_tracking.redis_deduplication_enabled=true, or disable usage_rollup")
 	}
 	// The oldest hour still read from Redis started up to LateWindow + CutoffGrace + 1h ago.
 	usageRollup := c.UsageRollup
@@ -1523,6 +1562,7 @@ func NewConfig() (*Configuration, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unable to decode into config struct, %v", err)
 	}
+	cfg.Server.TrustedProxies = trimNonEmpty(cfg.Server.TrustedProxies)
 
 	// Step 6: Parse API keys from env var (JSON string override).
 	// We read the OS env var directly instead of via Viper because the value is a JSON
@@ -1917,4 +1957,15 @@ type OAuthConfig struct {
 	// Base redirect URI - provider-specific paths may be appended
 	// Example: "https://admin-dev.flexprice.io/tools/integrations/oauth/callback"
 	RedirectURI string `mapstructure:"redirect_uri" validate:"required,url"`
+}
+
+// Env lists may carry spaces or trailing commas.
+func trimNonEmpty(entries []string) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e = strings.TrimSpace(e); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
 }

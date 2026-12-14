@@ -12,6 +12,7 @@ import (
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/plan"
+	domainPOB "github.com/flexprice/flexprice/internal/domain/pob"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
@@ -373,8 +374,10 @@ func newBuilderWithoutDocument(c *domainContract.Contract) *domainContract.Contr
 // fakeSubscriptions stands in for the subscription service: it records the subscription it creates and activates.
 type fakeSubscriptions struct {
 	interfaces.SubscriptionService
-	created   []dto.CreateSubscriptionRequest
-	activated []dto.ActivateDraftSubscriptionRequest
+	created     []dto.CreateSubscriptionRequest
+	activated   []dto.ActivateDraftSubscriptionRequest
+	billed      []string
+	activateErr error
 }
 
 func (f *fakeSubscriptions) CreateSubscription(ctx context.Context, req dto.CreateSubscriptionRequest) (*dto.SubscriptionResponse, error) {
@@ -383,8 +386,16 @@ func (f *fakeSubscriptions) CreateSubscription(ctx context.Context, req dto.Crea
 }
 
 func (f *fakeSubscriptions) ActivateDraftSubscription(_ context.Context, _ string, req dto.ActivateDraftSubscriptionRequest) (*dto.SubscriptionResponse, error) {
+	if f.activateErr != nil {
+		return nil, f.activateErr
+	}
 	f.activated = append(f.activated, req)
 	return &dto.SubscriptionResponse{}, nil
+}
+
+func (f *fakeSubscriptions) TriggerSubscriptionWorkflow(_ context.Context, subscriptionID string) (*dto.TriggerSubscriptionWorkflowResponse, error) {
+	f.billed = append(f.billed, subscriptionID)
+	return &dto.TriggerSubscriptionWorkflowResponse{}, nil
 }
 
 // fakeCatalogServices creates customers and products with IDs from their external ID and lookup key.
@@ -457,22 +468,32 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 	catalog := &fakeCatalogServices{}
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
 		nil, nil, nil, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
 	return &completeFixture{svc: svc, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
 }
 
 func draftContract() *domainContract.Builder {
-	return domainContract.NewBuilder(nil).WithContractStatus(types.ContractStatusDraft)
+	return domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithContractStatus(types.ContractStatusDraft)
 }
 
+// completeRequest completes contract_1 for cust_1 over the term, its contract value the POBs' allocations; with no POBs
+// given, the monthly platform charge gets a platform POB allocated 0.
 func completeRequest(activate bool, pobs ...dto.CreatePOBRequest) *dto.CompleteDraftRequest {
+	if len(pobs) == 0 {
+		pobs = []dto.CreatePOBRequest{platformPOB(0)}
+	}
+	value := decimal.Zero
+	for _, p := range pobs {
+		value = value.Add(p.AllocatedAmount)
+	}
 	return &dto.CompleteDraftRequest{
 		CustomerID:             "cust_1",
 		Currency:               "usd",
 		TermStart:              lo.ToPtr(termStart),
 		TermEnd:                termEnd,
+		ContractValue:          value,
 		Timezone:               "Asia/Kolkata",
 		PaymentTermsType:       lo.ToPtr(types.PaymentTermsTypeDays),
 		PaymentTermsDays:       lo.ToPtr(30),
@@ -498,7 +519,7 @@ func onceFixed(value string) dto.BillingTermInput {
 
 func platformPOB(amount int64) dto.CreatePOBRequest {
 	return dto.CreatePOBRequest{Name: "Platform", ProductID: "prod_platform", RecognitionMethod: types.RecognitionMethodStraightLine,
-		ServiceStart: termStart, ServiceEnd: lo.ToPtr(termEnd), AllocatedAmount: decimal.NewFromInt(amount)}
+		ServiceStart: termStart, ServiceEnd: termEnd, AllocatedAmount: decimal.NewFromInt(amount)}
 }
 
 func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
@@ -511,6 +532,7 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, types.ContractStatusDraft, resp.ContractStatus)
 	require.Equal(t, "cust_1", resp.CustomerID)
 	require.Equal(t, "usd", resp.Currency)
+	require.Equal(t, "120", resp.ContractValue.String())
 	require.True(t, resp.TermStart.Equal(termStart))
 	require.True(t, resp.TermEnd.Equal(termEnd))
 	require.Len(t, resp.Associations, 1)
@@ -548,16 +570,48 @@ func TestCompleteDraft_AttachesDraftSubscriptionAndPOBs(t *testing.T) {
 	require.Equal(t, types.PerformanceObligationStatusDraft, pobs[0].POBStatus())
 }
 
+func TestCompleteDraft_OmittedTimezone(t *testing.T) {
+	tests := []struct {
+		name     string
+		customer *dto.CreateCustomerRequest
+		want     string
+	}{
+		{name: "existing customer's", want: "Asia/Kolkata"},
+		{name: "new customer's", customer: &dto.CreateCustomerRequest{ExternalID: "acme", Name: "Acme", Timezone: "Europe/Berlin"}, want: "Europe/Berlin"},
+		{name: "UTC for a new customer without one", customer: &dto.CreateCustomerRequest{ExternalID: "acme", Name: "Acme"}, want: "UTC"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newCompleteFixture(t, ctx, draftContract())
+			req := completeRequest(false)
+			req.Timezone = ""
+			if tt.customer != nil {
+				req.CustomerID = ""
+				req.Customer = tt.customer
+			}
+
+			_, err := f.svc.CompleteDraft(ctx, "contract_1", req)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, req.Timezone)
+			if tt.customer != nil {
+				require.Equal(t, tt.want, f.catalog.customers[0].Timezone)
+			}
+		})
+	}
+}
+
 func TestCompleteDraft_CreatesCustomerAndCatalog(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newCompleteFixture(t, ctx, draftContract())
 	req := completeRequest(false, dto.CreatePOBRequest{Name: "Agent usage", ProductLookupKey: "agent_usage",
-		RecognitionMethod: types.RecognitionMethodAsConsumed, ServiceStart: termStart})
+		RecognitionMethod: types.RecognitionMethodStraightLine, ServiceStart: termStart, ServiceEnd: termEnd},
+		dto.CreatePOBRequest{Name: "Onboarding", ProductLookupKey: "agent_usage", RecognitionMethod: types.RecognitionMethodPointInTime, ServiceStart: termStart})
 	req.CustomerID = ""
 	req.Customer = &dto.CreateCustomerRequest{ExternalID: "acme", Name: "Acme"}
 	req.Products = []dto.CreateProductRequest{{Name: "Agent usage", LookupKey: "agent_usage"}}
-	req.Charges = []dto.CreateContractChargeRequest{{ProductLookupKey: "agent_usage", TotalAmount: decimal.NewFromInt(12),
-		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingTerms: []dto.BillingTermInput{recurringRemainder()}}}
+	req.Charges = []dto.CreateContractChargeRequest{{ProductLookupKey: "agent_usage", TotalAmount: decimal.NewFromInt(24),
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY, BillingTerms: []dto.BillingTermInput{onceFixed("12"), recurringRemainder()}}}
 
 	resp, err := f.svc.CompleteDraft(ctx, "contract_1", req)
 	require.NoError(t, err)
@@ -566,23 +620,39 @@ func TestCompleteDraft_CreatesCustomerAndCatalog(t *testing.T) {
 	require.Equal(t, "Asia/Kolkata", f.catalog.customers[0].Timezone, "the customer bills in the contract's timezone")
 	sub := f.subs.created[0]
 	require.Equal(t, "cust_acme", sub.CustomerID)
-	require.Len(t, sub.LineItems, 1)
+	require.Len(t, sub.LineItems, 2)
 	require.Equal(t, "prod_agent_usage", sub.LineItems[0].Price.ProductID, "the price belongs to the created product")
 
 	pobs, err := f.pobs.List(ctx, nil)
 	require.NoError(t, err)
-	require.Len(t, pobs, 1)
+	require.Len(t, pobs, 2)
 	require.Equal(t, "prod_agent_usage", pobs[0].ProductID(), "the POB names the created product by lookup key")
+	onboarding, ok := lo.Find(pobs, func(p *domainPOB.PerformanceObligation) bool {
+		return p.RecognitionMethod() == types.RecognitionMethodPointInTime
+	})
+	require.True(t, ok)
+	require.True(t, onboarding.ServiceEnd().Equal(termStart), "a point-in-time POB without a service end is delivered on its start")
 }
 
 func TestCompleteDraft_ActivatesFromTermStart(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newCompleteFixture(t, ctx, draftContract())
 
-	_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	resp, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
 	require.NoError(t, err)
+	require.Equal(t, types.ContractStatusActive, resp.ContractStatus)
 	require.Len(t, f.subs.activated, 1)
 	require.True(t, f.subs.activated[0].StartDate.Equal(termStart))
+	require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
+
+	failed := newCompleteFixture(t, ctx, draftContract())
+	failed.subs.activateErr = ierr.NewError("card declined").Mark(ierr.ErrInvalidOperation)
+	_, err = failed.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	require.Error(t, err)
+	failed.subs.activateErr = nil
+	_, err = failed.svc.CompleteDraft(ctx, "contract_1", completeRequest(true))
+	require.True(t, ierr.IsInvalidOperation(err), "completion committed before the failed activation, so it is not repeated: %v", err)
+	require.Len(t, failed.subs.created, 1, "the subscription is created once")
 }
 
 func TestCompleteDraft_Rejects(t *testing.T) {
@@ -628,8 +698,18 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		{name: "payment terms days without DAYS", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.PaymentTermsType = lo.ToPtr(types.PaymentTermsTypeEndOfMonth)
 		}},
-		{name: "no timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
-			r.Timezone = ""
+		{name: "allocations short of the contract value", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(100)}
+			r.ContractValue = decimal.NewFromInt(120)
+		}},
+		{name: "contract value finer than stored", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			p := platformPOB(0)
+			p.AllocatedAmount = decimal.RequireFromString("0.000000001")
+			r.PerformanceObligations = []dto.CreatePOBRequest{p}
+			r.ContractValue = p.AllocatedAmount
+		}},
+		{name: "unknown timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Timezone = "Mars/Olympus"
 		}},
 		{name: "customer in another timezone", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.Timezone = "UTC"
@@ -659,6 +739,23 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 		{name: "term ends before it starts", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.TermEnd = termStart.AddDate(0, 0, -1)
 		}},
+		{name: "two POBs with the same product and method", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(60), platformPOB(60)}
+			r.ContractValue = decimal.NewFromInt(120)
+		}},
+		{name: "charge without a performance obligation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			r.Charges = append(r.Charges, platformCharge("500", "", 0, onceFixed("500")))
+		}},
+		{name: "monthly charge with only an as-consumed POB", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			p := platformPOB(0)
+			p.RecognitionMethod = types.RecognitionMethodAsConsumed
+			r.PerformanceObligations = []dto.CreatePOBRequest{p}
+		}},
+		{name: "straight-line POB without a service end", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
+			p := platformPOB(0)
+			p.ServiceEnd = time.Time{}
+			r.PerformanceObligations = []dto.CreatePOBRequest{p}
+		}},
 		{name: "negative allocation", contract: draftContract(), wantErr: ierr.IsValidation, req: func(r *dto.CompleteDraftRequest) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{platformPOB(-1)}
 		}},
@@ -678,8 +775,9 @@ func TestCompleteDraft_Rejects(t *testing.T) {
 			r.PerformanceObligations = []dto.CreatePOBRequest{p}
 		}},
 		{name: "currency mismatch", contract: draftContract().WithCurrency("eur"), wantErr: ierr.IsValidation},
-		{name: "not a draft", contract: domainContract.NewBuilder(nil).WithContractStatus(types.ContractStatusActive), wantErr: ierr.IsInvalidOperation},
+		{name: "not a draft", contract: domainContract.NewBuilder(nil).WithDocument(&types.ContractDocument{Key: "contract.pdf"}).WithContractStatus(types.ContractStatusActive), wantErr: ierr.IsInvalidOperation},
 		{name: "already completed", contract: draftContract(), twice: true, wantErr: ierr.IsInvalidOperation},
+		{name: "extraction still running", contract: draftContract().WithExtractionStatus(types.ContractExtractionStatusProcessing), wantErr: ierr.IsInvalidOperation},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -836,4 +934,45 @@ func TestContractPlanID_CreatesThePlanOnce(t *testing.T) {
 	require.Equal(t, first, second)
 	require.Len(t, f.plans.created, 1)
 	require.Equal(t, contractPlanLookupKey, f.plans.created[0].LookupKey)
+}
+
+func TestActivate(t *testing.T) {
+	later := termStart.AddDate(0, 2, 0)
+	tests := []struct {
+		name     string
+		complete bool
+		start    time.Time
+		want     time.Time
+		wantErr  func(error) bool
+	}{
+		{name: "starts a completed draft on its term start", complete: true, start: later, want: later},
+		{name: "a start mid-second begins on the whole second", complete: true, start: later.Add(400 * time.Millisecond), want: later},
+		{name: "a draft not yet completed", start: later, wantErr: ierr.IsInvalidOperation},
+		{name: "a start after the term ends", complete: true, start: termEnd.AddDate(0, 0, 1), wantErr: ierr.IsValidation},
+		{name: "a start before the completed term start would add periods", complete: true, start: termStart.AddDate(0, -1, 0), wantErr: ierr.IsValidation},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newCompleteFixture(t, ctx, draftContract().WithTermEnd(lo.ToPtr(termEnd)))
+			if tt.complete {
+				_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(false))
+				require.NoError(t, err)
+			}
+
+			resp, err := f.svc.Activate(ctx, "contract_1", &dto.ActivateContractRequest{TermStart: tt.start})
+			if tt.wantErr != nil {
+				require.True(t, tt.wantErr(err), "got %v", err)
+				require.Empty(t, f.subs.activated)
+				require.Empty(t, f.subs.billed)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, types.ContractStatusActive, resp.ContractStatus, "the response shows the contract active")
+			require.True(t, resp.TermStart.Equal(tt.want), "term start %s, want %s", resp.TermStart, tt.want)
+			require.Len(t, f.subs.activated, 1)
+			require.True(t, f.subs.activated[0].StartDate.Equal(tt.want), "the subscription starts with the contract")
+			require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
+		})
+	}
 }

@@ -611,6 +611,7 @@ var (
 		{Name: "name", Type: field.TypeString, Default: ""},
 		{Name: "currency", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(3)"}},
 		{Name: "term_start", Type: field.TypeTime, Nullable: true},
+		{Name: "contract_value", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
 		{Name: "term_end", Type: field.TypeTime, Nullable: true},
 		{Name: "ended_at", Type: field.TypeTime, Nullable: true},
 		{Name: "contract_status", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
@@ -1165,6 +1166,7 @@ var (
 		{Name: "contact_persons", Type: field.TypeJSON, Nullable: true},
 		{Name: "billing_entity_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "settings", Type: field.TypeJSON, Nullable: true},
+		{Name: "usage_rollup_eligible", Type: field.TypeBool, Nullable: true},
 	}
 	// CustomersTable holds the schema information for the "customers" table.
 	CustomersTable = &schema.Table{
@@ -1606,6 +1608,14 @@ var (
 		{Name: "failed_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "failure_reason", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "skip_payload", Type: field.TypeBool, Default: false},
+		{Name: "scope", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "step", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(32)"}},
+		{Name: "manifest_rows", Type: field.TypeUint64, Default: 0},
+		{Name: "manifest_events", Type: field.TypeUint64, Default: 0},
+		{Name: "deleted_meter_usage_rows", Type: field.TypeUint64, Default: 0},
+		{Name: "mutation_attempts", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "last_error", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "recheck", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// EventDeletionRequestsTable holds the schema information for the "event_deletion_requests" table.
 	EventDeletionRequestsTable = &schema.Table{
@@ -2196,6 +2206,7 @@ var (
 		{Name: "contract_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "reversal_of", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "entry_status", Type: field.TypeString, Default: "draft", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 	}
 	// JournalEntriesTable holds the schema information for the "journal_entries" table.
 	JournalEntriesTable = &schema.Table{
@@ -2225,6 +2236,11 @@ var (
 				Name:    "idx_journal_entry_customer",
 				Unique:  false,
 				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[14]},
+			},
+			{
+				Name:    "idx_journal_entry_status",
+				Unique:  false,
+				Columns: []*schema.Column{JournalEntriesColumns[1], JournalEntriesColumns[7], JournalEntriesColumns[18]},
 			},
 		},
 	}
@@ -2364,6 +2380,36 @@ var (
 				Name:    "meterusagecheckpointwatermark_customer",
 				Unique:  true,
 				Columns: []*schema.Column{MeterUsageCheckpointWatermarksColumns[1], MeterUsageCheckpointWatermarksColumns[7], MeterUsageCheckpointWatermarksColumns[8]},
+			},
+		},
+	}
+	// MeterUsageDailyRollupColumns holds the columns for the "meter_usage_daily_rollup" table.
+	MeterUsageDailyRollupColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "meter_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "aggregation_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "start_time", Type: field.TypeTime},
+		{Name: "end_time", Type: field.TypeTime},
+		{Name: "total", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(34,15)"}},
+	}
+	// MeterUsageDailyRollupTable holds the schema information for the "meter_usage_daily_rollup" table.
+	MeterUsageDailyRollupTable = &schema.Table{
+		Name:       "meter_usage_daily_rollup",
+		Columns:    MeterUsageDailyRollupColumns,
+		PrimaryKey: []*schema.Column{MeterUsageDailyRollupColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "meterusagedailyrollup_customer_meter_start",
+				Unique:  true,
+				Columns: []*schema.Column{MeterUsageDailyRollupColumns[1], MeterUsageDailyRollupColumns[7], MeterUsageDailyRollupColumns[8], MeterUsageDailyRollupColumns[9], MeterUsageDailyRollupColumns[11]},
 			},
 		},
 	}
@@ -2944,12 +2990,17 @@ var (
 		{Name: "created_by", Type: field.TypeString, Nullable: true},
 		{Name: "updated_by", Type: field.TypeString, Nullable: true},
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "connection_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "connection_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "entity_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "interval", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "enabled", Type: field.TypeBool, Default: true},
 		{Name: "job_config", Type: field.TypeJSON, Nullable: true},
 		{Name: "temporal_schedule_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(100)"}},
+		{Name: "name", Type: field.TypeString, Nullable: true},
+		{Name: "schedule", Type: field.TypeJSON, Nullable: true},
+		{Name: "source_config", Type: field.TypeJSON, Nullable: true},
+		{Name: "email_config", Type: field.TypeJSON, Nullable: true},
+		{Name: "origin", Type: field.TypeString, Default: "console", SchemaType: map[string]string{"postgres": "text"}},
 	}
 	// ScheduledTasksTable holds the schema information for the "scheduled_tasks" table.
 	ScheduledTasksTable = &schema.Table{
@@ -3000,6 +3051,7 @@ var (
 		{Name: "roles", Type: field.TypeJSON, Nullable: true},
 		{Name: "user_type", Type: field.TypeString, Nullable: true, Default: "user"},
 		{Name: "user_id", Type: field.TypeString, Nullable: true},
+		{Name: "allowed_cidrs", Type: field.TypeJSON, Nullable: true},
 	}
 	// SecretsTable holds the schema information for the "secrets" table.
 	SecretsTable = &schema.Table{
@@ -3511,6 +3563,14 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{TasksColumns[1], TasksColumns[7], TasksColumns[15], TasksColumns[2]},
 			},
+			{
+				Name:    "idx_tasks_unfinished_exports",
+				Unique:  false,
+				Columns: []*schema.Column{TasksColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "task_type = 'EXPORT' AND task_status IN ('PENDING','PROCESSING') AND status = 'published'",
+				},
+			},
 		},
 	}
 	// TaxAppliedsColumns holds the columns for the "tax_applieds" table.
@@ -4009,6 +4069,7 @@ var (
 		MetersTable,
 		MeterUsageCheckpointsTable,
 		MeterUsageCheckpointWatermarksTable,
+		MeterUsageDailyRollupTable,
 		PaymentsTable,
 		PaymentAttemptsTable,
 		PaymentMethodsTable,
@@ -4058,6 +4119,9 @@ func init() {
 	CreditNoteLineItemsTable.ForeignKeys[0].RefTable = CreditNotesTable
 	EntitlementsTable.ForeignKeys[0].RefTable = AddonsTable
 	InvoiceLineItemsTable.ForeignKeys[0].RefTable = InvoicesTable
+	MeterUsageDailyRollupTable.Annotation = &entsql.Annotation{
+		Table: "meter_usage_daily_rollup",
+	}
 	PaymentAttemptsTable.ForeignKeys[0].RefTable = PaymentsTable
 	PricesTable.ForeignKeys[0].RefTable = PriceUnitsTable
 	SubscriptionsTable.ForeignKeys[0].RefTable = CustomersTable

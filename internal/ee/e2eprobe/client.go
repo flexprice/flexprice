@@ -170,9 +170,10 @@ type AlertLog struct {
 type TenantOps interface {
 	ListConnections(ctx context.Context) ([]Connection, error)
 	GetSetting(ctx context.Context, key string) (map[string]any, error)
-	// UpdateSetting merges value over the stored setting; the server refuses
-	// keys whose user is not a super admin.
-	UpdateSetting(ctx context.Context, key string, value map[string]any) error
+	// UpdateSetting merges value over the stored setting and returns what the
+	// server holds afterwards, read on the pod that wrote it; the server
+	// refuses keys whose user is not a super admin.
+	UpdateSetting(ctx context.Context, key string, value map[string]any) (map[string]any, error)
 }
 
 type InvoiceOps interface {
@@ -282,8 +283,19 @@ type PaymentOps interface {
 // httpTimeout bounds every call so a stalled connection cannot hang a run.
 const httpTimeout = 60 * time.Second
 
-func NewSDKClient(apiHost, apiKey string) Client {
+// ClientOption tunes the HTTP client every SDK call goes through.
+type ClientOption func(*http.Client)
+
+// WithTransport sends every call through rt, such as the read-after-write guard.
+func WithTransport(rt http.RoundTripper) ClientOption {
+	return func(c *http.Client) { c.Transport = rt }
+}
+
+func NewSDKClient(apiHost, apiKey string, opts ...ClientOption) Client {
 	httpClient := &http.Client{Timeout: httpTimeout}
+	for _, opt := range opts {
+		opt(httpClient)
+	}
 	sdk := flexprice.New(
 		flexprice.WithServerURL(apiHost),
 		flexprice.WithSecurity(apiKey),
@@ -361,8 +373,14 @@ func (o tenantOps) GetSetting(ctx context.Context, key string) (map[string]any, 
 	return out.Value, nil
 }
 
-func (o tenantOps) UpdateSetting(ctx context.Context, key string, value map[string]any) error {
-	return o.parent.doRaw(ctx, http.MethodPut, "/settings/"+url.PathEscape(key), "", map[string]any{"value": value}, nil)
+func (o tenantOps) UpdateSetting(ctx context.Context, key string, value map[string]any) (map[string]any, error) {
+	var out struct {
+		Value map[string]any `json:"value"`
+	}
+	if err := o.parent.doRaw(ctx, http.MethodPut, "/settings/"+url.PathEscape(key), "", map[string]any{"value": value}, &out); err != nil {
+		return nil, err
+	}
+	return out.Value, nil
 }
 
 type rawOps struct{ parent *sdkClient }

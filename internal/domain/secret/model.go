@@ -24,6 +24,7 @@ type Secret struct {
 	Roles         []string // RBAC roles
 	UserType      string   // "user" or "service_account"
 	UserID        string   // user or service account this key belongs to
+	AllowedCIDRs  []string
 	types.BaseModel
 }
 
@@ -47,6 +48,7 @@ func FromEnt(e *ent.Secret) *Secret {
 		Roles:         e.Roles,
 		UserType:      e.UserType,
 		UserID:        e.UserID,
+		AllowedCIDRs:  e.AllowedCidrs,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
@@ -47,7 +48,7 @@ func TestFixtures_ProvisionIsIdempotent(t *testing.T) {
 		t.Errorf("entitlements: count=%q sum_commit=%q sum_multiplier=%q grant=%q", fx.SoftLimitEntitlementID("count"), fx.SoftLimitEntitlementID("sum_commit"), fx.SoftLimitEntitlementID("sum_multiplier"), fx.GrantEntitlementID())
 	}
 	first := count(fc)
-	want := counts{features: 14, plans: 1, prices: 15, entitlements: 6, grants: 1, coupons: 1, taxRates: 1, customers: 10, subs: 11, wallets: 2, taxAssocs: 1}
+	want := counts{features: 14, plans: 2, prices: 16, entitlements: 6, grants: 1, coupons: 1, taxRates: 1, customers: 11, subs: 12, wallets: 3, taxAssocs: 1}
 	if first != want {
 		t.Fatalf("first provision created %+v, want %+v", first, want)
 	}
@@ -56,6 +57,64 @@ func TestFixtures_ProvisionIsIdempotent(t *testing.T) {
 	}
 	if second := count(fc); second != first {
 		t.Errorf("second provision must create nothing: %+v vs %+v", second, first)
+	}
+}
+
+// The usage rollup plan carries one usage price, on the entitlement-free meter, and the
+// usage_rollup persona subscribes to it instead of the shared plan.
+func TestFixtures_RollupPlanHoldsOnlyTheSumCommitPrice(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	fx := w.Fixtures()
+	if fx.RollupPlanID() == "" || fx.RollupPlanID() == fx.PlanID() {
+		t.Fatalf("rollup plan = %q, shared plan = %q", fx.RollupPlanID(), fx.PlanID())
+	}
+	var rollupPrices []string
+	for _, p := range fc.Price.Items {
+		if p.EntityID != nil && *p.EntityID == fx.RollupPlanID() {
+			rollupPrices = append(rollupPrices, *p.MeterID)
+		}
+	}
+	if len(rollupPrices) != 1 || rollupPrices[0] != fx.MeterID("sum_commit") {
+		t.Errorf("rollup plan prices on meters %v, want only %s", rollupPrices, fx.MeterID("sum_commit"))
+	}
+
+	walletRollup, _ := w.Persona("wallet-rollup")
+	sub := fc.Subscription.Items[walletRollup.SubscriptionID()]
+	if sub.PlanID == nil || *sub.PlanID != fx.RollupPlanID() || walletRollup.WalletID() == "" {
+		t.Errorf("wallet-rollup subscription plan = %v, wallet = %q; want plan %s and a wallet", sub.PlanID, walletRollup.WalletID(), fx.RollupPlanID())
+	}
+	walletA, _ := w.Persona("wallet-a")
+	if plan := fc.Subscription.Items[walletA.SubscriptionID()].PlanID; plan == nil || *plan != fx.PlanID() {
+		t.Errorf("wallet-a must stay on the shared plan, got %v", plan)
+	}
+}
+
+// A rollup plan that cannot be provisioned fails only its persona.
+func TestFixtures_RollupPlanFailureFailsOnlyItsPersona(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	ctx := context.Background()
+	if err := w.Provision(ctx); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	rollupPlanID := w.Fixtures().RollupPlanID()
+	kept := fc.Price.Items[:0]
+	for _, p := range fc.Price.Items {
+		if p.EntityID == nil || *p.EntityID != rollupPlanID {
+			kept = append(kept, p)
+		}
+	}
+	fc.Price.Items = kept
+	fc.Price.CreateErr = probetest.ServerError(500)
+
+	err := w.Provision(ctx)
+	if err == nil || !strings.Contains(err.Error(), "persona wallet-rollup: usage rollup plan not provisioned") {
+		t.Fatalf("provision error = %v, want only wallet-rollup to fail", err)
+	}
+	if strings.Contains(err.Error(), "wallet-a") || w.Fixtures().RollupPlanID() != "" || !w.Fixtures().Ready() {
+		t.Errorf("error = %v, rollup plan = %q, fixtures ready = %v", err, w.Fixtures().RollupPlanID(), w.Fixtures().Ready())
 	}
 }
 
@@ -137,6 +196,39 @@ func TestFixtures_EnsuresTenantSettings(t *testing.T) {
 	}
 	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
 		t.Errorf("no gap once the write succeeded, got %q", gap)
+	}
+}
+
+func TestFixtures_ASettingWriteIsJudgedByWhatTheAPIHoldsAfterIt(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
+	fc.TenantOps.StaleReads = 1000
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if gap := w.SettingGap("wallet_balance_alert_config"); gap != "" {
+		t.Fatalf("the write's own response says the value holds, whatever a cached or replica read says: %q", gap)
+	}
+	if !w.SettingWrittenWithin("wallet_balance_alert_config", time.Minute) || w.SettingWrittenWithin("invoice_config", time.Minute) {
+		t.Fatal("the world remembers which settings it just wrote")
+	}
+	if len(fc.TenantOps.Updates) != 1 || fc.TenantOps.StaleReads != 1000 {
+		t.Fatalf("one write and no read-back polling: %d writes, %d stale reads left", len(fc.TenantOps.Updates), fc.TenantOps.StaleReads)
+	}
+}
+
+func TestFixtures_ASettingTheAPIAcceptsButDoesNotHoldIsAGap(t *testing.T) {
+	w, fc := newWorld(t, suite.Default())
+	fc.TenantOps.Settings["wallet_balance_alert_config"] = map[string]any{"alert_enabled": false}
+	fc.TenantOps.IgnoredFields = map[string]bool{"alert_enabled": true}
+	if err := w.Provision(context.Background()); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if gap := w.SettingGap("wallet_balance_alert_config"); !strings.Contains(gap, "still holds alert_enabled=false") || !strings.Contains(gap, "console") {
+		t.Fatalf("gap = %q", gap)
+	}
+	if w.SettingWrittenWithin("wallet_balance_alert_config", time.Minute) {
+		t.Fatal("a write the API did not hold is not a write the world counts on")
 	}
 }
 

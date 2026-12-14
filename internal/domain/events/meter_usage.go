@@ -121,6 +121,8 @@ type MeterUsageDetailedAnalyticsParams struct {
 	// line items keep their true-up / overage cost even when the export
 	// requests group_by=source. NEVER wire this into a user-facing DTO field.
 	ForceApplyCommitment bool
+	// CustomerID resolves the customer by id, reaching archived ones. Internal-only.
+	CustomerID string
 }
 
 // MeterUsageDetailedResult holds aggregated analytics for a single group combination
@@ -226,7 +228,9 @@ type PropertyLookupParams struct {
 type MeterTotal struct {
 	ExternalCustomerID string
 	MeterID            string
-	Quantity           decimal.Decimal
+	// Day is the UTC day the total covers, set only when the query groups by day.
+	Day      time.Time
+	Quantity decimal.Decimal
 }
 
 // MeterUsageRepository defines read/write operations on the meter_usage ClickHouse table
@@ -247,6 +251,10 @@ type MeterUsageRepository interface {
 	// Returns *AggregationResult (shared type with feature_usage) for compatibility with calculateBucketedMeterCost.
 	GetUsageForBucketedMeters(ctx context.Context, params *MeterUsageQueryParams) (*AggregationResult, error)
 
+	// GetBucketedUsageMultiMeter is GetUsageForBucketedMeters for every meter in params.MeterIDs in one query, keyed by meter ID.
+	// Meters without usage are absent from the map.
+	GetBucketedUsageMultiMeter(ctx context.Context, params *MeterUsageQueryParams) (map[string]*AggregationResult, error)
+
 	// GetUsageForBucketedMetersDetailed is the analytics-side variant: returns one
 	// MeterUsageDetailedResult per (source, properties) combo when UserGroupBy is
 	// set, with per-combo TotalUsage / EventCount / Points pre-rolled by SQL —
@@ -260,7 +268,8 @@ type MeterUsageRepository interface {
 	GetSourcesForBucketedMeter(ctx context.Context, params *MeterUsageQueryParams) ([]string, error)
 
 	// GetUsageByCustomerAndMeter returns, per customer and meter, the usage of the params' MeterIDs under
-	// AggregationType (SUM, COUNT or MAX) for the params' ExternalCustomerIDs and window.
+	// AggregationType (SUM, COUNT or MAX) for the params' ExternalCustomerIDs and window. With WindowSize DAY
+	// it returns one total per UTC day as well.
 	GetUsageByCustomerAndMeter(ctx context.Context, params *MeterUsageQueryParams) ([]*MeterTotal, error)
 
 	// GetDistinctMeterIDs returns the set of meter_ids that have data in the meter_usage table

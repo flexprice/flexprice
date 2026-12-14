@@ -22,6 +22,7 @@ const (
 	TemporalTaskQueueReprocessEvents TemporalTaskQueue = "events"
 	TemporalTaskQueueCron            TemporalTaskQueue = "cron"
 	TemporalTaskQueueBilling         TemporalTaskQueue = "billing"
+	TemporalTaskQueueEventDeletion   TemporalTaskQueue = "event_deletion"
 )
 
 // String returns the string representation of the task queue
@@ -41,6 +42,7 @@ func (tq TemporalTaskQueue) Validate() error {
 		TemporalTaskQueueReprocessEvents,
 		TemporalTaskQueueCron,
 		TemporalTaskQueueBilling,
+		TemporalTaskQueueEventDeletion,
 	}
 	if lo.Contains(allowedQueues, tq) {
 		return nil
@@ -99,6 +101,7 @@ const (
 	TemporalRecalculateInvoiceWorkflow                     TemporalWorkflowType = "RecalculateInvoiceWorkflow"
 	TemporalReprocessRawEventsWorkflow                     TemporalWorkflowType = "ReprocessRawEventsWorkflow"
 	TemporalReplayDLQWorkflow                              TemporalWorkflowType = "ReplayDLQWorkflow"
+	TemporalEventDeletionSchedulerWorkflow                 TemporalWorkflowType = "EventDeletionSchedulerWorkflow"
 	TemporalScheduleDraftFinalizationWorkflow              TemporalWorkflowType = "ScheduleDraftFinalizationWorkflow"
 	TemporalScheduleSubscriptionBillingWorkflow            TemporalWorkflowType = "ScheduleSubscriptionBillingWorkflow"
 	TemporalStripeCustomerSyncWorkflow                     TemporalWorkflowType = "StripeCustomerSyncWorkflow"
@@ -209,6 +212,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalRecalculateInvoiceWorkflow,
 		TemporalReprocessRawEventsWorkflow,
 		TemporalReplayDLQWorkflow,
+		TemporalEventDeletionSchedulerWorkflow,
 		TemporalScheduleDraftFinalizationWorkflow,
 		TemporalScheduleSubscriptionBillingWorkflow,
 		TemporalStripeCustomerSyncWorkflow,
@@ -261,6 +265,8 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueWorkflows
 	case TemporalReprocessRawEventsWorkflow, TemporalReplayDLQWorkflow:
 		return TemporalTaskQueueReprocessEvents
+	case TemporalEventDeletionSchedulerWorkflow:
+		return TemporalTaskQueueEventDeletion
 	default:
 		return TemporalTaskQueueTask // Default fallback
 	}
@@ -350,6 +356,10 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 			TemporalReprocessRawEventsWorkflow,
 			TemporalReplayDLQWorkflow,
 		}
+	case TemporalTaskQueueEventDeletion:
+		return []TemporalWorkflowType{
+			TemporalEventDeletionSchedulerWorkflow,
+		}
 	case TemporalTaskQueueCron:
 		out := make([]TemporalWorkflowType, len(temporalCronWorkflowTypes))
 		copy(out, temporalCronWorkflowTypes)
@@ -375,6 +385,7 @@ func GetAllTaskQueues() []TemporalTaskQueue {
 		TemporalTaskQueueReprocessEvents,
 		TemporalTaskQueueCron,
 		TemporalTaskQueueBilling,
+		TemporalTaskQueueEventDeletion,
 	}
 }
 

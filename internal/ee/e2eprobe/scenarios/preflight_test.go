@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/probetest"
@@ -93,6 +94,26 @@ func TestPreflight_SettingNeedNamesWhyTheProbeCouldNotSetIt(t *testing.T) {
 	}
 	if !strings.Contains(r.Mismatches[0], "403") || !strings.Contains(r.Mismatches[0], "super-admin") {
 		t.Errorf("the need must say the probe's key was refused and how to fix that: %q", r.Mismatches[0])
+	}
+}
+
+func TestPreflight_AJustWrittenSettingIsNotANeedWhileTheReadPathMayLag(t *testing.T) {
+	d := newTestDeps(t)
+	d.fc.TenantOps.Connections = []e2eprobe.Connection{{ID: "c1", ProviderType: "stripe"}}
+	provisionFresh(t, d, func(fc *probetest.Client) {
+		delete(fc.TenantOps.Settings, "wallet_balance_alert_config")
+		fc.TenantOps.Connections = []e2eprobe.Connection{{ID: "c1", ProviderType: "stripe"}}
+	})
+	// Reads keep answering as before the write: a replica behind the writer, or a pod's two-minute cache.
+	d.fc.TenantOps.StaleReads = 1000
+	r := run(t, d, newPreflight(d.Deps), "")
+	if r.Status != e2eprobe.StatusPass || !strings.Contains(r.Attrs["setting.wallet_balance_alert_config"], "written") {
+		t.Fatalf("a setting the probe wrote moments ago is judged by the write, with a note: %+v", r)
+	}
+	d.now = testNow.Add(4 * time.Minute)
+	r = run(t, d, newPreflight(d.Deps), "")
+	if r.Status != e2eprobe.StatusFail || !r.Setup || len(r.Mismatches) != 1 || !strings.Contains(r.Mismatches[0], "wallet_balance_alert_config is not set") {
+		t.Fatalf("once the read path had time to settle, what it answers is the truth: %+v", r)
 	}
 }
 

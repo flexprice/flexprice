@@ -161,6 +161,11 @@ func (s *CustomerService) HasDefaultPaymentMethod(ctx context.Context, customerI
 // existingStripeLink returns the customer when it is already linked to a Stripe customer,
 // either through metadata or through the integration mapping (which is backfilled into
 // metadata), and nil when the customer still needs to be created in Stripe.
+//
+// The connection's mapping wins over metadata only when the metadata ID is mapped to
+// another connection: after a billing-entity move the metadata caches the new entity's
+// Stripe customer, while an old invoice is still paid in the issuing entity's account.
+// An unmapped metadata ID is an operator override and is kept.
 func (s *CustomerService) existingStripeLink(
 	ctx context.Context,
 	ourCustomerResp *dto.CustomerResponse,
@@ -170,49 +175,42 @@ func (s *CustomerService) existingStripeLink(
 		return nil
 	}
 	ourCustomer := ourCustomerResp.Customer
+	metadataID := ourCustomer.Metadata[stripeCustomerIDMetadataKey]
 
-	if stripeID, exists := ourCustomer.Metadata[stripeCustomerIDMetadataKey]; exists && stripeID != "" {
+	mappedID, connectionID := s.connectionStripeCustomerID(ctx, ourCustomer.ID)
+	switch {
+	case mappedID == "" && metadataID == "":
+		return nil
+	case mappedID == "" || mappedID == metadataID:
 		s.logger.Info(ctx, "customer already synced to Stripe",
 			"customer_id", ourCustomer.ID,
-			"stripe_customer_id", stripeID,
+			"stripe_customer_id", metadataID,
 		)
+		return ourCustomerResp
+	case metadataID != "" && !s.mappedToOtherConnection(ctx, ourCustomer.ID, metadataID, connectionID):
+		s.logger.Info(ctx, "customer already synced to Stripe",
+			"customer_id", ourCustomer.ID,
+			"stripe_customer_id", metadataID,
+		)
+		return ourCustomerResp
+	case metadataID != "":
+		s.logger.Info(ctx, "using this connection's Stripe customer instead of the one cached in metadata",
+			"customer_id", ourCustomer.ID,
+			"stripe_customer_id", mappedID)
+		ourCustomer.Metadata = s.mergeCustomerMetadata(ourCustomer.Metadata, map[string]string{
+			stripeCustomerIDMetadataKey: mappedID,
+		})
 		return ourCustomerResp
 	}
 
-	if s.entityIntegrationMappingRepo == nil {
-		return nil
-	}
-
-	conn, err := s.client.GetConnection(ctx)
-	if err != nil {
-		return nil
-	}
-
-	queryFilter := types.NewNoLimitPublishedQueryFilter()
-	queryFilter.Limit = lo.ToPtr(1)
-
-	filter := &types.EntityIntegrationMappingFilter{
-		QueryFilter:   queryFilter,
-		EntityID:      ourCustomer.ID,
-		EntityType:    types.IntegrationEntityTypeCustomer,
-		ProviderTypes: []string{string(types.SecretProviderStripe)},
-		ConnectionID:  conn.ID,
-	}
-
-	existingMappings, err := s.entityIntegrationMappingRepo.List(ctx, filter)
-	if err != nil || len(existingMappings) == 0 {
-		return nil
-	}
-
-	existingMapping := existingMappings[0]
 	s.logger.Info(ctx, "customer already mapped to Stripe via integration mapping",
 		"customer_id", ourCustomer.ID,
-		"stripe_customer_id", existingMapping.ProviderEntityID)
+		"stripe_customer_id", mappedID)
 
 	// Update customer metadata with Stripe ID for faster future lookups
 	updateReq := dto.UpdateCustomerRequest{
 		Metadata: s.mergeCustomerMetadata(ourCustomer.Metadata, map[string]string{
-			stripeCustomerIDMetadataKey: existingMapping.ProviderEntityID,
+			stripeCustomerIDMetadataKey: mappedID,
 		}),
 	}
 	updatedCustomerResp, err := customerService.UpdateCustomer(ctx, ourCustomer.ID, updateReq)
@@ -226,6 +224,56 @@ func (s *CustomerService) existingStripeLink(
 	}
 
 	return updatedCustomerResp
+}
+
+// connectionStripeCustomerID returns the Stripe customer mapped to the customer on the
+// connection in ctx and that connection's ID, or "" when there is none.
+func (s *CustomerService) connectionStripeCustomerID(ctx context.Context, customerID string) (string, string) {
+	if s.entityIntegrationMappingRepo == nil {
+		return "", ""
+	}
+
+	conn, err := s.client.GetConnection(ctx)
+	if err != nil {
+		return "", ""
+	}
+
+	mappings := s.stripeCustomerMappings(ctx, &types.EntityIntegrationMappingFilter{
+		EntityID:     customerID,
+		ConnectionID: conn.ID,
+	}, 1)
+	if len(mappings) == 0 {
+		return "", conn.ID
+	}
+	return mappings[0].ProviderEntityID, conn.ID
+}
+
+// mappedToOtherConnection reports whether stripeCustomerID is mapped to the customer on a
+// connection other than connectionID.
+func (s *CustomerService) mappedToOtherConnection(ctx context.Context, customerID, stripeCustomerID, connectionID string) bool {
+	mappings := s.stripeCustomerMappings(ctx, &types.EntityIntegrationMappingFilter{
+		EntityID:          customerID,
+		ProviderEntityIDs: []string{stripeCustomerID},
+	}, 0)
+	return lo.SomeBy(mappings, func(m *entityintegrationmapping.EntityIntegrationMapping) bool {
+		other := lo.FromPtr(m.ConnectionID)
+		return other != "" && other != connectionID
+	})
+}
+
+func (s *CustomerService) stripeCustomerMappings(ctx context.Context, filter *types.EntityIntegrationMappingFilter, limit int) []*entityintegrationmapping.EntityIntegrationMapping {
+	filter.QueryFilter = types.NewNoLimitPublishedQueryFilter()
+	if limit > 0 {
+		filter.QueryFilter.Limit = lo.ToPtr(limit)
+	}
+	filter.EntityType = types.IntegrationEntityTypeCustomer
+	filter.ProviderTypes = []string{string(types.SecretProviderStripe)}
+
+	mappings, err := s.entityIntegrationMappingRepo.List(ctx, filter)
+	if err != nil {
+		return nil
+	}
+	return mappings
 }
 
 func (s *CustomerService) acquireCustomerSyncLock(ctx context.Context, customerID string) cache.Lock {
@@ -366,46 +414,7 @@ func (s *CustomerService) CreateCustomerFromStripe(ctx context.Context, stripeCu
 		externalID = lookupKey
 		existing, err := customerService.GetCustomerByLookupKey(ctx, lookupKey)
 		if err == nil && existing != nil {
-			if !existing.Customer.InBillingEntity(types.GetBillingEntityID(ctx)) {
-				s.logger.Info(ctx, "lookup key matches a customer of another billing entity, skipping link",
-					"flexprice_customer_id", existing.Customer.ID,
-					"stripe_customer_id", stripeCustomer.ID)
-				return nil
-			}
-			conn, err := s.client.GetConnection(ctx)
-			if err != nil {
-				return err
-			}
-
-			// Customer found, check for existing mapping
-			filter := &types.EntityIntegrationMappingFilter{
-				QueryFilter:       types.NewNoLimitPublishedQueryFilter(),
-				EntityID:          existing.Customer.ID,
-				EntityType:        types.IntegrationEntityTypeCustomer,
-				ProviderTypes:     []string{string(types.SecretProviderStripe)},
-				ProviderEntityIDs: []string{stripeCustomer.ID},
-				ConnectionID:      conn.ID,
-			}
-
-			existingMapping, err := s.entityIntegrationMappingRepo.List(ctx, filter)
-			if err == nil && len(existingMapping) > 0 {
-				// Mapping exists, just return
-				s.logger.Info(ctx, "FlexPrice customer and mapping already exist, skipping creation",
-					"flexprice_customer_id", existing.Customer.ID,
-					"stripe_customer_id", stripeCustomer.ID)
-				return nil
-			}
-
-			// Customer exists but no mapping, create mapping
-			err = s.createEntityIntegrationMapping(ctx, existing.Customer.ID, stripeCustomer)
-			if err != nil {
-				s.logger.Info(ctx, "failed to create mapping for existing customer",
-					"error", err,
-					"customer_id", existing.Customer.ID,
-					"stripe_customer_id", stripeCustomer.ID)
-			}
-
-			return nil
+			return s.linkExistingCustomerToStripe(ctx, existing.Customer, stripeCustomer)
 		}
 	}
 
@@ -430,20 +439,64 @@ func (s *CustomerService) CreateCustomerFromStripe(ctx context.Context, stripeCu
 	}
 
 	customerResp, err := customerService.CreateCustomer(ctx, createReq)
+	if ierr.IsAlreadyExists(err) {
+		// A repeat delivery: finish linking the customer an earlier delivery created.
+		existing, lookupErr := customerService.GetCustomerByLookupKey(ctx, externalID)
+		if lookupErr != nil || existing == nil {
+			return err
+		}
+		return s.linkExistingCustomerToStripe(ctx, existing.Customer, stripeCustomer)
+	}
 	if err != nil {
 		return err
 	}
 
-	// Create entity mapping for new customer
-	err = s.createEntityIntegrationMapping(ctx, customerResp.ID, stripeCustomer)
-	if err != nil {
-		s.logger.Info(ctx, "failed to create mapping for new customer",
-			"error", err,
-			"customer_id", customerResp.ID,
+	return s.createStripeCustomerMapping(ctx, customerResp.ID, stripeCustomer)
+}
+
+// linkExistingCustomerToStripe maps an existing FlexPrice customer to the Stripe customer unless already mapped.
+func (s *CustomerService) linkExistingCustomerToStripe(ctx context.Context, existing *customer.Customer, stripeCustomer *stripe.Customer) error {
+	if !existing.InBillingEntity(types.GetBillingEntityID(ctx)) {
+		s.logger.Info(ctx, "lookup key matches a customer of another billing entity, skipping link",
+			"flexprice_customer_id", existing.ID,
 			"stripe_customer_id", stripeCustomer.ID)
+		return nil
+	}
+	conn, err := s.client.GetConnection(ctx)
+	if err != nil {
+		return err
 	}
 
-	return nil
+	// Any customer may hold the mapping: the external ID can have moved to another customer since the import.
+	filter := &types.EntityIntegrationMappingFilter{
+		QueryFilter:       types.NewNoLimitPublishedQueryFilter(),
+		EntityType:        types.IntegrationEntityTypeCustomer,
+		ProviderTypes:     []string{string(types.SecretProviderStripe)},
+		ProviderEntityIDs: []string{stripeCustomer.ID},
+		ConnectionID:      conn.ID,
+	}
+
+	existingMapping, err := s.entityIntegrationMappingRepo.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+	if len(existingMapping) > 0 {
+		s.logger.Info(ctx, "Stripe customer is already mapped, skipping creation",
+			"flexprice_customer_id", existingMapping[0].EntityID,
+			"stripe_customer_id", stripeCustomer.ID)
+		return nil
+	}
+
+	return s.createStripeCustomerMapping(ctx, existing.ID, stripeCustomer)
+}
+
+// createStripeCustomerMapping treats a mapping that already exists for the customer as done.
+func (s *CustomerService) createStripeCustomerMapping(ctx context.Context, customerID string, stripeCustomer *stripe.Customer) error {
+	err := s.createEntityIntegrationMapping(ctx, customerID, stripeCustomer)
+	if ierr.IsAlreadyExists(err) {
+		return nil
+	}
+	return err
 }
 
 // GetDefaultPaymentMethod gets the default payment method for a customer

@@ -324,17 +324,20 @@ skipping-since and the open incident, if any:
 - **Open** when consecutive failures reach `after_failures` and the binding has been failing for
   `after_duration`. One Slack message: `FAILING`, the binding and where the probe runs, the
   mismatches, run count, step and ids, then the tenant and environment.
-- **Remind** once per `renotify_every`: one `STILL OPEN` message listing every open failure with
-  how long each has been open as of sending. Setup and coverage incidents never remind.
-- **Resolve** on the next pass: one message with the outage length.
-- **Coverage incident** when a binding skips continuously for `skip_after`.
+- **Remind** only when `renotify_every` is set (off by default): one `STILL OPEN` message per
+  window listing every open failure with how long each has been open as of sending.
+- **Resolve** on the next pass: one `RECOVERED` with the outage length, for incidents that paged.
+- **Report** once every binding has run after a start (`STARTED`), then every `digest.every`
+  (`DIGEST`): totals, open incidents by severity, every setup need with its fix, skipping
+  bindings with reasons. Setup and coverage incidents appear nowhere else.
+- **Coverage incident** when a binding skips continuously for `skip_after`; it never pages.
 - **Setup incident** when a scenario marks its result as a setup need (`Context.Need`,
-  `Context.Blocked`): a connection, a tenant setting provisioning could not write, webhook
-  silence. It is deterministic and an operator's to fix, so it opens on first sight, is repeated
-  only by the digest (which names every outstanding need) and recovers as `SETUP COMPLETE`. A
+  `Context.Blocked`): a connection, a tenant setting provisioning could not write or could not
+  read back, webhook silence. It is deterministic and an operator's to fix, so it opens on first
+  sight and never pages; the reports list it. A
   run that fails on the API changes nothing about it; a run that judges the other class
-  (setup need against product failure) reclassifies the incident in place and announces the new
-  severity, never a recovery. `Context.SkipForSetup` is a skip that leaves an open incident open and
+  (setup need against product failure) reclassifies the incident in place: a failure is announced,
+  a setup need goes quiet, and the recovery comes only for an incident that paged. `Context.SkipForSetup` is a skip that leaves an open incident open and
   quiet, recording what the binding waits on beside its verdict, and never becomes a coverage
   incident; a pass resolves it and a judgement of the other class reclassifies it. An incident is
   narrated by its verdict, the run that last judged it (step, lines, ids): a retried announcement

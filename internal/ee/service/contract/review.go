@@ -3,9 +3,11 @@ package contract
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -280,6 +282,18 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 		result.ToCheck.Promises++
 		result.ToCheck.Total++
 	}
+	checks := c.reviewChecks(&result, promises)
+	for _, check := range checks {
+		switch check.Step {
+		case stepCharges:
+			result.ToCheck.Charges++
+		case stepPromises:
+			result.ToCheck.Promises++
+		case stepTerms:
+			result.ToCheck.Terms++
+		}
+		result.ToCheck.Total++
+	}
 
 	return &dto.ContractReviewResponse{
 		ContractID:        contract.ID(),
@@ -291,7 +305,84 @@ func (c *contractIngestService) reviewView(ctx context.Context, contract *domain
 		ProductMatches:    matches,
 		Promises:          promises,
 		SuggestedPromises: suggested,
+		Checks:            checks,
 	}, nil
+}
+
+// reviewChecks lists what does not add up across the reviewed contract: charges that miss the contract value, a
+// charge invoiced at a cadence the term does not divide into, a promise outside the term, and a stated end date the
+// term length contradicts. Each needs the values it compares; a missing one skips the check.
+func (c *contractIngestService) reviewChecks(r *extraction.Result, promises []dto.ContractReviewPromise) []dto.ContractReviewCheck {
+	checks := []dto.ContractReviewCheck{}
+	termMonths, monthsOK := c.parseInt(r.Term.TermMonths.Value)
+	monthsOK = monthsOK && termMonths > 0
+	termStart, startOK := c.parseDate(r.Term.EffectiveDate.Value)
+	termEnd, endOK := c.parseDate(r.Derived.EndDate.Value)
+
+	if want, err := decimal.NewFromString(r.ContractValue.Value); err == nil && monthsOK {
+		total, priced := decimal.Zero, true
+		for _, ch := range r.Charges {
+			if ch.Removed {
+				continue
+			}
+			v, err := decimal.NewFromString(c.chargeValue(ch, termMonths))
+			if err != nil {
+				priced = false
+				break
+			}
+			total = total.Add(v)
+		}
+		if priced && !total.Equal(want) {
+			checks = append(checks, dto.ContractReviewCheck{Step: stepCharges, Path: "contract_value",
+				Message: fmt.Sprintf("The charges come to %s over the term, not the contract value of %s.", total, want)})
+		}
+	}
+
+	for i, ch := range r.Charges {
+		if ch.Removed || ch.Kind != contractagent.ChargeKindRecurringFixed || !monthsOK {
+			continue
+		}
+		every := types.MonthsPerPeriod(types.BillingPeriod(lo.CoalesceOrEmpty(ch.BillingPeriod.Value, ch.AmountPeriod.Value)))
+		if every > 0 && termMonths%every != 0 {
+			checks = append(checks, dto.ContractReviewCheck{Step: stepCharges, Path: fmt.Sprintf("charges[%d].billing_period", i),
+				Message: fmt.Sprintf("“%s” is invoiced every %d months, which does not divide the %d-month term.", ch.Name.Value, every, termMonths)})
+		}
+	}
+
+	if startOK && endOK {
+		for i, p := range promises {
+			from, to, ok := c.promisePeriod(p, termStart)
+			if ok && (from.Before(termStart) || to.After(termEnd)) {
+				checks = append(checks, dto.ContractReviewCheck{Step: stepPromises, Path: fmt.Sprintf("promises[%d]", i),
+					Message: fmt.Sprintf("“%s” falls outside the contract term, %s to %s.", lo.CoalesceOrEmpty(p.Name, p.ProductName), termStart.Format(dateLayout), termEnd.Format(dateLayout))})
+			}
+		}
+	}
+
+	if stated, ok := c.parseDate(r.Term.EndDate.Value); ok && endOK && !stated.Equal(termEnd) {
+		checks = append(checks, dto.ContractReviewCheck{Step: stepTerms, Path: "term.term_months",
+			Message: fmt.Sprintf("The contract states an end date of %s, but a %d-month term from %s ends on %s.", stated.Format(dateLayout), termMonths, termStart.Format(dateLayout), termEnd.Format(dateLayout))})
+	}
+	return checks
+}
+
+// promisePeriod is when a promise is delivered: its delivery date, its service period, or its duration from the term
+// start, e.g. 6 months from 2026-11-01 is 2026-11-01 to 2027-04-30.
+func (c *contractIngestService) promisePeriod(p dto.ContractReviewPromise, termStart time.Time) (time.Time, time.Time, bool) {
+	if delivered, ok := c.parseDate(p.DeliveryDate); ok {
+		return delivered, delivered, true
+	}
+	switch p.ServiceDurationUnit {
+	case durationDay:
+		return termStart, termStart.AddDate(0, 0, p.ServiceDuration-1), p.ServiceDuration > 0
+	case durationMonth:
+		return termStart, types.AddMonthsClamped(termStart, p.ServiceDuration).AddDate(0, 0, -1), p.ServiceDuration > 0
+	case durationYear:
+		return termStart, types.AddMonthsClamped(termStart, 12*p.ServiceDuration).AddDate(0, 0, -1), p.ServiceDuration > 0
+	}
+	from, fromOK := c.parseDate(p.ServiceStart)
+	to, toOK := c.parseDate(p.ServiceEnd)
+	return from, to, fromOK && toOK
 }
 
 func (c *contractIngestService) productMatches(ctx context.Context, contractID string, charges []extraction.Charge) map[string]*dto.ContractProductMatch {
@@ -456,7 +547,7 @@ func (c *contractIngestService) chargePromises(r *extraction.Result, matches map
 			case startOK && date(ch.ServiceEnd, "") != "":
 				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, ch.ServiceEnd.Value
 			case startOK && monthsOK:
-				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, c.addMonths(start, n).AddDate(0, 0, -1).Format(dateLayout)
+				p.ServiceStart, p.ServiceEnd = ch.ServiceStart.Value, types.AddMonthsClamped(start, n).AddDate(0, 0, -1).Format(dateLayout)
 			case monthsOK:
 				p.ServiceDuration, p.ServiceDurationUnit = c.duration(n)
 			case termOK:
@@ -519,8 +610,8 @@ func (c *contractIngestService) chargeValue(ch extraction.Charge, termMonths int
 	if err != nil {
 		return ""
 	}
-	quotedOver, ok := c.periodMonths(ch.AmountPeriod.Value)
-	if ch.Kind == contractagent.ChargeKindRecurringFixed && ok && termMonths > 0 {
+	quotedOver := types.MonthsPerPeriod(types.BillingPeriod(ch.AmountPeriod.Value))
+	if ch.Kind == contractagent.ChargeKindRecurringFixed && quotedOver > 0 && termMonths > 0 {
 		amount = amount.Mul(decimal.NewFromInt(int64(termMonths))).Div(decimal.NewFromInt(int64(quotedOver)))
 	}
 	return amount.Round(2).String()

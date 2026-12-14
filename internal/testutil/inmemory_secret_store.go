@@ -202,6 +202,26 @@ func (s *InMemorySecretStore) UpdateLastUsed(ctx context.Context, id string) err
 	return s.InMemoryStore.Update(ctx, id, secret)
 }
 
+func (s *InMemorySecretStore) UpdateAllowedCIDRs(ctx context.Context, id string, cidrs []string) (*secret.Secret, error) {
+	sec, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if sec.TenantID != types.GetTenantID(ctx) ||
+		sec.EnvironmentID != types.GetEnvironmentID(ctx) ||
+		sec.Type != types.SecretTypePrivateKey ||
+		sec.Status != types.StatusPublished {
+		return nil, ierr.NewError("API key not found").
+			WithHint("API key not found").
+			Mark(ierr.ErrNotFound)
+	}
+	sec.AllowedCIDRs = cidrs
+	if err := s.InMemoryStore.Update(ctx, id, sec); err != nil {
+		return nil, err
+	}
+	return sec, nil
+}
+
 // Clear clears the secret store
 func (s *InMemorySecretStore) Clear() {
 	s.InMemoryStore.Clear()

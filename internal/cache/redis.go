@@ -156,6 +156,20 @@ func (c *redisCacheImpl) GetBulk(ctx context.Context, keys []string) (map[string
 	return found, missing
 }
 
+func (c *redisCacheImpl) Incr(ctx context.Context, key string, ttl time.Duration) (int64, error) {
+	if c == nil || !c.IsEnabled() {
+		return 0, errors.New("redis cache disabled")
+	}
+	redisKey := c.GetRedisKey(key)
+	pipe := c.client.TxPipeline()
+	pipe.SetNX(ctx, redisKey, 0, ttl)
+	incr := pipe.Incr(ctx, redisKey)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, err
+	}
+	return incr.Val(), nil
+}
+
 // Set adds a value to the cache with the specified expiration
 func (c *redisCacheImpl) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) {
 	if c == nil || !c.IsEnabled() {
@@ -380,6 +394,19 @@ func (c *redisCacheImpl) ForceCacheDelete(ctx context.Context, key string) {
 	}
 }
 
+func (c *redisCacheImpl) DeleteBulk(ctx context.Context, keys []string) {
+	if c == nil || !c.IsEnabled() || len(keys) == 0 {
+		return
+	}
+	pipe := c.client.Pipeline()
+	for _, key := range keys {
+		pipe.Unlink(ctx, c.GetRedisKey(key))
+	}
+	if _, err := pipe.Exec(ctx); err != nil {
+		c.log.Error(ctx, "Redis UNLINK error", "keys", len(keys), "error", err)
+	}
+}
+
 var errRedisUnavailable = errors.New("redis is not available")
 
 func (c *redisCacheImpl) HSetIncrementBulk(ctx context.Context, items []HashIncrement) error {
@@ -418,4 +445,46 @@ func (c *redisCacheImpl) SetMaxBulk(ctx context.Context, items []MaxScore) error
 		return fmt.Errorf("redis sorted-set maxima: %w", err)
 	}
 	return nil
+}
+
+func (c *redisCacheImpl) GetHashBulk(ctx context.Context, keys []string) ([]map[string]string, error) {
+	if c == nil || c.client == nil {
+		return nil, errRedisUnavailable
+	}
+	pipe := c.client.Pipeline()
+	cmds := make([]*redis.MapStringStringCmd, len(keys))
+	for i, key := range keys {
+		cmds[i] = pipe.HGetAll(ctx, c.GetRedisKey(key))
+	}
+	if _, err := pipe.Exec(ctx); err != nil && err != redis.Nil {
+		return nil, fmt.Errorf("redis hashes: %w", err)
+	}
+	hashes := make([]map[string]string, len(keys))
+	for i, cmd := range cmds {
+		hashes[i] = cmd.Val()
+	}
+	return hashes, nil
+}
+
+func (c *redisCacheImpl) GetMaxBulk(ctx context.Context, keys []string) ([]map[string]float64, error) {
+	if c == nil || c.client == nil {
+		return nil, errRedisUnavailable
+	}
+	pipe := c.client.Pipeline()
+	cmds := make([]*redis.ZSliceCmd, len(keys))
+	for i, key := range keys {
+		cmds[i] = pipe.ZRangeWithScores(ctx, c.GetRedisKey(key), 0, -1)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && err != redis.Nil {
+		return nil, fmt.Errorf("redis sorted sets: %w", err)
+	}
+	sets := make([]map[string]float64, len(keys))
+	for i, cmd := range cmds {
+		sets[i] = make(map[string]float64, len(cmd.Val()))
+		for _, z := range cmd.Val() {
+			member, _ := z.Member.(string)
+			sets[i][member] = z.Score
+		}
+	}
+	return sets, nil
 }

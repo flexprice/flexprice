@@ -341,7 +341,7 @@ func NewBillingPeriodGrid(anchor time.Time, period BillingPeriod, unit int, tz s
 			).
 			Mark(ierr.ErrValidation)
 	}
-	if period != BILLING_PERIOD_DAILY && period != BILLING_PERIOD_WEEKLY && monthsPerPeriod(period) == 0 {
+	if period != BILLING_PERIOD_DAILY && period != BILLING_PERIOD_WEEKLY && MonthsPerPeriod(period) == 0 {
 		return nil, ierr.NewError("invalid billing period type").
 			WithHint("Invalid billing period type").
 			WithReportableDetails(
@@ -370,14 +370,14 @@ func (g billingPeriodGrid) billingDateAtIndex(k int) time.Time {
 	// So we clamp the day to the last day of the target month
 	// Possible only for months because they are of uneven number of days
 	// Not possible for weeks or any other cadence
-	return addMonthsClamped(g.anchor, k*g.unit*monthsPerPeriod(g.period))
+	return AddMonthsClamped(g.anchor, k*g.unit*MonthsPerPeriod(g.period))
 }
 
 // periodIndexAfter returns the smallest k whose billing date is strictly after t.
 func (g billingPeriodGrid) periodIndexAfter(t time.Time) int {
 	// Estimate k, then correct it: step back until dateAt(k) <= t, then forward to the first dateAt(k) > t.
 	var k int
-	if months := g.unit * monthsPerPeriod(g.period); months > 0 {
+	if months := g.unit * MonthsPerPeriod(g.period); months > 0 {
 		k = ((t.Year()-g.anchor.Year())*12 + int(t.Month()) - int(g.anchor.Month())) / months
 	} else {
 		k = int(t.Sub(g.anchor).Hours()/24) / (g.unit * lo.Ternary(g.period == BILLING_PERIOD_WEEKLY, 7, 1))
@@ -396,7 +396,7 @@ func (g billingPeriodGrid) periodIndexAfter(t time.Time) int {
 	return k
 }
 
-func monthsPerPeriod(period BillingPeriod) int {
+func MonthsPerPeriod(period BillingPeriod) int {
 	switch period {
 	case BILLING_PERIOD_MONTHLY:
 		return 1
@@ -411,8 +411,8 @@ func monthsPerPeriod(period BillingPeriod) int {
 	return 0
 }
 
-// addMonthsClamped moves t by n months, keeping its day-of-month but clamping it to the target month's end.
-func addMonthsClamped(t time.Time, n int) time.Time {
+// AddMonthsClamped moves t by n months, keeping its day-of-month but clamping it to the target month's end.
+func AddMonthsClamped(t time.Time, n int) time.Time {
 	y, m, d := t.Date()
 	h, mi, sec := t.Clock()
 

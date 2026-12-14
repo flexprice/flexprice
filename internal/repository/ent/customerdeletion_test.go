@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/lib/pq"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -244,4 +245,44 @@ func TestCustomerDeletionReusedExternalIDAccepted(t *testing.T) {
 	got, err := repo.GetByExternalID(ctx, "acme-1")
 	require.NoError(t, err)
 	assert.Equal(t, "cdr_2", got.ID)
+}
+
+func TestCustomerDeletionListAndCount(t *testing.T) {
+	ctx, repo := newCustomerDeletionTestRepository(t)
+
+	for _, id := range []string{"1", "2", "3"} {
+		request, categories := cdrFixture(ctx, "cdr_"+id, "cust_"+id, "acme-"+id)
+		require.NoError(t, repo.Create(ctx, request, categories))
+	}
+	require.NoError(t, repo.UpdateState(ctx, "cdr_3", types.CustomerDeletionStateSuppressed, types.CustomerDeletionStateRedacting))
+
+	all, err := repo.List(ctx, types.NewCustomerDeletionFilter())
+	require.NoError(t, err)
+	assert.Len(t, all, 3)
+
+	filter := types.NewCustomerDeletionFilter()
+	filter.States = []types.CustomerDeletionState{types.CustomerDeletionStateRedacting}
+	redacting, err := repo.List(ctx, filter)
+	require.NoError(t, err)
+	require.Len(t, redacting, 1)
+	assert.Equal(t, "cdr_3", redacting[0].ID)
+
+	paged := types.NewCustomerDeletionFilter()
+	paged.Limit = lo.ToPtr(2)
+	page, err := repo.List(ctx, paged)
+	require.NoError(t, err)
+	assert.Len(t, page, 2)
+	total, err := repo.Count(ctx, paged)
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+
+	grouped, err := repo.ListCategoriesByRequestIDs(ctx, []string{"cdr_1", "cdr_2"})
+	require.NoError(t, err)
+	assert.Len(t, grouped["cdr_1"], 1)
+	assert.Len(t, grouped["cdr_2"], 1)
+
+	otherCtx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "other_tenant"), "cdr_env")
+	other, err := repo.List(otherCtx, types.NewCustomerDeletionFilter())
+	require.NoError(t, err)
+	assert.Empty(t, other)
 }

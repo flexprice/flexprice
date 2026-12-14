@@ -81,6 +81,15 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListCustomerDeletionRequestsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/CustomerDeletionRequestResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
   ListCustomersResponse:
     description: Response object for listing customers with pagination
     properties:
@@ -877,6 +886,13 @@ definitions:
         $ref: '#/definitions/types.Status'
       updated_at:
         type: string
+    type: object
+  ActivateContractRequest:
+    properties:
+      term_start:
+        type: string
+    required:
+    - term_start
     type: object
   ActivateDraftSubscriptionRequest:
     properties:
@@ -1747,6 +1763,46 @@ definitions:
     - type
     - value
     type: object
+  ChangeCustomerBillingEntityRequest:
+    properties:
+      billing_entity_id:
+        description: billing_entity_id is the billing entity that bills the customer
+          from now on
+        type: string
+      reassign_tax_rates:
+        description: reassign_tax_rates replaces the customer's tax rates with the
+          new entity's auto-apply default rates; existing rates are kept when false
+        type: boolean
+    required:
+    - billing_entity_id
+    type: object
+  ChangeCustomerBillingEntityResponse:
+    properties:
+      changed:
+        description: changed is false when the customer already belongs to the target
+          entity
+        type: boolean
+      child_customer_ids:
+        description: child_customer_ids are the customers billed through this one
+          (grouped or invoicing children) that move with it
+        items:
+          type: string
+        type: array
+      customer:
+        $ref: '#/definitions/CustomerResponse'
+      from_billing_entity_id:
+        type: string
+      moved_draft_invoice_count:
+        description: moved_draft_invoice_count counts the drafts, across the customer
+          and its children, that move to the target entity
+        type: integer
+      to_billing_entity_id:
+        type: string
+      warnings:
+        items:
+          type: string
+        type: array
+    type: object
   ChangedAddonAssociation:
     properties:
       addon_id:
@@ -2370,6 +2426,10 @@ definitions:
           $ref: '#/definitions/CreateContractChargeRequest'
         minItems: 1
         type: array
+      contract_value:
+        description: ContractValue is the agreed total; the performance obligations'
+          allocations must add up to it. Omitted means 0.
+        type: string
       currency:
         type: string
       customer:
@@ -2403,15 +2463,22 @@ definitions:
       term_start:
         type: string
       timezone:
-        description: Timezone is the IANA timezone the contract, its customer and
-          subscription bill in.
+        description: |-
+          Timezone is the IANA timezone the contract, its customer and subscription bill in.
+          Omit to use the customer's timezone, else UTC.
         type: string
     required:
     - charges
     - currency
     - term_end
     - term_start
-    - timezone
+    type: object
+  ComputeInvoiceResponse:
+    properties:
+      invoice:
+        $ref: '#/definitions/InvoiceResponse'
+      skipped:
+        type: boolean
     type: object
   ConfigurationDetails:
     properties:
@@ -2463,6 +2530,8 @@ definitions:
         type: array
       contract_status:
         $ref: '#/definitions/types.ContractStatus'
+      contract_value:
+        type: string
       created_at:
         type: string
       currency:
@@ -2500,6 +2569,15 @@ definitions:
       term_start:
         type: string
       updated_at:
+        type: string
+    type: object
+  ContractReviewCheck:
+    properties:
+      message:
+        type: string
+      path:
+        type: string
+      step:
         type: string
     type: object
   ContractReviewCustomer:
@@ -2588,6 +2666,12 @@ definitions:
     type: object
   ContractReviewResponse:
     properties:
+      checks:
+        description: Checks are what does not add up across the contract, each counted
+          in to_check under its step.
+        items:
+          $ref: '#/definitions/ContractReviewCheck'
+        type: array
       confirmed:
         items:
           type: string
@@ -2858,6 +2942,10 @@ definitions:
     type: object
   CreateAPIKeyRequest:
     properties:
+      allowed_cidrs:
+        items:
+          type: string
+        type: array
       expires_at:
         type: string
       name:
@@ -3909,6 +3997,8 @@ definitions:
       recognition_method:
         $ref: '#/definitions/types.RecognitionMethod'
       service_end:
+        description: ServiceEnd is required except for point_in_time, which is delivered
+          on its service_start when omitted.
         type: string
       service_start:
         type: string
@@ -4161,6 +4251,10 @@ definitions:
     properties:
       connection_id:
         type: string
+      email_config:
+        allOf:
+        - $ref: '#/definitions/types.ExportEmailConfig'
+        description: Run recipients; daily, weekly, monthly, manual only.
       enabled:
         type: boolean
       entity_type:
@@ -4168,17 +4262,40 @@ definitions:
       interval:
         allOf:
         - $ref: '#/definitions/types.ScheduledTaskInterval'
-        description: 'Note: "custom" is excluded from API (internal testing only)'
         enum:
         - hourly
         - daily
+        - weekly
+        - monthly
+        - manual
       job_config:
         $ref: '#/definitions/types.S3JobConfig'
+      name:
+        type: string
+      origin:
+        allOf:
+        - $ref: '#/definitions/types.ExportOrigin'
+        description: Defaults to console.
+        enum:
+        - console
+        - customers_page
+      run_now:
+        description: Manual exports only; starts a run right after creation.
+        type: boolean
+      run_window:
+        allOf:
+        - $ref: '#/definitions/ExportRunWindow'
+        description: Window for the run_now run.
+      schedule:
+        $ref: '#/definitions/types.ExportSchedule'
+      source_config:
+        allOf:
+        - $ref: '#/definitions/types.ExportSourceConfig'
+        description: Report and analytics_view sources; customer_filter for allowed
+          entity types.
     required:
-    - connection_id
     - entity_type
     - interval
-    - job_config
     type: object
   CreateSubscriptionEntitlementGrantRequest:
     properties:
@@ -5206,10 +5323,8 @@ definitions:
     type: object
   DeleteEventsResponse:
     properties:
-      deleted_events:
-        type: integer
-      deleted_meter_usage_rows:
-        type: integer
+      request_id:
+        type: string
     type: object
   DeletePriceRequest:
     properties:
@@ -5501,6 +5616,53 @@ definitions:
       timestamp:
         type: string
     type: object
+  EventDeletionStatusResponse:
+    properties:
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      deleted_events:
+        type: integer
+        x-nullable: true
+      deleted_meter_usage_rows:
+        type: integer
+        x-nullable: true
+      event_ids_count:
+        type: integer
+      external_customer_ids:
+        items:
+          type: string
+        type: array
+      failed_at:
+        type: string
+      failure_reason:
+        type: string
+      feature_ids:
+        items:
+          type: string
+        type: array
+      last_error:
+        type: string
+      period_end:
+        type: string
+      period_start:
+        type: string
+      recheck:
+        $ref: '#/definitions/types.EventDeletionRecheck'
+      request_id:
+        type: string
+      skip_payload:
+        type: boolean
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/types.EventDeletionStatus'
+      step:
+        $ref: '#/definitions/types.EventDeletionStep'
+    type: object
   ExecuteInvoiceModifyRequest:
     properties:
       line_item_params:
@@ -5541,6 +5703,23 @@ definitions:
     properties:
       plan_change:
         $ref: '#/definitions/PlanChangeScheduleResult'
+    type: object
+  ExportEmailCapability:
+    properties:
+      available:
+        type: boolean
+      max_recipients:
+        type: integer
+    type: object
+  ExportRunWindow:
+    properties:
+      end_time:
+        type: string
+      start_time:
+        type: string
+    required:
+    - end_time
+    - start_time
     type: object
   FXRateResponse:
     properties:
@@ -7022,6 +7201,49 @@ definitions:
         description: voided_at is the timestamp when this invoice was voided or cancelled
         type: string
     type: object
+  InvoicingScheduleMonth:
+    properties:
+      invoiced:
+        type: string
+      period:
+        description: YYYY-MM
+        type: string
+      upcoming:
+        type: string
+      void:
+        type: string
+    type: object
+  InvoicingScheduleRequest:
+    properties:
+      contract_ids:
+        items:
+          type: string
+        type: array
+      currency:
+        type: string
+      period_end:
+        description: YYYY-MM, at most 36 months from period_start
+        type: string
+      period_start:
+        description: YYYY-MM
+        type: string
+      subscription_ids:
+        items:
+          type: string
+        type: array
+    required:
+    - currency
+    - period_end
+    - period_start
+    type: object
+  InvoicingScheduleResponse:
+    properties:
+      months:
+        description: one per requested period, in order
+        items:
+          $ref: '#/definitions/InvoicingScheduleMonth'
+        type: array
+    type: object
   JournalEntryResponse:
     properties:
       accounting_period_id:
@@ -7036,6 +7258,8 @@ definitions:
         type: string
       customer_id:
         type: string
+      entry_status:
+        $ref: '#/definitions/types.JournalEntryStatus'
       event_type:
         $ref: '#/definitions/types.JournalEventType'
       id:
@@ -7367,6 +7591,31 @@ definitions:
         items:
           $ref: '#/definitions/ViewResponse'
         type: array
+    type: object
+  ManualBalanceDebitRequest:
+    properties:
+      credits:
+        description: credits is the number of credits to debit from the wallet
+        type: string
+      description:
+        description: description to add any specific details about the transaction
+        type: string
+      idempotency_key:
+        description: idempotency_key is a unique key for the transaction
+        type: string
+      metadata:
+        allOf:
+        - $ref: '#/definitions/types.Metadata'
+        description: metadata is a map of key-value pairs to store any additional
+          information about the transaction
+      transaction_reason:
+        allOf:
+        - $ref: '#/definitions/types.TransactionReason'
+        description: transaction_reason is the reason for the transaction
+    required:
+    - credits
+    - idempotency_key
+    - transaction_reason
     type: object
   MatchedMeter:
     properties:
@@ -7703,30 +7952,19 @@ definitions:
       voided_at:
         type: string
     type: object
-  PerformanceObligationAssociationResponse:
-    properties:
-      created_at:
-        type: string
-      entity_id:
-        type: string
-      entity_type:
-        $ref: '#/definitions/types.RevRecEntityType'
-      id:
-        type: string
-    type: object
   PerformanceObligationResponse:
     properties:
       allocated_amount:
         type: string
       amortization_method:
         $ref: '#/definitions/types.AmortizationMethod'
-      associations:
-        items:
-          $ref: '#/definitions/PerformanceObligationAssociationResponse'
-        type: array
       contract_id:
         type: string
       created_at:
+        type: string
+      earned_to_date:
+        description: EarnedToDate is the revenue its posted (draft and finalized)
+          journal entries recognized; previews are left out.
         type: string
       id:
         type: string
@@ -8180,6 +8418,15 @@ definitions:
         description: NotifyCustomer lets Razorpay SMS/email the payment link to the
           customer.
         type: boolean
+    type: object
+  RecognizeRevenueRequest:
+    properties:
+      as_of:
+        type: string
+      contract_id:
+        type: string
+      customer_id:
+        type: string
     type: object
   RefundResponse:
     properties:
@@ -8676,6 +8923,33 @@ definitions:
         description: actual + pending + scheduled
         type: string
     type: object
+  RevenueRecognitionRunResponse:
+    properties:
+      closed_at:
+        type: string
+      last_error:
+        type: string
+      run_id:
+        type: string
+      started_at:
+        type: string
+      status:
+        $ref: '#/definitions/RevenueRecognitionRunStatus'
+      workflow_id:
+        type: string
+    type: object
+  RevenueRecognitionRunStatus:
+    enum:
+    - queued
+    - running
+    - completed
+    - failed
+    type: string
+    x-enum-varnames:
+    - RevenueRecognitionRunStatusQueued
+    - RevenueRecognitionRunStatusRunning
+    - RevenueRecognitionRunStatusCompleted
+    - RevenueRecognitionRunStatusFailed
   RollforwardRequest:
     properties:
       accounts:
@@ -8688,6 +8962,7 @@ definitions:
           type: string
         type: array
       currency:
+        description: defaults to the currency with the most entries
         type: string
       customer_ids:
         items:
@@ -8720,11 +8995,18 @@ definitions:
           then'
         type: string
     required:
-    - currency
     - period_start
     type: object
   RollforwardResponse:
     properties:
+      currencies:
+        description: every currency with entries, most entries first
+        items:
+          type: string
+        type: array
+      currency:
+        description: the currency reported
+        type: string
       items:
         description: per period, account and group; empty without group_by
         items:
@@ -8857,12 +9139,22 @@ definitions:
       status:
         $ref: '#/definitions/types.RecurringPaymentStatus'
     type: object
+  ScheduledTaskCapabilitiesResponse:
+    properties:
+      customer_filter:
+        description: CustomerFilter is true when customer_filter exports are enabled.
+        type: boolean
+      email:
+        $ref: '#/definitions/ExportEmailCapability'
+    type: object
   ScheduledTaskResponse:
     properties:
       connection_id:
         type: string
       created_at:
         type: string
+      email_config:
+        $ref: '#/definitions/types.ExportEmailConfig'
       enabled:
         type: boolean
       entity_type:
@@ -8874,12 +9166,32 @@ definitions:
       interval:
         allOf:
         - $ref: '#/definitions/types.ScheduledTaskInterval'
-        description: 'Note: "custom" is excluded from API docs'
         enum:
         - hourly
         - daily
+        - weekly
+        - monthly
+        - manual
       job_config:
         $ref: '#/definitions/types.S3JobConfig'
+      managed_copy:
+        type: boolean
+      name:
+        type: string
+      origin:
+        allOf:
+        - $ref: '#/definitions/types.ExportOrigin'
+        enum:
+        - console
+        - customers_page
+      run:
+        allOf:
+        - $ref: '#/definitions/TriggerForceRunResponse'
+        description: Set on create when run_now started a run.
+      schedule:
+        $ref: '#/definitions/types.ExportSchedule'
+      source_config:
+        $ref: '#/definitions/types.ExportSourceConfig'
       status:
         type: string
       tenant_id:
@@ -8889,6 +9201,10 @@ definitions:
     type: object
   SecretResponse:
     properties:
+      allowed_cidrs:
+        items:
+          type: string
+        type: array
       created_at:
         type: string
       display_id:
@@ -11028,6 +11344,7 @@ definitions:
         description: '"custom" or "automatic"'
         type: string
       start_time:
+        description: Omitted when the run computes its own window.
         type: string
       workflow_id:
         type: string
@@ -11038,6 +11355,24 @@ definitions:
         description: BillOn within a second after a billing period edge is taken as
           that edge.
         type: string
+    type: object
+  TriggerSubscriptionWorkflowResponse:
+    properties:
+      message:
+        type: string
+      run_id:
+        type: string
+      workflow_id:
+        type: string
+    type: object
+  UpdateAPIKeyRequest:
+    properties:
+      allowed_cidrs:
+        items:
+          type: string
+        type: array
+    required:
+    - allowed_cidrs
     type: object
   UpdateAddonRequest:
     properties:
@@ -11171,7 +11506,8 @@ definitions:
         maxLength: 10
         type: string
       billing_entity_id:
-        description: billing_entity_id cannot be changed; sending it is rejected
+        description: billing_entity_id cannot be changed here; sending it is rejected.
+          Use POST /customers/{id}/billing-entity
         type: string
       contact:
         description: contact is the updated contact number for the customer (e.g.
@@ -11478,10 +11814,16 @@ definitions:
     type: object
   UpdateScheduledTaskRequest:
     properties:
+      email_config:
+        allOf:
+        - $ref: '#/definitions/types.ExportEmailConfig'
+        description: Absent keeps; empty clears; daily/weekly/monthly/manual only.
       enabled:
         type: boolean
-    required:
-    - enabled
+      name:
+        type: string
+      schedule:
+        $ref: '#/definitions/types.ExportSchedule'
     type: object
   UpdateServiceAccountRequest:
     properties:
@@ -12346,6 +12688,7 @@ definitions:
           type: string
         type: array
       currency:
+        description: defaults to the currency with the most entries
         type: string
       customer_ids:
         items:
@@ -12376,13 +12719,26 @@ definitions:
         items:
           type: string
         type: array
+      subscription_ids:
+        description: SubscriptionIDs keeps what the subscriptions' invoices and credit
+          notes posted; contract revenue is not by subscription.
+        items:
+          type: string
+        type: array
     required:
-    - currency
     - period_end
     - period_start
     type: object
   WaterfallResponse:
     properties:
+      currencies:
+        description: every currency with entries, most entries first
+        items:
+          type: string
+        type: array
+      currency:
+        description: the currency reported
+        type: string
       items:
         items:
           $ref: '#/definitions/WaterfallRow'
@@ -12656,6 +13012,10 @@ definitions:
         items:
           type: string
         type: array
+      total_amount:
+        description: TotalAmount is what the charge bills over the whole term, rounded
+          to the currency.
+        type: string
     type: object
   extraction.MatchCandidate:
     properties:
@@ -14145,6 +14505,7 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
+    - 7200000000000
     - 3600000000000
     - 604800000000000
     properties:
@@ -14154,6 +14515,7 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
+    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
     - CollectionsPaidWindow
   types.DurationUnit:
@@ -16095,6 +16457,9 @@ definitions:
     - credit_usage
     - usage_analytics
     - revenue_facts
+    - report
+    - analytics_view
+    - customers
     type: string
     x-enum-varnames:
     - ScheduledTaskEntityTypeEvents
@@ -16105,22 +16470,23 @@ definitions:
     - ScheduledTaskEntityTypeCreditUsage
     - ScheduledTaskEntityTypeUsageAnalytics
     - ScheduledTaskEntityTypeRevenueFacts
+    - ScheduledTaskEntityTypeReport
+    - ScheduledTaskEntityTypeAnalyticsView
+    - ScheduledTaskEntityTypeCustomers
   types.ScheduledTaskInterval:
     enum:
-    - 15MIN
-    - 30MIN
-    - custom
     - hourly
     - daily
+    - weekly
+    - monthly
+    - manual
     type: string
-    x-enum-comments:
-      ScheduledTaskIntervalCustom: 10 minutes for testing
     x-enum-varnames:
-    - ScheduledTaskIntervalEvery15Minutes
-    - ScheduledTaskIntervalEvery30Minutes
-    - ScheduledTaskIntervalCustom
     - ScheduledTaskIntervalHourly
     - ScheduledTaskIntervalDaily
+    - ScheduledTaskIntervalWeekly
+    - ScheduledTaskIntervalMonthly
+    - ScheduledTaskIntervalManual
   types.SecretProvider:
     enum:
     - flexprice
@@ -17568,6 +17934,10 @@ definitions:
         type: array
       end_time:
         type: string
+      entry_statuses:
+        items:
+          $ref: '#/definitions/types.JournalEntryStatus'
+        type: array
       event_types:
         items:
           $ref: '#/definitions/types.JournalEventType'
@@ -17612,6 +17982,10 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.Status'
+      subscription_ids:
+        items:
+          type: string
+        type: array
     type: object
   meter.Aggregation:
     properties:
@@ -18342,6 +18716,100 @@ definitions:
     x-enum-varnames:
     - EmailTypeInvoice
     - EmailTypeInvoicePaymentReminder
+  types.EventDeletionRecheck:
+    properties:
+      checked_at:
+        type: string
+      reingested:
+        type: integer
+      survivors:
+        type: integer
+    type: object
+  types.EventDeletionStatus:
+    enum:
+    - DELETING
+    - COMPLETED
+    - FAILED
+    type: string
+    x-enum-varnames:
+    - EventDeletionStatusDeleting
+    - EventDeletionStatusCompleted
+    - EventDeletionStatusFailed
+  types.EventDeletionStep:
+    enum:
+    - WAITING
+    - RECORDING
+    - DELETING_METER_USAGE
+    - DELETING_EVENTS
+    - VERIFYING
+    - RECOMPUTING
+    - COMPLETING
+    - RECHECKING
+    - DONE
+    type: string
+    x-enum-varnames:
+    - EventDeletionStepWaiting
+    - EventDeletionStepRecording
+    - EventDeletionStepDeletingMeterUsage
+    - EventDeletionStepDeletingEvents
+    - EventDeletionStepVerifying
+    - EventDeletionStepRecomputing
+    - EventDeletionStepCompleting
+    - EventDeletionStepRechecking
+    - EventDeletionStepDone
+  types.ExportEmailConfig:
+    properties:
+      recipients:
+        items:
+          type: string
+        type: array
+    type: object
+  types.ExportOrigin:
+    enum:
+    - console
+    - customers_page
+    type: string
+    x-enum-varnames:
+    - ExportOriginConsole
+    - ExportOriginCustomersPage
+  types.ExportSchedule:
+    properties:
+      day_of_month:
+        description: Required for monthly.
+        maximum: 28
+        minimum: 1
+        type: integer
+      day_of_week:
+        description: Required for weekly; 0 is Sunday.
+        maximum: 6
+        minimum: 0
+        type: integer
+      hour:
+        maximum: 23
+        minimum: 0
+        type: integer
+      minute:
+        maximum: 59
+        minimum: 0
+        type: integer
+      timezone:
+        type: string
+    required:
+    - timezone
+    type: object
+  types.ExportSourceConfig:
+    properties:
+      customer_filter:
+        allOf:
+        - $ref: '#/definitions/types.CustomerFilter'
+        description: Limits the export to matching customers.
+      report_key:
+        type: string
+      report_params:
+        $ref: '#/definitions/types.ReportParams'
+      view_id:
+        type: string
+    type: object
   types.InstrumentDetails:
     properties:
       bank:
@@ -18352,6 +18820,25 @@ definitions:
         $ref: '#/definitions/types.PaymentAttemptMethod'
       wallet:
         $ref: '#/definitions/types.WalletDetails'
+    type: object
+  types.JournalEntryStatus:
+    enum:
+    - preview
+    - draft
+    - finalized
+    type: string
+    x-enum-varnames:
+    - JournalEntryStatusPreview
+    - JournalEntryStatusDraft
+    - JournalEntryStatusFinalized
+  types.ListResponse-dto_EventDeletionStatusResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/EventDeletionStatusResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
     type: object
   types.ListResponse-dto_WalletResponse:
     properties:
@@ -18434,6 +18921,47 @@ definitions:
     - ReminderToneFriendly
     - ReminderToneFirm
     - ReminderToneFinal
+  types.ReportParamFilter:
+    properties:
+      field:
+        type: string
+      op:
+        enum:
+        - eq
+        - in
+        type: string
+      value:
+        items:
+          type: string
+        type: array
+    type: object
+  types.ReportParams:
+    properties:
+      currency:
+        type: string
+      dimensions:
+        items:
+          type: string
+        type: array
+      filters:
+        items:
+          $ref: '#/definitions/types.ReportParamFilter'
+        type: array
+      grain:
+        enum:
+        - day
+        - week
+        - month
+        type: string
+      shape:
+        enum:
+        - timeseries
+        - breakdown
+        - scalar
+        type: string
+    required:
+    - shape
+    type: object
   types.UPIDetails:
     properties:
       vpa:
@@ -19916,6 +20444,7 @@ paths:
       summary: Query addons
       tags:
       - Addons
+      x-scope: read
   /alerts/search:
     post:
       consumes:
@@ -21769,14 +22298,63 @@ paths:
       tags:
       - Contracts
       x-scope: read
+  /contracts/{id}/activate:
+    post:
+      consumes:
+      - application/json
+      description: 'Use when a completed draft contract starts. Activates the contract
+        and its draft subscriptions from term_start, which must not be before the
+        term start it was completed with. With revenue recognition on, its performance
+        obligations follow asynchronously: active, or satisfied once their service
+        has ended.'
+      operationId: activateContract
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Term start
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ActivateContractRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ContractResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Activate contract
+      tags:
+      - Contracts
+      x-scope: write
   /contracts/{id}/complete-draft:
     post:
       consumes:
       - application/json
-      description: Use after reviewing a draft contract. Creates its subscription
+      description: 'Use after reviewing a draft contract. Creates its subscription
         from the charges, and the given performance obligations, as drafts. With activate
-        true, also activates the subscription; the contract and its performance obligations
-        follow it.
+        true, then activates the contract and its subscription; if activation fails
+        the contract stays a completed draft to activate again. With revenue recognition
+        on, its performance obligations follow asynchronously: active, or satisfied
+        once their service has ended.'
       operationId: completeContractDraft
       parameters:
       - description: Contract ID
@@ -23032,9 +23610,56 @@ paths:
       tags:
       - Customers
       x-scope: read
+  /customers/{id}/billing-entity:
+    post:
+      consumes:
+      - application/json
+      description: Use when a customer was created under the wrong billing entity.
+        Moves the customer, its grouped-invoicing children and their draft invoices
+        to the given entity; finalized, voided and skipped invoices keep their entity.
+        A customer billed through a parent is rejected; move the parent instead. Requires
+        billing entities to be enabled.
+      operationId: changeCustomerBillingEntity
+      parameters:
+      - description: Customer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Target billing entity
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ChangeCustomerBillingEntityRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ChangeCustomerBillingEntityResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Customer not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Change customer billing entity
+      tags:
+      - Customers
   /customers/{id}/deletion-request:
     get:
-      description: Use when checking the open deletion request of a customer.
+      description: Use when checking the open deletion request of a customer. Requires
+        Super Admin access; service-account credentials are rejected.
       operationId: getCustomerDeletionRequest
       parameters:
       - description: Customer ID
@@ -23053,6 +23678,12 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "404":
           description: Resource not found
           schema:
@@ -23336,6 +23967,82 @@ paths:
       summary: Get wallets by customer ID
       tags:
       - Wallets
+  /customers/deletion-requests:
+    get:
+      description: Use when reviewing deletion requests across customers, including
+        suppressed customers. Requires Super Admin access; service-account credentials
+        are rejected. Lists the current environment only.
+      operationId: listCustomerDeletionRequests
+      parameters:
+      - collectionFormat: multi
+        description: Filter by deletion state
+        in: query
+        items:
+          type: string
+        name: states
+        type: array
+      - collectionFormat: multi
+        description: Filter by customer IDs
+        in: query
+        items:
+          type: string
+        name: customer_ids
+        type: array
+      - description: Filter by subject reference
+        in: query
+        name: subject_ref
+        type: string
+      - description: Requested at or after (RFC3339)
+        in: query
+        name: start_time
+        type: string
+      - description: Requested at or before (RFC3339)
+        in: query
+        name: end_time
+        type: string
+      - description: Page size
+        in: query
+        name: limit
+        type: integer
+      - description: Page offset
+        in: query
+        name: offset
+        type: integer
+      - description: 'Sort field: created_at, updated_at, requested_at, state'
+        in: query
+        name: sort
+        type: string
+      - description: 'Sort order: asc or desc'
+        in: query
+        name: order
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListCustomerDeletionRequestsResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List customer deletion requests
+      tags:
+      - Customers
+      x-scope: read
   /customers/external/{external_id}:
     get:
       description: Use when resolving a customer by your app's id (e.g. from your
@@ -23374,7 +24081,8 @@ paths:
   /customers/external/{external_id}/deletion-request:
     get:
       description: Use when checking the open deletion request of a customer by your
-        own customer id.
+        own customer id. Requires Super Admin access; service-account credentials
+        are rejected.
       operationId: getCustomerDeletionRequestByExternalID
       parameters:
       - description: Customer external ID
@@ -23393,6 +24101,12 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Super Admin access required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "404":
           description: Resource not found
           schema:
@@ -23910,6 +24624,7 @@ paths:
       summary: Query entitlements
       tags:
       - Entitlements
+      x-scope: read
   /environments/{id}/clone:
     post:
       consumes:
@@ -24037,6 +24752,7 @@ paths:
       summary: Get usage analytics
       tags:
       - Events
+      x-scope: read
   /events/bulk:
     post:
       consumes:
@@ -24079,12 +24795,86 @@ paths:
       tags:
       - Events
   /events/delete:
+    get:
+      description: Lists event deletion requests of the current environment, newest
+        first, one item per request. A bulk request across several customers is one
+        item.
+      operationId: listEventDeletions
+      parameters:
+      - description: Filter by status
+        enum:
+        - DELETING
+        - COMPLETED
+        - FAILED
+        in: query
+        name: status
+        type: string
+      - description: Requests that include this customer
+        in: query
+        name: external_customer_id
+        type: string
+      - collectionFormat: multi
+        description: Requests scoped to any of these features (max 100)
+        in: query
+        items:
+          type: string
+        name: feature_ids
+        type: array
+      - description: Requests started at or after this time (RFC3339)
+        in: query
+        name: start_time
+        type: string
+      - description: Requests started before this time (RFC3339)
+        in: query
+        name: end_time
+        type: string
+      - description: Page size (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Page offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/types.ListResponse-dto_EventDeletionStatusResponse'
+        "400":
+          description: Invalid filter
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List event deletions
+      tags:
+      - Events
+      x-scope: read
     post:
       consumes:
       - application/json
-      description: Hard-deletes ingested events and the meter usage they produced
+      description: 'Hard-deletes ingested events and the meter usage they produced
         for the named customers and period, optionally narrowed by feature or by exact
-        event id. Refused when anything in scope has already been invoiced. Irreversible.
+        event id. Irreversible. The deletion is asynchronous: a 202 only means the
+        request was accepted and queued, and a schedule that runs every 30 minutes
+        picks it up; pickup can take longer behind other requests. Poll GET /events/delete/{request_id}
+        for the outcome. Synchronous refusals are an invalid request, a marketplace
+        customer, an already invoiced period, a manually edited draft invoice in the
+        period, a deletion already in progress, and replicated ClickHouse. A request
+        with more than 1,000,000 events (TOO_MANY_EVENTS) or an event shared with
+        a meter outside the request (MULTIPLE_METERS_PER_EVENT) is accepted, then
+        surfaces as FAILED with a failure_reason.'
       operationId: deleteEvents
       parameters:
       - description: Deletion scope
@@ -24096,16 +24886,13 @@ paths:
       produces:
       - application/json
       responses:
-        "200":
-          description: OK
-          headers:
-            X-Request-ID:
-              description: Identifies this deletion in deleted_events_logs
-              type: string
+        "202":
+          description: Accepted
           schema:
             $ref: '#/definitions/DeleteEventsResponse'
         "400":
-          description: Invalid request, or a guard refused the deletion
+          description: Invalid request, or a synchronous guard refused it (marketplace
+            customer, invoiced period, manually edited draft, replicated ClickHouse)
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "403":
@@ -24123,6 +24910,95 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Delete events
+      tags:
+      - Events
+      x-scope: delete
+  /events/delete/{request_id}:
+    get:
+      description: 'Returns the progress of an event deletion request. A new request
+        stays DELETING at step WAITING until a scheduled run picks it up. Runs start
+        every 30 minutes; pickup can take longer behind other requests. A FAILED request
+        carries a failure_reason: TOO_MANY_EVENTS or MULTIPLE_METERS_PER_EVENT. A
+        DELETING request with a last_error is skipped by the schedule until it is
+        retried.'
+      operationId: getEventDeletion
+      parameters:
+      - description: Deletion request id
+        in: path
+        name: request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/EventDeletionStatusResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: No deletion request with this id
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get event deletion status
+      tags:
+      - Events
+      x-scope: read
+  /events/delete/{request_id}/retry:
+    post:
+      description: Requeues a deletion request that is still deleting and recorded
+        a failure (last_error). It clears the failure; a later scheduled run picks
+        it up. A request without a recorded failure is already queued for the next
+        scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1
+        request that predates retry support is refused with 400; it is closed automatically
+        after an hour, then resubmit the deletion.
+      operationId: retryEventDeletion
+      parameters:
+      - description: Deletion request id
+        in: path
+        name: request_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/DeleteEventsResponse'
+        "400":
+          description: The request is completed or failed, or is a Phase 1 request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Caller lacks the capability, or is a service account
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: No deletion request with this id
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: The request has no recorded failure and is already queued for
+            the next scheduled run
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Retry event deletion
       tags:
       - Events
       x-scope: delete
@@ -24211,6 +25087,7 @@ paths:
       summary: List raw events
       tags:
       - Events
+      x-scope: read
   /events/usage:
     post:
       consumes:
@@ -24245,6 +25122,7 @@ paths:
       summary: Get usage statistics
       tags:
       - Events
+      x-scope: read
   /events/usage/meter:
     post:
       consumes:
@@ -24284,6 +25162,7 @@ paths:
       summary: Get usage by meter
       tags:
       - Events
+      x-scope: read
   /features:
     post:
       consumes:
@@ -24478,6 +25357,7 @@ paths:
       summary: Query features
       tags:
       - Features
+      x-scope: read
   /forex:
     post:
       consumes:
@@ -25086,6 +25966,52 @@ paths:
       summary: Trigger invoice communication webhook
       tags:
       - Invoices
+  /invoices/{id}/compute:
+    post:
+      description: |-
+        Use when a draft or skipped invoice needs its line items, discounts and totals brought up to date (e.g. after usage or subscription changes, before finalizing). Only draft or skipped invoices can be computed; any other status returns a validation error. Only subscription invoices are recomputed from current usage and prices: a one-off or credit invoice keeps its existing line items and amounts, and the compute still reports success. The invoice is not finalized and no payment is attempted. When a renewal invoice ends up skipped, the compute also tries to release the new period's held credit grants. This is best effort: if the release fails, the error is logged, the compute still succeeds and the grants can stay pending, so a successful compute does not confirm that they were applied.
+        By default the compute runs asynchronously: the response is 202 with workflow_id, run_id and message, and it confirms only that the workflow started, so fetch the invoice afterwards to see the result. Pass sync=true to compute within the request and get 200 with the invoice and a skipped flag.
+      operationId: computeInvoice
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'Compute within the request and return the invoice (default:
+          false, runs asynchronously)'
+        in: query
+        name: sync
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Computed within the request (sync=true)
+          schema:
+            $ref: '#/definitions/ComputeInvoiceResponse'
+        "202":
+          description: Compute workflow started
+          schema:
+            $ref: '#/definitions/models.TemporalWorkflowResult'
+        "400":
+          description: Invalid request or invoice not in draft or skipped status
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Compute invoice
+      tags:
+      - Invoices
+      x-scope: write
   /invoices/{id}/email:
     post:
       consumes:
@@ -25519,6 +26445,7 @@ paths:
       summary: Get invoice preview
       tags:
       - Invoices
+      x-scope: read
   /invoices/search:
     post:
       consumes:
@@ -25554,6 +26481,7 @@ paths:
       summary: Query invoices
       tags:
       - Invoices
+      x-scope: read
   /journal_entries/{id}:
     get:
       description: Use when you need one revenue recognition journal entry with its
@@ -25595,8 +26523,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when listing journal entries by period, event type, account,
-        customer, contract, performance obligation or source. Returns a paginated
+      description: Use when listing journal entries by period, event type, entry status,
+        account, customer, contract, performance obligation or source. Returns a paginated
         list with lines.
       operationId: queryJournalEntry
       parameters:
@@ -26432,6 +27360,7 @@ paths:
       summary: Query plans
       tags:
       - Plans
+      x-scope: read
   /portal/billing/checkout:
     post:
       consumes:
@@ -26895,6 +27824,7 @@ paths:
       summary: Query prices
       tags:
       - Prices
+      x-scope: read
   /prices/units:
     get:
       consumes:
@@ -27158,6 +28088,7 @@ paths:
       summary: Query price units
       tags:
       - Price Units
+      x-scope: read
   /products:
     get:
       description: Use when listing products. Returns a paginated list.
@@ -27639,6 +28570,127 @@ paths:
       tags:
       - Refunds
       x-scope: write
+  /revenue_recognition/recognize:
+    post:
+      consumes:
+      - application/json
+      description: Use to recognize revenue now instead of waiting for the daily run,
+        for one contract, one customer or the whole environment. Posts billing the
+        hooks missed, then recomputes the non-finalized (preview and draft) recognition
+        entries; finalized entries are never changed. Runs in the background; poll
+        GET /revenue_recognition/recognize/{workflow_id}.
+      operationId: recognizeRevenue
+      parameters:
+      - description: 'Scope: contract_id, customer_id, or empty for the whole environment'
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/RecognizeRevenueRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/RevenueRecognitionRunResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Contract or customer not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: A run for this scope is already running
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Recognize revenue
+      tags:
+      - Revenue Recognition
+      x-scope: write
+  /revenue_recognition/recognize/{workflow_id}:
+    get:
+      description: 'Use to follow a run started from POST /revenue_recognition/recognize:
+        queued, running, completed or failed.'
+      operationId: getRevenueRecognition
+      parameters:
+      - description: Workflow ID returned when the run started
+        in: path
+        name: workflow_id
+        required: true
+        type: string
+      - description: Run ID returned when the run started; omit for the workflow ID's
+          latest run
+        in: query
+        name: run_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/RevenueRecognitionRunResponse'
+        "404":
+          description: Run not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get revenue recognition run
+      tags:
+      - Revenue Recognition
+      x-scope: read
+  /revenue_reports/invoicing_schedule:
+    post:
+      consumes:
+      - application/json
+      description: Use when showing what contracts or subscriptions invoiced, voided
+        and will still invoice per month, as invoice totals. Invoiced and void come
+        from finalized and voided invoices on their billing date; upcoming comes from
+        draft invoices and the invoice preview of each period not invoiced yet. Covers
+        at most 36 months.
+      operationId: getInvoicingSchedule
+      parameters:
+      - description: Invoicing schedule request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/InvoicingScheduleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/InvoicingScheduleResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get invoicing schedule
+      tags:
+      - Revenue Reports
+      x-scope: read
   /revenue_reports/rollforward:
     post:
       consumes:
@@ -27815,6 +28867,54 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Delete an API key
+      tags:
+      - Secrets
+    patch:
+      consumes:
+      - application/json
+      description: Use when changing which source IPs may use a private API key. Replaces
+        the whole list; an empty list allows all IPs. Changes take up to 2 minutes
+        to apply.
+      operationId: updateApiKey
+      parameters:
+      - description: API key ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: API key update request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/UpdateAPIKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/SecretResponse'
+        "400":
+          description: Invalid request or not a private key
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Key owned by another principal; IP denials use a plain error
+            body
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Update an API key's allowed IPs
       tags:
       - Secrets
   /subscriptions:
@@ -28124,6 +29224,7 @@ paths:
       summary: Preview subscription plan change
       tags:
       - Subscriptions
+      x-scope: read
   /subscriptions/{id}/change/v2/execute:
     post:
       consumes:
@@ -28955,6 +30056,40 @@ paths:
       summary: Query subscriptions
       tags:
       - Subscriptions
+      x-scope: read
+  /subscriptions/temporal/{subscription_id}/draft-and-compute:
+    post:
+      description: |-
+        Use when a subscription's invoice for its current billing period should be created and computed now, without waiting for the period-end run. Starts an asynchronous workflow that creates the draft invoice for the current period (idempotent: calling it again does not create a second draft for the same period) and then computes it. The invoice is not finalized and no payment is attempted.
+        The response is 202 with workflow_id, run_id and message, not the invoice: it confirms only that the workflow started. Look the invoice up afterwards by subscription to see the result.
+      operationId: draftAndComputeSubscription
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: subscription_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Draft-and-compute workflow started
+          schema:
+            $ref: '#/definitions/TriggerSubscriptionWorkflowResponse'
+        "400":
+          description: Invalid request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Draft and compute subscription invoice
+      tags:
+      - Subscriptions
+      x-scope: write
   /subscriptions/usage:
     post:
       consumes:
@@ -28989,6 +30124,7 @@ paths:
       summary: Get usage by subscription
       tags:
       - Subscriptions
+      x-scope: read
   /tasks:
     get:
       consumes:
@@ -29296,8 +30432,9 @@ paths:
     get:
       consumes:
       - application/json
-      description: Use when listing or managing scheduled tasks in an admin UI. Returns
-        a list; supports filtering by status, type, and pagination.
+      description: |-
+        Use when listing or managing scheduled tasks in an admin UI. Returns all exports, including those without a connection; supports filtering and pagination.
+        report and analytics_view rows omit source_config when the caller lacks analytics read access.
       operationId: listScheduledTasks
       parameters:
       - description: Limit
@@ -29324,6 +30461,20 @@ paths:
         in: query
         name: enabled
         type: boolean
+      - description: Only exports created from this origin
+        enum:
+        - console
+        - customers_page
+        in: query
+        name: origin
+        type: string
+      - description: Hide exports created from this origin
+        enum:
+        - console
+        - customers_page
+        in: query
+        name: exclude_origin
+        type: string
       produces:
       - application/json
       responses:
@@ -29347,8 +30498,19 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when setting up recurring data exports or other scheduled jobs.
-        Ideal for report generation or syncing data on a schedule.
+      description: |-
+        Use when setting up recurring data exports or other scheduled jobs. Ideal for report generation or syncing data on a schedule.
+        connection_id is optional. Without it the export is written to a Flexprice-managed bucket (managed_copy=true) and downloaded from the console; job_config may then only set export_metadata_fields and compression. job_config is required when connection_id is set.
+        interval is hourly, daily, weekly, monthly or manual; 15MIN, 30MIN and custom are retired and rejected; a pre-existing export may still report one. Clients should tolerate new values. schedule ({hour, minute, day_of_week 0 (Sunday) to 6 (Saturday), day_of_month 1-28, timezone}) is required for weekly and monthly, optional for hourly and daily, and not allowed for manual; timezone is an IANA name and is required inside schedule. Weekly schedules require day_of_week and monthly schedules require day_of_month; each is rejected for other intervals. A schedule time that daylight saving skips or repeats in its timezone (for example 02:30 or 01:30 America/Los_Angeles) is rejected for daily, weekly and monthly exports.
+        Window = the previous full period before the scheduled time, in the schedule's timezone; weekly = the previous full ISO week (Monday 00:00 to the following Monday 00:00) whatever day_of_week is, so a Sunday run covers the week that ended six days earlier; monthly = previous calendar month; manual = previous UTC day unless a window is given.
+        email_config recipients are allowed only for daily, weekly, monthly and manual exports; hourly rejects them.
+        entity_type report or analytics_view exports a predefined report or a saved view and requires source_config ({report_key, report_params} for report, {view_id} for analytics_view); source_config cannot be changed later. Clients should tolerate new entity_type values.
+        origin is console (default) or customers_page; customers_page requires customer_filter. customer_filter inside source_config limits the export to matching customers, needs origin customers_page, and is allowed for customers, wallet_ledger, invoice, credit_topups, credit_usage and usage_analytics exports and for reports with a customer dimension; entity_type customers requires it. Until customer filtered exports are enabled for the deployment, customer_filter and entity_type customers return 400.
+        An empty customer_filter exports published customers only; add a status filter to include archived ones. Supported customer_filter fields are filters, metadata, email, billing_entity_id and status; unknown fields and customer id lists are rejected, and limit, offset and sort are ignored.
+        A customers export is a snapshot of the customer list at run time and ignores the run window; it allows interval daily, weekly, monthly or manual.
+        run_now (manual exports only) starts a run right after creation, optionally over run_window; the response then carries run.workflow_id. If the run cannot start, the request fails and the export is deleted best-effort; if that delete fails, the error names the export id.
+        source_config is required for report and analytics_view exports and for customers exports; other entity types accept only customer_filter in it, and only when it is allowed for them. run_window needs both start_time and end_time.
+        Report sources allow interval daily, weekly, monthly or manual; schedule is required unless manual. The window is the period before the scheduled time's date in the schedule's timezone, as whole UTC days (a Dec 1 00:30 Asia/Kolkata monthly run covers November UTC), and a custom run window must be whole UTC days and its end is exclusive (Nov 1 to Nov 10 excludes Nov 10). A timeseries report grain (or the report's default grain) may not be coarser than the interval: week or month on daily and month on weekly are rejected. export_metadata_fields is not allowed. These exports also need analytics read access.
       operationId: createScheduledTask
       parameters:
       - description: Scheduled Task
@@ -29415,8 +30577,9 @@ paths:
     get:
       consumes:
       - application/json
-      description: Use when you need to load a single scheduled task (e.g. to show
-        details in a UI or check its configuration).
+      description: |-
+        Use when you need to load a single scheduled task (e.g. to show details in a UI or check its configuration).
+        report and analytics_view exports need analytics read access; without it this returns 403.
       operationId: getScheduledTask
       parameters:
       - description: Scheduled Task ID
@@ -29435,6 +30598,10 @@ paths:
           description: Invalid request
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
         "404":
           description: Resource not found
           schema:
@@ -29451,8 +30618,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: Use when pausing or resuming a scheduled task. Only the enabled
-        field can be changed.
+      description: |-
+        Use when pausing, resuming, renaming, rescheduling or changing the email recipients of a scheduled task. Send at least one of enabled, name, schedule or email_config. Email recipients are rejected for hourly exports.
+        Changing schedule.timezone (an export without a schedule runs in UTC) is rejected once the export has a completed run; create a new export instead. A schedule time that daylight saving skips in its timezone is rejected for daily, weekly and monthly exports.
       operationId: updateScheduledTask
       parameters:
       - description: Scheduled Task ID
@@ -29460,7 +30628,7 @@ paths:
         name: id
         required: true
         type: string
-      - description: 'Update request (enabled: true/false to pause/resume)'
+      - description: Update request (enabled, name, schedule)
         in: body
         name: scheduled_task
         required: true
@@ -29494,8 +30662,11 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when you need to run a scheduled export immediately (e.g. on-demand
-        report or catch-up). Supports optional custom time range.
+      description: |-
+        Use when you need to run a scheduled export immediately (e.g. on-demand report or catch-up). Supports optional custom time range.
+        Without a requested time range, manual exports and exports with a schedule omit start_time and end_time from the response; other exports return the calculated range.
+        Returns 400 when the export is paused (enabled is false); turn it on first.
+        A custom window's end_time is exclusive: a window from Nov 1 to Nov 10 excludes Nov 10. A customers export is a snapshot of the customer list and ignores the window.
       operationId: triggerScheduledTaskRun
       parameters:
       - description: Scheduled Task ID
@@ -29532,6 +30703,28 @@ paths:
       summary: Trigger force run
       tags:
       - Scheduled Tasks
+  /tasks/scheduled/capabilities:
+    get:
+      description: Use when building the export form to learn whether email delivery
+        is available and the recipient limit.
+      operationId: getScheduledTaskCapabilities
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ScheduledTaskCapabilitiesResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get scheduled task capabilities
+      tags:
+      - Scheduled Tasks
+      x-scope: read
   /taxes/associations:
     get:
       consumes:
@@ -30504,6 +31697,55 @@ paths:
       summary: Get wallet balance
       tags:
       - Wallets
+  /wallets/{id}/debit:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. Send a non-empty idempotency_key that is unique per debit: reusing a non-empty key returns a 409 and debits nothing. Keys are shared by every wallet transaction in the environment, including top-ups and other wallets, so a 409 alone does not prove that this debit went through before. An empty key is accepted but gives no protection, so a retry with it debits again.
+        The debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when real_time_credit_balance does not cover the debit. Do not rely on a response where is_cached_fallback is true: that balance can be older than the latest debits. Even a fresh check is not atomic: two debits at the same time can both pass it and take the balance below zero.
+      operationId: debitWallet
+      parameters:
+      - description: Wallet ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Debit request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ManualBalanceDebitRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WalletResponse'
+        "400":
+          description: Invalid request or wallet not active
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Resource not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: idempotency_key was already used in this environment; this
+            request debited nothing
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Debit wallet
+      tags:
+      - Wallets
   /wallets/{id}/terminate:
     post:
       consumes:
@@ -30765,6 +32007,7 @@ paths:
       summary: Query wallets
       tags:
       - Wallets
+      x-scope: read
   /wallets/transactions/search:
     post:
       consumes:
@@ -30800,6 +32043,7 @@ paths:
       summary: Query wallet transactions
       tags:
       - Wallets
+      x-scope: read
   /webhook-events/billing_instalment.cancelled:
     post:
       consumes:

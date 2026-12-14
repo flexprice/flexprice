@@ -127,6 +127,38 @@ func (h *CustomerHandler) ListCustomers(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+// @Summary Change customer billing entity
+// @ID changeCustomerBillingEntity
+// @Description Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Requires billing entities to be enabled.
+// @Tags Customers
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Customer ID"
+// @Param request body dto.ChangeCustomerBillingEntityRequest true "Target billing entity"
+// @Success 200 {object} dto.ChangeCustomerBillingEntityResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Customer not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customers/{id}/billing-entity [post]
+func (h *CustomerHandler) ChangeCustomerBillingEntity(c *gin.Context) {
+	var req dto.ChangeCustomerBillingEntityRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.ChangeBillingEntity(c.Request.Context(), c.Param("id"), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
 // @Summary Update customer
 // @ID updateCustomer
 // @Description Use when updating customer details (e.g. name, email, or metadata). Identify by id or external_customer_id.
@@ -596,7 +628,7 @@ func (h *CustomerHandler) CreateCustomerDeletionRequest(c *gin.Context) {
 
 // @Summary Get customer deletion request
 // @ID getCustomerDeletionRequest
-// @Description Use when checking the open deletion request of a customer.
+// @Description Use when checking the open deletion request of a customer. Requires Super Admin access; service-account credentials are rejected.
 // @Tags Customers
 // @x-scope "read"
 // @Produce json
@@ -604,6 +636,7 @@ func (h *CustomerHandler) CreateCustomerDeletionRequest(c *gin.Context) {
 // @Param id path string true "Customer ID"
 // @Success 200 {object} dto.CustomerDeletionRequestResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} map[string]string "Super Admin access required"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /customers/{id}/deletion-request [get]
@@ -619,7 +652,7 @@ func (h *CustomerHandler) GetCustomerDeletionRequest(c *gin.Context) {
 
 // @Summary Get customer deletion request by external ID
 // @ID getCustomerDeletionRequestByExternalID
-// @Description Use when checking the open deletion request of a customer by your own customer id.
+// @Description Use when checking the open deletion request of a customer by your own customer id. Requires Super Admin access; service-account credentials are rejected.
 // @Tags Customers
 // @x-scope "read"
 // @Produce json
@@ -627,11 +660,51 @@ func (h *CustomerHandler) GetCustomerDeletionRequest(c *gin.Context) {
 // @Param external_id path string true "Customer external ID"
 // @Success 200 {object} dto.CustomerDeletionRequestResponse
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} map[string]string "Super Admin access required"
 // @Failure 404 {object} ierr.ErrorResponse "Resource not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /customers/external/{external_id}/deletion-request [get]
 func (h *CustomerHandler) GetCustomerDeletionRequestByExternalID(c *gin.Context) {
 	resp, err := h.deletion.GetDeletionRequestByExternalID(c.Request.Context(), c.Param("external_id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// @Summary List customer deletion requests
+// @ID listCustomerDeletionRequests
+// @Description Use when reviewing deletion requests across customers, including suppressed customers. Requires Super Admin access; service-account credentials are rejected. Lists the current environment only.
+// @Tags Customers
+// @x-scope "read"
+// @Produce json
+// @Security ApiKeyAuth
+// @Param states query []string false "Filter by deletion state" collectionFormat(multi)
+// @Param customer_ids query []string false "Filter by customer IDs" collectionFormat(multi)
+// @Param subject_ref query string false "Filter by subject reference"
+// @Param start_time query string false "Requested at or after (RFC3339)"
+// @Param end_time query string false "Requested at or before (RFC3339)"
+// @Param limit query int false "Page size"
+// @Param offset query int false "Page offset"
+// @Param sort query string false "Sort field: created_at, updated_at, requested_at, state"
+// @Param order query string false "Sort order: asc or desc"
+// @Success 200 {object} dto.ListCustomerDeletionRequestsResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 403 {object} map[string]string "Super Admin access required"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customers/deletion-requests [get]
+func (h *CustomerHandler) ListCustomerDeletionRequests(c *gin.Context) {
+	filter := types.NewCustomerDeletionFilter()
+	if err := c.ShouldBindQuery(filter); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid filter parameters").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.deletion.ListDeletionRequests(c.Request.Context(), filter)
 	if err != nil {
 		c.Error(err)
 		return

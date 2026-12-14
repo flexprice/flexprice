@@ -1194,6 +1194,16 @@ func UserIDContainsFold(v string) predicate.Secret {
 	return predicate.Secret(sql.FieldContainsFold(FieldUserID, v))
 }
 
+// AllowedCidrsIsNil applies the IsNil predicate on the "allowed_cidrs" field.
+func AllowedCidrsIsNil() predicate.Secret {
+	return predicate.Secret(sql.FieldIsNull(FieldAllowedCidrs))
+}
+
+// AllowedCidrsNotNil applies the NotNil predicate on the "allowed_cidrs" field.
+func AllowedCidrsNotNil() predicate.Secret {
+	return predicate.Secret(sql.FieldNotNull(FieldAllowedCidrs))
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.Secret) predicate.Secret {
 	return predicate.Secret(sql.AndPredicates(predicates...))

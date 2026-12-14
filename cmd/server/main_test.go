@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/rbac"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/temporal/client"
@@ -114,6 +115,7 @@ func TestServiceParamsProviders(t *testing.T) {
 			var params service.ServiceParams
 			app := fxtest.New(t,
 				fx.Supply(fx.Annotated{Name: "base", Target: base}),
+				fx.Supply(&rbac.RBACService{}),
 				serviceParamsProviders(),
 				fx.Populate(&params),
 			)

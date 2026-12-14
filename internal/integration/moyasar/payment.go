@@ -342,7 +342,7 @@ func (s *PaymentService) ProcessExternalMoyasarPayment(
 	}
 
 	// Step 2: Create external payment record
-	err = s.createExternalPaymentRecord(ctx, payment, flexpriceInvoiceID, paymentService)
+	err = s.CreateExternalPaymentRecord(ctx, payment, flexpriceInvoiceID, types.PaymentStatusSucceeded, paymentService)
 	if err != nil {
 		s.logger.Error(ctx, "failed to create external payment record",
 			"error", err,
@@ -403,11 +403,12 @@ func (s *PaymentService) SyncMoyasarInvoiceStatus(
 	return err
 }
 
-// createExternalPaymentRecord creates a payment record for an external Moyasar payment
-func (s *PaymentService) createExternalPaymentRecord(
+// CreateExternalPaymentRecord creates a payment record for an external Moyasar payment in its final status
+func (s *PaymentService) CreateExternalPaymentRecord(
 	ctx context.Context,
 	payment *MoyasarPayment,
 	invoiceID string,
+	status types.PaymentStatus,
 	paymentService interfaces.PaymentService,
 ) error {
 	moyasarPaymentID := payment.ID
@@ -425,7 +426,8 @@ func (s *PaymentService) createExternalPaymentRecord(
 		"moyasar_payment_id", moyasarPaymentID,
 		"invoice_id", invoiceID,
 		"amount", amount.String(),
-		"currency", payment.Currency)
+		"currency", payment.Currency,
+		"status", status)
 
 	// Create payment record with Moyasar gateway - use import alias for dto
 	gatewayType := types.PaymentGatewayTypeMoyasar
@@ -436,13 +438,17 @@ func (s *PaymentService) createExternalPaymentRecord(
 		Amount:            amount,
 		Currency:          strings.ToUpper(payment.Currency),
 		PaymentGateway:    &gatewayType,
-		ProcessPayment:    false, // Don't process - already succeeded in Moyasar
+		ProcessPayment:    false, // Don't process - already settled in Moyasar
 		PaymentMethodID:   paymentMethodID,
 		Metadata: types.Metadata{
 			"payment_source":     "moyasar_external",
 			"moyasar_payment_id": moyasarPaymentID,
 			"external_payment":   "true",
 		},
+	}
+	// Each failed attempt is its own record; the default key would hand a later attempt on the same invoice this one.
+	if status == types.PaymentStatusFailed {
+		createReq.IdempotencyKey = "moyasar_" + moyasarPaymentID
 	}
 
 	paymentResp, err := paymentService.CreatePayment(ctx, createReq)
@@ -454,16 +460,36 @@ func (s *PaymentService) createExternalPaymentRecord(
 		return err
 	}
 
-	// Update payment to succeeded status
 	now := clock.Now()
 	updateReq := apidto.UpdatePaymentRequest{
-		PaymentStatus:    lo.ToPtr(string(types.PaymentStatusSucceeded)),
+		PaymentStatus:    lo.ToPtr(string(status)),
 		GatewayPaymentID: lo.ToPtr(moyasarPaymentID),
-		SucceededAt:      lo.ToPtr(now),
+	}
+	if status == types.PaymentStatusFailed {
+		errorMessage := "Payment failed"
+		if payment.Source != nil && payment.Source.Message != "" {
+			errorMessage = payment.Source.Message
+		}
+		updateReq.FailedAt = lo.ToPtr(now)
+		updateReq.ErrorMessage = lo.ToPtr(errorMessage)
+	} else {
+		updateReq.SucceededAt = lo.ToPtr(now)
 	}
 
 	_, err = paymentService.UpdatePayment(ctx, paymentResp.ID, updateReq)
 	if err != nil {
+		// A concurrent delivery of the same event may have settled the row first; keep its record.
+		current, getErr := paymentService.GetPayment(ctx, apidto.GetPaymentRequest{ID: paymentResp.ID, SkipGatewaySync: true})
+		if getErr == nil && current.PaymentStatus != types.PaymentStatusInitiated {
+			if current.PaymentStatus == status && lo.FromPtr(current.GatewayPaymentID) == moyasarPaymentID {
+				s.logger.Info(ctx, "external payment already recorded by a concurrent delivery",
+					"payment_id", paymentResp.ID,
+					"moyasar_payment_id", moyasarPaymentID)
+				return nil
+			}
+			return err
+		}
+
 		s.logger.Error(ctx, "failed to update external payment status, attempting cleanup",
 			"error", err,
 			"payment_id", paymentResp.ID,

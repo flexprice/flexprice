@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -619,6 +620,41 @@ func (s *MeterUsageServiceSuite) TestSourcesFilter() {
 	s.Require().Len(result.LineItemUsages, 1)
 	s.True(result.LineItemUsages[0].Usage.Equal(decimal.NewFromInt(30)),
 		"only stripe-sourced events should be counted, got %s", result.LineItemUsages[0].Usage)
+}
+
+// TestDetailedAnalytics_ArchivedCustomerByID verifies an archived customer's
+// usage is returned when the request carries the customer id.
+func (s *MeterUsageServiceSuite) TestDetailedAnalytics_ArchivedCustomerByID() {
+	ctx := s.GetContext()
+	s.createLineItem(ctx, "li_archived", s.periodStart, s.periodEnd)
+	s.insertMeterUsage(ctx, s.meterAPI.ID, s.customer.ExternalID,
+		time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10)
+	s.NoError(s.GetStores().CustomerRepo.UpdateStatus(ctx, s.customer.ID, types.StatusArchived))
+
+	tests := []struct {
+		name       string
+		customerID string
+		wantUsage  int64
+	}{
+		{name: "lookup by external id misses archived customer", wantUsage: 0},
+		{name: "lookup by id reaches archived customer", customerID: s.customer.ID, wantUsage: 10},
+	}
+	for _, tt := range tests {
+		resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
+			TenantID:           types.GetTenantID(ctx),
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+			ExternalCustomerID: s.customer.ExternalID,
+			CustomerID:         tt.customerID,
+			StartTime:          s.periodStart,
+			EndTime:            s.periodEnd,
+		})
+		s.NoError(err, tt.name)
+		total := decimal.Zero
+		for _, item := range resp.Items {
+			total = total.Add(item.TotalUsage)
+		}
+		s.Truef(total.Equal(decimal.NewFromInt(tt.wantUsage)), "%s: got %s", tt.name, total)
+	}
 }
 
 // TestPropertyFiltersSkipCommitment verifies that when property_filters are set,
@@ -1789,6 +1825,105 @@ func (s *MeterUsageServiceSuite) TestPropertyFiltersBucketedMeter() {
 	s.Require().NotNil(bucketedUsage, "bucketed line item usage entry should exist")
 	s.True(bucketedUsage.Usage.Equal(decimal.NewFromInt(30)),
 		"only gpt-4 events should be counted on bucketed meter, got %s", bucketedUsage.Usage)
+}
+
+// Bucketed line items sharing period, bucket size, aggregation and group-by are read with one query,
+// and each line item gets the same result as a per-meter query.
+func (s *MeterUsageServiceSuite) TestBucketedLineItems_OneQueryPerGroup() {
+	ctx := s.GetContext()
+
+	meters := []meter.Aggregation{
+		{Type: types.AggregationSum, BucketSize: types.WindowSizeHour},
+		{Type: types.AggregationSum, BucketSize: types.WindowSizeHour},
+		{Type: types.AggregationMax, BucketSize: types.WindowSizeHour, GroupBy: "region"},
+		{Type: types.AggregationSum, BucketSize: types.WindowSizeDay},
+	}
+	for i, aggregation := range meters {
+		id := fmt.Sprintf("mtr_bucketed_%d", i)
+		s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+			ID: id, Name: id, EventName: "api_call", Aggregation: aggregation,
+			BaseModel: types.GetDefaultBaseModel(ctx),
+		}))
+		p := s.createPriceForMeter(ctx, fmt.Sprintf("pr_bucketed_%d", i), id, decimal.NewFromInt(1))
+		s.createLineItemForMeter(ctx, fmt.Sprintf("li_bucketed_%d", i), id, p.ID)
+
+		s.insertMeterUsageFull(ctx, id, s.customer.ExternalID, "", "api_call",
+			time.Date(2026, 1, 5, 10, 0, 0, 0, time.UTC), 10, "", map[string]interface{}{"region": "us-east"})
+		s.insertMeterUsageFull(ctx, id, s.customer.ExternalID, "", "api_call",
+			time.Date(2026, 1, 5, 10, 30, 0, 0, time.UTC), 4, "", map[string]interface{}{"region": "us-west"})
+		s.insertMeterUsageFull(ctx, id, s.customer.ExternalID, "", "api_call",
+			time.Date(2026, 1, 6, 9, 0, 0, 0, time.UTC), float64(i+1), "", map[string]interface{}{"region": "us-east"})
+	}
+
+	// A bucketed meter with no events in the period.
+	s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+		ID: "mtr_bucketed_empty", Name: "mtr_bucketed_empty", EventName: "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationSum, BucketSize: types.WindowSizeHour},
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}))
+	emptyPrice := s.createPriceForMeter(ctx, "pr_bucketed_empty", "mtr_bucketed_empty", decimal.NewFromInt(1))
+	s.createLineItemForMeter(ctx, "li_bucketed_empty", "mtr_bucketed_empty", emptyPrice.ID)
+
+	counter := &countingMeterUsageRepo{MeterUsageRepository: s.meterUsageRepo}
+	params := s.svc.(*meterUsageService).ServiceParams
+	params.MeterUsageRepo = counter
+
+	result, err := NewMeterUsageService(params).GetSubscriptionMeterUsage(ctx, &GetSubscriptionMeterUsageRequest{
+		SubscriptionID: s.sub.ID,
+		StartTime:      s.periodStart,
+		EndTime:        s.periodEnd,
+		UseFinal:       true,
+	})
+	s.Require().NoError(err)
+
+	// Two HOUR SUM meters share one query; the grouped HOUR MAX and the DAY SUM get one each.
+	s.Equal(3, counter.reads)
+
+	for i, aggregation := range meters {
+		id := fmt.Sprintf("mtr_bucketed_%d", i)
+		perMeterParams := &events.MeterUsageQueryParams{
+			TenantID:            types.GetTenantID(ctx),
+			EnvironmentID:       types.GetEnvironmentID(ctx),
+			ExternalCustomerIDs: []string{s.customer.ExternalID},
+			MeterID:             id,
+			StartTime:           s.periodStart,
+			EndTime:             s.periodEnd,
+			AggregationType:     aggregation.Type,
+			WindowSize:          aggregation.BucketSize,
+			UseFinal:            true,
+		}
+		if aggregation.GroupBy != "" {
+			perMeterParams.GroupBy = []string{"properties." + aggregation.GroupBy}
+		}
+		want, err := s.meterUsageRepo.GetUsageForBucketedMeters(ctx, perMeterParams)
+		s.Require().NoError(err)
+
+		var got *LineItemMeterUsage
+		for _, lu := range result.LineItemUsages {
+			if lu.LineItem != nil && lu.LineItem.ID == fmt.Sprintf("li_bucketed_%d", i) {
+				got = lu
+			}
+		}
+		s.Require().NotNil(got, id)
+		s.Require().NotNil(got.BucketedResult, id)
+		s.True(want.Value.Equal(got.BucketedResult.Value), "%s value want %s got %s", id, want.Value, got.BucketedResult.Value)
+		s.Equal(want.EventCount, got.BucketedResult.EventCount, id)
+		s.Equal(want.Results, got.BucketedResult.Results, id)
+		s.True(want.Value.Equal(got.Usage), id)
+	}
+
+	// The empty meter's charge carries an empty result, so billing prices it at zero without querying it again.
+	charges, _, err := NewMeterUsageService(params).ConvertToBillingCharges(ctx, result)
+	s.Require().NoError(err)
+	emptyCharge, ok := lo.Find(charges, func(c *dto.SubscriptionUsageByMetersResponse) bool {
+		return c.SubscriptionLineItemID == "li_bucketed_empty"
+	})
+	s.Require().True(ok)
+	s.Require().NotNil(emptyCharge.BucketedUsageResult)
+	s.True(emptyCharge.BucketedUsageResult.Value.IsZero())
+	s.True(emptyCharge.AmountDecimal().IsZero(), "amount %s", emptyCharge.AmountDecimal())
+	s.True(emptyCharge.QuantityDecimal().IsZero(), "quantity %s", emptyCharge.QuantityDecimal())
+	s.Equal(3, counter.reads)
 }
 
 // ---------------------------------------------------------------------------

@@ -34,13 +34,13 @@ var (
 	newPriceEnd = time.Date(2026, 10, 23, 0, 0, 0, 0, time.UTC)
 )
 
-func (s *PlanPriceSyncV2Suite) createPrice(id string, seq int64, end *time.Time) {
+func (s *PlanPriceSyncV2Suite) createPrice(id string, priceType types.PriceType, seq int64, end *time.Time) {
 	ctx := s.GetContext()
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
 		ID:                 id,
 		Amount:             decimal.NewFromInt(1),
 		Currency:           "usd",
-		Type:               types.PRICE_TYPE_USAGE,
+		Type:               priceType,
 		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
 		BillingPeriodCount: 1,
 		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
@@ -78,6 +78,8 @@ func (s *PlanPriceSyncV2Suite) createSub(id string, syncedSeq int64, priceIDs ..
 		BaseModel:           types.GetDefaultBaseModel(ctx),
 	}
 	items := lo.Map(priceIDs, func(priceID string, _ int) *subscription.SubscriptionLineItem {
+		p, err := s.GetStores().PriceRepo.Get(ctx, priceID)
+		s.Require().NoError(err)
 		return &subscription.SubscriptionLineItem{
 			ID:             "subsli_" + id + "_" + priceID,
 			SubscriptionID: id,
@@ -85,7 +87,7 @@ func (s *PlanPriceSyncV2Suite) createSub(id string, syncedSeq int64, priceIDs ..
 			EntityID:       "plan_sync",
 			EntityType:     types.SubscriptionLineItemEntityTypePlan,
 			PriceID:        priceID,
-			PriceType:      types.PRICE_TYPE_USAGE,
+			PriceType:      p.Type,
 			Quantity:       decimal.Zero,
 			Currency:       "usd",
 			BillingPeriod:  types.BILLING_PERIOD_MONTHLY,
@@ -113,14 +115,17 @@ func (s *PlanPriceSyncV2Suite) TestSync_TerminatesOnlyPricesEndedSinceSyncedSequ
 		EnvironmentID: types.GetEnvironmentID(ctx),
 		BaseModel:     types.GetDefaultBaseModel(ctx),
 	}))
-	s.createPrice("price_old", 5, &oldPriceEnd)
-	s.createPrice("price_at_synced_seq", 10, &oldPriceEnd)
-	s.createPrice("price_live", 11, nil)
-	s.createPrice("price_new", 12, &newPriceEnd)
-	s.createPrice("price_added", 13, nil)
+	s.createPrice("price_old", types.PRICE_TYPE_USAGE, 5, &oldPriceEnd)
+	s.createPrice("price_at_synced_seq", types.PRICE_TYPE_USAGE, 10, &oldPriceEnd)
+	s.createPrice("price_live", types.PRICE_TYPE_USAGE, 11, nil)
+	s.createPrice("price_new", types.PRICE_TYPE_USAGE, 12, &newPriceEnd)
+	s.createPrice("price_added", types.PRICE_TYPE_USAGE, 13, nil)
+	// A fixed price edited into a new version: existing subs keep the old one.
+	s.createPrice("price_fixed_old", types.PRICE_TYPE_FIXED, 14, &newPriceEnd)
+	s.createPrice("price_fixed_new", types.PRICE_TYPE_FIXED, 15, nil)
 	// sub_a already saw price_old end (synced at 10); sub_b saw neither end (synced at 3).
-	s.createSub("sub_a", 10, "price_old", "price_at_synced_seq", "price_live", "price_new")
-	s.createSub("sub_b", 3, "price_old", "price_live", "price_new")
+	s.createSub("sub_a", 10, "price_old", "price_at_synced_seq", "price_live", "price_new", "price_fixed_old")
+	s.createSub("sub_b", 3, "price_old", "price_live", "price_new", "price_fixed_old")
 
 	resp, err := s.svc.SyncPlanPricesV2(ctx, "plan_sync")
 	s.Require().NoError(err)
@@ -135,12 +140,16 @@ func (s *PlanPriceSyncV2Suite) TestSync_TerminatesOnlyPricesEndedSinceSyncedSequ
 	s.True(a["price_live"].IsZero())
 	s.Require().Contains(a, "price_added")
 	s.True(a["price_added"].IsZero())
+	s.True(a["price_fixed_old"].IsZero(), "fixed prices stay on existing subs")
+	s.NotContains(a, "price_fixed_new")
 
 	b := s.lineItemEnds("sub_b")
 	s.True(b["price_old"].Equal(oldPriceEnd))
 	s.True(b["price_new"].Equal(newPriceEnd))
 	s.Require().Contains(b, "price_added")
 	s.True(b["price_added"].IsZero())
+	s.True(b["price_fixed_old"].IsZero(), "fixed prices stay on existing subs")
+	s.NotContains(b, "price_fixed_new")
 
 	for _, id := range []string{"sub_a", "sub_b"} {
 		sub, err := s.GetStores().SubscriptionRepo.Get(ctx, id)

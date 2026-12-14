@@ -193,6 +193,12 @@ func sameAmount(a, b string) bool {
 
 func (w *World) ensureSubscription(ctx context.Context, fx *Fixtures, p *Persona) error {
 	ext, planID, spec := p.ExternalID(), fx.PlanID(), p.Spec()
+	if p.Has(e2eprobe.TraitUsageRollup) {
+		planID = fx.RollupPlanID()
+		if planID == "" {
+			return errors.New("usage rollup plan not provisioned")
+		}
+	}
 	resp, err := w.client.Subscriptions().Query(ctx, types.SubscriptionFilter{ExternalCustomerID: ptr(ext), PlanID: ptr(planID)})
 	if err != nil {
 		return fmt.Errorf("query subscriptions: %w", err)

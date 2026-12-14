@@ -178,6 +178,14 @@ func (r *InMemoryRedis) ForceCacheDelete(ctx context.Context, key string) {
 	delete(r.values, key)
 }
 
+func (r *InMemoryRedis) DeleteBulk(ctx context.Context, keys []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, key := range keys {
+		delete(r.values, key)
+	}
+}
+
 // GetBulk mirrors the Redis MGET contract over the in-memory map.
 func (r *InMemoryRedis) GetBulk(ctx context.Context, keys []string) (map[string]interface{}, []string) {
 	found := make(map[string]interface{}, len(keys))
@@ -225,6 +233,32 @@ func (r *InMemoryRedis) SetMaxBulk(_ context.Context, items []cache.MaxScore) er
 	return nil
 }
 
+func (r *InMemoryRedis) GetHashBulk(_ context.Context, keys []string) ([]map[string]string, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	hashes := make([]map[string]string, len(keys))
+	for i, key := range keys {
+		hashes[i] = make(map[string]string, len(r.hashes[key]))
+		for field, value := range r.hashes[key] {
+			hashes[i][field] = value.String()
+		}
+	}
+	return hashes, nil
+}
+
+func (r *InMemoryRedis) GetMaxBulk(_ context.Context, keys []string) ([]map[string]float64, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	sets := make([]map[string]float64, len(keys))
+	for i, key := range keys {
+		sets[i] = make(map[string]float64, len(r.maxima[key]))
+		for member, score := range r.maxima[key] {
+			sets[i][member] = score
+		}
+	}
+	return sets, nil
+}
+
 // HashField returns a field written by HSetIncrementBulk, for assertions.
 func (r *InMemoryRedis) HashField(key, field string) decimal.Decimal {
 	r.mu.RLock()
@@ -238,4 +272,20 @@ func (r *InMemoryRedis) MaxScore(key, member string) (float64, bool) {
 	defer r.mu.RUnlock()
 	score, ok := r.maxima[key][member]
 	return score, ok
+}
+
+// Incr increments counter, sets ttl.
+func (r *InMemoryRedis) Incr(_ context.Context, key string, ttl time.Duration) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.values[key]
+	n, _ := e.value.(int64)
+	if !ok || (!e.expiration.IsZero() && time.Now().After(e.expiration)) {
+		n = 0
+		e = inMemoryRedisEntry{expiration: time.Now().Add(ttl)}
+	}
+	n++
+	e.value = n
+	r.values[key] = e
+	return n, nil
 }

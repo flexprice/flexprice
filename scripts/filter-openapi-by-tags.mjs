@@ -26,6 +26,18 @@ function toKebab(operationId) {
     .replace(/^-/, '');
 }
 
+const MAX_TITLE_LENGTH = 60;
+
+/**
+ * MCP tool title, shown to people in MCP clients: an existing title, else the operation summary,
+ * else the tool name with dashes as spaces and the first letter capitalised (create-plan -> Create plan).
+ */
+function toTitle(existingTitle, summary, name) {
+  const fromName = typeof name === 'string' ? name.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '';
+  const title = [existingTitle, summary, fromName].find((t) => typeof t === 'string' && t.trim() !== '') || '';
+  return title.trim().slice(0, MAX_TITLE_LENGTH).trim();
+}
+
 function parseAllowedTags(content) {
   const tags = [];
   let inAllowed = false;
@@ -87,9 +99,11 @@ function main() {
         removedByTag++;
       } else {
         const existing = op['x-speakeasy-mcp'] && typeof op['x-speakeasy-mcp'] === 'object' ? op['x-speakeasy-mcp'] : {};
+        const name = toKebab(op.operationId);
         op['x-speakeasy-mcp'] = {
           ...existing,
-          name: toKebab(op.operationId),
+          name,
+          title: toTitle(existing.title, op.summary, name),
         };
         kept++;
       }

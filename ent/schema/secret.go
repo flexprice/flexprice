@@ -67,6 +67,10 @@ func (Secret) Fields() []ent.Field {
 		field.String("user_id").
 			Optional().
 			Comment("ID of the user or service account this key belongs to"),
+		field.Strings("allowed_cidrs").
+			Optional().
+			Default([]string{}).
+			Comment("Source CIDRs allowed to use this API key; empty allows all"),
 	}
 }
 

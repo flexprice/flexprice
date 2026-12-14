@@ -52,6 +52,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -759,7 +760,7 @@ func init() {
 	// contract.DefaultName holds the default value on creation for the name field.
 	contract.DefaultName = contractDescName.Default.(string)
 	// contractDescContractStatus is the schema descriptor for contract_status field.
-	contractDescContractStatus := contractFields[7].Descriptor()
+	contractDescContractStatus := contractFields[8].Descriptor()
 	// contract.ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	contract.ContractStatusValidator = contractDescContractStatus.Validators[0].(func(string) error)
 	contractassociationMixin := schema.ContractAssociation{}.Mixin()
@@ -1652,6 +1653,18 @@ func init() {
 	eventdeletionrequestDescSkipPayload := eventdeletionrequestFields[10].Descriptor()
 	// eventdeletionrequest.DefaultSkipPayload holds the default value on creation for the skip_payload field.
 	eventdeletionrequest.DefaultSkipPayload = eventdeletionrequestDescSkipPayload.Default.(bool)
+	// eventdeletionrequestDescManifestRows is the schema descriptor for manifest_rows field.
+	eventdeletionrequestDescManifestRows := eventdeletionrequestFields[13].Descriptor()
+	// eventdeletionrequest.DefaultManifestRows holds the default value on creation for the manifest_rows field.
+	eventdeletionrequest.DefaultManifestRows = eventdeletionrequestDescManifestRows.Default.(uint64)
+	// eventdeletionrequestDescManifestEvents is the schema descriptor for manifest_events field.
+	eventdeletionrequestDescManifestEvents := eventdeletionrequestFields[14].Descriptor()
+	// eventdeletionrequest.DefaultManifestEvents holds the default value on creation for the manifest_events field.
+	eventdeletionrequest.DefaultManifestEvents = eventdeletionrequestDescManifestEvents.Default.(uint64)
+	// eventdeletionrequestDescDeletedMeterUsageRows is the schema descriptor for deleted_meter_usage_rows field.
+	eventdeletionrequestDescDeletedMeterUsageRows := eventdeletionrequestFields[15].Descriptor()
+	// eventdeletionrequest.DefaultDeletedMeterUsageRows holds the default value on creation for the deleted_meter_usage_rows field.
+	eventdeletionrequest.DefaultDeletedMeterUsageRows = eventdeletionrequestDescDeletedMeterUsageRows.Default.(uint64)
 	fxrateMixin := schema.FXRate{}.Mixin()
 	fxrateMixinFields0 := fxrateMixin[0].Fields()
 	_ = fxrateMixinFields0
@@ -2123,6 +2136,12 @@ func init() {
 	journalentryDescCurrency := journalentryFields[9].Descriptor()
 	// journalentry.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	journalentry.CurrencyValidator = journalentryDescCurrency.Validators[0].(func(string) error)
+	// journalentryDescEntryStatus is the schema descriptor for entry_status field.
+	journalentryDescEntryStatus := journalentryFields[11].Descriptor()
+	// journalentry.DefaultEntryStatus holds the default value on creation for the entry_status field.
+	journalentry.DefaultEntryStatus = journalentryDescEntryStatus.Default.(string)
+	// journalentry.EntryStatusValidator is a validator for the "entry_status" field. It is called by the builders before save.
+	journalentry.EntryStatusValidator = journalentryDescEntryStatus.Validators[0].(func(string) error)
 	journallineMixin := schema.JournalLine{}.Mixin()
 	journallineMixinFields0 := journallineMixin[0].Fields()
 	_ = journallineMixinFields0
@@ -2287,6 +2306,47 @@ func init() {
 	meterusagecheckpointwatermarkDescCustomerID := meterusagecheckpointwatermarkFields[1].Descriptor()
 	// meterusagecheckpointwatermark.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
 	meterusagecheckpointwatermark.CustomerIDValidator = meterusagecheckpointwatermarkDescCustomerID.Validators[0].(func(string) error)
+	meterusagedailyrollupMixin := schema.MeterUsageDailyRollup{}.Mixin()
+	meterusagedailyrollupMixinFields0 := meterusagedailyrollupMixin[0].Fields()
+	_ = meterusagedailyrollupMixinFields0
+	meterusagedailyrollupMixinFields1 := meterusagedailyrollupMixin[1].Fields()
+	_ = meterusagedailyrollupMixinFields1
+	meterusagedailyrollupFields := schema.MeterUsageDailyRollup{}.Fields()
+	_ = meterusagedailyrollupFields
+	// meterusagedailyrollupDescTenantID is the schema descriptor for tenant_id field.
+	meterusagedailyrollupDescTenantID := meterusagedailyrollupMixinFields0[0].Descriptor()
+	// meterusagedailyrollup.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	meterusagedailyrollup.TenantIDValidator = meterusagedailyrollupDescTenantID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescStatus is the schema descriptor for status field.
+	meterusagedailyrollupDescStatus := meterusagedailyrollupMixinFields0[1].Descriptor()
+	// meterusagedailyrollup.DefaultStatus holds the default value on creation for the status field.
+	meterusagedailyrollup.DefaultStatus = meterusagedailyrollupDescStatus.Default.(string)
+	// meterusagedailyrollupDescCreatedAt is the schema descriptor for created_at field.
+	meterusagedailyrollupDescCreatedAt := meterusagedailyrollupMixinFields0[2].Descriptor()
+	// meterusagedailyrollup.DefaultCreatedAt holds the default value on creation for the created_at field.
+	meterusagedailyrollup.DefaultCreatedAt = meterusagedailyrollupDescCreatedAt.Default.(func() time.Time)
+	// meterusagedailyrollupDescUpdatedAt is the schema descriptor for updated_at field.
+	meterusagedailyrollupDescUpdatedAt := meterusagedailyrollupMixinFields0[3].Descriptor()
+	// meterusagedailyrollup.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	meterusagedailyrollup.DefaultUpdatedAt = meterusagedailyrollupDescUpdatedAt.Default.(func() time.Time)
+	// meterusagedailyrollup.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	meterusagedailyrollup.UpdateDefaultUpdatedAt = meterusagedailyrollupDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// meterusagedailyrollupDescEnvironmentID is the schema descriptor for environment_id field.
+	meterusagedailyrollupDescEnvironmentID := meterusagedailyrollupMixinFields1[0].Descriptor()
+	// meterusagedailyrollup.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	meterusagedailyrollup.DefaultEnvironmentID = meterusagedailyrollupDescEnvironmentID.Default.(string)
+	// meterusagedailyrollupDescCustomerID is the schema descriptor for customer_id field.
+	meterusagedailyrollupDescCustomerID := meterusagedailyrollupFields[1].Descriptor()
+	// meterusagedailyrollup.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	meterusagedailyrollup.CustomerIDValidator = meterusagedailyrollupDescCustomerID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescMeterID is the schema descriptor for meter_id field.
+	meterusagedailyrollupDescMeterID := meterusagedailyrollupFields[2].Descriptor()
+	// meterusagedailyrollup.MeterIDValidator is a validator for the "meter_id" field. It is called by the builders before save.
+	meterusagedailyrollup.MeterIDValidator = meterusagedailyrollupDescMeterID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescAggregationType is the schema descriptor for aggregation_type field.
+	meterusagedailyrollupDescAggregationType := meterusagedailyrollupFields[3].Descriptor()
+	// meterusagedailyrollup.AggregationTypeValidator is a validator for the "aggregation_type" field. It is called by the builders before save.
+	meterusagedailyrollup.AggregationTypeValidator = meterusagedailyrollupDescAggregationType.Validators[0].(func(string) error)
 	paymentMixin := schema.Payment{}.Mixin()
 	paymentMixinFields0 := paymentMixin[0].Fields()
 	_ = paymentMixinFields0
@@ -2892,8 +2952,8 @@ func init() {
 	scheduledtask.DefaultEnvironmentID = scheduledtaskDescEnvironmentID.Default.(string)
 	// scheduledtaskDescConnectionID is the schema descriptor for connection_id field.
 	scheduledtaskDescConnectionID := scheduledtaskFields[1].Descriptor()
-	// scheduledtask.ConnectionIDValidator is a validator for the "connection_id" field. It is called by the builders before save.
-	scheduledtask.ConnectionIDValidator = scheduledtaskDescConnectionID.Validators[0].(func(string) error)
+	// scheduledtask.DefaultConnectionID holds the default value on creation for the connection_id field.
+	scheduledtask.DefaultConnectionID = scheduledtaskDescConnectionID.Default.(string)
 	// scheduledtaskDescEntityType is the schema descriptor for entity_type field.
 	scheduledtaskDescEntityType := scheduledtaskFields[2].Descriptor()
 	// scheduledtask.EntityTypeValidator is a validator for the "entity_type" field. It is called by the builders before save.
@@ -2906,6 +2966,10 @@ func init() {
 	scheduledtaskDescEnabled := scheduledtaskFields[4].Descriptor()
 	// scheduledtask.DefaultEnabled holds the default value on creation for the enabled field.
 	scheduledtask.DefaultEnabled = scheduledtaskDescEnabled.Default.(bool)
+	// scheduledtaskDescOrigin is the schema descriptor for origin field.
+	scheduledtaskDescOrigin := scheduledtaskFields[11].Descriptor()
+	// scheduledtask.DefaultOrigin holds the default value on creation for the origin field.
+	scheduledtask.DefaultOrigin = types.ExportOrigin(scheduledtaskDescOrigin.Default.(string))
 	secretMixin := schema.Secret{}.Mixin()
 	secretMixinFields0 := secretMixin[0].Fields()
 	_ = secretMixinFields0
@@ -2955,6 +3019,10 @@ func init() {
 	secretDescUserType := secretFields[10].Descriptor()
 	// secret.DefaultUserType holds the default value on creation for the user_type field.
 	secret.DefaultUserType = secretDescUserType.Default.(string)
+	// secretDescAllowedCidrs is the schema descriptor for allowed_cidrs field.
+	secretDescAllowedCidrs := secretFields[12].Descriptor()
+	// secret.DefaultAllowedCidrs holds the default value on creation for the allowed_cidrs field.
+	secret.DefaultAllowedCidrs = secretDescAllowedCidrs.Default.([]string)
 	settingsMixin := schema.Settings{}.Mixin()
 	settingsMixinFields0 := settingsMixin[0].Fields()
 	_ = settingsMixinFields0

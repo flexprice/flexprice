@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/temporal/client"
 	"github.com/flexprice/flexprice/internal/temporal/models"
+	eventsModels "github.com/flexprice/flexprice/internal/temporal/models/events"
 	invoiceModels "github.com/flexprice/flexprice/internal/temporal/models/invoice"
 	subscriptionModels "github.com/flexprice/flexprice/internal/temporal/models/subscription"
 	cronWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/cron"
@@ -209,6 +210,22 @@ func AllTemporalScheduleConfigs() []types.ScheduleConfig {
 			Interval:  1 * time.Minute,
 			Workflow:  cronWorkflows.EmailDispatchWorkflow,
 			Input:     models.EmailDispatchWorkflowInput{},
+			TaskQueue: types.TemporalTaskQueueCron,
+		},
+		{
+			// Name avoids an import cycle.
+			ID:        types.ScheduleIDEventDeletion,
+			Interval:  30 * time.Minute,
+			Workflow:  types.TemporalEventDeletionSchedulerWorkflow.String(),
+			Input:     eventsModels.EventDeletionSchedulerWorkflowInput{},
+			TaskQueue: types.TemporalTaskQueueEventDeletion,
+		},
+		{
+			ID:        types.ScheduleIDStaleExportSweep,
+			Interval:  1 * time.Hour,
+			Offset:    40 * time.Minute,
+			Workflow:  cronWorkflows.StaleExportSweepWorkflow,
+			Input:     models.StaleExportSweepWorkflowInput{},
 			TaskQueue: types.TemporalTaskQueueCron,
 		},
 	}

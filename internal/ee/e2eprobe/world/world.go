@@ -42,10 +42,13 @@ type World struct {
 	// settingGaps says, per setting key, why the probe could not make the
 	// suite's value hold; preflight reports it with the fix.
 	settingGaps map[string]string
+	// settingWrittenAt is when the probe last wrote a setting the API then
+	// held, so a read that still lags is not mistaken for a need.
+	settingWrittenAt map[string]time.Time
 }
 
 func New(c e2eprobe.Client, s *suite.Suite, runID string, lg *logger.Logger) *World {
-	w := &World{client: c, suite: s, runID: runID, lg: lg, fixtures: newFixtures(), personas: map[string]*Persona{}, eph: NewEphemerals(), now: time.Now, settingGaps: map[string]string{}}
+	w := &World{client: c, suite: s, runID: runID, lg: lg, fixtures: newFixtures(), personas: map[string]*Persona{}, eph: NewEphemerals(), now: time.Now, settingGaps: map[string]string{}, settingWrittenAt: map[string]time.Time{}}
 	for _, spec := range s.Personas {
 		w.personas[spec.Name] = newPersona(spec)
 	}
@@ -125,6 +128,21 @@ func (w *World) setSettingGap(key, reason string) {
 		return
 	}
 	w.settingGaps[key] = reason
+}
+
+// SettingWrittenWithin reports a setting the probe wrote, and the API held,
+// less than d ago.
+func (w *World) SettingWrittenWithin(key string, d time.Duration) bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	at, ok := w.settingWrittenAt[key]
+	return ok && w.now().Sub(at) < d
+}
+
+func (w *World) markSettingWritten(key string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.settingWrittenAt[key] = w.now()
 }
 
 func (w *World) recordTenant(c *types.CustomerResponse) {

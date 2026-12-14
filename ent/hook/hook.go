@@ -573,6 +573,18 @@ func (f MeterUsageCheckpointWatermarkFunc) Mutate(ctx context.Context, m ent.Mut
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MeterUsageCheckpointWatermarkMutation", m)
 }
 
+// The MeterUsageDailyRollupFunc type is an adapter to allow the use of ordinary
+// function as MeterUsageDailyRollup mutator.
+type MeterUsageDailyRollupFunc func(context.Context, *ent.MeterUsageDailyRollupMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MeterUsageDailyRollupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MeterUsageDailyRollupMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MeterUsageDailyRollupMutation", m)
+}
+
 // The PaymentFunc type is an adapter to allow the use of ordinary
 // function as Payment mutator.
 type PaymentFunc func(context.Context, *ent.PaymentMutation) (ent.Value, error)

@@ -66,8 +66,10 @@ func partialUpdateCases() []partialUpdateCase {
 				{"include_zero_value_line_items": true},
 				{"auto_finalize": false},
 				{"auto_process": false},
+				{"finalization_delay_seconds": 0},
 			},
 			want: map[string]string{
+				"finalization_delay_seconds":    "0",
 				"auto_finalize":                 "false",
 				"auto_process":                  "false",
 				"prefix":                        "BILL",
@@ -179,6 +181,11 @@ func partialUpdateCases() []partialUpdateCase {
 			key:      types.SettingKeyWalletTopupConfig,
 			requests: []map[string]interface{}{{"free_credit_limit_per_transaction": "500"}},
 			want:     map[string]string{"free_credit_limit_per_transaction": "500", "min_topup_amount_per_currency": "map[USD:1]"},
+		},
+		{
+			key:      types.SettingKeyWalletBalanceConfig,
+			requests: []map[string]interface{}{{"exclude_invoiced_overdraft_amount": true}},
+			want:     map[string]string{"exclude_invoiced_overdraft_amount": "true"},
 		},
 		{
 			key: types.SettingKeyCustomCurrencyConfig,

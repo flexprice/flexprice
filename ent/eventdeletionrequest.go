@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -51,7 +52,23 @@ type EventDeletionRequest struct {
 	// FailureReason holds the value of the "failure_reason" field.
 	FailureReason *string `json:"failure_reason,omitempty"`
 	// SkipPayload holds the value of the "skip_payload" field.
-	SkipPayload  bool `json:"skip_payload,omitempty"`
+	SkipPayload bool `json:"skip_payload,omitempty"`
+	// Scope holds the value of the "scope" field.
+	Scope *types.EventDeletionScope `json:"scope,omitempty"`
+	// Step holds the value of the "step" field.
+	Step types.EventDeletionStep `json:"step,omitempty"`
+	// ManifestRows holds the value of the "manifest_rows" field.
+	ManifestRows uint64 `json:"manifest_rows,omitempty"`
+	// ManifestEvents holds the value of the "manifest_events" field.
+	ManifestEvents uint64 `json:"manifest_events,omitempty"`
+	// DeletedMeterUsageRows holds the value of the "deleted_meter_usage_rows" field.
+	DeletedMeterUsageRows uint64 `json:"deleted_meter_usage_rows,omitempty"`
+	// MutationAttempts holds the value of the "mutation_attempts" field.
+	MutationAttempts map[string]int `json:"mutation_attempts,omitempty"`
+	// LastError holds the value of the "last_error" field.
+	LastError *string `json:"last_error,omitempty"`
+	// Recheck holds the value of the "recheck" field.
+	Recheck      *types.EventDeletionRecheck `json:"recheck,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -60,9 +77,13 @@ func (*EventDeletionRequest) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case eventdeletionrequest.FieldScope, eventdeletionrequest.FieldMutationAttempts, eventdeletionrequest.FieldRecheck:
+			values[i] = new([]byte)
 		case eventdeletionrequest.FieldSkipPayload:
 			values[i] = new(sql.NullBool)
-		case eventdeletionrequest.FieldID, eventdeletionrequest.FieldTenantID, eventdeletionrequest.FieldStatus, eventdeletionrequest.FieldCreatedBy, eventdeletionrequest.FieldUpdatedBy, eventdeletionrequest.FieldEnvironmentID, eventdeletionrequest.FieldRequestID, eventdeletionrequest.FieldExternalCustomerID, eventdeletionrequest.FieldDeletionStatus, eventdeletionrequest.FieldFailureReason:
+		case eventdeletionrequest.FieldManifestRows, eventdeletionrequest.FieldManifestEvents, eventdeletionrequest.FieldDeletedMeterUsageRows:
+			values[i] = new(sql.NullInt64)
+		case eventdeletionrequest.FieldID, eventdeletionrequest.FieldTenantID, eventdeletionrequest.FieldStatus, eventdeletionrequest.FieldCreatedBy, eventdeletionrequest.FieldUpdatedBy, eventdeletionrequest.FieldEnvironmentID, eventdeletionrequest.FieldRequestID, eventdeletionrequest.FieldExternalCustomerID, eventdeletionrequest.FieldDeletionStatus, eventdeletionrequest.FieldFailureReason, eventdeletionrequest.FieldStep, eventdeletionrequest.FieldLastError:
 			values[i] = new(sql.NullString)
 		case eventdeletionrequest.FieldCreatedAt, eventdeletionrequest.FieldUpdatedAt, eventdeletionrequest.FieldPeriodStart, eventdeletionrequest.FieldPeriodEnd, eventdeletionrequest.FieldStartedAt, eventdeletionrequest.FieldCompletedAt, eventdeletionrequest.FieldFailedAt:
 			values[i] = new(sql.NullTime)
@@ -192,6 +213,61 @@ func (_m *EventDeletionRequest) assignValues(columns []string, values []any) err
 			} else if value.Valid {
 				_m.SkipPayload = value.Bool
 			}
+		case eventdeletionrequest.FieldScope:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field scope", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Scope); err != nil {
+					return fmt.Errorf("unmarshal field scope: %w", err)
+				}
+			}
+		case eventdeletionrequest.FieldStep:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field step", values[i])
+			} else if value.Valid {
+				_m.Step = types.EventDeletionStep(value.String)
+			}
+		case eventdeletionrequest.FieldManifestRows:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field manifest_rows", values[i])
+			} else if value.Valid {
+				_m.ManifestRows = uint64(value.Int64)
+			}
+		case eventdeletionrequest.FieldManifestEvents:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field manifest_events", values[i])
+			} else if value.Valid {
+				_m.ManifestEvents = uint64(value.Int64)
+			}
+		case eventdeletionrequest.FieldDeletedMeterUsageRows:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field deleted_meter_usage_rows", values[i])
+			} else if value.Valid {
+				_m.DeletedMeterUsageRows = uint64(value.Int64)
+			}
+		case eventdeletionrequest.FieldMutationAttempts:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field mutation_attempts", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.MutationAttempts); err != nil {
+					return fmt.Errorf("unmarshal field mutation_attempts: %w", err)
+				}
+			}
+		case eventdeletionrequest.FieldLastError:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field last_error", values[i])
+			} else if value.Valid {
+				_m.LastError = new(string)
+				*_m.LastError = value.String
+			}
+		case eventdeletionrequest.FieldRecheck:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field recheck", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Recheck); err != nil {
+					return fmt.Errorf("unmarshal field recheck: %w", err)
+				}
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -284,6 +360,32 @@ func (_m *EventDeletionRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("skip_payload=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SkipPayload))
+	builder.WriteString(", ")
+	builder.WriteString("scope=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Scope))
+	builder.WriteString(", ")
+	builder.WriteString("step=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Step))
+	builder.WriteString(", ")
+	builder.WriteString("manifest_rows=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ManifestRows))
+	builder.WriteString(", ")
+	builder.WriteString("manifest_events=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ManifestEvents))
+	builder.WriteString(", ")
+	builder.WriteString("deleted_meter_usage_rows=")
+	builder.WriteString(fmt.Sprintf("%v", _m.DeletedMeterUsageRows))
+	builder.WriteString(", ")
+	builder.WriteString("mutation_attempts=")
+	builder.WriteString(fmt.Sprintf("%v", _m.MutationAttempts))
+	builder.WriteString(", ")
+	if v := _m.LastError; v != nil {
+		builder.WriteString("last_error=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	builder.WriteString("recheck=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Recheck))
 	builder.WriteByte(')')
 	return builder.String()
 }

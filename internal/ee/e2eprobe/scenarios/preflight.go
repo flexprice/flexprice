@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe"
 	"github.com/flexprice/flexprice/internal/ee/e2eprobe/scenario"
@@ -18,6 +19,11 @@ import (
 type preflight struct{}
 
 func newPreflight(scenario.Deps) *preflight { return &preflight{} }
+
+// settingSettle covers how long a setting read may disagree with a write the
+// API confirmed: reads come from a replica and each API pod caches a setting
+// for two minutes.
+const settingSettle = 3 * time.Minute
 
 func (*preflight) Name() string               { return "preflight" }
 func (*preflight) Kind() e2eprobe.Kind        { return e2eprobe.KindPreflight }
@@ -43,14 +49,19 @@ func (*preflight) Run(ctx context.Context, sc *scenario.Context) e2eprobe.Result
 	sort.Strings(keys)
 	for _, key := range keys {
 		got, err := sc.Client().Tenant().GetSetting(ctx, key)
-		switch {
-		case world.IsNotFound(err):
-			sc.Need(fmt.Sprintf("setting %s is not set", key), false, settingFix(sc, key))
-			continue
-		case err != nil:
+		if err != nil && !world.IsNotFound(err) {
 			return sc.Fail("settings", err)
 		}
 		want := sc.Suite().Tenant.Settings[key]
+		if len(world.SettingDiff(got, want)) > 0 && sc.World().SettingWrittenWithin(key, settingSettle) {
+			// The write's own response held the value; a read this soon may still come from a replica or a pod's cache.
+			sc.Attr("setting."+key, fmt.Sprintf("written less than %s ago; the read path still answers %v", settingSettle, got))
+			continue
+		}
+		if world.IsNotFound(err) {
+			sc.Need(fmt.Sprintf("setting %s is not set", key), false, settingFix(sc, key))
+			continue
+		}
 		fields := make([]string, 0, len(want))
 		for field := range want {
 			fields = append(fields, field)
