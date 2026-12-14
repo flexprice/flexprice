@@ -238,7 +238,7 @@ func (s *scheduledTaskService) createStorage(ctx context.Context, req dto.Create
 			return nil, nil, err
 		}
 
-		dests, err := s.resolveDestinations(ctx, req.Destinations, nil)
+		dests, err := s.resolveDestinations(ctx, req.EntityType, req.Destinations, nil)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -258,7 +258,13 @@ func (s *scheduledTaskService) createStorage(ctx context.Context, req dto.Create
 }
 
 // resolveDestinations validates and probes new destinations.
-func (s *scheduledTaskService) resolveDestinations(ctx context.Context, dests []types.ExportDestination, previous []types.ExportDestination) ([]types.ExportDestination, error) {
+func (s *scheduledTaskService) resolveDestinations(ctx context.Context, entityType types.ScheduledTaskEntityType, dests []types.ExportDestination, previous []types.ExportDestination) ([]types.ExportDestination, error) {
+	if len(dests) > types.MaxExportDestinations {
+		return nil, ierr.NewError("too many destinations").
+			WithHintf("An export can have at most %d destinations.", types.MaxExportDestinations).
+			Mark(ierr.ErrValidation)
+	}
+
 	if len(dests) > 1 && !s.config.Exports.MultiDestinationEnabled {
 		return nil, ierr.NewError("multiple destinations are not enabled").
 			WithHint("An export can have one destination for now.").
@@ -294,7 +300,7 @@ func (s *scheduledTaskService) resolveDestinations(ctx context.Context, dests []
 		}
 		if conn.ProviderType != types.SecretProviderS3 {
 			return nil, ierr.NewError("This connection is not a storage connection.").
-				WithHint("This connection is not a storage connection.").
+				WithHint("Choose an S3 storage connection.").
 				Mark(ierr.ErrValidation)
 		}
 
@@ -324,7 +330,7 @@ func (s *scheduledTaskService) resolveDestinations(ctx context.Context, dests []
 				"error", err, "connection_id", dest.ConnectionID)
 			return nil, err
 		}
-		if err := s.probeExportStorage(scopedCtx, dest.ConnectionID, cfg, "export", exportStorage); err != nil {
+		if err := s.probeExportStorage(scopedCtx, dest.ConnectionID, cfg, string(entityType), exportStorage); err != nil {
 			return nil, err
 		}
 	}
@@ -352,7 +358,7 @@ func (s *scheduledTaskService) updateExportSettings(ctx context.Context, task *s
 	var flexprice *types.S3JobConfig
 	if req.Destinations != nil {
 		var err error
-		destinations, err = s.resolveDestinations(ctx, *req.Destinations, task.ResolvedDestinations())
+		destinations, err = s.resolveDestinations(ctx, task.EntityType, *req.Destinations, task.ResolvedDestinations())
 		if err != nil {
 			return err
 		}

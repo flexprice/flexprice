@@ -132,6 +132,8 @@ type exportStorageFake struct {
 	writeErr    error
 	writtenKeys *[]string
 	owners      *[]string
+	probes      *[]string
+	connID      string
 }
 
 func (s exportStorageFake) Provider() storage.Provider { return s.provider }
@@ -144,6 +146,9 @@ func (s exportStorageFake) ValidateWrite(ctx context.Context, key string) error 
 	}
 	if s.writtenKeys != nil {
 		*s.writtenKeys = append(*s.writtenKeys, key)
+	}
+	if s.probes != nil {
+		*s.probes = append(*s.probes, s.connID+":"+key)
 	}
 	return s.writeErr
 }
@@ -164,9 +169,13 @@ func (r exportResolverFake) ForPlatform(context.Context, storage.Purpose) (stora
 	return exportStorageFake{provider: r.provider}, nil
 }
 
-func (r exportResolverFake) ForConnectionExport(ctx context.Context, _ string, _ *types.S3JobConfig) (storage.Storage, error) {
+func (r exportResolverFake) ForConnectionExport(ctx context.Context, connectionID string, _ *types.S3JobConfig) (storage.Storage, error) {
 	if r.owners != nil {
 		*r.owners = append(*r.owners, "store:"+types.GetBillingEntityID(ctx))
+	}
+	if fake, ok := r.exportStore.(exportStorageFake); ok {
+		fake.connID = connectionID
+		return fake, r.exportErr
 	}
 	return r.exportStore, r.exportErr
 }
@@ -1296,13 +1305,21 @@ func destService(repo *exportRepoFake, probed *[]string) *scheduledTaskService {
 	}}
 	s.storageResolver = exportResolverFake{
 		provider:    storage.ProviderS3,
-		exportStore: exportStorageFake{writtenKeys: probed},
+		exportStore: exportStorageFake{probes: probed},
 	}
 	return s
 }
 
 func dest(connectionID, bucket string) types.ExportDestination {
 	return types.ExportDestination{ConnectionID: connectionID, Bucket: bucket, Region: "us-east-1"}
+}
+
+func tooManyDests() []types.ExportDestination {
+	dests := make([]types.ExportDestination, types.MaxExportDestinations+1)
+	for i := range dests {
+		dests[i] = dest("missing", "b")
+	}
+	return dests
 }
 
 func TestCreate_Destinations(t *testing.T) {
@@ -1315,11 +1332,19 @@ func TestCreate_Destinations(t *testing.T) {
 		wantDests    int
 		wantConn     string
 		wantNilDests bool
+		wantProbed   []string
 	}{
 		{
 			name:      "two destinations flag on",
 			req:       dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")}},
 			wantDests: 2, wantConn: "c1",
+			wantProbed: []string{"c1:invoice/flexprice-write-check.txt", "c2:invoice/flexprice-write-check.txt"},
+		},
+		{
+			name:      "prefix probes entity segment",
+			req:       dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{{ConnectionID: "c1", Bucket: "b1", Region: "us-east-1", KeyPrefix: "p"}}},
+			wantDests: 1, wantConn: "c1",
+			wantProbed: []string{"c1:p/invoice/flexprice-write-check.txt"},
 		},
 		{
 			name:    "two destinations flag off",
@@ -1336,11 +1361,17 @@ func TestCreate_Destinations(t *testing.T) {
 			name:      "legacy shape",
 			req:       dto.CreateScheduledTaskRequest{ConnectionID: "c1", JobConfig: legacyJob},
 			wantDests: 1, wantConn: "c1",
+			wantProbed: []string{"c1:p/invoice/flexprice-write-check.txt"},
 		},
 		{
 			name:         "managed legacy",
 			req:          dto.CreateScheduledTaskRequest{ConnectionID: "managed", JobConfig: &types.S3JobConfig{}},
 			wantNilDests: true, wantConn: "managed",
+		},
+		{
+			name:    "too many destinations rejected before lookups",
+			req:     dto.CreateScheduledTaskRequest{Destinations: tooManyDests()},
+			wantErr: true,
 		},
 		{
 			name:    "gcs destination",
@@ -1381,7 +1412,7 @@ func TestCreate_Destinations(t *testing.T) {
 			}
 			require.Len(t, repo.created.Destinations, tt.wantDests)
 			require.Len(t, resp.Destinations, tt.wantDests)
-			require.Len(t, probed, tt.wantDests)
+			require.Equal(t, tt.wantProbed, probed)
 		})
 	}
 
@@ -1443,7 +1474,7 @@ func TestUpdate_Destinations(t *testing.T) {
 		enabled    *bool
 		dests      *[]types.ExportDestination
 		wantErr    bool
-		wantProbes int
+		wantProbes []string
 		wantConn   string
 		wantLen    int
 	}{
@@ -1452,13 +1483,13 @@ func TestUpdate_Destinations(t *testing.T) {
 		{
 			name:       "added destination probes once",
 			dests:      &[]types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")},
-			wantProbes: 1, wantConn: "c1", wantLen: 2,
+			wantProbes: []string{"c2:invoice/flexprice-write-check.txt"}, wantConn: "c1", wantLen: 2,
 		},
 		{name: "orphan cannot be enabled", orphaned: true, enabled: &enable, wantErr: true},
 		{
 			name: "orphan enabled with new destination", orphaned: true, enabled: &enable,
 			dests:      &[]types.ExportDestination{dest("c2", "b2")},
-			wantProbes: 1, wantConn: "c2", wantLen: 1,
+			wantProbes: []string{"c2:invoice/flexprice-write-check.txt"}, wantConn: "c2", wantLen: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -1474,7 +1505,7 @@ func TestUpdate_Destinations(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Len(t, probed, tt.wantProbes)
+			require.Equal(t, tt.wantProbes, probed)
 			require.Equal(t, tt.wantConn, repo.settings.ConnectionID)
 			require.Len(t, repo.settings.Destinations, tt.wantLen)
 			require.NotNil(t, repo.settings.Destinations)
