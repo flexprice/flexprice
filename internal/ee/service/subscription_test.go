@@ -7339,6 +7339,18 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPriceOverrideRange() {
 	s.NoError(overrideAmount("20.02000001"))
 }
 
+type phaseCreateHook struct {
+	subscription.SubscriptionPhaseRepository
+	beforeCreate func(context.Context, *subscription.SubscriptionPhase) error
+}
+
+func (h phaseCreateHook) Create(ctx context.Context, phase *subscription.SubscriptionPhase) error {
+	if err := h.beforeCreate(ctx, phase); err != nil {
+		return err
+	}
+	return h.SubscriptionPhaseRepository.Create(ctx, phase)
+}
+
 func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 	ctx := s.GetContext()
 	s.setPriceOverrideRange(true)
@@ -7383,7 +7395,24 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 	s.Len(after, len(before))
 
 	phasedRequest.Phases[1].OverrideLineItems[0].Amount = lo.ToPtr(decimal.RequireFromString("20.02"))
-	created, err := s.service.CreateSubscription(ctx, phasedRequest)
+	params := s.service.(*subscriptionService).ServiceParams
+	settingsSvc := NewSettingsService(params)
+	params.SubscriptionPhaseRepo = phaseCreateHook{
+		SubscriptionPhaseRepository: params.SubscriptionPhaseRepo,
+		beforeCreate: func(ctx context.Context, phase *subscription.SubscriptionPhase) error {
+			if !phase.StartDate.Equal(secondPhaseStart) {
+				return nil
+			}
+			// Tighten the range after the opening invoice, before saving the second phase's prices.
+			_, err := settingsSvc.UpdateSettingByKey(ctx, types.SettingKeySubscriptionConfig, &dto.UpdateSettingRequest{
+				Value: map[string]any{
+					"price_override_range": map[string]any{"enabled": true, "min_amount": "10.01", "max_amount": "15.00"},
+				},
+			})
+			return err
+		},
+	}
+	created, err := NewSubscriptionService(params).CreateSubscription(ctx, phasedRequest)
 	s.Require().NoError(err)
 	items, err := s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, created.Subscription)
 	s.Require().NoError(err)
@@ -7396,6 +7425,9 @@ func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
 		}
 	}
 	s.Equal(map[time.Time]string{start.UTC(): "10.01", secondPhaseStart.UTC(): "20.02"}, amountsByStart)
+
+	_, err = s.service.CreateSubscription(ctx, phasedRequest)
+	s.Require().ErrorContains(err, "outside the price override range")
 }
 
 func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {

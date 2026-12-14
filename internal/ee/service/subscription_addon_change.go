@@ -686,6 +686,15 @@ func (s *addonChangeService) applyPriceOverrides(
 	config *addonChangeConfig,
 ) (map[string][]types.AddonPriceOverrideRef, error) {
 	refs := map[string][]types.AddonPriceOverrideRef{}
+	if !config.hasPriceOverrides() {
+		return refs, nil
+	}
+
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	subscriptionConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, attach := range config.getAttaches() {
 		overrides := attach.getRequest().OverrideLineItems
@@ -699,7 +708,7 @@ func (s *addonChangeService) applyPriceOverrides(
 		})
 
 		if err := s.sub.ProcessSubscriptionPriceOverrides(
-			ctx, config.getSubscription(), overrides, lineItems, attach.getPriceMap(),
+			ctx, config.getSubscription(), overrides, lineItems, attach.getPriceMap(), subscriptionConfig.PriceOverrideRange,
 		); err != nil {
 			return nil, err
 		}
@@ -1033,7 +1042,8 @@ func (s *addonChangeService) previewPriceOverrides(ctx context.Context, config *
 		return nil
 	}
 
-	bounds, err := getPriceOverrideRange(ctx, s.ServiceParams)
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	subscriptionConfig, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
 	if err != nil {
 		return err
 	}
@@ -1045,7 +1055,7 @@ func (s *addonChangeService) previewPriceOverrides(ctx context.Context, config *
 			if err := override.Validate(priceMap, lineItems, sub.PlanID); err != nil {
 				return err
 			}
-			if err := validatePriceOverrideRange(bounds, override); err != nil {
+			if err := override.ValidatePriceOverrideRange(subscriptionConfig.PriceOverrideRange); err != nil {
 				return err
 			}
 			priceReq, err := buildOverridePriceRequest(priceMap[override.PriceID], override, sub.ID)

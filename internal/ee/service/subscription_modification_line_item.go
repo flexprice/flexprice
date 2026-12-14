@@ -244,11 +244,12 @@ func (s *subscriptionModificationService) resolveLineItemChangeMod(
 
 		// Checkout completion replays a modification accepted before payment.
 		if !allowAlreadyApplied {
-			bounds, err := getPriceOverrideRange(ctx, sp)
+			settingsSvc := NewSettingsService(sp).(*settingsService)
+			config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
 			if err != nil {
 				return nil, err
 			}
-			if err := validatePriceOverrideRange(bounds, override); err != nil {
+			if err := override.ValidatePriceOverrideRange(config.PriceOverrideRange); err != nil {
 				return nil, err
 			}
 		}

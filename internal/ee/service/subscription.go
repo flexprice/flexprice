@@ -77,6 +77,8 @@ type subscriptionCoreResult struct {
 	ValidPrices []*dto.PriceResponse
 	Customer    *customer.Customer
 	Commitments []*dto.CommitmentResponse
+
+	PriceOverrideRange *types.PriceOverrideRange
 	// ActivatedOnCreate is set when a gated subscription was activated because nothing was owed.
 	ActivatedOnCreate bool
 }
@@ -200,9 +202,32 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		priceMap[p.Price.ID] = p
 	}
 
-	if req.SubscriptionStatus != types.SubscriptionStatusDraft && len(req.Phases) > 1 {
-		if err := validatePhasePriceOverrideRanges(ctx, s.ServiceParams, req.Phases[1:], priceMap); err != nil {
+	var laterPhaseOverrides []dto.OverrideLineItemRequest
+	if req.SubscriptionStatus != types.SubscriptionStatusDraft {
+		for i := 1; i < len(req.Phases); i++ {
+			laterPhaseOverrides = append(laterPhaseOverrides, req.Phases[i].OverrideLineItems...)
+		}
+	}
+
+	var overrideRange *types.PriceOverrideRange
+	if len(req.OverrideLineItems) > 0 || len(laterPhaseOverrides) > 0 {
+		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+		config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+		if err != nil {
 			return nil, err
+		}
+		overrideRange = config.PriceOverrideRange
+	}
+
+	// Later phases are saved after commit. Check their prices before billing and reuse the same range when saving them.
+	if overrideRange != nil && overrideRange.Enabled {
+		for _, override := range laterPhaseOverrides {
+			if err := override.Validate(priceMap, nil, sub.PlanID); err != nil {
+				return nil, err
+			}
+			if err := override.ValidatePriceOverrideRange(overrideRange); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -349,7 +374,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 
 	// Process price overrides
 	if len(req.OverrideLineItems) > 0 {
-		if err = s.ProcessSubscriptionPriceOverrides(ctx, sub, req.OverrideLineItems, lineItems, priceMap); err != nil {
+		if err = s.ProcessSubscriptionPriceOverrides(ctx, sub, req.OverrideLineItems, lineItems, priceMap, overrideRange); err != nil {
 			return nil, err
 		}
 	}
@@ -665,6 +690,8 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		Customer:          customer,
 		Commitments:       commitments,
 		ActivatedOnCreate: activatedOnCreate,
+
+		PriceOverrideRange: overrideRange,
 	}, nil
 }
 
@@ -709,7 +736,7 @@ func (s *subscriptionService) CreateSubscription(ctx context.Context, req dto.Cr
 	}
 
 	if req.SubscriptionStatus != types.SubscriptionStatusDraft && len(result.Phases) > 0 {
-		if err = s.handleSubscriptionPhases(ctx, result.Sub, result.Phases, req.Phases, result.Plan, result.ValidPrices); err != nil {
+		if err = s.handleSubscriptionPhases(ctx, result.Sub, result.Phases, req.Phases, result.Plan, result.ValidPrices, result.PriceOverrideRange); err != nil {
 			return nil, err
 		}
 	}
@@ -1280,6 +1307,7 @@ func (s *subscriptionService) handleSubscriptionPhases(
 	phaseRequests []dto.SubscriptionPhaseCreateRequest,
 	plan *plan.Plan,
 	validPrices []*dto.PriceResponse,
+	overrideRange *types.PriceOverrideRange,
 ) error {
 	if len(phases) == 0 {
 		return nil
@@ -1374,7 +1402,7 @@ func (s *subscriptionService) handleSubscriptionPhases(
 
 		// Process phase-specific price overrides if present
 		if len(phaseReq.OverrideLineItems) > 0 {
-			if err := s.ProcessSubscriptionPriceOverrides(ctx, sub, phaseReq.OverrideLineItems, phaseLineItems, priceMap); err != nil {
+			if err := s.ProcessSubscriptionPriceOverrides(ctx, sub, phaseReq.OverrideLineItems, phaseLineItems, priceMap, overrideRange); err != nil {
 				return err
 			}
 		}
@@ -1561,14 +1589,10 @@ func (s *subscriptionService) ProcessSubscriptionPriceOverrides(
 	overrideRequests []dto.OverrideLineItemRequest,
 	lineItems []*subscription.SubscriptionLineItem,
 	priceMap map[string]*dto.PriceResponse,
+	overrideRange *types.PriceOverrideRange,
 ) error {
 	if len(overrideRequests) == 0 {
 		return nil
-	}
-
-	bounds, err := getPriceOverrideRange(ctx, s.ServiceParams)
-	if err != nil {
-		return err
 	}
 
 	s.Logger.Info(ctx, "processing price overrides for subscription",
@@ -1590,7 +1614,7 @@ func (s *subscriptionService) ProcessSubscriptionPriceOverrides(
 		if err := override.Validate(priceMap, lineItemsByPriceID, sub.PlanID); err != nil {
 			return err
 		}
-		if err := validatePriceOverrideRange(bounds, override); err != nil {
+		if err := override.ValidatePriceOverrideRange(overrideRange); err != nil {
 			return err
 		}
 

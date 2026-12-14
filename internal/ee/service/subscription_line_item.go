@@ -1066,9 +1066,15 @@ func (s *subscriptionService) overrideLineItemPrice(
 	}
 	priceMap := map[string]*dto.PriceResponse{locked.PriceID: price}
 
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return "", err
+	}
+
 	// Process the price override using existing method
 	lineItems := []*subscription.SubscriptionLineItem{locked}
-	if err := s.ProcessSubscriptionPriceOverrides(ctx, sub, []dto.OverrideLineItemRequest{overrideReq}, lineItems, priceMap); err != nil {
+	if err := s.ProcessSubscriptionPriceOverrides(ctx, sub, []dto.OverrideLineItemRequest{overrideReq}, lineItems, priceMap, config.PriceOverrideRange); err != nil {
 		return "", err
 	}
 

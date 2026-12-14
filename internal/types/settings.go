@@ -922,7 +922,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		SettingKeySubscriptionConfig: {
 			Key:          SettingKeySubscriptionConfig,
 			DefaultValue: subscriptionConfigMap,
-			Description:  "Environment configuration for subscription cancellation and the price override range",
+			Description:  "Default subscription configuration for this environment",
 		},
 		SettingKeyInvoicePDFConfig: {
 			Key:          SettingKeyInvoicePDFConfig,

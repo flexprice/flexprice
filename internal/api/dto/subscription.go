@@ -2155,6 +2155,57 @@ func (r *OverrideLineItemRequest) Validate(
 		r.Amount != nil || r.PriceUnitAmount != nil, len(r.Tiers) > 0 || len(r.PriceUnitTiers) > 0)
 }
 
+// ValidatePriceOverrideRange checks the rates supplied in an otherwise valid override.
+func (r *OverrideLineItemRequest) ValidatePriceOverrideRange(bounds *types.PriceOverrideRange) error {
+	if bounds == nil || !bounds.Enabled {
+		return nil
+	}
+	if err := bounds.Validate(); err != nil {
+		return err
+	}
+
+	tiers := r.Tiers
+	if len(r.PriceUnitTiers) > 0 {
+		tiers = r.PriceUnitTiers
+	}
+	if len(tiers) == 0 {
+		amount := r.Amount
+		if r.PriceUnitAmount != nil {
+			amount = r.PriceUnitAmount
+		}
+		return r.validatePriceOverrideAmount(bounds, "amount", amount)
+	}
+
+	for _, tier := range tiers {
+		if err := r.validatePriceOverrideAmount(bounds, "unit_amount", &tier.UnitAmount); err != nil {
+			return err
+		}
+		// A zero flat amount is equivalent to omitting the optional tier fee.
+		if tier.FlatAmount != nil && !tier.FlatAmount.IsZero() {
+			if err := r.validatePriceOverrideAmount(bounds, "flat_amount", tier.FlatAmount); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (r *OverrideLineItemRequest) validatePriceOverrideAmount(bounds *types.PriceOverrideRange, field string, amount *decimal.Decimal) error {
+	if amount == nil || (!amount.LessThan(*bounds.MinAmount) && !amount.GreaterThan(*bounds.MaxAmount)) {
+		return nil
+	}
+	return ierr.NewError("amount is outside the price override range").
+		WithHintf("The price override range is %s to %s, inclusive", bounds.MinAmount, bounds.MaxAmount).
+		WithReportableDetails(map[string]any{
+			"price_id":   r.PriceID,
+			"field":      field,
+			"amount":     amount.String(),
+			"min_amount": bounds.MinAmount.String(),
+			"max_amount": bounds.MaxAmount.String(),
+		}).
+		Mark(ierr.ErrValidation)
+}
+
 // ToSubscriptionLineItem converts a request to a domain subscription line item
 func (r *SubscriptionLineItemRequest) ToSubscriptionLineItem(ctx context.Context) *subscription.SubscriptionLineItem {
 	lineItem := &subscription.SubscriptionLineItem{
