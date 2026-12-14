@@ -528,6 +528,11 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 		if err := task.Interval.Validate(); err != nil {
 			return nil, err
 		}
+		if task.IsOrphaned() && req.Destinations == nil {
+			return nil, ierr.NewError("This export has no destination. Add one to run it.").
+				WithHint("This export has no destination. Add one to run it.").
+				Mark(ierr.ErrValidation)
+		}
 	}
 
 	if req.Name != nil || req.Schedule != nil || req.EmailConfig != nil || req.Destinations != nil {
@@ -669,7 +674,7 @@ func (s *scheduledTaskService) DeleteScheduledTask(ctx context.Context, id strin
 	return nil
 }
 
-// RemoveConnection drops a deleted connection from every export using it.
+// RemoveConnection detaches a deleted connection.
 func (s *scheduledTaskService) RemoveConnection(ctx context.Context, connectionID string) error {
 	tasks, err := s.repo.GetByConnection(ctx, connectionID)
 	if err != nil {

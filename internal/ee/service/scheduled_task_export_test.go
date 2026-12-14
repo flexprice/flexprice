@@ -26,6 +26,7 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	exportWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/export"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -130,13 +131,17 @@ type exportStorageFake struct {
 	connErr     error
 	writeErr    error
 	writtenKeys *[]string
+	owners      *[]string
 }
 
 func (s exportStorageFake) Provider() storage.Provider { return s.provider }
 
 func (s exportStorageFake) ValidateConnection(context.Context) error { return s.connErr }
 
-func (s exportStorageFake) ValidateWrite(_ context.Context, key string) error {
+func (s exportStorageFake) ValidateWrite(ctx context.Context, key string) error {
+	if s.owners != nil {
+		*s.owners = append(*s.owners, "probe:"+types.GetBillingEntityID(ctx))
+	}
 	if s.writtenKeys != nil {
 		*s.writtenKeys = append(*s.writtenKeys, key)
 	}
@@ -149,6 +154,7 @@ type exportResolverFake struct {
 	platformErr error
 	exportErr   error
 	exportStore storage.Storage
+	owners      *[]string
 }
 
 func (r exportResolverFake) ForPlatform(context.Context, storage.Purpose) (storage.Storage, error) {
@@ -158,7 +164,10 @@ func (r exportResolverFake) ForPlatform(context.Context, storage.Purpose) (stora
 	return exportStorageFake{provider: r.provider}, nil
 }
 
-func (r exportResolverFake) ForConnectionExport(context.Context, string, *types.S3JobConfig) (storage.Storage, error) {
+func (r exportResolverFake) ForConnectionExport(ctx context.Context, _ string, _ *types.S3JobConfig) (storage.Storage, error) {
+	if r.owners != nil {
+		*r.owners = append(*r.owners, "store:"+types.GetBillingEntityID(ctx))
+	}
 	return r.exportStore, r.exportErr
 }
 
@@ -1274,6 +1283,11 @@ func destService(repo *exportRepoFake, probed *[]string) *scheduledTaskService {
 		"c1":      publishedS3Conn("c1"),
 		"c2":      publishedS3Conn("c2"),
 		"managed": managedS3Conn(),
+		"stripe": func() *connection.Connection {
+			c := publishedS3Conn("stripe")
+			c.ProviderType = types.SecretProviderStripe
+			return c
+		}(),
 		"gcs": func() *connection.Connection {
 			c := publishedS3Conn("gcs")
 			c.ProviderType = types.SecretProviderGCS
@@ -1334,6 +1348,11 @@ func TestCreate_Destinations(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:    "non storage destination",
+			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("stripe", "b1")}},
+			wantErr: true,
+		},
+		{
 			name:    "managed destination",
 			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("managed", "b1")}},
 			wantErr: true,
@@ -1366,6 +1385,27 @@ func TestCreate_Destinations(t *testing.T) {
 		})
 	}
 
+	t.Run("probe and store see the connection owner", func(t *testing.T) {
+		repo := &exportRepoFake{}
+		var owners []string
+		s := destService(repo, nil)
+		owned := publishedS3Conn("c1")
+		owned.BillingEntityID = lo.ToPtr("be_1")
+		s.connectionRepo = exportConnRepoFake{byID: map[string]*connection.Connection{"c1": owned}}
+		s.storageResolver = exportResolverFake{
+			provider:    storage.ProviderS3,
+			exportStore: exportStorageFake{owners: &owners},
+			owners:      &owners,
+		}
+
+		_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
+			Destinations: []types.ExportDestination{dest("c1", "b1")},
+			EntityType:   types.ScheduledTaskEntityTypeInvoice, Interval: types.ScheduledTaskIntervalManual,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"store:be_1", "probe:be_1"}, owners)
+	})
+
 	t.Run("legacy shape equals converted job config", func(t *testing.T) {
 		repo := &exportRepoFake{}
 		s := destService(repo, nil)
@@ -1387,34 +1427,52 @@ func TestUpdate_Destinations(t *testing.T) {
 		ConnectionID: "c1", Bucket: "b1", Region: "us-east-1",
 		Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3,
 	}
-	row := func() *scheduledtask.ScheduledTask {
+	row := func(orphaned bool) *scheduledtask.ScheduledTask {
 		task := scheduledRow(nil)
 		task.Interval = types.ScheduledTaskIntervalManual
 		task.SetDestinations([]types.ExportDestination{existing}, nil)
+		if orphaned {
+			task.Orphan()
+		}
 		return task
 	}
+	enable := true
 	tests := []struct {
 		name       string
-		dests      []types.ExportDestination
+		orphaned   bool
+		enabled    *bool
+		dests      *[]types.ExportDestination
+		wantErr    bool
 		wantProbes int
 		wantConn   string
 		wantLen    int
 	}{
-		{name: "clear destinations", dests: []types.ExportDestination{}, wantConn: "", wantLen: 0},
-		{name: "unchanged skips probe", dests: []types.ExportDestination{dest("c1", "b1")}, wantConn: "c1", wantLen: 1},
+		{name: "clear destinations", dests: &[]types.ExportDestination{}, wantConn: "", wantLen: 0},
+		{name: "unchanged skips probe", dests: &[]types.ExportDestination{dest("c1", "b1")}, wantConn: "c1", wantLen: 1},
 		{
 			name:       "added destination probes once",
-			dests:      []types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")},
+			dests:      &[]types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")},
 			wantProbes: 1, wantConn: "c1", wantLen: 2,
+		},
+		{name: "orphan cannot be enabled", orphaned: true, enabled: &enable, wantErr: true},
+		{
+			name: "orphan enabled with new destination", orphaned: true, enabled: &enable,
+			dests:      &[]types.ExportDestination{dest("c2", "b2")},
+			wantProbes: 1, wantConn: "c2", wantLen: 1,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &exportRepoFake{task: row()}
+			repo := &exportRepoFake{task: row(tt.orphaned)}
 			var probed []string
 			s := destService(repo, &probed)
 
-			resp, err := s.UpdateScheduledTask(exportCtx(), "st_1", dto.UpdateScheduledTaskRequest{Destinations: &tt.dests})
+			resp, err := s.UpdateScheduledTask(exportCtx(), "st_1", dto.UpdateScheduledTaskRequest{Enabled: tt.enabled, Destinations: tt.dests})
+			if tt.wantErr {
+				require.Error(t, err)
+				require.True(t, ierr.IsValidation(err))
+				return
+			}
 			require.NoError(t, err)
 			require.Len(t, probed, tt.wantProbes)
 			require.Equal(t, tt.wantConn, repo.settings.ConnectionID)
