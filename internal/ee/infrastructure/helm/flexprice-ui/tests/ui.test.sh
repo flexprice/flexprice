@@ -69,6 +69,7 @@ echo "== gcp =="
 OUT="$(render --set source=front --set cloud=gcp --set tokenAudience=p.svc.id.goog)"
 check "gcloud rsync"        has 'gcloud storage rsync'
 check "automount off"       has 'automountServiceAccountToken: false'
+check "default no GCS delete" hasnt 'delete-unmatched'
 
 echo "== configmap, SA, order =="
 OUT="$(render --set source=front)"
@@ -84,7 +85,6 @@ FIRST="$(awk '/aws s3 sync/ && !d {p=1} p {print} p && !/\\$/ {exit}' <<<"$OUT")
 check "first sync no delete" bash -c '! grep -q -- --delete <<<"$0"' "$FIRST"
 check "first sync has excludes" grep -q -- '--exclude meta.json' <<<"$FIRST"
 check "default no S3 delete" hasnt '[-][-]delete'
-check "default no GCS delete" hasnt 'delete-unmatched'
 check "aws sync image digest" has 'amazon/aws-cli:2.43.7@sha256:7c55c4b0a46756763006bc78766dcbcbb30f1642f26a5ec73b31af255bff12bd'
 OUT="$(render --set source=front --set prune=true)"
 CPN="$(grep -n "aws s3 cp index.html" <<<"$OUT" | cut -d: -f1)"

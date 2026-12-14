@@ -43,6 +43,7 @@ serviceAccount:
 - Deploy: commit a new `ref`, sync.
 - Auto-sync works because the `<fullname>-build` ConfigMap changes with `ref`.
 - Rebuild: sync again.
-- A failed Job stays `ttlSecondsAfterFinished` (default 1h) for logs, then retry by Sync. To retry the same inputs sooner, `kubectl delete job <name>` first.
+- A failed hook Job stays `ttlSecondsAfterFinished` (default 1h) for logs, then retry by Sync. To retry the same inputs sooner, `kubectl delete job <name>` first.
+- With `asHook: false` there is no TTL: delete a failed Job before retrying the same inputs.
 - Rollback: set `ref` to the previous sha, sync.
 - Workload Identity is pod-wide on GCP: scope the GSA to this bucket only. Same for the IRSA role on AWS.
