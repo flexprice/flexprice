@@ -63,6 +63,7 @@ Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POST
 | Branch-scoped pre-push checks: gofmt and codelint on changed lines, loglint, agent docs, `go test -race` on changed packages | `make check-changed` (on a fork: `LINT_BASE=flexprice/develop`); migrations also need `make migrate-check` |
 | Logging lint, whole repo | `make lint-ci` |
 | Codelint on changed lines only | `make lint-changed` ([tools/lint/README.md](../../tools/lint/README.md)) |
+| golangci-lint on changed lines only | `make lint-go` (`.golangci.yml`; first run downloads the linter) |
 | Ent code from schema | `make generate-ent` |
 | Draft a migration from a schema change, then verify | `make migrate-generate name=<change>`, edit, `make migrate-check` ([migrations/versioned/README.md](../../migrations/versioned/README.md)) |
 | Swagger 2.0 and OpenAPI 3.0 into `docs/swagger/` | `make swagger` |

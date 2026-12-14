@@ -109,7 +109,7 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 ## Code shape
 
 - **Names.** Clarity over brevity; length grows with distance from the declaration. Name a value for what it holds, not its type: `pricesByID`, not `priceMap` (lint CL007). Receivers are one or two letters and consistent across a type. Packages are named for what they provide; no `utils`, `helpers`, `common`.
-- **Functions.** Guard clauses and early returns; the happy path reads top to bottom unindented. Over about 80 lines or three levels of nesting, extract a function named for what it does. Avoid several same-typed parameters in a row and nil-tolerant parameters that fork behaviour.
+- **Functions.** Guard clauses and early returns; the happy path reads top to bottom unindented. Over about 100 lines or three levels of nesting, extract a function named for what it does. Avoid several same-typed parameters in a row and nil-tolerant parameters that fork behaviour.
 - **Readable, not short.** No crammed one-liners and no nested or multi-line `lo` chains written to save lines: one step per line, a blank line between logical steps, and a plain loop in place of `lo.Map`/`lo.Filter`/`lo.Reduce` when the call spans lines or nests. `lo.ToPtr`, `lo.FromPtr`, `lo.Uniq` and a one-line `lo.Map` are fine.
 - **Enums and constants.** An enum is a Go type with constants and a `Validate()` in `internal/types`, used everywhere including the ent schema (`ent/schema/AGENTS.md`). No string literals for statuses, types or providers where a type exists. A question about an enum value (`status.IsEditable()`) and a named set of its values live on the type in `internal/types`, never as a helper or a `[]types.X` var in the package that happened to need them first; lint CL008.
 - **Structs.** New structs are private with constructors and nil-safe getters. Two exceptions by long convention: domain models (`internal/domain`) have exported fields and are mutated through their builders; wire types (DTOs, Temporal inputs, config) keep exported fields for JSON.
@@ -171,9 +171,10 @@ Prose above says what a rule is for; these make it stick.
 |---|---|---|
 | `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo, CI |
 | `make lint-changed` (codelint CL000–CL003, CL007, CL008; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, type-suffixed names, enum predicates and sets declared outside `internal/types` | lines changed since `develop`, CI |
+| `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), gofmt and goimports | lines changed since `develop`, CI |
 | `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` resolves | all `AGENTS.md`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests |
 
-Function length, nesting depth and `lo` chains in [Code shape](#code-shape) are review-enforced today; golangci-lint on changed lines is the next gate.
+The `lo` chain rule and the struct and builder conventions in [Code shape](#code-shape) are review-enforced today.
