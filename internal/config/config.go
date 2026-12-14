@@ -64,6 +64,7 @@ type Configuration struct {
 	BulkMeterUsageTracking BulkMeterUsageTrackingConfig `mapstructure:"bulk_meter_usage_tracking" validate:"required"`
 	UsageAlerts            UsageAlertsConfig            `mapstructure:"usage_alerts" validate:"omitempty"`
 	UsageRollup            UsageRollupConfig            `mapstructure:"usage_rollup" validate:"omitempty"`
+	UsageBenchmark         UsageBenchmarkConfig         `mapstructure:"usage_benchmark" validate:"omitempty"`
 	EntitlementGrants      EntitlementGrantsConfig      `mapstructure:"entitlement_grants" validate:"omitempty"`
 	EnvAccess              EnvAccessConfig              `mapstructure:"env_access" json:"env_access" validate:"omitempty"`
 	Email                  EmailConfig                  `mapstructure:"email" validate:"required"`
@@ -1139,6 +1140,17 @@ type UsageRollupConfig struct {
 	CutoffGrace time.Duration `mapstructure:"cutoff_grace" default:"10m"`
 	// HourlyUsageTTL is how long an hour's usage lives in Redis after its last write.
 	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
+}
+
+// UsageBenchmarkConfig samples wallet balance reads of usage rollup tenants onto Kafka; a consumer computes each
+// sample on both paths and records whether the usage rollup balance matches the old one.
+type UsageBenchmarkConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"false"`
+	Topic         string `mapstructure:"topic" default:"usage_benchmark"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"v1_usage_benchmark_service"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"5"`
+	// SampleRate is the share of wallet balance reads published, from 0 to 1.
+	SampleRate float64 `mapstructure:"sample_rate" default:"0.02"`
 }
 
 // Usage rollup window defaults, used when a setting is unset.

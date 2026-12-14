@@ -40,6 +40,7 @@ func run(pass *analysis.Pass) (interface{}, error) {
 	c.checkImports()
 	c.checkTests()
 	c.checkNames()
+	c.checkPlacement()
 	return nil, nil
 }
 

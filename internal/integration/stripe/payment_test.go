@@ -314,7 +314,7 @@ func (f *checkoutTestInvoiceService) GetInvoice(_ context.Context, id string) (*
 	}}, nil
 }
 
-func (f *checkoutTestInvoiceService) ReconcilePaymentStatus(_ context.Context, _ string, _ types.PaymentStatus, _ *decimal.Decimal) error {
+func (f *checkoutTestInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
 	return nil
 }
 

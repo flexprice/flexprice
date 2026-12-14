@@ -31,6 +31,7 @@ func NewSubscriptionChangeHandler(
 // @ID previewSubscriptionChange
 // @Description Use when showing a customer the cost of a plan change before they confirm (e.g. upgrade/downgrade preview with proration).
 // @Tags Subscriptions
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

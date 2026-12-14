@@ -15,5 +15,7 @@ func TestAnalyzer(t *testing.T) {
 		"internal/domain/wallet",
 		"internal/ee/service",
 		"internal/repository",
+		"github.com/flexprice/flexprice/internal/types",
+		"github.com/flexprice/flexprice/internal/ee/billing",
 	)
 }

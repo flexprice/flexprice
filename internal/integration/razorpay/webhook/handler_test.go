@@ -160,7 +160,7 @@ func (webhookTestInvoiceService) GetInvoice(_ context.Context, id string) (*dto.
 	}, nil
 }
 
-func (webhookTestInvoiceService) ReconcilePaymentStatus(_ context.Context, _ string, _ types.PaymentStatus, _ *decimal.Decimal) error {
+func (webhookTestInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
 	return nil
 }
 

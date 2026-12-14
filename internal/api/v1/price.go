@@ -280,6 +280,7 @@ func (h *PriceHandler) GetByLookupKey(c *gin.Context) {
 // @ID queryPrice
 // @Description Use when listing or searching prices (e.g. plan builder or catalog). Returns a paginated list; supports filtering and sorting.
 // @Tags Prices
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

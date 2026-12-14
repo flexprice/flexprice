@@ -183,7 +183,7 @@ func (s *PaymentService) ReconcilePaymentWithInvoice(
 	}
 
 	// Update invoice payment status
-	err = invoiceService.ReconcilePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &paymentAmount)
+	err = invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &paymentAmount})
 	if err != nil {
 		s.logger.Error(ctx, "failed to reconcile invoice payment status",
 			"payment_id", paymentID,
@@ -528,7 +528,7 @@ func (s *PaymentService) reconcileInvoice(
 	invoiceService interfaces.InvoiceService,
 ) error {
 	// Update invoice payment status
-	err := invoiceService.ReconcilePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &paymentAmount)
+	err := invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &paymentAmount})
 	if err != nil {
 		s.logger.Error(ctx, "failed to reconcile invoice payment status",
 			"invoice_id", invoiceID,
