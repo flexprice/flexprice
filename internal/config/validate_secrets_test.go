@@ -215,3 +215,18 @@ func TestNewValidatedConfigNonLocalRejectsDefaults(t *testing.T) {
 		t.Fatal("non-local mode with default secrets must fail")
 	}
 }
+
+func TestNewValidatedConfigRejectsUnknownBillingCurrency(t *testing.T) {
+	t.Setenv("FLEXPRICE_DEPLOYMENT_MODE", string(types.ModeAPI))
+	t.Setenv("FLEXPRICE_AUTH_SECRET", "a-real-32-byte-production-secret-value")
+	t.Setenv("FLEXPRICE_AUTH_API_KEY_KEYS", "{}")
+	t.Setenv("FLEXPRICE_SECRETS_ENCRYPTION_KEY", "a-real-production-encryption-key")
+	t.Setenv("FLEXPRICE_BILLING_ENABLED", "true")
+
+	for currency, wantErr := range map[string]bool{"sar": false, "srr": true} {
+		t.Setenv("FLEXPRICE_BILLING_CURRENCY", currency)
+		if _, err := NewValidatedConfig(); (err != nil) != wantErr {
+			t.Fatalf("currency %q: err=%v wantErr=%v", currency, err, wantErr)
+		}
+	}
+}
