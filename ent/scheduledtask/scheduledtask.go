@@ -48,6 +48,8 @@ const (
 	FieldSourceConfig = "source_config"
 	// FieldEmailConfig holds the string denoting the email_config field in the database.
 	FieldEmailConfig = "email_config"
+	// FieldDestinations holds the string denoting the destinations field in the database.
+	FieldDestinations = "destinations"
 	// FieldOrigin holds the string denoting the origin field in the database.
 	FieldOrigin = "origin"
 	// Table holds the table name of the scheduledtask in the database.
@@ -74,6 +76,7 @@ var Columns = []string{
 	FieldSchedule,
 	FieldSourceConfig,
 	FieldEmailConfig,
+	FieldDestinations,
 	FieldOrigin,
 }
 

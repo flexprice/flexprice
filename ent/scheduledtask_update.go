@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
@@ -219,6 +220,24 @@ func (_u *ScheduledTaskUpdate) ClearEmailConfig() *ScheduledTaskUpdate {
 	return _u
 }
 
+// SetDestinations sets the "destinations" field.
+func (_u *ScheduledTaskUpdate) SetDestinations(v []types.ExportDestination) *ScheduledTaskUpdate {
+	_u.mutation.SetDestinations(v)
+	return _u
+}
+
+// AppendDestinations appends value to the "destinations" field.
+func (_u *ScheduledTaskUpdate) AppendDestinations(v []types.ExportDestination) *ScheduledTaskUpdate {
+	_u.mutation.AppendDestinations(v)
+	return _u
+}
+
+// ClearDestinations clears the value of the "destinations" field.
+func (_u *ScheduledTaskUpdate) ClearDestinations() *ScheduledTaskUpdate {
+	_u.mutation.ClearDestinations()
+	return _u
+}
+
 // SetOrigin sets the "origin" field.
 func (_u *ScheduledTaskUpdate) SetOrigin(v types.ExportOrigin) *ScheduledTaskUpdate {
 	_u.mutation.SetOrigin(v)
@@ -379,6 +398,17 @@ func (_u *ScheduledTaskUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if _u.mutation.EmailConfigCleared() {
 		_spec.ClearField(scheduledtask.FieldEmailConfig, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Destinations(); ok {
+		_spec.SetField(scheduledtask.FieldDestinations, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedDestinations(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, scheduledtask.FieldDestinations, value)
+		})
+	}
+	if _u.mutation.DestinationsCleared() {
+		_spec.ClearField(scheduledtask.FieldDestinations, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Origin(); ok {
 		_spec.SetField(scheduledtask.FieldOrigin, field.TypeString, value)
@@ -593,6 +623,24 @@ func (_u *ScheduledTaskUpdateOne) ClearEmailConfig() *ScheduledTaskUpdateOne {
 	return _u
 }
 
+// SetDestinations sets the "destinations" field.
+func (_u *ScheduledTaskUpdateOne) SetDestinations(v []types.ExportDestination) *ScheduledTaskUpdateOne {
+	_u.mutation.SetDestinations(v)
+	return _u
+}
+
+// AppendDestinations appends value to the "destinations" field.
+func (_u *ScheduledTaskUpdateOne) AppendDestinations(v []types.ExportDestination) *ScheduledTaskUpdateOne {
+	_u.mutation.AppendDestinations(v)
+	return _u
+}
+
+// ClearDestinations clears the value of the "destinations" field.
+func (_u *ScheduledTaskUpdateOne) ClearDestinations() *ScheduledTaskUpdateOne {
+	_u.mutation.ClearDestinations()
+	return _u
+}
+
 // SetOrigin sets the "origin" field.
 func (_u *ScheduledTaskUpdateOne) SetOrigin(v types.ExportOrigin) *ScheduledTaskUpdateOne {
 	_u.mutation.SetOrigin(v)
@@ -783,6 +831,17 @@ func (_u *ScheduledTaskUpdateOne) sqlSave(ctx context.Context) (_node *Scheduled
 	}
 	if _u.mutation.EmailConfigCleared() {
 		_spec.ClearField(scheduledtask.FieldEmailConfig, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.Destinations(); ok {
+		_spec.SetField(scheduledtask.FieldDestinations, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedDestinations(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, scheduledtask.FieldDestinations, value)
+		})
+	}
+	if _u.mutation.DestinationsCleared() {
+		_spec.ClearField(scheduledtask.FieldDestinations, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.Origin(); ok {
 		_spec.SetField(scheduledtask.FieldOrigin, field.TypeString, value)

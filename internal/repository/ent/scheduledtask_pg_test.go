@@ -145,3 +145,89 @@ func TestScheduledTaskRepository_NewColumns(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "", untouched.Name)
 }
+
+func newScheduledTaskPGRepo(t *testing.T) *ScheduledTaskRepository {
+	cfg, err := config.NewConfig()
+	require.NoError(t, err)
+	log, err := logger.NewLogger(cfg)
+	require.NoError(t, err)
+	clients, err := postgres.NewEntClients(cfg, log)
+	require.NoError(t, err)
+	return NewScheduledTaskRepository(postgres.NewClient(clients, log, nil), log)
+}
+
+func TestScheduledTaskByConnection_MatchesAnyDestination(t *testing.T) {
+	repo := newScheduledTaskPGRepo(t)
+	runID := types.GenerateUUID()
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_"+runID), "user_test")
+	c1, c2, c3 := "c1_"+runID, "c2_"+runID, "c3_"+runID
+
+	newTask := func(suffix string) *scheduledtask.ScheduledTask {
+		return &scheduledtask.ScheduledTask{
+			ID:         "st_" + runID + "_" + suffix,
+			EntityType: types.ScheduledTaskEntityTypeEvents,
+			Interval:   types.ScheduledTaskIntervalDaily,
+			Enabled:    true,
+			Status:     types.StatusPublished,
+			CreatedBy:  "user_test",
+			UpdatedBy:  "user_test",
+		}
+	}
+	taskA := newTask("a")
+	taskA.SetDestinations([]types.ExportDestination{
+		{ConnectionID: c1, Bucket: "b1"},
+		{ConnectionID: c2, Bucket: "b2"},
+	}, nil)
+	taskB := newTask("b")
+	taskB.ConnectionID = c2
+	taskC := newTask("c")
+	taskC.SetDestinations([]types.ExportDestination{{ConnectionID: c3, Bucket: "b3"}}, nil)
+	for _, task := range []*scheduledtask.ScheduledTask{taskA, taskB, taskC} {
+		require.NoError(t, repo.Create(ctx, task))
+	}
+	t.Cleanup(func() {
+		for _, task := range []*scheduledtask.ScheduledTask{taskA, taskB, taskC} {
+			_ = repo.Delete(ctx, task.ID)
+		}
+	})
+
+	byConnection, err := repo.GetByConnection(ctx, c2)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{taskA.ID, taskB.ID}, lo.Map(byConnection, func(t *scheduledtask.ScheduledTask, _ int) string { return t.ID }))
+
+	listed, err := repo.List(ctx, &scheduledtask.ListFilters{ConnectionID: c2})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{taskA.ID, taskB.ID}, lo.Map(listed, func(t *scheduledtask.ScheduledTask, _ int) string { return t.ID }))
+}
+
+func TestUpdate_ClearDestinations(t *testing.T) {
+	repo := newScheduledTaskPGRepo(t)
+	runID := types.GenerateUUID()
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_"+runID), "user_test")
+	flexprice := &types.S3JobConfig{Bucket: "managed"}
+
+	task := &scheduledtask.ScheduledTask{
+		ID:         "st_" + runID,
+		EntityType: types.ScheduledTaskEntityTypeEvents,
+		Interval:   types.ScheduledTaskIntervalDaily,
+		Enabled:    true,
+		Status:     types.StatusPublished,
+		CreatedBy:  "user_test",
+		UpdatedBy:  "user_test",
+	}
+	task.SetDestinations([]types.ExportDestination{{ConnectionID: "c1_" + runID, Bucket: "b1"}}, nil)
+	require.NoError(t, repo.Create(ctx, task))
+	t.Cleanup(func() { _ = repo.Delete(ctx, task.ID) })
+
+	stored, err := repo.Get(ctx, task.ID)
+	require.NoError(t, err)
+	stored.SetDestinations([]types.ExportDestination{}, flexprice)
+	require.NoError(t, repo.UpdateSettings(ctx, stored))
+
+	got, err := repo.Get(ctx, task.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.Destinations)
+	require.Len(t, got.Destinations, 0)
+	require.Equal(t, "", got.ConnectionID)
+	require.Equal(t, "managed", got.JobConfig.Bucket)
+}

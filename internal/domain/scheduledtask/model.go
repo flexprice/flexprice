@@ -21,12 +21,14 @@ type ScheduledTask struct {
 	Schedule           *types.ExportSchedule
 	SourceConfig       *types.ExportSourceConfig
 	EmailConfig        *types.ExportEmailConfig
-	Origin             types.ExportOrigin
-	Status             types.Status
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	CreatedBy          string
-	UpdatedBy          string
+	// Destinations nil means a legacy row; see ResolvedDestinations.
+	Destinations []types.ExportDestination
+	Origin       types.ExportOrigin
+	Status       types.Status
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	CreatedBy    string
+	UpdatedBy    string
 }
 
 // IsManagedCopy reports whether the export writes to the Flexprice-managed bucket.
@@ -54,4 +56,48 @@ func (j *ScheduledTask) GetS3JobConfig() (*types.S3JobConfig, error) {
 	j.JobConfig.SetDefaults()
 
 	return j.JobConfig, j.JobConfig.Validate()
+}
+
+// SetDestinations stores dests and mirrors the first into ConnectionID and JobConfig.
+func (j *ScheduledTask) SetDestinations(dests []types.ExportDestination, flexprice *types.S3JobConfig) {
+	if dests == nil {
+		dests = []types.ExportDestination{}
+	}
+	j.Destinations = dests
+
+	if len(dests) == 0 {
+		j.ConnectionID = ""
+		j.JobConfig = flexprice
+		return
+	}
+
+	j.ConnectionID = dests[0].ConnectionID
+	j.JobConfig = dests[0].JobConfig(j.JobConfig)
+}
+
+// Orphan disables the task after its last destination was removed.
+func (j *ScheduledTask) Orphan() {
+	j.Destinations = []types.ExportDestination{}
+	j.Enabled = false
+}
+
+// IsOrphaned reports a task that lost every destination.
+func (j *ScheduledTask) IsOrphaned() bool {
+	return j != nil && j.Destinations != nil && len(j.Destinations) == 0 && j.ConnectionID != ""
+}
+
+// ResolvedDestinations returns the destinations, synthesising one for legacy rows.
+func (j *ScheduledTask) ResolvedDestinations() []types.ExportDestination {
+	if j.Destinations != nil {
+		return j.Destinations
+	}
+	if j.ConnectionID == "" {
+		return nil
+	}
+
+	var provider types.SecretProvider
+	if j.JobConfig != nil {
+		provider = j.JobConfig.Provider
+	}
+	return []types.ExportDestination{types.DestinationFromJobConfig(j.ConnectionID, j.JobConfig, provider)}
 }

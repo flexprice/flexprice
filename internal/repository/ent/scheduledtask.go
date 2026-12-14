@@ -2,6 +2,9 @@ package ent
 
 import (
 	"context"
+	"encoding/json"
+
+	"entgo.io/ent/dialect/sql"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/predicate"
@@ -65,6 +68,9 @@ func (r *ScheduledTaskRepository) Create(ctx context.Context, task *domainst.Sch
 	if task.JobConfig != nil {
 		create = create.SetJobConfig(task.JobConfig)
 	}
+	if task.Destinations != nil {
+		create = create.SetDestinations(task.Destinations)
+	}
 	if task.TemporalScheduleID != "" {
 		create = create.SetTemporalScheduleID(task.TemporalScheduleID)
 	}
@@ -126,6 +132,9 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 	if task.JobConfig != nil {
 		update = update.SetJobConfig(task.JobConfig)
 	}
+	if task.Destinations != nil {
+		update = update.SetDestinations(task.Destinations)
+	}
 	if task.TemporalScheduleID != "" {
 		update = update.SetTemporalScheduleID(task.TemporalScheduleID)
 	}
@@ -173,6 +182,14 @@ func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *doma
 		Where(scheduledtask.UpdatedAt(task.UpdatedAt)).
 		SetUpdatedBy(task.UpdatedBy)
 
+	if task.Destinations != nil {
+		update = update.
+			SetDestinations(task.Destinations).
+			SetConnectionID(task.ConnectionID)
+		if task.JobConfig != nil {
+			update = update.SetJobConfig(task.JobConfig)
+		}
+	}
 	if task.Name != "" {
 		update = update.SetName(task.Name)
 	} else {
@@ -268,7 +285,7 @@ func (r *ScheduledTaskRepository) List(ctx context.Context, filters *domainst.Li
 
 	// Apply optional filters
 	if filters.ConnectionID != "" {
-		query = query.Where(scheduledtask.ConnectionID(filters.ConnectionID))
+		query = query.Where(connectionMatches(filters.ConnectionID))
 	}
 	if filters.EntityType != "" {
 		query = query.Where(scheduledtask.EntityType(filters.EntityType))
@@ -317,7 +334,7 @@ func (r *ScheduledTaskRepository) GetByConnection(ctx context.Context, connectio
 	tasks, err := client.ScheduledTask.
 		Query().
 		Where(
-			scheduledtask.ConnectionID(connectionID),
+			connectionMatches(connectionID),
 			scheduledtask.TenantID(types.GetTenantID(ctx)),
 			scheduledtask.EnvironmentID(types.GetEnvironmentID(ctx)),
 			// Only return active tasks; deleted/archived tasks should not be acted on (e.g. during connection deletion).
@@ -332,6 +349,25 @@ func (r *ScheduledTaskRepository) GetByConnection(ctx context.Context, connectio
 	}
 
 	return r.entSliceToModel(tasks), nil
+}
+
+// connectionMatches matches any destination, or the legacy connection column.
+func connectionMatches(connectionID string) predicate.ScheduledTask {
+	needle, _ := json.Marshal([]map[string]string{{"connection_id": connectionID}})
+
+	return func(s *sql.Selector) {
+		column := s.C(scheduledtask.FieldDestinations)
+		s.Where(sql.Or(
+			sql.ExprP(
+				column+" @> ?::jsonb",
+				string(needle),
+			),
+			sql.And(
+				sql.IsNull(column),
+				sql.EQ(s.C(scheduledtask.FieldConnectionID), connectionID),
+			),
+		))
+	}
 }
 
 // entToModel converts an ent ScheduledTask to domain model
@@ -354,6 +390,7 @@ func (r *ScheduledTaskRepository) entToModel(entTask *ent.ScheduledTask) *domain
 		Schedule:           entTask.Schedule,
 		SourceConfig:       entTask.SourceConfig,
 		EmailConfig:        entTask.EmailConfig,
+		Destinations:       entTask.Destinations,
 		Origin:             entTask.Origin,
 		Status:             types.Status(entTask.Status),
 		CreatedAt:          entTask.CreatedAt,
