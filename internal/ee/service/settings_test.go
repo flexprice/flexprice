@@ -312,6 +312,32 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_InvalidFieldRejected() {
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }
 
+func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialPriceOverrideRange() {
+	ctx := s.GetContext()
+	key := types.SettingKeySubscriptionConfig
+	updateRange := func(value map[string]interface{}) (*dto.SettingResponse, error) {
+		return s.update(s.service, ctx, key, map[string]interface{}{"price_override_range": value})
+	}
+	_, err := updateRange(map[string]interface{}{"enabled": true, "min_amount": "10", "max_amount": "250"})
+	s.Require().NoError(err)
+
+	resp, err := updateRange(map[string]interface{}{"max_amount": "200"})
+	s.Require().NoError(err)
+	expected := map[string]interface{}{"enabled": true, "min_amount": "10", "max_amount": "200"}
+	s.Equal(expected, resp.Value["price_override_range"])
+
+	_, err = updateRange(map[string]interface{}{"min_amount": nil})
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err))
+	resp, err = s.service.GetSettingByKey(ctx, key)
+	s.Require().NoError(err)
+	s.Equal(expected, resp.Value["price_override_range"])
+
+	resp, err = updateRange(map[string]interface{}{"enabled": false, "min_amount": nil, "max_amount": nil})
+	s.Require().NoError(err)
+	s.Equal(map[string]interface{}{"enabled": false}, resp.Value["price_override_range"])
+}
+
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {
 	_, err := s.update(s.service, s.GetContext(), types.SettingKeyInvoiceConfig, nil)
 	s.Require().Error(err)

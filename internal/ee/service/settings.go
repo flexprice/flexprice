@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"maps"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -157,6 +158,14 @@ func mergePreservingImmutableFields(key types.SettingKey, stored, update map[str
 	}
 
 	for k, v := range update {
+		if key == types.SettingKeySubscriptionConfig && k == "price_override_range" {
+			previousRange, hasPrevious := stored[k].(map[string]interface{})
+			rangeUpdate, isObject := v.(map[string]interface{})
+			if hasPrevious && isObject {
+				maps.Copy(previousRange, rangeUpdate)
+				continue
+			}
+		}
 		stored[k] = v
 	}
 
