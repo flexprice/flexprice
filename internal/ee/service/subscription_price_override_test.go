@@ -526,7 +526,6 @@ func (s *SubscriptionModificationServiceSuite) TestApplyModifySubscriptionParams
 	oldPrice := s.createRepricableFixedPrice(decimal.NewFromInt(20))
 	li := s.createFixedLineItemWithPrice(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance, oldPrice.ID)
 
-	// Tighten range after checkout was quoted for amount=50.
 	s.Require().NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeySubscriptionConfig, types.SubscriptionConfig{
 		GracePeriodDays: 3,
 		PriceOverrideRange: &types.PriceOverrideRangeConfig{
