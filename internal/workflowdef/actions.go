@@ -76,6 +76,14 @@ func (in *EnsureSubscriptionInput) Validate() error {
 // appendPaymentTermsProblem checks the payment terms the way subscription create does.
 func appendPaymentTermsProblem(problems Problems, c *SubscriptionCreate) Problems {
 	termsType := lo.FromPtr(c.PaymentTermsType)
+
+	// A type taken from a run input is checked at run time, but a day count outside the DAYS range fits no type.
+	if termsType == "" && c.PaymentTermsDays != nil {
+		if _, err := types.NewPaymentTerms(types.PaymentTermsTypeDays, c.PaymentTermsDays); err != nil {
+			problems = append(problems, NewProblem("create.payment_terms_days", errors.FlattenHints(err)))
+		}
+	}
+
 	if termsType != "" && !slices.Contains(types.PaymentTermsTypeValues, termsType) {
 		return appendEnumProblem(problems, "create.payment_terms_type", termsType, types.PaymentTermsTypeValues)
 	}

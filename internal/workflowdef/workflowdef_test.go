@@ -334,6 +334,8 @@ func TestValidate(t *testing.T) {
 		{name: "DAYS without days", def: withCreate(`"payment_terms_type": "DAYS"`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_days"}},
 		{name: "days with DUE_ON_RECEIPT", def: withCreate(`"payment_terms_type": "DUE_ON_RECEIPT", "payment_terms_days": 30`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_days"}},
 		{name: "days without a type", def: withCreate(`"payment_terms_days": 30`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_type"}},
+		{name: "out-of-range days with a type from run input", def: withCreate(`"payment_terms_type": {"$ref": "input.external_customer_id"}, "payment_terms_days": 0`), wantPaths: []string{"steps.plan.inputs.create.payment_terms_days"}},
+		{name: "valid days with a type from run input", def: withCreate(`"payment_terms_type": {"$ref": "input.external_customer_id"}, "payment_terms_days": 30`)},
 		{
 			name:      "fixed value of the wrong type",
 			def:       strings.Replace(example(immediateChange, `"MONTHLY"`), `"plan_id": "plan_pro"`, `"plan_id": 5`, 1),

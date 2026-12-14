@@ -307,8 +307,8 @@ func (s *workflowDefinitionService) checkDefinition(ctx context.Context, raw jso
 		return nil, nil, err
 	}
 
-	var problems workflowdef.Problems
-	if err := workflowdef.Validate(def, s.catalog); err != nil && !ierr.As(err, &problems) {
+	// Plans are looked up only in a definition that passed validation, so a rejected one costs no reads.
+	if err := workflowdef.Validate(def, s.catalog); err != nil {
 		return nil, nil, err
 	}
 
@@ -316,9 +316,7 @@ func (s *workflowDefinitionService) checkDefinition(ctx context.Context, raw jso
 	if err != nil {
 		return nil, nil, err
 	}
-	problems = append(problems, planProblems...)
-
-	if err := problems.Err(); err != nil {
+	if err := planProblems.Err(); err != nil {
 		return nil, nil, err
 	}
 
