@@ -155,6 +155,8 @@ type deliveryRun struct {
 	// Returns the error for each UpdateTaskStatus call, given the 1-based count of calls with that status.
 	statusErr   func(in export.UpdateTaskStatusInput, nth int) error
 	completeErr error
+	// Returned by RecordDeliveries when set.
+	recordErr error
 	// Overrides default activity result.
 	results func(in export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error)
 	destIn  []export.ExportDataToDestinationsInput
@@ -200,7 +202,7 @@ func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailE
 			r.recordedBeforeComplete = len(r.recorded)
 			return r.completeErr
 		})
-	r.env.OnActivity("ExportData", mock.Anything, mock.Anything).Return(&export.ExportDataOutput{FileURL: "f", RecordCount: 3}, exportErr)
+	r.env.OnActivity("ExportData", mock.Anything, mock.Anything).Return(&export.ExportDataOutput{FileURL: "s3://b/p/events.csv", RecordCount: 3}, exportErr)
 	r.env.OnActivity("ExportDataToDestinations", mock.Anything, mock.Anything).Return(
 		func(_ context.Context, in export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error) {
 			r.destIn = append(r.destIn, in)
@@ -234,7 +236,7 @@ func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailE
 	r.env.OnActivity("RecordDeliveries", mock.Anything, mock.Anything).Return(
 		func(_ context.Context, in export.RecordDeliveriesInput) error {
 			r.recorded = append(r.recorded, in)
-			return nil
+			return r.recordErr
 		})
 	return r
 }
@@ -547,8 +549,29 @@ func TestWorkflow_SingleDestinationUsesExportData(t *testing.T) {
 
 	require.NoError(t, r.env.GetWorkflowError())
 	require.Empty(t, r.destIn)
-	require.Len(t, r.recorded[0].Deliveries, 1)
-	require.Equal(t, "b/p/", r.recorded[0].Deliveries[0].Target)
+	require.Equal(t, 1, r.recordedBeforeComplete)
+	for _, rec := range r.recorded {
+		require.Len(t, rec.Deliveries, 1)
+		require.Equal(t, "b/p/", rec.Deliveries[0].Target)
+		require.Equal(t, "p/events.csv", rec.Deliveries[0].ObjectKey)
+		require.NotNil(t, rec.Deliveries[0].Destination)
+		require.Equal(t, "conn_1", rec.Deliveries[0].Destination.ConnectionID)
+	}
+}
+
+func TestWorkflow_SnapshotFailureFailsRun(t *testing.T) {
+	cfg := &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}
+	dest := types.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
+	r := newDeliveryRun(export.ScheduledTaskDetails{
+		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
+		Destinations: []types.ExportDestination{dest},
+	}, nil, nil)
+	r.recordErr = errors.New("db down")
+	r.run()
+
+	require.Error(t, r.env.GetWorkflowError())
+	require.Equal(t, 0, r.recordedBeforeComplete)
+	require.Equal(t, types.TaskStatusFailed, r.statuses[len(r.statuses)-1].Status)
 }
 
 func TestWorkflow_ManagedCopyKeepsFileDelivery(t *testing.T) {

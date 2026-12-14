@@ -8,6 +8,7 @@ import (
 
 	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	"github.com/flexprice/flexprice/internal/email"
+	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/temporal/activities/export"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/sdk/temporal"
@@ -241,6 +242,17 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		err = workflow.ExecuteActivity(ctx, exportActivity.ExportData, exportInput).Get(ctx, &exportOutput)
 	}
 
+	snapshotRequired := false
+	if err == nil {
+		snapshotRequired = workflow.GetVersion(ctx, "export-single-destination-snapshot", workflow.DefaultVersion, 1) == 1
+	}
+	if snapshotRequired {
+		if multiDestination && len(destinations) == 1 && !taskDetails.ManagedCopy && len(uploads) == 0 {
+			uploads = singleDestinationUpload(destinations[0], exportOutput.FileURL)
+		}
+		err = recordFileDeliveries(ctx, &taskDetails, taskID, uploads)
+	}
+
 	// Variables for tracking final status
 	var success bool
 
@@ -270,7 +282,9 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		// STEP 6: Complete Task
 		// ================================================================================
 		logger.Info("Step 6: Completing task")
-		recordFileDeliveries(ctx, &taskDetails, taskID, uploads)
+		if !snapshotRequired {
+			_ = recordFileDeliveries(ctx, &taskDetails, taskID, uploads)
+		}
 		ctx = workflow.WithActivityOptions(ctx, terminalActivityOptions)
 
 		completeInput := export.CompleteTaskInput{
@@ -401,14 +415,18 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 }
 
 // recordFileDeliveries saves snapshots before completion.
-func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, uploads []syncExport.DestinationUpload) {
+func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, uploads []syncExport.DestinationUpload) error {
 	if len(uploads) == 0 {
-		return
+		return nil
 	}
 
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: 2 * time.Minute,
-		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
+		RetryPolicy: &temporal.RetryPolicy{
+			MaximumAttempts:    5,
+			InitialInterval:    2 * time.Second,
+			BackoffCoefficient: 2,
+		},
 	})
 	var delivery export.DeliveryActivity
 	err := workflow.ExecuteActivity(ctx, delivery.RecordDeliveries, export.RecordDeliveriesInput{
@@ -420,6 +438,21 @@ func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDet
 	if err != nil {
 		workflow.GetLogger(ctx).Error("Failed to record file deliveries", "error", err, "task_id", taskID)
 	}
+	return err
+}
+
+// singleDestinationUpload derives the written object from the file URL.
+func singleDestinationUpload(dest types.ExportDestination, fileURL string) []syncExport.DestinationUpload {
+	_, _, key, err := storage.ParseFileURL(fileURL)
+	if err != nil {
+		return nil
+	}
+	return []syncExport.DestinationUpload{{
+		Destination: dest,
+		ObjectKey:   key,
+		FileURL:     fileURL,
+		Status:      types.ExportDeliveryStatusDelivered,
+	}}
 }
 
 func fileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, runErr error, uploads []syncExport.DestinationUpload) []types.ExportDelivery {
