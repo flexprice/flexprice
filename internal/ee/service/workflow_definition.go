@@ -298,6 +298,10 @@ func (s *workflowDefinitionService) GetAction(ctx context.Context, name string, 
 
 // checkDefinition validates a definition, the plans it names and the caller's right to save it, and returns it encoded for storage.
 func (s *workflowDefinitionService) checkDefinition(ctx context.Context, raw json.RawMessage) (*workflowdef.Definition, json.RawMessage, error) {
+	if err := workflowdef.CheckDefinitionSize(raw); err != nil {
+		return nil, nil, err
+	}
+
 	def, err := workflowdef.ParseDefinition(raw)
 	if err != nil {
 		return nil, nil, err

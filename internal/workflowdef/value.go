@@ -96,6 +96,15 @@ func (v *Value) decode(data []byte, depth int) error {
 	out := Value{Ref: ref}
 
 	if rawOr, ok := obj[orKey]; ok {
+		// Checked before decoding, so a chain of nested $or is never walked.
+		var orObj map[string]json.RawMessage
+		if json.Unmarshal(rawOr, &orObj) == nil {
+			if _, nested := orObj[orKey]; nested {
+				*v = Value{invalid: "has a $or that holds another $or."}
+				return nil
+			}
+		}
+
 		var or Value
 		if err := or.decode(rawOr, depth); err != nil {
 			return err

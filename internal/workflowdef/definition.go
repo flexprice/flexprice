@@ -75,15 +75,20 @@ type Step struct {
 	Else      []Step           `json:"else,omitempty"`
 }
 
-// MaxDefinitionBytes is the size limit of a saved definition.
+// MaxDefinitionBytes is the size limit of a definition sent to be saved.
 const MaxDefinitionBytes = 256 << 10
 
-// ParseDefinition strictly decodes a saved definition; shape errors come back as Problems.
-func ParseDefinition(raw json.RawMessage) (*Definition, error) {
+// CheckDefinitionSize refuses a definition sent to be saved that is over the limit. Stored definitions are not
+// checked again: Postgres returns jsonb with extra whitespace.
+func CheckDefinitionSize(raw json.RawMessage) error {
 	if len(raw) > MaxDefinitionBytes {
-		return nil, Problems{NewProblem("definition", fmt.Sprintf("must be at most %d KB.", MaxDefinitionBytes>>10))}.Err()
+		return Problems{NewProblem("definition", fmt.Sprintf("must be at most %d KB.", MaxDefinitionBytes>>10))}.Err()
 	}
+	return nil
+}
 
+// ParseDefinition strictly decodes a definition; shape errors come back as Problems.
+func ParseDefinition(raw json.RawMessage) (*Definition, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 
