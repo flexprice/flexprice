@@ -315,8 +315,12 @@ func (s *walletService) CreateWallet(ctx context.Context, req *dto.CreateWalletR
 		return nil, err
 	}
 
-	// Convert to response DTO
-	s.publishInternalWalletWebhookEvent(ctx, types.WebhookEventWalletCreated, w.ID)
+	publish := func() {
+		s.publishInternalWalletWebhookEvent(types.WithoutDBTransaction(ctx), types.WebhookEventWalletCreated, w.ID)
+	}
+	if !types.RegisterPostCommit(ctx, publish) {
+		publish()
+	}
 
 	return response, nil
 }
@@ -358,25 +362,38 @@ func (s *walletService) EnsurePrepaidWallet(ctx context.Context, customerID, cur
 			Mark(ierr.ErrValidation)
 	}
 
-	wallets, err := s.GetWalletsByCustomerID(ctx, customerID)
+	// Read then create under one lock per customer and currency, held to the commit: two callers (a bank line's
+	// confirmation, a refund) never both create a wallet.
+	var resolved *dto.WalletResponse
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		lock := postgres.LockRequest{Key: "prepaid_wallet:" + customerID + ":" + strings.ToLower(currency)}
+		if err := s.DB.LockWithWait(txCtx, lock); err != nil {
+			return ierr.WithError(err).WithHint("Failed to acquire the customer's wallet lock").Mark(ierr.ErrInternal)
+		}
+		wallets, err := s.GetWalletsByCustomerID(txCtx, customerID)
+		if err != nil {
+			return err
+		}
+		for _, w := range wallets {
+			if w.WalletStatus == types.WalletStatusActive &&
+				types.IsMatchingCurrency(w.Currency, currency) &&
+				w.WalletType == types.WalletTypePrePaid {
+				resolved = w
+				return nil
+			}
+		}
+		resolved, err = s.CreateWallet(txCtx, &dto.CreateWalletRequest{
+			CustomerID:     customerID,
+			Currency:       currency,
+			ConversionRate: decimal.NewFromInt(1),
+			WalletType:     types.WalletTypePrePaid,
+		})
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	for _, w := range wallets {
-		if w.WalletStatus == types.WalletStatusActive &&
-			types.IsMatchingCurrency(w.Currency, currency) &&
-			w.WalletType == types.WalletTypePrePaid {
-			return w, nil
-		}
-	}
-
-	return s.CreateWallet(ctx, &dto.CreateWalletRequest{
-		CustomerID:     customerID,
-		Currency:       currency,
-		ConversionRate: decimal.NewFromInt(1),
-		WalletType:     types.WalletTypePrePaid,
-	})
+	return resolved, nil
 }
 
 func (s *walletService) GetWalletsByCustomerID(ctx context.Context, customerID string) ([]*dto.WalletResponse, error) {
@@ -2635,26 +2652,33 @@ func (s *walletService) processWalletOperation(ctx context.Context, req *wallet.
 		return err
 	}
 
-	// Publish webhook event after transaction commits
-	s.publishInternalTransactionWebhookEvent(ctx, types.WebhookEventWalletTransactionCreated, tx.ID)
+	// The webhook and alerts follow the commit; inside a caller's transaction they wait for it, so a rollback emits
+	// nothing.
+	after := func() {
+		ctx := types.WithoutDBTransaction(ctx)
+		s.publishInternalTransactionWebhookEvent(ctx, types.WebhookEventWalletTransactionCreated, tx.ID)
 
-	// Log credit balance alert after wallet operation
-	if err := s.logCreditBalanceAlert(ctx, w, newCreditBalance); err != nil {
-		// Don't fail the transaction if alert logging fails
-		s.Logger.Error(ctx, "failed to log credit balance alert after wallet operation",
-			"error", err,
-			"wallet_id", w.ID,
-		)
+		// Log credit balance alert after wallet operation
+		if err := s.logCreditBalanceAlert(ctx, w, newCreditBalance); err != nil {
+			// Don't fail the transaction if alert logging fails
+			s.Logger.Error(ctx, "failed to log credit balance alert after wallet operation",
+				"error", err,
+				"wallet_id", w.ID,
+			)
+		}
+
+		// Only the wallet we just changed can have moved its alert state, so drive
+		// the per-wallet path directly instead of fanning out to every customer wallet.
+		if err := s.EvaluateAlertsForWallet(ctx, w, NewAlertLogsService(s.ServiceParams), ""); err != nil {
+			s.Logger.Error(ctx, "failed to evaluate wallet alerts after wallet operation",
+				"error", err,
+				"wallet_id", req.WalletID,
+				"customer_id", w.CustomerID,
+			)
+		}
 	}
-
-	// Only the wallet we just changed can have moved its alert state, so drive
-	// the per-wallet path directly instead of fanning out to every customer wallet.
-	if err := s.EvaluateAlertsForWallet(ctx, w, NewAlertLogsService(s.ServiceParams), ""); err != nil {
-		s.Logger.Error(ctx, "failed to evaluate wallet alerts after wallet operation",
-			"error", err,
-			"wallet_id", req.WalletID,
-			"customer_id", w.CustomerID,
-		)
+	if !types.RegisterPostCommit(ctx, after) {
+		after()
 	}
 
 	return nil
