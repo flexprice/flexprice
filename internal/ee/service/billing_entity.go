@@ -477,7 +477,7 @@ func (s *billingEntityService) Update(ctx context.Context, id string, req dto.Up
 }
 
 func (s *billingEntityService) GetBranding(ctx context.Context, id string) (*dto.BrandingResponse, error) {
-	if err := s.requireEnabled(ctx); err != nil {
+	if err := s.RequireEnabled(ctx); err != nil {
 		return nil, err
 	}
 	entity, err := s.BillingEntityRepo.Get(ctx, id)
@@ -491,7 +491,7 @@ func (s *billingEntityService) UploadBrandingAsset(ctx context.Context, id strin
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.requireEnabled(ctx); err != nil {
+	if err := s.RequireEnabled(ctx); err != nil {
 		return nil, err
 	}
 	existing, err := s.BillingEntityRepo.Get(ctx, id)
@@ -514,7 +514,7 @@ func (s *billingEntityService) RemoveBrandingAsset(ctx context.Context, id strin
 	if err := asset.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.requireEnabled(ctx); err != nil {
+	if err := s.RequireEnabled(ctx); err != nil {
 		return nil, err
 	}
 	existing, err := s.BillingEntityRepo.Get(ctx, id)
