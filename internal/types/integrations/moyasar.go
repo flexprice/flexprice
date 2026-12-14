@@ -3,6 +3,7 @@ package integrations
 import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 type MoyasarPaymentStatus string
@@ -50,6 +51,26 @@ const (
 	MoyasarInvoiceStatusRefunded  MoyasarInvoiceStatus = "refunded"
 	MoyasarInvoiceStatusVoided    MoyasarInvoiceStatus = "voided"
 )
+
+func (s MoyasarInvoiceStatus) Validate() error {
+	allowed := []MoyasarInvoiceStatus{
+		MoyasarInvoiceStatusInitiated,
+		MoyasarInvoiceStatusOnHold,
+		MoyasarInvoiceStatusPaid,
+		MoyasarInvoiceStatusFailed,
+		MoyasarInvoiceStatusExpired,
+		MoyasarInvoiceStatusCanceled,
+		MoyasarInvoiceStatusRefunded,
+		MoyasarInvoiceStatusVoided,
+	}
+	if s != "" && !lo.Contains(allowed, s) {
+		return ierr.NewError("invalid moyasar invoice status").
+			WithHint("Allowed values: initiated, on_hold, paid, failed, expired, canceled, refunded, voided").
+			WithReportableDetails(map[string]any{"allowed_values": allowed}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
 
 // ToFlexpricePaymentStatus maps a Moyasar invoice status to a FlexPrice PaymentStatus.
 // Non-terminal states return an empty status and a nil error: still pending, no transition.
