@@ -44,8 +44,6 @@ const (
 	FieldRunStatus = "run_status"
 	// FieldOutput holds the string denoting the output field in the database.
 	FieldOutput = "output"
-	// FieldStepState holds the string denoting the step_state field in the database.
-	FieldStepState = "step_state"
 	// FieldFailedStepID holds the string denoting the failed_step_id field in the database.
 	FieldFailedStepID = "failed_step_id"
 	// FieldFailureReason holds the string denoting the failure_reason field in the database.
@@ -82,7 +80,6 @@ var Columns = []string{
 	FieldConcurrencyValue,
 	FieldRunStatus,
 	FieldOutput,
-	FieldStepState,
 	FieldFailedStepID,
 	FieldFailureReason,
 	FieldFailureMessage,

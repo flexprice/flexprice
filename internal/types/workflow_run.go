@@ -55,17 +55,6 @@ type WorkflowStepResult struct {
 // WorkflowRunOutput maps step id to its result.
 type WorkflowRunOutput map[string]WorkflowStepResult
 
-// WorkflowStepDecision is what a step decided, kept so a retry repeats it.
-type WorkflowStepDecision struct {
-	Decision       string `json:"decision"`
-	CustomerID     string `json:"customer_id,omitempty"`
-	SubscriptionID string `json:"subscription_id,omitempty"`
-	PreviousPlanID string `json:"previous_plan_id,omitempty"`
-}
-
-// WorkflowStepStates maps step id to its decision.
-type WorkflowStepStates map[string]WorkflowStepDecision
-
 // WorkflowDefinitionFilter represents the filter options for workflows
 type WorkflowDefinitionFilter struct {
 	*QueryFilter

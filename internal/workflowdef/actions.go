@@ -2,20 +2,11 @@ package workflowdef
 
 import (
 	"slices"
-	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/invopop/jsonschema"
 	"github.com/samber/lo"
-)
-
-const (
-	DecisionCreated   = "created"
-	DecisionExisting  = "existing"
-	DecisionChanged   = "changed"
-	DecisionScheduled = "scheduled"
-	DecisionUnchanged = "unchanged"
 )
 
 const ReplaceAny = "any"
@@ -32,7 +23,6 @@ func (in *EnsureCustomerInput) Validate() error {
 
 type EnsureCustomerOutput struct {
 	CustomerID string `json:"customer_id" jsonschema:"title=Customer id"`
-	Decision   string `json:"decision" jsonschema:"title=Decision,enum=created,enum=existing"`
 }
 
 type EnsureSubscriptionInput struct {
@@ -112,10 +102,7 @@ func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {
 }
 
 type EnsureSubscriptionOutput struct {
-	SubscriptionID   string     `json:"subscription_id" jsonschema:"title=Subscription id"`
-	PreviousPlanID   string     `json:"previous_plan_id,omitempty" jsonschema:"title=Previous plan id"`
-	Decision         string     `json:"decision" jsonschema:"title=Decision,enum=created,enum=changed,enum=scheduled,enum=unchanged"`
-	CurrentPeriodEnd *time.Time `json:"current_period_end,omitempty" jsonschema:"title=Current period end"`
+	SubscriptionID string `json:"subscription_id" jsonschema:"title=Subscription id"`
 }
 
 // IfInput describes the fields of an if step for the dashboard.

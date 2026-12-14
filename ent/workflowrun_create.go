@@ -175,12 +175,6 @@ func (_c *WorkflowRunCreate) SetOutput(v types.WorkflowRunOutput) *WorkflowRunCr
 	return _c
 }
 
-// SetStepState sets the "step_state" field.
-func (_c *WorkflowRunCreate) SetStepState(v types.WorkflowStepStates) *WorkflowRunCreate {
-	_c.mutation.SetStepState(v)
-	return _c
-}
-
 // SetFailedStepID sets the "failed_step_id" field.
 func (_c *WorkflowRunCreate) SetFailedStepID(v string) *WorkflowRunCreate {
 	_c.mutation.SetFailedStepID(v)
@@ -470,10 +464,6 @@ func (_c *WorkflowRunCreate) createSpec() (*WorkflowRun, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Output(); ok {
 		_spec.SetField(workflowrun.FieldOutput, field.TypeJSON, value)
 		_node.Output = value
-	}
-	if value, ok := _c.mutation.StepState(); ok {
-		_spec.SetField(workflowrun.FieldStepState, field.TypeJSON, value)
-		_node.StepState = value
 	}
 	if value, ok := _c.mutation.FailedStepID(); ok {
 		_spec.SetField(workflowrun.FieldFailedStepID, field.TypeString, value)

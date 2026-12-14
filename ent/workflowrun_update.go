@@ -127,18 +127,6 @@ func (_u *WorkflowRunUpdate) ClearOutput() *WorkflowRunUpdate {
 	return _u
 }
 
-// SetStepState sets the "step_state" field.
-func (_u *WorkflowRunUpdate) SetStepState(v types.WorkflowStepStates) *WorkflowRunUpdate {
-	_u.mutation.SetStepState(v)
-	return _u
-}
-
-// ClearStepState clears the value of the "step_state" field.
-func (_u *WorkflowRunUpdate) ClearStepState() *WorkflowRunUpdate {
-	_u.mutation.ClearStepState()
-	return _u
-}
-
 // SetFailedStepID sets the "failed_step_id" field.
 func (_u *WorkflowRunUpdate) SetFailedStepID(v string) *WorkflowRunUpdate {
 	_u.mutation.SetFailedStepID(v)
@@ -362,12 +350,6 @@ func (_u *WorkflowRunUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	if _u.mutation.OutputCleared() {
 		_spec.ClearField(workflowrun.FieldOutput, field.TypeJSON)
 	}
-	if value, ok := _u.mutation.StepState(); ok {
-		_spec.SetField(workflowrun.FieldStepState, field.TypeJSON, value)
-	}
-	if _u.mutation.StepStateCleared() {
-		_spec.ClearField(workflowrun.FieldStepState, field.TypeJSON)
-	}
 	if value, ok := _u.mutation.FailedStepID(); ok {
 		_spec.SetField(workflowrun.FieldFailedStepID, field.TypeString, value)
 	}
@@ -522,18 +504,6 @@ func (_u *WorkflowRunUpdateOne) SetOutput(v types.WorkflowRunOutput) *WorkflowRu
 // ClearOutput clears the value of the "output" field.
 func (_u *WorkflowRunUpdateOne) ClearOutput() *WorkflowRunUpdateOne {
 	_u.mutation.ClearOutput()
-	return _u
-}
-
-// SetStepState sets the "step_state" field.
-func (_u *WorkflowRunUpdateOne) SetStepState(v types.WorkflowStepStates) *WorkflowRunUpdateOne {
-	_u.mutation.SetStepState(v)
-	return _u
-}
-
-// ClearStepState clears the value of the "step_state" field.
-func (_u *WorkflowRunUpdateOne) ClearStepState() *WorkflowRunUpdateOne {
-	_u.mutation.ClearStepState()
 	return _u
 }
 
@@ -789,12 +759,6 @@ func (_u *WorkflowRunUpdateOne) sqlSave(ctx context.Context) (_node *WorkflowRun
 	}
 	if _u.mutation.OutputCleared() {
 		_spec.ClearField(workflowrun.FieldOutput, field.TypeJSON)
-	}
-	if value, ok := _u.mutation.StepState(); ok {
-		_spec.SetField(workflowrun.FieldStepState, field.TypeJSON, value)
-	}
-	if _u.mutation.StepStateCleared() {
-		_spec.ClearField(workflowrun.FieldStepState, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.FailedStepID(); ok {
 		_spec.SetField(workflowrun.FieldFailedStepID, field.TypeString, value)
