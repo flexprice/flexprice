@@ -62,6 +62,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -195,6 +196,8 @@ type Client struct {
 	MeterUsageCheckpoint *MeterUsageCheckpointClient
 	// MeterUsageCheckpointWatermark is the client for interacting with the MeterUsageCheckpointWatermark builders.
 	MeterUsageCheckpointWatermark *MeterUsageCheckpointWatermarkClient
+	// MeterUsageDailyRollup is the client for interacting with the MeterUsageDailyRollup builders.
+	MeterUsageDailyRollup *MeterUsageDailyRollupClient
 	// Payment is the client for interacting with the Payment builders.
 	Payment *PaymentClient
 	// PaymentAttempt is the client for interacting with the PaymentAttempt builders.
@@ -313,6 +316,7 @@ func (c *Client) init() {
 	c.Meter = NewMeterClient(c.config)
 	c.MeterUsageCheckpoint = NewMeterUsageCheckpointClient(c.config)
 	c.MeterUsageCheckpointWatermark = NewMeterUsageCheckpointWatermarkClient(c.config)
+	c.MeterUsageDailyRollup = NewMeterUsageDailyRollupClient(c.config)
 	c.Payment = NewPaymentClient(c.config)
 	c.PaymentAttempt = NewPaymentAttemptClient(c.config)
 	c.PaymentMethod = NewPaymentMethodClient(c.config)
@@ -482,6 +486,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Meter:                            NewMeterClient(cfg),
 		MeterUsageCheckpoint:             NewMeterUsageCheckpointClient(cfg),
 		MeterUsageCheckpointWatermark:    NewMeterUsageCheckpointWatermarkClient(cfg),
+		MeterUsageDailyRollup:            NewMeterUsageDailyRollupClient(cfg),
 		Payment:                          NewPaymentClient(cfg),
 		PaymentAttempt:                   NewPaymentAttemptClient(cfg),
 		PaymentMethod:                    NewPaymentMethodClient(cfg),
@@ -578,6 +583,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Meter:                            NewMeterClient(cfg),
 		MeterUsageCheckpoint:             NewMeterUsageCheckpointClient(cfg),
 		MeterUsageCheckpointWatermark:    NewMeterUsageCheckpointWatermarkClient(cfg),
+		MeterUsageDailyRollup:            NewMeterUsageDailyRollupClient(cfg),
 		Payment:                          NewPaymentClient(cfg),
 		PaymentAttempt:                   NewPaymentAttemptClient(cfg),
 		PaymentMethod:                    NewPaymentMethodClient(cfg),
@@ -648,14 +654,14 @@ func (c *Client) Use(hooks ...Hook) {
 		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
 		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
 		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
-		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark, c.Payment,
-		c.PaymentAttempt, c.PaymentMethod, c.PerformanceObligation,
-		c.PerformanceObligationAssociation, c.Plan, c.Price, c.PriceUnit, c.Product,
-		c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret, c.Settings, c.Subscription,
-		c.SubscriptionLineItem, c.SubscriptionPause, c.SubscriptionPhase,
-		c.SubscriptionSchedule, c.SystemEvent, c.Task, c.TaxApplied, c.TaxAssociation,
-		c.TaxRate, c.Tenant, c.UsageRecord, c.User, c.Wallet, c.WalletTransaction,
-		c.WorkflowExecution,
+		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark,
+		c.MeterUsageDailyRollup, c.Payment, c.PaymentAttempt, c.PaymentMethod,
+		c.PerformanceObligation, c.PerformanceObligationAssociation, c.Plan, c.Price,
+		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
+		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
+		c.SubscriptionPhase, c.SubscriptionSchedule, c.SystemEvent, c.Task,
+		c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant, c.UsageRecord, c.User,
+		c.Wallet, c.WalletTransaction, c.WorkflowExecution,
 	} {
 		n.Use(hooks...)
 	}
@@ -676,14 +682,14 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
 		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
 		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
-		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark, c.Payment,
-		c.PaymentAttempt, c.PaymentMethod, c.PerformanceObligation,
-		c.PerformanceObligationAssociation, c.Plan, c.Price, c.PriceUnit, c.Product,
-		c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret, c.Settings, c.Subscription,
-		c.SubscriptionLineItem, c.SubscriptionPause, c.SubscriptionPhase,
-		c.SubscriptionSchedule, c.SystemEvent, c.Task, c.TaxApplied, c.TaxAssociation,
-		c.TaxRate, c.Tenant, c.UsageRecord, c.User, c.Wallet, c.WalletTransaction,
-		c.WorkflowExecution,
+		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark,
+		c.MeterUsageDailyRollup, c.Payment, c.PaymentAttempt, c.PaymentMethod,
+		c.PerformanceObligation, c.PerformanceObligationAssociation, c.Plan, c.Price,
+		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
+		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
+		c.SubscriptionPhase, c.SubscriptionSchedule, c.SystemEvent, c.Task,
+		c.TaxApplied, c.TaxAssociation, c.TaxRate, c.Tenant, c.UsageRecord, c.User,
+		c.Wallet, c.WalletTransaction, c.WorkflowExecution,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -786,6 +792,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.MeterUsageCheckpoint.mutate(ctx, m)
 	case *MeterUsageCheckpointWatermarkMutation:
 		return c.MeterUsageCheckpointWatermark.mutate(ctx, m)
+	case *MeterUsageDailyRollupMutation:
+		return c.MeterUsageDailyRollup.mutate(ctx, m)
 	case *PaymentMutation:
 		return c.Payment.mutate(ctx, m)
 	case *PaymentAttemptMutation:
@@ -7454,6 +7462,139 @@ func (c *MeterUsageCheckpointWatermarkClient) mutate(ctx context.Context, m *Met
 	}
 }
 
+// MeterUsageDailyRollupClient is a client for the MeterUsageDailyRollup schema.
+type MeterUsageDailyRollupClient struct {
+	config
+}
+
+// NewMeterUsageDailyRollupClient returns a client for the MeterUsageDailyRollup from the given config.
+func NewMeterUsageDailyRollupClient(c config) *MeterUsageDailyRollupClient {
+	return &MeterUsageDailyRollupClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `meterusagedailyrollup.Hooks(f(g(h())))`.
+func (c *MeterUsageDailyRollupClient) Use(hooks ...Hook) {
+	c.hooks.MeterUsageDailyRollup = append(c.hooks.MeterUsageDailyRollup, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `meterusagedailyrollup.Intercept(f(g(h())))`.
+func (c *MeterUsageDailyRollupClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MeterUsageDailyRollup = append(c.inters.MeterUsageDailyRollup, interceptors...)
+}
+
+// Create returns a builder for creating a MeterUsageDailyRollup entity.
+func (c *MeterUsageDailyRollupClient) Create() *MeterUsageDailyRollupCreate {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpCreate)
+	return &MeterUsageDailyRollupCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MeterUsageDailyRollup entities.
+func (c *MeterUsageDailyRollupClient) CreateBulk(builders ...*MeterUsageDailyRollupCreate) *MeterUsageDailyRollupCreateBulk {
+	return &MeterUsageDailyRollupCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MeterUsageDailyRollupClient) MapCreateBulk(slice any, setFunc func(*MeterUsageDailyRollupCreate, int)) *MeterUsageDailyRollupCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MeterUsageDailyRollupCreateBulk{err: fmt.Errorf("calling to MeterUsageDailyRollupClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MeterUsageDailyRollupCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MeterUsageDailyRollupCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MeterUsageDailyRollup.
+func (c *MeterUsageDailyRollupClient) Update() *MeterUsageDailyRollupUpdate {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpUpdate)
+	return &MeterUsageDailyRollupUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MeterUsageDailyRollupClient) UpdateOne(_m *MeterUsageDailyRollup) *MeterUsageDailyRollupUpdateOne {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpUpdateOne, withMeterUsageDailyRollup(_m))
+	return &MeterUsageDailyRollupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MeterUsageDailyRollupClient) UpdateOneID(id string) *MeterUsageDailyRollupUpdateOne {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpUpdateOne, withMeterUsageDailyRollupID(id))
+	return &MeterUsageDailyRollupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MeterUsageDailyRollup.
+func (c *MeterUsageDailyRollupClient) Delete() *MeterUsageDailyRollupDelete {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpDelete)
+	return &MeterUsageDailyRollupDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MeterUsageDailyRollupClient) DeleteOne(_m *MeterUsageDailyRollup) *MeterUsageDailyRollupDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MeterUsageDailyRollupClient) DeleteOneID(id string) *MeterUsageDailyRollupDeleteOne {
+	builder := c.Delete().Where(meterusagedailyrollup.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MeterUsageDailyRollupDeleteOne{builder}
+}
+
+// Query returns a query builder for MeterUsageDailyRollup.
+func (c *MeterUsageDailyRollupClient) Query() *MeterUsageDailyRollupQuery {
+	return &MeterUsageDailyRollupQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMeterUsageDailyRollup},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MeterUsageDailyRollup entity by its id.
+func (c *MeterUsageDailyRollupClient) Get(ctx context.Context, id string) (*MeterUsageDailyRollup, error) {
+	return c.Query().Where(meterusagedailyrollup.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MeterUsageDailyRollupClient) GetX(ctx context.Context, id string) *MeterUsageDailyRollup {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *MeterUsageDailyRollupClient) Hooks() []Hook {
+	return c.hooks.MeterUsageDailyRollup
+}
+
+// Interceptors returns the client interceptors.
+func (c *MeterUsageDailyRollupClient) Interceptors() []Interceptor {
+	return c.inters.MeterUsageDailyRollup
+}
+
+func (c *MeterUsageDailyRollupClient) mutate(ctx context.Context, m *MeterUsageDailyRollupMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MeterUsageDailyRollupCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MeterUsageDailyRollupUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MeterUsageDailyRollupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MeterUsageDailyRollupDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MeterUsageDailyRollup mutation op: %q", m.Op())
+	}
+}
+
 // PaymentClient is a client for the Payment schema.
 type PaymentClient struct {
 	config
@@ -11760,11 +11901,11 @@ type (
 		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
 		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
 		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
-		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark, Payment,
-		PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
-		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
 		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
 		Tenant, UsageRecord, User, Wallet, WalletTransaction,
 		WorkflowExecution []ent.Hook
@@ -11779,11 +11920,11 @@ type (
 		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
 		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
 		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
-		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark, Payment,
-		PaymentAttempt, PaymentMethod, PerformanceObligation,
-		PerformanceObligationAssociation, Plan, Price, PriceUnit, Product, Refund,
-		RevenueFact, ScheduledTask, Secret, Settings, Subscription,
-		SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
 		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
 		Tenant, UsageRecord, User, Wallet, WalletTransaction,
 		WorkflowExecution []ent.Interceptor

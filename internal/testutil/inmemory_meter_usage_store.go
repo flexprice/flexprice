@@ -560,6 +560,24 @@ func (s *InMemoryMeterUsageStore) GetUsageForBucketedMeters(_ context.Context, p
 	return result, nil
 }
 
+func (s *InMemoryMeterUsageStore) GetBucketedUsageMultiMeter(ctx context.Context, params *events.MeterUsageQueryParams) (map[string]*events.AggregationResult, error) {
+	resultByMeter := make(map[string]*events.AggregationResult)
+	for _, meterID := range params.MeterIDs {
+		meterParams := *params
+		meterParams.MeterID = meterID
+		meterParams.MeterIDs = nil
+
+		result, err := s.GetUsageForBucketedMeters(ctx, &meterParams)
+		if err != nil {
+			return nil, err
+		}
+		if len(result.Results) > 0 {
+			resultByMeter[meterID] = result
+		}
+	}
+	return resultByMeter, nil
+}
+
 // GetUsageForBucketedMetersDetailed mirrors the SQL pattern:
 //   - aggregate per (combo) → one MeterUsageDetailedResult per combo
 //     with TotalUsage / EventCount / MaxUsage already rolled up across buckets,
@@ -805,16 +823,21 @@ func (s *InMemoryMeterUsageStore) GetUsageByCustomerAndMeter(_ context.Context, 
 		if !matchRecord(r, params) {
 			continue
 		}
-		key := r.MeterID + "|" + r.ID
+		var day time.Time
+		if params.WindowSize == types.WindowSizeDay {
+			day = r.Timestamp.UTC().Truncate(24 * time.Hour)
+		}
+		// An id is counted once per group: per day when grouping by day, as ClickHouse does.
+		key := r.MeterID + "|" + r.ID + "|" + day.String()
 		if _, dup := seen[key]; dup {
 			continue
 		}
 		seen[key] = struct{}{}
-		customerMeter := r.ExternalCustomerID + "|" + r.MeterID
+		customerMeter := r.ExternalCustomerID + "|" + r.MeterID + "|" + day.String()
 		t, ok := byCustomerMeter[customerMeter]
 		switch {
 		case !ok:
-			t = &events.MeterTotal{ExternalCustomerID: r.ExternalCustomerID, MeterID: r.MeterID, Quantity: r.QtyTotal}
+			t = &events.MeterTotal{ExternalCustomerID: r.ExternalCustomerID, MeterID: r.MeterID, Day: day, Quantity: r.QtyTotal}
 			if params.AggregationType == types.AggregationCount {
 				t.Quantity = decimal.NewFromInt(1)
 			}
@@ -833,7 +856,12 @@ func (s *InMemoryMeterUsageStore) GetUsageByCustomerAndMeter(_ context.Context, 
 	for _, t := range byCustomerMeter {
 		totals = append(totals, t)
 	}
-	sort.Slice(totals, func(i, j int) bool { return totals[i].MeterID < totals[j].MeterID })
+	sort.Slice(totals, func(i, j int) bool {
+		if totals[i].MeterID != totals[j].MeterID {
+			return totals[i].MeterID < totals[j].MeterID
+		}
+		return totals[i].Day.Before(totals[j].Day)
+	})
 	return totals, nil
 }
 

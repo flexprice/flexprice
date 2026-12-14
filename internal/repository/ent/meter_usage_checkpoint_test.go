@@ -82,41 +82,46 @@ func TestMeterUsageCheckpointRepository(t *testing.T) {
 func TestMeterUsageCheckpointRepositoryUpdateCustomerCheckpoints(t *testing.T) {
 	client := newRealPostgresTestClient(t)
 	repo := NewMeterUsageCheckpointRepository(client, logger.NewNoopLogger())
-	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.GenerateUUIDWithPrefix("tenant")), "env_period")
-	periodStart := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	hour := func(h int) time.Time { return periodStart.Add(time.Duration(h) * time.Hour) }
-	total := func(meterID string, aggregation types.AggregationType, qty int64) meterusagecheckpoint.PeriodTotal {
-		return meterusagecheckpoint.PeriodTotal{PeriodStart: periodStart, MeterID: meterID, AggregationType: aggregation, Quantity: decimal.NewFromInt(qty)}
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.GenerateUUIDWithPrefix("tenant")), "env_daily")
+	day := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	hour := func(h int) time.Time { return day.Add(time.Duration(h) * time.Hour) }
+	total := func(meterID string, aggregation types.AggregationType, start time.Time, qty int64) meterusagecheckpoint.DailyTotal {
+		return meterusagecheckpoint.DailyTotal{MeterID: meterID, AggregationType: aggregation,
+			StartTime: start, EndTime: start.AddDate(0, 0, 1), Quantity: decimal.NewFromInt(qty)}
 	}
-	update := func(customerID string, from, to time.Time, totals ...meterusagecheckpoint.PeriodTotal) *meterusagecheckpoint.CustomerCheckpointUpdate {
+	update := func(customerID string, from, to time.Time, totals ...meterusagecheckpoint.DailyTotal) *meterusagecheckpoint.CustomerCheckpointUpdate {
 		return &meterusagecheckpoint.CustomerCheckpointUpdate{CustomerID: customerID, From: from, To: to, Totals: totals}
 	}
-	totals := func(customerID string) map[string]string {
-		rows, err := repo.ListPeriodTotals(ctx, customerID, periodStart)
+	// totals returns the customer's daily totals overlapping [from, to) by meter@day.
+	totals := func(customerID string, from, to time.Time) map[string]string {
+		rows, err := repo.ListDailyTotals(ctx, customerID, from, to)
 		require.NoError(t, err)
 		got := map[string]string{}
 		for _, r := range rows {
-			got[r.MeterID] = r.Total.String()
+			require.True(t, r.EndTime.Equal(r.StartTime.AddDate(0, 0, 1)))
+			got[r.MeterID+"@"+r.StartTime.Format("01-02")] = r.Quantity.String()
 		}
 		return got
 	}
 
 	n, err := repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{
-		update("cust_a", time.Time{}, hour(3), total("m_sum", types.AggregationSum, 5), total("m_max", types.AggregationMax, -4)),
-		update("cust_b", time.Time{}, hour(3), total("m_sum", types.AggregationSum, 1)),
+		update("cust_a", time.Time{}, hour(3), total("m_sum", types.AggregationSum, day, 5), total("m_max", types.AggregationMax, day, -4)),
+		update("cust_b", time.Time{}, hour(3), total("m_sum", types.AggregationSum, day, 1)),
 	})
 	require.NoError(t, err)
 	require.Equal(t, 2, n, "customers without a watermark get one at To")
 
 	n, err = repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{
-		update("cust_a", hour(3), hour(4), total("m_sum", types.AggregationSum, 3), total("m_max", types.AggregationMax, -9), total("m_count", types.AggregationCount, 2)),
-		update("cust_b", hour(2), hour(4), total("m_sum", types.AggregationSum, 100)),
+		update("cust_a", hour(3), hour(28), total("m_sum", types.AggregationSum, day, 3), total("m_max", types.AggregationMax, day, -9),
+			total("m_count", types.AggregationCount, day, 2), total("m_sum", types.AggregationSum, day.AddDate(0, 0, 1), 6)),
+		update("cust_b", hour(2), hour(4), total("m_sum", types.AggregationSum, day, 100)),
 	})
 	require.NoError(t, err)
 	require.Equal(t, 1, n, "cust_b's watermark is no longer at From, so its usage is not added again")
-	require.Equal(t, map[string]string{"m_sum": "8", "m_max": "-4", "m_count": "2"}, totals("cust_a"),
-		"SUM and COUNT add, MAX keeps the higher value")
-	require.Equal(t, map[string]string{"m_sum": "1"}, totals("cust_b"))
+	require.Equal(t, map[string]string{"m_sum@11-01": "8", "m_max@11-01": "-4", "m_count@11-01": "2", "m_sum@11-02": "6"},
+		totals("cust_a", day, day.AddDate(0, 0, 2)), "SUM and COUNT add, MAX keeps the higher value, each day has its own row")
+	require.Equal(t, map[string]string{"m_sum@11-02": "6"}, totals("cust_a", hour(30), hour(31)), "only days overlapping the range")
+	require.Equal(t, map[string]string{"m_sum@11-01": "1"}, totals("cust_b", day, day.AddDate(0, 0, 2)))
 
 	watermarks, err := repo.ListMeterUsageCheckpointWatermarks(ctx, []string{"cust_a", "cust_b", "cust_none"})
 	require.NoError(t, err)
@@ -125,14 +130,17 @@ func TestMeterUsageCheckpointRepositoryUpdateCustomerCheckpoints(t *testing.T) {
 		until[w.CustomerID] = w.AggregatedUntil
 	}
 	require.Len(t, until, 2)
-	require.True(t, until["cust_a"].Equal(hour(4)))
+	require.True(t, until["cust_a"].Equal(hour(28)))
 	require.True(t, until["cust_b"].Equal(hour(3)))
 
 	other, err := repo.ListMeterUsageCheckpointWatermarks(types.SetEnvironmentID(ctx, "env_other"), []string{"cust_a"})
 	require.NoError(t, err)
 	require.Empty(t, other, "watermarks are scoped to the environment")
+	otherTotals, err := repo.ListDailyTotals(types.SetEnvironmentID(ctx, "env_other"), "cust_a", day, day.AddDate(0, 0, 2))
+	require.NoError(t, err)
+	require.Empty(t, otherTotals, "daily totals are scoped to the environment")
 
-	// Running totals live on other meters (never-reset SUM); their reads skip per-period rows.
+	// Running totals live on other meters (never-reset SUM), in their own table.
 	_, err = repo.Upsert(ctx, &meterusagecheckpoint.MeterUsageCheckpoint{
 		ID: types.GenerateUUIDWithPrefix("muc"), CustomerID: "cust_a", MeterID: "m_running", AggregationType: types.AggregationSum,
 		Total: decimal.NewFromInt(42), AggregatedUntil: hour(4), EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
@@ -143,17 +151,6 @@ func TestMeterUsageCheckpointRepositoryUpdateCustomerCheckpoints(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, latest.Total.Equal(decimal.NewFromInt(42)))
-	require.Nil(t, latest.PeriodStart)
-
-	// Subscriptions with different period starts give one row per period on a meter, all at the same To.
-	secondPeriod := periodStart.AddDate(0, 0, 14)
-	n, err = repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{
-		update("cust_two_periods", time.Time{}, hour(4), total("m_sum", types.AggregationSum, 2),
-			meterusagecheckpoint.PeriodTotal{PeriodStart: secondPeriod, MeterID: "m_sum", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(2)}),
-	})
-	require.NoError(t, err)
-	require.Equal(t, 1, n)
-	require.Equal(t, map[string]string{"m_sum": "2"}, totals("cust_two_periods"))
 }
 
 func TestMeterUsageCheckpointRepository_DeleteAfter(t *testing.T) {
@@ -201,13 +198,14 @@ func TestMeterUsageCheckpointRepository_DeleteAfter(t *testing.T) {
 	_, err := repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
 		CustomerID: "cust_a",
 		To:         start.Add(2 * time.Hour),
-		Totals: []meterusagecheckpoint.PeriodTotal{{
-			PeriodStart: start, MeterID: "meter_1", AggregationType: types.AggregationSum, Quantity: decimal.NewFromInt(5),
+		Totals: []meterusagecheckpoint.DailyTotal{{
+			MeterID: "meter_1", AggregationType: types.AggregationSum,
+			StartTime: start, EndTime: start.AddDate(0, 0, 1), Quantity: decimal.NewFromInt(5),
 		}},
 	}})
 	require.NoError(t, err)
 	require.NoError(t, repo.DeleteAfter(ctx, meterusagecheckpoint.DeleteAfterParams{CustomerIDs: []string{"cust_a"}, After: start}))
-	periodTotals, err := repo.ListPeriodTotals(ctx, "cust_a", start)
+	dailyTotals, err := repo.ListDailyTotals(ctx, "cust_a", start, start.AddDate(0, 0, 1))
 	require.NoError(t, err)
-	require.Len(t, periodTotals, 1, "period totals are not running totals")
+	require.Len(t, dailyTotals, 1, "daily totals are not running totals")
 }

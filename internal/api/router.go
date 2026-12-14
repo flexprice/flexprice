@@ -338,6 +338,7 @@ func NewRouter(
 			customer.GET("/:id", observe(types.EntityCustomer), handlers.Customer.GetCustomer)
 			customer.PUT("/:id", write(types.EntityCustomer, types.ActionWrite), handlers.Customer.UpdateCustomer)
 			customer.DELETE("/:id", write(types.EntityCustomer, types.ActionWrite), handlers.Customer.DeleteCustomer)
+			customer.POST("/:id/billing-entity", write(types.EntityCustomer, types.ActionWrite), handlers.Customer.ChangeCustomerBillingEntity)
 			customer.GET("/lookup/:lookup_key", observe(types.EntityCustomer), handlers.Customer.GetCustomerByLookupKey)
 			customer.GET("/external/:external_id", observe(types.EntityCustomer), handlers.Customer.GetCustomerByLookupKey)
 

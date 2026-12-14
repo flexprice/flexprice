@@ -374,6 +374,45 @@ func (qb *MeterUsageQueryBuilder) BuildBucketedQuery(params *events.MeterUsageQu
 	return query, args
 }
 
+// BuildBucketedMultiMeterQuery returns one row per (meter, bucket[, group-by dims]) for params.MeterIDs.
+// Totals are summed by the caller, so the table is scanned once.
+func (qb *MeterUsageQueryBuilder) BuildBucketedMultiMeterQuery(params *events.MeterUsageQueryParams) (string, []interface{}) {
+	bucketWindow := formatWindowSizeWithBillingAnchor(params.WindowSize, params.BillingAnchor, params.Timezone)
+	where, args := qb.BuildWhereClause(params)
+	finalClause, settings := qb.BuildFinalClause(params.UseFinal)
+
+	aggFunc := "MAX"
+	if params.AggregationType == types.AggregationSum {
+		aggFunc = "SUM"
+	}
+
+	tableRef := "meter_usage"
+	if finalClause != "" {
+		tableRef = "meter_usage " + finalClause
+	}
+
+	// Group-by dims split rows without being selected, so every row has the same four columns.
+	groupBy := "meter_id, bucket_start"
+	for _, d := range bucketedGroupByDims(params.GroupBy) {
+		groupBy += ", " + d.sql
+	}
+
+	query := fmt.Sprintf(`
+		SELECT
+			meter_id,
+			%s as bucket_start,
+			%s(qty_total) as value,
+			count() as event_count
+		FROM %s
+		WHERE %s
+		GROUP BY %s
+		ORDER BY %s
+		%s
+	`, bucketWindow, aggFunc, tableRef, where, groupBy, groupBy, settings)
+
+	return query, args
+}
+
 // BuildBucketedAggregateQuery returns a per-combo aggregate query for the
 // bucketed-meter analytics path with GroupBy (subset of {"source",
 // "properties.X"}). Two-level CTE — inner per-(bucket, combo), outer per-combo —

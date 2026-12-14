@@ -336,6 +336,54 @@ func (s *MeterUsageQuerySuite) TestAggregation_AVG_GuardsEmptySetNaN() {
 	assert.Equal(s.T(), "ifNotFinite(AVG(qty_total), 0) AS total_usage", columns[0])
 }
 
+func (s *MeterUsageQuerySuite) TestBucketedMultiMeterQuery() {
+	tests := []struct {
+		name        string
+		aggType     types.AggregationType
+		groupBy     []string
+		wantAgg     string
+		wantGroupBy string
+	}{
+		{
+			name:        "sum without group-by",
+			aggType:     types.AggregationSum,
+			wantAgg:     "SUM(qty_total) as value",
+			wantGroupBy: "GROUP BY meter_id, bucket_start\n",
+		},
+		{
+			name:        "max grouped by a property",
+			aggType:     types.AggregationMax,
+			groupBy:     []string{"properties.region"},
+			wantAgg:     "MAX(qty_total) as value",
+			wantGroupBy: "GROUP BY meter_id, bucket_start, JSONExtractString(properties, 'region')",
+		},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			query, args := s.qb.BuildBucketedMultiMeterQuery(&events.MeterUsageQueryParams{
+				TenantID:        "t1",
+				EnvironmentID:   "e1",
+				MeterIDs:        []string{"m1", "m2"},
+				AggregationType: tc.aggType,
+				WindowSize:      types.WindowSizeHour,
+				GroupBy:         tc.groupBy,
+				StartTime:       time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+				EndTime:         time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
+				UseFinal:        true,
+			})
+
+			s.Contains(query, "meter_id IN (?, ?)")
+			s.Contains(query, tc.wantAgg)
+			s.Contains(query, "count() as event_count")
+			s.Contains(query, tc.wantGroupBy)
+			s.Contains(query, "FROM meter_usage FINAL")
+			s.NotContains(query, "WITH", "rows come from one scan; totals are summed by the caller")
+			s.Contains(args, "m1")
+			s.Contains(args, "m2")
+		})
+	}
+}
+
 // Billed COUNT value must stay distinct.
 func (s *MeterUsageQuerySuite) TestEventCount_FinalUsesCount() {
 	params := func(useFinal bool, aggType types.AggregationType) *events.MeterUsageQueryParams {

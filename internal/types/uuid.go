@@ -82,6 +82,7 @@ const (
 	UUID_PREFIX_METER                            = "meter"
 	UUID_PREFIX_METER_USAGE_CHECKPOINT           = "muc"
 	UUID_PREFIX_METER_USAGE_CHECKPOINT_WATERMARK = "mucw"
+	UUID_PREFIX_METER_USAGE_DAILY_ROLLUP         = "mudr"
 	UUID_PREFIX_PLAN                             = "plan"
 	UUID_PREFIX_PRICE                            = "price"
 	UUID_PREFIX_INVOICE                          = "inv"

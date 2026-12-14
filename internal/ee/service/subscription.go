@@ -6271,6 +6271,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 		// Keyed by billing entity; nil when that entity has no Stripe integration.
 		stripeByEntity := make(map[string]*integration.StripeIntegration)
 		invoiceService := NewInvoiceService(s.ServiceParams)
+		beService := NewBillingEntityService(s.ServiceParams)
 
 		// Void on Stripe, cancel, then void in Flexprice so a failed cancel retries next tick.
 		for _, sub := range subscriptions {
@@ -6302,34 +6303,39 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 				continue
 			}
 
-			subCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToSubscription(tenantCtx, sub.ID)
-			if err != nil {
-				s.Logger.Error(ctx, "failed to resolve billing entity for auto-cancellation",
-					"error", err,
-					"subscription_id", sub.ID)
-				continue
-			}
-			entityID := types.GetBillingEntityID(subCtx)
-			stripeIntegration, seen := stripeByEntity[entityID]
-			if !seen {
-				stripeIntegration, err = s.IntegrationFactory.GetStripeIntegration(subCtx)
-				if err != nil {
-					s.Logger.Error(ctx, "failed to get Stripe integration for auto-cancellation",
-						"error", err,
-						"tenant_id", tenantConfig.TenantID,
-						"environment_id", tenantConfig.EnvironmentID,
-						"billing_entity_id", entityID)
-					stripeIntegration = nil
-				}
-				stripeByEntity[entityID] = stripeIntegration
-			}
-			if stripeIntegration == nil {
-				continue
-			}
-
+			// Each invoice is voided in the gateway of the entity that issued it, which is not the
+			// subscription's current entity once its customer has moved to another billing entity.
 			voidedInStripe := true
 			for _, inv := range overdueInvoices {
-				ok, err := stripeIntegration.InvoiceSyncSvc.VoidInvoice(subCtx, inv.ID)
+				invCtx, err := beService.ScopeToInvoice(tenantCtx, inv.ID)
+				if err != nil {
+					s.Logger.Error(ctx, "failed to resolve billing entity for auto-cancellation",
+						"error", err,
+						"invoice_id", inv.ID,
+						"subscription_id", sub.ID)
+					voidedInStripe = false
+					break
+				}
+				entityID := types.GetBillingEntityID(invCtx)
+				stripeIntegration, seen := stripeByEntity[entityID]
+				if !seen {
+					stripeIntegration, err = s.IntegrationFactory.GetStripeIntegration(invCtx)
+					if err != nil {
+						s.Logger.Error(ctx, "failed to get Stripe integration for auto-cancellation",
+							"error", err,
+							"tenant_id", tenantConfig.TenantID,
+							"environment_id", tenantConfig.EnvironmentID,
+							"billing_entity_id", entityID)
+						stripeIntegration = nil
+					}
+					stripeByEntity[entityID] = stripeIntegration
+				}
+				if stripeIntegration == nil {
+					voidedInStripe = false
+					break
+				}
+
+				ok, err := stripeIntegration.InvoiceSyncSvc.VoidInvoice(invCtx, inv.ID)
 				if err != nil {
 					s.Logger.Error(ctx, "failed to void overdue invoice in Stripe, retrying next run",
 						"error", err,

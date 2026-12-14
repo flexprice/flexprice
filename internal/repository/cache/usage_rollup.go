@@ -26,6 +26,17 @@ func NewHourlyUsageRepository(cfg *config.Configuration, redisCache rediscache.R
 	if err := cfg.ValidateUsageRollup(); err != nil {
 		return nil, err
 	}
+	// Without dedup a redelivered batch counts twice until the checkpoint job finalizes its hour.
+	if cfg.UsageRollup.IsEnabledForAnyTenant() {
+		if cfg.MeterUsageTracking.Enabled && !cfg.MeterUsageTracking.RedisDeduplicationEnabled {
+			log.Warn(context.Background(), "usage rollup is on but meter usage tracking has Redis dedup off",
+				"set", "meter_usage_tracking.redis_deduplication_enabled=true")
+		}
+		if cfg.BulkMeterUsageTracking.Enabled && !cfg.BulkMeterUsageTracking.RedisDeduplicationEnabled {
+			log.Warn(context.Background(), "usage rollup is on but bulk meter usage tracking has Redis dedup off",
+				"set", "bulk_meter_usage_tracking.redis_deduplication_enabled=true")
+		}
+	}
 	if redisCache == nil {
 		if cfg.UsageRollup.IsEnabledForAnyTenant() {
 			return nil, fmt.Errorf("usage_rollup is enabled but Redis is not available: fix the redis config or set usage_rollup.enabled=false")
@@ -75,13 +86,13 @@ func (s *hourlyUsageRepository) Increment(ctx context.Context, usage []usageroll
 		}
 	}
 
-	err := s.cache.HSetIncrementBulk(ctx, increments)
-	if err == nil {
-		err = s.cache.SetMaxBulk(ctx, maxima)
-	}
-	if err != nil {
+	if err := s.cache.HSetIncrementBulk(ctx, increments); err != nil {
 		rediscache.SetSpanError(span, err)
 		return fmt.Errorf("usage rollup increment: %w", err)
+	}
+	if err := s.cache.SetMaxBulk(ctx, maxima); err != nil {
+		rediscache.SetSpanError(span, err)
+		return fmt.Errorf("usage rollup max: %w", err)
 	}
 	return nil
 }

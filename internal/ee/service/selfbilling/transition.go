@@ -9,8 +9,10 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/tenant"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	"github.com/samber/lo"
 )
 
 // trialExpiryGrace allows for core's trial-end cron, which converts a trial within minutes. Still
@@ -27,13 +29,29 @@ const (
 	suspensionReasonAdminSuspended        suspensionReason = "admin_suspended"
 )
 
+// TenantStatusChange is an operator's request to move a tenant to Status. TrialDays and PlanID shape the fresh
+// Flexprice Cloud trial of a move to trialing; zero values mean the plan's own trial length and the default plan.
+type TenantStatusChange struct {
+	Status    types.TenantInternalStatus
+	TrialDays int
+	PlanID    string
+}
+
+func (c TenantStatusChange) customTrial() bool {
+	return c.TrialDays > 0 || c.PlanID != ""
+}
+
 // SetTenantStatus updates a tenant's internal status from the admin API, syncing its Flexprice Cloud
 // subscription first inside a transaction so the local status only changes once Cloud succeeds.
-func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (_ *tenant.Tenant, err error) {
+func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID string, change TenantStatusChange) (_ *tenant.Tenant, err error) {
 	defer func() { s.logRemoteFailure(ctx, "set_tenant_status", tenantID, err) }()
 
+	target := change.Status
 	if err := target.Validate(); err != nil {
 		return nil, err
+	}
+	if s.Config.Billing.Enabled && !s.Config.Billing.IsSelfBillingEnabled() {
+		return nil, errMisconfigured
 	}
 
 	if types.GetTenantID(ctx) == "" {
@@ -41,17 +59,28 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 	}
 
 	var (
-		prev    types.TenantInternalStatus
-		updated *tenant.Tenant
+		prev         types.TenantInternalStatus
+		updated      *tenant.Tenant
+		trialCreated bool
 	)
 
 	err = s.DB.WithTx(ctx, func(ctx context.Context) error {
+		// Cloud's create-subscription takes no idempotency key, so two changes for one tenant must not interleave.
+		if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Key: "tenant_status:" + tenantID}); err != nil {
+			return err
+		}
+
 		t, err := s.TenantRepo.GetByID(ctx, tenantID)
 		if err != nil {
 			return err
 		}
 		prev = t.InternalStatus
 		if prev == target {
+			if change.customTrial() {
+				return ierr.NewError("tenant is already trialing").
+					WithHint("trial_days and plan_id apply only when a suspended tenant moves to trialing").
+					Mark(ierr.ErrValidation)
+			}
 			updated = t
 			return nil
 		}
@@ -61,7 +90,8 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 				Mark(ierr.ErrValidation)
 		}
 
-		if err := s.syncRemoteForStatusChange(ctx, t, prev, target); err != nil {
+		trialCreated, err = s.syncRemoteForStatusChange(ctx, t, prev, change)
+		if err != nil {
 			return err
 		}
 
@@ -88,113 +118,176 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 	}
 
 	if prev != target {
-		s.Logger.Info(ctx, "admin updated tenant status", "tenant_id", tenantID, "from", prev, "to", target)
-		if event, reason, ok := adminStatusAlert(target); ok {
-			s.notify(ctx, alert{
-				Event:      event,
-				TenantID:   updated.ID,
-				TenantName: updated.Name,
-				Email:      updated.BillingDetails.Email,
-				FromStatus: prev,
-				ToStatus:   target,
-				Reason:     reason,
-			})
+		s.Logger.Info(ctx, "admin updated tenant status",
+			"tenant_id", tenantID,
+			"from", prev,
+			"to", target,
+			"trial_days", change.TrialDays,
+			"plan_id", change.PlanID,
+			"cloud_synced", s.syncsToCloud(tenantID),
+		)
+
+		event, reason := adminStatusAlert(target)
+		trialPlanID := ""
+		if event == alertTrialStarted {
+			if !trialCreated {
+				return updated, nil
+			}
+			trialPlanID = lo.CoalesceOrEmpty(change.PlanID, s.Config.Billing.DefaultPlanID)
 		}
+
+		s.notify(ctx, alert{
+			Event:      event,
+			TenantID:   updated.ID,
+			TenantName: updated.Name,
+			Email:      updated.BillingDetails.Email,
+			FromStatus: prev,
+			ToStatus:   target,
+			Reason:     reason,
+			TrialDays:  change.TrialDays,
+			PlanID:     trialPlanID,
+		})
 	}
 
 	return updated, nil
 }
 
-func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *tenant.Tenant, from, to types.TenantInternalStatus) error {
+func (s *selfBillingService) syncsToCloud(tenantID string) bool {
+	return s.enabled() && !s.Config.Billing.IsBillingTenant(tenantID)
+}
+
+// syncRemoteForStatusChange moves the tenant's Flexprice Cloud subscription to match the change and reports whether it
+// created a trial.
+func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *tenant.Tenant, from types.TenantInternalStatus, change TenantStatusChange) (bool, error) {
 	tenantID := t.ID
-	if !s.enabled() || s.Config.Billing.IsBillingTenant(tenantID) {
-		return nil
+	if !s.syncsToCloud(tenantID) {
+		if change.customTrial() {
+			return false, ierr.NewError("trial_days and plan_id need Flexprice Cloud").
+				WithHint("This tenant is not synced to Flexprice Cloud; omit trial_days and plan_id to change its status locally").
+				Mark(ierr.ErrInvalidOperation)
+		}
+		return false, nil
 	}
 
 	extID := s.extID(tenantID)
 
-	switch to {
+	switch change.Status {
 	case types.TenantInternalStatusActive:
 		if from != types.TenantInternalStatusTrialing && from != types.TenantInternalStatusSuspended {
-			return nil
+			return false, nil
 		}
 		sub, err := s.client.LatestSubscription(ctx, extID)
 		if err != nil || sub == nil {
-			return err
+			return false, err
 		}
 		if sub.status == types.SubscriptionStatusTrialing {
-			return s.client.ActivateTrial(ctx, sub.id)
+			return false, s.client.ActivateTrial(ctx, sub.id)
 		}
-		return nil
+		return false, nil
 
 	case types.TenantInternalStatusSuspended:
 		sub, err := s.client.LatestSubscription(ctx, extID)
 		if err != nil || sub == nil {
-			return err
+			return false, err
 		}
 		if sub.status != types.SubscriptionStatusCancelled {
-			return s.client.CancelSubscription(ctx, sub.id, string(suspensionReasonAdminSuspended))
+			return false, s.client.CancelSubscription(ctx, sub.id, string(suspensionReasonAdminSuspended))
 		}
-		return nil
+		return false, nil
 
 	case types.TenantInternalStatusTrialing:
 		if from != types.TenantInternalStatusSuspended {
-			return nil
+			return false, nil
 		}
-		sub, err := s.client.LatestSubscription(ctx, extID)
-		if err != nil {
-			return err
-		}
-		if sub == nil {
-			in := customerInput{
-				extID:    extID,
-				name:     t.Name,
-				email:    t.BillingDetails.Email,
-				tenantID: tenantID,
-			}
-			if s.Config.Billing.TenantID != "" {
-				in.legacyExtID = tenantID
-			}
-			if err := s.client.EnsureCustomer(ctx, in); err != nil {
-				return err
-			}
-			// Re-check after EnsureCustomer in case a legacy customer was rekeyed and already has a subscription.
-			sub, err = s.client.LatestSubscription(ctx, extID)
-			if err != nil {
-				return err
-			}
-		}
-		if sub != nil && sub.status == types.SubscriptionStatusTrialing && (sub.trialEnd == nil || sub.trialEnd.After(clock.Now())) {
-			return nil
-		}
-		if sub != nil && (sub.status == types.SubscriptionStatusIncomplete || sub.status == types.SubscriptionStatusTrialing) {
-			if err := s.client.EndTrials(ctx, extID); err != nil {
-				return err
-			}
-			sub, err = s.client.LatestSubscription(ctx, extID)
-			if err != nil {
-				return err
-			}
-		}
-		if sub != nil && sub.status != types.SubscriptionStatusCancelled {
-			if err := s.client.CancelSubscription(ctx, sub.id, string(suspensionReasonAdminSuspended)); err != nil {
-				return err
-			}
-		}
-		return s.client.CreateTrial(ctx, extID)
+		return s.restartTrial(ctx, t, change)
 	}
 
-	return nil
+	return false, nil
 }
 
-func adminStatusAlert(target types.TenantInternalStatus) (alertEvent, suspensionReason, bool) {
+// restartTrial gives a suspended tenant a trial on Flexprice Cloud and reports whether it created one. A trial that
+// is still running is kept unless the change asks for a length or a plan.
+func (s *selfBillingService) restartTrial(ctx context.Context, t *tenant.Tenant, change TenantStatusChange) (bool, error) {
+	tenantID := t.ID
+	extID := s.extID(tenantID)
+
+	// Checked before anything is cancelled: Cloud rejecting the plan at create would leave the tenant with no trial.
+	if change.PlanID != "" {
+		usable, err := s.client.CanStartTrial(ctx, change.PlanID)
+		if err != nil {
+			return false, err
+		}
+		if !usable {
+			return false, ierr.NewError("plan cannot start a trial on Flexprice Cloud").
+				WithHint("plan_id must be a plan on Flexprice Cloud with a USD monthly price; omit it to use the default plan").
+				WithReportableDetails(map[string]any{"plan_id": change.PlanID}).
+				Mark(ierr.ErrValidation)
+		}
+	}
+
+	sub, err := s.client.LatestSubscription(ctx, extID)
+	if err != nil {
+		return false, err
+	}
+	if sub == nil {
+		in := customerInput{
+			extID:    extID,
+			name:     t.Name,
+			email:    t.BillingDetails.Email,
+			tenantID: tenantID,
+		}
+		if s.Config.Billing.TenantID != "" {
+			in.legacyExtID = tenantID
+		}
+		if err := s.client.EnsureCustomer(ctx, in); err != nil {
+			return false, err
+		}
+		// Re-check after EnsureCustomer in case a legacy customer was rekeyed and already has a subscription.
+		sub, err = s.client.LatestSubscription(ctx, extID)
+		if err != nil {
+			return false, err
+		}
+	}
+
+	runningTrial := sub != nil && sub.status == types.SubscriptionStatusTrialing && (sub.trialEnd == nil || sub.trialEnd.After(clock.Now()))
+	if runningTrial && !change.customTrial() {
+		return false, nil
+	}
+
+	if sub != nil && (sub.status == types.SubscriptionStatusIncomplete || sub.status == types.SubscriptionStatusTrialing) {
+		if err := s.client.EndTrials(ctx, extID); err != nil {
+			return false, err
+		}
+		sub, err = s.client.LatestSubscription(ctx, extID)
+		if err != nil {
+			return false, err
+		}
+	}
+	if sub != nil && sub.status != types.SubscriptionStatusCancelled {
+		if err := s.client.CancelSubscription(ctx, sub.id, string(suspensionReasonAdminSuspended)); err != nil {
+			return false, err
+		}
+	}
+
+	err = s.client.CreateTrial(ctx, trialInput{
+		extID:     extID,
+		planID:    change.PlanID,
+		trialDays: change.TrialDays,
+	})
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func adminStatusAlert(target types.TenantInternalStatus) (alertEvent, suspensionReason) {
 	switch target {
 	case types.TenantInternalStatusActive:
-		return alertTenantActivated, "", true
+		return alertTenantActivated, ""
 	case types.TenantInternalStatusSuspended:
-		return alertTenantSuspended, suspensionReasonAdminSuspended, true
+		return alertTenantSuspended, suspensionReasonAdminSuspended
 	default:
-		return "", "", false
+		return alertTrialStarted, ""
 	}
 }
 

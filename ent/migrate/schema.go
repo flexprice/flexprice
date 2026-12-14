@@ -2383,6 +2383,36 @@ var (
 			},
 		},
 	}
+	// MeterUsageDailyRollupColumns holds the columns for the "meter_usage_daily_rollup" table.
+	MeterUsageDailyRollupColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "meter_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "aggregation_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "start_time", Type: field.TypeTime},
+		{Name: "end_time", Type: field.TypeTime},
+		{Name: "total", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(34,15)"}},
+	}
+	// MeterUsageDailyRollupTable holds the schema information for the "meter_usage_daily_rollup" table.
+	MeterUsageDailyRollupTable = &schema.Table{
+		Name:       "meter_usage_daily_rollup",
+		Columns:    MeterUsageDailyRollupColumns,
+		PrimaryKey: []*schema.Column{MeterUsageDailyRollupColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "meterusagedailyrollup_customer_meter_start",
+				Unique:  true,
+				Columns: []*schema.Column{MeterUsageDailyRollupColumns[1], MeterUsageDailyRollupColumns[7], MeterUsageDailyRollupColumns[8], MeterUsageDailyRollupColumns[9], MeterUsageDailyRollupColumns[11]},
+			},
+		},
+	}
 	// PaymentsColumns holds the columns for the "payments" table.
 	PaymentsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -4039,6 +4069,7 @@ var (
 		MetersTable,
 		MeterUsageCheckpointsTable,
 		MeterUsageCheckpointWatermarksTable,
+		MeterUsageDailyRollupTable,
 		PaymentsTable,
 		PaymentAttemptsTable,
 		PaymentMethodsTable,
@@ -4088,6 +4119,9 @@ func init() {
 	CreditNoteLineItemsTable.ForeignKeys[0].RefTable = CreditNotesTable
 	EntitlementsTable.ForeignKeys[0].RefTable = AddonsTable
 	InvoiceLineItemsTable.ForeignKeys[0].RefTable = InvoicesTable
+	MeterUsageDailyRollupTable.Annotation = &entsql.Annotation{
+		Table: "meter_usage_daily_rollup",
+	}
 	PaymentAttemptsTable.ForeignKeys[0].RefTable = PaymentsTable
 	PricesTable.ForeignKeys[0].RefTable = PriceUnitsTable
 	SubscriptionsTable.ForeignKeys[0].RefTable = CustomersTable
