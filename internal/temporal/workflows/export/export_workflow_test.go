@@ -56,7 +56,7 @@ func TestExecuteExportWorkflow_CopiesManagedCopyToExportInput(t *testing.T) {
 		register(getDetailsStub, "GetScheduledTaskDetails")
 		register(createTaskStub, "CreateTask")
 		register(updateStatusStub, "UpdateTaskStatus")
-		register(exportToDestinationsStub, "ExportDataToDestinations")
+		register(exportDataStub, "ExportData")
 		register(completeTaskStub, "CompleteTask")
 		register(sendEmailsStub, "SendExportEmails")
 		register(recordDeliveriesStub, "RecordDeliveries")
@@ -72,10 +72,10 @@ func TestExecuteExportWorkflow_CopiesManagedCopyToExportInput(t *testing.T) {
 		env.OnActivity("CompleteTask", mock.Anything, mock.Anything).Return(nil)
 
 		var got export.ExportDataInput
-		env.OnActivity("ExportDataToDestinations", mock.Anything, mock.Anything).Return(
-			func(_ context.Context, in export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error) {
-				got = in.ExportDataInput
-				return &export.ExportDataToDestinationsOutput{ExportDataOutput: export.ExportDataOutput{FileURL: "s3://b/k", RecordCount: 1}}, nil
+		env.OnActivity("ExportData", mock.Anything, mock.Anything).Return(
+			func(_ context.Context, in export.ExportDataInput) (*export.ExportDataOutput, error) {
+				got = in
+				return &export.ExportDataOutput{FileURL: "s3://b/k", RecordCount: 1}, nil
 			})
 
 		env.ExecuteWorkflow(ExecuteExportWorkflow, ExecuteExportWorkflowInput{ScheduledTaskID: "st_1", TenantID: "t1", EnvID: "e1"})
@@ -110,7 +110,7 @@ func TestExecuteExportWorkflow_WaitsIngestionLagAfterWindowEnd(t *testing.T) {
 			register(getDetailsStub, "GetScheduledTaskDetails")
 			register(createTaskStub, "CreateTask")
 			register(updateStatusStub, "UpdateTaskStatus")
-			register(exportToDestinationsStub, "ExportDataToDestinations")
+			register(exportDataStub, "ExportData")
 			register(completeTaskStub, "CompleteTask")
 			register(sendEmailsStub, "SendExportEmails")
 			register(recordDeliveriesStub, "RecordDeliveries")
@@ -132,10 +132,10 @@ func TestExecuteExportWorkflow_WaitsIngestionLagAfterWindowEnd(t *testing.T) {
 			env.OnActivity("CompleteTask", mock.Anything, mock.Anything).Return(nil)
 
 			var exportedAt time.Time
-			env.OnActivity("ExportDataToDestinations", mock.Anything, mock.Anything).Return(
-				func(context.Context, export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error) {
+			env.OnActivity("ExportData", mock.Anything, mock.Anything).Return(
+				func(context.Context, export.ExportDataInput) (*export.ExportDataOutput, error) {
 					exportedAt = env.Now()
-					return &export.ExportDataToDestinationsOutput{ExportDataOutput: export.ExportDataOutput{FileURL: "s3://b/k", RecordCount: 1}}, nil
+					return &export.ExportDataOutput{FileURL: "s3://b/k", RecordCount: 1}, nil
 				})
 
 			env.ExecuteWorkflow(ExecuteExportWorkflow, ExecuteExportWorkflowInput{ScheduledTaskID: "st_1", TenantID: "t1", EnvID: "e1"})
@@ -158,6 +158,8 @@ type deliveryRun struct {
 	// Overrides default activity result.
 	results func(in export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error)
 	destIn  []export.ExportDataToDestinationsInput
+	// Count of RecordDeliveries calls made before CompleteTask ran.
+	recordedBeforeComplete int
 }
 
 func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailErr error) *deliveryRun {
@@ -194,7 +196,10 @@ func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailE
 			return r.statusErr(in, nth)
 		})
 	r.env.OnActivity("CompleteTask", mock.Anything, mock.Anything).Return(
-		func(context.Context, export.CompleteTaskInput) error { return r.completeErr })
+		func(context.Context, export.CompleteTaskInput) error {
+			r.recordedBeforeComplete = len(r.recorded)
+			return r.completeErr
+		})
 	r.env.OnActivity("ExportData", mock.Anything, mock.Anything).Return(&export.ExportDataOutput{FileURL: "f", RecordCount: 3}, exportErr)
 	r.env.OnActivity("ExportDataToDestinations", mock.Anything, mock.Anything).Return(
 		func(_ context.Context, in export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error) {
@@ -492,8 +497,11 @@ func TestWorkflow_MultiDestination_Partial(t *testing.T) {
 
 	require.NoError(t, r.env.GetWorkflowError())
 	require.Equal(t, types.TaskStatusCompleted, r.emailIn[0].RunStatus)
-	require.Len(t, r.recorded, 1)
-	ds := r.recorded[0].Deliveries
+	require.Equal(t, 1, r.recordedBeforeComplete)
+	require.Len(t, r.recorded, 2)
+	require.Len(t, r.recorded[0].Deliveries, 2)
+	require.Equal(t, "p/k", r.recorded[0].Deliveries[0].ObjectKey)
+	ds := r.recorded[1].Deliveries
 	require.Len(t, ds, 3)
 	require.Equal(t, types.ExportDeliveryStatusDelivered, ds[0].Status)
 	require.Equal(t, "bkt-a/p/", ds[0].Target)
@@ -528,16 +536,17 @@ func TestWorkflow_MultiDestination_AllFail(t *testing.T) {
 	require.Equal(t, types.ExportDeliveryStatusFailed, r.recorded[0].Deliveries[0].Status)
 }
 
-func TestWorkflow_LegacyDetailsUnderNewVersion(t *testing.T) {
+func TestWorkflow_SingleDestinationUsesExportData(t *testing.T) {
 	cfg := &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}
+	dest := types.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
+		Destinations: []types.ExportDestination{dest},
 	}, nil, nil)
 	r.run()
 
 	require.NoError(t, r.env.GetWorkflowError())
-	require.Len(t, r.destIn, 1)
-	require.Equal(t, []types.ExportDestination{types.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)}, r.destIn[0].Destinations)
+	require.Empty(t, r.destIn)
 	require.Len(t, r.recorded[0].Deliveries, 1)
 	require.Equal(t, "b/p/", r.recorded[0].Deliveries[0].Target)
 }
@@ -547,7 +556,7 @@ func TestWorkflow_ManagedCopyKeepsFileDelivery(t *testing.T) {
 	r.run()
 
 	require.NoError(t, r.env.GetWorkflowError())
-	require.Empty(t, r.destIn[0].Destinations)
+	require.Empty(t, r.destIn)
 	require.Len(t, r.recorded[0].Deliveries, 1)
 	require.Equal(t, types.ExportDeliveryTypeFlexprice, r.recorded[0].Deliveries[0].Type)
 }
@@ -574,6 +583,7 @@ func TestWorkflow_HeavyTimeoutScales(t *testing.T) {
 	}{
 		{"none", 0, 30 * time.Minute},
 		{"one", 1, 30 * time.Minute},
+		{"two", 2, 40 * time.Minute},
 		{"three", 3, 50 * time.Minute},
 	}
 	for _, tt := range tests {
@@ -584,14 +594,14 @@ func TestWorkflow_HeavyTimeoutScales(t *testing.T) {
 			}
 			r := newDeliveryRun(export.ScheduledTaskDetails{Interval: types.ScheduledTaskIntervalDaily, Destinations: dests}, nil, nil)
 			r.env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, _ converter.EncodedValues) {
-				if info.ActivityType.Name == "ExportDataToDestinations" {
+				if info.ActivityType.Name == "ExportDataToDestinations" || info.ActivityType.Name == "ExportData" {
 					require.Equal(t, tt.want, info.StartToCloseTimeout)
 				}
 			})
 			r.run()
 
 			require.NoError(t, r.env.GetWorkflowError())
-			require.Len(t, r.destIn, 1)
+			require.Equal(t, tt.count > 1, len(r.destIn) == 1)
 		})
 	}
 }

@@ -221,15 +221,12 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 	var uploads []syncExport.DestinationUpload
 
 	multiDestination := workflow.GetVersion(ctx, "export-multi-destination", workflow.DefaultVersion, 1) == 1
+	destinations := taskDetails.Destinations
 	switch {
-	case !multiDestination:
-		ctx = workflow.WithActivityOptions(ctx, heavyActivityOptions)
-		err = workflow.ExecuteActivity(ctx, exportActivity.ExportData, exportInput).Get(ctx, &exportOutput)
-	case taskDetails.Orphaned:
+	case multiDestination && taskDetails.Orphaned:
 		err = temporal.NewNonRetryableApplicationError(orphanedMessage, export.ErrTypeValidation, nil)
-	default:
-		destinations := exportDestinations(&taskDetails)
-		extra := time.Duration(max(len(destinations)-1, 0)) * 10 * time.Minute
+	case multiDestination && len(destinations) > 1:
+		extra := time.Duration(len(destinations)-1) * 10 * time.Minute
 		ctx = workflow.WithActivityOptions(ctx, heavyOptions(30*time.Minute+extra))
 
 		var out export.ExportDataToDestinationsOutput
@@ -239,6 +236,9 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		}).Get(ctx, &out)
 		exportOutput = out.ExportDataOutput
 		uploads = out.Results
+	default:
+		ctx = workflow.WithActivityOptions(ctx, heavyActivityOptions)
+		err = workflow.ExecuteActivity(ctx, exportActivity.ExportData, exportInput).Get(ctx, &exportOutput)
 	}
 
 	// Variables for tracking final status
@@ -270,6 +270,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		// STEP 6: Complete Task
 		// ================================================================================
 		logger.Info("Step 6: Completing task")
+		recordFileDeliveries(ctx, &taskDetails, taskID, uploads)
 		ctx = workflow.WithActivityOptions(ctx, terminalActivityOptions)
 
 		completeInput := export.CompleteTaskInput{
@@ -399,6 +400,28 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 	}
 }
 
+// recordFileDeliveries saves download snapshots before the run completes.
+func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, uploads []syncExport.DestinationUpload) {
+	if len(uploads) == 0 {
+		return
+	}
+
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 2 * time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
+	})
+	var delivery export.DeliveryActivity
+	err := workflow.ExecuteActivity(ctx, delivery.RecordDeliveries, export.RecordDeliveriesInput{
+		TaskID:     taskID,
+		TenantID:   details.TenantID,
+		EnvID:      details.EnvID,
+		Deliveries: fileDeliveries(ctx, details, nil, uploads),
+	}).Get(ctx, nil)
+	if err != nil {
+		workflow.GetLogger(ctx).Error("Failed to record file deliveries", "error", err, "task_id", taskID)
+	}
+}
+
 func fileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, runErr error, uploads []syncExport.DestinationUpload) []types.ExportDelivery {
 	if runErr != nil || len(uploads) == 0 {
 		return []types.ExportDelivery{fileDelivery(ctx, details, runErr)}
@@ -421,19 +444,6 @@ func destinationOutcomes(deliveries []types.ExportDelivery) []export.Destination
 		outcomes = append(outcomes, export.DestinationOutcome{Target: d.Target, Status: d.Status})
 	}
 	return outcomes
-}
-
-// exportDestinations covers legacy rows.
-func exportDestinations(details *export.ScheduledTaskDetails) []types.ExportDestination {
-	if len(details.Destinations) > 0 || details.ConnectionID == "" {
-		return details.Destinations
-	}
-
-	provider := types.SecretProviderS3
-	if details.JobConfig != nil && details.JobConfig.Provider != "" {
-		provider = details.JobConfig.Provider
-	}
-	return []types.ExportDestination{types.DestinationFromJobConfig(details.ConnectionID, details.JobConfig, provider)}
 }
 
 func heavyOptions(timeout time.Duration) workflow.ActivityOptions {

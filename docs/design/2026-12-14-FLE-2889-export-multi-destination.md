@@ -99,7 +99,7 @@ Validation (create and edit):
 1. Versioned SQL migration (`migrations/versioned/postgres/<ts>_scheduled_tasks_destinations.sql`, via `make generate-migration`) adds the nullable JSONB column.
 2. Backfill in the same migration: rows with `connection_id <> ''` whose connection is not Flexprice-managed get a one-entry `destinations` from `connection_id` + `job_config` storage fields + the connection's `provider_type`. Managed-connection rows and rows with no connection stay NULL. `scheduled_tasks` is not in the activity-log registry, so plain SQL is fine.
    Prod (read-only, 2026-12-14): us-west1 10 connections / 12 exports, nane2 1 / 1, ap-south-1 67 / 176; no managed-connection exports. us-west1 has 1 customer GCS connection with 2 live exports despite the create-time guard: backfill them as-is (provider `gcs`) so they keep running; editing them will be refused until GCS ships.
-3. Rollout flag `exports.multi_destination_enabled` (config, default false). Off: API rejects more than one destination; reads and runs use the new code paths. Turn on only after every API and worker pod runs the new binary, because an old pod's `DeleteConnection` matches only `connection_id` and archives whole exports.
+3. Rollout flag `exports.multi_destination_enabled` (config, default false). Off: API rejects more than one destination; reads and runs use the new code paths. Turn on only after every API and worker pod runs the new binary, because an old pod's `DeleteConnection` matches only `connection_id` and archives whole exports, and because an old worker does not register `ExportDataToDestinations`; the workflow schedules it only for tasks with more than one destination, which the flag gates.
 4. Dropping `connection_id` and legacy `job_config` storage fields: follow-up ticket, after a release with no legacy reads.
 
 ### API
@@ -114,9 +114,9 @@ Validation (create and edit):
 
 - `ScheduledTaskDetails` gains `Destinations []types.ExportDestination` (from `ResolvedDestinations`), keeps `ConnectionID`/`JobConfig` mirrored.
 - New activity `ExportActivity.ExportDataToDestinations` (new name, so an old worker never gets the new input during a rolling deploy). Input: `ExportDataInput` plus `Destinations`. Output: `ExportDataOutput` plus `Results []DestinationResult{Destination types.ExportDestination; ObjectKey, FileURL, Status, Detail string}`.
-- Workflow: `v := workflow.GetVersion(ctx, "export-multi-destination", DefaultVersion, 1)`. `v == 1` calls the new activity; `DefaultVersion` calls `ExportData` as today. If `v == 1` but `taskDetails.Destinations` is empty and `ConnectionID != ""` (details recorded by an old worker before the ingestion-lag sleep, `export_workflow.go:180`), synthesise one destination from `ConnectionID` + `JobConfig`.
+- Workflow: `v := workflow.GetVersion(ctx, "export-multi-destination", DefaultVersion, 1)`. `v == 1` calls the new activity only when the task has more than one destination. Runs with zero or one destination (legacy, hosted, managed copy, single S3) stay on `ExportData`, which every worker already has. More than one destination exists only once the flag is on, after every pod runs the new binary, so no old worker is handed the new activity. An orphaned task still fails before any export. `DefaultVersion` calls `ExportData` as today.
 - Activity: build the file once (temp file for streaming exporters, `csvBytes` otherwise). For each destination in order: load the connection (missing or archived = that destination fails, not the run), `BillingEntityService.ScopeToConnection(ctx, conn.ID, conn.ProviderType)`, `StorageResolver.ForConnectionExport`, upload from an `io.NewSectionReader` over the temp file, record a result. Heartbeat after each upload. Returns an error only if the build fails or every destination fails. `ExportActivity` gains a `BillingEntityService` dependency (`export_activity.go:60-89`, temporal registration wiring).
-- Managed copy (no destinations, Flexprice-hosted) keeps the `ExportData` path inside the new activity or by calling the old one; builder's choice, behaviour unchanged.
+- Managed copy (no destinations, Flexprice-hosted) and single-destination runs use `ExportData` and record no destination snapshots; their downloads route by the run's own file URL.
 - Heavy activity timeout: `StartToCloseTimeout = 30m + 10m × (len(destinations) − 1)`, computed in the workflow before the call; retry policy unchanged.
 - Run status: completed when at least one destination delivered; failed when the build failed or none delivered. `tasks.file_url` = first delivered result.
 - Deliveries: one `ExportDelivery` per result. `ExportDelivery` gains optional `ConnectionID`, `ObjectKey` and `Destination *ExportDestination` (snapshot used to presign later). Update every writer: `deliverRun`, the stale-export sweep (`stale_export_sweep_activities.go:97`).
@@ -124,7 +124,7 @@ Validation (create and edit):
 
 ### Download from the run page
 
-`taskService.GenerateDownloadURL` (`task.go:1233`): if the run's deliveries carry `Destination` snapshots, presign `ObjectKey` from the first delivered one whose connection still exists, building the store from the snapshot (region, endpoint, path style), not the export's current config. Runs without snapshots use today's path. None usable: today's "file unavailable" error.
+`taskService.GenerateDownloadURL` (`task.go:1233`): if the run's deliveries carry `Destination` snapshots, presign `ObjectKey` from the first delivered one whose connection still exists, building the store from the snapshot (region, endpoint, path style), not the export's current config. Runs without snapshots choose the managed-copy or connection path from the run's own file URL (scheme and bucket), not from the export's current settings. Destination snapshots are saved before the run is marked completed. None usable: today's "file unavailable" error.
 
 ### Connection delete
 
