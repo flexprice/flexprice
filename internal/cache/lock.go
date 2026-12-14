@@ -28,9 +28,10 @@ type KeyReleaser interface {
 	ReleaseKeys(ctx context.Context, keys ...string) error
 }
 
-// KeyChecker reports whether a lock key is held.
-type KeyChecker interface {
+// KeyMarker reads and sets bare marker keys.
+type KeyMarker interface {
 	KeyExists(ctx context.Context, key string) (bool, error)
+	MarkKeys(ctx context.Context, ttl time.Duration, keys ...string) error
 }
 
 type Lock interface {
@@ -147,6 +148,20 @@ func (l *redisLocker) KeyExists(ctx context.Context, key string) (bool, error) {
 
 	n, err := reader.Exists(ctx, key).Result()
 	return n > 0, err
+}
+
+// MarkKeys pipelines one SET per key, avoiding CROSSSLOT.
+func (l *redisLocker) MarkKeys(ctx context.Context, ttl time.Duration, keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+
+	pipe := l.client.Pipeline()
+	for _, key := range keys {
+		pipe.Set(ctx, key, 1, ttl)
+	}
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 func (l *redisLock) AcquiredSuccessfully() bool {

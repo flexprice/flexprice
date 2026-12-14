@@ -866,6 +866,17 @@ func (r *recordingLocker) AcquireLock(_ context.Context, _ string, ttl time.Dura
 	return &recordingLock{acquired: r.acquire, locker: r}, nil
 }
 
+func (r *recordingLocker) KeyExists(context.Context, string) (bool, error) { return false, nil }
+
+func (r *recordingLocker) MarkKeys(_ context.Context, ttl time.Duration, keys ...string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for range keys {
+		r.ttls = append(r.ttls, ttl)
+	}
+	return nil
+}
+
 func TestDedupLockTTL(t *testing.T) {
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_test")
 
@@ -1093,7 +1104,7 @@ func (s *MeterUsageTrackingSuite) TestDedupMarkerSetOnlyAfterWrite() {
 		s.Run(tt.name, func() {
 			id := "evt_dedup_" + tt.name
 			key := cache.GenerateKey(ctx, cache.PrefixEvent, id)
-			checker := s.GetLocker().(cache.KeyChecker)
+			checker := s.GetLocker().(cache.KeyMarker)
 			repo := &flakyMeterUsageRepo{fail: true}
 			svc := &meterUsageTrackingService{
 				ServiceParams: ServiceParams{

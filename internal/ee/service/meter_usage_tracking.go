@@ -660,7 +660,7 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhooks(ctx context.Con
 
 // eventProcessed reports whether the dedup marker exists. Fails open.
 func (s *meterUsageTrackingService) eventProcessed(ctx context.Context, key string) bool {
-	checker, ok := s.ServiceParams.Locker.(cache.KeyChecker)
+	checker, ok := s.ServiceParams.Locker.(cache.KeyMarker)
 	if !ok {
 		return false
 	}
@@ -675,20 +675,19 @@ func (s *meterUsageTrackingService) eventProcessed(ctx context.Context, key stri
 
 // markEventsProcessed sets dedup markers once the write has succeeded.
 func (s *meterUsageTrackingService) markEventsProcessed(ctx context.Context, ttl time.Duration, keys ...string) {
+	marker, ok := s.ServiceParams.Locker.(cache.KeyMarker)
+	if !ok {
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), markEventsProcessedTimeout)
 	defer cancel()
 
-	for i, key := range keys {
-		if ctx.Err() != nil {
-			s.Logger.Error(ctx, "dedup marker deadline hit, rest reprocess on redelivery",
-				"error", ctx.Err(),
-				"unmarked", len(keys)-i,
-			)
-			return
-		}
-		if _, err := s.ServiceParams.Locker.AcquireLock(ctx, key, ttl); err != nil {
-			s.Logger.Error(ctx, "failed to set meter usage dedup marker", "error", err, "key", key)
-		}
+	if err := marker.MarkKeys(ctx, ttl, keys...); err != nil {
+		s.Logger.Error(ctx, "failed to set meter usage dedup markers, events reprocess on redelivery",
+			"error", err,
+			"unmarked", len(keys),
+		)
 	}
 }
 
