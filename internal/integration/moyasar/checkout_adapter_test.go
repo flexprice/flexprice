@@ -21,17 +21,22 @@ type fakeCheckoutClient struct {
 	created   []*CreateInvoiceRequest
 	invoice   *CreateInvoiceResponse
 	payment   *MoyasarPayment
+	createErr error
+	getErr    error
 	cancelErr error
 	cancelled []string
 }
 
 func (f *fakeCheckoutClient) CreateInvoice(ctx context.Context, req *CreateInvoiceRequest) (*CreateInvoiceResponse, error) {
 	f.created = append(f.created, req)
+	if f.createErr != nil {
+		return nil, f.createErr
+	}
 	return &CreateInvoiceResponse{ID: "minv_1", URL: "https://checkout.moyasar.test/minv_1"}, nil
 }
 
 func (f *fakeCheckoutClient) GetInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error) {
-	return f.invoice, nil
+	return f.invoice, f.getErr
 }
 
 func (f *fakeCheckoutClient) CancelInvoice(ctx context.Context, invoiceID string) (*CreateInvoiceResponse, error) {
@@ -40,7 +45,7 @@ func (f *fakeCheckoutClient) CancelInvoice(ctx context.Context, invoiceID string
 }
 
 func (f *fakeCheckoutClient) GetPayment(ctx context.Context, paymentID string) (*MoyasarPayment, error) {
-	return f.payment, nil
+	return f.payment, f.getErr
 }
 
 func TestCheckoutAdapter_CreatePaymentLink(t *testing.T) {
@@ -97,6 +102,16 @@ func TestCheckoutAdapter_CreatePaymentLink(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "three_decimal_currency_uses_its_own_unit",
+			mutate: func(r *interfaces.CheckoutProviderRequest) {
+				r.Currency = "kwd"
+			},
+			wantAmount:  49500,
+			wantCurr:    "KWD",
+			wantBackURL: "https://app.test/fail",
+			wantExpiry:  "2026-11-25T07:30:00Z",
+		},
+		{
 			name:    "missing_payment_id_rejected",
 			mutate:  func(r *interfaces.CheckoutProviderRequest) { r.PaymentID = "" },
 			wantErr: true,
@@ -142,6 +157,33 @@ func TestCheckoutAdapter_CreatePaymentLink(t *testing.T) {
 	}
 }
 
+func TestCheckoutAdapter_GatewayErrorsReturned(t *testing.T) {
+	ctx := context.Background()
+	down := errors.New("moyasar unavailable")
+	adapter := &CheckoutAdapter{Client: &fakeCheckoutClient{createErr: down, getErr: down}, Logger: logger.NewNoopLogger()}
+
+	_, err := adapter.CreatePaymentLink(ctx, interfaces.CheckoutProviderRequest{InvoiceID: "inv_1", PaymentID: "pay_1", Amount: decimal.NewFromInt(1), Currency: "SAR"})
+	require.ErrorIs(t, err, down)
+	_, err = adapter.FetchPaymentState(ctx, interfaces.PaymentStateRequest{GatewayPaymentID: "mpay_1"})
+	require.ErrorIs(t, err, down)
+	_, err = adapter.FetchPaymentState(ctx, interfaces.PaymentStateRequest{GatewayTrackingID: "minv_1"})
+	require.ErrorIs(t, err, down)
+	_, err = adapter.FetchPaymentState(ctx, interfaces.PaymentStateRequest{})
+	assert.True(t, ierr.IsValidation(err), "got %v", err)
+}
+
+func TestCheckoutAdapter_NotConfigured(t *testing.T) {
+	ctx := context.Background()
+	adapter := &CheckoutAdapter{}
+
+	_, err := adapter.CreatePaymentLink(ctx, interfaces.CheckoutProviderRequest{})
+	assert.True(t, ierr.IsNotImplemented(err), "got %v", err)
+	_, err = adapter.FetchPaymentState(ctx, interfaces.PaymentStateRequest{})
+	assert.True(t, ierr.IsNotImplemented(err), "got %v", err)
+	_, err = adapter.ExpirePaymentLink(ctx, interfaces.ExpirePaymentLinkRequest{})
+	assert.True(t, ierr.IsNotImplemented(err), "got %v", err)
+}
+
 func TestCheckoutAdapter_FetchPaymentState(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -172,6 +214,18 @@ func TestCheckoutAdapter_FetchPaymentState(t *testing.T) {
 			name:       "expired_invoice_fails",
 			req:        interfaces.PaymentStateRequest{GatewayTrackingID: "minv_1"},
 			invoice:    &CreateInvoiceResponse{ID: "minv_1", Status: "expired"},
+			wantStatus: types.PaymentStatusFailed,
+		},
+		{
+			name:       "refunded_invoice_fails",
+			req:        interfaces.PaymentStateRequest{GatewayTrackingID: "minv_1"},
+			invoice:    &CreateInvoiceResponse{ID: "minv_1", Status: "refunded"},
+			wantStatus: types.PaymentStatusFailed,
+		},
+		{
+			name:       "voided_invoice_fails",
+			req:        interfaces.PaymentStateRequest{GatewayTrackingID: "minv_1"},
+			invoice:    &CreateInvoiceResponse{ID: "minv_1", Status: "voided"},
 			wantStatus: types.PaymentStatusFailed,
 		},
 		{
@@ -220,6 +274,7 @@ func TestCheckoutAdapter_ExpirePaymentLink(t *testing.T) {
 	tests := []struct {
 		name            string
 		cancelErr       error
+		getErr          error
 		invoiceStatus   string
 		wantAlreadyPaid bool
 		wantErr         bool
@@ -227,12 +282,16 @@ func TestCheckoutAdapter_ExpirePaymentLink(t *testing.T) {
 		{name: "cancelled"},
 		{name: "already_paid", cancelErr: refused, invoiceStatus: "paid", wantAlreadyPaid: true},
 		{name: "already_closed", cancelErr: refused, invoiceStatus: "canceled"},
+		{name: "already_refunded", cancelErr: refused, invoiceStatus: "refunded"},
+		{name: "already_voided", cancelErr: refused, invoiceStatus: "voided"},
+		{name: "state_unknown_after_refusal", cancelErr: refused, getErr: errors.New("moyasar unavailable"), wantErr: true},
 		{name: "still_open_after_refusal", cancelErr: refused, invoiceStatus: "initiated", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			client := &fakeCheckoutClient{
 				cancelErr: tt.cancelErr,
+				getErr:    tt.getErr,
 				invoice:   &CreateInvoiceResponse{ID: "minv_1", Status: tt.invoiceStatus},
 			}
 			adapter := &CheckoutAdapter{Client: client, Logger: logger.NewNoopLogger()}

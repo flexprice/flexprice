@@ -11,14 +11,20 @@ const (
 	MoyasarPaymentStatusInitiated  MoyasarPaymentStatus = "initiated"
 	MoyasarPaymentStatusAuthorized MoyasarPaymentStatus = "authorized"
 	MoyasarPaymentStatusPaid       MoyasarPaymentStatus = "paid"
+	MoyasarPaymentStatusCaptured   MoyasarPaymentStatus = "captured"
 	MoyasarPaymentStatusFailed     MoyasarPaymentStatus = "failed"
 	MoyasarPaymentStatusRefunded   MoyasarPaymentStatus = "refunded"
 )
 
+// IsSettled reports whether the payment's money has been taken.
+func (s MoyasarPaymentStatus) IsSettled() bool {
+	return s == MoyasarPaymentStatusPaid || s == MoyasarPaymentStatusCaptured
+}
+
 // ToFlexpricePaymentStatus maps a Moyasar payment status to a FlexPrice PaymentStatus.
 func (s MoyasarPaymentStatus) ToFlexpricePaymentStatus() (types.PaymentStatus, error) {
 	switch s {
-	case MoyasarPaymentStatusPaid:
+	case MoyasarPaymentStatusPaid, MoyasarPaymentStatusCaptured:
 		return types.PaymentStatusSucceeded, nil
 	case MoyasarPaymentStatusFailed:
 		return types.PaymentStatusFailed, nil
@@ -41,6 +47,8 @@ const (
 	MoyasarInvoiceStatusFailed    MoyasarInvoiceStatus = "failed"
 	MoyasarInvoiceStatusExpired   MoyasarInvoiceStatus = "expired"
 	MoyasarInvoiceStatusCanceled  MoyasarInvoiceStatus = "canceled"
+	MoyasarInvoiceStatusRefunded  MoyasarInvoiceStatus = "refunded"
+	MoyasarInvoiceStatusVoided    MoyasarInvoiceStatus = "voided"
 )
 
 // ToFlexpricePaymentStatus maps a Moyasar invoice status to a FlexPrice PaymentStatus.
@@ -49,7 +57,8 @@ func (s MoyasarInvoiceStatus) ToFlexpricePaymentStatus() (types.PaymentStatus, e
 	switch s {
 	case MoyasarInvoiceStatusPaid:
 		return types.PaymentStatusSucceeded, nil
-	case MoyasarInvoiceStatusFailed, MoyasarInvoiceStatusExpired, MoyasarInvoiceStatusCanceled:
+	case MoyasarInvoiceStatusFailed, MoyasarInvoiceStatusExpired, MoyasarInvoiceStatusCanceled,
+		MoyasarInvoiceStatusRefunded, MoyasarInvoiceStatusVoided:
 		return types.PaymentStatusFailed, nil
 	case MoyasarInvoiceStatusInitiated, MoyasarInvoiceStatusOnHold:
 		return "", nil
@@ -65,7 +74,8 @@ func (s MoyasarInvoiceStatus) ToFlexpricePaymentStatus() (types.PaymentStatus, e
 // IsClosed reports whether the invoice can no longer be paid.
 func (s MoyasarInvoiceStatus) IsClosed() bool {
 	switch s {
-	case MoyasarInvoiceStatusPaid, MoyasarInvoiceStatusFailed, MoyasarInvoiceStatusExpired, MoyasarInvoiceStatusCanceled:
+	case MoyasarInvoiceStatusPaid, MoyasarInvoiceStatusFailed, MoyasarInvoiceStatusExpired, MoyasarInvoiceStatusCanceled,
+		MoyasarInvoiceStatusRefunded, MoyasarInvoiceStatusVoided:
 		return true
 	}
 	return false

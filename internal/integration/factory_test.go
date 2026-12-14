@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
+	"github.com/flexprice/flexprice/internal/integration/moyasar"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/storage"
@@ -917,4 +918,14 @@ func TestFactory_GetRefundProvider(t *testing.T) {
 		require.Error(t, err, "gateway %s", gateway)
 		require.True(t, ierr.IsNotImplemented(err), "gateway %s: want ErrNotImplemented, got %v", gateway, err)
 	}
+}
+
+func TestFactory_GetCheckoutProvider_Moyasar(t *testing.T) {
+	factory, _ := buildStorageTestFactory(testutil.NewInMemoryConnectionStore())
+
+	provider, err := factory.GetCheckoutProvider(buildFactoryTestContext(), types.CheckoutPaymentProviderMoyasar, nil, nil)
+	require.NoError(t, err)
+	adapter, ok := provider.(*moyasar.CheckoutAdapter)
+	require.True(t, ok, "got %T", provider)
+	require.NotNil(t, adapter.Client)
 }

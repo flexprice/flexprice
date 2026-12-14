@@ -26,7 +26,7 @@ func (a *CheckoutAdapter) CreatePaymentLink(
 ) (*interfaces.CheckoutProviderResponse, error) {
 	if a == nil || a.Client == nil {
 		return nil, ierr.NewError("moyasar checkout adapter is not configured").
-			Mark(ierr.ErrInternal)
+			Mark(ierr.ErrNotImplemented)
 	}
 
 	invoiceReq, err := buildCheckoutInvoiceRequest(req)
@@ -137,10 +137,11 @@ func (a *CheckoutAdapter) FetchPaymentState(
 // checkoutPaymentStatus maps a Moyasar payment for reconciliation: anything not settled
 // either way is still pending.
 func checkoutPaymentStatus(status string) types.PaymentStatus {
-	switch MoyasarPaymentStatus(status) {
-	case MoyasarPaymentStatusPaid, MoyasarPaymentStatusCaptured:
+	paymentStatus := integrations.MoyasarPaymentStatus(status)
+	switch {
+	case paymentStatus.IsSettled():
 		return types.PaymentStatusSucceeded
-	case MoyasarPaymentStatusFailed:
+	case paymentStatus == integrations.MoyasarPaymentStatusFailed:
 		return types.PaymentStatusFailed
 	default:
 		return ""
