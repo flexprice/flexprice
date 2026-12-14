@@ -246,6 +246,27 @@ func TestProviderTransport_OmitsOversizedBodies(t *testing.T) {
 	assert.Equal(t, "[omitted: body over 64 KB]", logs.All()[0].ContextMap()["response_body"])
 }
 
+func TestProviderTransport_WithoutBodies(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":"payer Jane Doe not found"}`)
+	}))
+	defer srv.Close()
+
+	log, logs := newObservedLogger()
+	client := providerHTTPClient(0, providerTransport(nil, log, "openrouter", true))
+	resp, err := client.Post(srv.URL, "application/json", strings.NewReader(`{"narration":"NEFT JANE DOE"}`))
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	require.Len(t, logs.All(), 1)
+	fields := logs.All()[0].ContextMap()
+	assert.Equal(t, int64(http.StatusBadRequest), fields["status_code"])
+	assert.Empty(t, fields["request_body"])
+	assert.Empty(t, fields["response_body"])
+}
+
 type ctxKey struct{}
 
 // TestContextTransport goes through an http.Client with a Timeout, which wraps the request

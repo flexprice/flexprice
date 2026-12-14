@@ -24,11 +24,19 @@ type loggingTransport struct {
 	base     http.RoundTripper
 	logger   *logger.Logger
 	provider string
+	// omitBodies keeps request and response bodies out of the log, for providers sent personal data.
+	omitBodies bool
 }
 
 // ProviderTransport adds an OTel span and, unless logging.provider_calls_enabled is off,
 // one redacted log line per provider call.
 func ProviderTransport(base http.RoundTripper, log *logger.Logger, provider string) http.RoundTripper {
+	return providerTransport(base, log, provider, false)
+}
+
+// providerTransport is the one construction path for provider transports; omitBodies keeps request and response
+// bodies out of the log.
+func providerTransport(base http.RoundTripper, log *logger.Logger, provider string, omitBodies bool) http.RoundTripper {
 	if base == nil {
 		base = http.DefaultTransport
 	}
@@ -37,14 +45,18 @@ func ProviderTransport(base http.RoundTripper, log *logger.Logger, provider stri
 		return OtelTransport(base)
 	}
 
-	return OtelTransport(&loggingTransport{base: base, logger: log, provider: provider})
+	return OtelTransport(&loggingTransport{base: base, logger: log, provider: provider, omitBodies: omitBodies})
 }
 
 // NewProviderHTTPClient is NewOtelHTTPClient with provider call logging.
 func NewProviderHTTPClient(timeout time.Duration, log *logger.Logger, provider string) *http.Client {
+	return providerHTTPClient(timeout, providerTransport(nil, log, provider, false))
+}
+
+func providerHTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Client {
 	return &http.Client{
 		Timeout:       timeout,
-		Transport:     ProviderTransport(nil, log, provider),
+		Transport:     transport,
 		CheckRedirect: RejectRedirects,
 	}
 }
@@ -56,6 +68,12 @@ func NewProviderClient(log *logger.Logger, provider string) Client {
 
 func NewProviderClientWithTimeout(timeout time.Duration, log *logger.Logger, provider string) Client {
 	return &DefaultClient{client: NewProviderHTTPClient(timeout, log, provider)}
+}
+
+// NewProviderClientWithoutBodies logs provider calls (status, latency, request id) but never their bodies, for
+// providers whose requests carry personal data.
+func NewProviderClientWithoutBodies(timeout time.Duration, log *logger.Logger, provider string) Client {
+	return &DefaultClient{client: providerHTTPClient(timeout, providerTransport(nil, log, provider, true))}
 }
 
 func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -83,14 +101,14 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 			"http_host", req.URL.Host,
 			"http_path", req.URL.Path,
 			"duration_ms", durationMS,
-			"request_body", requestBody(req, redact),
+			"request_body", t.requestBody(req, redact),
 		)
 		t.logDetected(ctx, req, redact)
 		return resp, err
 	}
 
 	requestID := providerRequestID(resp.Header)
-	reqBody := requestBody(req, redact)
+	reqBody := t.requestBody(req, redact)
 	defer t.logDetected(ctx, req, redact)
 
 	if resp.StatusCode < http.StatusBadRequest {
@@ -108,7 +126,7 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 
 	// Response bodies are logged only on failure; successful ones are mostly noise.
-	respBody := peekResponseBody(resp, redact)
+	respBody := t.responseBody(resp, redact)
 	if resp.StatusCode >= http.StatusInternalServerError {
 		t.logger.Error(ctx, "provider_call.failed",
 			"error", fmt.Sprintf("%s returned HTTP %d", t.provider, resp.StatusCode),
@@ -139,6 +157,20 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		"response_body", respBody,
 	)
 	return resp, nil
+}
+
+func (t *loggingTransport) requestBody(req *http.Request, redact *redactor) string {
+	if t.omitBodies {
+		return ""
+	}
+	return requestBody(req, redact)
+}
+
+func (t *loggingTransport) responseBody(resp *http.Response, redact *redactor) string {
+	if t.omitBodies {
+		return ""
+	}
+	return peekResponseBody(resp, redact)
 }
 
 // logDetected reports fields where a pattern caught PII the key list missed.

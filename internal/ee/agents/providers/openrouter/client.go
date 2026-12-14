@@ -36,7 +36,8 @@ func NewClient(cfg *config.Configuration, logger *logger.Logger) OpenRouterClien
 	if orConfig.TimeoutSeconds > 0 {
 		timeout = time.Duration(orConfig.TimeoutSeconds) * time.Second
 	}
-	return newClient(orConfig, httpclient.NewProviderClientWithTimeout(timeout, logger, ProviderName), logger)
+	// Requests carry payer names, narrations and customer names, so their bodies are never logged.
+	return newClient(orConfig, httpclient.NewProviderClientWithoutBodies(timeout, logger, ProviderName), logger)
 }
 
 func newClient(cfg config.OpenRouterConfig, httpClient httpclient.Client, logger *logger.Logger) *Client {
@@ -52,9 +53,11 @@ func (c *Client) Complete(ctx context.Context, req *Request) (*Response, error) 
 	c.applyDefaults(req)
 
 	var resp completionResponse
+	started := time.Now()
 	if err := c.doRequest(ctx, http.MethodPost, chatCompletionsEndpoint, req, &resp); err != nil {
 		return nil, err
 	}
+	c.logger.Info(ctx, "openrouter completion", "model", req.Model, "duration_ms", time.Since(started).Milliseconds())
 	return resp.toResponse()
 }
 
@@ -150,9 +153,13 @@ func (c *Client) upstreamError(method, endpoint string, status int) error {
 		return b.WithHint("AI provider rejected the request. The document may be too large, or the model may not support PDFs or structured output.").Mark(ierr.ErrInvalidOperation)
 	case http.StatusNotFound:
 		return b.WithHint("No AI provider matches this model under the privacy settings. Try another model.").Mark(ierr.ErrInvalidOperation)
-	default:
-		return b.WithHintf("AI provider returned status %d", status).Mark(ierr.ErrHTTPClient)
+	case http.StatusRequestTimeout:
+		return b.WithHint("AI provider timed out. Wait and retry.").Mark(ierr.ErrHTTPClient)
 	}
+	if status >= 400 && status < 500 {
+		return b.WithHintf("AI provider rejected the request with status %d", status).Mark(ierr.ErrInvalidOperation)
+	}
+	return b.WithHintf("AI provider returned status %d", status).Mark(ierr.ErrHTTPClient)
 }
 
 // transportError reports a failure before any HTTP status arrived; it does not wrap err so the
