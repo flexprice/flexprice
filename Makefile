@@ -888,6 +888,14 @@ test-suite:
 LINT_BASE ?= origin/develop
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+# Same x/tools version as tools/lint/go.mod; whole-file, so a missing group
+# separator before a new import is not hidden behind an unchanged line.
+# No -local: the codebase groups imports as stdlib, then everything else
+# (1,299 of 2,232 handwritten files would change under -local; 36 under
+# plain goimports). Generated output (ent/ except ent/schema, api/, docs/)
+# is skipped: the generators group imports their own way and the codegen
+# checks require their exact output.
+GOIMPORTS = go run golang.org/x/tools/cmd/goimports@v0.49.0
 
 .PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-go fmt-changed test-changed check-agent-docs check-changed
 
@@ -915,13 +923,17 @@ lint-changed: build-flexlint
 lint-go:
 	$(GOLANGCI_LINT) run --new-from-merge-base=$(LINT_BASE) ./internal/... ./cmd/...
 
-## fmt-changed: gofmt check on Go files changed since LINT_BASE
+## fmt-changed: gofmt and goimports check, whole-file, on Go files changed since LINT_BASE
 fmt-changed:
 	@base=$$(git merge-base $(LINT_BASE) HEAD) || { echo "fmt-changed: cannot resolve LINT_BASE=$(LINT_BASE)"; exit 1; }; \
 	files=$$(git diff --name-only --diff-filter=AMR $$base -- '*.go'; git ls-files --others --exclude-standard -- '*.go'); \
 	if [ -z "$$files" ]; then echo "no Go files changed"; exit 0; fi; \
 	unformatted=$$(gofmt -l $$files) || exit 1; \
-	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi
+	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi; \
+	handwritten=$$(echo "$$files" | awk '!/^(api|docs)\// && (!/^ent\// || /^ent\/schema\//)'); \
+	if [ -z "$$handwritten" ]; then exit 0; fi; \
+	ungrouped=$$($(GOIMPORTS) -l $$handwritten) || exit 1; \
+	if [ -n "$$ungrouped" ]; then echo "$(GOIMPORTS) -w these files:"; echo "$$ungrouped"; exit 1; fi
 
 ## test-changed: go test -race for the packages whose files changed since LINT_BASE, from the module that owns each
 test-changed:

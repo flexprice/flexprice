@@ -66,11 +66,9 @@ linters:
 formatters:
   enable:
     - gofmt
+    # No local-prefixes: the codebase groups imports as stdlib, then everything
+    # else, and make fmt-changed checks the same grouping whole-file.
     - goimports
-  settings:
-    goimports:
-      local-prefixes:
-        - github.com/flexprice/flexprice
   exclusions:
     paths:
       - ^ent/
