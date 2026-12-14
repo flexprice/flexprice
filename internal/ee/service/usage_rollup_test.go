@@ -965,7 +965,7 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.Require().NoError(err)
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "1000 - 2 units at 2")
 	shadow(true)
-	s.Equal(usageRollupShadowMatch, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow))
+	s.Equal(usageRollupShadowMatch, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow, time.Now()))
 	shadow(false)
 
 	// A unit only Redis holds: the served balance stays on ClickHouse, the usage rollup balance differs.
@@ -974,11 +974,11 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.Require().NoError(err)
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "the usage rollup balance is never served")
 	shadow(true)
-	s.Equal(usageRollupShadowMismatch, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow))
+	s.Equal(usageRollupShadowMismatch, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow, time.Now()))
 
 	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
-	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow))
+	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow, time.Now()))
 }
 
 func (s *UsageRollupSuite) prepaidWallet(id, customerID string) *wallet.Wallet {
@@ -1003,8 +1003,7 @@ func (s *UsageRollupSuite) lineItemUsage(subscriptionID string, source types.Usa
 	return usage.LineItemUsages[0].Usage
 }
 
-// The benchmark consumer computes an enabled tenant's sampled balance on both paths; a mismatch reports the charge
-// whose quantity differs.
+// The benchmark consumer computes an enabled tenant's sampled balance on both paths.
 func (s *UsageRollupSuite) TestBenchmarkComparesBothPathsForEnabledTenant() {
 	ctx := s.GetContext()
 	sub := s.seed(nil)
@@ -1021,24 +1020,17 @@ func (s *UsageRollupSuite) TestBenchmarkComparesBothPathsForEnabledTenant() {
 	}}))
 	usageRollup := s.svc.HourlyUsageRepo.(*fakeHourlyUsageRepository)
 	usageRollup.hourly[recent.Truncate(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(2)}}
-	s.Equal(usageRollupShadowMatch, wallets.benchmarkUsageRollup(ctx, w.ID))
+	s.Equal(usageRollupShadowMatch, wallets.benchmarkUsageRollup(ctx, w.ID, time.Now()))
 
 	// A unit only Redis holds: the usage rollup path counts 3, the old path 2.
 	usageRollup.hourly[time.Now().UTC().Truncate(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(1)}}
-	s.Equal(usageRollupShadowMismatch, wallets.benchmarkUsageRollup(ctx, w.ID))
-	diffs, err := wallets.usageRollupChargeDiffs(ctx, w)
-	s.Require().NoError(err)
-	s.Require().Len(diffs, 1)
-	s.Equal("price_rt", diffs[0].PriceID)
-	s.Equal("mtr_rt", diffs[0].MeterID)
-	s.Equal([]string{"2", "3"}, []string{diffs[0].OldQuantity, diffs[0].RollupQuantity})
-	s.Equal([]string{"4", "6"}, []string{diffs[0].OldAmount, diffs[0].RollupAmount})
+	s.Equal(usageRollupShadowMismatch, wallets.benchmarkUsageRollup(ctx, w.ID, time.Now()))
 
-	s.Equal(usageRollupShadowError, wallets.benchmarkUsageRollup(ctx, "wallet_missing"))
+	s.Equal(usageRollupShadowError, wallets.benchmarkUsageRollup(ctx, "wallet_missing", time.Now()))
 
 	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
-	s.Equal(usageRollupShadowIneligible, wallets.benchmarkUsageRollup(ctx, w.ID))
+	s.Equal(usageRollupShadowIneligible, wallets.benchmarkUsageRollup(ctx, w.ID, time.Now()))
 }
 
 // An enabled tenant's wallet read is published for the benchmark consumer.
@@ -1068,35 +1060,5 @@ func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
 		msg.Ack()
 	case <-time.After(5 * time.Second):
 		s.Fail("no benchmark sample published")
-	}
-}
-
-func TestDiffUsageCharges(t *testing.T) {
-	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	charge := func(priceID string, qty, amount int64) dto.CreateInvoiceLineItemRequest {
-		return dto.CreateInvoiceLineItemRequest{PriceID: lo.ToPtr(priceID), MeterID: lo.ToPtr("mtr_" + priceID),
-			PeriodStart: lo.ToPtr(day), Quantity: decimal.NewFromInt(qty), Amount: decimal.NewFromInt(amount)}
-	}
-	diff := func(priceID, oldQty, rollupQty, oldAmount, rollupAmount string) usageRollupChargeDiff {
-		return usageRollupChargeDiff{SubscriptionID: "subs_1", PriceID: priceID, MeterID: "mtr_" + priceID,
-			PeriodStart: "2026-12-01T00:00:00Z", OldQuantity: oldQty, RollupQuantity: rollupQty, OldAmount: oldAmount, RollupAmount: rollupAmount}
-	}
-	tests := []struct {
-		name        string
-		old, rollup []dto.CreateInvoiceLineItemRequest
-		want        []usageRollupChargeDiff
-	}{
-		{"same charges", []dto.CreateInvoiceLineItemRequest{charge("a", 2, 4)}, []dto.CreateInvoiceLineItemRequest{charge("a", 2, 4)}, nil},
-		{"quantity differs", []dto.CreateInvoiceLineItemRequest{charge("a", 2, 4)}, []dto.CreateInvoiceLineItemRequest{charge("a", 3, 6)},
-			[]usageRollupChargeDiff{diff("a", "2", "3", "4", "6")}},
-		{"only the amount differs", []dto.CreateInvoiceLineItemRequest{charge("a", 2, 4)}, []dto.CreateInvoiceLineItemRequest{charge("a", 2, 5)},
-			[]usageRollupChargeDiff{diff("a", "2", "2", "4", "5")}},
-		{"a charge only one path has", []dto.CreateInvoiceLineItemRequest{charge("a", 2, 4)}, []dto.CreateInvoiceLineItemRequest{charge("b", 1, 1)},
-			[]usageRollupChargeDiff{diff("a", "2", "", "4", ""), diff("b", "", "1", "", "1")}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, diffUsageCharges("subs_1", tt.old, tt.rollup))
-		})
 	}
 }

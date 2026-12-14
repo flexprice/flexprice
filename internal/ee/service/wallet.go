@@ -3404,6 +3404,7 @@ func (s *walletService) startUsageRollupComparison(ctx context.Context, w *walle
 		s.sampleUsageRollupBenchmark(ctx, w)
 		return
 	}
+	requestedAt := clock.Now()
 	shadowCtx, cancel := context.WithTimeout(types.WithoutDBTransaction(context.WithoutCancel(ctx)), s.computeBalanceTimeout)
 	go func() {
 		defer cancel()
@@ -3412,7 +3413,7 @@ func (s *walletService) startUsageRollupComparison(ctx context.Context, w *walle
 				s.Logger.Error(shadowCtx, "panic in usage rollup shadow comparison", "error", fmt.Sprintf("%v", r), "wallet_id", w.ID)
 			}
 		}()
-		s.compareUsageRollupBalance(shadowCtx, w, served, usageRollupComparisonShadow)
+		s.compareUsageRollupBalance(shadowCtx, w, served, usageRollupComparisonShadow, requestedAt)
 	}()
 }
 
@@ -3422,8 +3423,15 @@ func (s *walletService) shadowsUsageRollup(ctx context.Context) bool {
 }
 
 // compareUsageRollupBalance computes w's balance on the usage rollup path and records on usage_rollup.shadow_reads
-// how it compares with served, a balance from the old path. It returns the outcome, "" when served has no balance.
-func (s *walletService) compareUsageRollupBalance(ctx context.Context, w *wallet.Wallet, served *dto.WalletBalanceResponse, source string) string {
+// how it compares with served, a balance from the old path for the read made at requestedAt. It returns the outcome,
+// "" when served has no balance.
+func (s *walletService) compareUsageRollupBalance(
+	ctx context.Context,
+	w *wallet.Wallet,
+	served *dto.WalletBalanceResponse,
+	source string,
+	requestedAt time.Time,
+) string {
 	if served == nil || served.RealTimeBalance == nil {
 		return ""
 	}
@@ -3449,7 +3457,7 @@ func (s *walletService) compareUsageRollupBalance(ctx context.Context, w *wallet
 		s.Logger.Error(ctx, "usage rollup shadow balance failed", "error", err, "wallet_id", w.ID)
 	case !rollup.RealTimeBalance.Equal(*served.RealTimeBalance):
 		outcome = usageRollupShadowMismatch
-		s.logUsageRollupMismatch(ctx, w, *served.RealTimeBalance, *rollup.RealTimeBalance, source)
+		s.logUsageRollupMismatch(ctx, w, served, rollup, source, requestedAt)
 	}
 	return outcome
 }
@@ -3582,17 +3590,63 @@ func (s *walletService) computeRealtimeBalanceDefault(ctx context.Context, w *wa
 
 	usageBySubscription := make(map[string]currentPeriodUsage)
 	if shouldIncludeUsage {
-		filteredSubscriptions, err := s.balanceSubscriptions(ctx, w)
+		// Get all active subscriptions to calculate current usage
+		subscriptionService := NewSubscriptionService(s.ServiceParams)
+		// Usage lookup reloads line items, so list without them.
+		subscriptions, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+			QueryFilter: types.NewNoLimitQueryFilter(),
+			CustomerID:  w.CustomerID,
+			SubscriptionStatus: []types.SubscriptionStatus{
+				types.SubscriptionStatusActive,
+				types.SubscriptionStatusTrialing,
+			},
+		})
 		if err != nil {
 			return nil, err
 		}
 
+		// Filter subscriptions by currency
+		filteredSubscriptions := make([]*subscription.Subscription, 0)
+		for _, sub := range subscriptions {
+			if sub.Currency != w.Currency {
+				s.Logger.Debug(ctx, "skipping subscription - currency mismatch",
+					"subscription_id", sub.ID,
+					"subscription_currency", sub.Currency,
+					"wallet_currency", w.Currency)
+				continue
+			}
+			if sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent {
+				s.Logger.Debug(ctx, "skipping subscription - not a standalone or parent subscription")
+				continue
+			}
+
+			filteredSubscriptions = append(filteredSubscriptions, sub)
+		}
+
+		billingService := NewBillingService(s.ServiceParams)
+
 		// Calculate total pending charges (usage)
 		for _, sub := range filteredSubscriptions {
+			// Get current period
 			periodStart := sub.CurrentPeriodStart
 			periodEnd := sub.CurrentPeriodEnd
 
-			lineItems, totalAmount, err := s.currentPeriodUsageCharges(ctx, sub)
+			usageReq := &dto.GetUsageBySubscriptionRequest{
+				SubscriptionID: sub.ID,
+				StartTime:      periodStart,
+				EndTime:        periodEnd,
+				Source:         string(types.UsageSourceWallet),
+			}
+
+			usage, err := subscriptionService.GetMeterUsageForSubscription(ctx, sub, usageReq)
+			if err != nil {
+				return nil, err
+			}
+
+			lineItems, totalAmount, err := billingService.CalculateMeterUsageCharges(
+				ctx, sub, usage, periodStart, periodEnd, types.UsageSourceWallet,
+				nil,
+			)
 			if err != nil {
 				return nil, err
 			}
@@ -3639,54 +3693,6 @@ func (s *walletService) computeRealtimeBalanceDefault(ctx context.Context, w *wa
 		CurrentPeriodUsage:    &totalPendingCharges,
 		UnpaidInvoicesAmount:  lo.ToPtr(resp.TotalUnpaidUsageCharges),
 	}, nil
-}
-
-// currentPeriodUsageCharges prices sub's usage so far in its current period, as a wallet read does.
-func (s *walletService) currentPeriodUsageCharges(ctx context.Context, sub *subscription.Subscription) ([]dto.CreateInvoiceLineItemRequest, decimal.Decimal, error) {
-	usage, err := NewSubscriptionService(s.ServiceParams).GetMeterUsageForSubscription(ctx, sub, &dto.GetUsageBySubscriptionRequest{
-		SubscriptionID: sub.ID,
-		StartTime:      sub.CurrentPeriodStart,
-		EndTime:        sub.CurrentPeriodEnd,
-		Source:         string(types.UsageSourceWallet),
-	})
-	if err != nil {
-		return nil, decimal.Zero, err
-	}
-	return NewBillingService(s.ServiceParams).CalculateMeterUsageCharges(
-		ctx, sub, usage, sub.CurrentPeriodStart, sub.CurrentPeriodEnd, types.UsageSourceWallet, nil)
-}
-
-// balanceSubscriptions returns the active subscriptions whose usage w pays for: standalone or parent, in w's
-// currency, listed without line items because the usage lookup reloads them.
-func (s *walletService) balanceSubscriptions(ctx context.Context, w *wallet.Wallet) ([]*subscription.Subscription, error) {
-	subscriptions, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(),
-		CustomerID:  w.CustomerID,
-		SubscriptionStatus: []types.SubscriptionStatus{
-			types.SubscriptionStatusActive,
-			types.SubscriptionStatusTrialing,
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	filtered := make([]*subscription.Subscription, 0, len(subscriptions))
-	for _, sub := range subscriptions {
-		if sub.Currency != w.Currency {
-			s.Logger.Debug(ctx, "skipping subscription - currency mismatch",
-				"subscription_id", sub.ID,
-				"subscription_currency", sub.Currency,
-				"wallet_currency", w.Currency)
-			continue
-		}
-		if sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent {
-			s.Logger.Debug(ctx, "skipping subscription - not a standalone or parent subscription")
-			continue
-		}
-		filtered = append(filtered, sub)
-	}
-	return filtered, nil
 }
 
 func (s *walletService) GetWalletBalanceFromCache(ctx context.Context, walletID string, maxLiveSeconds *int64) (*dto.WalletBalanceResponse, error) {
