@@ -7,7 +7,6 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/ent/workflowdefinition"
-	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/clock"
 	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -233,7 +232,6 @@ func (r *workflowDefinitionRepository) Archive(ctx context.Context, id string) e
 	})
 	defer FinishSpan(span)
 
-	ctx = activity.WithAction(ctx, id, activity.WorkflowDefinitionArchived)
 	rows, err := client.WorkflowDefinition.Update().
 		Where(
 			workflowdefinition.ID(id),

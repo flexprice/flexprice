@@ -87,8 +87,3 @@ const (
 const (
 	FeatureArchived Action = "feature.archived"
 )
-
-// Workflow
-const (
-	WorkflowDefinitionArchived Action = "workflow_definition.archived"
-)
