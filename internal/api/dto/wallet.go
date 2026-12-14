@@ -584,7 +584,7 @@ func (r *GetCustomerWalletsRequest) Validate() error {
 // ManualBalanceDebitRequest represents a request to debit credits from a wallet
 type ManualBalanceDebitRequest struct {
 	// credits is the number of credits to debit from the wallet
-	Credits decimal.Decimal `json:"credits" swaggertype:"string"`
+	Credits decimal.Decimal `json:"credits" validate:"required" swaggertype:"string"`
 	// transaction_reason is the reason for the transaction
 	TransactionReason types.TransactionReason `json:"transaction_reason,omitempty" binding:"required"`
 	// idempotency_key is a unique key for the transaction
