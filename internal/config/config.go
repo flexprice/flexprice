@@ -64,6 +64,7 @@ type Configuration struct {
 	BulkMeterUsageTracking BulkMeterUsageTrackingConfig `mapstructure:"bulk_meter_usage_tracking" validate:"required"`
 	UsageAlerts            UsageAlertsConfig            `mapstructure:"usage_alerts" validate:"omitempty"`
 	UsageRollup            UsageRollupConfig            `mapstructure:"usage_rollup" validate:"omitempty"`
+	UsageBenchmark         UsageBenchmarkConfig         `mapstructure:"usage_benchmark" validate:"omitempty"`
 	EntitlementGrants      EntitlementGrantsConfig      `mapstructure:"entitlement_grants" validate:"omitempty"`
 	EnvAccess              EnvAccessConfig              `mapstructure:"env_access" json:"env_access" validate:"omitempty"`
 	Email                  EmailConfig                  `mapstructure:"email" validate:"required"`
@@ -1141,6 +1142,17 @@ type UsageRollupConfig struct {
 	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
 }
 
+// UsageBenchmarkConfig samples wallet balance reads of usage rollup tenants onto Kafka; a consumer computes each
+// sample on both paths and records whether the usage rollup balance matches the old one.
+type UsageBenchmarkConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"false"`
+	Topic         string `mapstructure:"topic" default:"usage_benchmark"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"v1_usage_benchmark_service"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"5"`
+	// SampleRate is the share of wallet balance reads published, from 0 to 1.
+	SampleRate float64 `mapstructure:"sample_rate" default:"0.02"`
+}
+
 // Usage rollup window defaults, used when a setting is unset.
 const (
 	DefaultUsageRollupLateWindow     = 3 * time.Hour
@@ -1195,14 +1207,11 @@ func (c UsageRollupConfig) Tenants() []string {
 	return tenants
 }
 
-// ValidateUsageRollup rejects an enabled usage rollup without Redis event dedup on both meter
-// usage consumers: without it a redelivered batch would be counted twice in real time.
+// ValidateUsageRollup rejects an enabled usage rollup whose Redis hours would expire before the checkpoint job
+// reads them.
 func (c *Configuration) ValidateUsageRollup() error {
 	if !c.UsageRollup.IsEnabledForAnyTenant() {
 		return nil
-	}
-	if !c.MeterUsageTracking.RedisDeduplicationEnabled || !c.BulkMeterUsageTracking.RedisDeduplicationEnabled {
-		return fmt.Errorf("usage_rollup is enabled but Redis event dedup is off: set meter_usage_tracking.redis_deduplication_enabled=true and bulk_meter_usage_tracking.redis_deduplication_enabled=true, or disable usage_rollup")
 	}
 	// The oldest hour still read from Redis started up to LateWindow + CutoffGrace + 1h ago.
 	usageRollup := c.UsageRollup

@@ -59,6 +59,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -196,6 +197,7 @@ func checkColumn(t, c string) error {
 			meter.Table:                            meter.ValidColumn,
 			meterusagecheckpoint.Table:             meterusagecheckpoint.ValidColumn,
 			meterusagecheckpointwatermark.Table:    meterusagecheckpointwatermark.ValidColumn,
+			meterusagedailyrollup.Table:            meterusagedailyrollup.ValidColumn,
 			payment.Table:                          payment.ValidColumn,
 			paymentattempt.Table:                   paymentattempt.ValidColumn,
 			paymentmethod.Table:                    paymentmethod.ValidColumn,

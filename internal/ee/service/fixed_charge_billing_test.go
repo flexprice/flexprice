@@ -1933,7 +1933,10 @@ func (s *PropSuite) runScenario(sc propScenario, seed int64, res *propResult) {
 			if !ok {
 				return
 			}
-			sumInv := lo.Reduce(inv, func(a decimal.Decimal, l propLine, _ int) decimal.Decimal { return a.Add(l.amount) }, decimal.Zero)
+			sumInv := decimal.Zero
+			for _, line := range inv {
+				sumInv = sumInv.Add(line.amount)
+			}
 			if !sumInv.Equal(summary.TotalChargeAmount) {
 				res.failf(sc, seed, "parity: attach %s vs invoice %s (start %s, period %s→%s)", summary.TotalChargeAmount, sumInv, itemStart, periods[attachIdx].Start, periods[attachIdx].End)
 			}

@@ -157,7 +157,7 @@ func (f *fakeInvoiceService) GetInvoice(_ context.Context, id string) (*dto.Invo
 	return &dto.InvoiceResponse{Invoice: invoice.Invoice{ID: id, Currency: "usd", AmountDue: decimal.NewFromInt(100)}}, nil
 }
 
-func (f *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, _ string, _ types.PaymentStatus, _ *decimal.Decimal) error {
+func (f *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failReconcile > 0 {

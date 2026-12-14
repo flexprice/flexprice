@@ -118,4 +118,45 @@ type EventDeletionStatusResponse struct {
 	StartedAt             time.Time                   `json:"started_at"`
 	CompletedAt           *time.Time                  `json:"completed_at,omitempty"`
 	FailedAt              *time.Time                  `json:"failed_at,omitempty"`
+	ExternalCustomerIDs   []string                    `json:"external_customer_ids,omitempty"`
+	FeatureIDs            []string                    `json:"feature_ids,omitempty"`
+	EventIDsCount         int                         `json:"event_ids_count,omitempty"`
+	PeriodStart           time.Time                   `json:"period_start"`
+	PeriodEnd             time.Time                   `json:"period_end"`
+	SkipPayload           bool                        `json:"skip_payload"`
+	CreatedBy             string                      `json:"created_by,omitempty"`
+	CreatedAt             time.Time                   `json:"created_at"`
+}
+
+// ListEventDeletionsRequest pages deletion requests, newest first.
+type ListEventDeletionsRequest struct {
+	Status             types.EventDeletionStatus `form:"status" validate:"omitempty"`
+	ExternalCustomerID string                    `form:"external_customer_id" validate:"omitempty"`
+	FeatureIDs         []string                  `form:"feature_ids" validate:"omitempty,max=100"`
+	StartTime          *time.Time                `form:"start_time" validate:"omitempty"`
+	EndTime            *time.Time                `form:"end_time" validate:"omitempty"`
+	Limit              *int                      `form:"limit" validate:"omitempty,min=1,max=100"`
+	Offset             *int                      `form:"offset" validate:"omitempty,min=0"`
+}
+
+func (r *ListEventDeletionsRequest) Validate() error {
+	if err := validator.ValidateRequest(r); err != nil {
+		return err
+	}
+
+	return r.Filter().Validate()
+}
+
+func (r *ListEventDeletionsRequest) Filter() *types.EventDeletionRequestFilter {
+	return &types.EventDeletionRequestFilter{
+		QueryFilter: &types.QueryFilter{
+			Limit:  lo.ToPtr(lo.FromPtrOr(r.Limit, 50)),
+			Offset: lo.ToPtr(lo.FromPtr(r.Offset)),
+		},
+		DeletionStatus:     r.Status,
+		ExternalCustomerID: r.ExternalCustomerID,
+		FeatureIDs:         r.FeatureIDs,
+		StartTime:          r.StartTime,
+		EndTime:            r.EndTime,
+	}
 }

@@ -23,6 +23,10 @@ var errDisabled = ierr.NewError("self-billing is not enabled").
 	WithHint("Self-billing is not enabled for this deployment").
 	Mark(ierr.ErrNotFound)
 
+var errMisconfigured = ierr.NewError("self-billing is enabled but not fully configured").
+	WithHint("Set billing region, api_host, api_key, default_plan_id and dashboard_url on this service, or turn billing.enabled off").
+	Mark(ierr.ErrInvalidOperation)
+
 // Service bills this region's tenants through Flexprice Cloud.
 type Service interface {
 	interfaces.SelfBillingHook
@@ -47,7 +51,7 @@ type Service interface {
 	RunHourly(ctx context.Context) error
 
 	// SetTenantStatus updates a tenant's internal status and syncs its Flexprice Cloud subscription in a transaction.
-	SetTenantStatus(ctx context.Context, tenantID string, target types.TenantInternalStatus) (*tenant.Tenant, error)
+	SetTenantStatus(ctx context.Context, tenantID string, change TenantStatusChange) (*tenant.Tenant, error)
 
 	// OnActiveTenantCreated provisions an admin-created active tenant on Flexprice Cloud in the background
 	// and activates its default-plan trial immediately.

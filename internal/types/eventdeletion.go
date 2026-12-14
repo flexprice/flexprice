@@ -138,6 +138,12 @@ type EventDeletionRequestFilter struct {
 
 	HasLastError *bool `json:"has_last_error,omitempty" form:"has_last_error" validate:"omitempty"`
 	Rechecked    *bool `json:"rechecked,omitempty" form:"rechecked" validate:"omitempty"`
+
+	// Request-level filters used by ListRequests.
+	ExternalCustomerID string     `json:"external_customer_id,omitempty" form:"external_customer_id" validate:"omitempty"`
+	FeatureIDs         []string   `json:"feature_ids,omitempty" form:"feature_ids" validate:"omitempty,max=100"`
+	StartTime          *time.Time `json:"start_time,omitempty" form:"start_time" validate:"omitempty"`
+	EndTime            *time.Time `json:"end_time,omitempty" form:"end_time" validate:"omitempty"`
 }
 
 func NewNoLimitEventDeletionRequestFilter() *EventDeletionRequestFilter {
@@ -157,6 +163,18 @@ func (f *EventDeletionRequestFilter) Validate() error {
 		if err := f.DeletionStatus.Validate(); err != nil {
 			return err
 		}
+	}
+
+	if len(f.FeatureIDs) > 100 {
+		return ierr.NewError("too many feature ids").
+			WithHint("feature_ids accepts at most 100 values").
+			Mark(ierr.ErrValidation)
+	}
+
+	if f.StartTime != nil && f.EndTime != nil && !f.EndTime.After(*f.StartTime) {
+		return ierr.NewError("invalid time range").
+			WithHint("end_time must be after start_time").
+			Mark(ierr.ErrValidation)
 	}
 
 	return nil

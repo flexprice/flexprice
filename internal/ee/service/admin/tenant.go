@@ -204,9 +204,24 @@ func (s *tenantService) UpdateTenantStatus(ctx context.Context, tenantID string,
 		return nil, err
 	}
 	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, tenantID), "")
-	t, err := s.selfBilling.SetTenantStatus(ctx, tenantID, req.InternalStatus)
+	t, err := s.selfBilling.SetTenantStatus(ctx, tenantID, selfbilling.TenantStatusChange{
+		Status:    req.InternalStatus,
+		TrialDays: lo.FromPtr(req.TrialDays),
+		PlanID:    req.PlanID,
+	})
 	if err != nil {
 		return nil, err
 	}
-	return admindto.NewTenantDetailResponse(t), nil
+
+	resp := admindto.NewTenantDetailResponse(t)
+	resp.CloudSynced = lo.ToPtr(s.syncsToCloud(tenantID))
+	return resp, nil
+}
+
+func (s *tenantService) syncsToCloud(tenantID string) bool {
+	if s.Config == nil {
+		return false
+	}
+	billing := s.Config.Billing
+	return billing.IsSelfBillingEnabled() && !billing.IsBillingTenant(tenantID)
 }

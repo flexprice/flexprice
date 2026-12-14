@@ -2883,8 +2883,8 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 
 // ReconcilePaymentStatus updates the invoice payment status and amounts for payment reconciliation
 // This method bypasses the payment record validation since it's called during payment processing
-func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, status types.PaymentStatus, amount *decimal.Decimal) error {
-	inv, err := s.InvoiceRepo.Get(ctx, id)
+func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.ReconcilePaymentStatusRequest) error {
+	inv, err := s.InvoiceRepo.Get(ctx, req.InvoiceID)
 	if err != nil {
 		return err
 	}
@@ -2904,29 +2904,29 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 	}
 
 	// Validate the payment status transition
-	if err := s.validatePaymentStatusTransition(inv.PaymentStatus, status); err != nil {
+	if err := s.validatePaymentStatusTransition(inv.PaymentStatus, req.PaymentStatus); err != nil {
 		return err
 	}
 
 	// Validate the request amount
-	if amount != nil && amount.IsNegative() {
+	if req.Amount != nil && req.Amount.IsNegative() {
 		return ierr.NewError("amount must be non-negative").
 			WithHint("amount must be non-negative").
 			Mark(ierr.ErrValidation)
 	}
 
-	now := clock.Now()
-	inv.PaymentStatus = status
+	paidAt := lo.FromPtrOr(req.PaidAt, clock.Now())
+	inv.PaymentStatus = req.PaymentStatus
 
-	switch status {
+	switch req.PaymentStatus {
 	case types.PaymentStatusPending:
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
+		if req.Amount != nil {
+			inv.AmountPaid = inv.AmountPaid.Add(*req.Amount)
 			inv.AmountRemaining = inv.AmountDue.Sub(inv.AmountPaid)
 		}
 	case types.PaymentStatusSucceeded:
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
+		if req.Amount != nil {
+			inv.AmountPaid = inv.AmountPaid.Add(*req.Amount)
 		} else {
 			inv.AmountPaid = inv.AmountDue
 		}
@@ -2940,18 +2940,18 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 			inv.AmountRemaining = inv.AmountDue.Sub(inv.AmountPaid)
 		}
 
-		inv.PaidAt = &now
+		inv.PaidAt = &paidAt
 
 	case types.PaymentStatusOverpaid:
 		// Handle additional payments to an already overpaid invoice
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
+		if req.Amount != nil {
+			inv.AmountPaid = inv.AmountPaid.Add(*req.Amount)
 		}
 		// For overpaid invoices, amount_remaining is always 0
 		inv.AmountRemaining = decimal.Zero
 		// Status remains OVERPAID
 		if inv.PaidAt == nil {
-			inv.PaidAt = &now
+			inv.PaidAt = &paidAt
 		}
 	case types.PaymentStatusFailed:
 		// Don't change amount_paid for failed payments
@@ -2963,12 +2963,12 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 		return err
 	}
 
-	ctx = withInvoicePaid(ctx, id, inv.PaymentStatus)
+	ctx = withInvoicePaid(ctx, req.InvoiceID, inv.PaymentStatus)
 	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
 	}
 
-	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+	if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 		if err := s.HandleIncompleteSubscriptionPayment(ctx, inv); err != nil {
 			s.Logger.Error(ctx, "failed to handle subscription invoice payment",
 				"invoice_id", inv.ID,
@@ -2981,7 +2981,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 	if inv.Metadata != nil {
 		if walletTransactionID, ok := inv.Metadata["wallet_transaction_id"]; ok && walletTransactionID != "" {
 			// Only complete the transaction if payment is fully succeeded
-			if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+			if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 				walletService := NewWalletService(s.ServiceParams)
 				if err := walletService.CompletePurchasedCreditTransactionWithRetry(ctx, walletTransactionID, inv.ID); err != nil {
 					s.Logger.Error(ctx, "failed to complete purchased credit transaction",
@@ -3004,7 +3004,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 	// Invoice is fully paid — dispatch mark-paid to whichever providers are connected.
 	// This is the reconciliation path used by checkout and every payment gateway integration,
 	// separate from ProcessPayment's own invoice-update logic which dispatches independently.
-	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+	if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 		paymentProcessorService := NewPaymentProcessorService(s.ServiceParams)
 		paymentProcessorService.DispatchMarkPaid(ctx, inv.ID)
 	}
