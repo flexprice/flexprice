@@ -237,6 +237,13 @@ func (failingDeletionRequestRepo) ListByRequestID(context.Context, string) ([]*e
 	return nil, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 }
 
+func (failingDeletionRequestRepo) ListRequests(
+	context.Context,
+	*types.EventDeletionRequestFilter,
+) ([]*events.DeletionRequest, int, error) {
+	return nil, 0, ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
+}
+
 func (failingDeletionRequestRepo) UpdateProgress(context.Context, string, *events.DeletionProgress) error {
 	return ierr.NewError("unavailable").Mark(ierr.ErrDatabase)
 }
@@ -262,6 +269,13 @@ func (r *flakyDeletionRequestRepo) ListAll(
 
 func (r *flakyDeletionRequestRepo) ListByRequestID(ctx context.Context, requestID string) ([]*events.DeletionRequest, error) {
 	return r.inner.ListByRequestID(ctx, requestID)
+}
+
+func (r *flakyDeletionRequestRepo) ListRequests(
+	ctx context.Context,
+	filter *types.EventDeletionRequestFilter,
+) ([]*events.DeletionRequest, int, error) {
+	return r.inner.ListRequests(ctx, filter)
 }
 
 func (r *flakyDeletionRequestRepo) UpdateProgress(ctx context.Context, requestID string, progress *events.DeletionProgress) error {

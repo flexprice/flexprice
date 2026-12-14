@@ -720,6 +720,39 @@ func (h *EventsHandler) GetEventDeletion(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+// @Summary List event deletions
+// @ID listEventDeletions
+// @Description Lists event deletion requests of the current environment, newest first, one item per request. A bulk request across several customers is one item.
+// @Tags Events
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "read"
+// @Param status query string false "Filter by status" Enums(DELETING, COMPLETED, FAILED)
+// @Param limit query int false "Page size (default 50, max 100)"
+// @Param offset query int false "Page offset"
+// @Success 200 {object} types.ListResponse[dto.EventDeletionStatusResponse]
+// @Failure 400 {object} ierr.ErrorResponse "Invalid filter"
+// @Failure 403 {object} ierr.ErrorResponse "Caller lacks the capability, or is a service account"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /events/delete [get]
+func (h *EventsHandler) ListEventDeletions(c *gin.Context) {
+	var req dto.ListEventDeletionsRequest
+	if err := c.ShouldBindQuery(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid filter parameters").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	response, err := h.eventDeletionService.List(c.Request.Context(), &req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, response)
+}
+
 // @Summary Retry event deletion
 // @ID retryEventDeletion
 // @Description Requeues a deletion request that is still deleting and recorded a failure (last_error). It clears the failure; a later scheduled run picks it up. A request without a recorded failure is already queued for the next scheduled run; poll GET /events/delete/{request_id} for status. A Phase 1 request that predates retry support is refused with 400; it is closed automatically after an hour, then resubmit the deletion.

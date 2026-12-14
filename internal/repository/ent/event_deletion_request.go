@@ -2,11 +2,15 @@ package ent
 
 import (
 	"context"
+	"sort"
+
+	"entgo.io/ent/dialect/sql"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/ent"
 	entDeletion "github.com/flexprice/flexprice/ent/eventdeletionrequest"
+	"github.com/flexprice/flexprice/ent/predicate"
 	domainEvents "github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -228,6 +232,81 @@ func (r *eventDeletionRequestRepository) ListByRequestID(
 	}
 
 	return domainEvents.DeletionRequestListFromEnt(rows), nil
+}
+
+func (r *eventDeletionRequestRepository) ListRequests(
+	ctx context.Context,
+	filter *types.EventDeletionRequestFilter,
+) ([]*domainEvents.DeletionRequest, int, error) {
+	if filter == nil {
+		filter = types.NewNoLimitEventDeletionRequestFilter()
+	}
+	if err := filter.Validate(); err != nil {
+		return nil, 0, err
+	}
+
+	scope := []predicate.EventDeletionRequest{
+		entDeletion.TenantID(types.GetTenantID(ctx)),
+		entDeletion.EnvironmentID(types.GetEnvironmentID(ctx)),
+		entDeletion.Status(string(types.StatusPublished)),
+	}
+	if filter.DeletionStatus != "" {
+		scope = append(scope, entDeletion.DeletionStatus(filter.DeletionStatus))
+	}
+
+	var requestIDs []string
+	err := r.client.Reader(ctx).EventDeletionRequest.Query().
+		Where(scope...).
+		Order(func(s *sql.Selector) {
+			s.OrderBy(
+				sql.Desc(sql.Min(s.C(entDeletion.FieldStartedAt))),
+				sql.Desc(s.C(entDeletion.FieldRequestID)),
+			)
+		}).
+		GroupBy(entDeletion.FieldRequestID).
+		Scan(ctx, &requestIDs)
+	if err != nil {
+		return nil, 0, ierr.WithError(err).
+			WithHint("Failed to list the event deletion requests").
+			Mark(ierr.ErrDatabase)
+	}
+
+	total := len(requestIDs)
+	pageIDs := paginateIDs(requestIDs, filter.GetOffset(), filter.GetLimit(), filter.QueryFilter == nil || filter.IsUnlimited())
+	if len(pageIDs) == 0 {
+		return nil, total, nil
+	}
+
+	rows, err := r.client.Reader(ctx).EventDeletionRequest.Query().
+		Where(append(scope, entDeletion.RequestIDIn(pageIDs...))...).
+		Order(ent.Asc(entDeletion.FieldCreatedAt), ent.Asc(entDeletion.FieldID)).
+		All(ctx)
+	if err != nil {
+		return nil, 0, ierr.WithError(err).
+			WithHint("Failed to list the event deletion request rows").
+			Mark(ierr.ErrDatabase)
+	}
+
+	position := make(map[string]int, len(pageIDs))
+	for i, id := range pageIDs {
+		position[id] = i
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		return position[rows[i].RequestID] < position[rows[j].RequestID]
+	})
+
+	return domainEvents.DeletionRequestListFromEnt(rows), total, nil
+}
+
+func paginateIDs(ids []string, offset, limit int, unlimited bool) []string {
+	if offset >= len(ids) {
+		return nil
+	}
+	ids = ids[offset:]
+	if unlimited || limit >= len(ids) {
+		return ids
+	}
+	return ids[:limit]
 }
 
 func (r *eventDeletionRequestRepository) UpdateProgress(

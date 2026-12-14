@@ -7074,6 +7074,74 @@ const docTemplate = `{
             }
         },
         "/events/delete": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Lists event deletion requests of the current environment, newest first, one item per request. A bulk request across several customers is one item.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "List event deletions",
+                "operationId": "listEventDeletions",
+                "parameters": [
+                    {
+                        "enum": [
+                            "DELETING",
+                            "COMPLETED",
+                            "FAILED"
+                        ],
+                        "type": "string",
+                        "description": "Filter by status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.ListResponse-dto_EventDeletionStatusResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid filter",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            },
             "post": {
                 "security": [
                     {
@@ -27315,6 +27383,12 @@ const docTemplate = `{
                 "completed_at": {
                     "type": "string"
                 },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
                 "deleted_events": {
                     "type": "integer",
                     "x-nullable": true
@@ -27323,13 +27397,34 @@ const docTemplate = `{
                     "type": "integer",
                     "x-nullable": true
                 },
+                "event_ids_count": {
+                    "type": "integer"
+                },
+                "external_customer_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "failed_at": {
                     "type": "string"
                 },
                 "failure_reason": {
                     "type": "string"
                 },
+                "feature_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "last_error": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "type": "string"
+                },
+                "period_start": {
                     "type": "string"
                 },
                 "recheck": {
@@ -27337,6 +27432,9 @@ const docTemplate = `{
                 },
                 "request_id": {
                     "type": "string"
+                },
+                "skip_payload": {
+                    "type": "boolean"
                 },
                 "started_at": {
                     "type": "string"
@@ -39591,9 +39689,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
+                3600000000000,
                 604800000000000,
-                7200000000000,
-                3600000000000
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -39604,9 +39702,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
+                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -45270,6 +45368,20 @@ const docTemplate = `{
                 "JournalEntryStatusDraft",
                 "JournalEntryStatusFinalized"
             ]
+        },
+        "types.ListResponse-dto_EventDeletionStatusResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EventDeletionStatusResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
         },
         "types.ListResponse-dto_WalletResponse": {
             "type": "object",

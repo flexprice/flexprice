@@ -8534,6 +8534,93 @@
       }
     },
     "/events/delete": {
+      "get": {
+        "tags": [
+          "Events"
+        ],
+        "summary": "List event deletions",
+        "description": "Lists event deletion requests of the current environment, newest first, one item per request. A bulk request across several customers is one item.",
+        "operationId": "listEventDeletions",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Filter by status",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DELETING",
+                "COMPLETED",
+                "FAILED"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size (default 50, max 100)",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Page offset",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/types.ListResponse-dto_EventDeletionStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller lacks the capability, or is a service account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      },
       "post": {
         "tags": [
           "Events"
@@ -28857,6 +28944,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
           "deleted_events": {
             "type": "integer",
             "nullable": true
@@ -28865,6 +28959,15 @@
             "type": "integer",
             "nullable": true
           },
+          "event_ids_count": {
+            "type": "integer"
+          },
+          "external_customer_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "failed_at": {
             "type": "string",
             "format": "date-time"
@@ -28872,14 +28975,31 @@
           "failure_reason": {
             "type": "string"
           },
+          "feature_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "last_error": {
             "type": "string"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date-time"
           },
           "recheck": {
             "$ref": "#/components/schemas/types.EventDeletionRecheck"
           },
           "request_id": {
             "type": "string"
+          },
+          "skip_payload": {
+            "type": "boolean"
           },
           "started_at": {
             "type": "string",
@@ -40707,14 +40827,14 @@
           }
         },
         "enum": [
+          "3600000000000",
           "604800000000000",
-          "7200000000000",
-          "3600000000000"
+          "7200000000000"
         ],
         "x-enum-varnames": [
+          "EntitlementGrantMinDuration",
           "CollectionsPaidWindow",
-          "ExportWorkflowTimeout",
-          "EntitlementGrantMinDuration"
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -46512,6 +46632,21 @@
           "JournalEntryStatusFinalized"
         ],
         "x-speakeasy-name-override": "JournalEntryStatus"
+      },
+      "types.ListResponse-dto_EventDeletionStatusResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventDeletionStatusResponse"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        },
+        "x-speakeasy-name-override": "ListResponse-dto_EventDeletionStatusResponse"
       },
       "types.ListResponse-dto_WalletResponse": {
         "type": "object",

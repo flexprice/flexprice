@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -167,6 +168,60 @@ func (s *InMemoryEventDeletionRequestStore) ListByRequestID(
 	return lo.Filter(rows, func(row *events.DeletionRequest, _ int) bool {
 		return row.RequestID == requestID
 	}), nil
+}
+
+func (s *InMemoryEventDeletionRequestStore) ListRequests(
+	ctx context.Context,
+	filter *types.EventDeletionRequestFilter,
+) ([]*events.DeletionRequest, int, error) {
+	if filter == nil {
+		filter = types.NewNoLimitEventDeletionRequestFilter()
+	}
+
+	unpaged := *filter
+	unpaged.QueryFilter = types.NewNoLimitQueryFilter()
+	rows, err := s.InMemoryStore.List(ctx, &unpaged, eventDeletionRequestFilterFn, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var requestIDs []string
+	startedAt := make(map[string]time.Time)
+	legs := make(map[string][]*events.DeletionRequest)
+	for _, row := range rows {
+		if _, seen := startedAt[row.RequestID]; !seen {
+			requestIDs = append(requestIDs, row.RequestID)
+			startedAt[row.RequestID] = row.StartedAt
+		}
+		if row.StartedAt.Before(startedAt[row.RequestID]) {
+			startedAt[row.RequestID] = row.StartedAt
+		}
+		legs[row.RequestID] = append(legs[row.RequestID], row)
+	}
+
+	sort.Slice(requestIDs, func(i, j int) bool {
+		a, b := requestIDs[i], requestIDs[j]
+		if !startedAt[a].Equal(startedAt[b]) {
+			return startedAt[a].After(startedAt[b])
+		}
+		return a > b
+	})
+
+	total := len(requestIDs)
+	offset := filter.GetOffset()
+	if offset >= total {
+		return nil, total, nil
+	}
+	requestIDs = requestIDs[offset:]
+	if filter.QueryFilter != nil && !filter.IsUnlimited() && filter.GetLimit() < len(requestIDs) {
+		requestIDs = requestIDs[:filter.GetLimit()]
+	}
+
+	var page []*events.DeletionRequest
+	for _, id := range requestIDs {
+		page = append(page, legs[id]...)
+	}
+	return page, total, nil
 }
 
 func (s *InMemoryEventDeletionRequestStore) UpdateProgress(

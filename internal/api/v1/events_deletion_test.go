@@ -13,6 +13,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/rest/middleware"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -21,6 +22,17 @@ type stubEventDeletionService struct {
 	service.EventDeletionService
 	err      error
 	gotRetry string
+	gotList  *dto.ListEventDeletionsRequest
+}
+
+func (s *stubEventDeletionService) List(_ context.Context, req *dto.ListEventDeletionsRequest) (*types.ListResponse[*dto.EventDeletionStatusResponse], error) {
+	s.gotList = req
+	resp := types.NewListResponse([]*dto.EventDeletionStatusResponse{{RequestID: "evdrun_1"}}, 1, 10, 0)
+	return &resp, nil
+}
+
+func (s *stubEventDeletionService) Get(_ context.Context, requestID string) (*dto.EventDeletionStatusResponse, error) {
+	return &dto.EventDeletionStatusResponse{RequestID: requestID}, nil
 }
 
 func (s *stubEventDeletionService) Retry(_ context.Context, requestID string) (*dto.DeleteEventsResponse, error) {
@@ -72,4 +84,31 @@ func TestEventsHandler_HasNoResumeEndpoint(t *testing.T) {
 	_, found := reflect.TypeOf(&EventsHandler{}).MethodByName("ResumeEventDeletion")
 
 	require.False(t, found, "the resume endpoint is replaced by retry")
+}
+
+func TestEventsHandler_ListEventDeletions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	log, err := logger.NewLogger(&config.Configuration{})
+	require.NoError(t, err)
+
+	svc := &stubEventDeletionService{}
+	handler := NewEventsHandler(nil, nil, nil, nil, svc, &config.Configuration{}, log)
+	router := gin.New()
+	router.Use(middleware.ErrorHandler())
+	router.GET("/v1/events/delete", handler.ListEventDeletions)
+	router.GET("/v1/events/delete/:request_id", handler.GetEventDeletion)
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/events/delete?status=FAILED&limit=10&offset=20", nil))
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.Equal(t, types.EventDeletionStatusFailed, svc.gotList.Status)
+	require.Equal(t, 10, *svc.gotList.Limit)
+	require.Equal(t, 20, *svc.gotList.Offset)
+	require.Contains(t, recorder.Body.String(), `"pagination":{"total":1,"limit":10,"offset":0}`)
+
+	byID := httptest.NewRecorder()
+	router.ServeHTTP(byID, httptest.NewRequest(http.MethodGet, "/v1/events/delete/evdrun_9", nil))
+	require.Equal(t, http.StatusOK, byID.Code)
+	require.Contains(t, byID.Body.String(), `"request_id":"evdrun_9"`)
 }
