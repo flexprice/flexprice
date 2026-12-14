@@ -22,7 +22,7 @@ const joinSwapTableSetting = "query_plan_join_swap_table"
 // breakdownMaxQuerySize raises ClickHouse's 256 KiB default: the line windows are bound into the
 // query text, about 190 bytes per slice. The parser applies it before reading the query's own
 // SETTINGS clause, so it is sent with the query context.
-const breakdownMaxQuerySize = 4 << 20
+const breakdownMaxQuerySize = 1 << 20
 
 // usageAnalyticsRepository implements usageanalytics.Repository on meter_usage.
 type usageAnalyticsRepository struct {
