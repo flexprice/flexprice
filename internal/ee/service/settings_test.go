@@ -317,3 +317,44 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }
+
+func (s *SettingsServiceSuite) TestUpdateSettingByKey_SubscriptionPriceOverrideRangePartialUpdate() {
+	ctx := s.GetContext()
+
+	_, err := s.update(s.service, ctx, types.SettingKeySubscriptionConfig, map[string]interface{}{
+		"price_override_range": map[string]interface{}{
+			"enabled":    true,
+			"min_amount": "10",
+			"max_amount": "100",
+		},
+	})
+	s.Require().NoError(err)
+
+	// Partial update of max_amount must preserve enabled and min_amount.
+	resp, err := s.update(s.service, ctx, types.SettingKeySubscriptionConfig, map[string]interface{}{
+		"price_override_range": map[string]interface{}{
+			"max_amount": "200",
+		},
+	})
+	s.Require().NoError(err)
+
+	gotRange, ok := resp.Value["price_override_range"].(map[string]interface{})
+	s.Require().True(ok, "expected price_override_range object, got %T", resp.Value["price_override_range"])
+	s.Equal(true, gotRange["enabled"])
+	s.Equal("10", gotRange["min_amount"])
+	s.Equal("200", gotRange["max_amount"])
+
+	// Clearing min_amount with explicit nil keeps enabled and max_amount.
+	resp, err = s.update(s.service, ctx, types.SettingKeySubscriptionConfig, map[string]interface{}{
+		"price_override_range": map[string]interface{}{
+			"min_amount": nil,
+		},
+	})
+	s.Require().NoError(err)
+
+	gotRange, ok = resp.Value["price_override_range"].(map[string]interface{})
+	s.Require().True(ok)
+	s.Equal(true, gotRange["enabled"])
+	s.Nil(gotRange["min_amount"])
+	s.Equal("200", gotRange["max_amount"])
+}

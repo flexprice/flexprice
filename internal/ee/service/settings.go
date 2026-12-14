@@ -157,6 +157,21 @@ func mergePreservingImmutableFields(key types.SettingKey, stored, update map[str
 	}
 
 	for k, v := range update {
+		if key == types.SettingKeySubscriptionConfig && k == "price_override_range" {
+			if existingRange, ok := stored[k].(map[string]interface{}); ok {
+				if updateRange, ok := v.(map[string]interface{}); ok {
+					mergedRange := make(map[string]interface{}, len(existingRange)+len(updateRange))
+					for rk, rv := range existingRange {
+						mergedRange[rk] = rv
+					}
+					for rk, rv := range updateRange {
+						mergedRange[rk] = rv
+					}
+					stored[k] = mergedRange
+					continue
+				}
+			}
+		}
 		stored[k] = v
 	}
 
