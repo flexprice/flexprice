@@ -188,6 +188,17 @@ func shouldOpenGrantManually(featureECs []*entitlement.Entitlement) bool {
 	})
 }
 
+func grantConfigsByFeature(configs []*entitlement.Entitlement) map[string][]*entitlement.Entitlement {
+	byFeature := make(map[string][]*entitlement.Entitlement)
+	for _, ec := range configs {
+		if !ec.HasGrantConfig() {
+			continue
+		}
+		byFeature[ec.FeatureID] = append(byFeature[ec.FeatureID], ec)
+	}
+	return byFeature
+}
+
 // applyEntitlementGrantChange settles the whole change in one pass: every window the batch
 // ends is closed together, and every successor is opened together. A feature touched by both
 // a removal and an addition is one decision, so it closes once and opens once.
@@ -199,12 +210,7 @@ func (s *subscriptionGrantService) applyEntitlementGrantChange(
 		return nil
 	}
 
-	incomingByFeature := lo.GroupBy(
-		lo.Filter(cfg.incomingECs, func(ec *entitlement.Entitlement, _ int) bool {
-			return ec != nil && ec.HasGrantConfig()
-		}),
-		func(ec *entitlement.Entitlement) string { return ec.FeatureID },
-	)
+	incomingByFeature := grantConfigsByFeature(cfg.incomingECs)
 	if len(incomingByFeature) == 0 && len(cfg.entitlementsToRemove) == 0 {
 		return nil
 	}
@@ -356,12 +362,7 @@ func (s *subscriptionGrantService) removalClosures(
 	cfg *GrantChangeConfig,
 	liveByFeature map[string][]*entitlementgrant.EntitlementGrant,
 ) ([]*entitlementgrant.EntitlementGrant, map[string]*entitlementgrant.EntitlementGrant) {
-	removedByFeature := lo.GroupBy(
-		lo.Filter(cfg.entitlementsToRemove, func(ec *entitlement.Entitlement, _ int) bool {
-			return ec != nil && ec.HasGrantConfig()
-		}),
-		func(ec *entitlement.Entitlement) string { return ec.FeatureID },
-	)
+	removedByFeature := grantConfigsByFeature(cfg.entitlementsToRemove)
 
 	toClose := make([]*entitlementgrant.EntitlementGrant, 0, len(removedByFeature))
 	carryForward := make(map[string]*entitlementgrant.EntitlementGrant, len(removedByFeature))
