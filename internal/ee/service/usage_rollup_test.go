@@ -1057,6 +1057,8 @@ func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
 		s.Equal(w.ID, sample.WalletID)
 		s.Equal(sub.CustomerID, sample.CustomerID)
 		s.Equal(types.GetTenantID(ctx), sample.TenantID)
+		// The consumer handles the sample end to end without failing it.
+		s.NoError(NewUsageRollupBenchmarkService(s.svc.ServiceParams).(*usageRollupBenchmarkService).processMessage(ctx, msg))
 		msg.Ack()
 	case <-time.After(5 * time.Second):
 		s.Fail("no benchmark sample published")

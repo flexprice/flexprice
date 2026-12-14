@@ -75,7 +75,7 @@ func (s *usageRollupBenchmarkService) processMessage(ctx context.Context, msg *m
 
 	ctx = context.WithValue(ctx, types.CtxTenantID, sample.TenantID)
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, sample.EnvironmentID)
-	wallets := &walletService{ServiceParams: s.ServiceParams}
+	wallets := NewWalletService(s.ServiceParams).(*walletService)
 	wallets.benchmarkUsageRollup(ctx, sample.WalletID, sample.RequestedAt)
 	return nil
 }
