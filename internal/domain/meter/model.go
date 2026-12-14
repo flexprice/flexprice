@@ -1,6 +1,7 @@
 package meter
 
 import (
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -341,16 +342,36 @@ func NewMeter(name string, tenantID, createdBy string) *Meter {
 	}
 }
 
-// ToFilterMap returns only positive property constraints for raw usage queries.
-func (m *Meter) ToFilterMap() map[string][]string {
-	if len(m.Filters) == 0 {
-		return nil
-	}
-	filters := make(map[string][]string, len(m.Filters))
+// InclusionFilters intersects repeated rules because every inclusion must match.
+func (m *Meter) InclusionFilters() map[string][]string {
+	var included map[string][]string
 	for _, f := range m.Filters {
-		if !f.Exclude {
-			filters[f.Key] = f.Values
+		if f.Exclude {
+			continue
+		}
+		if included == nil {
+			included = make(map[string][]string)
+		}
+		if previous, ok := included[f.Key]; ok {
+			included[f.Key] = lo.Intersect(previous, f.Values)
+		} else {
+			included[f.Key] = f.Values
 		}
 	}
-	return filters
+	return included
+}
+
+// ExclusionFilters combines values because one exclusion match is sufficient.
+func (m *Meter) ExclusionFilters() map[string][]string {
+	var excluded map[string][]string
+	for _, f := range m.Filters {
+		if !f.Exclude {
+			continue
+		}
+		if excluded == nil {
+			excluded = make(map[string][]string)
+		}
+		excluded[f.Key] = append(excluded[f.Key], f.Values...)
+	}
+	return excluded
 }

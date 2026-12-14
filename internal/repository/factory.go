@@ -113,7 +113,7 @@ func NewRawEventRepository(p RepositoryParams) events.RawEventRepository {
 }
 
 func NewMeterRepository(p RepositoryParams) meter.Repository {
-	return entRepo.NewMeterRepository(p.EntClient, p.Logger, p.InMemoryCache)
+	return entRepo.NewMeterRepository(p.EntClient, p.Logger, p.RedisCache)
 }
 
 func NewUserRepository(p RepositoryParams) user.Repository {

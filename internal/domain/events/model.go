@@ -1,6 +1,8 @@
 package events
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -273,4 +275,22 @@ type CostUsage struct {
 	// Processing metadata
 	ProcessedAt     time.Time `json:"processed_at" ch:"processed_at,timezone('UTC')"`
 	ProcessingLagMs uint32    `json:"processing_lag_ms" ch:"processing_lag_ms"`
+}
+
+// MatchesExclusion compares strings directly and other values as stored in
+// events.properties, matching ClickHouse JSONExtractString and JSONExtractRaw.
+func (e *Event) MatchesExclusion(key string, values []string) bool {
+	value, exists := e.Properties[key]
+	if !exists {
+		return false
+	}
+	text, ok := value.(string)
+	if !ok {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return false
+		}
+		text = string(encoded)
+	}
+	return slices.Contains(values, text)
 }

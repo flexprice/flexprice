@@ -94,22 +94,21 @@ func (r *IngestEventRequest) ToEvent(ctx context.Context) *events.Event {
 }
 
 type GetUsageRequest struct {
-	ExcludedPropertyFilters map[string][]string `json:"-" form:"-"`
-
-	ExternalCustomerID  string                `form:"external_customer_id" json:"external_customer_id" example:"customer456"`
-	ExternalCustomerIDs []string              `form:"-" json:"-" example:"customer456,customer789"`
-	CustomerID          string                `form:"customer_id" json:"customer_id" example:"customer456"`
-	EventName           string                `form:"event_name" json:"event_name" binding:"required" required:"true" example:"api_request"`
-	PropertyName        string                `form:"property_name" json:"property_name" example:"request_size"` // will be empty/ignored in case of COUNT
-	AggregationType     types.AggregationType `form:"aggregation_type" json:"aggregation_type" binding:"required"`
-	StartTime           time.Time             `form:"start_time" json:"start_time" example:"2024-03-13T00:00:00Z"`
-	EndTime             time.Time             `form:"end_time" json:"end_time" example:"2024-03-20T00:00:00Z"`
-	WindowSize          types.WindowSize      `form:"window_size" json:"window_size"`
-	BucketSize          types.WindowSize      `form:"bucket_size" json:"bucket_size,omitempty" example:"HOUR"` // Optional, only used for MAX aggregation with windowing
-	Filters             map[string][]string   `form:"filters,omitempty" json:"filters,omitempty"`
-	PriceID             string                `form:"-" json:"-"` // this is just for internal use to store the price id
-	MeterID             string                `form:"-" json:"-"` // this is just for internal use to store the meter id
-	Multiplier          *decimal.Decimal      `form:"multiplier" json:"multiplier,omitempty" swaggertype:"string"`
+	ExternalCustomerID      string                `form:"external_customer_id" json:"external_customer_id" example:"customer456"`
+	ExternalCustomerIDs     []string              `form:"-" json:"-" example:"customer456,customer789"`
+	CustomerID              string                `form:"customer_id" json:"customer_id" example:"customer456"`
+	EventName               string                `form:"event_name" json:"event_name" binding:"required" required:"true" example:"api_request"`
+	PropertyName            string                `form:"property_name" json:"property_name" example:"request_size"` // will be empty/ignored in case of COUNT
+	AggregationType         types.AggregationType `form:"aggregation_type" json:"aggregation_type" binding:"required"`
+	StartTime               time.Time             `form:"start_time" json:"start_time" example:"2024-03-13T00:00:00Z"`
+	EndTime                 time.Time             `form:"end_time" json:"end_time" example:"2024-03-20T00:00:00Z"`
+	WindowSize              types.WindowSize      `form:"window_size" json:"window_size"`
+	BucketSize              types.WindowSize      `form:"bucket_size" json:"bucket_size,omitempty" example:"HOUR"` // Optional, only used for MAX aggregation with windowing
+	Filters                 map[string][]string   `form:"filters,omitempty" json:"filters,omitempty"`
+	ExcludedPropertyFilters map[string][]string   `json:"-" form:"-"`
+	PriceID                 string                `form:"-" json:"-"` // this is just for internal use to store the price id
+	MeterID                 string                `form:"-" json:"-"` // this is just for internal use to store the meter id
+	Multiplier              *decimal.Decimal      `form:"multiplier" json:"multiplier,omitempty" swaggertype:"string"`
 	// BillingAnchor enables custom monthly billing periods for usage aggregation.
 	//
 	// When to use:

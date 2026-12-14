@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -419,4 +420,18 @@ func sortFilters(filters []meter.Filter) {
 	sort.Slice(filters, func(i, j int) bool {
 		return filters[i].Key < filters[j].Key
 	})
+}
+
+func TestMergeFiltersExtendsEveryInclusion(t *testing.T) {
+	existing := []meter.Filter{
+		{Key: "region", Values: []string{"us", "eu"}},
+		{Key: "region", Values: []string{"us"}},
+		{Key: "region", Values: []string{"test"}, Exclude: true},
+	}
+	additions := []meter.Filter{{Key: "region", Values: []string{"ca"}}}
+	merged := mergeFilters(existing, additions)
+	require.Equal(t, []string{"us", "eu", "ca"}, merged[0].Values)
+	require.Equal(t, []string{"us", "ca"}, merged[1].Values)
+	require.Equal(t, existing[2], merged[2])
+	require.Equal(t, merged, mergeFilters(merged, additions))
 }

@@ -263,7 +263,7 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_WrongValue() {
 }
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Exclusions() {
-	event := &events.Event{Properties: map[string]any{"region": "us", "staff": true}}
+	event := &events.Event{Properties: map[string]any{"region": "us", "staff": true, "n": float64(1000000), "empty": nil}}
 	include := meter.Filter{Key: "region", Values: []string{"us", "eu"}}
 	exclude := meter.Filter{Key: "region", Values: []string{"ca", "us"}, Exclude: true}
 	missing := meter.Filter{Key: "test", Values: []string{"true"}, Exclude: true}
@@ -272,6 +272,9 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Exclusions() {
 		filters []meter.Filter
 		want    bool
 	}{
+		{"stored numeric spelling excludes", []meter.Filter{{Key: "n", Values: []string{"1000000"}, Exclude: true}}, false},
+		{"Go exponent spelling does not exclude", []meter.Filter{{Key: "n", Values: []string{"1e+06"}, Exclude: true}}, true},
+		{"explicit null differs from missing", []meter.Filter{{Key: "empty", Values: []string{"null"}, Exclude: true}}, false},
 		{"any value excludes", []meter.Filter{exclude}, false},
 		{"missing exclusion passes", []meter.Filter{include, missing}, true},
 		{"exclusion overrides inclusion", []meter.Filter{include, exclude}, false},

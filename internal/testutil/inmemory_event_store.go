@@ -130,7 +130,7 @@ func matchesEventProperties(event *events.Event, included, excluded map[string][
 		}
 	}
 	for key, values := range excluded {
-		if value, ok := event.Properties[key]; ok && lo.Contains(values, fmt.Sprint(value)) {
+		if event.MatchesExclusion(key, values) {
 			return false
 		}
 	}

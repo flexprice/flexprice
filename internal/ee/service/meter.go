@@ -10,6 +10,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/expression"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 type MeterService interface {
@@ -183,17 +184,21 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 func mergeFilters(existing, additions []meter.Filter) []meter.Filter {
 	merged := slices.Clone(existing)
 	for _, addition := range additions {
-		index := slices.IndexFunc(merged, func(f meter.Filter) bool {
-			return f.Key == addition.Key && f.Exclude == addition.Exclude
-		})
-		if index < 0 {
-			index = len(merged)
-			merged = append(merged, meter.Filter{Key: addition.Key, Exclude: addition.Exclude})
-		}
-		for _, value := range addition.Values {
-			if !slices.Contains(merged[index].Values, value) {
-				merged[index].Values = append(merged[index].Values, value)
+		matched := false
+		for i, current := range merged {
+			if current.Key != addition.Key || current.Exclude != addition.Exclude {
+				continue
 			}
+			matched = true
+			for _, value := range addition.Values {
+				if !slices.Contains(merged[i].Values, value) {
+					merged[i].Values = append(merged[i].Values, value)
+				}
+			}
+		}
+		if !matched {
+			addition.Values = lo.Uniq(addition.Values)
+			merged = append(merged, addition)
 		}
 	}
 	return merged

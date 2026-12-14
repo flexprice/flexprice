@@ -302,6 +302,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 	records := make([]*events.MeterUsage, 0, len(batch.Events))
 	eventsToInsert := make([]*events.Event, 0, len(batch.Events))
 	metersByID := make(map[string]*meter.Meter)
+	metersByName := make(map[string][]*meter.Meter)
 	var rejected []rejectedEvent
 	for _, evt := range batch.Events {
 		if evt == nil {
@@ -350,11 +351,14 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 			}
 		}
 
-		meters, err := s.MeterRepo.GetMatchingMetersByEventName(ctx, evt.EventName)
-		if err != nil {
-			// Meter-lookup errors are retriable: return so the whole batch is
-			// redelivered rather than silently dropping downstream billing rows.
-			return fmt.Errorf("list meters for event %s: %w", evt.EventName, err)
+		meters, found := metersByName[evt.EventName]
+		if !found {
+			var lookupErr error
+			meters, lookupErr = s.MeterRepo.GetMatchingMetersByEventName(ctx, evt.EventName)
+			if lookupErr != nil {
+				return fmt.Errorf("list meters for event %s: %w", evt.EventName, lookupErr)
+			}
+			metersByName[evt.EventName] = meters
 		}
 		if len(meters) == 0 {
 			rejected = append(rejected, rejectedEvent{evt, types.RejectedEventReasonNoMeterForName})
@@ -749,9 +753,14 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhook(ctx context.Cont
 
 func checkMeterFilters(event *events.Event, filters []meter.Filter) bool {
 	for _, filter := range filters {
+		if filter.Exclude {
+			if event.MatchesExclusion(filter.Key, filter.Values) {
+				return false
+			}
+			continue
+		}
 		value, exists := event.Properties[filter.Key]
-		matches := exists && lo.Contains(filter.Values, fmt.Sprint(value))
-		if matches == filter.Exclude {
+		if !exists || !lo.Contains(filter.Values, fmt.Sprint(value)) {
 			return false
 		}
 	}

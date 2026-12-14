@@ -529,6 +529,11 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 	s.True(result.Value.Equal(decimal.NewFromInt(100)))
 	s.Equal("api_request", result.EventName)
 	s.Equal(types.AggregationSum, result.Type)
+	testMeter.Filters = append(testMeter.Filters, meter.Filter{Key: "region", Values: []string{"eu"}})
+	empty, err := s.service.GetUsageByMeter(s.ctx, &dto.GetUsageByMeterRequest{MeterID: testMeter.ID, Meter: testMeter, Filters: testMeter.InclusionFilters()})
+	s.Require().NoError(err)
+	s.True(empty.Value.IsZero())
+
 }
 
 func (s *EventServiceSuite) TestGetEvents() {
