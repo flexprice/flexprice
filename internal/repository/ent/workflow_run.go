@@ -285,52 +285,6 @@ func (r *workflowRunRepository) MarkStarted(ctx context.Context, id, temporalRun
 	return moved > 0, nil
 }
 
-func (r *workflowRunRepository) RecordStepDecision(ctx context.Context, id, stepID string, d types.WorkflowStepDecision) (bool, error) {
-	span := StartRepositorySpan(ctx, "workflow_run", "record_step_decision", map[string]interface{}{
-		"workflow_run_id": id,
-		"step_id":         stepID,
-	})
-	defer FinishSpan(span)
-
-	client := r.client.Writer(ctx)
-	run, err := client.WorkflowRun.Query().
-		Where(r.scope(ctx, id)...).
-		Only(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		if ent.IsNotFound(err) {
-			return false, ierr.WithError(err).
-				WithHintf("Workflow run %s was not found.", id).
-				Mark(ierr.ErrNotFound)
-		}
-		return false, ierr.WithError(err).
-			WithHint("Failed to get workflow run").
-			Mark(ierr.ErrDatabase)
-	}
-
-	state := make(types.WorkflowStepStates, len(run.StepState)+1)
-	for k, v := range run.StepState {
-		state[k] = v
-	}
-	state[stepID] = d
-
-	moved, err := client.WorkflowRun.Update().
-		Where(r.scope(ctx, id)...).
-		Where(workflowrun.RunStatusIn(openWorkflowRunStatuses...)).
-		SetStepState(state).
-		SetUpdatedAt(clock.Now()).
-		Save(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return false, ierr.WithError(err).
-			WithHint("Failed to record workflow step decision").
-			Mark(ierr.ErrDatabase)
-	}
-
-	SetSpanSuccess(span)
-	return moved > 0, nil
-}
-
 func (r *workflowRunRepository) MarkCompleted(ctx context.Context, id string, output types.WorkflowRunOutput, at time.Time) (bool, error) {
 	span := StartRepositorySpan(ctx, "workflow_run", "mark_completed", map[string]interface{}{
 		"workflow_run_id": id,

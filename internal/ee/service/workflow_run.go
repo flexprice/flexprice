@@ -39,8 +39,6 @@ type WorkflowRunService interface {
 	ListRuns(ctx context.Context, filter *types.WorkflowRunFilter) (*dto.ListWorkflowRunsResponse, error)
 	// MarkStarted moves a queued run to running; final reports a run that already finished.
 	MarkStarted(ctx context.Context, runID, temporalRunID string) (final bool, err error)
-	// RecordStepDecision stores a step's decision; moved is false, with a final error, when the run is already final.
-	RecordStepDecision(ctx context.Context, runID, stepID string, d types.WorkflowStepDecision) (moved bool, err error)
 	FinishRun(ctx context.Context, runID string, output types.WorkflowRunOutput, runErr *types.WorkflowRunError) error
 	EnsureCustomer(ctx context.Context, runID, stepID string, in workflowdef.EnsureCustomerInput) (*workflowdef.EnsureCustomerOutput, error)
 	// GetRunForDelivery reads a run and its workflow without the workflows gate, so webhooks still go out after a switch-off.
@@ -528,16 +526,18 @@ func (s *workflowRunService) MarkStarted(ctx context.Context, runID, temporalRun
 	return run.RunStatus.IsFinal(), nil
 }
 
-func (s *workflowRunService) RecordStepDecision(ctx context.Context, runID, stepID string, d types.WorkflowStepDecision) (bool, error) {
-	moved, err := s.WorkflowRunRepo.RecordStepDecision(ctx, runID, stepID, d)
+// stopIfRunFinal stops a step before it writes when its run is already final.
+func (s *workflowRunService) stopIfRunFinal(ctx context.Context, runID, stepID string) error {
+	run, err := s.WorkflowRunRepo.Get(ctx, runID)
 	if err != nil {
-		return false, err
+		return err
 	}
-	if !moved {
-		s.Logger.Info(ctx, "workflow run already final, step stopped", "workflow_run_id", runID, "step_id", stepID)
-		return false, &workflowdef.StepError{Code: workflowdef.ErrorCodeInternalError, Message: workflowRunClosedMessage}
+	if !run.RunStatus.IsFinal() {
+		return nil
 	}
-	return true, nil
+
+	s.Logger.Info(ctx, "workflow run already final, step stopped", "workflow_run_id", runID, "step_id", stepID)
+	return &workflowdef.StepError{Code: workflowdef.ErrorCodeInternalError, Message: workflowRunClosedMessage}
 }
 
 func (s *workflowRunService) FinishRun(ctx context.Context, runID string, output types.WorkflowRunOutput, runErr *types.WorkflowRunError) error {
