@@ -22062,16 +22062,9 @@
           "Workflow Runs"
         ],
         "summary": "List workflow runs",
-        "description": "Use when listing runs, newest first, filtered by workflow, status, concurrency value or creation time.",
+        "description": "Use when listing runs, newest first, filtered by workflow, status or creation time.",
         "operationId": "listWorkflowRuns",
         "parameters": [
-          {
-            "name": "concurrency_value",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "end_time",
             "in": "query",
@@ -22272,7 +22265,7 @@
             }
           },
           "409": {
-            "description": "details.reason is idempotency_key_reused (same idempotency_key, different request) or run_in_progress (a run already holds the concurrency value; details.workflow_run_id names it)",
+            "description": "details.reason is idempotency_key_reused: the same idempotency_key was sent with a different request",
             "content": {
               "application/json": {
                 "schema": {
@@ -39543,9 +39536,6 @@
           "completed_at": {
             "type": "string",
             "format": "date-time"
-          },
-          "concurrency_value": {
-            "type": "string"
           },
           "created_at": {
             "type": "string",

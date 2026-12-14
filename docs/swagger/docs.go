@@ -19983,7 +19983,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when listing runs, newest first, filtered by workflow, status, concurrency value or creation time.",
+                "description": "Use when listing runs, newest first, filtered by workflow, status or creation time.",
                 "produces": [
                     "application/json"
                 ],
@@ -19993,11 +19993,6 @@ const docTemplate = `{
                 "summary": "List workflow runs",
                 "operationId": "listWorkflowRuns",
                 "parameters": [
-                    {
-                        "type": "string",
-                        "name": "concurrency_value",
-                        "in": "query"
-                    },
                     {
                         "type": "string",
                         "name": "end_time",
@@ -20149,7 +20144,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "details.reason is idempotency_key_reused (same idempotency_key, different request) or run_in_progress (a run already holds the concurrency value; details.workflow_run_id names it)",
+                        "description": "details.reason is idempotency_key_reused: the same idempotency_key was sent with a different request",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -38305,9 +38300,6 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "completed_at": {
-                    "type": "string"
-                },
-                "concurrency_value": {
                     "type": "string"
                 },
                 "created_at": {

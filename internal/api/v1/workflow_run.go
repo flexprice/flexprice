@@ -33,7 +33,7 @@ func NewWorkflowRunHandler(service service.WorkflowRunService, log *logger.Logge
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request or input"
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
-// @Failure 409 {object} ierr.ErrorResponse "details.reason is idempotency_key_reused (same idempotency_key, different request) or run_in_progress (a run already holds the concurrency value; details.workflow_run_id names it)"
+// @Failure 409 {object} ierr.ErrorResponse "details.reason is idempotency_key_reused: the same idempotency_key was sent with a different request"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /workflow-runs [post]
 func (h *WorkflowRunHandler) CreateWorkflowRun(c *gin.Context) {
@@ -60,7 +60,7 @@ func (h *WorkflowRunHandler) CreateWorkflowRun(c *gin.Context) {
 
 // @Summary List workflow runs
 // @ID listWorkflowRuns
-// @Description Use when listing runs, newest first, filtered by workflow, status, concurrency value or creation time.
+// @Description Use when listing runs, newest first, filtered by workflow, status or creation time.
 // @Tags Workflow Runs
 // @Produce json
 // @Security ApiKeyAuth

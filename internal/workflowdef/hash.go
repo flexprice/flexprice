@@ -34,13 +34,3 @@ func RequestHash(workflowDefinitionID string, input map[string]any) (string, err
 	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:]), nil
 }
-
-// WorkflowID is fixed per workflow and concurrency value, so Temporal allows one open run per value.
-func WorkflowID(workflowDefinitionID, runID, concurrencyValue string) string {
-	if concurrencyValue == "" {
-		return "wf_workflow_run_" + runID
-	}
-
-	sum := sha256.Sum256([]byte(concurrencyValue))
-	return "wf_workflow_run_" + workflowDefinitionID + "_" + hex.EncodeToString(sum[:16])
-}

@@ -12893,8 +12893,6 @@ definitions:
     properties:
       completed_at:
         type: string
-      concurrency_value:
-        type: string
       created_at:
         type: string
       error:
@@ -33732,13 +33730,10 @@ paths:
       - Workflow
   /workflow-runs:
     get:
-      description: Use when listing runs, newest first, filtered by workflow, status,
-        concurrency value or creation time.
+      description: Use when listing runs, newest first, filtered by workflow, status
+        or creation time.
       operationId: listWorkflowRuns
       parameters:
-      - in: query
-        name: concurrency_value
-        type: string
       - in: query
         name: end_time
         type: string
@@ -33845,9 +33840,8 @@ paths:
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "409":
-          description: details.reason is idempotency_key_reused (same idempotency_key,
-            different request) or run_in_progress (a run already holds the concurrency
-            value; details.workflow_run_id names it)
+          description: 'details.reason is idempotency_key_reused: the same idempotency_key
+            was sent with a different request'
           schema:
             $ref: '#/definitions/errors.ErrorResponse'
         "500":

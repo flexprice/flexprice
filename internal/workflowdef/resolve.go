@@ -5,18 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/google/cel-go/cel"
 	"github.com/samber/lo"
 )
 
-const (
-	// maxConcurrencyValueLength matches the concurrency_value column.
-	maxConcurrencyValueLength = 255
-	conditionEvalCostLimit    = 100000
-)
+const conditionEvalCostLimit = 100000
 
 // RunState is what references can read while a run walks its steps.
 type RunState struct {
@@ -154,11 +149,6 @@ func (d *Definition) CheckRunInput(input map[string]any) error {
 		}
 	}
 
-	if len(d.ConcurrencyValue(input)) > maxConcurrencyValueLength {
-		name := d.concurrencyInput()
-		fieldErrors = append(fieldErrors, FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s must be at most %d characters.", name, maxConcurrencyValueLength)})
-	}
-
 	return fieldErrors.Err()
 }
 
@@ -185,40 +175,6 @@ func matchesInputType(v any, t InputType) bool {
 		return err == nil
 	default:
 		return false
-	}
-}
-
-func (d *Definition) concurrencyInput() string {
-	if d.Concurrency == nil {
-		return ""
-	}
-	ref, err := ParseRef(d.Concurrency.Key.Ref)
-	if err != nil {
-		return ""
-	}
-	return ref.Input
-}
-
-// ConcurrencyValue returns the run's concurrency value, or "" when the workflow has no key or the input is absent.
-func (d *Definition) ConcurrencyValue(input map[string]any) string {
-	name := d.concurrencyInput()
-	if name == "" {
-		return ""
-	}
-
-	switch v := input[name].(type) {
-	case nil:
-		return ""
-	case string:
-		return v
-	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	case bool:
-		return strconv.FormatBool(v)
-	case json.Number:
-		return v.String()
-	default:
-		return fmt.Sprint(v)
 	}
 }
 
