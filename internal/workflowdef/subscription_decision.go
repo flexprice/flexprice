@@ -69,7 +69,7 @@ func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
 	}
 
 	if len(subs) > 1 {
-		return failOutcome(ErrorCodeAmbiguousSubscription, fmt.Sprintf("Customer %s has more than one active, trialing, paused or incomplete subscription.", f.CustomerID))
+		return failOutcome(fmt.Sprintf("Customer %s has more than one active, trialing, paused or incomplete subscription.", f.CustomerID))
 	}
 
 	return decideOne(f, subs[0])
@@ -80,11 +80,11 @@ func decideOne(f SubscriptionFacts, sub SubscriptionFact) SubscriptionOutcome {
 		sub.PauseStatus == types.PauseStatusActive ||
 		sub.PauseStatus == types.PauseStatusScheduled
 	if paused {
-		return failOutcome(ErrorCodeSubscriptionPaused, fmt.Sprintf("Subscription %s is paused. Resume it, then run the workflow again.", sub.ID))
+		return failOutcome(fmt.Sprintf("Subscription %s is paused. Resume it, then run the workflow again.", sub.ID))
 	}
 
 	if sub.Status == types.SubscriptionStatusIncomplete {
-		return failOutcome(ErrorCodeSubscriptionNotActive, fmt.Sprintf("Subscription %s is incomplete. Complete its first payment, then run the workflow again.", sub.ID))
+		return failOutcome(fmt.Sprintf("Subscription %s is incomplete. Complete its first payment, then run the workflow again.", sub.ID))
 	}
 
 	pending := sub.PendingCancellation || sub.PendingPlanChangeTo != ""
@@ -95,7 +95,7 @@ func decideOne(f SubscriptionFacts, sub SubscriptionFact) SubscriptionOutcome {
 	supersede := false
 	if pending {
 		if sub.PendingCancellation || sub.PendingPlanChangeTo != f.PlanID {
-			return failOutcome(ErrorCodePendingChange, fmt.Sprintf("Subscription %s has a scheduled change or cancellation. Cancel it, then run the workflow again.", sub.ID))
+			return failOutcome(fmt.Sprintf("Subscription %s has a scheduled change or cancellation. Cancel it, then run the workflow again.", sub.ID))
 		}
 
 		if f.ChangeAt == types.ScheduleTypePeriodEnd {
@@ -105,12 +105,12 @@ func decideOne(f SubscriptionFacts, sub SubscriptionFact) SubscriptionOutcome {
 	}
 
 	if sub.HasPhases {
-		return failOutcome(ErrorCodeSubscriptionHasPhases, fmt.Sprintf("Subscription %s has phases and can't change plan in a workflow.", sub.ID))
+		return failOutcome(fmt.Sprintf("Subscription %s has phases and can't change plan in a workflow.", sub.ID))
 	}
 
 	return SubscriptionOutcome{Kind: OutcomeChange, SubscriptionID: sub.ID, Supersede: supersede}
 }
 
-func failOutcome(code ErrorCode, message string) SubscriptionOutcome {
-	return SubscriptionOutcome{Kind: OutcomeFail, Err: &StepError{Code: code, Message: message}}
+func failOutcome(message string) SubscriptionOutcome {
+	return SubscriptionOutcome{Kind: OutcomeFail, Err: &StepError{Message: message}}
 }

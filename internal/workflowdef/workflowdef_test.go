@@ -588,7 +588,7 @@ func TestDecideSubscription(t *testing.T) {
 		subs          []SubscriptionFact
 		changeAt      types.ScheduleType
 		wantKind      OutcomeKind
-		wantCode      ErrorCode
+		wantMessage   string
 		wantSub       string
 		wantSupersede bool
 	}{
@@ -604,25 +604,25 @@ func TestDecideSubscription(t *testing.T) {
 		{name: "active on pro is unchanged", subs: []SubscriptionFact{active("sub_1", "plan_pro")}, wantKind: OutcomeUnchanged, wantSub: "sub_1"},
 		{name: "paused", subs: []SubscriptionFact{
 			with(active("sub_77", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusPaused }),
-		}, wantKind: OutcomeFail, wantCode: ErrorCodeSubscriptionPaused},
+		}, wantKind: OutcomeFail, wantMessage: "is paused"},
 		{name: "scheduled pause", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.PauseStatus = types.PauseStatusScheduled }),
-		}, wantKind: OutcomeFail, wantCode: ErrorCodeSubscriptionPaused},
+		}, wantKind: OutcomeFail, wantMessage: "is paused"},
 		{name: "incomplete", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusIncomplete }),
-		}, wantKind: OutcomeFail, wantCode: ErrorCodeSubscriptionNotActive},
-		{name: "two active", subs: []SubscriptionFact{active("sub_1", "plan_basic"), active("sub_2", "plan_basic")}, wantKind: OutcomeFail, wantCode: ErrorCodeAmbiguousSubscription},
+		}, wantKind: OutcomeFail, wantMessage: "is incomplete"},
+		{name: "two active", subs: []SubscriptionFact{active("sub_1", "plan_basic"), active("sub_2", "plan_basic")}, wantKind: OutcomeFail, wantMessage: "more than one"},
 		{name: "active and incomplete", subs: []SubscriptionFact{
 			active("sub_1", "plan_basic"),
 			with(active("sub_2", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusIncomplete }),
-		}, wantKind: OutcomeFail, wantCode: ErrorCodeAmbiguousSubscription},
+		}, wantKind: OutcomeFail, wantMessage: "more than one"},
 		{name: "active and draft", subs: []SubscriptionFact{
 			active("sub_1", "plan_basic"),
 			with(active("sub_2", "plan_basic"), func(s *SubscriptionFact) { s.Status = types.SubscriptionStatusDraft }),
 		}, wantKind: OutcomeChange, wantSub: "sub_1"},
 		{name: "pending change to another plan", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_pro"), func(s *SubscriptionFact) { s.PendingPlanChangeTo = "plan_basic" }),
-		}, wantKind: OutcomeFail, wantCode: ErrorCodePendingChange},
+		}, wantKind: OutcomeFail, wantMessage: "scheduled change or cancellation"},
 		{name: "pending change to the plan, immediate", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.PendingPlanChangeTo = "plan_pro" }),
 		}, wantKind: OutcomeChange, wantSub: "sub_1", wantSupersede: true},
@@ -631,16 +631,16 @@ func TestDecideSubscription(t *testing.T) {
 		}, wantKind: OutcomeScheduled, wantSub: "sub_1"},
 		{name: "pending cancellation", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_pro"), func(s *SubscriptionFact) { s.PendingCancellation = true }),
-		}, wantKind: OutcomeFail, wantCode: ErrorCodePendingChange},
+		}, wantKind: OutcomeFail, wantMessage: "scheduled change or cancellation"},
 		{name: "pending cancellation next to a change to the plan", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) {
 				s.PendingCancellation = true
 				s.PendingPlanChangeTo = "plan_pro"
 			}),
-		}, wantKind: OutcomeFail, wantCode: ErrorCodePendingChange},
+		}, wantKind: OutcomeFail, wantMessage: "scheduled change or cancellation"},
 		{name: "phases", subs: []SubscriptionFact{
 			with(active("sub_1", "plan_basic"), func(s *SubscriptionFact) { s.HasPhases = true }),
-		}, wantKind: OutcomeFail, wantCode: ErrorCodeSubscriptionHasPhases},
+		}, wantKind: OutcomeFail, wantMessage: "has phases"},
 	}
 
 	for _, tt := range tests {
@@ -655,12 +655,12 @@ func TestDecideSubscription(t *testing.T) {
 			assert.Equal(t, tt.wantKind, got.Kind)
 			assert.Equal(t, tt.wantSub, got.SubscriptionID)
 			assert.Equal(t, tt.wantSupersede, got.Supersede)
-			if tt.wantCode == "" {
+			if tt.wantMessage == "" {
 				assert.Nil(t, got.Err)
 				return
 			}
 			require.NotNil(t, got.Err)
-			assert.Equal(t, tt.wantCode, got.Err.Code)
+			assert.Contains(t, got.Err.Message, tt.wantMessage)
 		})
 	}
 }
