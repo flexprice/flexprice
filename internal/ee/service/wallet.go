@@ -2648,12 +2648,19 @@ func (s *walletService) processWalletOperation(ctx context.Context, req *wallet.
 
 	// Only the wallet we just changed can have moved its alert state, so drive
 	// the per-wallet path directly instead of fanning out to every customer wallet.
-	if err := s.EvaluateAlertsForWallet(ctx, w, NewAlertLogsService(s.ServiceParams), ""); err != nil {
-		s.Logger.Error(ctx, "failed to evaluate wallet alerts after wallet operation",
-			"error", err,
-			"wallet_id", req.WalletID,
-			"customer_id", w.CustomerID,
-		)
+	evaluate := func() {
+		evalCtx := types.WithoutDBTransaction(ctx)
+		if err := s.EvaluateAlertsForWallet(evalCtx, w, NewAlertLogsService(s.ServiceParams), ""); err != nil {
+			s.Logger.Error(evalCtx, "failed to evaluate wallet alerts after wallet operation",
+				"error", err,
+				"wallet_id", req.WalletID,
+				"customer_id", w.CustomerID,
+			)
+		}
+	}
+	// An enclosing transaction must commit first.
+	if !types.RegisterPostCommit(ctx, evaluate) {
+		evaluate()
 	}
 
 	return nil
@@ -4521,6 +4528,19 @@ func (s *walletService) isWithinAutoTopupCooldown(w *wallet.Wallet, last *wallet
 	return clock.Now().Before(last.CreatedAt.Add(cooldown)), nil
 }
 
+type autoTopupLockHeld struct{}
+
+// ponytail: TTL-bounded; slow top-ups may overlap.
+const autoTopupLockTTL = 5 * time.Minute
+
+// lockAutoTopup returns nil without a locker.
+func (s *walletService) lockAutoTopup(ctx context.Context, walletID string) (cache.Lock, error) {
+	if s.Locker == nil {
+		return nil, nil
+	}
+	return s.Locker.AcquireLock(ctx, "wallet_auto_topup:"+walletID, autoTopupLockTTL)
+}
+
 // triggerAutoTopup checks if auto top-up is enabled and triggers it if needed.
 //
 // autoTopupIdempotencyKey, when non-empty, is used verbatim as the TopUpWallet
@@ -4540,6 +4560,52 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 
 	// Check if ongoing balance is below threshold
 	if ongoingBalance.LessThanOrEqual(*w.AutoTopup.Threshold) {
+
+		// Nested top-ups already hold the lock.
+		if ctx.Value(autoTopupLockHeld{}) != w.ID {
+			lock, err := s.lockAutoTopup(ctx, w.ID)
+			if err != nil {
+				s.Logger.Error(ctx, "failed to acquire auto top-up lock",
+					"error", err,
+					"wallet_id", w.ID,
+				)
+				return err
+			}
+			if lock != nil {
+				if !lock.AcquiredSuccessfully() {
+					s.Logger.Info(ctx, "auto top-up running elsewhere, skipping",
+						"wallet_id", w.ID,
+					)
+					return nil
+				}
+				defer func() {
+					if err := lock.Release(ctx); err != nil {
+						s.Logger.Error(ctx, "failed to release auto top-up lock",
+							"error", err,
+							"wallet_id", w.ID,
+						)
+					}
+				}()
+			}
+
+			ctx = context.WithValue(types.WithForceWriter(ctx), autoTopupLockHeld{}, w.ID)
+
+			balance, err := s.GetWalletBalanceV2(ctx, w.ID)
+			if err != nil {
+				s.Logger.Error(ctx, "failed to re-read balance for auto top-up",
+					"error", err,
+					"wallet_id", w.ID,
+				)
+				return err
+			}
+			if balance.RealTimeCreditBalance == nil || balance.RealTimeCreditBalance.GreaterThan(*w.AutoTopup.Threshold) {
+				s.Logger.Info(ctx, "balance above auto top-up threshold under lock, skipping",
+					"wallet_id", w.ID,
+				)
+				return nil
+			}
+			ongoingBalance = *balance.RealTimeCreditBalance
+		}
 
 		isInvoiced := w.AutoTopup.Invoicing != nil && *w.AutoTopup.Invoicing
 
