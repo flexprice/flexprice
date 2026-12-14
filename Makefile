@@ -890,6 +890,9 @@ GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 # Same x/tools version as tools/lint/go.mod; whole-file, so a missing group
 # separator before a new import is not hidden behind an unchanged line.
+# Generated output (ent/ except ent/schema, api/, docs/) is skipped: the
+# generators group imports their own way and the codegen checks require
+# their exact output.
 GOIMPORTS = go run golang.org/x/tools/cmd/goimports@v0.49.0 -local github.com/flexprice/flexprice
 
 .PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-go fmt-changed test-changed check-agent-docs check-changed
@@ -925,8 +928,10 @@ fmt-changed:
 	if [ -z "$$files" ]; then echo "no Go files changed"; exit 0; fi; \
 	unformatted=$$(gofmt -l $$files) || exit 1; \
 	if [ -n "$$unformatted" ]; then echo "gofmt -w these files:"; echo "$$unformatted"; exit 1; fi; \
-	ungrouped=$$($(GOIMPORTS) -l $$files) || exit 1; \
-	if [ -n "$$ungrouped" ]; then echo "goimports -local github.com/flexprice/flexprice -w these files:"; echo "$$ungrouped"; exit 1; fi
+	handwritten=$$(echo "$$files" | awk '!/^(api|docs)\// && (!/^ent\// || /^ent\/schema\//)'); \
+	if [ -z "$$handwritten" ]; then exit 0; fi; \
+	ungrouped=$$($(GOIMPORTS) -l $$handwritten) || exit 1; \
+	if [ -n "$$ungrouped" ]; then echo "$(GOIMPORTS) -w these files:"; echo "$$ungrouped"; exit 1; fi
 
 ## test-changed: go test -race for the packages whose files changed since LINT_BASE, from the module that owns each
 test-changed:
