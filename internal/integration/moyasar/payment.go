@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -15,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	apidto "github.com/flexprice/flexprice/internal/api/dto"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/integration/payments"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -736,8 +736,6 @@ func (s *PaymentService) GetCustomerPaymentMethods(
 	return paymentMethods, nil
 }
 
-const refundLockTTL = 15 * time.Minute
-
 // RefundLateCapturedPayment fully refunds a payment that settled after its checkout session
 // ended, and records the refund on the FlexPrice payment.
 func (s *PaymentService) RefundLateCapturedPayment(
@@ -746,112 +744,16 @@ func (s *PaymentService) RefundLateCapturedPayment(
 	payment *MoyasarPayment,
 	paymentService interfaces.PaymentService,
 ) error {
-	lockKey := cache.GenerateKey(ctx, cache.PrefixMoyasarWebhookRefundLock, flexpricePaymentID)
-	lock, err := s.locker.AcquireLock(ctx, lockKey, refundLockTTL)
-	if err != nil {
-		return ierr.WithError(err).
-			WithMessage("failed to acquire refund lock").
-			WithReportableDetails(map[string]interface{}{"payment_id": flexpricePaymentID}).
-			Mark(ierr.ErrInternal)
-	}
-	if !lock.AcquiredSuccessfully() {
-		s.logger.Info(ctx, "refund already in progress for this payment, skipping", "payment_id", flexpricePaymentID)
-		return nil
-	}
-	defer func() {
-		if releaseErr := lock.Release(ctx); releaseErr != nil {
-			s.logger.Error(ctx, "failed to release refund lock", "payment_id", flexpricePaymentID, "error", releaseErr)
-		}
-	}()
-
-	existingPayment, err := paymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID})
-	if err != nil {
-		return ierr.WithError(err).
-			WithMessage("failed to get payment record for refund").
-			WithReportableDetails(map[string]interface{}{"payment_id": flexpricePaymentID}).
-			Mark(ierr.ErrInternal)
-	}
-	if existingPayment.PaymentStatus == types.PaymentStatusRefunded || existingPayment.PaymentStatus == types.PaymentStatusPartiallyRefunded {
-		s.logger.Info(ctx, "payment already refunded, skipping", "payment_id", flexpricePaymentID, "status", existingPayment.PaymentStatus)
-		return nil
-	}
-
-	if err := paymentService.RecordAttempt(ctx, flexpricePaymentID, dto.RecordAttemptRequest{
-		PaymentStatus:    types.PaymentStatusSucceeded,
-		GatewayAttemptID: payment.ID,
-	}); err != nil {
-		s.logger.Error(ctx, "failed to record late-captured payment attempt",
-			"error", err,
-			"payment_id", flexpricePaymentID,
-			"moyasar_payment_id", payment.ID)
-	}
-
-	refundID, err := s.ensureRefunded(ctx, payment)
-	if err != nil {
-		return ierr.WithError(err).
-			WithMessage("failed to refund late-captured payment at Moyasar").
-			WithReportableDetails(map[string]interface{}{
-				"payment_id":         flexpricePaymentID,
-				"moyasar_payment_id": payment.ID,
-			}).
-			Mark(ierr.ErrInternal)
-	}
-
-	// A FAILED or VOIDED payment can't move again, so only the refund is recorded.
-	if existingPayment.PaymentStatus == types.PaymentStatusFailed || existingPayment.PaymentStatus == types.PaymentStatusVoided {
-		if refundID == "" {
-			return nil
-		}
-		metadata := lo.Assign(existingPayment.Metadata, types.Metadata{"moyasar_refund_id": refundID})
-		if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, dto.UpdatePaymentRequest{Metadata: &metadata}); err != nil {
-			return ierr.WithError(err).
-				WithMessage("refund confirmed at Moyasar but failed to record it on the FlexPrice payment").
-				WithReportableDetails(map[string]interface{}{
-					"payment_id":         flexpricePaymentID,
-					"moyasar_payment_id": payment.ID,
-					"moyasar_refund_id":  refundID,
-				}).
-				Mark(ierr.ErrInternal)
-		}
-		return nil
-	}
-
-	if existingPayment.PaymentStatus != types.PaymentStatusSucceeded && existingPayment.PaymentStatus != types.PaymentStatusOverpaid {
-		if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, dto.UpdatePaymentRequest{
-			PaymentStatus:    lo.ToPtr(string(types.PaymentStatusSucceeded)),
-			SucceededAt:      lo.ToPtr(clock.Now()),
-			GatewayPaymentID: lo.ToPtr(payment.ID),
-		}); err != nil {
-			return ierr.WithError(err).
-				WithMessage("refund confirmed at Moyasar but failed to record the capture on the FlexPrice payment").
-				WithReportableDetails(map[string]interface{}{
-					"payment_id":         flexpricePaymentID,
-					"moyasar_payment_id": payment.ID,
-					"moyasar_refund_id":  refundID,
-				}).
-				Mark(ierr.ErrInternal)
-		}
-	}
-
-	updateReq := dto.UpdatePaymentRequest{
-		PaymentStatus:    lo.ToPtr(string(types.PaymentStatusRefunded)),
-		RefundedAt:       lo.ToPtr(clock.Now()),
-		GatewayPaymentID: lo.ToPtr(payment.ID),
-	}
-	if refundID != "" {
-		metadata := lo.Assign(existingPayment.Metadata, types.Metadata{"moyasar_refund_id": refundID})
-		updateReq.Metadata = &metadata
-	}
-	if _, err := paymentService.UpdatePayment(ctx, flexpricePaymentID, updateReq); err != nil {
-		return ierr.WithError(err).
-			WithMessage("refund confirmed at Moyasar but failed to update FlexPrice payment status").
-			WithReportableDetails(map[string]interface{}{
-				"payment_id":        flexpricePaymentID,
-				"moyasar_refund_id": refundID,
-			}).
-			Mark(ierr.ErrInternal)
-	}
-	return nil
+	return payments.NewLateRefunder(s.locker, s.logger).Refund(ctx, payments.LateRefundParams{
+		Gateway:            types.PaymentGatewayTypeMoyasar,
+		FlexpricePaymentID: flexpricePaymentID,
+		GatewayPaymentID:   payment.ID,
+		LockPrefix:         cache.PrefixMoyasarWebhookRefundLock,
+		RefundIDKey:        "moyasar_refund_id",
+		Refund: func(ctx context.Context, _ *dto.PaymentResponse) (string, error) {
+			return s.ensureRefunded(ctx, payment)
+		},
+	}, paymentService)
 }
 
 // ensureRefunded submits a full refund unless Moyasar already reports the payment refunded.

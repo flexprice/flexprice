@@ -2,6 +2,7 @@ package moyasar
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -39,11 +40,15 @@ func (heldLocker) AcquireLock(context.Context, string, time.Duration) (cache.Loc
 
 type lateCaptureClient struct {
 	MoyasarClient
-	refunds int
+	refunds   int
+	refundErr error
 }
 
 func (c *lateCaptureClient) RefundPayment(context.Context, string, int) (*RefundPaymentResponse, error) {
 	c.refunds++
+	if c.refundErr != nil {
+		return nil, c.refundErr
+	}
 	return &RefundPaymentResponse{ID: "rfnd_1"}, nil
 }
 
@@ -159,4 +164,15 @@ func TestRefundLateCapturedPayment(t *testing.T) {
 			assert.Equal(t, tt.wantRefundID, payments.metadata["moyasar_refund_id"])
 		})
 	}
+}
+
+func TestRefundLateCapturedPayment_RefusedByMoyasar(t *testing.T) {
+	refused := errors.New("refund refused")
+	payments := &lateCapturePayments{status: types.PaymentStatusPending}
+	svc := NewPaymentService(&lateCaptureClient{refundErr: refused}, nil, nil, grantingLocker{}, logger.NewNoopLogger())
+
+	err := svc.RefundLateCapturedPayment(context.Background(), "pay_fp", &MoyasarPayment{ID: "mpay_1", Status: "paid", Amount: 18500}, payments)
+
+	require.ErrorIs(t, err, refused)
+	assert.Equal(t, types.PaymentStatusPending, payments.status)
 }
