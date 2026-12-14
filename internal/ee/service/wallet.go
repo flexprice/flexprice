@@ -4549,7 +4549,7 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 
 	// Rows saved before update validation existed.
 	if w.AutoTopup.Threshold == nil || w.AutoTopup.Amount == nil {
-		s.Logger.Debug(ctx, "auto top-up missing threshold or amount, skipping",
+		s.Logger.Info(ctx, "auto top-up missing threshold or amount, skipping",
 			"wallet_id", w.ID,
 		)
 		return nil
