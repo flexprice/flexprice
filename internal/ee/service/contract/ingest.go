@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
+	"github.com/flexprice/flexprice/internal/ee/service/customerdirectory"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -75,7 +76,7 @@ type contractIngestService struct {
 	storage         storage.Resolver
 	extractor       extraction.ExtractionServiceInterface
 	matcher         customermatch.CustomerMatchServiceInterface
-	directory       *customerDirectory
+	directory       customermatch.CustomerDirectory
 	catalog         *productCatalog
 	config          *config.Configuration
 	logger          *logger.Logger
@@ -110,7 +111,7 @@ func NewContractIngestService(
 		storage:         storageResolver,
 		extractor:       extractor,
 		matcher:         matcher,
-		directory:       newCustomerDirectory(customers),
+		directory:       customerdirectory.New(customers),
 		catalog:         newProductCatalog(products),
 		config:          cfg,
 		logger:          logger,

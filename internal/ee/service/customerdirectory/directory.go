@@ -1,4 +1,4 @@
-package contract
+package customerdirectory
 
 import (
 	"context"
@@ -18,17 +18,18 @@ const (
 	directoryMaxPages = 5
 )
 
-// customerDirectory gives the matching agent read-only access to the tenant's published customers.
+// directory gives a customer matching agent read-only access to the tenant's published customers.
 // The customer service scopes every query to the tenant and environment in ctx.
-type customerDirectory struct {
+type directory struct {
 	customers interfaces.CustomerService
 }
 
-func newCustomerDirectory(customers interfaces.CustomerService) *customerDirectory {
-	return &customerDirectory{customers: customers}
+// New returns the customer directory the matching agents search, read through the customer service.
+func New(customers interfaces.CustomerService) customermatch.CustomerDirectory {
+	return &directory{customers: customers}
 }
 
-func (d *customerDirectory) SearchByName(ctx context.Context, query string, limit int) ([]customermatch.CustomerRecord, error) {
+func (d *directory) SearchByName(ctx context.Context, query string, limit int) ([]customermatch.CustomerRecord, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return []customermatch.CustomerRecord{}, nil
@@ -38,22 +39,22 @@ func (d *customerDirectory) SearchByName(ctx context.Context, query string, limi
 	})
 }
 
-func (d *customerDirectory) SearchByEmail(ctx context.Context, emailOrDomain string, limit int) ([]customermatch.CustomerRecord, error) {
+func (d *directory) SearchByEmail(ctx context.Context, emailOrDomain string, limit int) ([]customermatch.CustomerRecord, error) {
 	value := strings.ToLower(strings.TrimSpace(emailOrDomain))
 	if strings.Contains(value, "@") {
 		return d.scan(ctx, d.contains("email", value), limit, func(c *customer.Customer) bool { return strings.EqualFold(c.Email, value) })
 	}
 
 	domain := strings.TrimPrefix(value, "@")
-	if domain == "" || !strings.Contains(domain, ".") || d.isFreeMailDomain(domain) {
+	if domain == "" || !strings.Contains(domain, ".") || isFreeMailDomain(domain) {
 		return nil, ierr.NewError("unsupported email domain").
 			WithHint("Search a company domain, not a free mail provider").
 			Mark(ierr.ErrValidation)
 	}
-	return d.scan(ctx, d.contains("email", "@"+domain), limit, func(c *customer.Customer) bool { return d.companyDomain(c.Email) == domain })
+	return d.scan(ctx, d.contains("email", "@"+domain), limit, func(c *customer.Customer) bool { return CompanyDomain(c.Email) == domain })
 }
 
-func (d *customerDirectory) Get(ctx context.Context, id string) (*customermatch.CustomerRecord, error) {
+func (d *directory) Get(ctx context.Context, id string) (*customermatch.CustomerRecord, error) {
 	resp, err := d.customers.GetCustomer(ctx, id)
 	if err != nil {
 		return nil, err
@@ -66,7 +67,7 @@ func (d *customerDirectory) Get(ctx context.Context, id string) (*customermatch.
 	return &record, nil
 }
 
-func (d *customerDirectory) list(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
+func (d *directory) list(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
 	resp, err := d.customers.GetCustomers(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -82,7 +83,7 @@ func (d *customerDirectory) list(ctx context.Context, filter *types.CustomerFilt
 
 // scan pages through the substring matches and keeps those that pass the exact check, so rows
 // that fail it cannot use up the limit. It reads at most directoryMaxPages pages.
-func (d *customerDirectory) scan(ctx context.Context, cond *types.FilterCondition, limit int, keep func(*customer.Customer) bool) ([]customermatch.CustomerRecord, error) {
+func (d *directory) scan(ctx context.Context, cond *types.FilterCondition, limit int, keep func(*customer.Customer) bool) ([]customermatch.CustomerRecord, error) {
 	out := []customermatch.CustomerRecord{}
 	for page := 0; page < directoryMaxPages; page++ {
 		rows, err := d.list(ctx, &types.CustomerFilter{
@@ -108,7 +109,7 @@ func (d *customerDirectory) scan(ctx context.Context, cond *types.FilterConditio
 	return out, nil
 }
 
-func (d *customerDirectory) record(c *customer.Customer) customermatch.CustomerRecord {
+func (d *directory) record(c *customer.Customer) customermatch.CustomerRecord {
 	return customermatch.CustomerRecord{
 		ID:         c.ID,
 		Name:       c.Name,
@@ -122,7 +123,7 @@ func (d *customerDirectory) record(c *customer.Customer) customermatch.CustomerR
 	}
 }
 
-func (d *customerDirectory) contactName(c *customer.Customer) string {
+func (d *directory) contactName(c *customer.Customer) string {
 	for _, p := range c.ContactPersons {
 		if p != nil && p.IsPrimary {
 			return strings.TrimSpace(p.FirstName + " " + p.LastName)
@@ -134,11 +135,11 @@ func (d *customerDirectory) contactName(c *customer.Customer) string {
 	return ""
 }
 
-func (d *customerDirectory) published(c *customer.Customer) bool {
+func (d *directory) published(c *customer.Customer) bool {
 	return c.Status == "" || c.Status == types.StatusPublished
 }
 
-func (d *customerDirectory) pageQuery(page int) *types.QueryFilter {
+func (d *directory) pageQuery(page int) *types.QueryFilter {
 	q := types.NewDefaultQueryFilter()
 	q.Limit = lo.ToPtr(directoryPageSize)
 	q.Offset = lo.ToPtr(page * directoryPageSize)
@@ -146,7 +147,7 @@ func (d *customerDirectory) pageQuery(page int) *types.QueryFilter {
 	return q
 }
 
-func (d *customerDirectory) contains(field, value string) *types.FilterCondition {
+func (d *directory) contains(field, value string) *types.FilterCondition {
 	return &types.FilterCondition{
 		Field:    lo.ToPtr(field),
 		Operator: lo.ToPtr(types.CONTAINS),
@@ -155,9 +156,9 @@ func (d *customerDirectory) contains(field, value string) *types.FilterCondition
 	}
 }
 
-// normalizeName lowercases a name, drops periods, turns other punctuation into spaces and strips
-// trailing legal suffixes. Letters and digits of every script are kept.
-func (d *customerDirectory) normalizeName(name string) string {
+// NormalizeName lowercases a name, drops periods, turns other punctuation into spaces and strips trailing legal
+// suffixes, so two spellings of one company compare equal. Letters and digits of every script are kept.
+func NormalizeName(name string) string {
 	n := strings.Map(func(r rune) rune {
 		switch {
 		case r == '.':
@@ -169,21 +170,22 @@ func (d *customerDirectory) normalizeName(name string) string {
 		}
 	}, strings.ToLower(name))
 	words := strings.Fields(n)
-	for len(words) > 1 && d.isLegalSuffix(words[len(words)-1]) {
+	for len(words) > 1 && isLegalSuffix(words[len(words)-1]) {
 		words = words[:len(words)-1]
 	}
 	return strings.Join(words, " ")
 }
 
-func (d *customerDirectory) companyDomain(email string) string {
+// CompanyDomain is an email's domain, or "" for a free mail provider.
+func CompanyDomain(email string) string {
 	_, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")
-	if !ok || domain == "" || d.isFreeMailDomain(domain) {
+	if !ok || domain == "" || isFreeMailDomain(domain) {
 		return ""
 	}
 	return domain
 }
 
-func (d *customerDirectory) isFreeMailDomain(domain string) bool {
+func isFreeMailDomain(domain string) bool {
 	switch domain {
 	case "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com",
 		"proton.me", "protonmail.com", "aol.com":
@@ -192,7 +194,7 @@ func (d *customerDirectory) isFreeMailDomain(domain string) bool {
 	return false
 }
 
-func (d *customerDirectory) isLegalSuffix(word string) bool {
+func isLegalSuffix(word string) bool {
 	switch word {
 	case "incorporated", "inc", "llc", "ltd", "limited", "corp", "corporation", "co", "company",
 		"plc", "gmbh", "pvt", "private", "llp", "lp", "sa", "ag", "bv", "pty":

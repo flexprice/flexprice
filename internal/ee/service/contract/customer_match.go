@@ -9,6 +9,7 @@ import (
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/flexprice/flexprice/internal/ee/service/customerdirectory"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -165,20 +166,20 @@ func (c *contractIngestService) checkEvidence(req *customermatch.MatchRequest, r
 func (c *contractIngestService) evidenceHolds(req *customermatch.MatchRequest, record *customermatch.CustomerRecord, evidence string) bool {
 	switch evidence {
 	case customermatch.EvidenceExactName:
-		name := c.directory.normalizeName(req.LegalName)
-		return name != "" && name == c.directory.normalizeName(record.Name)
+		name := customerdirectory.NormalizeName(req.LegalName)
+		return name != "" && name == customerdirectory.NormalizeName(record.Name)
 	case customermatch.EvidenceEmailExact:
 		return req.BillingEmail != "" && strings.EqualFold(req.BillingEmail, record.Email)
 	case customermatch.EvidenceEmailDomain:
-		domain := c.directory.companyDomain(req.BillingEmail)
-		return domain != "" && domain == c.directory.companyDomain(record.Email)
+		domain := customerdirectory.CompanyDomain(req.BillingEmail)
+		return domain != "" && domain == customerdirectory.CompanyDomain(record.Email)
 	case customermatch.EvidenceAddress, customermatch.EvidenceContactPerson:
 		text, stored := req.BillingAddress, record.City
 		if evidence == customermatch.EvidenceContactPerson {
 			text, stored = req.PrimaryContact, record.Contact
 		}
-		want := c.directory.normalizeName(stored)
-		return want != "" && strings.Contains(" "+c.directory.normalizeName(text)+" ", " "+want+" ")
+		want := customerdirectory.NormalizeName(stored)
+		return want != "" && strings.Contains(" "+customerdirectory.NormalizeName(text)+" ", " "+want+" ")
 	case customermatch.EvidenceNameVariant:
 		return true
 	default:
