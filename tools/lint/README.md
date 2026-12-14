@@ -6,8 +6,8 @@ the analyzer here is what makes it stick.
 | Binary | Analyzers | Scope | Make target |
 |---|---|---|---|
 | `tools/bin/loglint` | `loglint` | whole repo, must stay clean | `make lint-ci` |
-| `tools/bin/flexlint` | `loglint` + `codelint` | lines changed since `LINT_BASE` | `make lint-changed` |
-| `tools/bin/changedlines` | filter | keeps `file:line:col:` diagnostics on changed lines | used by `lint-changed` |
+| `tools/bin/flexlint` | `loglint` + `codelint` | loglint on all of `internal/` (the scope `lint-ci` has always had), codelint on lines changed since `LINT_BASE` | `make lint-changed` |
+| `tools/bin/changedlines` | filter | keeps every `LL` finding under `internal/`, `CL` and `cmd/` findings on changed lines, and every compiler error | used by `lint-changed` |
 | golangci-lint (`.golangci.yml`, not in this module) | funlen, gocognit, nestif, revive, nolintlint, gofmt, goimports | lines changed since `LINT_BASE` | `make lint-go` |
 
 `codelint` runs on changed lines only because the code it judges predates the rules.
