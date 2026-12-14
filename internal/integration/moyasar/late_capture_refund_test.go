@@ -40,15 +40,15 @@ func (heldLocker) AcquireLock(context.Context, string, time.Duration) (cache.Loc
 
 type lateCaptureClient struct {
 	MoyasarClient
-	refunds   int
+	refunded  []RefundPaymentRequest
 	refundErr error
 }
 
-func (c *lateCaptureClient) RefundPayment(context.Context, string, int) (*RefundPaymentResponse, error) {
-	c.refunds++
+func (c *lateCaptureClient) RefundPayment(_ context.Context, paymentID string, amount int) (*RefundPaymentResponse, error) {
 	if c.refundErr != nil {
 		return nil, c.refundErr
 	}
+	c.refunded = append(c.refunded, RefundPaymentRequest{PaymentID: paymentID, Amount: amount})
 	return &RefundPaymentResponse{ID: "rfnd_1"}, nil
 }
 
@@ -84,13 +84,15 @@ func (p *lateCapturePayments) RecordAttempt(context.Context, string, dto.RecordA
 }
 
 func TestRefundLateCapturedPayment(t *testing.T) {
+	fullRefund := []RefundPaymentRequest{{PaymentID: "mpay_1"}} // no amount refunds it in full
+
 	tests := []struct {
 		name          string
 		status        types.PaymentStatus
 		gatewayStatus string
 		refunded      int
 		locker        cache.Locker
-		wantRefunds   int
+		wantRefunded  []RefundPaymentRequest
 		wantUpdates   []types.PaymentStatus
 		wantStatus    types.PaymentStatus
 		wantRefundID  string
@@ -100,7 +102,7 @@ func TestRefundLateCapturedPayment(t *testing.T) {
 			status:        types.PaymentStatusPending,
 			gatewayStatus: "paid",
 			locker:        grantingLocker{},
-			wantRefunds:   1,
+			wantRefunded:  fullRefund,
 			wantUpdates:   []types.PaymentStatus{types.PaymentStatusSucceeded, types.PaymentStatusRefunded},
 			wantStatus:    types.PaymentStatusRefunded,
 			wantRefundID:  "rfnd_1",
@@ -110,7 +112,7 @@ func TestRefundLateCapturedPayment(t *testing.T) {
 			status:        types.PaymentStatusSucceeded,
 			gatewayStatus: "paid",
 			locker:        grantingLocker{},
-			wantRefunds:   1,
+			wantRefunded:  fullRefund,
 			wantUpdates:   []types.PaymentStatus{types.PaymentStatusRefunded},
 			wantStatus:    types.PaymentStatusRefunded,
 			wantRefundID:  "rfnd_1",
@@ -120,7 +122,7 @@ func TestRefundLateCapturedPayment(t *testing.T) {
 			status:        types.PaymentStatusFailed,
 			gatewayStatus: "paid",
 			locker:        grantingLocker{},
-			wantRefunds:   1,
+			wantRefunded:  fullRefund,
 			wantStatus:    types.PaymentStatusFailed,
 			wantRefundID:  "rfnd_1",
 		},
@@ -158,7 +160,7 @@ func TestRefundLateCapturedPayment(t *testing.T) {
 
 			require.NoError(t, svc.RefundLateCapturedPayment(context.Background(), "pay_fp", payment, payments))
 
-			assert.Equal(t, tt.wantRefunds, client.refunds)
+			assert.Equal(t, tt.wantRefunded, client.refunded)
 			assert.Equal(t, tt.wantUpdates, payments.updates)
 			assert.Equal(t, tt.wantStatus, payments.status)
 			assert.Equal(t, tt.wantRefundID, payments.metadata["moyasar_refund_id"])
