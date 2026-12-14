@@ -21307,143 +21307,10 @@
         ]
       }
     },
-    "/workflow-actions": {
-      "get": {
-        "tags": [
-          "Workflow Actions"
-        ],
-        "summary": "List workflow actions",
-        "description": "Use when building the workflow editor palette: every action and control step a workflow can use, with its kind, category and version.",
-        "operationId": "listWorkflowActions",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListWorkflowActionsResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Workflows are not enabled for this environment",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ]
-      }
-    },
-    "/workflow-actions/{name}": {
-      "get": {
-        "tags": [
-          "Workflow Actions"
-        ],
-        "summary": "Get workflow action",
-        "description": "Use when rendering a step's form: the action's input and output JSON Schemas. x-entity marks a field filled from an entity list and x-format currency marks a currency field.",
-        "operationId": "getWorkflowAction",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "description": "Action name",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "version",
-            "in": "query",
-            "description": "Action version (default 1)",
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowActionSchemaResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Workflows are not enabled for this environment",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Workflow action not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/errors.ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "ApiKeyAuth": []
-          }
-        ]
-      }
-    },
     "/workflow-definitions": {
       "get": {
         "tags": [
-          "Workflow Definitions"
+          "Workflow"
         ],
         "summary": "List workflow definitions",
         "description": "Use when listing the environment's workflows, each with its current version number. Definitions are not included; get a workflow by id for its definition.",
@@ -21593,7 +21460,7 @@
       },
       "post": {
         "tags": [
-          "Workflow Definitions"
+          "Workflow"
         ],
         "summary": "Create workflow definition",
         "description": "Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every problem in details.errors.",
@@ -21672,7 +21539,7 @@
     "/workflow-definitions/lookup/{lookup_key}": {
       "get": {
         "tags": [
-          "Workflow Definitions"
+          "Workflow"
         ],
         "summary": "Get workflow definition by lookup key",
         "description": "Use when you know a workflow's lookup key (for example migrate-to-pro) and need the workflow and its current definition. Archived workflows are not found.",
@@ -21740,7 +21607,7 @@
     "/workflow-definitions/{id}": {
       "get": {
         "tags": [
-          "Workflow Definitions"
+          "Workflow"
         ],
         "summary": "Get workflow definition",
         "description": "Use when you need a workflow and its current definition, for example to open it in the builder.",
@@ -21806,7 +21673,7 @@
       },
       "put": {
         "tags": [
-          "Workflow Definitions"
+          "Workflow"
         ],
         "summary": "Update workflow definition",
         "description": "Use when changing a workflow. Send the name and the whole definition; they are validated and saved as a new version, which new runs use at once. Runs already started keep their version.",
@@ -21904,7 +21771,7 @@
       },
       "delete": {
         "tags": [
-          "Workflow Definitions"
+          "Workflow"
         ],
         "summary": "Delete workflow definition",
         "description": "Use when retiring a workflow. The workflow is archived: new runs are refused, runs in flight finish, and its lookup key can be used by a new workflow.",
@@ -21972,7 +21839,7 @@
     "/workflow-definitions/{id}/versions/{version}": {
       "get": {
         "tags": [
-          "Workflow Definitions"
+          "Workflow"
         ],
         "summary": "Get workflow definition version",
         "description": "Use when you need the definition of one saved version of a workflow, for example the version a run executed.",
@@ -22030,6 +21897,139 @@
           },
           "404": {
             "description": "Workflow or version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/workflow-actions": {
+      "get": {
+        "tags": [
+          "Workflow Actions"
+        ],
+        "summary": "List workflow actions",
+        "description": "Use when building the workflow editor palette: every action and control step a workflow can use, with its kind, category and version.",
+        "operationId": "listWorkflowActions",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWorkflowActionsResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are not enabled for this environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/workflow-actions/{name}": {
+      "get": {
+        "tags": [
+          "Workflow Actions"
+        ],
+        "summary": "Get workflow action",
+        "description": "Use when rendering a step's form: the action's input and output JSON Schemas. x-entity marks a field filled from an entity list and x-format currency marks a currency field.",
+        "operationId": "getWorkflowAction",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Action name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Action version (default 1)",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowActionSchemaResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workflows are not enabled for this environment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Workflow action not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -41665,14 +41665,14 @@
           }
         },
         "enum": [
-          "604800000000000",
           "3600000000000",
-          "7200000000000"
+          "7200000000000",
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
           "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout"
+          "ExportWorkflowTimeout",
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },

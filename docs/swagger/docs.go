@@ -19468,7 +19468,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "List workflow definitions",
                 "operationId": "listWorkflowDefinitions",
@@ -19583,7 +19583,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Create workflow definition",
                 "operationId": "createWorkflowDefinition",
@@ -19644,7 +19644,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Get workflow definition by lookup key",
                 "operationId": "getWorkflowDefinitionByLookupKey",
@@ -19697,7 +19697,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Get workflow definition",
                 "operationId": "getWorkflowDefinition",
@@ -19751,7 +19751,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Update workflow definition",
                 "operationId": "updateWorkflowDefinition",
@@ -19823,7 +19823,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Delete workflow definition",
                 "operationId": "deleteWorkflowDefinition",
@@ -19876,7 +19876,7 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Get workflow definition version",
                 "operationId": "getWorkflowDefinitionVersion",
@@ -40367,9 +40367,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
                 3600000000000,
-                7200000000000
+                7200000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -40380,9 +40380,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "ExportWorkflowTimeout",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {

@@ -19464,7 +19464,7 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "List workflow definitions",
                 "operationId": "listWorkflowDefinitions",
@@ -19579,7 +19579,7 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Create workflow definition",
                 "operationId": "createWorkflowDefinition",
@@ -19640,7 +19640,7 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Get workflow definition by lookup key",
                 "operationId": "getWorkflowDefinitionByLookupKey",
@@ -19693,7 +19693,7 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Get workflow definition",
                 "operationId": "getWorkflowDefinition",
@@ -19747,7 +19747,7 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Update workflow definition",
                 "operationId": "updateWorkflowDefinition",
@@ -19819,7 +19819,7 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Delete workflow definition",
                 "operationId": "deleteWorkflowDefinition",
@@ -19872,7 +19872,7 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Workflow Definitions"
+                    "Workflow"
                 ],
                 "summary": "Get workflow definition version",
                 "operationId": "getWorkflowDefinitionVersion",
@@ -39315,9 +39315,9 @@
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
                 3600000000000,
-                7200000000000
+                7200000000000,
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -39328,9 +39328,9 @@
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "ExportWorkflowTimeout",
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {

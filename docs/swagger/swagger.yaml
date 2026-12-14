@@ -14576,9 +14576,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 3600000000000
     - 7200000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14586,9 +14586,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -33322,7 +33322,7 @@ paths:
       - ApiKeyAuth: []
       summary: List workflow definitions
       tags:
-      - Workflow Definitions
+      - Workflow
     post:
       consumes:
       - application/json
@@ -33365,7 +33365,7 @@ paths:
       - ApiKeyAuth: []
       summary: Create workflow definition
       tags:
-      - Workflow Definitions
+      - Workflow
   /workflow-definitions/{id}:
     delete:
       description: 'Use when retiring a workflow. The workflow is archived: new runs
@@ -33401,7 +33401,7 @@ paths:
       - ApiKeyAuth: []
       summary: Delete workflow definition
       tags:
-      - Workflow Definitions
+      - Workflow
     get:
       description: Use when you need a workflow and its current definition, for example
         to open it in the builder.
@@ -33435,7 +33435,7 @@ paths:
       - ApiKeyAuth: []
       summary: Get workflow definition
       tags:
-      - Workflow Definitions
+      - Workflow
     put:
       consumes:
       - application/json
@@ -33486,7 +33486,7 @@ paths:
       - ApiKeyAuth: []
       summary: Update workflow definition
       tags:
-      - Workflow Definitions
+      - Workflow
   /workflow-definitions/{id}/versions/{version}:
     get:
       description: Use when you need the definition of one saved version of a workflow,
@@ -33530,7 +33530,7 @@ paths:
       - ApiKeyAuth: []
       summary: Get workflow definition version
       tags:
-      - Workflow Definitions
+      - Workflow
   /workflow-definitions/lookup/{lookup_key}:
     get:
       description: Use when you know a workflow's lookup key (for example migrate-to-pro)
@@ -33566,7 +33566,7 @@ paths:
       - ApiKeyAuth: []
       summary: Get workflow definition by lookup key
       tags:
-      - Workflow Definitions
+      - Workflow
   /workflows/search:
     post:
       consumes:
