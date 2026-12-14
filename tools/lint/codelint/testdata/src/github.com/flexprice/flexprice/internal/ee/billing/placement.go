@@ -43,3 +43,15 @@ func usesMethod(status types.ReminderStatus, limit int) bool {
 func filterArgumentIsFine(status types.ReminderStatus) types.Filter {
 	return types.Filter{Statuses: []types.ReminderStatus{status}}
 }
+
+var openStatuses = []types.ReminderStatus{ // want "CL008: `openStatuses` is a set of types.ReminderStatus values; put it beside the type in internal/types, as a predicate method on the type or an exported var there \\(lines 47-50\\)"
+	types.ReminderStatusPending,
+	types.ReminderStatusHeld,
+}
+
+func usesMultilineInlineSet(status types.ReminderStatus, limit int) bool {
+	return limit > 0 && lo.Contains([]types.ReminderStatus{ // want "CL008: inline set of types.ReminderStatus values; ask the type \\(`v.IsSomething\\(\\)`\\) or name the set beside it in internal/types \\(lines 53-56\\)"
+		types.ReminderStatusPending,
+		types.ReminderStatusHeld,
+	}, status)
+}

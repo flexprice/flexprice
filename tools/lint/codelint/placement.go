@@ -83,7 +83,7 @@ func (c *checker) checkEnumSets(decl *ast.GenDecl) {
 			if enum == nil {
 				continue
 			}
-			c.report(value.Names[0].Pos(), codePlacement, "`%s` is a set of %s values; put it beside the type in internal/types, as a predicate method on the type or an exported var there", value.Names[0].Name, enumName(enum))
+			c.reportRange(value.Names[0].Pos(), lit.End()-1, codePlacement, "`%s` is a set of %s values; put it beside the type in internal/types, as a predicate method on the type or an exported var there", value.Names[0].Name, enumName(enum))
 		}
 	}
 }
@@ -106,7 +106,7 @@ func (c *checker) checkInlineEnumSet(call *ast.CallExpr) {
 	if enum == nil {
 		return
 	}
-	c.report(lit.Pos(), codePlacement, "inline set of %s values; ask the type (`v.IsSomething()`) or name the set beside it in internal/types", enumName(enum))
+	c.reportRange(lit.Pos(), lit.End()-1, codePlacement, "inline set of %s values; ask the type (`v.IsSomething()`) or name the set beside it in internal/types", enumName(enum))
 }
 
 // enumType returns the named type when t is a string or integer type declared
