@@ -237,7 +237,7 @@ func (h *Handler) handleInvoicePaid(ctx context.Context, conn *domainconn.Connec
 		return err
 	}
 
-	if err := deps.InvoiceService.ReconcilePaymentStatus(ctx, mapping.EntityID, types.PaymentStatusSucceeded, &amount); err != nil {
+	if err := deps.InvoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: mapping.EntityID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &amount}); err != nil {
 		h.logger.Error(ctx, "zoho webhook: ReconcilePaymentStatus failed",
 			"error", err,
 			"invoice_id", mapping.EntityID,

@@ -1080,6 +1080,15 @@ func (r *UpdatePaymentStatusRequest) Validate() error {
 	return nil
 }
 
+// ReconcilePaymentStatusRequest is a payment reported against an invoice.
+type ReconcilePaymentStatusRequest struct {
+	InvoiceID     string              `json:"invoice_id"`
+	PaymentStatus types.PaymentStatus `json:"payment_status"`
+	Amount        *decimal.Decimal    `json:"amount,omitempty"`
+	// PaidAt defaults to now.
+	PaidAt *time.Time `json:"paid_at,omitempty"`
+}
+
 // UpdateInvoiceRequest represents the request payload for updating an invoice
 type UpdateInvoiceRequest struct {
 	// invoice_pdf_url is the URL where customers can download the PDF version of this invoice

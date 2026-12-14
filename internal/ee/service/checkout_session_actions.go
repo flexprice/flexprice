@@ -572,5 +572,5 @@ func (s *checkoutSessionService) finalizeCheckoutInvoiceAndPayment(
 			"payment_id", paymentID, "error", err)
 	}
 
-	return invSvc.ReconcilePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, nil)
+	return invSvc.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded})
 }

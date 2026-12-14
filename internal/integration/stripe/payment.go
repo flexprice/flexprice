@@ -1167,7 +1167,7 @@ func (s *PaymentService) ReconcilePaymentWithInvoice(ctx context.Context, paymen
 		"new_payment_status", newPaymentStatus,
 	)
 
-	err = invoiceService.ReconcilePaymentStatus(ctx, payment.DestinationID, newPaymentStatus, &paymentAmount)
+	err = invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: payment.DestinationID, PaymentStatus: newPaymentStatus, Amount: &paymentAmount})
 	if err != nil {
 		s.logger.Error(ctx, "failed to update invoice payment status during reconciliation",
 			"error", err,
@@ -1953,7 +1953,7 @@ func (s *PaymentService) reconcileInvoiceWithExternalPayment(ctx context.Context
 		"new_payment_status", newPaymentStatus)
 
 	// Use the existing ReconcilePaymentStatus method with calculated status
-	err = invoiceService.ReconcilePaymentStatus(ctx, invoiceID, newPaymentStatus, &paymentAmount)
+	err = invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: newPaymentStatus, Amount: &paymentAmount})
 	if err != nil {
 		s.logger.Error(ctx, "failed to update invoice payment status",
 			"error", err,
