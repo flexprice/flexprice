@@ -120,11 +120,6 @@ func RequestHash(v string) predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldEQ(FieldRequestHash, v))
 }
 
-// ConcurrencyValue applies equality check predicate on the "concurrency_value" field. It's identical to ConcurrencyValueEQ.
-func ConcurrencyValue(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEQ(FieldConcurrencyValue, v))
-}
-
 // RunStatus applies equality check predicate on the "run_status" field. It's identical to RunStatusEQ.
 func RunStatus(v types.WorkflowRunStatus) predicate.WorkflowRun {
 	vc := string(v)
@@ -864,81 +859,6 @@ func InputIsNil() predicate.WorkflowRun {
 // InputNotNil applies the NotNil predicate on the "input" field.
 func InputNotNil() predicate.WorkflowRun {
 	return predicate.WorkflowRun(sql.FieldNotNull(FieldInput))
-}
-
-// ConcurrencyValueEQ applies the EQ predicate on the "concurrency_value" field.
-func ConcurrencyValueEQ(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEQ(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueNEQ applies the NEQ predicate on the "concurrency_value" field.
-func ConcurrencyValueNEQ(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNEQ(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueIn applies the In predicate on the "concurrency_value" field.
-func ConcurrencyValueIn(vs ...string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldIn(FieldConcurrencyValue, vs...))
-}
-
-// ConcurrencyValueNotIn applies the NotIn predicate on the "concurrency_value" field.
-func ConcurrencyValueNotIn(vs ...string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNotIn(FieldConcurrencyValue, vs...))
-}
-
-// ConcurrencyValueGT applies the GT predicate on the "concurrency_value" field.
-func ConcurrencyValueGT(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldGT(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueGTE applies the GTE predicate on the "concurrency_value" field.
-func ConcurrencyValueGTE(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldGTE(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueLT applies the LT predicate on the "concurrency_value" field.
-func ConcurrencyValueLT(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldLT(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueLTE applies the LTE predicate on the "concurrency_value" field.
-func ConcurrencyValueLTE(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldLTE(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueContains applies the Contains predicate on the "concurrency_value" field.
-func ConcurrencyValueContains(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldContains(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueHasPrefix applies the HasPrefix predicate on the "concurrency_value" field.
-func ConcurrencyValueHasPrefix(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldHasPrefix(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueHasSuffix applies the HasSuffix predicate on the "concurrency_value" field.
-func ConcurrencyValueHasSuffix(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldHasSuffix(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueIsNil applies the IsNil predicate on the "concurrency_value" field.
-func ConcurrencyValueIsNil() predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldIsNull(FieldConcurrencyValue))
-}
-
-// ConcurrencyValueNotNil applies the NotNil predicate on the "concurrency_value" field.
-func ConcurrencyValueNotNil() predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldNotNull(FieldConcurrencyValue))
-}
-
-// ConcurrencyValueEqualFold applies the EqualFold predicate on the "concurrency_value" field.
-func ConcurrencyValueEqualFold(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldEqualFold(FieldConcurrencyValue, v))
-}
-
-// ConcurrencyValueContainsFold applies the ContainsFold predicate on the "concurrency_value" field.
-func ConcurrencyValueContainsFold(v string) predicate.WorkflowRun {
-	return predicate.WorkflowRun(sql.FieldContainsFold(FieldConcurrencyValue, v))
 }
 
 // RunStatusEQ applies the EQ predicate on the "run_status" field.

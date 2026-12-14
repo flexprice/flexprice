@@ -4073,7 +4073,6 @@ var (
 		{Name: "idempotency_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "request_hash", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(64)"}},
 		{Name: "input", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
-		{Name: "concurrency_value", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "run_status", Type: field.TypeString, Default: "queued", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "output", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "failed_step_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -4098,11 +4097,6 @@ var (
 				Name:    "idx_workflow_runs_tenant_env_definition_created",
 				Unique:  false,
 				Columns: []*schema.Column{WorkflowRunsColumns[1], WorkflowRunsColumns[7], WorkflowRunsColumns[8], WorkflowRunsColumns[3]},
-			},
-			{
-				Name:    "idx_workflow_runs_tenant_env_definition_concurrency_status",
-				Unique:  false,
-				Columns: []*schema.Column{WorkflowRunsColumns[1], WorkflowRunsColumns[7], WorkflowRunsColumns[8], WorkflowRunsColumns[13], WorkflowRunsColumns[14]},
 			},
 			{
 				Name:    "idx_workflow_runs_tenant_env_created",

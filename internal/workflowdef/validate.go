@@ -90,16 +90,6 @@ func (v *definitionValidator) checkShape() {
 		}
 	}
 
-	if c := v.def.Concurrency; c != nil {
-		ref, err := ParseRef(c.Key.Ref)
-		switch {
-		case !c.Key.IsRef() || c.Key.Or != nil || err != nil || ref.Input == "":
-			v.addError("concurrency.key", "must be a reference to a run input.")
-		case !v.inputDeclared(ref.Input):
-			v.addError("concurrency.key", fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
-		}
-	}
-
 	if len(v.def.Steps) == 0 {
 		v.addError("steps", "must have at least one step.")
 	}
