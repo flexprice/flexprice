@@ -426,7 +426,8 @@ billing:
   dashboard_url: ""
   # stripe, razorpay, chargebee or moyasar; must be connected on the billing tenant.
   payment_provider: "stripe"
-  # Currency tenants are billed in; the plans' prices must be in it (FLEXPRICE_BILLING_CURRENCY=sar)
+  # Currency tenants are billed in; the plans' prices must be in it (FLEXPRICE_BILLING_CURRENCY=sar).
+  # The usage push converts invoice value to it, which needs a usd rate for it on the billing tenant.
   currency: "usd"
   usage_lookback_hours: 6
   # Zapier catch hook for self-billing Slack alerts (FLEXPRICE_BILLING_ZAPIER_WEBHOOK_URL)

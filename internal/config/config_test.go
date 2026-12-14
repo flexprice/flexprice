@@ -209,6 +209,22 @@ func TestBillingConfig_CheckoutProvider(t *testing.T) {
 func TestBillingConfig_BillingCurrency(t *testing.T) {
 	assert.Equal(t, "usd", BillingConfig{}.BillingCurrency())
 	assert.Equal(t, "sar", BillingConfig{Currency: "SAR"}.BillingCurrency())
+
+	tests := []struct {
+		name    string
+		cfg     BillingConfig
+		wantErr bool
+	}{
+		{"empty_means_usd", BillingConfig{Enabled: true}, false},
+		{"known", BillingConfig{Enabled: true, Currency: "SAR"}, false},
+		{"unknown", BillingConfig{Enabled: true, Currency: "srr"}, true},
+		{"ignored_when_disabled", BillingConfig{Currency: "srr"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantErr, tt.cfg.validateCurrency() != nil)
+		})
+	}
 }
 
 func TestBillingConfig_UsageLookback(t *testing.T) {
