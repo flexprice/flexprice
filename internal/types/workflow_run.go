@@ -46,9 +46,9 @@ type WorkflowRunError struct {
 
 // WorkflowStepResult is the recorded outcome of one step.
 type WorkflowStepResult struct {
-	Status string            `json:"status"`
-	Output map[string]any    `json:"output,omitempty"`
-	Error  *WorkflowRunError `json:"error,omitempty"`
+	Status string                 `json:"status"`
+	Output map[string]interface{} `json:"output,omitempty"`
+	Error  *WorkflowRunError      `json:"error,omitempty"`
 }
 
 // WorkflowRunOutput maps step id to its result.
