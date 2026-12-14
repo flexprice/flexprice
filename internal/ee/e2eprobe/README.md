@@ -236,7 +236,7 @@ line; the numbers and ids behind it; and the tenant and environment last.
 | `:rotating_light: FAILING · usage · taxed · staging-mumbai` | the product answered wrong past the thresholds; needs engineering |
 | `:fire: API ERRORS · staging-mumbai` | the region-level rollup: the API is erroring or unreachable |
 | `:white_check_mark: RECOVERED · usage · taxed · staging-mumbai · after 1h35m` | the next pass of a binding that paged |
-| `:clipboard: STARTED · staging-mumbai · 2026-12-08 04:10 UTC` | once every binding has run after a start: totals, setup needs with their fix, skipping bindings with reasons |
+| `:clipboard: STARTED · staging-mumbai · 2026-12-08 04:10 UTC` | once every binding has run after a start: totals, setup needs with their fix, and how many bindings skip per scenario (reasons are on the dashboard) |
 | `:clipboard: DIGEST · staging-mumbai · 2026-12-09 04:10 UTC` | every `digest.every` after the startup report: the same, plus open incidents by severity |
 | `:hourglass_flowing_sand: STILL OPEN · staging-mumbai · 3 incidents` | only with `renotify_every` set: one reminder per window listing every open failure |
 
