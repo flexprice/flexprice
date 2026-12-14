@@ -246,6 +246,16 @@ func (s *subscriptionModificationService) resolveLineItemChangeMod(
 		if err != nil {
 			return nil, err
 		}
+		// Checkout completion replays a modification accepted before payment.
+		if !allowAlreadyApplied {
+			bounds, err := getPriceOverrideRange(ctx, sp)
+			if err != nil {
+				return nil, err
+			}
+			if err := validatePriceOverrideRange(bounds, oldPrice, override, newPriceReq); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	if updatedQuantity == nil && newPriceReq == nil {

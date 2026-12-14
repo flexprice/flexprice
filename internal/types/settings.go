@@ -96,12 +96,20 @@ type DefaultSettingValue struct {
 	Description  string                 `json:"description"`
 }
 
-// SubscriptionConfig represents the configuration for subscription auto-cancellation
+// SubscriptionConfig holds environment defaults and rules for subscriptions.
 type SubscriptionConfig struct {
 	GracePeriodDays         int  `json:"grace_period_days" validate:"required,min=1"`
 	AutoCancellationEnabled bool `json:"auto_cancellation_enabled"`
 	// PauseGracePeriodDays cancels a paused subscription not resumed within these days, capped at the period end. Unset cancels at the period end.
-	PauseGracePeriodDays *int `json:"pause_grace_period_days,omitempty" validate:"omitempty,min=1"`
+	PauseGracePeriodDays *int                `json:"pause_grace_period_days,omitempty" validate:"omitempty,min=1"`
+	PriceOverrideRange   *PriceOverrideRange `json:"price_override_range,omitempty"`
+}
+
+// PriceOverrideRange bounds new subscription charge overrides in the environment.
+type PriceOverrideRange struct {
+	Enabled   bool             `json:"enabled"`
+	MinAmount *decimal.Decimal `json:"min_amount,omitempty" swaggertype:"string"`
+	MaxAmount *decimal.Decimal `json:"max_amount,omitempty" swaggertype:"string"`
 }
 
 // SettingsOverride holds the environment settings a customer or subscription overrides; unset fields inherit.
@@ -117,7 +125,33 @@ type SubscriptionConfigOverride struct {
 
 // Validate implements SettingConfig interface
 func (c SubscriptionConfig) Validate() error {
-	return validator.ValidateRequest(c)
+	if err := validator.ValidateRequest(c); err != nil {
+		return err
+	}
+	return c.PriceOverrideRange.Validate()
+}
+
+// Validate checks that configured bounds are non-negative, ordered, and present when enabled.
+func (r *PriceOverrideRange) Validate() error {
+	if r == nil {
+		return nil
+	}
+	if r.Enabled && (r.MinAmount == nil || r.MaxAmount == nil) {
+		return ierr.NewError("price override range requires both bounds").
+			WithHint("Enter both a minimum and a maximum to enable the price override range").
+			Mark(ierr.ErrValidation)
+	}
+	if (r.MinAmount != nil && r.MinAmount.IsNegative()) || (r.MaxAmount != nil && r.MaxAmount.IsNegative()) {
+		return ierr.NewError("price override range bounds cannot be negative").
+			WithHint("Enter non-negative amounts for the price override range").
+			Mark(ierr.ErrValidation)
+	}
+	if r.MinAmount != nil && r.MaxAmount != nil && r.MinAmount.GreaterThan(*r.MaxAmount) {
+		return ierr.NewError("price override range minimum exceeds maximum").
+			WithHint("Enter a maximum override amount at least as large as the minimum").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }
 
 // InvoicePDFConfig represents configuration for invoice PDF generation
@@ -888,7 +922,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		SettingKeySubscriptionConfig: {
 			Key:          SettingKeySubscriptionConfig,
 			DefaultValue: subscriptionConfigMap,
-			Description:  "Default configuration for subscription auto-cancellation (grace period and enabled flag)",
+			Description:  "Environment configuration for subscription cancellation and charge override limits",
 		},
 		SettingKeyInvoicePDFConfig: {
 			Key:          SettingKeyInvoicePDFConfig,

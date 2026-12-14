@@ -7279,6 +7279,120 @@ func (s *SubscriptionServiceSuite) TestFilterLineItemsWithEndDate() {
 	}
 }
 
+func (s *SubscriptionServiceSuite) setPriceOverrideRange(enabled bool) {
+	_, err := NewSettingsService(s.service.(*subscriptionService).ServiceParams).UpdateSettingByKey(s.GetContext(), types.SettingKeySubscriptionConfig, &dto.UpdateSettingRequest{
+		Value: map[string]interface{}{
+			"price_override_range": map[string]interface{}{"enabled": enabled, "min_amount": "10.01", "max_amount": "20.02"},
+		},
+	})
+	s.Require().NoError(err)
+}
+
+func (s *SubscriptionServiceSuite) TestSubscriptionPriceOverrideRange() {
+	ctx := s.GetContext()
+	createSubscription := func(overrides ...dto.OverrideLineItemRequest) error {
+		_, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+			CustomerID:         s.testData.customer.ID,
+			PlanID:             s.testData.plan.ID,
+			Currency:           "usd",
+			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+			BillingPeriodCount: 1,
+			BillingCycle:       types.BillingCycleAnniversary,
+			SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
+				OverrideLineItems: overrides,
+			},
+		})
+		return err
+	}
+	overrideAmount := func(amount string) error {
+		return createSubscription(dto.OverrideLineItemRequest{
+			PriceID: s.testData.prices.storage.ID,
+			Amount:  lo.ToPtr(decimal.RequireFromString(amount)),
+		})
+	}
+	overrideTier := func(unitAmount, flatAmount string) error {
+		return createSubscription(dto.OverrideLineItemRequest{
+			PriceID: s.testData.prices.apiCalls.ID,
+			Tiers: []dto.CreatePriceTier{{
+				UnitAmount: decimal.RequireFromString(unitAmount),
+				FlatAmount: lo.ToPtr(decimal.RequireFromString(flatAmount)),
+			}},
+		})
+	}
+
+	s.setPriceOverrideRange(true)
+	s.NoError(createSubscription())
+	s.ErrorContains(overrideAmount("10.00999999"), "outside the price override range")
+	s.ErrorContains(overrideAmount("20.02000001"), "outside the price override range")
+	s.NoError(overrideAmount("10.01"))
+	s.NoError(overrideAmount("20.02"))
+	s.ErrorContains(overrideTier("10", "0"), "outside the price override range")
+	s.ErrorContains(overrideTier("10.01", "20.03"), "outside the price override range")
+	s.NoError(overrideTier("10.01", "0"))
+
+	s.setPriceOverrideRange(false)
+	s.NoError(overrideAmount("20.02000001"))
+}
+
+func (s *SubscriptionServiceSuite) TestSubscriptionPhasePriceOverrideRange() {
+	ctx := s.GetContext()
+	s.setPriceOverrideRange(true)
+
+	start := time.Now().Truncate(time.Second)
+	phaseOverride := dto.OverrideLineItemRequest{
+		PriceID: s.testData.prices.fixedMonthly.ID,
+		Amount:  lo.ToPtr(decimal.RequireFromString("20.03")),
+	}
+	phasedRequest := dto.CreateSubscriptionRequest{
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+		SubscriptionCreationConfig: dto.SubscriptionCreationConfig{
+			Phases: []dto.SubscriptionPhaseCreateRequest{{
+				StartDate:         start,
+				OverrideLineItems: []dto.OverrideLineItemRequest{phaseOverride},
+			}},
+		},
+	}
+	_, err := s.service.CreateSubscription(ctx, phasedRequest)
+	s.Require().ErrorContains(err, "outside the price override range")
+
+	secondPhaseStart := start.AddDate(0, 1, 0)
+	phasedRequest.Phases[0].EndDate = &secondPhaseStart
+	phasedRequest.Phases[0].OverrideLineItems[0].Amount = lo.ToPtr(decimal.RequireFromString("10.01"))
+	phasedRequest.Phases = append(phasedRequest.Phases, dto.SubscriptionPhaseCreateRequest{
+		StartDate:         secondPhaseStart,
+		OverrideLineItems: []dto.OverrideLineItemRequest{phaseOverride},
+	})
+	subscriptionFilter := types.NewNoLimitSubscriptionFilter()
+	subscriptionFilter.CustomerID = phasedRequest.CustomerID
+	before, err := s.GetStores().SubscriptionRepo.List(ctx, subscriptionFilter)
+	s.Require().NoError(err)
+	_, err = s.service.CreateSubscription(ctx, phasedRequest)
+	s.Require().ErrorContains(err, "outside the price override range")
+	after, err := s.GetStores().SubscriptionRepo.List(ctx, subscriptionFilter)
+	s.Require().NoError(err)
+	s.Len(after, len(before))
+
+	phasedRequest.Phases[1].OverrideLineItems[0].Amount = lo.ToPtr(decimal.RequireFromString("20.02"))
+	created, err := s.service.CreateSubscription(ctx, phasedRequest)
+	s.Require().NoError(err)
+	items, err := s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, created.Subscription)
+	s.Require().NoError(err)
+	amountsByStart := make(map[time.Time]string)
+	for _, item := range items {
+		override, err := s.GetStores().PriceRepo.Get(ctx, item.PriceID)
+		s.Require().NoError(err)
+		if override.ParentPriceID == phaseOverride.PriceID {
+			amountsByStart[item.StartDate.UTC()] = override.Amount.String()
+		}
+	}
+	s.Equal(map[time.Time]string{start.UTC(): "10.01", secondPhaseStart.UTC(): "20.02"}, amountsByStart)
+}
+
 func (s *SubscriptionServiceSuite) TestCreateSubscriptionWithPriceOverrides() {
 	// Test cases for price overrides functionality
 	testCases := []struct {
