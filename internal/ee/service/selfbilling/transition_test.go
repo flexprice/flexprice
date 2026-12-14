@@ -170,6 +170,43 @@ func TestUpdateTenantStatus_NotActiveLeavesProductionLocked(t *testing.T) {
 	assert.Equal(t, 0, productionEnvs(t, d, "t1"))
 }
 
+// staleGetByIDTenantStore returns a cached snapshot from GetByID while GetForUpdate reads the latest store row,
+// mirroring another pod whose L1 cache still holds pre-activation status after admin activated the tenant.
+type staleGetByIDTenantStore struct {
+	*testutil.InMemoryTenantStore
+	cached *tenant.Tenant
+}
+
+func (s *staleGetByIDTenantStore) GetByID(_ context.Context, _ string) (*tenant.Tenant, error) {
+	return s.cached, nil
+}
+
+func TestUpdateTenantStatus_StaleReadNeverSuspendsActiveTenant(t *testing.T) {
+	fc := newFakeClient()
+	s, d := newTestService(fc)
+	sink := newAlertSink(t, s)
+	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
+	stale := &tenant.Tenant{
+		ID:             "t1",
+		Name:           "t1",
+		Status:         types.StatusPublished,
+		InternalStatus: types.TenantInternalStatusTrialing,
+	}
+	s.TenantRepo = &staleGetByIDTenantStore{InMemoryTenantStore: d.tenants, cached: stale}
+	fc.summaries["us:t1"] = &remoteSummary{
+		subscription: &remoteSubscription{id: "sub_us:t1", status: types.SubscriptionStatusIncomplete},
+	}
+
+	got, err := s.Summary(tenantCtx("t1"), "t1")
+	require.NoError(t, err)
+	assert.Equal(t, types.TenantInternalStatusActive, got.Status)
+
+	stored, err := d.tenants.GetForUpdate(context.Background(), "t1")
+	require.NoError(t, err)
+	assert.Equal(t, types.TenantInternalStatusActive, stored.InternalStatus)
+	assert.Empty(t, sink.waitFor(t, 0))
+}
+
 func TestUpdateTenantStatus_Alerts(t *testing.T) {
 	sub := func(status types.SubscriptionStatus) *remoteSubscription {
 		return &remoteSubscription{id: "sub_us:t1", status: status}
@@ -264,6 +301,36 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Equal(t, alertTenantActivated, alerts[0].Event)
 		assert.Equal(t, trialing, alerts[0].FromStatus)
 		assert.Equal(t, active, alerts[0].ToStatus)
+	})
+
+	t.Run("trialing to active activates incomplete remote subscription on retry", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_inc", planID: "plan_1", status: types.SubscriptionStatusIncomplete}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", trialing)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
+		require.NoError(t, err)
+		assert.Equal(t, active, got.InternalStatus)
+		assert.Empty(t, fc.activatedSubs)
+		assert.Equal(t, []string{"sub_inc"}, fc.activatedExistingSubs)
+		assert.Equal(t, types.SubscriptionStatusActive, fc.subs["us:t1"].status)
+		assert.Equal(t, 1, productionEnvs(t, d, "t1"))
+	})
+
+	t.Run("suspended to active activates incomplete remote subscription", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_inc", planID: "plan_1", status: types.SubscriptionStatusIncomplete}
+		s, d := newTestService(fc)
+		seedTenant(t, d, "t1", suspended)
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
+		require.NoError(t, err)
+		assert.Equal(t, active, got.InternalStatus)
+		assert.Empty(t, fc.activatedSubs)
+		assert.Equal(t, []string{"sub_inc"}, fc.activatedExistingSubs)
+		assert.Equal(t, types.SubscriptionStatusActive, fc.subs["us:t1"].status)
+		assert.Equal(t, 1, productionEnvs(t, d, "t1"))
 	})
 
 	t.Run("trialing to active leaves tenant unchanged when remote fails", func(t *testing.T) {

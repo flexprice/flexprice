@@ -54,15 +54,16 @@ type fakeClient struct {
 	// staleAfterTrialEnd leaves the subscription unchanged after a free checkout, as a lagging read would.
 	staleAfterTrialEnd bool
 
-	trialsEnded    []string // extIDs passed to EndTrials
-	activatedSubs  []string // subscription IDs passed to ActivateTrial
-	cancelledSubs  []string // "subID|reason" passed to CancelSubscription
-	activateErr    error
-	cancelErr      error
-	createTrialErr error
-	createdTrials  []trialInput // one per CreateTrial call
-	unusablePlans  map[string]bool
-	onEnsure       func(extID string)
+	trialsEnded           []string // extIDs passed to EndTrials
+	activatedSubs         []string // subscription IDs passed to ActivateTrial
+	activatedExistingSubs []string // subscription IDs passed to ActivateSubscription
+	cancelledSubs         []string // "subID|reason" passed to CancelSubscription
+	activateErr           error
+	cancelErr             error
+	createTrialErr        error
+	createdTrials         []trialInput // one per CreateTrial call
+	unusablePlans         map[string]bool
+	onEnsure              func(extID string)
 }
 
 func newFakeClient() *fakeClient {
@@ -172,6 +173,25 @@ func (f *fakeClient) ActivateTrial(_ context.Context, subscriptionID string) err
 	defer f.mu.Unlock()
 
 	f.activatedSubs = append(f.activatedSubs, subscriptionID)
+	if f.activateErr != nil {
+		return f.activateErr
+	}
+	if f.err != nil {
+		return f.err
+	}
+	for _, sub := range f.subs {
+		if sub != nil && sub.id == subscriptionID {
+			sub.status = types.SubscriptionStatusActive
+		}
+	}
+	return nil
+}
+
+func (f *fakeClient) ActivateSubscription(_ context.Context, subscriptionID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.activatedExistingSubs = append(f.activatedExistingSubs, subscriptionID)
 	if f.activateErr != nil {
 		return f.activateErr
 	}

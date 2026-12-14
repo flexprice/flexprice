@@ -76,6 +76,7 @@ type fakeCloud struct {
 	updates       []map[string]any // UpdateCustomer request bodies
 	subscriptions []map[string]any // CreateSubscription request bodies
 	modifications []map[string]any // ExecuteSubscriptionModify request bodies
+	subUpdates    []map[string]any // UpdateSubscription request bodies, with the subscription id under "id"
 	cancelled     []string
 	subCancels    []map[string]any // CancelSubscription request bodies, with the subscription id under "id"
 	voided        []string         // VoidInvoice ids
@@ -354,6 +355,14 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 				}
 			}
 			_ = json.NewEncoder(w).Encode(created)
+
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, pathSubscriptions+"/"):
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			id := strings.TrimPrefix(r.URL.Path, pathSubscriptions+"/")
+			body["id"] = id
+			f.subUpdates = append(f.subUpdates, body)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "subscription_status": body["status"]})
 
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, pathSubscriptions+"/") && strings.HasSuffix(r.URL.Path, "/cancel"):
 			var body map[string]any
@@ -1198,18 +1207,59 @@ func TestRemoteClient_USDRatesMapsCloudErrors(t *testing.T) {
 }
 
 func TestRemoteClient_ActivateTrial(t *testing.T) {
+	t.Run("ends_trial_and_sets_subscription_active", func(t *testing.T) {
+		f := newFakeCloud(map[string]string{})
+		// Real Flexprice Cloud leaves allow_incomplete trials in incomplete after immediate trial end when no card is on file.
+		f.modify = &cannedResponse{http.StatusOK, `{"changed_resources":{"subscriptions":[{"id":"sub_1","subscription_status":"incomplete"}]}}`}
+		c := newTestRemoteClient(t, f)
+
+		err := c.ActivateTrial(context.Background(), "sub_1")
+		require.NoError(t, err)
+		require.Len(t, f.modifications, 1)
+		assert.Equal(t, "trial_end", f.modifications[0]["type"])
+		assert.Nil(t, f.modifications[0]["checkout"])
+		params, ok := f.modifications[0]["trial_end_params"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "immediate", params["action"])
+
+		require.Len(t, f.subUpdates, 1)
+		assert.Equal(t, "sub_1", f.subUpdates[0]["id"])
+		assert.Equal(t, "active", f.subUpdates[0]["status"])
+	})
+
+	t.Run("modify_failure_skips_status_update", func(t *testing.T) {
+		f := newFakeCloud(map[string]string{})
+		f.modify = &cannedResponse{http.StatusInternalServerError, `{"code":"internal_error","message":"boom","http_status_code":500}`}
+		c := newTestRemoteClient(t, f)
+
+		err := c.ActivateTrial(context.Background(), "sub_1")
+		require.Error(t, err)
+		assert.True(t, ierr.IsHTTPClient(err), "got %v", err)
+		assert.Empty(t, f.subUpdates)
+	})
+
+	t.Run("status_update_failure_is_returned", func(t *testing.T) {
+		f := newFakeCloud(map[string]string{})
+		f.modify = &cannedResponse{http.StatusOK, `{"changed_resources":{"subscriptions":[{"id":"sub_1","subscription_status":"incomplete"}]}}`}
+		f.failPaths[pathSubscriptions+"/sub_1"] = cannedResponse{http.StatusInternalServerError, `{"code":"internal_error","message":"boom","http_status_code":500}`}
+		c := newTestRemoteClient(t, f)
+
+		err := c.ActivateTrial(context.Background(), "sub_1")
+		require.Error(t, err)
+		assert.True(t, ierr.IsHTTPClient(err), "got %v", err)
+		assert.Len(t, f.modifications, 1)
+	})
+}
+
+func TestRemoteClient_ActivateSubscription(t *testing.T) {
 	f := newFakeCloud(map[string]string{})
-	f.modify = &cannedResponse{http.StatusOK, `{"subscription":{"id":"sub_1","subscription_status":"active"}}`}
 	c := newTestRemoteClient(t, f)
 
-	err := c.ActivateTrial(context.Background(), "sub_1")
+	err := c.ActivateSubscription(context.Background(), "sub_1")
 	require.NoError(t, err)
-	require.Len(t, f.modifications, 1)
-	assert.Equal(t, "trial_end", f.modifications[0]["type"])
-	assert.Nil(t, f.modifications[0]["checkout"])
-	params, ok := f.modifications[0]["trial_end_params"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "immediate", params["action"])
+	require.Len(t, f.subUpdates, 1)
+	assert.Equal(t, "sub_1", f.subUpdates[0]["id"])
+	assert.Equal(t, "active", f.subUpdates[0]["status"])
 }
 
 func TestRemoteClient_CancelSubscription(t *testing.T) {

@@ -206,7 +206,8 @@ func (s *selfBillingService) provisionActive(ctx context.Context, tenantID, name
 	if err != nil || sub == nil {
 		return err
 	}
-	if sub.status == types.SubscriptionStatusTrialing {
+	switch sub.status {
+	case types.SubscriptionStatusTrialing:
 		if err := s.client.ActivateTrial(ctx, sub.id); err != nil {
 			return err
 		}
@@ -218,6 +219,10 @@ func (s *selfBillingService) provisionActive(ctx context.Context, tenantID, name
 			FromStatus: types.TenantInternalStatusTrialing,
 			ToStatus:   types.TenantInternalStatusActive,
 		})
+	case types.SubscriptionStatusIncomplete:
+		if err := s.client.ActivateSubscription(ctx, sub.id); err != nil {
+			return err
+		}
 	}
 	return nil
 }

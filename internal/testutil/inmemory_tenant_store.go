@@ -56,6 +56,10 @@ func (s *InMemoryTenantStore) GetByID(ctx context.Context, id string) (*tenant.T
 		Mark(ierr.ErrDatabase)
 }
 
+func (s *InMemoryTenantStore) GetForUpdate(ctx context.Context, id string) (*tenant.Tenant, error) {
+	return s.GetByID(ctx, id)
+}
+
 func (s *InMemoryTenantStore) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
