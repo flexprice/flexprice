@@ -14,8 +14,14 @@ judged() {
 	grep -E '\.go$' | grep -Ev '_test\.go$' | grep -Ev '^(ent/|api/|docs/)' | grep -Ev '/testdata/' || true
 }
 
+# A path absent at the base (a new file) counts as 0 lines. Tested explicitly
+# rather than with `|| echo 0`, which under pipefail would print a second 0.
 lines_at_base() {
-	git show "$merge_base:$1" 2>/dev/null | wc -l | tr -d ' ' || echo 0
+	if git cat-file -e "$merge_base:$1" 2>/dev/null; then
+		git show "$merge_base:$1" | wc -l | tr -d ' '
+	else
+		echo 0
+	fi
 }
 
 lines_now() {
