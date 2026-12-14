@@ -169,8 +169,8 @@ Prose above says what a rule is for; these make it stick.
 
 | Gate | Checks | Scope |
 |---|---|---|
-| `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo, CI |
-| `make lint-changed` (codelint CL000–CL003, CL007–CL009; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, type-suffixed names, enum predicates and sets declared outside `internal/types`, `lo` calls that hide a loop | lines changed since `develop`, CI |
+| `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo; CI on pushes and PRs into `main`, and inside `lint-changed` on PRs into `develop` |
+| `make lint-changed` (codelint CL000–CL003, CL007–CL009; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, type-suffixed names, enum predicates and sets declared outside `internal/types`, `lo` calls that hide a loop; also every loglint finding under `internal/` | codelint on lines changed since `develop`, loglint on all of `internal/`; CI |
 | `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed since `develop`, CI |
 | `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` resolves | all `AGENTS.md`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
