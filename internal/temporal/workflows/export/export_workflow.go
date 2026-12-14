@@ -400,7 +400,7 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 	}
 }
 
-// recordFileDeliveries saves download snapshots before the run completes.
+// recordFileDeliveries saves snapshots before completion.
 func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, uploads []syncExport.DestinationUpload) {
 	if len(uploads) == 0 {
 		return

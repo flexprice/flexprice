@@ -25,7 +25,7 @@ func ManagedExportPrefix(tenantID, envID string) string {
 	return "exports/" + tenantID + "/" + envID + "/"
 }
 
-// InManagedScope reports whether a clean key or prefix sits under one tenant environment.
+// InManagedScope reports tenant-scoped keys.
 func InManagedScope(tenantID, envID, keyOrPrefix string) bool {
 	scope := tenantID + "/" + envID
 	inScope := strings.HasPrefix(keyOrPrefix, ManagedExportPrefix(tenantID, envID)) ||

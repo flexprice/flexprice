@@ -1389,7 +1389,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 	return url, nil
 }
 
-// isManagedRunFile routes by the run's own file URL, not the export's current mode.
+// isManagedRunFile routes by file URL.
 func (s *taskService) isManagedRunFile(st *scheduledtask.ScheduledTask, bucket string) bool {
 	if st.IsManagedCopy() {
 		return true
@@ -1482,7 +1482,7 @@ func (s *taskService) isManagedBucket(st *scheduledtask.ScheduledTask, bucket st
 	return err == nil && platform.Bucket != "" && bucket == platform.Bucket
 }
 
-// checkManagedSnapshot pins a managed connection's file to its tenant scope.
+// checkManagedSnapshot enforces tenant scope.
 func (s *taskService) checkManagedSnapshot(ctx context.Context, conn *connection.Connection, d types.ExportDelivery) error {
 	if conn.SyncConfig == nil || conn.SyncConfig.Storage == nil || !conn.SyncConfig.Storage.IsFlexpriceManaged {
 		return nil

@@ -112,7 +112,7 @@ func (r *ScheduledTaskRepository) Get(ctx context.Context, id string) (*domainst
 	return r.entToModel(task), nil
 }
 
-// Update writes state fields only; storage settings go through UpdateSettings.
+// Update writes state fields only.
 func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.ScheduledTask) error {
 	client := r.client.Writer(ctx)
 	update := client.ScheduledTask.
