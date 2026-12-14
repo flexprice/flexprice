@@ -10,20 +10,20 @@ import (
 
 // SuggestionService suggests one kind of answer from a typed request, with AI, rules or both.
 type SuggestionService[Req any] interface {
-	Type() Type
+	Type() SuggestionType
 	Suggest(ctx context.Context, req Req) (*Suggestion, error)
 	IsConfigured() bool
 }
 
-type Type string
+type SuggestionType string
 
 const (
-	TypeCustomer Type = "customer"
-	TypeInvoice  Type = "invoice"
+	SuggestionTypeCustomer SuggestionType = "customer"
+	SuggestionTypeInvoice  SuggestionType = "invoice"
 )
 
-func (t Type) Validate() error {
-	if !lo.Contains([]Type{TypeCustomer, TypeInvoice}, t) {
+func (t SuggestionType) Validate() error {
+	if !lo.Contains([]SuggestionType{SuggestionTypeCustomer, SuggestionTypeInvoice}, t) {
 		return ierr.NewErrorf("invalid suggestion type %q", t).
 			WithHint("Suggestion type is customer or invoice").
 			Mark(ierr.ErrValidation)
@@ -31,15 +31,15 @@ func (t Type) Validate() error {
 	return nil
 }
 
-type Source string
+type SuggestionSource string
 
 const (
-	SourceAI    Source = "ai"
-	SourceRules Source = "rules"
+	SuggestionSourceAI    SuggestionSource = "ai"
+	SuggestionSourceRules SuggestionSource = "rules"
 )
 
-func (s Source) Validate() error {
-	if !lo.Contains([]Source{SourceAI, SourceRules}, s) {
+func (s SuggestionSource) Validate() error {
+	if !lo.Contains([]SuggestionSource{SuggestionSourceAI, SuggestionSourceRules}, s) {
 		return ierr.NewErrorf("invalid suggestion source %q", s).
 			WithHint("Suggestion source is ai or rules").
 			Mark(ierr.ErrValidation)
@@ -48,19 +48,19 @@ func (s Source) Validate() error {
 }
 
 type Suggestion struct {
-	Type     Type                `json:"type"`
+	Type     SuggestionType      `json:"type"`
 	Customer *CustomerSuggestion `json:"customer,omitempty"`
 	Invoice  *InvoiceSuggestion  `json:"invoice,omitempty"`
 }
 
 // SuggestionEvidence is how a suggestion was made and how sure it is. Signals are what it matched on.
 type SuggestionEvidence struct {
-	Source     Source   `json:"source"`
-	Model      string   `json:"model,omitempty"`
-	Steps      int      `json:"steps,omitempty"`
-	Confidence int      `json:"confidence"`
-	Signals    []string `json:"signals,omitempty"`
-	Reason     string   `json:"reason,omitempty"`
+	Source     SuggestionSource `json:"source"`
+	Model      string           `json:"model,omitempty"`
+	Steps      int              `json:"steps,omitempty"`
+	Confidence int              `json:"confidence"`
+	Signals    []string         `json:"signals,omitempty"`
+	Reason     string           `json:"reason,omitempty"`
 }
 
 // CustomerSuggestion is the customer picked, empty when none is certain, and every candidate considered.

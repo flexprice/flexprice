@@ -9,6 +9,7 @@ import (
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/stretchr/testify/require"
@@ -289,7 +290,7 @@ func TestSaveReviewStep_CustomerDecisionSettlesAPossibleMatch(t *testing.T) {
 	seedCustomers(t, ctx, f.customers)
 	f.matcher.result = &suggestion.CustomerSuggestion{
 		CustomerID: "cust_nw",
-		Candidates: []*suggestion.CustomerCandidate{candidate("cust_nw", 80, suggestion.SignalNameVariant), candidate("cust_nw_eu", 75, suggestion.SignalNameVariant)},
+		Candidates: []*suggestion.CustomerCandidate{candidate("cust_nw", 80, customersuggestion.SignalNameVariant), candidate("cust_nw_eu", 75, customersuggestion.SignalNameVariant)},
 	}
 	id := extractedContract(t, ctx, f)
 	require.NoError(t, f.svc.MatchCustomer(ctx, id))

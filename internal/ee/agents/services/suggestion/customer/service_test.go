@@ -1,9 +1,10 @@
-package suggestion
+package customer
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	"strings"
 	"testing"
 
@@ -41,18 +42,18 @@ func (f *fakeLLM) DefaultModel() string { return "default/model" }
 func (f *fakeLLM) IsConfigured() bool   { return f.configured }
 
 type fakeDirectory struct {
-	customers []CustomerRecord
+	customers []*CustomerRecord
 	nameCalls []string
 	err       error
 	emailErr  error
 }
 
-func (d *fakeDirectory) SearchByName(_ context.Context, query string, limit int) ([]CustomerRecord, error) {
+func (d *fakeDirectory) SearchByName(_ context.Context, query string, limit int) ([]*CustomerRecord, error) {
 	d.nameCalls = append(d.nameCalls, query)
 	if d.err != nil {
 		return nil, d.err
 	}
-	var out []CustomerRecord
+	var out []*CustomerRecord
 	for _, c := range d.customers {
 		if strings.Contains(strings.ToLower(c.Name), strings.ToLower(query)) && len(out) < limit {
 			out = append(out, c)
@@ -61,11 +62,11 @@ func (d *fakeDirectory) SearchByName(_ context.Context, query string, limit int)
 	return out, nil
 }
 
-func (d *fakeDirectory) SearchByEmail(_ context.Context, value string, _ int) ([]CustomerRecord, error) {
+func (d *fakeDirectory) SearchByEmail(_ context.Context, value string, _ int) ([]*CustomerRecord, error) {
 	if d.emailErr != nil {
 		return nil, d.emailErr
 	}
-	var out []CustomerRecord
+	var out []*CustomerRecord
 	for _, c := range d.customers {
 		if c.Email == value || strings.HasSuffix(c.Email, "@"+value) {
 			out = append(out, c)
@@ -77,14 +78,14 @@ func (d *fakeDirectory) SearchByEmail(_ context.Context, value string, _ int) ([
 func (d *fakeDirectory) Get(_ context.Context, id string) (*CustomerRecord, error) {
 	for _, c := range d.customers {
 		if c.ID == id {
-			return &c, nil
+			return c, nil
 		}
 	}
 	return nil, ierr.NewError("not found").Mark(ierr.ErrNotFound)
 }
 
 func directory() *fakeDirectory {
-	return &fakeDirectory{customers: []CustomerRecord{
+	return &fakeDirectory{customers: []*CustomerRecord{
 		{ID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Country: "DE"},
 		{ID: "cust_supp_us", Name: "Suppmayer Inc", Email: "ap@suppmayer.com", Country: "US"},
 		{ID: "cust_other", Name: "Northwind Traders"},
@@ -101,7 +102,7 @@ func toolReply(calls ...openrouter.ToolCall) *openrouter.Response {
 		Usage: &openrouter.Usage{PromptTokens: 100, CompletionTokens: 10, CostUSD: 0.001}}
 }
 
-func submit(best *string, candidates ...matchCandidate) openrouter.ToolCall {
+func submit(best *string, candidates ...*matchCandidate) openrouter.ToolCall {
 	return call("call_submit", toolSubmitMatch, submission{BestCustomerID: best, Candidates: candidates})
 }
 
@@ -120,8 +121,8 @@ func TestMatch_SearchesThenSubmits(t *testing.T) {
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(call("c2", toolGetCustomer, getCustomerArgs{CustomerID: "cust_supp"})),
 		toolReply(submit(strPtr("cust_supp"),
-			matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{SignalNameVariant}, Reason: "Same name, US entity"},
-			matchCandidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{SignalNameVariant, SignalEmailDomain}, Reason: "Name and domain match"},
+			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{SignalNameVariant}, Reason: "Same name, US entity"},
+			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{SignalNameVariant, SignalEmailDomain}, Reason: "Name and domain match"},
 		)),
 	}}
 	dir := directory()
@@ -153,8 +154,8 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(submit(strPtr("cust_supp"),
-			matchCandidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{SignalEmailDomain}, Reason: "Name and domain match"},
-			matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{SignalNameVariant}, Reason: "US entity"},
+			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{SignalEmailDomain}, Reason: "Name and domain match"},
+			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{SignalNameVariant}, Reason: "US entity"},
 		)),
 	}}
 	req := request()
@@ -162,15 +163,15 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 
 	got, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
 	require.NoError(t, err)
-	require.Equal(t, &Suggestion{Type: TypeCustomer, Customer: &CustomerSuggestion{
+	require.Equal(t, &suggestion.Suggestion{Type: suggestion.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{
 		CustomerID: "cust_supp",
-		Evidence: &SuggestionEvidence{Source: SourceAI, Model: "test/model", Steps: 2, Confidence: 93,
+		Evidence: &suggestion.SuggestionEvidence{Source: suggestion.SuggestionSourceAI, Model: "test/model", Steps: 2, Confidence: 93,
 			Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"},
-		Candidates: []*CustomerCandidate{
-			{CustomerID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Evidence: &SuggestionEvidence{
-				Source: SourceAI, Confidence: 93, Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"}},
-			{CustomerID: "cust_supp_us", Name: "Suppmayer Inc", Email: "ap@suppmayer.com", Evidence: &SuggestionEvidence{
-				Source: SourceAI, Confidence: 45, Signals: []string{SignalNameVariant}, Reason: "US entity"}},
+		Candidates: []*suggestion.CustomerCandidate{
+			{CustomerID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Evidence: &suggestion.SuggestionEvidence{
+				Source: suggestion.SuggestionSourceAI, Confidence: 93, Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"}},
+			{CustomerID: "cust_supp_us", Name: "Suppmayer Inc", Email: "ap@suppmayer.com", Evidence: &suggestion.SuggestionEvidence{
+				Source: suggestion.SuggestionSourceAI, Confidence: 45, Signals: []string{SignalNameVariant}, Reason: "US entity"}},
 		},
 	}}, got)
 
@@ -178,21 +179,12 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestTypeAndSourceValidate(t *testing.T) {
-	require.NoError(t, TypeCustomer.Validate())
-	require.NoError(t, TypeInvoice.Validate())
-	require.Error(t, Type("reminder").Validate())
-	require.NoError(t, SourceAI.Validate())
-	require.NoError(t, SourceRules.Validate())
-	require.Error(t, Source("").Validate())
-}
-
 func TestMatch_DropsIDsTheToolsNeverReturned(t *testing.T) {
 	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Northwind"})),
 		toolReply(submit(strPtr("cust_invented"),
-			matchCandidate{CustomerID: "cust_invented", Confidence: 99},
-			matchCandidate{CustomerID: "cust_other", Confidence: 150, Evidence: []string{"made_up", SignalExactName, SignalExactName}},
+			&matchCandidate{CustomerID: "cust_invented", Confidence: 99},
+			&matchCandidate{CustomerID: "cust_other", Confidence: 150, Evidence: []string{"made_up", SignalExactName, SignalExactName}},
 		)),
 	}}
 
@@ -200,7 +192,7 @@ func TestMatch_DropsIDsTheToolsNeverReturned(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, res.BestCustomerID)
 	require.Len(t, res.Candidates, 1)
-	require.Equal(t, matchCandidate{CustomerID: "cust_other", Confidence: 100, Evidence: []string{SignalExactName}}, res.Candidates[0])
+	require.Equal(t, &matchCandidate{CustomerID: "cust_other", Confidence: 100, Evidence: []string{SignalExactName}}, res.Candidates[0])
 }
 
 func TestMatch_NoMatchIsAValidAnswer(t *testing.T) {

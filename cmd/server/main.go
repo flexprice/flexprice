@@ -23,6 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	"github.com/flexprice/flexprice/internal/ee/analytics"
 	"github.com/flexprice/flexprice/internal/ee/auth/saml"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -368,7 +369,7 @@ func main() {
 			reducto.NewClient,
 			openrouter.NewClient,
 			provideContractExtractionService,
-			suggestion.NewCustomerSuggestionService,
+			customersuggestion.NewCustomerSuggestionService,
 			suggestion.NewInvoiceSuggestionService,
 			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,

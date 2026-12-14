@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -22,20 +23,20 @@ type fakeMatcher struct {
 	result     *suggestion.CustomerSuggestion
 	err        error
 	configured bool
-	requests   []*suggestion.CustomerRequest
+	requests   []*customersuggestion.CustomerRequest
 }
 
-func (f *fakeMatcher) Type() suggestion.Type { return suggestion.TypeCustomer }
+func (f *fakeMatcher) Type() suggestion.SuggestionType { return suggestion.SuggestionTypeCustomer }
 
-func (f *fakeMatcher) Suggest(_ context.Context, req *suggestion.CustomerRequest) (*suggestion.Suggestion, error) {
+func (f *fakeMatcher) Suggest(_ context.Context, req *customersuggestion.CustomerRequest) (*suggestion.Suggestion, error) {
 	f.requests = append(f.requests, req)
 	if f.err != nil {
 		return nil, f.err
 	}
 	if f.result.Evidence == nil {
-		f.result.Evidence = &suggestion.SuggestionEvidence{Source: suggestion.SourceAI}
+		f.result.Evidence = &suggestion.SuggestionEvidence{Source: suggestion.SuggestionSourceAI}
 	}
-	return &suggestion.Suggestion{Type: suggestion.TypeCustomer, Customer: f.result}, nil
+	return &suggestion.Suggestion{Type: suggestion.SuggestionTypeCustomer, Customer: f.result}, nil
 }
 
 func (f *fakeMatcher) IsConfigured() bool { return f.configured }
@@ -104,7 +105,7 @@ func storedMatch(t *testing.T, ctx context.Context, f *ingestFixture, id string)
 
 func candidate(id string, confidence int, signals ...string) *suggestion.CustomerCandidate {
 	return &suggestion.CustomerCandidate{CustomerID: id, Evidence: &suggestion.SuggestionEvidence{
-		Source: suggestion.SourceAI, Confidence: confidence, Signals: signals, Reason: "reason " + id}}
+		Source: suggestion.SuggestionSourceAI, Confidence: confidence, Signals: signals, Reason: "reason " + id}}
 }
 
 func TestMatchCustomer_Statuses(t *testing.T) {
@@ -120,72 +121,72 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 		{
 			name: "confident match becomes existing",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw", 93, suggestion.SignalExactName, suggestion.SignalEmailDomain),
-				candidate("cust_nw_eu", 50, suggestion.SignalNameVariant),
+				candidate("cust_nw", 93, customersuggestion.SignalExactName, customersuggestion.SignalEmailDomain),
+				candidate("cust_nw_eu", 50, customersuggestion.SignalNameVariant),
 			}},
 			wantStatus: CustomerMatchExisting, wantID: "cust_nw", wantConf: 93, wantCands: []string{"cust_nw", "cust_nw_eu"},
 		},
 		{
 			name: "close runner-up needs a person",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw", 90, suggestion.SignalNameVariant),
-				candidate("cust_nw_eu", 85, suggestion.SignalNameVariant),
+				candidate("cust_nw", 90, customersuggestion.SignalNameVariant),
+				candidate("cust_nw_eu", 85, customersuggestion.SignalNameVariant),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 90, wantCands: []string{"cust_nw", "cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "evidence that does not hold lowers the score",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw_eu", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw_eu", 95, suggestion.SignalExactName, suggestion.SignalEmailExact),
+				candidate("cust_nw_eu", 95, customersuggestion.SignalExactName, customersuggestion.SignalEmailExact),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 65, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "a sole candidate whose every claim fails is not linked",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw_eu", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw_eu", 100, suggestion.SignalEmailExact),
+				candidate("cust_nw_eu", 100, customersuggestion.SignalEmailExact),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 85, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "an address claim without a stored city is dropped",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw_eu", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw_eu", 99, suggestion.SignalNameVariant, suggestion.SignalAddress),
+				candidate("cust_nw_eu", 99, customersuggestion.SignalNameVariant, customersuggestion.SignalAddress),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 84, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "a name variant alone is not linked",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw", 95, suggestion.SignalNameVariant),
+				candidate("cust_nw", 95, customersuggestion.SignalNameVariant),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 95, wantCands: []string{"cust_nw"}, wantCheck: 1,
 		},
 		{
 			name: "a claim the code cannot check is dropped",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw", 95, suggestion.SignalExactName, "tax_id"),
+				candidate("cust_nw", 95, customersuggestion.SignalExactName, "tax_id"),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw"}, wantCheck: 1,
 		},
 		{
 			name: "a contact person that matches the stored contact holds",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw", 95, suggestion.SignalExactName, suggestion.SignalContactPerson),
+				candidate("cust_nw", 95, customersuggestion.SignalExactName, customersuggestion.SignalContactPerson),
 			}},
 			wantStatus: CustomerMatchExisting, wantID: "cust_nw", wantConf: 95, wantCands: []string{"cust_nw"},
 		},
 		{
 			name: "a contact person claim without a stored contact is dropped",
 			result: &suggestion.CustomerSuggestion{CustomerID: "cust_nw_eu", Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw_eu", 95, suggestion.SignalNameVariant, suggestion.SignalContactPerson),
+				candidate("cust_nw_eu", 95, customersuggestion.SignalNameVariant, customersuggestion.SignalContactPerson),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "no best answer stays possible",
 			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw", 92, suggestion.SignalExactName),
+				candidate("cust_nw", 92, customersuggestion.SignalExactName),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 92, wantCands: []string{"cust_nw"}, wantCheck: 1,
 		},
@@ -232,7 +233,7 @@ func TestMatchCustomer_ExistingCarriesCustomerDetails(t *testing.T) {
 	f := newIngestFixture()
 	seedCustomers(t, ctx, f.customers)
 	f.matcher.result = &suggestion.CustomerSuggestion{Evidence: &suggestion.SuggestionEvidence{Model: "m", Steps: 3}, CustomerID: "cust_nw", Candidates: []*suggestion.CustomerCandidate{
-		candidate("cust_nw", 96, suggestion.SignalExactName, suggestion.SignalEmailDomain, suggestion.SignalAddress),
+		candidate("cust_nw", 96, customersuggestion.SignalExactName, customersuggestion.SignalEmailDomain, customersuggestion.SignalAddress),
 	}}
 	id := extractedContract(t, ctx, f)
 
@@ -241,15 +242,15 @@ func TestMatchCustomer_ExistingCarriesCustomerDetails(t *testing.T) {
 	match, _ := storedMatch(t, ctx, f, id)
 	require.Equal(t, &extraction.CustomerMatch{
 		Status: CustomerMatchExisting, CustomerID: "cust_nw", Name: "Northwind Health", Confidence: 96,
-		MatchedOn: []string{suggestion.SignalExactName, suggestion.SignalEmailDomain, suggestion.SignalAddress},
+		MatchedOn: []string{customersuggestion.SignalExactName, customersuggestion.SignalEmailDomain, customersuggestion.SignalAddress},
 		Reason:    "reason cust_nw", Model: "m", Steps: 3,
 		Candidates: []extraction.MatchCandidate{{
 			CustomerID: "cust_nw", Name: "Northwind Health", Email: "ap@northwindhealth.org", Confidence: 96,
-			MatchedOn: []string{suggestion.SignalExactName, suggestion.SignalEmailDomain, suggestion.SignalAddress},
+			MatchedOn: []string{customersuggestion.SignalExactName, customersuggestion.SignalEmailDomain, customersuggestion.SignalAddress},
 			Reason:    "reason cust_nw",
 		}},
 	}, match)
-	require.Equal(t, &suggestion.CustomerRequest{
+	require.Equal(t, &customersuggestion.CustomerRequest{
 		LegalName: "Northwind Health, Inc.", BillingEmail: "ap@northwindhealth.org",
 		BillingAddress: "1200 Harbor Boulevard, Seattle, WA 98101", PrimaryContact: "Dana Whitfield, Chief Financial Officer",
 		Directory: f.svc.directory,
@@ -300,7 +301,7 @@ func TestMatchCustomer_LookupFailureIsReturnedForRetry(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
 	f.matcher.result = &suggestion.CustomerSuggestion{CustomerID: "cust_nw", Candidates: []*suggestion.CustomerCandidate{
-		candidate("cust_nw", 95, suggestion.SignalExactName),
+		candidate("cust_nw", 95, customersuggestion.SignalExactName),
 	}}
 	id := extractedContract(t, ctx, f)
 	f.svc.directory = newCustomerDirectory(&failingCustomerService{})
@@ -423,7 +424,7 @@ func TestCustomerDirectory_ExactMatchesAreNotCrowdedOut(t *testing.T) {
 	require.Contains(t, []string{"cust_ap", "cust_billing"}, byDomain[0].ID)
 }
 
-func recordIDs(records []suggestion.CustomerRecord) []string {
+func recordIDs(records []*customersuggestion.CustomerRecord) []string {
 	ids := make([]string, 0, len(records))
 	for _, r := range records {
 		ids = append(ids, r.ID)

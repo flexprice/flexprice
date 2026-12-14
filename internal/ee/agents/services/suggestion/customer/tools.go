@@ -1,4 +1,4 @@
-package suggestion
+package customer
 
 import (
 	"context"
@@ -14,10 +14,10 @@ import (
 )
 
 type toolOutput struct {
-	Customers []CustomerRecord `json:"customers,omitempty"`
-	Customer  *CustomerRecord  `json:"customer,omitempty"`
-	Count     *int             `json:"count,omitempty"`
-	Error     string           `json:"error,omitempty"`
+	Customers []*CustomerRecord `json:"customers,omitempty"`
+	Customer  *CustomerRecord   `json:"customer,omitempty"`
+	Count     *int              `json:"count,omitempty"`
+	Error     string            `json:"error,omitempty"`
 }
 
 func (s *CustomerSuggestionService) tools() []openrouter.Tool {
@@ -93,7 +93,7 @@ func (s *CustomerSuggestionService) str(description string) map[string]any {
 // runTool executes one lookup tool and returns its JSON result. Bad arguments, refused searches and unknown
 // customers go back to the model so it can try again. A failed lookup aborts the run, so it is never
 // mistaken for "no customer matched".
-func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory, seen map[string]CustomerRecord) (string, error) {
+func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory, seen map[string]*CustomerRecord) (string, error) {
 	out, err := s.dispatch(ctx, call, directory)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ierr.WithError(ctxErr).
@@ -109,7 +109,7 @@ func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter
 		seen[c.ID] = c
 	}
 	if out.Customer != nil {
-		seen[out.Customer.ID] = *out.Customer
+		seen[out.Customer.ID] = out.Customer
 	}
 	b, _ := json.Marshal(out)
 	return string(b), nil
@@ -156,7 +156,7 @@ func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openroute
 }
 
 // listOutput turns a refused search into a message for the model and returns any other failure.
-func (s *CustomerSuggestionService) listOutput(records []CustomerRecord, err error) (toolOutput, error) {
+func (s *CustomerSuggestionService) listOutput(records []*CustomerRecord, err error) (toolOutput, error) {
 	if ierr.IsValidation(err) {
 		return toolOutput{Error: "search refused: " + cerrors.FlattenHints(err)}, nil
 	}

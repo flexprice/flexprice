@@ -1,4 +1,4 @@
-package suggestion
+package customer
 
 const systemPrompt = `You match the customer named in a contract against a company's existing customer list.
 

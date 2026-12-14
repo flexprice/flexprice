@@ -55,8 +55,8 @@ func NewInvoiceSuggestionService() SuggestionService[*InvoiceRequest] {
 	return &InvoiceSuggestionService{}
 }
 
-func (s *InvoiceSuggestionService) Type() Type {
-	return TypeInvoice
+func (s *InvoiceSuggestionService) Type() SuggestionType {
+	return SuggestionTypeInvoice
 }
 
 func (s *InvoiceSuggestionService) IsConfigured() bool {
@@ -101,7 +101,7 @@ func (s *InvoiceSuggestionService) Suggest(_ context.Context, req *InvoiceReques
 // split applies the amount to the invoices in order; what is left after them is written off.
 func (s *InvoiceSuggestionService) split(req *InvoiceRequest, invoices []*InvoiceRecord, confidence int, reason, signal string) *Suggestion {
 	evidence := func() *SuggestionEvidence {
-		return &SuggestionEvidence{Source: SourceRules, Confidence: confidence, Signals: []string{signal}, Reason: reason}
+		return &SuggestionEvidence{Source: SuggestionSourceRules, Confidence: confidence, Signals: []string{signal}, Reason: reason}
 	}
 	out := &InvoiceSuggestion{Invoices: []*InvoiceCandidate{}, Evidence: evidence()}
 	left := req.Amount
@@ -114,14 +114,14 @@ func (s *InvoiceSuggestionService) split(req *InvoiceRequest, invoices []*Invoic
 		out.Invoices = append(out.Invoices, &InvoiceCandidate{InvoiceID: inv.ID, InvoiceNumber: inv.Number, Amount: apply, Evidence: evidence()})
 	}
 	out.WrittenOffAmount = left
-	return &Suggestion{Type: TypeInvoice, Invoice: out}
+	return &Suggestion{Type: SuggestionTypeInvoice, Invoice: out}
 }
 
 func (s *InvoiceSuggestionService) none(req *InvoiceRequest, reason string) *Suggestion {
-	return &Suggestion{Type: TypeInvoice, Invoice: &InvoiceSuggestion{
+	return &Suggestion{Type: SuggestionTypeInvoice, Invoice: &InvoiceSuggestion{
 		Invoices:         []*InvoiceCandidate{},
 		WrittenOffAmount: req.Amount,
-		Evidence:         &SuggestionEvidence{Source: SourceRules, Reason: reason},
+		Evidence:         &SuggestionEvidence{Source: SuggestionSourceRules, Reason: reason},
 	}}
 }
 

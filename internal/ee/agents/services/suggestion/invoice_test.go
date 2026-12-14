@@ -64,7 +64,7 @@ func TestInvoiceSuggestionService_Suggest(t *testing.T) {
 			got, err := svc.Suggest(context.Background(), &InvoiceRequest{Amount: decimal.RequireFromString(tt.amount), Currency: "USD",
 				Narration: tt.narration, Invoices: invoices})
 			require.NoError(t, err)
-			require.Equal(t, TypeInvoice, got.Type)
+			require.Equal(t, SuggestionTypeInvoice, got.Type)
 			gotApplied := []applied{}
 			for _, c := range got.Invoice.Invoices {
 				gotApplied = append(gotApplied, applied{c.InvoiceID, c.Amount.String()})
@@ -75,7 +75,7 @@ func TestInvoiceSuggestionService_Suggest(t *testing.T) {
 			}
 			require.Equal(t, tt.wantApplied, gotApplied)
 			require.Equal(t, tt.wantWrittenOff, got.Invoice.WrittenOffAmount.String())
-			require.Equal(t, SourceRules, got.Invoice.Evidence.Source)
+			require.Equal(t, SuggestionSourceRules, got.Invoice.Evidence.Source)
 			require.Equal(t, tt.wantConfidence, got.Invoice.Evidence.Confidence)
 			require.NotEmpty(t, got.Invoice.Evidence.Reason)
 			if tt.wantSignal != "" {

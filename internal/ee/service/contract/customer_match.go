@@ -9,6 +9,7 @@ import (
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -19,7 +20,7 @@ const (
 	runnerUpMargin            = 10
 )
 
-var identityEvidence = []string{suggestion.SignalExactName, suggestion.SignalEmailExact, suggestion.SignalEmailDomain}
+var identityEvidence = []string{customersuggestion.SignalExactName, customersuggestion.SignalEmailExact, customersuggestion.SignalEmailDomain}
 
 // MatchCustomer runs the matching agent for a completed extraction and stores its verified answer.
 // It does nothing once the match has left the pending state, so retries are safe.
@@ -76,7 +77,7 @@ func (c *contractIngestService) initialMatch() *extraction.CustomerMatch {
 }
 
 func (c *contractIngestService) findCustomer(ctx context.Context, cust extraction.Customer) (*extraction.CustomerMatch, error) {
-	req := &suggestion.CustomerRequest{
+	req := &customersuggestion.CustomerRequest{
 		LegalName:      strings.TrimSpace(cust.LegalName.Value),
 		BillingEmail:   strings.TrimSpace(cust.BillingEmail.Value),
 		BillingAddress: strings.TrimSpace(cust.BillingAddress.Value),
@@ -98,7 +99,7 @@ func (c *contractIngestService) findCustomer(ctx context.Context, cust extractio
 // verify re-reads every candidate and re-checks the evidence that can be checked, lowering the score
 // of claims that do not hold, then decides the status from the thresholds. A candidate is linked
 // automatically only when every claim it makes holds.
-func (c *contractIngestService) verify(ctx context.Context, req *suggestion.CustomerRequest, suggested *suggestion.CustomerSuggestion) (*extraction.CustomerMatch, error) {
+func (c *contractIngestService) verify(ctx context.Context, req *customersuggestion.CustomerRequest, suggested *suggestion.CustomerSuggestion) (*extraction.CustomerMatch, error) {
 	candidates := []extraction.MatchCandidate{}
 	unsupported := map[string]bool{}
 	for _, cand := range suggested.Candidates {
@@ -150,7 +151,7 @@ func (c *contractIngestService) verify(ctx context.Context, req *suggestion.Cust
 }
 
 // checkEvidence keeps the evidence that holds against the stored customer and counts the claims that do not.
-func (c *contractIngestService) checkEvidence(req *suggestion.CustomerRequest, record *suggestion.CustomerRecord, claimed []string) ([]string, int) {
+func (c *contractIngestService) checkEvidence(req *customersuggestion.CustomerRequest, record *customersuggestion.CustomerRecord, claimed []string) ([]string, int) {
 	kept := []string{}
 	dropped := 0
 	for _, e := range lo.Uniq(claimed) {
@@ -163,24 +164,24 @@ func (c *contractIngestService) checkEvidence(req *suggestion.CustomerRequest, r
 	return kept, dropped
 }
 
-func (c *contractIngestService) evidenceHolds(req *suggestion.CustomerRequest, record *suggestion.CustomerRecord, evidence string) bool {
+func (c *contractIngestService) evidenceHolds(req *customersuggestion.CustomerRequest, record *customersuggestion.CustomerRecord, evidence string) bool {
 	switch evidence {
-	case suggestion.SignalExactName:
+	case customersuggestion.SignalExactName:
 		name := c.directory.normalizeName(req.LegalName)
 		return name != "" && name == c.directory.normalizeName(record.Name)
-	case suggestion.SignalEmailExact:
+	case customersuggestion.SignalEmailExact:
 		return req.BillingEmail != "" && strings.EqualFold(req.BillingEmail, record.Email)
-	case suggestion.SignalEmailDomain:
+	case customersuggestion.SignalEmailDomain:
 		domain := c.directory.companyDomain(req.BillingEmail)
 		return domain != "" && domain == c.directory.companyDomain(record.Email)
-	case suggestion.SignalAddress, suggestion.SignalContactPerson:
+	case customersuggestion.SignalAddress, customersuggestion.SignalContactPerson:
 		text, stored := req.BillingAddress, record.City
-		if evidence == suggestion.SignalContactPerson {
+		if evidence == customersuggestion.SignalContactPerson {
 			text, stored = req.PrimaryContact, record.Contact
 		}
 		want := c.directory.normalizeName(stored)
 		return want != "" && strings.Contains(" "+c.directory.normalizeName(text)+" ", " "+want+" ")
-	case suggestion.SignalNameVariant:
+	case customersuggestion.SignalNameVariant:
 		return true
 	default:
 		return false

@@ -1,4 +1,4 @@
-package suggestion
+package customer
 
 import (
 	"time"
@@ -36,18 +36,18 @@ type matchCandidate struct {
 
 type matchResult struct {
 	BestCustomerID string            `json:"best_customer_id,omitempty"`
-	Candidates     []matchCandidate  `json:"candidates"`
+	Candidates     []*matchCandidate `json:"candidates"`
 	Model          string            `json:"model"`
 	Steps          int               `json:"steps"`
 	ToolCalls      int               `json:"tool_calls"`
 	Usage          *openrouter.Usage `json:"usage,omitempty"`
 	// records are the customers the tools returned, by id.
-	records map[string]CustomerRecord
+	records map[string]*CustomerRecord
 }
 
 type submission struct {
-	BestCustomerID *string          `json:"best_customer_id"`
-	Candidates     []matchCandidate `json:"candidates"`
+	BestCustomerID *string           `json:"best_customer_id"`
+	Candidates     []*matchCandidate `json:"candidates"`
 }
 
 type nameSearchArgs struct {

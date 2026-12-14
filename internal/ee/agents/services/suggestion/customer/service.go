@@ -1,8 +1,9 @@
-package suggestion
+package customer
 
 import (
 	"context"
 	"encoding/json"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	"sort"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ type CustomerSuggestionService struct {
 	timeout      time.Duration
 }
 
-func NewCustomerSuggestionService(client openrouter.OpenRouterClient, cfg *config.Configuration, logger *logger.Logger) SuggestionService[*CustomerRequest] {
+func NewCustomerSuggestionService(client openrouter.OpenRouterClient, cfg *config.Configuration, logger *logger.Logger) suggestion.SuggestionService[*CustomerRequest] {
 	s := &CustomerSuggestionService{
 		client:       client,
 		logger:       logger,
@@ -48,8 +49,8 @@ func NewCustomerSuggestionService(client openrouter.OpenRouterClient, cfg *confi
 	return s
 }
 
-func (s *CustomerSuggestionService) Type() Type {
-	return TypeCustomer
+func (s *CustomerSuggestionService) Type() suggestion.SuggestionType {
+	return suggestion.SuggestionTypeCustomer
 }
 
 func (s *CustomerSuggestionService) IsConfigured() bool {
@@ -57,7 +58,7 @@ func (s *CustomerSuggestionService) IsConfigured() bool {
 }
 
 // Suggest runs the matching agent over the request's directory and returns its candidates and best pick.
-func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) (*Suggestion, error) {
+func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) (*suggestion.Suggestion, error) {
 	var directory CustomerDirectory
 	if req != nil {
 		directory = req.Directory
@@ -66,14 +67,14 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 	if err != nil {
 		return nil, err
 	}
-	customer := &CustomerSuggestion{
-		Evidence:   &SuggestionEvidence{Source: SourceAI, Model: res.Model, Steps: res.Steps},
-		Candidates: make([]*CustomerCandidate, 0, len(res.Candidates)),
+	customer := &suggestion.CustomerSuggestion{
+		Evidence:   &suggestion.SuggestionEvidence{Source: suggestion.SuggestionSourceAI, Model: res.Model, Steps: res.Steps},
+		Candidates: make([]*suggestion.CustomerCandidate, 0, len(res.Candidates)),
 	}
 	for _, c := range res.Candidates {
-		evidence := &SuggestionEvidence{Source: SourceAI, Confidence: c.Confidence, Signals: c.Evidence, Reason: c.Reason}
+		evidence := &suggestion.SuggestionEvidence{Source: suggestion.SuggestionSourceAI, Confidence: c.Confidence, Signals: c.Evidence, Reason: c.Reason}
 		record := res.records[c.CustomerID]
-		customer.Candidates = append(customer.Candidates, &CustomerCandidate{
+		customer.Candidates = append(customer.Candidates, &suggestion.CustomerCandidate{
 			CustomerID: c.CustomerID,
 			Name:       record.Name,
 			Email:      record.Email,
@@ -81,10 +82,12 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 		})
 		if c.CustomerID == res.BestCustomerID {
 			customer.CustomerID = c.CustomerID
-			customer.Evidence.Confidence, customer.Evidence.Signals, customer.Evidence.Reason = evidence.Confidence, evidence.Signals, evidence.Reason
+			customer.Evidence.Confidence = evidence.Confidence
+			customer.Evidence.Signals = evidence.Signals
+			customer.Evidence.Reason = evidence.Reason
 		}
 	}
-	return &Suggestion{Type: TypeCustomer, Customer: customer}, nil
+	return &suggestion.Suggestion{Type: suggestion.SuggestionTypeCustomer, Customer: customer}, nil
 }
 
 func (s *CustomerSuggestionService) match(ctx context.Context, req *CustomerRequest, directory CustomerDirectory) (*matchResult, error) {
@@ -96,8 +99,8 @@ func (s *CustomerSuggestionService) match(ctx context.Context, req *CustomerRequ
 
 	run := &matchRun{
 		messages: []openrouter.Message{s.textMessage(openrouter.RoleSystem, systemPrompt), s.textMessage(openrouter.RoleUser, s.userPrompt(req))},
-		seen:     map[string]CustomerRecord{},
-		result:   &matchResult{Candidates: []matchCandidate{}, Usage: &openrouter.Usage{}},
+		seen:     map[string]*CustomerRecord{},
+		result:   &matchResult{Candidates: []*matchCandidate{}, Usage: &openrouter.Usage{}},
 	}
 
 	for run.result.Steps < s.maxSteps {
@@ -128,7 +131,7 @@ func (s *CustomerSuggestionService) match(ctx context.Context, req *CustomerRequ
 
 type matchRun struct {
 	messages []openrouter.Message
-	seen     map[string]CustomerRecord
+	seen     map[string]*CustomerRecord
 	result   *matchResult
 }
 
@@ -187,8 +190,11 @@ func (s *CustomerSuggestionService) applySubmission(run *matchRun, arguments str
 			Mark(ierr.ErrHTTPClient)
 	}
 
-	byID := map[string]matchCandidate{}
+	byID := map[string]*matchCandidate{}
 	for _, c := range sub.Candidates {
+		if c == nil {
+			continue
+		}
 		id := strings.TrimSpace(c.CustomerID)
 		if _, ok := run.seen[id]; !ok {
 			continue

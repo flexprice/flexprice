@@ -1,6 +1,6 @@
 //go:build agenteval
 
-package suggestion
+package customer
 
 import (
 	"context"
@@ -25,7 +25,7 @@ import (
 //
 // Optional: CUSTOMER_MATCH_EVAL_CASES (comma-separated case names), CUSTOMER_MATCH_EVAL_PAUSE (e.g. 20s, for rate-limited free models).
 type evalSet struct {
-	Customers []CustomerRecord `json:"customers"`
+	Customers []*CustomerRecord `json:"customers"`
 	Cases     []struct {
 		Name       string          `json:"name"`
 		Request    CustomerRequest `json:"request"`
@@ -34,36 +34,36 @@ type evalSet struct {
 	} `json:"cases"`
 }
 
-type evalDirectory struct{ customers []CustomerRecord }
+type evalDirectory struct{ customers []*CustomerRecord }
 
-func (d *evalDirectory) SearchByName(_ context.Context, query string, limit int) ([]CustomerRecord, error) {
-	return d.filter(limit, func(c CustomerRecord) bool {
+func (d *evalDirectory) SearchByName(_ context.Context, query string, limit int) ([]*CustomerRecord, error) {
+	return d.filter(limit, func(c *CustomerRecord) bool {
 		return strings.Contains(strings.ToLower(c.Name), strings.ToLower(query))
 	}), nil
 }
 
-func (d *evalDirectory) SearchByEmail(_ context.Context, value string, limit int) ([]CustomerRecord, error) {
+func (d *evalDirectory) SearchByEmail(_ context.Context, value string, limit int) ([]*CustomerRecord, error) {
 	value = strings.ToLower(strings.TrimPrefix(value, "@"))
 	if strings.Contains(value, "@") {
-		return d.filter(limit, func(c CustomerRecord) bool { return strings.EqualFold(c.Email, value) }), nil
+		return d.filter(limit, func(c *CustomerRecord) bool { return strings.EqualFold(c.Email, value) }), nil
 	}
 	if lo.Contains([]string{"gmail.com", "outlook.com", "yahoo.com", "hotmail.com"}, value) {
 		return nil, ierr.NewError("free mail domain").WithHint("Search a company domain, not a free mail provider").Mark(ierr.ErrValidation)
 	}
-	return d.filter(limit, func(c CustomerRecord) bool { return strings.HasSuffix(strings.ToLower(c.Email), "@"+value) }), nil
+	return d.filter(limit, func(c *CustomerRecord) bool { return strings.HasSuffix(strings.ToLower(c.Email), "@"+value) }), nil
 }
 
 func (d *evalDirectory) Get(_ context.Context, id string) (*CustomerRecord, error) {
 	for _, c := range d.customers {
 		if c.ID == id {
-			return &c, nil
+			return c, nil
 		}
 	}
 	return nil, ierr.NewError("not found").Mark(ierr.ErrNotFound)
 }
 
-func (d *evalDirectory) filter(limit int, keep func(CustomerRecord) bool) []CustomerRecord {
-	out := []CustomerRecord{}
+func (d *evalDirectory) filter(limit int, keep func(*CustomerRecord) bool) []*CustomerRecord {
+	out := []*CustomerRecord{}
 	for _, c := range d.customers {
 		if keep(c) && len(out) < limit {
 			out = append(out, c)
