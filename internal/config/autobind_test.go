@@ -26,7 +26,7 @@ func TestAutoBindEnvCategories(t *testing.T) {
 	t.Setenv("FLEXPRICE_KAFKA_COMPRESSION", "zstd")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_REGION", "us-east-1")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE", "ambient")
-	t.Setenv("FLEXPRICE_FEATURE_CONFIGS_DUNNING_ENABLED", "true") // map key, bound by hand
+	t.Setenv("FLEXPRICE_FEATURE_CONFIGS_DUNNING_ENABLED", "true")
 
 	cfg, err := NewConfig()
 	if err != nil {
@@ -112,7 +112,6 @@ func TestAutoBindLeavesOptionalPointerNil(t *testing.T) {
 	}
 }
 
-// TestFeatureConfigsValidate rejects configuration for a feature the code does not know, so a typo fails startup.
 func TestFeatureConfigsValidate(t *testing.T) {
 	cases := []struct {
 		name    string

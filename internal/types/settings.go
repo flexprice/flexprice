@@ -1361,17 +1361,13 @@ func (c CollectionsConfig) Validate() error {
 	return nil
 }
 
-// FeatureFlag names a product area whose availability comes from the config default and the environment's setting.
 type FeatureFlag string
 
 const (
-	// FeatureFlagDunning is Collections: the board and payment reminders.
 	FeatureFlagDunning FeatureFlag = "dunning"
-	// FeatureFlagRevRec is revenue recognition.
-	FeatureFlagRevRec FeatureFlag = "revrec"
+	FeatureFlagRevRec  FeatureFlag = "revrec"
 )
 
-// AllFeatureFlags lists every feature flag, in the order they are returned.
 func AllFeatureFlags() []FeatureFlag {
 	return []FeatureFlag{
 		FeatureFlagDunning,
@@ -1379,27 +1375,15 @@ func AllFeatureFlags() []FeatureFlag {
 	}
 }
 
-// featureFlagSettings maps each flag to the setting whose stored enabled field overrides its config default.
 var featureFlagSettings = map[FeatureFlag]SettingKey{
 	FeatureFlagDunning: SettingKeyCollectionsConfig,
 	FeatureFlagRevRec:  SettingKeyRevenueRecognitionConfig,
 }
 
-// settingFeatureFlags is featureFlagSettings inverted: the flag each setting gates.
-var settingFeatureFlags = lo.Invert(featureFlagSettings)
-
-// SettingKey is the setting whose stored enabled field overrides the flag's config default.
 func (f FeatureFlag) SettingKey() SettingKey {
 	return featureFlagSettings[f]
 }
 
-// FeatureFlagForSetting returns the feature flag a setting gates, if any.
-func FeatureFlagForSetting(key SettingKey) (FeatureFlag, bool) {
-	flag, ok := settingFeatureFlags[key]
-	return flag, ok
-}
-
-// Validate rejects a flag the code does not know.
 func (f FeatureFlag) Validate() error {
 	if _, ok := featureFlagSettings[f]; !ok {
 		return ierr.NewErrorf("unknown feature flag %q", f).

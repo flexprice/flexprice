@@ -302,24 +302,11 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_BillingEntityConfigRejecte
 // Validation still applies to the merged value: an invalid field sent on its
 // own is rejected.
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_InvalidFieldRejected() {
-	tests := []struct {
-		name  string
-		key   types.SettingKey
-		value map[string]interface{}
-	}{
-		{name: "invoice format", key: types.SettingKeyInvoiceConfig, value: map[string]interface{}{"format": "MMYYYY"}},
-	}
-	for _, tc := range tests {
-		s.Run(tc.name, func() {
-			_, err := s.update(s.service, s.GetContext(), tc.key, tc.value)
-			s.Require().Error(err)
-			s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
-		})
-	}
+	_, err := s.update(s.service, s.GetContext(), types.SettingKeyInvoiceConfig, map[string]interface{}{"format": "MMYYYY"})
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }
 
-// An explicit enabled in the flag's own setting wins over the config default; with none, the config default
-// fills in through the generic settings read. When the setting cannot be read, the config default applies.
 func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 	tests := []struct {
 		name        string
@@ -328,13 +315,13 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 		stored      map[string]interface{}
 		fetchFails  bool
 		wantEnabled bool
+		wantErr     bool
 	}{
 		{name: "default off, no override", flag: types.FeatureFlagDunning, wantEnabled: false},
 		{name: "default off, override on", flag: types.FeatureFlagDunning, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
 		{name: "default on, no override", flag: types.FeatureFlagDunning, defaultOn: true, wantEnabled: true},
 		{name: "default on, override off", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
-		{name: "default off, fetch fails", flag: types.FeatureFlagDunning, fetchFails: true, wantEnabled: false},
-		{name: "default on, fetch fails", flag: types.FeatureFlagDunning, defaultOn: true, fetchFails: true, wantEnabled: true},
+		{name: "fetch fails", flag: types.FeatureFlagDunning, defaultOn: true, fetchFails: true, wantErr: true},
 		{name: "default on, stored row without enabled", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{}, wantEnabled: true},
 		{name: "revrec default on, override off", flag: types.FeatureFlagRevRec, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
 		{name: "revrec default on, no override", flag: types.FeatureFlagRevRec, defaultOn: true, wantEnabled: true},
@@ -356,20 +343,16 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 			svc := NewSettingsService(ServiceParams{Logger: s.GetLogger(), Config: &cfg, DB: s.GetDB(), SettingsRepo: repo})
 
 			enabled, err := svc.IsFeatureEnabled(ctx, tc.flag)
-			s.Require().NoError(err)
-			s.Equal(tc.wantEnabled, enabled)
-
-			if tc.fetchFails {
+			if tc.wantErr {
+				s.Require().Error(err)
 				return
 			}
-			resp, err := svc.GetSettingByKey(ctx, tc.flag.SettingKey())
 			s.Require().NoError(err)
-			s.Equal(tc.wantEnabled, resp.Value["enabled"], "the setting's own GET shows the resolved value")
+			s.Equal(tc.wantEnabled, enabled)
 		})
 	}
 }
 
-// An override applies to its own tenant and environment only; everyone else keeps the config default.
 func (s *SettingsServiceSuite) TestFeatureFlags_Isolation() {
 	overriddenCtx := s.GetContext()
 	s.storeSetting(overriddenCtx, types.SettingKeyRevenueRecognitionConfig, map[string]interface{}{"enabled": true})

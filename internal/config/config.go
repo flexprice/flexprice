@@ -1391,20 +1391,16 @@ type BillingEntitiesConfig struct {
 	Enabled bool `mapstructure:"enabled" default:"false"`
 }
 
-// FeatureConfigs holds each feature's global configuration; an environment's setting overrides enabled.
 type FeatureConfigs map[types.FeatureFlag]FeatureConfig
 
-// FeatureConfig is one feature's global configuration.
 type FeatureConfig struct {
 	Enabled bool `mapstructure:"enabled"`
 }
 
-// IsEnabled reports the feature's global default; a feature missing from config is off.
 func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
 	return c[flag].Enabled
 }
 
-// Validate rejects configuration for a feature the code does not know.
 func (c FeatureConfigs) Validate() error {
 	for flag := range c {
 		if err := flag.Validate(); err != nil {
@@ -1497,7 +1493,6 @@ func NewConfig() (*Configuration, error) {
 	// forgotten. Runs once at startup; reflection cost is irrelevant. See bindEnvs below.
 	// clickhouse.protocol (FLEXPRICE_CLICKHOUSE_PROTOCOL) is bound automatically here.
 	bindEnvs(v, reflect.TypeOf(Configuration{}))
-	// bindEnvs skips maps, so bind each known flag's default to its env var here.
 	for _, flag := range types.AllFeatureFlags() {
 		_ = v.BindEnv("feature_configs." + string(flag) + ".enabled")
 	}

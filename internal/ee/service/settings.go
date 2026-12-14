@@ -38,8 +38,6 @@ type SettingsService interface {
 	// DeleteSettingByKey deletes a setting by key
 	DeleteSettingByKey(ctx context.Context, key types.SettingKey) error
 
-	// IsFeatureEnabled reports whether a feature flag is on in the environment in ctx: an explicit enabled in its
-	// setting, otherwise the config default. Backend checks and the UI both use it.
 	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
 }
 
@@ -184,9 +182,8 @@ func (s *settingsService) fetchSetting(ctx context.Context, key types.SettingKey
 }
 
 // getDefaultValue returns the default value for a setting key as a typed struct
-// Returns the default configuration when a setting doesn't exist in the database. A setting
-// that gates a feature flag takes its enabled default from the flag's config value.
-func getDefaultValue[T any](s *settingsService, key types.SettingKey) (T, error) {
+// Returns the default configuration when a setting doesn't exist in the database
+func getDefaultValue[T any](key types.SettingKey) (T, error) {
 	var zero T
 
 	defaults, err := types.GetDefaultSettings()
@@ -201,17 +198,13 @@ func getDefaultValue[T any](s *settingsService, key types.SettingKey) (T, error)
 			Mark(ierr.ErrValidation)
 	}
 
-	if flag, ok := types.FeatureFlagForSetting(key); ok {
-		defaultSetting.DefaultValue["enabled"] = s.featureFlagDefault(flag)
-	}
-
 	return utils.ToStruct[T](defaultSetting.DefaultValue)
 }
 
 // resolvedValueMap returns the effective setting value as a map: default (from typed config) with fetched overlaid.
 // Uses getDefaultValue[T] + ToMap so default is defined once; callers use the map as-is or ToStruct when they need a struct.
-func resolvedValueMap[T any](s *settingsService, key types.SettingKey, fetched map[string]interface{}) (map[string]interface{}, error) {
-	config, err := getDefaultValue[T](s, key)
+func resolvedValueMap[T any](key types.SettingKey, fetched map[string]interface{}) (map[string]interface{}, error) {
+	config, err := getDefaultValue[T](key)
 	if err != nil {
 		return nil, err
 	}
@@ -225,29 +218,24 @@ func resolvedValueMap[T any](s *settingsService, key types.SettingKey, fetched m
 	return resolvedSettingMap, nil
 }
 
-// IsFeatureEnabled reads the flag's setting through the generic settings path, so an explicit enabled
-// wins and the config default fills in. When the setting cannot be read, the config default applies.
 func (s *settingsService) IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error) {
 	if err := flag.Validate(); err != nil {
 		return false, err
 	}
 
-	setting, err := s.GetSettingByKeyUnchecked(ctx, flag.SettingKey())
+	setting, err := s.fetchSetting(ctx, flag.SettingKey())
+	if ierr.IsNotFound(err) {
+		return s.Config.FeatureConfigs.IsEnabled(flag), nil
+	}
 	if err != nil {
-		s.Logger.Error(ctx, "feature flag setting unreadable, using config default", "error", err, "flag", flag)
-		return s.featureFlagDefault(flag), nil
+		return false, err
 	}
 
-	enabled, _ := setting.Value["enabled"].(bool)
+	enabled, ok := setting.Value["enabled"].(bool)
+	if !ok {
+		return s.Config.FeatureConfigs.IsEnabled(flag), nil
+	}
 	return enabled, nil
-}
-
-// featureFlagDefault returns the flag's config default; with no config, as for SAML, it is off.
-func (s *settingsService) featureFlagDefault(flag types.FeatureFlag) bool {
-	if s.Config == nil {
-		return false
-	}
-	return s.Config.FeatureConfigs.IsEnabled(flag)
 }
 
 // GetSetting retrieves a setting and returns it as a typed struct
@@ -276,13 +264,13 @@ func GetSetting[T any](s *settingsService, ctx context.Context, key types.Settin
 	setting, err := s.fetchSetting(ctx, key)
 	if ierr.IsNotFound(err) {
 		// Return default value if setting doesn't exist
-		return getDefaultValue[T](s, key)
+		return getDefaultValue[T](key)
 	}
 	if err != nil {
 		return zero, err
 	}
 
-	valueMap, err := resolvedValueMap[T](s, key, setting.Value)
+	valueMap, err := resolvedValueMap[T](key, setting.Value)
 	if err != nil {
 		return zero, err
 	}
@@ -602,16 +590,11 @@ func getSettingByKey[T any](s *settingsService, ctx context.Context, key types.S
 		return nil, err
 	}
 
-	return settingResponse[T](s, key, setting)
-}
-
-// settingResponse builds the response for a stored setting, or for the defaults when none is stored.
-func settingResponse[T any](s *settingsService, key types.SettingKey, setting *settings.Setting) (*dto.SettingResponse, error) {
 	var fetched map[string]interface{}
 	if setting != nil {
 		fetched = setting.Value
 	}
-	valueMap, err := resolvedValueMap[T](s, key, fetched)
+	valueMap, err := resolvedValueMap[T](key, fetched)
 	if err != nil {
 		return nil, err
 	}
@@ -667,21 +650,8 @@ func updateSettingByKey[T types.SettingConfig](s *settingsService, ctx context.C
 		return nil, err
 	}
 
-	if err := requireSuperAdminToReadSAMLConfig(ctx, key); err != nil {
-		return nil, err
-	}
-
-	envID := types.GetEnvironmentID(ctx)
-	if isTenantLevelSetting(key) {
-		envID = ""
-	}
-
-	// Read the written row, not the cache: inside a transaction it still holds what was read before the write.
-	written, err := s.SettingsRepo.GetByKeyUncached(ctx, envID, key)
-	if err != nil {
-		return nil, err
-	}
-	return settingResponse[T](s, key, written)
+	// Return updated setting
+	return s.GetSettingByKey(ctx, key)
 }
 
 type settingUpdater func(s *settingsService, ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error)

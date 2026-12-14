@@ -737,8 +737,6 @@ hosted_invoice:
 billing_entities:
   enabled: false
 
-# Global configuration per feature. An environment's own setting (dunning: collections_config,
-# revrec: revenue_recognition_config) overrides enabled with an explicit value.
 feature_configs:
   dunning:
     enabled: false
