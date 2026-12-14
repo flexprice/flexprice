@@ -1688,10 +1688,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 	}
 
 	// Previews stay read-only and bill from the stored grant usage.
-	isPreview := lo.Contains([]types.InvoiceReferencePoint{
-		types.ReferencePointPreview, types.ReferencePointInternalPreview, types.ReferencePointRevenueFacts,
-	}, referencePoint)
-	if !isPreview && s.EntitlementGrantRepo != nil {
+	if !referencePoint.IsPreview() && s.EntitlementGrantRepo != nil {
 		if err := s.refreshEntitlementGrantsForInvoice(ctx, sub, periodStart, periodEnd, asOf); err != nil {
 			return nil, err
 		}

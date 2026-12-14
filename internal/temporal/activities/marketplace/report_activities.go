@@ -53,7 +53,7 @@ func (a *ReportActivities) MarketplaceUsageReportActivity(
 
 	type tenantEnv struct{ tenantID, environmentID string }
 	connsByTenant := make(map[tenantEnv][]*connection.Connection)
-	for _, providerType := range marketplaceProviderTypes {
+	for _, providerType := range types.MarketplaceProviders {
 		conns, err := a.connectionRepo.ListPublishedByProvider(ctx, providerType)
 		if err != nil {
 			a.logger.Error(ctx, "marketplace usage report: failed to list marketplace connections", "marketplace", providerType, "error", err, "stage", "list_connections")
