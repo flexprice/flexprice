@@ -85,7 +85,7 @@ jobs:
       - name: gofmt and codelint on changed lines
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: make fmt-changed lint-changed LINT_BASE="origin/$BASE_REF"
+        run: make fmt-changed lint-changed check-file-growth LINT_BASE="origin/$BASE_REF"
 
   lint-go:
     name: golangci-lint on changed lines

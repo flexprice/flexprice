@@ -897,7 +897,7 @@ GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(
 # checks require their exact output.
 GOIMPORTS = go run golang.org/x/tools/cmd/goimports@v0.49.0
 
-.PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-go fmt-changed test-changed check-agent-docs check-changed
+.PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-go fmt-changed test-changed check-agent-docs check-file-growth check-changed
 
 ## build-loglint: compile the logging-only vettool into tools/bin/
 build-loglint:
@@ -943,6 +943,10 @@ test-changed:
 check-agent-docs:
 	@scripts/bash/check_agent_docs.sh
 
+## check-file-growth: a handwritten Go file already over FILE_GROWTH_LIMIT lines (2000) may not grow since LINT_BASE
+check-file-growth:
+	@scripts/bash/check_file_growth.sh $(LINT_BASE)
+
 ## check-changed: what CI runs on a pull request, scoped to this branch's changes
-check-changed: fmt-changed lint-ci lint-changed lint-go check-agent-docs test-changed
+check-changed: fmt-changed lint-ci lint-changed lint-go check-agent-docs check-file-growth test-changed
 	@echo "check-changed passed"
