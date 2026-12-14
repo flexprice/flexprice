@@ -76,11 +76,6 @@ func (a *Action) NewInput() Input {
 	return in
 }
 
-// Ref returns name@version.
-func (a *Action) Ref() string {
-	return a.Name + "@" + strconv.Itoa(a.Version)
-}
-
 // InputSchema returns the JSON Schema of the action's input.
 func (a *Action) InputSchema() *jsonschema.Schema {
 	return reflectSchema(a.input())
@@ -117,7 +112,6 @@ type Catalog struct {
 	branching bool
 }
 
-// NewCatalog returns the catalog of this release.
 func NewCatalog() *Catalog {
 	actions := []*Action{
 		{
@@ -161,7 +155,7 @@ func NewCatalog() *Catalog {
 
 	c := &Catalog{actions: make(map[string]*Action, len(actions))}
 	for _, a := range actions {
-		c.actions[a.Ref()] = a
+		c.actions[a.Name+"@"+strconv.Itoa(a.Version)] = a
 	}
 	return c
 }

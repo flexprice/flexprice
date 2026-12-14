@@ -359,7 +359,6 @@ func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflo
 	return problems, nil
 }
 
-// withCurrentDefinition adds the current version's number and definition to a workflow.
 func (s *workflowDefinitionService) withCurrentDefinition(ctx context.Context, f *domainWorkflowDefinition.WorkflowDefinition) (*dto.WorkflowDefinitionResponse, error) {
 	version, err := s.WorkflowVersionRepo.Get(ctx, f.CurrentVersionID)
 	if err != nil {
