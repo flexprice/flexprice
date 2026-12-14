@@ -89,3 +89,14 @@ func TestWriterPinning_ConcurrentAccess(t *testing.T) {
 		t.Fatal("expected context to be pinned after concurrent writes")
 	}
 }
+
+// Work after the commit runs outside the transaction's store, whose post-commit flush has already run.
+func TestWithoutDBTransactionDropsTheTxStore(t *testing.T) {
+	ctx := WithTxStore(context.WithValue(context.Background(), CtxDBTransaction, "tx"))
+	if _, inTx := TxStoreLoadOrStore(ctx, "k", func() any { return 1 }); !inTx {
+		t.Fatal("the transaction's store is installed")
+	}
+	if _, inTx := TxStoreLoadOrStore(WithoutDBTransaction(ctx), "k", func() any { return 1 }); inTx {
+		t.Fatal("work after the commit must not queue on the transaction's store")
+	}
+}

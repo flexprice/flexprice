@@ -315,19 +315,17 @@ func closePostCommitHooks(ctx context.Context) []func() {
 	return queued
 }
 
-// WithoutDBTransaction strips any open transaction from ctx.
-//
-// Work that outlives the request — a detached goroutine, anything queued —
-// must never inherit the caller's transaction. The request commits and hands
-// that connection back to the pool while the detached work is still issuing
-// statements on it, which desynchronizes the Postgres wire protocol
-// ("unexpected Parse response") and poisons the connection for whoever picks
-// it up next, so failures surface in unrelated requests.
+// WithoutDBTransaction strips any open transaction, and its activity store, from ctx. Work that outlives the request
+// must never inherit them: the committed connection returns to the pool while detached work still uses it, which
+// desynchronizes the Postgres wire protocol and poisons the connection; the store's post-commit flush has already run.
 func WithoutDBTransaction(ctx context.Context) context.Context {
-	if ctx.Value(CtxDBTransaction) == nil {
-		return ctx
+	if ctx.Value(CtxDBTransaction) != nil {
+		ctx = context.WithValue(ctx, CtxDBTransaction, nil)
 	}
-	return context.WithValue(ctx, CtxDBTransaction, nil)
+	if ctx.Value(CtxTxStore) != nil {
+		ctx = context.WithValue(ctx, CtxTxStore, nil)
+	}
+	return ctx
 }
 
 type actorInfo struct {
