@@ -803,51 +803,49 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 	manual.Interval = types.ScheduledTaskIntervalManual
 
 	tests := []struct {
-		name         string
-		row          *scheduledtask.ScheduledTask
-		wantDests    []types.ExportDestination
-		wantConn     string
-		wantOrphaned bool
-		wantPauses   int
+		name          string
+		row           *scheduledtask.ScheduledTask
+		pauseErr      error
+		wantErr       bool
+		wantUntouched bool
+		wantDests     []types.ExportDestination
+		wantConn      string
+		wantOrphaned  bool
+		wantPaused    bool
 	}{
 		{name: "keeps other destinations", row: removeConnectionRow([]types.ExportDestination{c1, c2}), wantDests: []types.ExportDestination{c2}, wantConn: "c2"},
-		{name: "last destination orphans", row: removeConnectionRow([]types.ExportDestination{c1}), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPauses: 1},
-		{name: "legacy export orphans", row: removeConnectionRow(nil), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPauses: 1},
+		{name: "last destination orphans", row: removeConnectionRow([]types.ExportDestination{c1}), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
+		{name: "legacy export orphans", row: removeConnectionRow(nil), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
 		{name: "manual export skips scheduler", row: manual, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
+		{name: "already detached is left alone", row: removeConnectionRow([]types.ExportDestination{c2}), wantUntouched: true},
+		{name: "pause failure keeps export", row: removeConnectionRow([]types.ExportDestination{c1}), pauseErr: errBoom, wantErr: true, wantUntouched: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &exportRepoFake{task: tt.row, byConn: []*scheduledtask.ScheduledTask{tt.row}}
-			sched := &exportSchedulerFake{}
-			s := newExportService(repo, &exportTemporalFake{})
-			s.scheduler = sched
+			handle := &exportHandleFake{pauseErr: tt.pauseErr}
+			s := newExportService(repo, &exportTemporalFake{handle: handle})
 
-			require.NoError(t, s.RemoveConnection(exportCtx(), "c1"))
+			err := s.RemoveConnection(exportCtx(), "c1")
 
 			require.Empty(t, repo.updates, "export must not be archived")
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			if tt.wantUntouched {
+				require.Nil(t, repo.settings)
+				require.False(t, handle.paused)
+				return
+			}
 			require.NotNil(t, repo.settings)
 			require.Equal(t, tt.wantDests, repo.settings.Destinations)
 			require.Equal(t, tt.wantConn, repo.settings.ConnectionID)
 			require.Equal(t, tt.wantOrphaned, repo.settings.IsOrphaned())
 			require.Equal(t, !tt.wantOrphaned, repo.settings.Enabled)
 			require.Equal(t, types.StatusPublished, repo.settings.Status)
-			pauses := 0
-			for _, call := range sched.calls {
-				if call == "pause" {
-					pauses++
-				}
-			}
-			require.Equal(t, tt.wantPauses, pauses)
+			require.Equal(t, tt.wantPaused, handle.paused)
 		})
 	}
-}
-
-func TestDeleteConnection_RemoveConnectionFailsWhenPauseFails(t *testing.T) {
-	row := removeConnectionRow([]types.ExportDestination{{ConnectionID: "c1"}})
-	repo := &exportRepoFake{task: row, byConn: []*scheduledtask.ScheduledTask{row}}
-	s := newExportService(repo, &exportTemporalFake{})
-	s.scheduler = &exportSchedulerFake{pauseErr: errBoom}
-
-	require.Error(t, s.RemoveConnection(exportCtx(), "c1"))
-	require.Nil(t, repo.settings)
 }

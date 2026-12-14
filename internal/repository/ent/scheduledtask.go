@@ -112,7 +112,7 @@ func (r *ScheduledTaskRepository) Get(ctx context.Context, id string) (*domainst
 	return r.entToModel(task), nil
 }
 
-// Update updates an existing scheduled task
+// Update writes state fields only; storage settings go through UpdateSettings.
 func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.ScheduledTask) error {
 	client := r.client.Writer(ctx)
 	update := client.ScheduledTask.
@@ -122,19 +122,12 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 			scheduledtask.TenantID(types.GetTenantID(ctx)),
 			scheduledtask.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
-		SetConnectionID(task.ConnectionID).
 		SetEntityType(task.EntityType).
 		SetInterval(task.Interval).
 		SetEnabled(task.Enabled).
 		SetStatus(string(task.Status)).
 		SetUpdatedBy(task.UpdatedBy)
 
-	if task.JobConfig != nil {
-		update = update.SetJobConfig(task.JobConfig)
-	}
-	if task.Destinations != nil {
-		update = update.SetDestinations(task.Destinations)
-	}
 	if task.TemporalScheduleID != "" {
 		update = update.SetTemporalScheduleID(task.TemporalScheduleID)
 	}

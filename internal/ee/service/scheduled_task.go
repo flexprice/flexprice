@@ -703,10 +703,16 @@ func (s *scheduledTaskService) RemoveConnection(ctx context.Context, connectionI
 
 func (s *scheduledTaskService) removeConnectionFromTask(ctx context.Context, task *scheduledtask.ScheduledTask, connectionID string) error {
 	var remaining []types.ExportDestination
+	removed := false
 	for _, dest := range task.ResolvedDestinations() {
-		if dest.ConnectionID != connectionID {
-			remaining = append(remaining, dest)
+		if dest.ConnectionID == connectionID {
+			removed = true
+			continue
 		}
+		remaining = append(remaining, dest)
+	}
+	if !removed {
+		return nil
 	}
 
 	task.UpdatedBy = types.GetUserID(ctx)

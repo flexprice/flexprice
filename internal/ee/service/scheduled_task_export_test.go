@@ -228,9 +228,13 @@ type exportHandleFake struct {
 	updates   []client.ScheduleSpec
 	pauses    int
 	updateErr error
+	pauseErr  error
 }
 
 func (h *exportHandleFake) Pause(context.Context, client.SchedulePauseOptions) error {
+	if h.pauseErr != nil {
+		return h.pauseErr
+	}
 	h.paused = true
 	h.pauses++
 	return nil

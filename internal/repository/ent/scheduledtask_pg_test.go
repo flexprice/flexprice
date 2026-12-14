@@ -125,7 +125,7 @@ func TestScheduledTaskRepository_NewColumns(t *testing.T) {
 	updated, err := repo.Get(ctx, newRow.ID)
 	require.NoError(t, err)
 	require.Equal(t, "Renamed", updated.Name)
-	require.True(t, updated.Enabled)
+	require.False(t, updated.Enabled)
 	require.Nil(t, updated.Schedule)
 	require.Equal(t, "sched_"+runID, updated.TemporalScheduleID)
 	require.Equal(t, "user_other", updated.UpdatedBy)
@@ -230,4 +230,39 @@ func TestUpdate_ClearDestinations(t *testing.T) {
 	require.Len(t, got.Destinations, 0)
 	require.Equal(t, "", got.ConnectionID)
 	require.Equal(t, "managed", got.JobConfig.Bucket)
+}
+
+func TestScheduledTaskUpdate_KeepsStorageSettings(t *testing.T) {
+	repo := newScheduledTaskPGRepo(t)
+	runID := types.GenerateUUID()
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_"+runID), "user_test")
+
+	task := &scheduledtask.ScheduledTask{
+		ID:         "st_" + runID,
+		EntityType: types.ScheduledTaskEntityTypeEvents,
+		Interval:   types.ScheduledTaskIntervalDaily,
+		Enabled:    true,
+		Status:     types.StatusPublished,
+		CreatedBy:  "user_test",
+		UpdatedBy:  "user_test",
+	}
+	task.SetDestinations([]types.ExportDestination{{ConnectionID: "c1_" + runID, Bucket: "b1", Region: "us-east-1"}}, nil)
+	require.NoError(t, repo.Create(ctx, task))
+	t.Cleanup(func() { _ = repo.Delete(ctx, task.ID) })
+
+	stale, err := repo.Get(ctx, task.ID)
+	require.NoError(t, err)
+
+	edited := *stale
+	edited.SetDestinations([]types.ExportDestination{{ConnectionID: "c2_" + runID, Bucket: "b2", Region: "us-east-1"}}, nil)
+	require.NoError(t, repo.UpdateSettings(ctx, &edited))
+
+	stale.Enabled = false
+	require.NoError(t, repo.Update(ctx, stale))
+
+	got, err := repo.Get(ctx, task.ID)
+	require.NoError(t, err)
+	require.False(t, got.Enabled)
+	require.Equal(t, "c2_"+runID, got.ConnectionID)
+	require.Equal(t, edited.Destinations, got.Destinations)
 }
