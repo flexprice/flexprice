@@ -3377,12 +3377,14 @@ func (s *meterUsageService) collectLineItemCharges(
 	billingAnchor *time.Time,
 	end time.Time,
 ) (map[string]*dto.SubscriptionUsageByMetersResponse, error) {
-	groupsByLine := lo.GroupBy(
-		lo.Filter(usage.LineItemUsages, func(group *LineItemMeterUsage, _ int) bool {
-			return group.LineItem != nil && group.Price != nil && group.Meter != nil
-		}),
-		func(group *LineItemMeterUsage) string { return group.LineItem.ID },
-	)
+	groupsByLine := make(map[string][]*LineItemMeterUsage)
+	for _, group := range usage.LineItemUsages {
+		if group.LineItem == nil || group.Price == nil || group.Meter == nil {
+			continue
+		}
+		lineID := group.LineItem.ID
+		groupsByLine[lineID] = append(groupsByLine[lineID], group)
+	}
 
 	chargesByLine := make(map[string]*dto.SubscriptionUsageByMetersResponse, len(groupsByLine))
 	var linesToFetch []*subscription.SubscriptionLineItem
