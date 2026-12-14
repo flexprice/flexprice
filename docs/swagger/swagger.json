@@ -19571,7 +19571,7 @@
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every problem in details.errors.",
+                "description": "Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.",
                 "consumes": [
                     "application/json"
                 ],

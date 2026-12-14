@@ -54,38 +54,38 @@ type SubscriptionCreate struct {
 var subscriptionBillingPeriods = lo.Without(types.BillingPeriodValues, types.BILLING_PERIOD_ONETIME)
 
 func (in *EnsureSubscriptionInput) Validate() error {
-	problems := validateStruct(in)
+	fieldErrors := validateStruct(in)
 
-	problems = appendEnumProblem(problems, "change.change_at", in.Change.ChangeAt, types.ScheduleTypeValues)
-	problems = appendEnumProblem(problems, "change.proration_behavior", in.Change.ProrationBehavior, types.ProrationBehaviorValues)
+	fieldErrors = checkEnum(fieldErrors, "change.change_at", in.Change.ChangeAt, types.ScheduleTypeValues)
+	fieldErrors = checkEnum(fieldErrors, "change.proration_behavior", in.Change.ProrationBehavior, types.ProrationBehaviorValues)
 
 	if in.Change.ChangeAt == types.ScheduleTypePeriodEnd && in.Change.ProrationBehavior == types.ProrationBehaviorCreateProrations {
-		problems = append(problems, NewProblem("change", "can't use change_at end_of_period with proration_behavior create_prorations."))
+		fieldErrors = append(fieldErrors, NewFieldError("change", "can't use change_at end_of_period with proration_behavior create_prorations."))
 	}
 
 	if in.Create != nil {
-		problems = appendEnumProblem(problems, "create.billing_cycle", in.Create.BillingCycle, types.BillingCycleValues)
-		problems = appendEnumProblem(problems, "create.billing_period", in.Create.BillingPeriod, subscriptionBillingPeriods)
-		problems = appendEnumProblem(problems, "create.collection_method", in.Create.CollectionMethod, types.CollectionMethodValues)
-		problems = appendPaymentTermsProblem(problems, in.Create)
+		fieldErrors = checkEnum(fieldErrors, "create.billing_cycle", in.Create.BillingCycle, types.BillingCycleValues)
+		fieldErrors = checkEnum(fieldErrors, "create.billing_period", in.Create.BillingPeriod, subscriptionBillingPeriods)
+		fieldErrors = checkEnum(fieldErrors, "create.collection_method", in.Create.CollectionMethod, types.CollectionMethodValues)
+		fieldErrors = checkPaymentTerms(fieldErrors, in.Create)
 	}
 
-	return problems.Err()
+	return fieldErrors.Err()
 }
 
-// appendPaymentTermsProblem checks the payment terms the way subscription create does.
-func appendPaymentTermsProblem(problems Problems, c *SubscriptionCreate) Problems {
+// checkPaymentTerms checks the payment terms the way subscription create does.
+func checkPaymentTerms(fieldErrors FieldErrors, c *SubscriptionCreate) FieldErrors {
 	termsType := lo.FromPtr(c.PaymentTermsType)
 
 	// A type taken from a run input is checked at run time, but a day count outside the DAYS range fits no type.
 	if termsType == "" && c.PaymentTermsDays != nil {
 		if _, err := types.NewPaymentTerms(types.PaymentTermsTypeDays, c.PaymentTermsDays); err != nil {
-			problems = append(problems, NewProblem("create.payment_terms_days", errors.FlattenHints(err)))
+			fieldErrors = append(fieldErrors, NewFieldError("create.payment_terms_days", errors.FlattenHints(err)))
 		}
 	}
 
 	if termsType != "" && !slices.Contains(types.PaymentTermsTypeValues, termsType) {
-		return appendEnumProblem(problems, "create.payment_terms_type", termsType, types.PaymentTermsTypeValues)
+		return checkEnum(fieldErrors, "create.payment_terms_type", termsType, types.PaymentTermsTypeValues)
 	}
 
 	if _, err := types.ResolvePaymentTerms(nil, c.PaymentTermsType, c.PaymentTermsDays); err != nil {
@@ -93,9 +93,9 @@ func appendPaymentTermsProblem(problems Problems, c *SubscriptionCreate) Problem
 		if termsType == "" {
 			path = "create.payment_terms_type"
 		}
-		return append(problems, NewProblem(path, errors.FlattenHints(err)))
+		return append(fieldErrors, NewFieldError(path, errors.FlattenHints(err)))
 	}
-	return problems
+	return fieldErrors
 }
 
 func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {

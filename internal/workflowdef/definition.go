@@ -82,36 +82,36 @@ const MaxDefinitionBytes = 256 << 10
 // checked again: Postgres returns jsonb with extra whitespace.
 func CheckDefinitionSize(raw json.RawMessage) error {
 	if len(raw) > MaxDefinitionBytes {
-		return Problems{NewProblem("definition", fmt.Sprintf("must be at most %d KB.", MaxDefinitionBytes>>10))}.Err()
+		return FieldErrors{NewFieldError("definition", fmt.Sprintf("must be at most %d KB.", MaxDefinitionBytes>>10))}.Err()
 	}
 	return nil
 }
 
-// ParseDefinition strictly decodes a definition; shape errors come back as Problems.
+// ParseDefinition strictly decodes a definition; shape errors come back as FieldErrors.
 func ParseDefinition(raw json.RawMessage) (*Definition, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 
 	var def Definition
 	if err := dec.Decode(&def); err != nil {
-		return nil, Problems{decodeProblem(err, raw)}.Err()
+		return nil, FieldErrors{decodeFieldError(err, raw)}.Err()
 	}
 	if dec.More() {
-		return nil, Problems{NewProblem("definition", "must be a single JSON object.")}.Err()
+		return nil, FieldErrors{NewFieldError("definition", "must be a single JSON object.")}.Err()
 	}
 
 	return &def, nil
 }
 
-// decodeProblem turns a JSON decode error into a problem at the field it names.
-func decodeProblem(err error, raw json.RawMessage) Problem {
+// decodeFieldError turns a JSON decode error into a field error at the field it names.
+func decodeFieldError(err error, raw json.RawMessage) FieldError {
 	var typeErr *json.UnmarshalTypeError
 	if ierr.As(err, &typeErr) {
 		path := stepsPath(raw, typeErr.Field)
 		if path == "" {
 			path = "definition"
 		}
-		return NewProblem(path, fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
+		return NewFieldError(path, fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
 	}
 
 	if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
@@ -122,14 +122,14 @@ func decodeProblem(err error, raw json.RawMessage) Problem {
 		if field, found := unknownFieldPath(raw, reflect.TypeOf(Definition{}), "", name); found {
 			path = stepsPath(raw, field)
 		}
-		return NewProblem(path, "is not a field of a workflow definition.")
+		return NewFieldError(path, "is not a field of a workflow definition.")
 	}
 
-	return NewProblem("definition", "must be a JSON object.")
+	return NewFieldError("definition", "must be a JSON object.")
 }
 
-// problemPath turns a decoder field path such as steps.0.id into steps[0].id.
-func problemPath(field string) string {
+// decoderPath turns a decoder field path such as steps.0.id into steps[0].id.
+func decoderPath(field string) string {
 	var b strings.Builder
 	for i, part := range strings.Split(field, ".") {
 		switch {
@@ -144,7 +144,7 @@ func problemPath(field string) string {
 	return b.String()
 }
 
-// stepsPath turns a decoder field path such as steps.1.then.0.id into a problem path that names each step by its id,
+// stepsPath turns a decoder field path such as steps.1.then.0.id into an error path that names each step by its id,
 // as Validate does: steps.c.id, or steps.b.then[0].id when the step at then[0] has no valid id.
 func stepsPath(raw json.RawMessage, field string) string {
 	if field == "" {
@@ -212,7 +212,7 @@ func isIndex(s string) bool {
 
 // unknownFieldPath finds the first key called name that isn't a field of the struct holding it, and returns its path.
 func unknownFieldPath(raw json.RawMessage, t reflect.Type, prefix, name string) (string, bool) {
-	t = indirect(t)
+	t = derefType(t)
 	if reflect.PointerTo(t).Implements(unmarshalerType) {
 		return "", false
 	}

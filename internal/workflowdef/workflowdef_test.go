@@ -68,7 +68,7 @@ func TestValueJSON(t *testing.T) {
 }
 
 func hasInvalid(v Value) bool {
-	if v.invalid != "" {
+	if v.parseError != "" {
 		return true
 	}
 	for _, field := range v.Fields {
@@ -366,18 +366,18 @@ func TestValidate(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, tt.wantPaths, problemPaths(t, err))
+			assert.Equal(t, tt.wantPaths, fieldErrorPaths(t, err))
 		})
 	}
 }
 
-func problemPaths(t *testing.T, err error) []string {
+func fieldErrorPaths(t *testing.T, err error) []string {
 	require.Error(t, err)
 	assert.True(t, ierr.IsValidation(err))
-	var problems Problems
-	require.True(t, ierr.As(err, &problems))
-	paths := make([]string, len(problems))
-	for i, p := range problems {
+	var fieldErrors FieldErrors
+	require.True(t, ierr.As(err, &fieldErrors))
+	paths := make([]string, len(fieldErrors))
+	for i, p := range fieldErrors {
 		paths[i] = p.Path
 	}
 	return paths
@@ -410,7 +410,7 @@ func TestParseDefinition(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			def, err := ParseDefinition(json.RawMessage(tt.def))
 			if len(tt.wantPaths) > 0 {
-				assert.Equal(t, tt.wantPaths, problemPaths(t, err))
+				assert.Equal(t, tt.wantPaths, fieldErrorPaths(t, err))
 				return
 			}
 			require.NoError(t, err)

@@ -68,7 +68,7 @@ func (s *workflowDefinitionService) CreateWorkflowDefinition(ctx context.Context
 		return nil, err
 	}
 
-	def, definition, err := s.checkDefinition(ctx, req.Definition)
+	def, definition, err := s.prepareDefinition(ctx, req.Definition)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func (s *workflowDefinitionService) UpdateWorkflowDefinition(ctx context.Context
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	def, definition, err := s.checkDefinition(ctx, req.Definition)
+	def, definition, err := s.prepareDefinition(ctx, req.Definition)
 	if err != nil {
 		return nil, err
 	}
@@ -296,8 +296,8 @@ func (s *workflowDefinitionService) GetAction(ctx context.Context, name string, 
 	}, nil
 }
 
-// checkDefinition validates a definition, the plans it names and the caller's right to save it, and returns it encoded for storage.
-func (s *workflowDefinitionService) checkDefinition(ctx context.Context, raw json.RawMessage) (*workflowdef.Definition, json.RawMessage, error) {
+// prepareDefinition validates a definition, the plans it names and the caller's right to save it, and returns it encoded for storage.
+func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw json.RawMessage) (*workflowdef.Definition, json.RawMessage, error) {
 	if err := workflowdef.CheckDefinitionSize(raw); err != nil {
 		return nil, nil, err
 	}
@@ -312,11 +312,11 @@ func (s *workflowDefinitionService) checkDefinition(ctx context.Context, raw jso
 		return nil, nil, err
 	}
 
-	planProblems, err := s.checkPlans(ctx, def)
+	planErrors, err := s.checkPlans(ctx, def)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := planProblems.Err(); err != nil {
+	if err := planErrors.Err(); err != nil {
 		return nil, nil, err
 	}
 
@@ -336,8 +336,8 @@ func (s *workflowDefinitionService) checkDefinition(ctx context.Context, raw jso
 }
 
 // checkPlans reports every fixed plan id in the definition that isn't a published plan.
-func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflowdef.Definition) (workflowdef.Problems, error) {
-	var problems workflowdef.Problems
+func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflowdef.Definition) (workflowdef.FieldErrors, error) {
+	var fieldErrors workflowdef.FieldErrors
 	published := map[string]bool{}
 
 	for _, ref := range workflowdef.FixedEntityRefs(def, s.catalog) {
@@ -354,11 +354,11 @@ func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflo
 		}
 
 		if !published[ref.ID] {
-			problems = append(problems, workflowdef.NewProblem(ref.Path, fmt.Sprintf("refers to plan %s, which doesn't exist.", ref.ID)))
+			fieldErrors = append(fieldErrors, workflowdef.NewFieldError(ref.Path, fmt.Sprintf("refers to plan %s, which doesn't exist.", ref.ID)))
 		}
 	}
 
-	return problems, nil
+	return fieldErrors, nil
 }
 
 func (s *workflowDefinitionService) withCurrentDefinition(ctx context.Context, f *domainWorkflowDefinition.WorkflowDefinition) (*dto.WorkflowDefinitionResponse, error) {

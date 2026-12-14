@@ -30,8 +30,8 @@ type EntityRef struct {
 	ID     string
 }
 
-// branchRef places a step inside a finished if.
-type branchRef struct {
+// branchPos places a step inside a finished if.
+type branchPos struct {
 	ifID   string
 	branch int
 	top    bool
@@ -40,53 +40,53 @@ type branchRef struct {
 // scope is what a step can read: steps that always ran before it and steps inside finished ifs.
 type scope struct {
 	available   map[string]bool
-	conditional map[string]branchRef
+	conditional map[string]branchPos
 }
 
 func (s scope) clone() scope {
 	return scope{available: maps.Clone(s.available), conditional: maps.Clone(s.conditional)}
 }
 
-type validation struct {
-	def      *Definition
-	cat      *Catalog
-	steps    map[string]Step
-	problems Problems
+type definitionValidator struct {
+	def         *Definition
+	cat         *Catalog
+	steps       map[string]Step
+	fieldErrors FieldErrors
 }
 
-// Validate checks a definition against the catalog and returns every problem in one ErrValidation.
+// Validate checks a definition against the catalog and returns every field error in one ErrValidation.
 func Validate(def *Definition, cat *Catalog) error {
-	v := &validation{def: def, cat: cat, steps: map[string]Step{}}
+	v := &definitionValidator{def: def, cat: cat, steps: map[string]Step{}}
 
 	if overMaxSteps(def.Steps) {
-		v.add("steps", fmt.Sprintf("must have at most %d steps, counting steps inside branches.", MaxSteps))
-		return v.problems.Err()
+		v.addError("steps", fmt.Sprintf("must have at most %d steps, counting steps inside branches.", MaxSteps))
+		return v.fieldErrors.Err()
 	}
 
 	v.checkShape()
-	v.walk(def.Steps, "steps", scope{available: map[string]bool{}, conditional: map[string]branchRef{}})
+	v.walk(def.Steps, "steps", scope{available: map[string]bool{}, conditional: map[string]branchPos{}})
 
-	return v.problems.Err()
+	return v.fieldErrors.Err()
 }
 
-func (v *validation) add(path, reason string) {
-	v.problems = append(v.problems, NewProblem(path, reason))
+func (v *definitionValidator) addError(path, reason string) {
+	v.fieldErrors = append(v.fieldErrors, NewFieldError(path, reason))
 }
 
-func (v *validation) checkShape() {
+func (v *definitionValidator) checkShape() {
 	if v.def.SchemaVersion != SchemaVersion {
-		v.add("schema_version", fmt.Sprintf("must be %d.", SchemaVersion))
+		v.addError("schema_version", fmt.Sprintf("must be %d.", SchemaVersion))
 	}
 	if v.def.Trigger.Type != TriggerTypeAPI {
-		v.add("trigger.type", "must be api.")
+		v.addError("trigger.type", "must be api.")
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(v.def.Inputs)) {
 		if !inputNamePattern.MatchString(name) {
-			v.add("inputs."+name, "must start with a lowercase letter and use only lowercase letters, digits and _.")
+			v.addError("inputs."+name, "must start with a lowercase letter and use only lowercase letters, digits and _.")
 		}
 		if !slices.Contains(InputTypeValues, v.def.Inputs[name].Type) {
-			v.add("inputs."+name+".type", "must be one of string, number, boolean, timestamp.")
+			v.addError("inputs."+name+".type", "must be one of string, number, boolean, timestamp.")
 		}
 	}
 
@@ -94,21 +94,21 @@ func (v *validation) checkShape() {
 		ref, err := ParseRef(c.Key.Ref)
 		switch {
 		case !c.Key.IsRef() || c.Key.Or != nil || err != nil || ref.Input == "":
-			v.add("concurrency.key", "must be a reference to a run input.")
+			v.addError("concurrency.key", "must be a reference to a run input.")
 		case !v.inputDeclared(ref.Input):
-			v.add("concurrency.key", fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
+			v.addError("concurrency.key", fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
 		}
 	}
 
 	if len(v.def.Steps) == 0 {
-		v.add("steps", "must have at least one step.")
+		v.addError("steps", "must have at least one step.")
 	}
 
 	walkSteps(v.def.Steps, func(s Step) {
 		if _, seen := v.steps[s.ID]; !seen {
 			v.steps[s.ID] = s
 		} else if s.ID != "" {
-			v.add("steps."+s.ID, "is used by more than one step.")
+			v.addError("steps."+s.ID, "is used by more than one step.")
 		}
 	})
 }
@@ -129,17 +129,17 @@ func overMaxSteps(steps []Step) bool {
 	return over(steps)
 }
 
-func (v *validation) inputDeclared(name string) bool {
+func (v *definitionValidator) inputDeclared(name string) bool {
 	_, ok := v.def.Inputs[name]
 	return ok
 }
 
 // walk validates a list of steps in order and returns the scope after them.
-func (v *validation) walk(steps []Step, listPath string, sc scope) scope {
+func (v *definitionValidator) walk(steps []Step, listPath string, sc scope) scope {
 	for i, s := range steps {
 		path := "steps." + s.ID
 		if !stepIDPattern.MatchString(s.ID) {
-			v.add(fmt.Sprintf("%s[%d].id", listPath, i), "must be 1 to 50 lowercase letters, digits or _.")
+			v.addError(fmt.Sprintf("%s[%d].id", listPath, i), "must be 1 to 50 lowercase letters, digits or _.")
 		}
 
 		switch {
@@ -150,68 +150,68 @@ func (v *validation) walk(steps []Step, listPath string, sc scope) scope {
 			v.checkIf(s, path, sc)
 			sc = v.joinBranches(s, path, sc)
 		default:
-			v.add(path+".kind", "must be action.")
+			v.addError(path+".kind", "must be action.")
 		}
 	}
 	return sc
 }
 
-func (v *validation) checkAction(s Step, path string, sc scope) {
+func (v *definitionValidator) checkAction(s Step, path string, sc scope) {
 	if s.Condition != "" {
-		v.add(path+".condition", "is only allowed on if steps.")
+		v.addError(path+".condition", "is only allowed on if steps.")
 	}
 	if len(s.Then) > 0 || len(s.Else) > 0 {
-		v.add(path+".then", "is only allowed on if steps.")
+		v.addError(path+".then", "is only allowed on if steps.")
 	}
 	if s.Action == "" {
-		v.add(path+".action", "is required.")
+		v.addError(path+".action", "is required.")
 		return
 	}
 
 	a, err := v.cat.Lookup(s.Action)
 	if err != nil || a.Kind != ActionKindAction {
-		v.add(path+".action", fmt.Sprintf("refers to %s, which is not a workflow action.", s.Action))
+		v.addError(path+".action", fmt.Sprintf("refers to %s, which is not a workflow action.", s.Action))
 		return
 	}
 
 	v.checkInputs(a, s, path, sc)
 }
 
-func (v *validation) checkIf(s Step, path string, sc scope) {
+func (v *definitionValidator) checkIf(s Step, path string, sc scope) {
 	if s.Action != "" {
-		v.add(path+".action", "is only allowed on action steps.")
+		v.addError(path+".action", "is only allowed on action steps.")
 	}
 	if len(s.Inputs) > 0 {
-		v.add(path+".inputs", "is only allowed on action steps.")
+		v.addError(path+".inputs", "is only allowed on action steps.")
 	}
 	if len(s.Then) == 0 {
-		v.add(path+".then", "must have at least one step.")
+		v.addError(path+".then", "must have at least one step.")
 	}
 
 	if s.Condition == "" {
-		v.add(path+".condition", "is required.")
+		v.addError(path+".condition", "is required.")
 		return
 	}
 
 	ast, err := CompileCondition(s.Condition)
 	if err != nil {
-		v.add(path+".condition", err.Error()+".")
+		v.addError(path+".condition", err.Error()+".")
 		return
 	}
 
 	refs, invalid := conditionRefs(ast)
 	for _, chain := range invalid {
-		v.add(path+".condition", fmt.Sprintf("refers to %s, which is not a valid reference.", chain))
+		v.addError(path+".condition", fmt.Sprintf("refers to %s, which is not a valid reference.", chain))
 	}
 	for _, ref := range refs {
 		if ref.Input != "" {
 			if !v.inputDeclared(ref.Input) {
-				v.add(path+".condition", fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
+				v.addError(path+".condition", fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
 			}
 			continue
 		}
 		if !sc.available[ref.StepID] {
-			v.add(path+".condition", fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
+			v.addError(path+".condition", fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
 			continue
 		}
 		v.checkOutputKey(path+".condition", ref)
@@ -219,7 +219,7 @@ func (v *validation) checkIf(s Step, path string, sc scope) {
 }
 
 // joinBranches walks both branches of an if and marks their steps as conditional after it.
-func (v *validation) joinBranches(s Step, path string, sc scope) scope {
+func (v *definitionValidator) joinBranches(s Step, path string, sc scope) scope {
 	branches := [][]Step{s.Then, s.Else}
 	out := sc.clone()
 
@@ -228,12 +228,12 @@ func (v *validation) joinBranches(s Step, path string, sc scope) scope {
 
 		for id := range after.available {
 			if !sc.available[id] {
-				out.conditional[id] = branchRef{ifID: s.ID, branch: b, top: true}
+				out.conditional[id] = branchPos{ifID: s.ID, branch: b, top: true}
 			}
 		}
 		for id := range after.conditional {
 			if _, ok := sc.conditional[id]; !ok {
-				out.conditional[id] = branchRef{ifID: s.ID, branch: b}
+				out.conditional[id] = branchPos{ifID: s.ID, branch: b}
 			}
 		}
 	}
@@ -241,16 +241,16 @@ func (v *validation) joinBranches(s Step, path string, sc scope) scope {
 }
 
 // checkInputs decodes the fixed values into the action's input struct and checks every reference.
-func (v *validation) checkInputs(a *Action, s Step, path string, sc scope) {
+func (v *definitionValidator) checkInputs(a *Action, s Step, path string, sc scope) {
 	in := a.NewInput()
 	inputsPath := path + ".inputs"
-	skipPaths := map[string]bool{}
+	reportedPaths := map[string]bool{}
 
-	fixed := v.assemble(reflect.TypeOf(in), s.Inputs, inputsPath, "", skipPaths, a, sc)
+	fixed := v.buildFixedInputs(reflect.TypeOf(in), s.Inputs, inputsPath, "", reportedPaths, a, sc)
 
 	raw, err := json.Marshal(fixed)
 	if err != nil {
-		v.add(inputsPath, "can't be read.")
+		v.addError(inputsPath, "can't be read.")
 		return
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -258,26 +258,26 @@ func (v *validation) checkInputs(a *Action, s Step, path string, sc scope) {
 	if err := dec.Decode(in); err != nil {
 		var typeErr *json.UnmarshalTypeError
 		if ierr.As(err, &typeErr) && typeErr.Field != "" {
-			v.add(inputsPath+"."+problemPath(typeErr.Field), fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
+			v.addError(inputsPath+"."+decoderPath(typeErr.Field), fmt.Sprintf("must be %s.", jsonKind(typeErr.Type)))
 		} else {
-			v.add(inputsPath, "can't be read.")
+			v.addError(inputsPath, "can't be read.")
 		}
 		return
 	}
 
-	var problems Problems
-	if !ierr.As(in.Validate(), &problems) {
+	var fieldErrors FieldErrors
+	if !ierr.As(in.Validate(), &fieldErrors) {
 		return
 	}
-	for _, p := range problems {
-		if !skipped(skipPaths, p.Path) {
-			v.problems = append(v.problems, p.under(inputsPath))
+	for _, p := range fieldErrors {
+		if !isReported(reportedPaths, p.Path) {
+			v.fieldErrors = append(v.fieldErrors, p.under(inputsPath))
 		}
 	}
 }
 
-func skipped(skipPaths map[string]bool, path string) bool {
-	for skip := range skipPaths {
+func isReported(reportedPaths map[string]bool, path string) bool {
+	for skip := range reportedPaths {
 		if path == skip || strings.HasPrefix(path, skip+".") {
 			return true
 		}
@@ -285,9 +285,9 @@ func skipped(skipPaths map[string]bool, path string) bool {
 	return false
 }
 
-// assemble builds the JSON object of fixed values for a struct type; skipPaths gets the leaves it left out on purpose.
-func (v *validation) assemble(t reflect.Type, values map[string]Value, inputsPath, prefix string, skipPaths map[string]bool, a *Action, sc scope) map[string]any {
-	t = indirect(t)
+// buildFixedInputs builds the JSON object of fixed values for a struct type; reportedPaths gets the leaves it left out on purpose.
+func (v *definitionValidator) buildFixedInputs(t reflect.Type, values map[string]Value, inputsPath, prefix string, reportedPaths map[string]bool, a *Action, sc scope) map[string]any {
+	t = derefType(t)
 	fields := map[string]reflect.StructField{}
 	for i := range t.NumField() {
 		fields[jsonName(t.Field(i))] = t.Field(i)
@@ -301,32 +301,32 @@ func (v *validation) assemble(t reflect.Type, values map[string]Value, inputsPat
 
 		f, ok := fields[name]
 		if !ok {
-			v.add(path, fmt.Sprintf("is not an input of %s.", a.Name))
+			v.addError(path, fmt.Sprintf("is not an input of %s.", a.Name))
 			continue
 		}
 
-		if value.invalid != "" {
-			skipPaths[rel] = true
-			v.add(path, value.invalid)
+		if value.parseError != "" {
+			reportedPaths[rel] = true
+			v.addError(path, value.parseError)
 			continue
 		}
 
 		if isGroupType(f.Type) {
 			if !value.IsGroup() {
-				skipPaths[rel] = true
-				v.add(path, "must be an object.")
+				reportedPaths[rel] = true
+				v.addError(path, "must be an object.")
 				continue
 			}
-			out[name] = v.assemble(f.Type, value.Fields, inputsPath, rel, skipPaths, a, sc)
+			out[name] = v.buildFixedInputs(f.Type, value.Fields, inputsPath, rel, reportedPaths, a, sc)
 			continue
 		}
 
 		switch {
 		case value.IsGroup():
-			skipPaths[rel] = true
-			v.add(path, "must be a single value, not an object.")
+			reportedPaths[rel] = true
+			v.addError(path, "must be a single value, not an object.")
 		case value.IsRef():
-			skipPaths[rel] = true
+			reportedPaths[rel] = true
 			v.checkRef(path, value, isRequired(f), sc)
 		default:
 			out[name] = value.Fixed
@@ -336,7 +336,7 @@ func (v *validation) assemble(t reflect.Type, values map[string]Value, inputsPat
 }
 
 // checkRef checks a reference and its $or fallback against the scope at the step.
-func (v *validation) checkRef(path string, value Value, required bool, sc scope) {
+func (v *definitionValidator) checkRef(path string, value Value, required bool, sc scope) {
 	ref, ok := v.parseRef(path, value.Ref)
 	if !ok || !v.inScope(path, ref, sc) {
 		return
@@ -354,23 +354,23 @@ func (v *validation) checkRef(path string, value Value, required bool, sc scope)
 	if !required || v.orIsTotal(value.Or, sc.conditional[ref.StepID], sc) {
 		return
 	}
-	v.add(path, fmt.Sprintf("refers to %s, which may not have run; add a $or that is set on every path.", ref))
+	v.addError(path, fmt.Sprintf("refers to %s, which may not have run; add a $or that is set on every path.", ref))
 }
 
-func (v *validation) parseRef(path, s string) (Ref, bool) {
+func (v *definitionValidator) parseRef(path, s string) (Ref, bool) {
 	ref, err := ParseRef(s)
 	if err != nil {
-		v.add(path, fmt.Sprintf("refers to %s, which is not a valid reference.", s))
+		v.addError(path, fmt.Sprintf("refers to %s, which is not a valid reference.", s))
 		return Ref{}, false
 	}
 	return ref, true
 }
 
-// inScope reports whether a step can read the reference, at least on some paths; otherwise it records the problem.
-func (v *validation) inScope(path string, ref Ref, sc scope) bool {
+// inScope reports whether a step can read the reference, at least on some paths; otherwise it records a field error.
+func (v *definitionValidator) inScope(path string, ref Ref, sc scope) bool {
 	if ref.Input != "" {
 		if !v.inputDeclared(ref.Input) {
-			v.add(path, fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
+			v.addError(path, fmt.Sprintf("refers to %s, which isn't declared in inputs.", ref))
 			return false
 		}
 		return true
@@ -382,12 +382,12 @@ func (v *validation) inScope(path string, ref Ref, sc scope) bool {
 	if _, conditional := sc.conditional[ref.StepID]; conditional || sc.available[ref.StepID] {
 		return true
 	}
-	v.add(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
+	v.addError(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
 	return false
 }
 
 // orIsTotal reports whether an in-scope fallback is set whenever the referenced step inside an if did not run.
-func (v *validation) orIsTotal(or *Value, at branchRef, sc scope) bool {
+func (v *definitionValidator) orIsTotal(or *Value, at branchPos, sc scope) bool {
 	if or == nil {
 		return false
 	}
@@ -407,16 +407,16 @@ func (v *validation) orIsTotal(or *Value, at branchRef, sc scope) bool {
 	return at.top && other.top && other.ifID == at.ifID && other.branch != at.branch
 }
 
-// checkOutputKey reports whether the referenced step has the output key; otherwise it records the problem.
-func (v *validation) checkOutputKey(path string, ref Ref) bool {
+// checkOutputKey reports whether the referenced step has the output key; otherwise it records a field error.
+func (v *definitionValidator) checkOutputKey(path string, ref Ref) bool {
 	s, ok := v.steps[ref.StepID]
 	if !ok {
-		v.add(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
+		v.addError(path, fmt.Sprintf("refers to %s, which isn't available at this step.", ref))
 		return false
 	}
 
 	if s.Kind != StepKindAction {
-		v.add(path, fmt.Sprintf("refers to %s, but if steps have no output.", ref))
+		v.addError(path, fmt.Sprintf("refers to %s, but if steps have no output.", ref))
 		return false
 	}
 
@@ -425,7 +425,7 @@ func (v *validation) checkOutputKey(path string, ref Ref) bool {
 		return false
 	}
 	if !slices.Contains(a.outputKeys(), ref.OutputKey) {
-		v.add(path, fmt.Sprintf("refers to %s, but %s has no output %s.", ref, a.Name, ref.OutputKey))
+		v.addError(path, fmt.Sprintf("refers to %s, but %s has no output %s.", ref, a.Name, ref.OutputKey))
 		return false
 	}
 	return true
@@ -448,7 +448,7 @@ func FixedEntityRefs(def *Definition, cat *Catalog) []EntityRef {
 }
 
 func fixedEntityRefs(t reflect.Type, values map[string]Value, path string) []EntityRef {
-	t = indirect(t)
+	t = derefType(t)
 	var out []EntityRef
 	for i := range t.NumField() {
 		f := t.Field(i)
@@ -482,7 +482,7 @@ func entityOf(f reflect.StructField) string {
 }
 
 func isGroupType(t reflect.Type) bool {
-	t = indirect(t)
+	t = derefType(t)
 	return t.Kind() == reflect.Struct && t != timeType
 }
 
@@ -491,7 +491,7 @@ func isRequired(f reflect.StructField) bool {
 }
 
 func jsonKind(t reflect.Type) string {
-	switch indirect(t).Kind() {
+	switch derefType(t).Kind() {
 	case reflect.String:
 		return "a string"
 	case reflect.Bool:
