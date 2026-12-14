@@ -61,6 +61,7 @@ type WorkflowRunResponse struct {
 	WorkflowDefinitionID        string                  `json:"workflow_definition_id"`
 	WorkflowDefinitionLookupKey string                  `json:"workflow_definition_lookup_key"`
 	WorkflowDefinitionVersionID string                  `json:"workflow_definition_version_id"`
+	WorkflowDefinitionVersion   int                     `json:"workflow_definition_version"`
 	IdempotencyKey              string                  `json:"idempotency_key"`
 	Input                       map[string]any          `json:"input"`
 	ConcurrencyValue            string                  `json:"concurrency_value,omitempty"`
@@ -72,12 +73,13 @@ type WorkflowRunResponse struct {
 	CreatedAt                   time.Time               `json:"created_at"`
 }
 
-func ToWorkflowRunResponse(run *domainWorkflowDefinition.Run, workflowDefinitionLookupKey string) *WorkflowRunResponse {
+func ToWorkflowRunResponse(run *domainWorkflowDefinition.Run, workflowDefinitionLookupKey string, workflowDefinitionVersion int) *WorkflowRunResponse {
 	return &WorkflowRunResponse{
 		ID:                          run.ID,
 		WorkflowDefinitionID:        run.WorkflowDefinitionID,
 		WorkflowDefinitionLookupKey: workflowDefinitionLookupKey,
 		WorkflowDefinitionVersionID: run.WorkflowDefinitionVersionID,
+		WorkflowDefinitionVersion:   workflowDefinitionVersion,
 		IdempotencyKey:              run.IdempotencyKey,
 		Input:                       run.Input,
 		ConcurrencyValue:            lo.FromPtr(run.ConcurrencyValue),
