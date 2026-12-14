@@ -396,9 +396,8 @@ func (s *ExportService) checkManagedDestination(ctx context.Context, conn *conne
 	if conn.ProviderType == types.SecretProviderGCS {
 		bucket = s.config.FlexpriceGCSExports.Bucket
 	}
-	scope := fmt.Sprintf("%s/%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
-	inScope := strings.HasPrefix(cfg.KeyPrefix, storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))) || cfg.KeyPrefix == scope || strings.HasPrefix(cfg.KeyPrefix, scope+"/")
-	if bucket == "" || cfg.Bucket != bucket || !inScope || !storage.IsCleanKey(cfg.KeyPrefix) {
+	inScope := storage.InManagedScope(types.GetTenantID(ctx), types.GetEnvironmentID(ctx), cfg.KeyPrefix)
+	if bucket == "" || cfg.Bucket != bucket || !inScope {
 		return ierr.NewError("managed export destination mismatch").
 			WithHint("job config does not match the Flexprice export bucket or tenant prefix").
 			Mark(ierr.ErrValidation)
@@ -637,7 +636,7 @@ func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.E
 	}
 
 	if response == nil {
-		return nil, results, ierr.NewError("export failed for every destination").
+		return nil, results, ierr.WithError(ErrDestinationWrite).
 			WithHint(DestinationWriteMessage).
 			Mark(ierr.ErrHTTPClient)
 	}
@@ -669,6 +668,12 @@ func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.Ex
 	destRequest := *request
 	destRequest.JobConfig = dest.JobConfig(request.JobConfig)
 	result.ObjectKey = exportObjectKey(&destRequest, exporter)
+
+	if err := s.checkManagedDestination(destCtx, conn, destRequest.JobConfig); err != nil {
+		s.logger.Error(ctx, "export destination outside managed scope", "error", err, "connection_id", dest.ConnectionID)
+		result.Detail = DestinationWriteMessage
+		return result, nil
+	}
 
 	store, err := s.storageResolver.ForConnectionExport(destCtx, conn.ID, destRequest.JobConfig)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -31,13 +32,18 @@ func (e *countingStreamExporter) WriteData(_ context.Context, _ *dto.ExportReque
 type destRepo struct {
 	connection.Repository
 	missing map[string]bool
+	managed map[string]bool
 }
 
 func (r destRepo) Get(_ context.Context, id string) (*connection.Connection, error) {
 	if r.missing[id] {
 		return nil, ierr.NewError("gone").Mark(ierr.ErrNotFound)
 	}
-	return &connection.Connection{ID: id, ProviderType: types.SecretProviderS3}, nil
+	conn := &connection.Connection{ID: id, ProviderType: types.SecretProviderS3}
+	if r.managed[id] {
+		conn.SyncConfig = &types.SyncConfig{Storage: &types.StorageExportConfig{IsFlexpriceManaged: true}}
+	}
+	return conn, nil
 }
 
 type destResolver struct {
@@ -63,12 +69,14 @@ func TestExportToDestinations(t *testing.T) {
 		wantDetail   string
 		nonStreaming bool
 		gzip         bool
+		managed      map[string]bool
 	}{
-		{"two_ok", nil, nil, false, []string{"delivered", "delivered"}, "", false, false},
-		{"two_ok_non_streaming_gzip", nil, nil, false, []string{"delivered", "delivered"}, "", true, true},
-		{"one_fails", nil, map[string]bool{"c2": true}, false, []string{"delivered", "failed"}, DestinationWriteMessage, false, false},
-		{"all_fail", nil, map[string]bool{"c1": true, "c2": true}, true, nil, "", false, false},
-		{"missing_connection", map[string]bool{"c1": true}, nil, false, []string{"failed", "delivered"}, "Connection no longer exists", false, false},
+		{"two_ok", nil, nil, false, []string{"delivered", "delivered"}, "", false, false, nil},
+		{"two_ok_non_streaming_gzip", nil, nil, false, []string{"delivered", "delivered"}, "", true, true, nil},
+		{"one_fails", nil, map[string]bool{"c2": true}, false, []string{"delivered", "failed"}, DestinationWriteMessage, false, false, nil},
+		{"all_fail", nil, map[string]bool{"c1": true, "c2": true}, true, nil, "", false, false, nil},
+		{"missing_connection", map[string]bool{"c1": true}, nil, false, []string{"failed", "delivered"}, "Connection no longer exists", false, false, nil},
+		{"managed_outside_tenant_scope", nil, nil, false, []string{"failed", "delivered"}, DestinationWriteMessage, false, false, map[string]bool{"c1": true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,9 +89,10 @@ func TestExportToDestinations(t *testing.T) {
 				s2.uploadErr = errors.New("boom")
 			}
 			svc := &ExportService{
-				connectionRepo:  destRepo{missing: tt.missing},
+				connectionRepo:  destRepo{missing: tt.missing, managed: tt.managed},
 				storageResolver: destResolver{stores: map[string]storage.Storage{"c1": s1, "c2": s2}},
 				logger:          logger.NewNoopLogger(),
+				config:          &config.Configuration{FlexpriceS3Exports: config.FlexpriceS3ExportsConfig{Bucket: "platform"}},
 			}
 			var scoped []string
 			scope := func(ctx context.Context, conn *connection.Connection) (context.Context, error) {
@@ -104,7 +113,7 @@ func TestExportToDestinations(t *testing.T) {
 			resp, results, err := svc.exportToDestinations(context.Background(), req, exporter, dests, scope)
 
 			if tt.wantErr {
-				require.Error(t, err)
+				require.ErrorIs(t, err, ErrDestinationWrite)
 				return
 			}
 			require.NoError(t, err)
