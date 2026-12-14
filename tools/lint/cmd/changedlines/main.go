@@ -1,6 +1,7 @@
 // changedlines reads `file:line:col: message` diagnostics on stdin and keeps
-// the ones on lines added or edited since the merge base with -base, plus
-// every line of untracked files. It exits 1 when anything is kept.
+// codelint findings on lines added or edited since the merge base with -base
+// (every line of an untracked file counts), plus every loglint finding under
+// internal/, which is a whole-repo gate. It exits 1 when anything is kept.
 package main
 
 import (
@@ -20,12 +21,18 @@ var (
 	// Only our analyzers' findings are filtered; anything else in diagnostic
 	// form is a compiler error and is always shown.
 	findingPattern = regexp.MustCompile(`^(?:warning: )?(?:LL|CL)\d{3}:`)
+	// loglint findings under internal/ pass the line filter: that tree must stay
+	// clean, the same scope `make lint-ci` has always vetted. cmd/ is judged on
+	// changed lines like codelint, so its pre-existing deprecations do not block.
+	wholeRepoPattern = regexp.MustCompile(`^LL\d{3}:`)
 	// codelint appends "(lines N-M)" to a finding about a span, such as a
 	// whole comment group; the finding is kept when any line of the span changed.
 	spanPattern       = regexp.MustCompile(`\(lines (\d+)-(\d+)\)$`)
 	fileHeaderPattern = regexp.MustCompile(`^\+\+\+ b/(.+)$`)
 	hunkPattern       = regexp.MustCompile(`^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@`)
 )
+
+const wholeRepoRoot = "internal/"
 
 type lineRange struct {
 	start int
@@ -90,6 +97,12 @@ func main() {
 			// loglint's LL008 is advisory; lint-ci drops it too.
 			continue
 		}
+		path := relative(cwd, match[1])
+		if wholeRepoPattern.MatchString(match[3]) && strings.HasPrefix(path, wholeRepoRoot) {
+			fmt.Println(line)
+			kept++
+			continue
+		}
 		first, _ := strconv.Atoi(match[2])
 		last := first
 		if span := spanPattern.FindStringSubmatch(match[3]); span != nil {
@@ -106,7 +119,7 @@ func main() {
 		os.Exit(2)
 	}
 	if kept > 0 {
-		fmt.Fprintf(os.Stderr, "%d finding(s) on lines changed since %s\n", kept, *base)
+		fmt.Fprintf(os.Stderr, "%d finding(s): loglint on %s, codelint on lines changed since %s\n", kept, wholeRepoRoot, *base)
 		os.Exit(1)
 	}
 }
