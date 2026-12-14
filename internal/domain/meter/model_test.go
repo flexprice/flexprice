@@ -117,7 +117,6 @@ func TestMeterFilterRoundTrip(t *testing.T) {
 	restored := FromEnt(stored)
 	require.Equal(t, m.Filters, restored.Filters)
 	require.Equal(t, map[string][]string{"plan": {"pro", "trial"}}, restored.InclusionFilters())
-	restored.Filters = append(restored.Filters, Filter{Key: "plan", Values: []string{"pro", "basic"}}, Filter{Key: "plan", Values: []string{"staff"}, Exclude: true})
-	require.Equal(t, map[string][]string{"plan": {"pro"}}, restored.InclusionFilters())
+	restored.Filters = append(restored.Filters, Filter{Key: "plan", Values: []string{"staff"}, Exclude: true})
 	require.Equal(t, map[string][]string{"plan": {"trial", "staff"}}, restored.ExclusionFilters())
 }

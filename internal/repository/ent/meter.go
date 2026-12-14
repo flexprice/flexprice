@@ -3,31 +3,34 @@ package ent
 import (
 	"context"
 	"strings"
+	"time"
 
-	"entgo.io/ent/dialect/sql"
+	"github.com/flexprice/flexprice/internal/clock"
+
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/meter"
-	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/internal/cache"
-	"github.com/flexprice/flexprice/internal/clock"
 	domainMeter "github.com/flexprice/flexprice/internal/domain/meter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
-	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
 )
+
+// matching meters by event name is a hot path for the single-event and bulk consumers.
+// the in-memory cache is used to avoid hitting the database for repeat lookups.
+const matchingMetersByEventNameCacheTTL = 10 * time.Minute
 
 type meterRepository struct {
 	client    postgres.IClient
 	logger    *logger.Logger
 	queryOpts MeterQueryOptions
-	cache     cache.BaseCache
+	cache     cache.InMemoryCache
 }
 
-func NewMeterRepository(client postgres.IClient, logger *logger.Logger, cache cache.BaseCache) domainMeter.Repository {
+func NewMeterRepository(client postgres.IClient, logger *logger.Logger, cache cache.InMemoryCache) domainMeter.Repository {
 	return &meterRepository{
 		client:    client,
 		logger:    logger,
@@ -83,7 +86,6 @@ func (r *meterRepository) CreateMeter(ctx context.Context, m *domainMeter.Meter)
 
 	SetSpanSuccess(span)
 	*m = *domainMeter.FromEnt(meter)
-	r.invalidateCache(ctx, meter.ID, meter.EventName)
 	return nil
 }
 
@@ -229,25 +231,21 @@ func (r *meterRepository) List(ctx context.Context, filter *types.MeterFilter) (
 	return result, nil
 }
 
-// GetMatchingMetersByEventName caches published meters by event name outside transactions.
+// GetMatchingMetersByEventName fetches published meters for the event name using the in-memory cache first.
 func (r *meterRepository) GetMatchingMetersByEventName(ctx context.Context, eventName string) ([]*domainMeter.Meter, error) {
 	eventName = strings.TrimSpace(eventName)
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixMeter, "event_name", eventName)
 
-	inTx := r.client.TxFromContext(ctx) != nil
-	// Ingestion needs this lookup even when general caching is disabled.
-	if !inTx {
-		if cached, found := r.cache.ForceCacheGet(ctx, cacheKey); found {
-			meters, ok := cache.UnmarshalCacheValue[[]*domainMeter.Meter](cached)
-			if ok {
-				return *meters, nil
-			}
-			r.logger.Info(ctx, "failed to unmarshal meters from cache, treating as miss",
-				"cache_key", cacheKey,
-				"event_name", eventName,
-			)
-			r.cache.ForceCacheDelete(ctx, cacheKey)
+	if cached, found := r.cache.ForceCacheGet(ctx, cacheKey); found {
+		meters, ok := cache.UnmarshalCacheValue[[]*domainMeter.Meter](cached)
+		if ok {
+			return *meters, nil
 		}
+		r.logger.Info(ctx, "failed to unmarshal meters from cache, treating as miss",
+			"cache_key", cacheKey,
+			"event_name", eventName,
+		)
+		r.cache.ForceCacheDelete(ctx, cacheKey)
 	}
 
 	filter := types.NewNoLimitMeterFilter()
@@ -258,8 +256,8 @@ func (r *meterRepository) GetMatchingMetersByEventName(ctx context.Context, even
 	if err != nil {
 		return nil, err
 	}
-	if !inTx && len(meters) > 0 {
-		r.cache.ForceCacheSet(ctx, cacheKey, meters, cache.ExpiryDefaultInMemory)
+	if len(meters) > 0 {
+		r.cache.ForceCacheSet(ctx, cacheKey, meters, matchingMetersByEventNameCacheTTL)
 	}
 	return meters, nil
 }
@@ -317,8 +315,9 @@ func (r *meterRepository) DisableMeter(ctx context.Context, id string) error {
 	})
 	defer FinishSpan(span)
 
-	updated, err := client.Meter.UpdateOneID(id).
+	_, err := client.Meter.Update().
 		Where(
+			meter.ID(id),
 			meter.TenantID(types.GetTenantID(ctx)),
 			meter.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
@@ -350,55 +349,60 @@ func (r *meterRepository) DisableMeter(ctx context.Context, id string) error {
 	}
 
 	SetSpanSuccess(span)
-	r.invalidateCache(ctx, id, updated.EventName)
+	r.DeleteCache(ctx, id)
 	return nil
 }
 
-func (r *meterRepository) UpdateFilters(ctx context.Context, id string, merge func([]domainMeter.Filter) []domainMeter.Filter) (*domainMeter.Meter, error) {
-	span := StartRepositorySpan(ctx, "meter", "update_filters", map[string]interface{}{"meter_id": id})
+func (r *meterRepository) UpdateMeter(ctx context.Context, id string, filters []domainMeter.Filter) error {
+	span := StartRepositorySpan(ctx, "meter", "update", map[string]interface{}{
+		"meter_id": id,
+	})
 	defer FinishSpan(span)
 
-	var updated *ent.Meter
-	err := r.client.WithTx(ctx, func(txCtx context.Context) error {
-		client := r.client.Writer(txCtx)
-		scope := []predicate.Meter{
-			meter.TenantID(types.GetTenantID(txCtx)),
-			meter.EnvironmentID(types.GetEnvironmentID(txCtx)),
-			meter.StatusEQ(string(types.StatusPublished)),
-		}
-		// A delayed cache fill can contain filters from before the last append.
-		row, err := client.Meter.Query().Where(scope...).Where(
+	client := r.client.Writer(ctx)
+
+	r.logger.Debug(ctx, "updating meter",
+		"meter_id", id,
+		"tenant_id", types.GetTenantID(ctx),
+	)
+
+	m := &domainMeter.Meter{Filters: filters}
+	_, err := client.Meter.Update().
+		Where(
 			meter.ID(id),
-			func(s *sql.Selector) { s.ForUpdate() },
-		).Only(txCtx)
-		if err != nil {
-			return err
-		}
-		current := domainMeter.FromEnt(row)
-		current.Filters = merge(current.Filters)
-		updated, err = client.Meter.UpdateOneID(id).Where(scope...).
-			SetFilters(current.ToEntFilters()).
-			SetUpdatedAt(clock.Now()).
-			SetUpdatedBy(types.GetUserID(txCtx)).
-			Save(txCtx)
-		if err != nil {
-			return err
-		}
-		r.invalidateCache(txCtx, id, updated.EventName)
-		return nil
-	})
+			meter.TenantID(types.GetTenantID(ctx)),
+			meter.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetFilters(m.ToEntFilters()).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+
 	if err != nil {
 		SetSpanError(span, err)
 		if ent.IsNotFound(err) {
-			return nil, ierr.WithError(err).WithHint("Meter not found").
-				WithReportableDetails(map[string]any{"meter_id": id}).Mark(ierr.ErrNotFound)
+			return ierr.WithError(err).
+				WithMessage("meter not found").
+				WithHint("Meter not found").
+				WithReportableDetails(map[string]any{
+					"meter_id":  id,
+					"tenant_id": types.GetTenantID(ctx),
+				}).
+				Mark(ierr.ErrNotFound)
 		}
-		return nil, ierr.WithError(err).WithHint("Failed to update meter filters").
-			WithReportableDetails(map[string]any{"meter_id": id}).Mark(ierr.ErrDatabase)
+		return ierr.WithError(err).
+			WithMessage("failed to update meter").
+			WithHint("Failed to update meter").
+			WithReportableDetails(map[string]any{
+				"meter_id":  id,
+				"tenant_id": types.GetTenantID(ctx),
+			}).
+			Mark(ierr.ErrDatabase)
 	}
 
 	SetSpanSuccess(span)
-	return domainMeter.FromEnt(updated), nil
+	r.DeleteCache(ctx, id)
+	return nil
 }
 
 // Query option methods
@@ -480,18 +484,8 @@ func (o MeterQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.M
 	return query
 }
 
-func (r *meterRepository) startCacheSpan(ctx context.Context, operation string, fields map[string]any) (*tracing.Span, context.Context) {
-	if _, local := r.cache.(cache.InMemoryCache); local {
-		return cache.StartInMemoryCacheSpan(ctx, "meter", operation, fields)
-	}
-	return cache.StartRedisCacheSpan(ctx, "meter", operation, fields)
-}
-
 func (r *meterRepository) SetCache(ctx context.Context, meter *domainMeter.Meter) {
-	if r.client.TxFromContext(ctx) != nil {
-		return
-	}
-	span, ctx := r.startCacheSpan(ctx, "set", map[string]interface{}{
+	span, ctx := cache.StartInMemoryCacheSpan(ctx, "meter", "set", map[string]interface{}{
 		"meter_id": meter.ID,
 	})
 	defer cache.FinishSpan(span)
@@ -501,10 +495,7 @@ func (r *meterRepository) SetCache(ctx context.Context, meter *domainMeter.Meter
 }
 
 func (r *meterRepository) GetCache(ctx context.Context, id string) *domainMeter.Meter {
-	if r.client.TxFromContext(ctx) != nil {
-		return nil
-	}
-	span, ctx := r.startCacheSpan(ctx, "get", map[string]interface{}{
+	span, ctx := cache.StartInMemoryCacheSpan(ctx, "meter", "get", map[string]interface{}{
 		"meter_id": id,
 	})
 	defer cache.FinishSpan(span)
@@ -521,15 +512,12 @@ func (r *meterRepository) GetCache(ctx context.Context, id string) *domainMeter.
 	return m
 }
 
-func (r *meterRepository) invalidateCache(ctx context.Context, meterID, eventName string) {
-	afterCommit(ctx, func() {
-		span, ctx := r.startCacheSpan(ctx, "delete", map[string]interface{}{
-			"meter_id": meterID,
-		})
-		defer cache.FinishSpan(span)
-
-		cacheKey := cache.GenerateKey(ctx, cache.PrefixMeter, meterID)
-		r.cache.Delete(ctx, cacheKey)
-		r.cache.ForceCacheDelete(ctx, cache.GenerateKey(ctx, cache.PrefixMeter, "event_name", strings.TrimSpace(eventName)))
+func (r *meterRepository) DeleteCache(ctx context.Context, meterID string) {
+	span, ctx := cache.StartInMemoryCacheSpan(ctx, "meter", "delete", map[string]interface{}{
+		"meter_id": meterID,
 	})
+	defer cache.FinishSpan(span)
+
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixMeter, meterID)
+	r.cache.Delete(ctx, cacheKey)
 }

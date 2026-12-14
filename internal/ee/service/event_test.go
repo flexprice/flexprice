@@ -10,9 +10,6 @@ import (
 	"github.com/Shopify/sarama"
 	pkgerrors "github.com/pkg/errors"
 
-	"github.com/shopspring/decimal"
-	"github.com/stretchr/testify/suite"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -21,6 +18,8 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/suite"
 )
 
 type EventServiceSuite struct {
@@ -514,7 +513,7 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 	}
 
 	// Test usage calculation with filters
-	req := &dto.GetUsageByMeterRequest{
+	result, err := s.service.GetUsageByMeter(s.ctx, &dto.GetUsageByMeterRequest{
 		MeterID:            testMeter.ID,
 		ExternalCustomerID: "cust-1",
 		StartTime:          time.Now().Add(-2 * time.Hour),
@@ -523,21 +522,13 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 		Filters: map[string][]string{
 			"region": {"us-east-1"},
 		},
-	}
-	result, err := s.service.GetUsageByMeter(s.ctx, req)
+	})
 
 	s.NoError(err)
 	s.NotNil(result)
 	s.True(result.Value.Equal(decimal.NewFromInt(100)))
 	s.Equal("api_request", result.EventName)
 	s.Equal(types.AggregationSum, result.Type)
-	testMeter.Filters = append(testMeter.Filters, meter.Filter{Key: "region", Values: []string{"eu"}})
-	req.Meter = testMeter
-	req.Filters = testMeter.InclusionFilters()
-	empty, err := s.service.GetUsageByMeter(s.ctx, req)
-	s.Require().NoError(err)
-	s.Require().NotNil(empty)
-	s.True(empty.Value.IsZero(), "expected no usage, got %s", empty.Value)
 }
 
 func (s *EventServiceSuite) TestGetEvents() {

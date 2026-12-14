@@ -1,7 +1,6 @@
 package meter
 
 import (
-	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -280,25 +279,28 @@ func (m *Meter) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 
-	return ValidateFilters(m.Filters)
+	for _, filter := range m.Filters {
+		if err := filter.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// ValidateFilters checks property rules on both creation and append-only updates.
-func ValidateFilters(filters []Filter) error {
-	for _, filter := range filters {
-		if filter.Key == "" {
-			return ierr.NewError("filter key cannot be empty").
-				WithHint("Please provide a key for each filter").
-				Mark(ierr.ErrValidation)
-		}
-		if len(filter.Values) == 0 {
-			return ierr.NewError("filter values cannot be empty").
-				WithHint("Please provide at least one value for each filter").
-				WithReportableDetails(map[string]interface{}{
-					"filter_key": filter.Key,
-				}).
-				Mark(ierr.ErrValidation)
-		}
+// Validate checks that a meter filter specifies a property and at least one value.
+func (filter Filter) Validate() error {
+	if filter.Key == "" {
+		return ierr.NewError("filter key cannot be empty").
+			WithHint("Please provide a key for each filter").
+			Mark(ierr.ErrValidation)
+	}
+	if len(filter.Values) == 0 {
+		return ierr.NewError("filter values cannot be empty").
+			WithHint("Please provide at least one value for each filter").
+			WithReportableDetails(map[string]interface{}{
+				"filter_key": filter.Key,
+			}).
+			Mark(ierr.ErrValidation)
 	}
 	return nil
 }
@@ -342,7 +344,7 @@ func NewMeter(name string, tenantID, createdBy string) *Meter {
 	}
 }
 
-// InclusionFilters intersects repeated rules because every inclusion must match.
+// InclusionFilters returns the positive property constraints for raw usage queries.
 func (m *Meter) InclusionFilters() map[string][]string {
 	var included map[string][]string
 	for _, f := range m.Filters {
@@ -352,11 +354,7 @@ func (m *Meter) InclusionFilters() map[string][]string {
 		if included == nil {
 			included = make(map[string][]string)
 		}
-		if previous, ok := included[f.Key]; ok {
-			included[f.Key] = lo.Intersect(previous, f.Values)
-		} else {
-			included[f.Key] = f.Values
-		}
+		included[f.Key] = f.Values
 	}
 	return included
 }

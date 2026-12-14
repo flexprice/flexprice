@@ -224,21 +224,6 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 	}
 	externalCustomerIDs = lo.Uniq(externalCustomerIDs)
 
-	// A disjoint intersection cannot match. The raw query treats empty lists as absent.
-	for key, values := range req.Filters {
-		if len(values) > 0 {
-			continue
-		}
-		if included, ok := m.InclusionFilters()[key]; ok && len(included) == 0 {
-			return &events.AggregationResult{
-				MeterID:   req.MeterID,
-				PriceID:   req.PriceID,
-				EventName: m.EventName,
-				Type:      m.Aggregation.Type,
-			}, nil
-		}
-	}
-
 	getUsageRequest := dto.GetUsageRequest{
 		ExternalCustomerIDs:     externalCustomerIDs,
 		CustomerID:              req.CustomerID,

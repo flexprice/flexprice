@@ -113,9 +113,6 @@ func NewRawEventRepository(p RepositoryParams) events.RawEventRepository {
 }
 
 func NewMeterRepository(p RepositoryParams) meter.Repository {
-	if p.RedisCache != nil && p.RedisCache.IsEnabled() {
-		return entRepo.NewMeterRepository(p.EntClient, p.Logger, p.RedisCache)
-	}
 	return entRepo.NewMeterRepository(p.EntClient, p.Logger, p.InMemoryCache)
 }
 

@@ -2,14 +2,12 @@ package testutil
 
 import (
 	"context"
-	"slices"
 	"strings"
-
-	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // InMemoryMeterStore implements meter.Repository
@@ -51,9 +49,6 @@ func copyMeter(m *meter.Meter) *meter.Meter {
 
 	// Deep copy filters
 	copy(meter.Filters, m.Filters)
-	for i := range meter.Filters {
-		meter.Filters[i].Values = slices.Clone(m.Filters[i].Values)
-	}
 
 	return meter
 }
@@ -171,18 +166,24 @@ func (s *InMemoryMeterStore) DisableMeter(ctx context.Context, id string) error 
 	return nil
 }
 
-func (s *InMemoryMeterStore) UpdateFilters(ctx context.Context, id string, merge func([]meter.Filter) []meter.Filter) (*meter.Meter, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	current, ok := s.items[id]
-	if !ok || current.TenantID != types.GetTenantID(ctx) || current.EnvironmentID != types.GetEnvironmentID(ctx) || current.Status != types.StatusPublished {
-		return nil, ierr.NewError("meter not found").WithHint("Meter not found").Mark(ierr.ErrNotFound)
+func (s *InMemoryMeterStore) UpdateMeter(ctx context.Context, id string, filters []meter.Filter) error {
+	m, err := s.GetMeter(ctx, id)
+	if err != nil {
+		return err
 	}
-	updated := copyMeter(current)
-	updated.Filters = merge(updated.Filters)
-	s.items[id] = updated
-	return copyMeter(updated), nil
+
+	m.Filters = filters
+	err = s.InMemoryStore.Update(ctx, m.ID, m)
+	if err != nil {
+		return ierr.WithError(err).
+			WithMessage("failed to update meter").
+			WithHint("Failed to update meter").
+			WithReportableDetails(map[string]any{
+				"meter_id": id,
+			}).
+			Mark(ierr.ErrDatabase)
+	}
+	return nil
 }
 
 // meterFilterFn implements filtering logic for meters

@@ -159,13 +159,32 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 			Mark(ierr.ErrValidation)
 	}
 
-	if err := meter.ValidateFilters(filters); err != nil {
+	for _, filter := range filters {
+		if !filter.Exclude {
+			continue
+		}
+		if err := filter.Validate(); err != nil {
+			return nil, err
+		}
+	}
+
+	// Fetch the existing meter
+	existingMeter, err := s.meterRepo.GetMeter(ctx, id)
+	if err != nil {
 		return nil, err
 	}
 
-	return s.meterRepo.UpdateFilters(ctx, id, func(current []meter.Filter) []meter.Filter {
-		return mergeFilters(current, filters)
-	})
+	// Merge filters
+	mergedFilters := mergeFilters(existingMeter.Filters, filters)
+
+	// Update only the filters field in the database
+	if err := s.meterRepo.UpdateMeter(ctx, id, mergedFilters); err != nil {
+		return nil, err
+	}
+
+	// Return the updated meter object
+	existingMeter.Filters = mergedFilters
+	return existingMeter, nil
 }
 
 func mergeFilters(existing, additions []meter.Filter) []meter.Filter {

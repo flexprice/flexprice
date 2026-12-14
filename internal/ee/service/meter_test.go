@@ -319,16 +319,14 @@ func (s *MeterServiceSuite) TestDisableMeter() {
 
 func (s *MeterServiceSuite) TestUpdateMeter() {
 	testMeter := &meter.Meter{
-		ID:        "test-meter-id",
-		BaseModel: types.GetDefaultBaseModel(s.ctx),
-		Name:      "Test Meter",
-		Filters:   []meter.Filter{{Key: "status", Values: []string{"active"}}},
+		ID:      "test-meter-id",
+		Name:    "Test Meter",
+		Filters: []meter.Filter{{Key: "status", Values: []string{"active"}}},
 	}
 	err := s.store.CreateMeter(s.ctx, testMeter)
 	s.Require().NoError(err)
 	s.Require().NoError(s.store.CreateMeter(s.ctx, &meter.Meter{
-		ID:        "repeated",
-		BaseModel: types.GetDefaultBaseModel(s.ctx),
+		ID: "repeated",
 		Filters: []meter.Filter{
 			{Key: "region", Values: []string{"us", "eu"}},
 			{Key: "region", Values: []string{"us"}},
