@@ -844,6 +844,10 @@ func (p *paymentProcessor) handleCreditsPayment(ctx context.Context, paymentObj 
 		return err
 	}
 
+	if err := p.requireWalletOwnedByPayer(ctx, selectedWallet, paymentObj); err != nil {
+		return err
+	}
+
 	// Validate wallet status
 	if selectedWallet.WalletStatus != types.WalletStatusActive {
 		return ierr.NewError("wallet is not active").
