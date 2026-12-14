@@ -2657,6 +2657,10 @@ func (s *invoiceService) SyncInvoiceToZohoBooksIfEnabled(ctx context.Context, in
 		return err
 	}
 
+	if resp.Skipped {
+		return nil
+	}
+
 	s.Logger.Info(ctx, "successfully synced invoice to Zoho Books",
 		"invoice_id", inv.ID,
 		"zoho_invoice_id", resp.ZohoInvoiceID,
