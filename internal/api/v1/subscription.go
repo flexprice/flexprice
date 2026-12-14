@@ -367,6 +367,7 @@ func (h *SubscriptionHandler) ActivateDraftSubscription(c *gin.Context) {
 // @ID getSubscriptionUsage
 // @Description Use when showing usage for a subscription (e.g. in a portal or for overage checks). Supports time range and filters.
 // @Tags Subscriptions
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -399,6 +400,7 @@ func (h *SubscriptionHandler) GetUsageBySubscription(c *gin.Context) {
 // @ID querySubscription
 // @Description Use when listing or searching subscriptions (e.g. admin view or customer subscription list). Returns a paginated list; supports filtering by customer, plan, status.
 // @Tags Subscriptions
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -756,6 +758,20 @@ func (h *SubscriptionHandler) TriggerSubscriptionWorkflow(c *gin.Context) {
 	c.JSON(http.StatusOK, response)
 }
 
+// TriggerSubscriptionDraftAndComputeWorkflow godoc
+// @Summary Draft and compute subscription invoice
+// @ID draftAndComputeSubscription
+// @Description Use when a subscription's invoice for its current billing period should be created and computed now, without waiting for the period-end run. Starts an asynchronous workflow that creates the draft invoice for the current period (idempotent: calling it again does not create a second draft for the same period) and then computes it. The invoice is not finalized and no payment is attempted.
+// @Description The response is 202 with workflow_id, run_id and message, not the invoice: it confirms only that the workflow started. Look the invoice up afterwards by subscription to see the result.
+// @Tags Subscriptions
+// @Produce json
+// @Security ApiKeyAuth
+// @x-scope "write"
+// @Param subscription_id path string true "Subscription ID"
+// @Success 202 {object} dto.TriggerSubscriptionWorkflowResponse "Draft-and-compute workflow started"
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /subscriptions/temporal/{subscription_id}/draft-and-compute [post]
 func (h *SubscriptionHandler) TriggerSubscriptionDraftAndComputeWorkflow(c *gin.Context) {
 	subscriptionID := c.Param("subscription_id")
 	if subscriptionID == "" {
