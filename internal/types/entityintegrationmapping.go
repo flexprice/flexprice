@@ -1,6 +1,8 @@
 package types
 
 import (
+	"strings"
+
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 )
@@ -91,8 +93,12 @@ func (p IntegrationProviderType) Validate() error {
 		IntegrationProviderTypeMoyasar,
 	}
 	if !lo.Contains(allowed, p) {
+		names := lo.Map(allowed, func(provider IntegrationProviderType, _ int) string {
+			return string(provider)
+		})
+
 		return ierr.NewError("invalid provider type").
-			WithHint("Provider type must be one of: stripe, razorpay, paypal, quickbooks, zoho_books, paddle, aws_marketplace, gcp_marketplace, azure_marketplace, moyasar").
+			WithHintf("Provider type must be one of: %s", strings.Join(names, ", ")).
 			Mark(ierr.ErrValidation)
 	}
 	return nil
