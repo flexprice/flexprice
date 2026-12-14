@@ -2081,7 +2081,11 @@ func (s *walletService) UpdateWallet(ctx context.Context, id string, req *dto.Up
 				current.Cooldown = req.AutoTopup.Cooldown
 			}
 		}
-		if lo.FromPtr(current.Enabled) {
+		if current.Enabled != nil && *current.Enabled {
+			// Unset invoicing already runs as direct.
+			if current.Invoicing == nil {
+				current.Invoicing = new(false)
+			}
 			if err := current.Validate(); err != nil {
 				return nil, err
 			}
@@ -4545,7 +4549,7 @@ func (s *walletService) triggerAutoTopup(ctx context.Context, w *wallet.Wallet, 
 
 	// Rows saved before update validation existed.
 	if w.AutoTopup.Threshold == nil || w.AutoTopup.Amount == nil {
-		s.Logger.Info(ctx, "auto top-up missing threshold or amount, skipping",
+		s.Logger.Debug(ctx, "auto top-up missing threshold or amount, skipping",
 			"wallet_id", w.ID,
 		)
 		return nil
