@@ -1536,7 +1536,6 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("email_events.enabled", true)
 	v.SetDefault("email_events.consumer_group", "email-events-consumer")
 	v.SetDefault("email_events.rate_limit", 10)
-	v.SetDefault("usage_benchmark.sample_rate", 0.02)
 
 	// Step 5: Read the YAML file
 	if err := v.ReadInConfig(); err != nil {
