@@ -41,6 +41,10 @@ jobs:
 
   lint:
     name: Run Loglint
+    # PRs into develop get loglint from the Lint changed lines job, which vets
+    # the whole repo once for both analyzers; this job covers pushes and PRs
+    # into main, where that job does not run.
+    if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: ubuntu-latest
 
     steps:
@@ -82,7 +86,7 @@ jobs:
       - name: Install dependencies
         run: go mod download
 
-      - name: gofmt and codelint on changed lines
+      - name: gofmt and goimports on changed files, loglint on the repo, codelint on changed lines
         env:
           BASE_REF: ${{ github.base_ref }}
         run: make fmt-changed lint-changed check-file-growth LINT_BASE="origin/$BASE_REF"

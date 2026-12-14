@@ -915,7 +915,7 @@ lint: build-loglint
 lint-ci: build-loglint
 	@out=$$(go vet -vettool=./tools/bin/loglint ./internal/... 2>&1 | grep -v "^#" | grep -v "warning:"); if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
-## lint-changed: loglint and codelint, keeping findings on lines changed since LINT_BASE
+## lint-changed: one vet run for both analyzers: loglint on the whole repo, codelint on lines changed since LINT_BASE
 lint-changed: build-flexlint
 	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
 
@@ -948,5 +948,5 @@ check-file-growth:
 	@scripts/bash/check_file_growth.sh $(LINT_BASE)
 
 ## check-changed: what CI runs on a pull request, scoped to this branch's changes
-check-changed: fmt-changed lint-ci lint-changed lint-go check-agent-docs check-file-growth test-changed
+check-changed: fmt-changed lint-changed lint-go check-agent-docs check-file-growth test-changed
 	@echo "check-changed passed"
