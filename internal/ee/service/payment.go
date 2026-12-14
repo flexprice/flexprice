@@ -1177,7 +1177,7 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 
 	if newStatus == types.PaymentStatusSucceeded && p.DestinationType == types.PaymentDestinationTypeInvoice {
 		invoiceSvc := NewInvoiceService(s.ServiceParams)
-		if err := invoiceSvc.ReconcilePaymentStatus(ctx, p.DestinationID, types.PaymentStatusSucceeded, &p.Amount); err != nil {
+		if err := invoiceSvc.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: p.DestinationID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &p.Amount}); err != nil {
 			s.Logger.Error(ctx, "failed to reconcile invoice after gateway sync",
 				"payment_id", p.ID, "invoice_id", p.DestinationID, "error", err)
 		}
