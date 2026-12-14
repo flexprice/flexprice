@@ -313,6 +313,14 @@ func (s *BillingActivities) advanceGroupedInvoicingChildrenPeriod(
 // Lets late-arriving events and pipeline lag settle.
 const processInvoiceStartDelay = 1 * time.Hour
 
+// invoiceStartDelay waits until an hour after the period ends, e.g. a period ended in September starts at once, one ended 20 min ago waits 40 min.
+func invoiceStartDelay(periodEnd *time.Time, now time.Time) time.Duration {
+	if periodEnd == nil {
+		return processInvoiceStartDelay
+	}
+	return max(0, periodEnd.Add(processInvoiceStartDelay).Sub(now))
+}
+
 // TriggerInvoiceWorkflowActivity triggers invoice workflows for each invoice (fire-and-forget)
 // If triggering fails for any invoice, it logs the error and continues with the rest
 func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
@@ -328,7 +336,8 @@ func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
 	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
 	ctx = types.SetUserID(ctx, input.UserID)
 
-	autoProcess, err := service.NewInvoiceService(s.serviceParams).IsAutoProcessingEnabled(ctx)
+	invoiceService := service.NewInvoiceService(s.serviceParams)
+	autoProcess, err := invoiceService.IsAutoProcessingEnabled(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +355,12 @@ func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
 		FailedInvoices: make([]string, 0),
 	}
 
+	now := clock.Now()
 	for _, invoiceID := range input.InvoiceIDs {
+		delay := processInvoiceStartDelay
+		if inv, err := invoiceService.GetInvoiceWithoutLineItems(ctx, invoiceID); err == nil {
+			delay = invoiceStartDelay(inv.PeriodEnd, now)
+		}
 		_, err := temporalSvc.ExecuteWorkflowWithDelay(
 			ctx,
 			types.TemporalProcessInvoiceWorkflow,
@@ -356,7 +370,7 @@ func (s *BillingActivities) TriggerInvoiceWorkflowActivity(
 				EnvironmentID: input.EnvironmentID,
 				UserID:        input.UserID,
 			},
-			int(processInvoiceStartDelay/time.Second),
+			int(delay/time.Second),
 		)
 		if ierr.IsAlreadyExists(err) {
 			s.logger.Info(ctx, "invoice workflow already scheduled, skipping",
@@ -408,9 +422,11 @@ func (s *BillingActivities) CheckCancellationActivity(
 
 	shouldCancel := false
 	var cancelledAt *time.Time
+	// The period passed is the new current one, so cancel only once the date has passed, e.g. entering a last quarter ending Jan 10 keeps it active until Jan 10.
+	now := clock.Now()
 
 	// Check for cancellation at period end
-	if sub.CancelAtPeriodEnd && sub.CancelAt != nil && !sub.CancelAt.After(input.Period.End) {
+	if sub.CancelAtPeriodEnd && sub.CancelAt != nil && !sub.CancelAt.After(input.Period.End) && !sub.CancelAt.After(now) {
 		shouldCancel = true
 		cancelledAt = sub.CancelAt
 		s.logger.Info(ctx, "subscription should be cancelled at period end",
@@ -420,7 +436,7 @@ func (s *BillingActivities) CheckCancellationActivity(
 	}
 
 	// Check if period end matches the subscription end date
-	if sub.EndDate != nil && input.Period.End.Equal(*sub.EndDate) {
+	if sub.EndDate != nil && input.Period.End.Equal(*sub.EndDate) && !sub.EndDate.After(now) {
 		shouldCancel = true
 		cancelledAt = sub.EndDate
 		s.logger.Info(ctx, "subscription reached end date",

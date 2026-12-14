@@ -470,3 +470,234 @@ func TestReportsRepository_EventsVolume(t *testing.T) {
 	assert.Equal(t, [][]string{{"m1", "1"}}, run("t2", types.ShapeBreakdown, "", 0, nil, "meter_id"))
 	assert.Empty(t, run("t3", types.ShapeBreakdown, "", 0, nil, "meter_id"))
 }
+
+func TestReportsRepository_CheckoutReports(t *testing.T) {
+	address := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_ADDRESS", "localhost:9000")
+	username := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_USERNAME", "flexprice")
+	password := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_PASSWORD", "flexprice123")
+	db := fmt.Sprintf("reports_checkout_%d", time.Now().UnixNano())
+
+	admin := newRealClickHouseTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, admin.GetConn().Exec(ctx, "CREATE DATABASE "+db))
+	t.Cleanup(func() { _ = admin.GetConn().Exec(context.Background(), "DROP DATABASE IF EXISTS "+db) })
+	require.NoError(t, admin.GetConn().Exec(ctx, `CREATE TABLE `+db+`.checkout_sessions (
+		id String, tenant_id String, environment_id String, status String,
+		customer_id String, action String, checkout_status String, payment_provider String,
+		provider_result Nullable(String), cancelled_at Nullable(DateTime64(6)), created_at DateTime64(6),
+		_peerdb_is_deleted UInt8, _peerdb_version Int64
+	) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`))
+
+	row := func(id, tenant, action, st, provider, result, cancelled, created string, deleted int) string {
+		return fmt.Sprintf("('%s','%s','e1','published','c1','%s','%s','%s',%s,%s,'%s',%d,1)",
+			id, tenant, action, st, provider, result, cancelled, created, deleted)
+	}
+	page := `'{"url":"https://pay"}'`
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.checkout_sessions VALUES `+strings.Join([]string{
+		row("s1", "t1", "create_subscription", "completed", "stripe", page, "NULL", "2026-09-02 00:00:00", 0),
+		row("s2", "t1", "create_subscription", "completed", "razorpay", page, "NULL", "2026-09-03 00:00:00", 0),
+		row("s3", "t1", "wallet_topup", "pending", "stripe", page, "NULL", "2026-09-04 00:00:00", 0),
+		row("s4", "t1", "wallet_topup", "failed", "stripe", page, "NULL", "2026-09-05 00:00:00", 0),
+		row("s5", "t1", "wallet_topup", "failed", "razorpay", "'null'", "NULL", "2026-09-06 00:00:00", 0),
+		row("s6", "t1", "pay_invoice", "expired", "stripe", page, "'2026-09-08 00:00:00'", "2026-09-07 00:00:00", 0),
+		row("s7", "t1", "pay_invoice", "expired", "stripe", page, "NULL", "2026-09-08 00:00:00", 0),
+		row("s8", "t1", "pay_invoice", "expired", "razorpay", "NULL", "NULL", "2026-09-09 00:00:00", 0),
+		row("s12", "t1", "pay_invoice", "cancelled", "razorpay", "NULL", "NULL", "2026-09-09 00:00:00", 0),
+		// Outside the window, deleted, or another tenant.
+		row("s9", "t1", "pay_invoice", "completed", "stripe", page, "NULL", "2026-08-20 00:00:00", 0),
+		row("s10", "t1", "pay_invoice", "completed", "stripe", page, "NULL", "2026-09-10 00:00:00", 1),
+		row("s11", "t2", "pay_invoice", "completed", "stripe", page, "NULL", "2026-09-10 00:00:00", 0),
+	}, ",")))
+	mergeTables(t, admin, db, "checkout_sessions")
+	// A newer, unmerged version: s3 is now paid and must count once.
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.checkout_sessions VALUES
+		('s3','t1','e1','published','c1','wallet_topup','completed','stripe',`+page+`,NULL,'2026-09-04 00:00:00',0,2)`))
+
+	cfg := &config.Configuration{
+		ClickHouse: config.ClickHouseConfig{Address: address, Username: username, Password: password, Database: "default", MaxMemoryUsage: 1},
+		Reports:    config.ReportsConfig{Database: db, Username: username, Password: password, MaxResultRows: 100},
+	}
+	repo, err := NewReportsRepository(cfg, nil, nil)
+	require.NoError(t, err)
+
+	run := func(metric types.Metric, shape types.Shape, compare string, dims ...string) [][]string {
+		rv := &analytics.ResolvedView{
+			Family: types.FamilyBilling, Shape: shape, Metrics: []types.Metric{metric}, Dimensions: dims, Compare: compare,
+			Time: analytics.TimeSpec{
+				From:  time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC),
+				To:    time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+				Grain: types.GrainMonth,
+			},
+		}
+		res, err := repo.RunReport(ctx, rv, "t1", "e1")
+		require.NoError(t, err)
+		return res.Rows
+	}
+
+	assert.ElementsMatch(t, [][]string{
+		{"paid", "3"},
+		{"payment_failed", "1"},
+		{"setup_failed", "1"},
+		{"cancelled", "2"},
+		{"abandoned", "2"},
+	}, run(types.MetricCheckoutSessions, types.ShapeBreakdown, "", "checkout_outcome"))
+
+	assert.Equal(t, [][]string{{"9", "1"}}, run(types.MetricCheckoutSessions, types.ShapeScalar, "previous_period"))
+	assert.Equal(t, [][]string{{"0.3333333333333333", "1"}}, run(types.MetricCheckoutConversion, types.ShapeScalar, "previous_period"))
+	assert.ElementsMatch(t, [][]string{
+		{"stripe", "0.4"},
+		{"razorpay", "0.25"},
+	}, run(types.MetricCheckoutConversion, types.ShapeBreakdown, "", "payment_provider"))
+}
+
+func TestReportsRepository_PaymentReports(t *testing.T) {
+	address := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_ADDRESS", "localhost:9000")
+	username := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_USERNAME", "flexprice")
+	password := chEnvOrDefault("FLEXPRICE_TEST_CLICKHOUSE_PASSWORD", "flexprice123")
+	db := fmt.Sprintf("reports_payments_%d", time.Now().UnixNano())
+
+	admin := newRealClickHouseTestStore(t)
+	ctx := context.Background()
+	require.NoError(t, admin.GetConn().Exec(ctx, "CREATE DATABASE "+db))
+	t.Cleanup(func() { _ = admin.GetConn().Exec(context.Background(), "DROP DATABASE IF EXISTS "+db) })
+	for _, ddl := range []string{
+		`CREATE TABLE ` + db + `.payments (
+			id String, tenant_id String, environment_id String, status String,
+			destination_id String, payment_status String, payment_method_type String, payment_gateway String,
+			currency String, amount Decimal(20, 9), metadata Nullable(String), created_at DateTime64(6),
+			succeeded_at Nullable(DateTime64(6)),
+			_peerdb_is_deleted UInt8, _peerdb_version Int64
+		) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`,
+		`CREATE TABLE ` + db + `.refunds (
+			id String, tenant_id String, environment_id String, status String, refund_status String,
+			refund_reason String, payment_gateway String, currency String, amount Decimal(20, 9),
+			settled_amount Decimal(20, 9), succeeded_at Nullable(DateTime64(6)), _peerdb_is_deleted UInt8, _peerdb_version Int64
+		) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`,
+		`CREATE TABLE ` + db + `.payment_attempts (
+			id String, tenant_id String, environment_id String, status String, payment_id String, payment_status String,
+			attempt_number Int64, error_message Nullable(String), error_details Nullable(String), created_at DateTime64(6),
+			_peerdb_is_deleted UInt8, _peerdb_version Int64
+		) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`,
+		`CREATE TABLE ` + db + `.checkout_sessions (
+			id String, tenant_id String, environment_id String, status String, checkout_payment_id String,
+			_peerdb_is_deleted UInt8, _peerdb_version Int64
+		) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`,
+		`CREATE TABLE ` + db + `.invoices (
+			id String, tenant_id String, environment_id String, status String, billing_reason String, metadata Nullable(String),
+			_peerdb_is_deleted UInt8, _peerdb_version Int64
+		) ENGINE = ReplacingMergeTree(_peerdb_version) ORDER BY id`,
+	} {
+		require.NoError(t, admin.GetConn().Exec(ctx, ddl))
+	}
+	pay := func(id, inv, st, method, meta string, amount int, status string) string {
+		succeeded := "NULL"
+		if st == "SUCCEEDED" {
+			succeeded = "'2026-09-20 00:00:00'"
+		}
+		return fmt.Sprintf("('%s','t1','e1','%s','%s','%s','%s','stripe','usd',%d,%s,'2026-09-10 00:00:00',%s,0,1)",
+			id, status, inv, st, method, amount, meta, succeeded)
+	}
+	auto := `'{"payment_trigger":"invoice_auto_charge"}'`
+	legacyAuto := `'{"payment_source":"subscription_auto_payment"}'`
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.payments VALUES `+strings.Join([]string{
+		pay("p1", "i1", "SUCCEEDED", "PAYMENT_LINK", "NULL", 100, "published"),
+		pay("p2", "i1", "PENDING", "PAYMENT_LINK", "NULL", 100, "published"),
+		pay("p3", "i2", "SUCCEEDED", "CARD", auto, 40, "published"),
+		pay("p4", "i2", "FAILED", "CARD", legacyAuto, 40, "published"),
+		pay("p5", "i3", "PROCESSING", "PAYMENT_LINK", "NULL", 25, "published"),
+		pay("p6", "i4", "SUCCEEDED", "OFFLINE", "NULL", 7, "published"),
+		pay("p7", "i1", "INITIATED", "PAYMENT_LINK", "NULL", 100, "archived"),
+		pay("p8", "i1", "archived", "PAYMENT_LINK", "NULL", 100, "published"),
+		pay("p9", "i5", "SUCCEEDED", "CARD", "NULL", 10, "published"),
+		pay("p10", "i6", "FAILED", "CARD", "NULL", 20, "published"),
+		pay("p11", "i7", "SUCCEEDED", "CARD", auto, 30, "published"),
+		pay("p12", "i_gone", "SUCCEEDED", "CARD", "NULL", 5, "published"),
+		pay("p13", "i4", "SUCCEEDED", "PAYMENT_LINK", `'{"payment_source":"paddle_external"}'`, 3, "published"),
+	}, ",")))
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.checkout_sessions VALUES
+		('cs1','t1','e1','published','p1',0,1), ('cs2','t1','e1','published','p2',0,1), ('cs3','t2','e1','published','p6',0,1)`))
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.invoices VALUES
+		('i1','t1','e1','published','SUBSCRIPTION_CREATE',NULL,0,1), ('i2','t1','e1','published','SUBSCRIPTION_CYCLE',NULL,0,1),
+		('i3','t1','e1','published','SUBSCRIPTION_CYCLE',NULL,0,1), ('i4','t1','e1','published','MANUAL',NULL,0,1),
+		('i5','t1','e1','published','','{"wallet_transaction_id":"wtx_1"}',0,1), ('i6','t1','e1','published','SUBSCRIPTION_UPDATE',NULL,0,1),
+		('i7','t1','e1','deleted','SUBSCRIPTION_CREATE',NULL,0,1)`))
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.refunds VALUES
+		('r1','t1','e1','published','SUCCEEDED','DUPLICATE','stripe','usd',15,15,'2026-09-25 00:00:00',0,1),
+		('r2','t1','e1','published','FAILED','DUPLICATE','stripe','usd',99,0,NULL,0,1),
+		('r3','t1','e1','published','SUCCEEDED','OTHER','','usd',5,0,'2026-09-26 00:00:00',0,1),
+		('r4','t1','e1','published','SUCCEEDED','DUPLICATE','stripe','usd',20,12,'2026-09-27 00:00:00',0,1)`))
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.payment_attempts VALUES
+		('a1','t1','e1','published','p4','FAILED',1,NULL,'{"code":"BAD_REQUEST_ERROR","source":"bank","reason":"card_declined"}','2026-09-10 00:00:00',0,1),
+		('a2','t1','e1','published','p10','FAILED',1,NULL,'{"code":"card_declined","source":"card_error","reason":"insufficient_funds"}','2026-09-10 00:00:00',0,1),
+		('a3','t1','e1','published','p3','FAILED',1,'timeout',NULL,'2026-09-10 06:00:00',0,1),
+		('a4','t1','e1','published','p3','SUCCEEDED',2,NULL,NULL,'2026-09-11 00:00:00',0,1),
+		('a5','t1','e1','published','p1','FAILED',1,NULL,'{"source":"customer","reason":"payment_cancelled"}','2026-09-10 00:00:00',0,1),
+		('a6','t1','e1','published','p6','FAILED',1,NULL,NULL,'2026-09-10 00:00:00',0,1)`))
+	mergeTables(t, admin, db, "payments", "payment_attempts", "checkout_sessions", "invoices", "refunds")
+	// Newer, unmerged versions: p5 is now paid, and a second copy of i2 must not double its payments.
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.payments VALUES
+		('p5','t1','e1','published','i3','SUCCEEDED','PAYMENT_LINK','stripe','usd',25,NULL,'2026-09-10 00:00:00','2026-09-21 00:00:00',0,2)`))
+	require.NoError(t, admin.GetConn().Exec(ctx, `INSERT INTO `+db+`.invoices VALUES ('i2','t1','e1','published','SUBSCRIPTION_CYCLE',NULL,0,2)`))
+
+	cfg := &config.Configuration{
+		ClickHouse: config.ClickHouseConfig{Address: address, Username: username, Password: password, Database: "default", MaxMemoryUsage: 1},
+		Reports:    config.ReportsConfig{Database: db, Username: username, Password: password, MaxResultRows: 100},
+	}
+	repo, err := NewReportsRepository(cfg, nil, nil)
+	require.NoError(t, err)
+	run := func(metric types.Metric, dims ...string) [][]string {
+		rv := &analytics.ResolvedView{
+			Family: types.FamilyBilling, Shape: types.ShapeBreakdown, Metrics: []types.Metric{metric}, Dimensions: dims,
+			Time: analytics.TimeSpec{From: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)},
+		}
+		res, err := repo.RunReport(ctx, rv, "t1", "e1")
+		require.NoError(t, err)
+		return res.Rows
+	}
+
+	// Archived payments are left out, by status or payment_status; checkout payments count by their invoice.
+	assert.ElementsMatch(t, [][]string{
+		{"new_subscription", "payment_link", "paid", "usd", "1"},
+		{"new_subscription", "payment_link", "pending", "usd", "1"},
+		{"renewal", "auto_charge", "paid", "usd", "1"},
+		{"renewal", "auto_charge", "failed", "usd", "1"},
+		{"renewal", "payment_link", "paid", "usd", "1"},
+		{"one_off", "offline", "paid", "usd", "1"},
+		{"one_off", "external", "paid", "usd", "1"},
+		{"topup", "other", "paid", "usd", "1"},
+		{"upgrade", "other", "failed", "usd", "1"},
+		{"new_subscription", "auto_charge", "paid", "usd", "1"},
+	}, run(types.MetricPayments, "payment_flow", "payment_channel", "payment_status_group"))
+
+	assert.ElementsMatch(t, [][]string{
+		{"paid", "usd", "215"},
+		{"pending", "usd", "100"},
+		{"failed", "usd", "60"},
+	}, run(types.MetricPaymentVolume, "payment_status_group"))
+
+	// Collected counts paid payments by succeeded_at; the payment with no invoice is left out.
+	assert.ElementsMatch(t, [][]string{
+		{"new_subscription", "usd", "130"},
+		{"renewal", "usd", "65"},
+		{"one_off", "usd", "10"},
+		{"topup", "usd", "10"},
+	}, run(types.MetricPaymentsCollected, "payment_flow"))
+
+	// r4 settled for less than requested; r3 predates settled amounts and counts its amount.
+	assert.ElementsMatch(t, [][]string{{"DUPLICATE", "usd", "27"}, {"OTHER", "usd", "5"}}, run(types.MetricRefunds, "refund_reason"))
+
+	// Failed attempts only; p3's failed attempt counts as recovered because the payment was paid, and its free-text message is not a reason.
+	assert.ElementsMatch(t, [][]string{
+		{"card_declined", "bank", "failed", "usd", "1"},
+		{"insufficient_funds", "card_error", "failed", "usd", "1"},
+		{"payment_cancelled", "customer", "paid", "usd", "1"},
+		{"unknown", "unknown", "paid", "usd", "2"},
+	}, run(types.MetricPaymentFailures, "failure_reason", "failure_source", "payment_outcome"))
+
+	// Only p1 was started by a checkout session of this tenant; cs3 points at p6 from another tenant.
+	assert.ElementsMatch(t, [][]string{
+		{"checkout", "usd", "1"},
+		{"other", "usd", "4"},
+	}, run(types.MetricPaymentFailures, "payment_origin"))
+
+}

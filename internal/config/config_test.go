@@ -308,6 +308,39 @@ func TestValidateEmail(t *testing.T) {
 	assert.NoError(t, off.validateEmail())
 }
 
+// Shadow tenants keep the usage rollup current like enabled tenants.
+func TestUsageRollupTenants(t *testing.T) {
+	c := UsageRollupConfig{Enabled: true, EnabledTenants: []string{"t_on"}, ShadowTenants: []string{"t_shadow"}}
+
+	for tenantID, want := range map[string]bool{"t_on": true, "t_shadow": true, "t_off": false} {
+		assert.Equal(t, want, c.IsEnabledForTenant(tenantID), tenantID)
+	}
+	assert.Equal(t, []string{"t_on", "t_shadow"}, c.Tenants())
+	assert.True(t, UsageRollupConfig{Enabled: true, ShadowTenants: []string{"t_shadow"}}.IsEnabledForAnyTenant(), "shadow alone needs dedup too")
+
+	c.Enabled = false
+	assert.False(t, c.IsEnabledForTenant("t_on") || c.IsEnabledForTenant("t_shadow"), "the master switch turns all off")
+}
+
+func TestUsageRollupCutoff(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  UsageRollupConfig
+		now  time.Time
+		want time.Time
+	}{
+		{"just after the grace moves the cutoff", UsageRollupConfig{}, time.Date(2026, 11, 18, 13, 10, 0, 0, time.UTC), time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)},
+		{"inside the grace keeps the previous hour", UsageRollupConfig{}, time.Date(2026, 11, 18, 13, 9, 59, 0, time.UTC), time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)},
+		{"non-UTC input is normalised", UsageRollupConfig{}, time.Date(2026, 11, 18, 18, 40, 0, 0, time.FixedZone("IST", 5*3600+1800)), time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)},
+		{"configured windows override the defaults", UsageRollupConfig{LateWindow: time.Hour, CutoffGrace: 20 * time.Minute}, time.Date(2026, 11, 18, 13, 20, 0, 0, time.UTC), time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.True(t, tt.want.Equal(tt.cfg.Cutoff(tt.now)), "got %s", tt.cfg.Cutoff(tt.now))
+		})
+	}
+}
+
 func TestDeduplicationTTL(t *testing.T) {
 	tests := []struct {
 		name string
@@ -326,6 +359,23 @@ func TestDeduplicationTTL(t *testing.T) {
 	}
 }
 
+func TestValidateUsageRollupWindows(t *testing.T) {
+	cfg := &Configuration{}
+	cfg.UsageRollup = UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_1"}}
+	cfg.MeterUsageTracking.RedisDeduplicationEnabled = true
+	cfg.BulkMeterUsageTracking.RedisDeduplicationEnabled = true
+	assert.NoError(t, cfg.ValidateUsageRollup(), "defaults are valid")
+
+	cfg.UsageRollup.LateWindow = 5 * time.Hour
+	assert.Error(t, cfg.ValidateUsageRollup(), "a 6h TTL cannot cover a 5h late window")
+
+	cfg.UsageRollup.HourlyUsageTTL = 8 * time.Hour
+	assert.NoError(t, cfg.ValidateUsageRollup())
+
+	cfg.MeterUsageTracking.RedisDeduplicationEnabled = false
+	assert.NoError(t, cfg.ValidateUsageRollup(), "dedup off is warned about, not refused")
+}
+
 func TestDeduplicationTTLFromYAMLAndEnv(t *testing.T) {
 	cfg, err := NewConfig()
 	if err != nil {
@@ -342,4 +392,43 @@ func TestDeduplicationTTLFromYAMLAndEnv(t *testing.T) {
 	}
 	assert.Equal(t, 15*time.Minute, cfg.BulkMeterUsageTracking.DeduplicationTTL())
 	assert.Equal(t, 2*time.Hour, cfg.MeterUsageTracking.DeduplicationTTL())
+}
+
+func TestExportEmailAvailable(t *testing.T) {
+	tests := []struct {
+		name     string
+		enabled  bool
+		provider string
+		from     string
+		exports  string
+		baseURL  string
+		redis    bool
+		want     bool
+		sender   string
+	}{
+		{"all set", true, "resend", "a@b.co", "", "https://app", true, true, "a@b.co"},
+		{"local provider", true, "local", "a@b.co", "", "https://app", true, true, "a@b.co"},
+		{"disabled", false, "resend", "a@b.co", "", "https://app", true, false, "a@b.co"},
+		{"no provider", true, "", "a@b.co", "", "https://app", true, false, "a@b.co"},
+		{"no from", true, "resend", "", "", "https://app", true, false, ""},
+		{"exports from wins", true, "resend", "a@b.co", "Flexprice <exports@mail.b.co>", "https://app", true, true, "Flexprice <exports@mail.b.co>"},
+		{"exports from without email from", true, "resend", "", "exports@mail.b.co", "https://app", true, true, "exports@mail.b.co"},
+		{"no base url", true, "resend", "a@b.co", "", "", true, false, "a@b.co"},
+		{"no redis cache", true, "resend", "a@b.co", "", "https://app", false, false, "a@b.co"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &Configuration{
+				Email:   EmailConfig{Enabled: tt.enabled, Provider: tt.provider, FromAddress: tt.from},
+				Exports: ExportsConfig{ConsoleBaseURL: tt.baseURL, FromAddress: tt.exports},
+				Cache:   CacheConfig{Enabled: tt.redis, Redis: RedisCacheConfig{Enabled: tt.redis}},
+			}
+			if got := c.ExportEmailAvailable(); got != tt.want {
+				t.Errorf("got %v want %v", got, tt.want)
+			}
+			if got := c.ExportEmailSender(); got != tt.sender {
+				t.Errorf("sender got %q want %q", got, tt.sender)
+			}
+		})
+	}
 }

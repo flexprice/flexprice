@@ -36,6 +36,7 @@ const (
 	SettingKeyDraftInvoiceRecomputeConfig SettingKey = "draft_invoice_recompute_config"
 	SettingKeySAMLConfig                  SettingKey = "saml_config"
 	SettingKeyWalletTopupConfig           SettingKey = "wallet_topup_config"
+	SettingKeyWalletBalanceConfig         SettingKey = "wallet_balance_config"
 	SettingKeyCustomCurrencyConfig        SettingKey = "custom_currency_config"
 	SettingKeyRevenueAnalyticsConfig      SettingKey = "revenue_analytics_config"
 	SettingKeyUsageAlertConfig            SettingKey = "usage_alert_config"
@@ -45,6 +46,12 @@ const (
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
 )
+
+// IsTenantLevel reports whether the setting applies across all environments.
+// SAML must be available before login, when the context has no environment.
+func (s SettingKey) IsTenantLevel() bool {
+	return s == SettingKeyTenantConfig || s == SettingKeySAMLConfig
+}
 
 func (s *SettingKey) Validate() error {
 
@@ -66,6 +73,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyDraftInvoiceRecomputeConfig,
 		SettingKeySAMLConfig,
 		SettingKeyWalletTopupConfig,
+		SettingKeyWalletBalanceConfig,
 		SettingKeyCustomCurrencyConfig,
 		SettingKeyRevenueAnalyticsConfig,
 		SettingKeyUsageAlertConfig,
@@ -634,6 +642,19 @@ func (c WalletTopupConfig) Validate() error {
 	return nil
 }
 
+// WalletBalanceConfig governs how the real-time balance reads for every wallet
+// in the environment.
+type WalletBalanceConfig struct {
+	// ExcludeInvoicedOverdraftAmount drops unpaid invoice amounts from the
+	// real-time balance; live usage still counts and the amount stays in the response.
+	ExcludeInvoicedOverdraftAmount bool `json:"exclude_invoiced_overdraft_amount"`
+}
+
+// Validate implements SettingConfig.
+func (c WalletBalanceConfig) Validate() error {
+	return nil
+}
+
 // GetDefaultSettings returns the default settings configuration for all setting keys
 // Uses typed structs and converts them to maps using ToMap utility from conversion.go
 func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
@@ -859,6 +880,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		return nil, err
 	}
 
+	defaultWalletBalanceConfigMap, err := utils.ToMap(WalletBalanceConfig{})
+	if err != nil {
+		return nil, err
+	}
+
 	return map[SettingKey]DefaultSettingValue{
 		SettingKeyInvoiceConfig: {
 			Key:          SettingKeyInvoiceConfig,
@@ -966,6 +992,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: defaultWalletTopupConfigMap,
 			Description:  "Guard rails for wallet top-up operations (e.g. free credit limit per transaction)",
 		},
+		SettingKeyWalletBalanceConfig: {
+			Key:          SettingKeyWalletBalanceConfig,
+			DefaultValue: defaultWalletBalanceConfigMap,
+			Description:  "How the real-time balance computes for every wallet in the environment; today only whether unpaid invoice amounts count against it",
+		},
 		SettingKeyCustomCurrencyConfig: {
 			Key: SettingKeyCustomCurrencyConfig,
 			DefaultValue: map[string]interface{}{
@@ -1034,6 +1065,11 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 	// Use ToStruct from conversion.go (same package, no import cycle)
 	switch key {
 	case SettingKeyInvoiceConfig:
+		if delay, ok := value["finalization_delay_seconds"]; ok && delay == nil {
+			return ierr.NewError("finalization_delay_seconds cannot be null").
+				WithHint("Send a number of seconds; 0 finalizes invoices immediately").
+				Mark(ierr.ErrValidation)
+		}
 		config, err := utils.ToStruct[InvoiceConfig](value)
 		if err != nil {
 			return err
@@ -1161,6 +1197,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 
 	case SettingKeyWalletTopupConfig:
 		config, err := utils.ToStruct[WalletTopupConfig](value)
+		if err != nil {
+			return err
+		}
+		return config.Validate()
+
+	case SettingKeyWalletBalanceConfig:
+		config, err := utils.ToStruct[WalletBalanceConfig](value)
 		if err != nil {
 			return err
 		}
@@ -1344,11 +1387,26 @@ func (c SAMLConfig) Validate() error { return nil }
 
 // RevenueRecognitionConfig gates every revenue recognition write per environment.
 type RevenueRecognitionConfig struct {
-	Enabled bool `json:"enabled"`
+	Enabled            bool               `json:"enabled"`
+	AmortizationMethod AmortizationMethod `json:"amortization_method,omitempty"`
+}
+
+func (c RevenueRecognitionConfig) EffectiveAmortizationMethod() AmortizationMethod {
+	if c.AmortizationMethod == "" {
+		return AmortizationPeriodEvenProrated
+	}
+	return c.AmortizationMethod
 }
 
 func (c RevenueRecognitionConfig) Validate() error {
-	return nil
+	if c.AmortizationMethod == "" {
+		return nil
+	}
+	return validateEnum("amortization_method", c.AmortizationMethod, []AmortizationMethod{
+		AmortizationDaily,
+		AmortizationPeriodEven,
+		AmortizationPeriodEvenProrated,
+	})
 }
 
 // CollectionsConfig turns Collections on for an environment. Turning it on needs emails to be enabled there,

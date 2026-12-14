@@ -18,16 +18,23 @@ import (
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/dynamodb"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
 	"github.com/flexprice/flexprice/internal/ee/analytics"
 	"github.com/flexprice/flexprice/internal/ee/auth/saml"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	accountingperiodsvc "github.com/flexprice/flexprice/internal/ee/service/accountingperiod"
 	adminsvc "github.com/flexprice/flexprice/internal/ee/service/admin"
+	"github.com/flexprice/flexprice/internal/ee/service/billingjournal"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	revenuereportsvc "github.com/flexprice/flexprice/internal/ee/service/revenuereport"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/httpclient"
@@ -42,11 +49,13 @@ import (
 	"github.com/flexprice/flexprice/internal/pyroscope"
 	"github.com/flexprice/flexprice/internal/rbac"
 	"github.com/flexprice/flexprice/internal/repository"
+	cacheRepo "github.com/flexprice/flexprice/internal/repository/cache"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/svix"
 	"github.com/flexprice/flexprice/internal/telemetry"
 	"github.com/flexprice/flexprice/internal/temporal"
 	"github.com/flexprice/flexprice/internal/temporal/client"
+	"github.com/flexprice/flexprice/internal/temporal/exportschedule"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/temporal/queries"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
@@ -121,6 +130,7 @@ func main() {
 			cache.InitializeInMemoryCache,
 			cache.NewRedisCache,
 			cache.NewRedisLocker,
+			cacheRepo.NewHourlyUsageRepository,
 
 			// Postgres
 			postgres.NewEntClients,
@@ -223,6 +233,7 @@ func main() {
 			repository.NewSystemEventDomainRepository,
 			repository.NewGroupRepository,
 			repository.NewScheduledTaskRepository,
+			repository.NewCustomerDeletionRepository,
 			repository.NewPriceUnitRepository,
 			repository.NewWorkflowExecutionRepository,
 			repository.NewCheckoutSessionRepository,
@@ -254,6 +265,7 @@ func main() {
 		fx.Provide(
 			provideWalletBalanceAlertPubSub,
 			provideEmailEventsPubSub,
+			provideUsageBenchmarkPubSub,
 		),
 	)
 
@@ -306,6 +318,7 @@ func main() {
 			service.NewMeterUsageTrackingService,
 			service.NewMeterUsageService,
 			service.NewEventDeletionService,
+			service.NewCustomerDeletionService,
 			service.NewCheckoutSessionService,
 			service.NewPriceService,
 			service.NewPriceUnitService,
@@ -351,9 +364,16 @@ func main() {
 			service.NewAddonService,
 			service.NewProductService,
 			contractsvc.NewContractService,
+			reducto.NewClient,
+			openrouter.NewClient,
+			provideContractExtractionService,
+			customermatch.NewCustomerMatchService,
+			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,
 			accountingperiodsvc.NewAccountingPeriodService,
+			revrecsvc.NewRevenueRecognitionService,
 			journalsvc.NewJournalService,
+			billingjournal.NewBillingJournalService,
 			revenuereportsvc.NewRevenueReportService,
 			service.NewSettingsService,
 			service.NewSubscriptionChangeService,
@@ -365,6 +385,7 @@ func main() {
 			service.NewScheduledTaskService,
 			service.NewWalletPaymentService,
 			service.NewWalletBalanceAlertService,
+			service.NewUsageRollupBenchmarkService,
 			service.NewCustomerPortalService,
 			service.NewDashboardService,
 			service.NewWorkflowExecutionService,
@@ -383,6 +404,7 @@ func main() {
 			provideTemporalWorkerManager,
 			provideTemporalService,
 			provideWorkflowQuerier,
+			exportschedule.NewScheduler,
 
 			// API components
 			provideHandlers,
@@ -455,10 +477,12 @@ func provideHandlers(
 	addonService service.AddonService,
 	productService service.ProductService,
 	contractService contractsvc.ContractService,
+	contractIngestService contractsvc.ContractIngestService,
 	pobService pobsvc.PerformanceObligationService,
 	accountingPeriodService accountingperiodsvc.AccountingPeriodService,
 	journalService journalsvc.JournalService,
 	revenueReportService revenuereportsvc.RevenueReportService,
+	revenueRecognitionService revrecsvc.RevenueRecognitionService,
 	settingsService service.SettingsService,
 	subscriptionChangeService service.SubscriptionChangeService,
 	subscriptionModificationService service.SubscriptionModificationService,
@@ -481,6 +505,7 @@ func provideHandlers(
 	workflowService service.WorkflowService,
 	meterUsageService service.MeterUsageService,
 	eventDeletionService service.EventDeletionService,
+	customerDeletionService service.CustomerDeletionService,
 	checkoutSessionService service.CheckoutSessionService,
 	geminiPricingService service.GeminiPricingService,
 	webhookService *webhook.WebhookService,
@@ -498,7 +523,7 @@ func provideHandlers(
 		Health:                   v1.NewHealthHandler(logger),
 		Price:                    v1.NewPriceHandler(priceService, logger),
 		PriceUnit:                v1.NewPriceUnitHandler(priceUnitService, logger),
-		Customer:                 v1.NewCustomerHandler(customerService, billingService, paymentService, entityIntegrationMappingService, logger),
+		Customer:                 v1.NewCustomerHandler(customerService, customerDeletionService, billingService, paymentService, entityIntegrationMappingService, logger),
 		Plan:                     v1.NewPlanHandler(planService, entitlementService, creditGrantService, temporalService, cfg, logger),
 		Subscription:             v1.NewSubscriptionHandler(subscriptionService, logger),
 		SubscriptionPause:        v1.NewSubscriptionPauseHandler(subscriptionService, logger),
@@ -536,11 +561,12 @@ func provideHandlers(
 		Coupon:                   v1.NewCouponHandler(couponService, couponAssociationService, logger),
 		Addon:                    v1.NewAddonHandler(addonService, entitlementService, temporalService, logger),
 		Product:                  v1.NewProductHandler(productService, logger),
-		Contract:                 v1.NewContractHandler(contractService, logger),
+		Contract:                 v1.NewContractHandler(contractService, contractIngestService, logger),
 		PerformanceObligation:    v1.NewPerformanceObligationHandler(pobService, logger),
 		AccountingPeriod:         v1.NewAccountingPeriodHandler(accountingPeriodService, logger),
 		JournalEntry:             v1.NewJournalEntryHandler(journalService, logger),
 		RevenueReport:            v1.NewRevenueReportHandler(revenueReportService, logger),
+		RevenueRecognition:       v1.NewRevenueRecognitionHandler(revenueRecognitionService, logger),
 		Commitment:               v1.NewCommitmentHandler(commitmentService, logger),
 		Settings:                 v1.NewSettingsHandler(settingsService, logger),
 		SetupIntent:              v1.NewSetupIntentHandler(integrationFactory, customerService, billingEntityService, cfg, logger),
@@ -699,12 +725,14 @@ func startServer(
 	eventConsumptionSvc service.EventConsumptionService,
 	costSheetUsageSvc service.CostSheetUsageTrackingService,
 	walletBalanceAlertSvc service.WalletBalanceAlertService,
+	usageRollupBenchmarkSvc service.UsageRollupBenchmarkService,
 	rawEventConsumptionSvc service.RawEventConsumptionService,
 	meterUsageTrackingSvc service.MeterUsageTrackingService,
 	activityConsumer *activity.Consumer,
 	emailNotificationService service.EmailNotificationService,
 	params service.ServiceParams,
 	chStore *clickhouse.ClickHouseStore,
+	contractIngest contractsvc.ContractIngestService,
 ) {
 	mode := cfg.Deployment.Mode
 	if mode == "" {
@@ -719,15 +747,15 @@ func startServer(
 			log.Fatal(context.Background(), "Kafka consumer required for local mode")
 		}
 		// Register all handlers and start router once
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
 		startRouter(lc, router, log)
-		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore)
+		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
 		startAPIServer(lc, r, cfg, log)
 	case types.ModeAPI:
 		// Register all handlers and start router once (no event consumption)
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
 		startRouter(lc, router, log)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
@@ -737,16 +765,16 @@ func startServer(
 		// Register webhook handler and start router so that webhook events
 		// published by temporal activities (e.g. invoice finalization) are
 		// consumed and delivered via Svix/native in the same process.
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
 		startRouter(lc, router, log)
-		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore)
+		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest)
 	case types.ModeConsumer:
 		if consumer == nil {
 			log.Fatal(context.Background(), "Kafka consumer required for consumer mode")
 		}
 
 		// Register all handlers and start router once
-		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
+		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
 		startRouter(lc, router, log)
 	case types.ModeAdmin:
 		startAPIServer(lc, adminRouter, cfg, log)
@@ -763,6 +791,7 @@ func startTemporalWorker(
 	params service.ServiceParams,
 	webhookService *webhook.WebhookService,
 	chStore *clickhouse.ClickHouseStore,
+	contractIngest contractsvc.ContractIngestService,
 ) {
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) (err error) {
@@ -782,8 +811,15 @@ func startTemporalWorker(
 				return fmt.Errorf("ensure temporal server schedules: %w", err)
 			}
 
+			// Background: must not block startup.
+			go func() {
+				bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+				defer cancel()
+				exportschedule.Reconcile(bgCtx, temporalClient, params.Locker, params.TenantRepo, params.EnvironmentRepo, params.ScheduledTaskRepo, log)
+			}()
+
 			// Register workflows and activities first (this creates the workers)
-			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore); err != nil {
+			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore, contractIngest); err != nil {
 				return fmt.Errorf("failed to register workflows and activities: %w", err)
 			}
 
@@ -856,6 +892,7 @@ func registerRouterHandlers(
 	eventConsumptionSvc service.EventConsumptionService,
 	costSheetUsageSvc service.CostSheetUsageTrackingService,
 	walletBalanceAlertSvc service.WalletBalanceAlertService,
+	usageRollupBenchmarkSvc service.UsageRollupBenchmarkService,
 	rawEventConsumptionSvc service.RawEventConsumptionService,
 	meterUsageTrackingSvc service.MeterUsageTrackingService,
 	activityConsumer *activity.Consumer,
@@ -872,6 +909,7 @@ func registerRouterHandlers(
 		eventConsumptionSvc.RegisterHandlerReplay(router, cfg)
 		eventConsumptionSvc.RegisterBulkHandler(router, cfg)
 		walletBalanceAlertSvc.RegisterHandler(router, cfg)
+		usageRollupBenchmarkSvc.RegisterHandler(router, cfg)
 		rawEventConsumptionSvc.RegisterHandler(router, cfg)
 		meterUsageTrackingSvc.RegisterHandler(router, cfg)
 		meterUsageTrackingSvc.RegisterHandlerLazy(router, cfg)
@@ -919,6 +957,22 @@ func provideWalletBalanceAlertPubSub(
 	return types.WalletBalanceAlertPubSub{PubSub: pubSub}
 }
 
+// provideUsageBenchmarkPubSub returns an empty pubsub while the benchmark is off, so no Kafka client is opened for it.
+func provideUsageBenchmarkPubSub(
+	cfg *config.Configuration,
+	logger *logger.Logger,
+) types.UsageBenchmarkPubSub {
+	if !cfg.UsageBenchmark.Enabled {
+		return types.UsageBenchmarkPubSub{}
+	}
+	pubSub, err := kafkaPubsub.NewPubSubFromConfig(cfg, logger, cfg.UsageBenchmark.ConsumerGroup)
+	if err != nil {
+		logger.Fatal(context.Background(), "failed to create pubsub for the usage benchmark", "error", err)
+		return types.UsageBenchmarkPubSub{}
+	}
+	return types.UsageBenchmarkPubSub{PubSub: pubSub}
+}
+
 func provideActivityPubSub(
 	cfg *config.Configuration,
 	logger *logger.Logger,
@@ -956,18 +1010,23 @@ func serviceParamsProviders() fx.Option {
 	return fx.Provide(
 		fx.Annotate(revenue.New, fx.ParamTags(`name:"base"`)),
 		fx.Annotate(selfbilling.New, fx.ParamTags(`name:"base"`)),
-		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``)),
+		fx.Annotate(enrichServiceParams, fx.ParamTags(`name:"base"`, ``, ``, ``)),
 	)
 }
 
 // enrichServiceParams returns the ServiceParams the rest of the app consumes: the base params plus
 // the revenue-facts service the invoice hooks call and the self-billing hook.
-func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service) service.ServiceParams {
+func enrichServiceParams(base service.ServiceParams, revenueFacts interfaces.RevenueService, selfBilling selfbilling.Service, rbacService *rbac.RBACService) service.ServiceParams {
 	base.RevenueFacts = revenueFacts
 	base.SelfBilling = selfBilling
+	base.RBAC = rbacService
 	return base
 }
 
 func provideBillingEntityScope(s service.BillingEntityService) interfaces.BillingEntityScope {
 	return s
+}
+
+func provideContractExtractionService(client reducto.ReductoClient, log *logger.Logger) extraction.ExtractionServiceInterface {
+	return contractagent.NewContractExtractionService(client, log)
 }

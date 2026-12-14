@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/journalline"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/shopspring/decimal"
 )
 
 // JournalLineUpdate is the builder for updating JournalLine entities.
@@ -68,6 +69,34 @@ func (_u *JournalLineUpdate) ClearUpdatedBy() *JournalLineUpdate {
 	return _u
 }
 
+// SetDirection sets the "direction" field.
+func (_u *JournalLineUpdate) SetDirection(v string) *JournalLineUpdate {
+	_u.mutation.SetDirection(v)
+	return _u
+}
+
+// SetNillableDirection sets the "direction" field if the given value is not nil.
+func (_u *JournalLineUpdate) SetNillableDirection(v *string) *JournalLineUpdate {
+	if v != nil {
+		_u.SetDirection(*v)
+	}
+	return _u
+}
+
+// SetAmount sets the "amount" field.
+func (_u *JournalLineUpdate) SetAmount(v decimal.Decimal) *JournalLineUpdate {
+	_u.mutation.SetAmount(v)
+	return _u
+}
+
+// SetNillableAmount sets the "amount" field if the given value is not nil.
+func (_u *JournalLineUpdate) SetNillableAmount(v *decimal.Decimal) *JournalLineUpdate {
+	if v != nil {
+		_u.SetAmount(*v)
+	}
+	return _u
+}
+
 // Mutation returns the JournalLineMutation object of the builder.
 func (_u *JournalLineUpdate) Mutation() *JournalLineMutation {
 	return _u.mutation
@@ -109,7 +138,20 @@ func (_u *JournalLineUpdate) defaults() {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *JournalLineUpdate) check() error {
+	if v, ok := _u.mutation.Direction(); ok {
+		if err := journalline.DirectionValidator(v); err != nil {
+			return &ValidationError{Name: "direction", err: fmt.Errorf(`ent: validator failed for field "JournalLine.direction": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *JournalLineUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(journalline.Table, journalline.Columns, sqlgraph.NewFieldSpec(journalline.FieldID, field.TypeString))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -135,6 +177,12 @@ func (_u *JournalLineUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(journalline.FieldEnvironmentID, field.TypeString)
+	}
+	if value, ok := _u.mutation.Direction(); ok {
+		_spec.SetField(journalline.FieldDirection, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Amount(); ok {
+		_spec.SetField(journalline.FieldAmount, field.TypeOther, value)
 	}
 	if _u.mutation.PobIDCleared() {
 		_spec.ClearField(journalline.FieldPobID, field.TypeString)
@@ -199,6 +247,34 @@ func (_u *JournalLineUpdateOne) ClearUpdatedBy() *JournalLineUpdateOne {
 	return _u
 }
 
+// SetDirection sets the "direction" field.
+func (_u *JournalLineUpdateOne) SetDirection(v string) *JournalLineUpdateOne {
+	_u.mutation.SetDirection(v)
+	return _u
+}
+
+// SetNillableDirection sets the "direction" field if the given value is not nil.
+func (_u *JournalLineUpdateOne) SetNillableDirection(v *string) *JournalLineUpdateOne {
+	if v != nil {
+		_u.SetDirection(*v)
+	}
+	return _u
+}
+
+// SetAmount sets the "amount" field.
+func (_u *JournalLineUpdateOne) SetAmount(v decimal.Decimal) *JournalLineUpdateOne {
+	_u.mutation.SetAmount(v)
+	return _u
+}
+
+// SetNillableAmount sets the "amount" field if the given value is not nil.
+func (_u *JournalLineUpdateOne) SetNillableAmount(v *decimal.Decimal) *JournalLineUpdateOne {
+	if v != nil {
+		_u.SetAmount(*v)
+	}
+	return _u
+}
+
 // Mutation returns the JournalLineMutation object of the builder.
 func (_u *JournalLineUpdateOne) Mutation() *JournalLineMutation {
 	return _u.mutation
@@ -253,7 +329,20 @@ func (_u *JournalLineUpdateOne) defaults() {
 	}
 }
 
+// check runs all checks and user-defined validators on the builder.
+func (_u *JournalLineUpdateOne) check() error {
+	if v, ok := _u.mutation.Direction(); ok {
+		if err := journalline.DirectionValidator(v); err != nil {
+			return &ValidationError{Name: "direction", err: fmt.Errorf(`ent: validator failed for field "JournalLine.direction": %w`, err)}
+		}
+	}
+	return nil
+}
+
 func (_u *JournalLineUpdateOne) sqlSave(ctx context.Context) (_node *JournalLine, err error) {
+	if err := _u.check(); err != nil {
+		return _node, err
+	}
 	_spec := sqlgraph.NewUpdateSpec(journalline.Table, journalline.Columns, sqlgraph.NewFieldSpec(journalline.FieldID, field.TypeString))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -296,6 +385,12 @@ func (_u *JournalLineUpdateOne) sqlSave(ctx context.Context) (_node *JournalLine
 	}
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(journalline.FieldEnvironmentID, field.TypeString)
+	}
+	if value, ok := _u.mutation.Direction(); ok {
+		_spec.SetField(journalline.FieldDirection, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Amount(); ok {
+		_spec.SetField(journalline.FieldAmount, field.TypeOther, value)
 	}
 	if _u.mutation.PobIDCleared() {
 		_spec.ClearField(journalline.FieldPobID, field.TypeString)

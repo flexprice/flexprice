@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -1114,6 +1115,128 @@ func (s *SubscriptionPauseSuite) TestPause_AgainAfterResume() {
 	s.Len(s.invoices(sub.ID), 1, "still one invoice for the period")
 }
 
+// A period invoice SKIPPED at $0 mid-period is still a paused subscription's one invoice: a grace pause moves it
+// to the auto-cancel and the resume moves it back, so no second invoice takes the period's key. A one-off
+// invoice is never picked up.
+func (s *SubscriptionPauseSuite) TestPause_SkippedPeriodInvoiceMovesWithGracePeriod() {
+	periodStart := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+	periodEnd, err := types.NextBillingDate(&types.NextBillingDateParams{
+		CurrentPeriodStart: periodStart,
+		BillingAnchor:      periodStart,
+		Unit:               1,
+		Period:             types.BILLING_PERIOD_MONTHLY,
+		Timezone:           "UTC",
+	})
+	s.Require().NoError(err)
+	ctx := s.GetContext()
+
+	tests := []struct {
+		name      string
+		subID     string
+		charges   []string
+		skippedBy string
+	}{
+		{name: "skipped by a create_prorations pause", subID: "subs_skipped_by_pause", charges: []string{chargeArrear}, skippedBy: "pause"},
+		{name: "skipped by the daily recompute", subID: "subs_skipped_by_recompute", charges: []string{chargeUsage}, skippedBy: "recompute"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.subscriptionWithCharges(tt.subID, periodStart, periodEnd, tt.charges...)
+			if tt.skippedBy == "pause" {
+				s.pause(sub.ID, types.ProrationBehaviorCreateProrations)
+				_, err := s.service.ResumeSubscription(ctx, sub.ID, &dto.ResumeSubscriptionRequest{})
+				s.Require().NoError(err)
+			} else {
+				_, skipped, err := s.invoiceService.GetOrComputeCurrentPeriodDraft(ctx, s.subscription(sub.ID))
+				s.Require().NoError(err)
+				s.Require().True(skipped)
+				s.usage(sub, periodStart.Add(30*time.Second), 5)
+			}
+			oneOff, err := s.invoiceService.CreateEmptyDraftInvoice(ctx, dto.CreateDraftInvoiceRequest{
+				CustomerID:  sub.CustomerID,
+				InvoiceType: types.InvoiceTypeOneOff,
+				Currency:    "usd",
+			})
+			s.Require().NoError(err)
+
+			cycleInvoices := func() []*invoice.Invoice {
+				return lo.Filter(s.invoices(sub.ID), func(inv *invoice.Invoice, _ int) bool {
+					return inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionCycle) &&
+						inv.InvoiceStatus != types.InvoiceStatusVoided
+				})
+			}
+			skippedInvoices := cycleInvoices()
+			s.Require().Len(skippedInvoices, 1)
+			s.Require().Equal(types.InvoiceStatusSkipped, skippedInvoices[0].InvoiceStatus)
+			periodInvoiceID := skippedInvoices[0].ID
+
+			paused, err := s.service.PauseSubscription(ctx, sub.ID, &dto.PauseSubscriptionRequest{PauseGracePeriodDays: lo.ToPtr(2)})
+			s.Require().NoError(err)
+			afterPause := cycleInvoices()
+			s.Require().Len(afterPause, 1, "the grace pause moves the period's invoice instead of raising another")
+			s.Equal(periodInvoiceID, afterPause[0].ID)
+			s.True(afterPause[0].PeriodEnd.Equal(lo.FromPtr(paused.Subscription.CancelAt)), "the invoice ends at the auto-cancel")
+
+			_, err = s.service.ResumeSubscription(ctx, sub.ID, &dto.ResumeSubscriptionRequest{})
+			s.Require().NoError(err)
+			afterResume := cycleInvoices()
+			s.Require().Len(afterResume, 1)
+			s.Equal(periodInvoiceID, afterResume[0].ID)
+			s.True(afterResume[0].PeriodEnd.Equal(periodEnd), "the invoice ends at the period end again")
+
+			keys := lo.FilterMap(s.invoices(sub.ID), func(inv *invoice.Invoice, _ int) (string, bool) {
+				return lo.FromPtr(inv.IdempotencyKey), inv.InvoiceStatus != types.InvoiceStatusVoided
+			})
+			s.Len(lo.Uniq(keys), len(keys), "no two live invoices share an idempotency key")
+
+			untouched, err := s.GetStores().InvoiceRepo.Get(ctx, oneOff.ID)
+			s.Require().NoError(err)
+			s.Equal(types.InvoiceStatusDraft, untouched.InvoiceStatus)
+			s.Nil(untouched.SubscriptionID)
+			s.Nil(untouched.PeriodEnd)
+		})
+	}
+}
+
+// Without a pause, cancels leave a period invoice SKIPPED at $0 as it is.
+func (s *SubscriptionPauseSuite) TestCancel_SkippedPeriodInvoiceLeftAsIsWhenNotPaused() {
+	periodStart, periodEnd := s.openPeriod()
+	ctx := s.GetContext()
+
+	tests := []struct {
+		name  string
+		subID string
+		req   *dto.CancelSubscriptionRequest
+	}{
+		{
+			name:  "scheduled cancel",
+			subID: "subs_skipped_scheduled_cancel",
+			req:   &dto.CancelSubscriptionRequest{CancellationType: types.CancellationTypeScheduledDate, CancelAt: lo.ToPtr(periodStart.AddDate(0, 0, 15))},
+		},
+		{
+			name:  "immediate cancel without an invoice",
+			subID: "subs_skipped_immediate_cancel",
+			req:   &dto.CancelSubscriptionRequest{CancellationType: types.CancellationTypeImmediate, CancelImmediatelyInvoicePolicy: types.CancelImmediatelyInvoicePolicySkip},
+		},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			sub := s.subscriptionWithCharges(tt.subID, periodStart, periodEnd, chargeUsage)
+			skippedInvoice, skipped, err := s.invoiceService.GetOrComputeCurrentPeriodDraft(ctx, sub)
+			s.Require().NoError(err)
+			s.Require().True(skipped)
+
+			_, err = s.service.CancelSubscription(ctx, sub.ID, tt.req)
+			s.Require().NoError(err)
+
+			after, err := s.GetStores().InvoiceRepo.Get(ctx, skippedInvoice.ID)
+			s.Require().NoError(err)
+			s.Equal(types.InvoiceStatusSkipped, after.InvoiceStatus)
+			s.True(after.PeriodEnd.Equal(periodEnd), "the SKIPPED invoice keeps its period end")
+		})
+	}
+}
+
 // Pause and resume each publish subscription.updated and their own event once.
 func (s *SubscriptionPauseSuite) TestPauseAndResume_PublishWebhooks() {
 	periodStart, periodEnd := s.openPeriod()
@@ -1322,7 +1445,14 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_AnnualAdvanceFeeCreditsProrate
 func (s *SubscriptionPauseSuite) TestClosedPeriod_AdvanceCreditUsesEachChargePeriod() {
 	quarterStart := time.Now().UTC().Truncate(time.Second).AddDate(0, -3, -5)
 	quarterEnd := quarterStart.AddDate(0, 3, 0)
-	firstMonthEnd := quarterStart.AddDate(0, 1, 0)
+	firstMonthEnd, err := types.NextBillingDate(&types.NextBillingDateParams{
+		CurrentPeriodStart: quarterStart,
+		BillingAnchor:      quarterStart,
+		Unit:               1,
+		Period:             types.BILLING_PERIOD_MONTHLY,
+		Timezone:           "UTC",
+	})
+	s.Require().NoError(err)
 	pausedFrom := quarterStart.AddDate(0, 0, 15)
 	sub := s.subscriptionWithCharges("subs_quarterly_advance_credit", quarterStart, quarterEnd, chargeAdvance)
 	sub.BillingPeriod = types.BILLING_PERIOD_QUARTER
@@ -1523,38 +1653,178 @@ func (s *SubscriptionPauseSuite) TestClosedPeriod_PauseCreditedOnce() {
 	s.Len(s.prorationCredits(), 1, "still the one credit")
 }
 
-// A paused subscription cancelled at the period end has nothing left to bill, so its last invoice
-// is SKIPPED, and the create_prorations paused part of the advance fee is still credited.
-func (s *SubscriptionPauseSuite) TestClosedPeriod_AutoCancelledWithNothingToBillStillCredits() {
+// A paused subscription is auto-cancelled at the end of its grace period. Cancelled at the period end with
+// only the advance fee, its last invoice has nothing to bill and is SKIPPED. A grace period that ends earlier
+// cuts the period short: with the subscription's proration none the full fees cover the time up to the cancel,
+// so the paused share is taken of that time, and with create_prorations the fees cover the full period, so the
+// days after the cancel are credited too. Either way both fees bill the same share of the period.
+func (s *SubscriptionPauseSuite) TestClosedPeriod_AutoCancelCreditFollowsSubscriptionProration() {
 	periodStart, periodEnd := s.closedPeriod()
-	sub := s.subscriptionWithCharges("subs_closed_auto_cancelled", periodStart, periodEnd, chargeAdvance)
-	pausedFrom := periodStart.AddDate(0, 0, 20)
-	ctx := s.GetContext()
-	s.NoError(s.GetStores().SubscriptionRepo.CreatePause(ctx, &subscription.SubscriptionPause{
-		ID:                  "pause_auto_cancelled",
-		SubscriptionID:      sub.ID,
-		PauseStatus:         types.PauseStatusCompleted,
-		PauseMode:           types.PauseModeImmediate,
-		ProrationBehavior:   types.ProrationBehaviorCreateProrations,
-		PauseStart:          pausedFrom,
-		OriginalPeriodStart: periodStart,
-		OriginalPeriodEnd:   periodEnd,
-		EnvironmentID:       types.GetEnvironmentID(ctx),
-		BaseModel:           types.GetDefaultBaseModel(ctx),
-	}))
-	sub.SubscriptionStatus = types.SubscriptionStatusCancelled
-	sub.CancelAt = lo.ToPtr(periodEnd)
-	sub.EndDate = lo.ToPtr(periodEnd)
-	sub.CancelAtPeriodEnd = true
-	s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	day := func(n int) time.Time { return periodStart.AddDate(0, 0, n) }
+	type pauseSpec struct {
+		from     time.Time
+		resumed  *time.Time
+		behavior types.ProrationBehavior
+	}
+	tests := []struct {
+		name         string
+		subID        string
+		subProration types.ProrationBehavior
+		charges      []string
+		pauses       []pauseSpec
+		cancelAt     time.Time
+		// wantCredit and wantArrear are shares of the advance and arrear fees; a nil wantArrear means no arrear fee.
+		wantCredit float64
+		wantArrear *float64
+	}{
+		{
+			name:         "cancelled at the period end with nothing to bill",
+			subID:        "subs_auto_cancel_period_end",
+			subProration: types.ProrationBehaviorNone,
+			charges:      []string{chargeAdvance},
+			pauses:       []pauseSpec{{from: day(20), behavior: types.ProrationBehaviorCreateProrations}},
+			cancelAt:     periodEnd,
+			wantCredit:   fraction(day(20), periodEnd, periodStart, periodEnd),
+		},
+		{
+			name:         "grace ends early on a none subscription",
+			subID:        "subs_auto_cancel_grace_none",
+			subProration: types.ProrationBehaviorNone,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses:       []pauseSpec{{from: day(10), behavior: types.ProrationBehaviorCreateProrations}},
+			cancelAt:     day(15),
+			wantCredit:   fraction(day(10), day(15), periodStart, day(15)),
+			wantArrear:   lo.ToPtr(fraction(periodStart, day(10), periodStart, day(15))),
+		},
+		{
+			name:         "grace ends early on a create_prorations subscription",
+			subID:        "subs_auto_cancel_grace_prorated",
+			subProration: types.ProrationBehaviorCreateProrations,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses:       []pauseSpec{{from: day(10), behavior: types.ProrationBehaviorCreateProrations}},
+			cancelAt:     day(15),
+			wantCredit:   fraction(day(10), periodEnd, periodStart, periodEnd),
+			wantArrear:   lo.ToPtr(fraction(periodStart, day(10), periodStart, periodEnd)),
+		},
+		{
+			name:         "a resumed pause, then one ended by the grace on a none subscription",
+			subID:        "subs_auto_cancel_two_none",
+			subProration: types.ProrationBehaviorNone,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses: []pauseSpec{
+				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorCreateProrations},
+				{from: day(10), behavior: types.ProrationBehaviorCreateProrations},
+			},
+			cancelAt:   day(15),
+			wantCredit: fraction(day(2), day(4), periodStart, day(15)) + fraction(day(10), day(15), periodStart, day(15)),
+			wantArrear: lo.ToPtr(fraction(day(4), day(10), periodStart, day(15)) + fraction(periodStart, day(2), periodStart, day(15))),
+		},
+		{
+			name:         "a resumed pause, then one ended by the grace on a create_prorations subscription",
+			subID:        "subs_auto_cancel_two_prorated",
+			subProration: types.ProrationBehaviorCreateProrations,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses: []pauseSpec{
+				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorCreateProrations},
+				{from: day(10), behavior: types.ProrationBehaviorCreateProrations},
+			},
+			cancelAt:   day(15),
+			wantCredit: fraction(day(2), day(4), periodStart, periodEnd) + fraction(day(10), periodEnd, periodStart, periodEnd),
+			wantArrear: lo.ToPtr(fraction(day(4), day(10), periodStart, periodEnd) + fraction(periodStart, day(2), periodStart, periodEnd)),
+		},
+		{
+			name:         "a none pause ended by the grace is not credited",
+			subID:        "subs_auto_cancel_pause_none",
+			subProration: types.ProrationBehaviorNone,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses:       []pauseSpec{{from: day(10), behavior: types.ProrationBehaviorNone}},
+			cancelAt:     day(15),
+			wantArrear:   lo.ToPtr(1.0),
+		},
+		{
+			name:         "a resumed create_prorations pause, then a none pause ended by the grace",
+			subID:        "subs_auto_cancel_mixed_none_last",
+			subProration: types.ProrationBehaviorNone,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses: []pauseSpec{
+				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorCreateProrations},
+				{from: day(10), behavior: types.ProrationBehaviorNone},
+			},
+			cancelAt:   day(15),
+			wantCredit: fraction(day(2), day(4), periodStart, day(15)),
+			wantArrear: lo.ToPtr(fraction(periodStart, day(2), periodStart, day(15)) + fraction(day(4), day(15), periodStart, day(15))),
+		},
+		{
+			name:         "a resumed none pause, then a create_prorations pause ended by the grace",
+			subID:        "subs_auto_cancel_mixed_prorated_last",
+			subProration: types.ProrationBehaviorNone,
+			charges:      []string{chargeAdvance, chargeArrear},
+			pauses: []pauseSpec{
+				{from: day(2), resumed: lo.ToPtr(day(4)), behavior: types.ProrationBehaviorNone},
+				{from: day(10), behavior: types.ProrationBehaviorCreateProrations},
+			},
+			cancelAt:   day(15),
+			wantCredit: fraction(day(10), day(15), periodStart, day(15)),
+			wantArrear: lo.ToPtr(fraction(periodStart, day(10), periodStart, day(15))),
+		},
+	}
 
-	s.billPeriod(sub.ID, periodStart, periodEnd, types.ReferencePointPeriodStart)
-	inv := s.billPeriod(sub.ID, periodStart, periodEnd, types.ReferencePointPeriodEnd)
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			sub := s.subscriptionWithCharges(tt.subID, periodStart, periodEnd, tt.charges...)
+			proratedPauseIDs := make([]string, 0, len(tt.pauses))
+			for i, p := range tt.pauses {
+				id := fmt.Sprintf("pause_%s_%d", tt.subID, i)
+				if p.behavior == types.ProrationBehaviorCreateProrations {
+					proratedPauseIDs = append(proratedPauseIDs, id)
+				}
+				s.Require().NoError(s.GetStores().SubscriptionRepo.CreatePause(ctx, &subscription.SubscriptionPause{
+					ID:                  id,
+					SubscriptionID:      sub.ID,
+					PauseStatus:         types.PauseStatusCompleted,
+					PauseMode:           types.PauseModeImmediate,
+					ProrationBehavior:   p.behavior,
+					PauseStart:          p.from,
+					ResumedAt:           p.resumed,
+					OriginalPeriodStart: periodStart,
+					OriginalPeriodEnd:   periodEnd,
+					EnvironmentID:       types.GetEnvironmentID(ctx),
+					BaseModel:           types.GetDefaultBaseModel(ctx),
+				}))
+			}
+			sub.ProrationBehavior = tt.subProration
+			sub.SubscriptionStatus = types.SubscriptionStatusCancelled
+			sub.CurrentPeriodEnd = tt.cancelAt
+			sub.CancelAt = lo.ToPtr(tt.cancelAt)
+			sub.EndDate = lo.ToPtr(tt.cancelAt)
+			sub.CancelAtPeriodEnd = true
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
 
-	s.Equal(types.InvoiceStatusSkipped, inv.InvoiceStatus)
-	credits := s.pauseCredits(sub.ID, "pause_auto_cancelled")
-	s.Require().Len(credits, 1)
-	s.InDelta(pauseAdvanceFee*fraction(pausedFrom, periodEnd, periodStart, periodEnd), credits[0].CreditAmount.InexactFloat64(), 0.01)
+			s.billPeriod(sub.ID, periodStart, periodEnd, types.ReferencePointPeriodStart)
+			inv := s.billPeriod(sub.ID, periodStart, tt.cancelAt, types.ReferencePointPeriodEnd)
+
+			credits := s.pauseCredits(sub.ID, proratedPauseIDs...)
+			if tt.wantCredit == 0 {
+				s.Empty(credits)
+			} else {
+				s.Require().Len(credits, 1)
+				s.InDelta(pauseAdvanceFee*tt.wantCredit, credits[0].CreditAmount.InexactFloat64(), 0.01, "credit")
+			}
+
+			if tt.wantArrear == nil {
+				s.Equal(types.InvoiceStatusSkipped, inv.InvoiceStatus)
+				return
+			}
+			s.Equal(types.InvoiceStatusFinalized, inv.InvoiceStatus)
+			arrear, ok := s.lineAmount(inv.ID, "price_arrear_"+sub.ID)
+			s.Require().True(ok)
+			s.InDelta(pauseArrearFee*(*tt.wantArrear), arrear.InexactFloat64(), 0.02, "arrear")
+			if tt.wantCredit > 0 {
+				s.InDelta(1-tt.wantCredit, *tt.wantArrear, 0.001, "both fees bill the same share")
+			}
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1600,20 +1870,33 @@ func (s *SubscriptionPauseSuite) TestCalendar_PauseAndResumeStayOnTheFirst() {
 // ---------------------------------------------------------------------------
 
 // An immediate cancel of a paused subscription finalizes the period's draft up to now: usage is
-// billed for active time only and the arrear fee drops the paused time of a create_prorations pause,
-// whose paused part of the advance fee is credited up to the period's original end, the days after the
-// cancel included. The pause is completed and its auto-cancel removed.
+// billed for active time only and the arrear fee drops the paused time of a create_prorations pause.
+// The paused part of the advance fee is credited against the time up to the cancel when the subscription's
+// proration is none, as the arrear fee is billed, and up to the period's original end when it is
+// create_prorations. The pause is completed and its auto-cancel removed.
 func (s *SubscriptionPauseSuite) TestCancelWhilePaused_ImmediateBillsActiveTimeUpToNow() {
 	periodStart, periodEnd := s.openPeriod()
 	pausedFrom := periodStart.AddDate(0, 0, 4)
-	arrearByBehavior := map[types.ProrationBehavior]float64{}
+	tests := []struct {
+		name         string
+		subID        string
+		subProration types.ProrationBehavior
+		pause        types.ProrationBehavior
+	}{
+		{name: "pause none", subID: "subs_cancel_paused_none", subProration: types.ProrationBehaviorNone, pause: types.ProrationBehaviorNone},
+		{name: "pause create_prorations on a none subscription", subID: "subs_cancel_paused_prorated", subProration: types.ProrationBehaviorNone, pause: types.ProrationBehaviorCreateProrations},
+		{name: "pause create_prorations on a create_prorations subscription", subID: "subs_cancel_paused_prorated_sub", subProration: types.ProrationBehaviorCreateProrations, pause: types.ProrationBehaviorCreateProrations},
+	}
+	arrearByCase := map[string]float64{}
 	var cancelInvoice *invoice.Invoice
 
-	for _, behavior := range []types.ProrationBehavior{types.ProrationBehaviorNone, types.ProrationBehaviorCreateProrations} {
-		sub := s.billedSubscription("subs_cancel_paused_"+string(behavior), periodStart, periodEnd)
+	for _, tt := range tests {
+		sub := s.billedSubscription(tt.subID, periodStart, periodEnd)
+		sub.ProrationBehavior = tt.subProration
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
 		s.billPeriod(sub.ID, periodStart, periodEnd, types.ReferencePointPeriodStart)
 		s.usage(sub, periodStart.AddDate(0, 0, 2), 3)
-		paused := s.pause(sub.ID, behavior)
+		paused := s.pause(sub.ID, tt.pause)
 		s.backdatePause(paused.Pause.ID, pausedFrom)
 		s.usage(sub, periodStart.AddDate(0, 0, 6), 50)
 
@@ -1621,41 +1904,49 @@ func (s *SubscriptionPauseSuite) TestCancelWhilePaused_ImmediateBillsActiveTimeU
 			CancellationType:  types.CancellationTypeImmediate,
 			ProrationBehavior: types.ProrationBehaviorCreateProrations,
 		})
-		s.Require().NoError(err)
+		s.Require().NoError(err, tt.name)
 
 		cancelled := s.subscription(sub.ID)
-		s.Equal(types.SubscriptionStatusCancelled, cancelled.SubscriptionStatus)
-		s.Equal(types.PauseStatusNone, cancelled.PauseStatus)
-		s.Nil(cancelled.ActivePauseID)
-		s.Equal(types.PauseStatusCompleted, s.pauseRecord(paused.Pause.ID).PauseStatus)
+		s.Equal(types.SubscriptionStatusCancelled, cancelled.SubscriptionStatus, tt.name)
+		s.Equal(types.PauseStatusNone, cancelled.PauseStatus, tt.name)
+		s.Nil(cancelled.ActivePauseID, tt.name)
+		s.Equal(types.PauseStatusCompleted, s.pauseRecord(paused.Pause.ID).PauseStatus, tt.name)
 		s.Nil(s.cancellationSchedule(sub.ID), "the auto-cancel is replaced by this cancel")
 
 		cancelInvoice = s.onlyInvoiceWithReason(sub.ID, types.InvoiceBillingReasonProration)
-		s.Equal(types.InvoiceStatusFinalized, cancelInvoice.InvoiceStatus)
-		s.True(cancelInvoice.PeriodStart.Equal(periodStart))
+		s.Equal(types.InvoiceStatusFinalized, cancelInvoice.InvoiceStatus, tt.name)
+		s.True(cancelInvoice.PeriodStart.Equal(periodStart), tt.name)
 		s.True(cancelInvoice.PeriodEnd.Equal(lo.FromPtr(cancelled.EndDate)), "billed up to the cancel")
+		s.Require().True(cancelInvoice.PeriodEnd.Before(periodEnd), "the invoice period ends at the cancel")
 
 		usage, ok := s.lineAmount(cancelInvoice.ID, "price_usage_"+sub.ID)
 		s.Require().True(ok)
 		s.True(decimal.NewFromInt(3).Equal(usage), "only usage before the pause, got %s", usage)
 		arrear, ok := s.lineAmount(cancelInvoice.ID, "price_arrear_"+sub.ID)
 		s.Require().True(ok)
-		arrearByBehavior[behavior] = arrear.InexactFloat64()
+		arrearByCase[tt.name] = arrear.InexactFloat64()
 
 		credits := s.pauseCredits(sub.ID, paused.Pause.ID)
-		if behavior == types.ProrationBehaviorNone {
+		switch {
+		case tt.pause == types.ProrationBehaviorNone:
 			s.Empty(credits, "no credit under none, and the cancel adds no proration credit")
-			continue
+		case tt.subProration == types.ProrationBehaviorNone:
+			s.Require().Len(credits, 1, tt.name)
+			s.InDelta(pauseAdvanceFee*fraction(pausedFrom, *cancelInvoice.PeriodEnd, periodStart, *cancelInvoice.PeriodEnd),
+				credits[0].CreditAmount.InexactFloat64(), 0.01, "the paused share of the time up to the cancel")
+		default:
+			s.Require().Len(credits, 1, tt.name)
+			s.InDelta(pauseAdvanceFee*fraction(pausedFrom, periodEnd, periodStart, periodEnd),
+				credits[0].CreditAmount.InexactFloat64(), 0.01, "the days after the cancel included")
+			s.InDelta(pauseArrearFee*fraction(periodStart, pausedFrom, periodStart, periodEnd), arrear.InexactFloat64(), 0.02,
+				"the arrear fee is billed for the active time of the full period")
 		}
-		s.Require().Len(credits, 1)
-		s.Require().True(cancelInvoice.PeriodEnd.Before(periodEnd), "the invoice period ends at the cancel")
-		s.InDelta(pauseAdvanceFee*fraction(pausedFrom, periodEnd, periodStart, periodEnd), credits[0].CreditAmount.InexactFloat64(), 0.01)
 	}
 
 	activeShare := fraction(periodStart, pausedFrom, periodStart, *cancelInvoice.PeriodEnd)
-	s.InDelta(arrearByBehavior[types.ProrationBehaviorNone]*activeShare, arrearByBehavior[types.ProrationBehaviorCreateProrations], 0.02,
+	s.InDelta(arrearByCase[tests[0].name]*activeShare, arrearByCase[tests[1].name], 0.02,
 		"create_prorations bills the arrear fee for the active time only")
-	s.Len(s.prorationCredits(), 1, "only the create_prorations pause credited")
+	s.Len(s.prorationCredits(), 2, "only the create_prorations pauses credited")
 }
 
 // An immediate cancel that runs after the pause's auto-cancel time, before the billing run cancelled

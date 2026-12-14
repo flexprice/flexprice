@@ -235,8 +235,7 @@ func (r *MeterUsageRepository) GetUsageMultiMeter(ctx context.Context, params *e
 
 	aggregator := GetMeterUsageAggregator(params.AggregationType)
 	// Extract aggregation expressions from the aggregator type
-	aggExpr, countExpr := getMeterUsageAggExprs(aggregator, params.UseFinal)
-	query := BuildMultiMeterQuery(aggExpr, countExpr, params, r.qb)
+	query := BuildMultiMeterQuery(getMeterUsageAggExpr(aggregator), params, r.qb)
 	_, args := r.qb.BuildWhereClause(params)
 
 	windowExpr := formatWindowSizeWithBillingAnchor(params.WindowSize, params.BillingAnchor, params.Timezone)
@@ -494,6 +493,71 @@ func (r *MeterUsageRepository) GetSourcesForBucketedMeter(ctx context.Context, p
 	return sources, nil
 }
 
+func (r *MeterUsageRepository) GetBucketedUsageMultiMeter(ctx context.Context, params *events.MeterUsageQueryParams) (map[string]*events.AggregationResult, error) {
+	if params == nil || len(params.MeterIDs) == 0 {
+		return nil, ierr.NewError("params with meter_ids are required").Mark(ierr.ErrValidation)
+	}
+
+	span := StartRepositorySpan(ctx, "meter_usage", "get_bucketed_usage_multi_meter", map[string]interface{}{
+		"meter_ids_count": len(params.MeterIDs),
+		"window_size":     params.WindowSize,
+		"group_by":        params.GroupBy,
+	})
+	defer FinishSpan(span)
+
+	query, args := r.qb.BuildBucketedMultiMeterQuery(params)
+
+	rows, err := r.store.GetConn().Query(ctx, query, args...)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to execute bucketed meter usage query").
+			WithReportableDetails(map[string]interface{}{
+				"meter_ids_count": len(params.MeterIDs),
+				"window_size":     params.WindowSize,
+			}).
+			Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	resultByMeter := make(map[string]*events.AggregationResult)
+	for rows.Next() {
+		var meterID string
+		var windowStart time.Time
+		var value decimal.Decimal
+		var eventCount uint64
+
+		if err := rows.Scan(&meterID, &windowStart, &value, &eventCount); err != nil {
+			SetSpanError(span, err)
+			return nil, ierr.WithError(err).
+				WithHint("Failed to scan bucketed meter usage row").
+				Mark(ierr.ErrDatabase)
+		}
+
+		result, ok := resultByMeter[meterID]
+		if !ok {
+			result = &events.AggregationResult{Type: params.AggregationType, MeterID: meterID}
+			resultByMeter[meterID] = result
+		}
+		result.Value = result.Value.Add(value)
+		result.EventCount += eventCount
+		result.Results = append(result.Results, events.UsageResult{
+			WindowSize: windowStart,
+			Value:      value,
+			EventCount: eventCount,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Error iterating bucketed meter usage rows").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return resultByMeter, nil
+}
+
 // GetUsageForBucketedMetersDetailed runs the analytics-side bucketed query:
 // 1) the aggregate query returns one row per (source, properties) combo with
 // per-combo TotalUsage / EventCount; 2) for each combo, a follow-up query
@@ -651,6 +715,70 @@ func (r *MeterUsageRepository) fetchBucketedComboPoints(
 	return pts, nil
 }
 
+func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterTotal, error) {
+	if params == nil || len(params.ExternalCustomerIDs) == 0 || len(params.MeterIDs) == 0 || params.StartTime.IsZero() || params.EndTime.IsZero() {
+		return nil, ierr.NewError("external customer ids, meter ids and a start and end time are required").Mark(ierr.ErrValidation)
+	}
+	byDay := params.WindowSize == types.WindowSizeDay
+	if params.WindowSize != "" && !byDay {
+		return nil, ierr.NewError("meter totals group by day or not at all").Mark(ierr.ErrValidation)
+	}
+	span := StartRepositorySpan(ctx, "meter_usage", "get_usage_by_customer_and_meter", map[string]interface{}{
+		"external_customer_ids": len(params.ExternalCustomerIDs),
+		"meter_ids":             len(params.MeterIDs),
+		"aggregation":           params.AggregationType,
+	})
+	defer FinishSpan(span)
+
+	quantity := getMeterUsageAggExpr(GetMeterUsageAggregator(params.AggregationType))
+	where, args := r.qb.BuildWhereClause(params)
+	finalClause, finalSettings := r.qb.BuildFinalClause(params.UseFinal)
+	settings := "SETTINGS max_memory_usage = 96636764160"
+	if finalSettings != "" {
+		settings = finalSettings + ", max_memory_usage = 96636764160"
+	}
+	selectDay, groupDay := "", ""
+	if byDay {
+		selectDay, groupDay = ", toStartOfDay(timestamp, 'UTC') AS day", ", day"
+	}
+	query := fmt.Sprintf(`
+		SELECT external_customer_id, meter_id%s, %s
+		FROM meter_usage %s
+		WHERE %s
+		GROUP BY external_customer_id, meter_id%s
+		%s
+	`, selectDay, quantity, finalClause, where, groupDay, settings)
+
+	rows, err := r.store.GetConn().Query(ctx, query, args...)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to query meter totals from meter_usage").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	var totals []*events.MeterTotal
+	for rows.Next() {
+		t := &events.MeterTotal{}
+		dest := []interface{}{&t.ExternalCustomerID, &t.MeterID}
+		if byDay {
+			dest = append(dest, &t.Day)
+		}
+		dest = append(dest, &t.Quantity)
+		if err := rows.Scan(dest...); err != nil {
+			SetSpanError(span, err)
+			return nil, ierr.WithError(err).WithHint("Failed to scan meter totals row").Mark(ierr.ErrDatabase)
+		}
+		t.Day = t.Day.UTC()
+		totals = append(totals, t)
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to read meter totals rows").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return totals, nil
+}
+
 // GetDistinctMeterIDs returns the set of meter_ids that have data in meter_usage
 // for the given customer(s) and time range.
 func (r *MeterUsageRepository) GetDistinctMeterIDs(ctx context.Context, params *events.MeterUsageQueryParams) ([]string, error) {
@@ -695,6 +823,12 @@ func (r *MeterUsageRepository) GetDistinctMeterIDs(ctx context.Context, params *
 		}
 		meterIDs = append(meterIDs, meterID)
 	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read distinct meter_ids").
+			Mark(ierr.ErrDatabase)
+	}
 
 	SetSpanSuccess(span)
 	return meterIDs, nil
@@ -738,7 +872,7 @@ func (r *MeterUsageRepository) GetDetailedAnalytics(ctx context.Context, params 
 	if len(groupByResult.Aliases) > 0 {
 		selectColumns = append(selectColumns, groupByResult.Aliases...)
 	}
-	aggColumns := buildMeterUsageAggregationColumns(params.AggregationTypes, params.UseFinal)
+	aggColumns := buildMeterUsageAggregationColumns(params.AggregationTypes)
 	selectColumns = append(selectColumns, aggColumns...)
 	if !sourceInGroupBy {
 		selectColumns = append(selectColumns, "groupUniqArray(source) AS sources")
@@ -910,11 +1044,9 @@ func joinSelect(cols []string) string {
 	return strings.Join(cols, ",\n\t\t\t")
 }
 
-// getMeterUsageAggExprs returns the SQL expression pair for a given aggregator.
+// getMeterUsageAggExpr returns the SQL aggregation expression for a given aggregator.
 // This bridges the aggregator strategy with multi-meter queries that need raw expressions.
-func getMeterUsageAggExprs(agg MeterUsageAggregator, useFinal bool) (aggExpr string, countExpr string) {
-	countExpr = eventCountExpr(useFinal)
-
+func getMeterUsageAggExpr(agg MeterUsageAggregator) (aggExpr string) {
 	switch agg.(type) {
 	case *MeterUsageSumAggregator:
 		aggExpr = "SUM(qty_total)"
@@ -932,7 +1064,7 @@ func getMeterUsageAggExprs(agg MeterUsageAggregator, useFinal bool) (aggExpr str
 		aggExpr = "SUM(qty_total)"
 	}
 
-	return aggExpr, countExpr
+	return aggExpr
 }
 
 // buildMeterUsageAggregationColumns builds SQL aggregation columns for meter_usage
@@ -950,7 +1082,7 @@ func getMeterUsageAggExprs(agg MeterUsageAggregator, useFinal bool) (aggExpr str
 // queries still get all values in a single round-trip; for single-aggregation
 // queries (the common case) total_usage and the matching per-type column will
 // hold the same value, which is harmless.
-func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType, useFinal bool) []string {
+func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType) []string {
 	aggSet := make(map[types.AggregationType]bool, len(aggTypes))
 	for _, aggType := range aggTypes {
 		aggSet[aggType] = true
@@ -958,7 +1090,10 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType, useFina
 
 	var primaryExpr string
 	switch {
-	case aggSet[types.AggregationSum]:
+	case aggSet[types.AggregationSum], aggSet[types.AggregationSumWithMultiplier], aggSet[types.AggregationWeightedSum]:
+		// The same column the scalar billing aggregator sums, so analytics and
+		// billing agree: qty_total carries the multiplier from write time, and
+		// for WEIGHTED_SUM the raw value, since meter_usage is never time-weighted.
 		primaryExpr = "SUM(qty_total)"
 	case aggSet[types.AggregationCount]:
 		primaryExpr = "COUNT(DISTINCT id)"
@@ -994,7 +1129,7 @@ func buildMeterUsageAggregationColumns(aggTypes []types.AggregationType, useFina
 		columns = append(columns, "toUInt64(0) AS count_unique_usage")
 	}
 
-	columns = append(columns, eventCountExpr(useFinal)+" AS event_count")
+	columns = append(columns, "count() AS event_count")
 
 	return columns
 }

@@ -41,6 +41,14 @@ TIMESTAMP_PATTERNS = re.compile(
 )
 
 
+# A YYYY-MM month and an amount such as earned_to_date match the patterns but are not instants.
+NOT_TIMESTAMP_NAMES = {"earned_to_date"}
+
+
+def is_not_timestamp(prop_name: str, prop: dict) -> bool:
+    return prop_name in NOT_TIMESTAMP_NAMES or prop.get("description", "").startswith("YYYY-MM")
+
+
 def quote(s: str) -> str:
     """Wrap a schema name in double-quoted JSONPath bracket notation (RFC 9535)."""
     return f'["{s}"]'
@@ -135,8 +143,9 @@ def build_actions(spec: dict) -> list:
         for prop_name, prop, path_suffix in _get_properties(schema):
             if (
                 prop.get("type") == "string"
-                and prop.get("format") != "date-time"
+                and not prop.get("format")
                 and TIMESTAMP_PATTERNS.search(prop_name)
+                and not is_not_timestamp(prop_name, prop)
             ):
                 actions.append({
                     "target": (

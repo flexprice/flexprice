@@ -2,6 +2,8 @@ package contract
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -11,12 +13,14 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// ContractService keeps each subscription's contract in step with the subscription.
+// ContractService keeps each linked subscription's contract in step with the subscription.
 type ContractService interface {
 	SyncForSubscription(ctx context.Context, sub *subscription.Subscription) (*domainContract.Contract, error)
 	ArchiveForSubscription(ctx context.Context, subscriptionID string) error
@@ -32,16 +36,16 @@ func NewContractService(contractRepo contractRepo.Repository) ContractService {
 	return &contractService{contractRepo: contractRepo}
 }
 
-// SyncForSubscription creates the subscription's contract if missing and derives its status; it is idempotent.
+// SyncForSubscription derives the status of the subscription's contract; nil for a subscription with no contract.
+// It is idempotent.
 func (s *contractService) SyncForSubscription(ctx context.Context, sub *subscription.Subscription) (*domainContract.Contract, error) {
 	existing, err := s.contractRepo.GetBySubscriptionID(ctx, sub.ID)
 	if ierr.IsNotFound(err) {
-		existing, err = s.createForSubscription(ctx, sub)
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-
 	next := deriveContractStatus(sub, existing, clock.Now())
 	if err := s.contractRepo.Update(ctx, next); err != nil {
 		return nil, err
@@ -76,7 +80,10 @@ func (s *contractService) GetContract(ctx context.Context, id string) (*dto.Cont
 	if err != nil {
 		return nil, err
 	}
-	return dto.NewContractResponse(c).WithAssociations(associations), nil
+	resp := dto.NewContractResponse(c).WithAssociations(associations)
+	resp.DocumentTitle = s.documentTitle(c)
+	resp.Extraction = s.withContractName(resp.Extraction, c.Name())
+	return resp, nil
 }
 
 func (s *contractService) GetContracts(ctx context.Context, filter *contractRepo.Filter) (*dto.ListContractsResponse, error) {
@@ -101,41 +108,61 @@ func (s *contractService) GetContracts(ctx context.Context, filter *contractRepo
 	}
 
 	return &dto.ListContractsResponse{
-		Items:      lo.Map(contracts, func(c *domainContract.Contract, _ int) *dto.ContractResponse { return dto.NewContractResponse(c) }),
+		Items: lo.Map(contracts, func(c *domainContract.Contract, _ int) *dto.ContractResponse {
+			resp := dto.NewContractResponse(c).WithoutExtraction()
+			resp.DocumentTitle = s.documentTitle(c)
+			return resp
+		}),
 		Pagination: types.NewPaginationResponse(count, filter.GetLimit(), filter.GetOffset()),
 	}, nil
 }
 
-func (s *contractService) createForSubscription(ctx context.Context, sub *subscription.Subscription) (*domainContract.Contract, error) {
-	now := clock.Now()
-	c := domainContract.NewBuilder(nil).
-		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT)).
-		WithCustomerID(sub.CustomerID).
-		WithCurrency(sub.Currency).
-		WithTermEnd(sub.EndDate).
-		WithContractStatus(types.ContractStatusDraft).
-		WithStatus(types.StatusPublished).
-		WithCreatedAt(now).
-		WithUpdatedAt(now).
-		Build()
+const contractNamePath = "contract_name"
 
-	a := domainContract.NewAssociationBuilder(nil).
-		WithID(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CONTRACT_ASSOCIATION)).
-		WithContractID(c.ID()).
-		WithEntityType(types.RevRecEntityTypeSubscription).
-		WithEntityID(sub.ID).
-		WithStatus(types.StatusPublished).
-		WithCreatedAt(now).
-		Build()
-
-	err := s.contractRepo.CreateWithAssociation(ctx, c, a)
-	if ierr.IsAlreadyExists(err) {
-		return s.contractRepo.GetBySubscriptionID(ctx, sub.ID)
+// withContractName gives an extraction read before contracts were named the name they now carry, so the
+// review shows it; one that already has a name, or anything that is not an extraction, is returned as is.
+func (s *contractService) withContractName(raw json.RawMessage, name string) json.RawMessage {
+	var out map[string]json.RawMessage
+	if name == "" || len(raw) == 0 || json.Unmarshal(raw, &out) != nil || out["result"] == nil {
+		return raw
 	}
+	var result map[string]json.RawMessage
+	if json.Unmarshal(out["result"], &result) != nil {
+		return raw
+	}
+	var current extraction.Term
+	if t, ok := result[contractNamePath]; ok && json.Unmarshal(t, &current) == nil && strings.TrimSpace(current.Value) != "" {
+		return raw
+	}
+	term, err := json.Marshal(extraction.Term{Value: name, Confidence: 100})
 	if err != nil {
-		return nil, err
+		return raw
 	}
-	return c, nil
+	result[contractNamePath] = term
+	if out["result"], err = json.Marshal(result); err != nil {
+		return raw
+	}
+	patched, err := json.Marshal(out)
+	if err != nil {
+		return raw
+	}
+	return patched
+}
+
+// documentTitle is the title printed on the order form, else on the first document read; empty for none.
+func (s *contractService) documentTitle(c *domainContract.Contract) string {
+	var out extraction.Extraction
+	if raw := c.Extraction(); len(raw) == 0 || json.Unmarshal(raw, &out) != nil || out.Result == nil {
+		return ""
+	}
+	docs := out.Result.Documents
+	if doc, ok := lo.Find(docs, func(d extraction.Document) bool { return d.Type == contractagent.DocumentTypeOrderForm }); ok {
+		return strings.TrimSpace(doc.Title)
+	}
+	if len(docs) > 0 {
+		return strings.TrimSpace(docs[0].Title)
+	}
+	return ""
 }
 
 // deriveContractStatus returns the contract after applying the subscription's current state.

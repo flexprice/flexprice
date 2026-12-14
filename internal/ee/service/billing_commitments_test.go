@@ -232,6 +232,14 @@ func (r *countingMeterUsageRepo) GetUsageForBucketedMeters(
 	return r.MeterUsageRepository.GetUsageForBucketedMeters(ctx, params)
 }
 
+func (r *countingMeterUsageRepo) GetBucketedUsageMultiMeter(
+	ctx context.Context,
+	params *events.MeterUsageQueryParams,
+) (map[string]*events.AggregationResult, error) {
+	r.reads++
+	return r.MeterUsageRepository.GetBucketedUsageMultiMeter(ctx, params)
+}
+
 // seedAPICalls records n api calls at `at`, both as raw events and as meter_usage rows.
 func (s *BillingServiceSuite) seedAPICalls(sub *subscription.Subscription, at time.Time, n int) {
 	ctx := s.GetContext()

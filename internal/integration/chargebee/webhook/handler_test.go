@@ -440,7 +440,8 @@ type fakeInvoiceService struct {
 	reconciled []string
 }
 
-func (s *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, id string, _ types.PaymentStatus, _ *decimal.Decimal) error {
+func (s *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
+	id := req.InvoiceID
 	s.reconciled = append(s.reconciled, id)
 	return nil
 }

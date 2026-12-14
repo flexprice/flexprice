@@ -77,8 +77,8 @@ func NewFlushActivities(params service.ServiceParams, mktplaceReporter *Marketpl
 // subscriptionMarketplaceMappings returns the subscription's published mappings for the marketplace
 // providers.
 func (a *FlushActivities) subscriptionMarketplaceMappings(ctx context.Context, subscriptionID string) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
-	providerTypes := make([]string, len(marketplaceProviderTypes))
-	for i, p := range marketplaceProviderTypes {
+	providerTypes := make([]string, len(types.MarketplaceProviders))
+	for i, p := range types.MarketplaceProviders {
 		providerTypes[i] = string(p)
 	}
 	return a.entityIntegrationMappingRepo.List(ctx, &types.EntityIntegrationMappingFilter{

@@ -76,6 +76,10 @@ api:
     limits:
       cpu: "2000m"
       memory: "2Gi"
+  # Load balancer CIDRs; see CONFIGURATION-REFERENCE.md.
+  # extraEnv:
+  #   - name: FLEXPRICE_SERVER_TRUSTED_PROXIES
+  #     value: "10.0.0.0/16"
 
 # ── Consumer ──────────────────────────────────────────────────────────────────
 consumer:

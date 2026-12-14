@@ -167,7 +167,7 @@ func (h *Handler) handlePaymentCaptured(ctx context.Context, event *RazorpayWebh
 		"flexprice_payment_id", flexpricePaymentID)
 
 	// Get payment record
-	paymentRecord, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID})
+	paymentRecord, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID, SkipGatewaySync: true})
 	if err != nil {
 		h.logger.Error(ctx, "failed to get payment record",
 			"error", err,
@@ -180,6 +180,25 @@ func (h *Handler) handlePaymentCaptured(ctx context.Context, event *RazorpayWebh
 		h.logger.Info(ctx, "no payment record found",
 			"flexprice_payment_id", flexpricePaymentID,
 			"razorpay_payment_id", payment.ID)
+		return nil
+	}
+
+	if !types.GatewayAmountMatches(payment.Amount, payment.Currency, paymentRecord.Amount, paymentRecord.Currency) {
+		h.logger.Error(ctx, "razorpay capture does not match flexprice payment, not recording success",
+			"error", "amount or currency mismatch",
+			"flexprice_payment_id", flexpricePaymentID,
+			"razorpay_payment_id", payment.ID,
+			"razorpay_amount", payment.Amount,
+			"razorpay_currency", payment.Currency,
+			"expected_amount", paymentRecord.Amount.String(),
+			"expected_currency", paymentRecord.Currency)
+		if _, err := h.paymentSvc.EnsureRefunded(ctx, payment.ID, payment.Amount); err != nil {
+			h.logger.Error(ctx, "failed to refund mismatched razorpay capture",
+				"error", err,
+				"flexprice_payment_id", flexpricePaymentID,
+				"razorpay_payment_id", payment.ID)
+			return err
+		}
 		return nil
 	}
 

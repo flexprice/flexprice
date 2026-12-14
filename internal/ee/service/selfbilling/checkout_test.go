@@ -374,11 +374,15 @@ func TestUpdateTenantStatus_EndsTrialsOnceAPlanIsBought(t *testing.T) {
 	tnt, err := d.tenants.GetByID(context.Background(), "t1")
 	require.NoError(t, err)
 
-	_, err = s.updateTenantStatus(tenantCtx("t1"), tnt, &remoteSubscription{id: "sub_paid", status: types.SubscriptionStatusIncomplete})
+	incomplete := &remoteSubscription{id: "sub_paid", status: types.SubscriptionStatusIncomplete}
+	fc.subs["us:t1"] = incomplete
+	_, err = s.updateTenantStatus(tenantCtx("t1"), tnt, incomplete)
 	require.NoError(t, err)
 	assert.Empty(t, fc.trialsEnded, "an unpaid subscription leaves the trial alone")
 
-	_, err = s.updateTenantStatus(tenantCtx("t1"), tnt, &remoteSubscription{id: "sub_paid", status: types.SubscriptionStatusActive})
+	active := &remoteSubscription{id: "sub_paid", status: types.SubscriptionStatusActive}
+	fc.subs["us:t1"] = active
+	_, err = s.updateTenantStatus(tenantCtx("t1"), tnt, active)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"us:t1"}, fc.trialsEnded)
 }

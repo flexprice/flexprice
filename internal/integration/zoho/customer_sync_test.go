@@ -3,6 +3,7 @@ package zoho
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -10,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,6 +49,10 @@ func (f *fakeContactClient) GetContact(_ context.Context, contactID string) (*Co
 
 func (f *fakeContactClient) QueryContactByEmail(_ context.Context, _ string) (*ContactResponse, error) {
 	return f.queryByEmail, nil
+}
+
+func (f *fakeContactClient) ResolveInvoiceCurrency(_ context.Context, currency string) (string, float64, error) {
+	return "zcur_" + strings.ToLower(currency), 1, nil
 }
 
 func (f *fakeContactClient) CreateContact(_ context.Context, req *ContactCreateRequest) (*ContactResponse, error) {
@@ -137,7 +143,7 @@ func TestCreateContactCarriesGSTFields(t *testing.T) {
 	client := &fakeContactClient{}
 	svc := newTestCustomerService(client, &writableMappingRepo{})
 
-	id, err := svc.GetOrCreateZohoCustomer(context.Background(), indianCustomer())
+	id, err := svc.GetOrCreateZohoCustomer(context.Background(), indianCustomer(), "INR")
 	require.NoError(t, err)
 	assert.Equal(t, "zoho_contact_1", id)
 	require.NotNil(t, client.createReq)
@@ -171,7 +177,7 @@ func TestNonIndianCustomerOmitsGSTFields(t *testing.T) {
 		Name:           "Acme Inc",
 		AddressCountry: "US",
 	}
-	_, err := svc.GetOrCreateZohoCustomer(context.Background(), c)
+	_, err := svc.GetOrCreateZohoCustomer(context.Background(), c, "USD")
 	require.NoError(t, err)
 
 	req := client.createReq
@@ -179,6 +185,30 @@ func TestNonIndianCustomerOmitsGSTFields(t *testing.T) {
 	assert.Empty(t, req.PANNo)
 	assert.Empty(t, req.PlaceOfContact)
 	assert.Nil(t, req.ShippingAddress)
+}
+
+func TestCreateContactCurrency(t *testing.T) {
+	tests := []struct {
+		name            string
+		billingCurrency *string
+		invoiceCurrency string
+		wantCurrencyID  string
+	}{
+		{name: "invoice issued before a billing currency change keeps its currency", billingCurrency: lo.ToPtr("usd"), invoiceCurrency: "INR", wantCurrencyID: "zcur_inr"},
+		{name: "invoice currency matching the billing currency", billingCurrency: lo.ToPtr("usd"), invoiceCurrency: "USD", wantCurrencyID: "zcur_usd"},
+		{name: "no billing currency takes the invoice currency", invoiceCurrency: "USD", wantCurrencyID: "zcur_usd"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &fakeContactClient{}
+			svc := newTestCustomerService(client, &writableMappingRepo{})
+			c := &customerDomain.Customer{ID: "cust_2", Name: "Acme Inc", BillingCurrency: tt.billingCurrency}
+
+			_, err := svc.GetOrCreateZohoCustomer(context.Background(), c, tt.invoiceCurrency)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCurrencyID, client.createReq.CurrencyID)
+		})
+	}
 }
 
 func TestCreateFlowNeverUpdates(t *testing.T) {
@@ -192,7 +222,7 @@ func TestCreateFlowNeverUpdates(t *testing.T) {
 		}
 		svc := newTestCustomerService(client, repo)
 
-		id, err := svc.GetOrCreateZohoCustomer(context.Background(), indianCustomer())
+		id, err := svc.GetOrCreateZohoCustomer(context.Background(), indianCustomer(), "INR")
 		require.NoError(t, err)
 		assert.Equal(t, "zoho_contact_1", id)
 		assert.Equal(t, 0, client.createCalls)
@@ -206,7 +236,7 @@ func TestCreateFlowNeverUpdates(t *testing.T) {
 		repo := &writableMappingRepo{}
 		svc := newTestCustomerService(client, repo)
 
-		id, err := svc.GetOrCreateZohoCustomer(context.Background(), indianCustomer())
+		id, err := svc.GetOrCreateZohoCustomer(context.Background(), indianCustomer(), "INR")
 		require.NoError(t, err)
 		assert.Equal(t, "zoho_existing_9", id)
 		assert.Equal(t, 0, client.updateCalls)
@@ -224,11 +254,14 @@ func TestSyncCustomerUpdate(t *testing.T) {
 			}},
 		}
 		svc := newTestCustomerService(client, repo)
+		c := indianCustomer()
+		c.BillingCurrency = lo.ToPtr("usd")
 
-		require.NoError(t, svc.SyncCustomerUpdate(context.Background(), indianCustomer()))
+		require.NoError(t, svc.SyncCustomerUpdate(context.Background(), c))
 
 		require.Equal(t, 1, client.updateCalls)
 		assert.Equal(t, "zoho_contact_1", client.updateID)
+		assert.Empty(t, client.updateReq.CurrencyID, "a contact's currency is never changed on update")
 		assert.Equal(t, syncGSTIN, client.updateReq.GSTNo)
 		assert.Equal(t, syncPAN, client.updateReq.PANNo)
 		assert.Equal(t, "27", client.updateReq.PlaceOfContact)
@@ -380,7 +413,7 @@ func TestCreateContactStoresPersonIDs(t *testing.T) {
 		{ID: "cp_1", IsPrimary: true, FirstName: "Ravi", Email: "ravi@example.test"},
 		{ID: "cp_2", FirstName: "Fin", Email: "fin@example.test"},
 	}
-	_, err := svc.GetOrCreateZohoCustomer(context.Background(), c)
+	_, err := svc.GetOrCreateZohoCustomer(context.Background(), c, "USD")
 	require.NoError(t, err)
 
 	require.Len(t, client.createReq.ContactPersons, 2)

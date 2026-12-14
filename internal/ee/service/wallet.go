@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -3378,6 +3379,7 @@ func (s *walletService) GetWalletBalanceV2(ctx context.Context, walletID string)
 		if resp != nil && resp.RealTimeBalance != nil {
 			s.setWalletRealtimeBalanceToCache(ctx, walletID, *resp.RealTimeBalance)
 		}
+		s.startUsageRollupComparison(ctx, w, resp)
 		return resp, nil
 	}
 
@@ -3391,7 +3393,73 @@ func (s *walletService) GetWalletBalanceV2(ctx context.Context, walletID string)
 	if resp != nil && resp.RealTimeBalance != nil {
 		s.setWalletRealtimeBalanceToCache(ctx, walletID, *resp.RealTimeBalance)
 	}
+	s.startUsageRollupComparison(ctx, w, resp)
 	return resp, nil
+}
+
+// startUsageRollupComparison compares a shadow tenant's served balance with the usage rollup one in the background,
+// bounded by the balance compute timeout, and samples an enabled tenant's read for the benchmark consumer.
+func (s *walletService) startUsageRollupComparison(ctx context.Context, w *wallet.Wallet, served *dto.WalletBalanceResponse) {
+	if !s.shadowsUsageRollup(ctx) {
+		s.sampleUsageRollupBenchmark(ctx, w)
+		return
+	}
+	requestedAt := clock.Now()
+	shadowCtx, cancel := context.WithTimeout(types.WithoutDBTransaction(context.WithoutCancel(ctx)), s.computeBalanceTimeout)
+	go func() {
+		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				s.Logger.Error(shadowCtx, "panic in usage rollup shadow comparison", "error", fmt.Sprintf("%v", r), "wallet_id", w.ID)
+			}
+		}()
+		s.compareUsageRollupBalance(shadowCtx, w, served, usageRollupComparisonShadow, requestedAt)
+	}()
+}
+
+func (s *walletService) shadowsUsageRollup(ctx context.Context) bool {
+	usageRollup := s.Config.UsageRollup
+	return usageRollup.Enabled && slices.Contains(usageRollup.ShadowTenants, types.GetTenantID(ctx))
+}
+
+// compareUsageRollupBalance computes w's balance on the usage rollup path and records on usage_rollup.shadow_reads
+// how it compares with served, a balance from the old path for the read made at requestedAt. It returns the outcome,
+// "" when served has no balance.
+func (s *walletService) compareUsageRollupBalance(
+	ctx context.Context,
+	w *wallet.Wallet,
+	served *dto.WalletBalanceResponse,
+	source string,
+	requestedAt time.Time,
+) string {
+	if served == nil || served.RealTimeBalance == nil {
+		return ""
+	}
+	outcome := usageRollupShadowMatch
+	defer func() { recordUsageRollupComparison(ctx, outcome, source) }()
+
+	rollupCtx := withUsageRollupPath(ctx, true)
+	// The usage rollup path only runs for eligible customers; for others the compute would read ClickHouse again.
+	eligible, err := (&usageRollupService{ServiceParams: s.ServiceParams}).isEligible(rollupCtx, w.CustomerID)
+	if err != nil {
+		outcome = usageRollupShadowError
+		s.Logger.Error(ctx, "usage rollup shadow eligibility failed", "error", err, "wallet_id", w.ID)
+		return outcome
+	}
+	if !eligible {
+		outcome = usageRollupShadowIneligible
+		return outcome
+	}
+	rollup, err := s.computeRealtimeBalance(rollupCtx, w)
+	switch {
+	case err != nil || rollup == nil || rollup.RealTimeBalance == nil:
+		outcome = usageRollupShadowError
+		s.Logger.Error(ctx, "usage rollup shadow balance failed", "error", err, "wallet_id", w.ID)
+	case !rollup.RealTimeBalance.Equal(*served.RealTimeBalance):
+		outcome = usageRollupShadowMismatch
+		s.logUsageRollupMismatch(ctx, w, served, rollup, source, requestedAt)
+	}
+	return outcome
 }
 
 // buildResponseFromCachedBalance builds a WalletBalanceResponse from a cached
@@ -3420,6 +3488,9 @@ type currentPeriodUsage struct {
 // pendingCharges returns what will still consume w's balance: live usage net of credits already
 // applied to the period's draft, plus unpaid invoices.
 func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, usage map[string]currentPeriodUsage) (decimal.Decimal, *dto.GetUnpaidInvoicesToBePaidResponse, error) {
+	// Runs even when exclude_invoiced_overdraft_amount is on: the same read reports
+	// this period's draft-applied credits (needed to net live usage below) and
+	// feeds UnpaidInvoicesAmount in the balance response.
 	resp, err := NewInvoiceService(s.ServiceParams).GetUnpaidInvoicesToBePaid(ctx, dto.GetUnpaidInvoicesToBePaidRequest{
 		CustomerID:          w.CustomerID,
 		Currency:            w.Currency,
@@ -3430,6 +3501,14 @@ func (s *walletService) pendingCharges(ctx context.Context, w *wallet.Wallet, us
 	}
 
 	pending := usageNetOfDraftCredits(usage, resp.CurrentPeriodCreditsApplied)
+	wbCfg, err := GetSetting[types.WalletBalanceConfig](
+		NewSettingsService(s.ServiceParams).(*settingsService), ctx, types.SettingKeyWalletBalanceConfig)
+	if err != nil {
+		return decimal.Zero, nil, err
+	}
+	if wbCfg.ExcludeInvoicedOverdraftAmount {
+		return pending, resp, nil
+	}
 	if lo.Contains(w.Config.AllowedPriceTypes, types.WalletConfigPriceTypeAll) || lo.Contains(w.Config.AllowedPriceTypes, types.WalletConfigPriceTypeFixed) {
 		return pending.Add(resp.TotalUnpaidAmount), resp, nil
 	}

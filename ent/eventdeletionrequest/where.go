@@ -151,6 +151,32 @@ func SkipPayload(v bool) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldSkipPayload, v))
 }
 
+// Step applies equality check predicate on the "step" field. It's identical to StepEQ.
+func Step(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldStep, vc))
+}
+
+// ManifestRows applies equality check predicate on the "manifest_rows" field. It's identical to ManifestRowsEQ.
+func ManifestRows(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestRows, v))
+}
+
+// ManifestEvents applies equality check predicate on the "manifest_events" field. It's identical to ManifestEventsEQ.
+func ManifestEvents(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestEvents, v))
+}
+
+// DeletedMeterUsageRows applies equality check predicate on the "deleted_meter_usage_rows" field. It's identical to DeletedMeterUsageRowsEQ.
+func DeletedMeterUsageRows(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldDeletedMeterUsageRows, v))
+}
+
+// LastError applies equality check predicate on the "last_error" field. It's identical to LastErrorEQ.
+func LastError(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldLastError, v))
+}
+
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
 func TenantIDEQ(v string) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldEQ(FieldTenantID, v))
@@ -1103,6 +1129,325 @@ func SkipPayloadEQ(v bool) predicate.EventDeletionRequest {
 // SkipPayloadNEQ applies the NEQ predicate on the "skip_payload" field.
 func SkipPayloadNEQ(v bool) predicate.EventDeletionRequest {
 	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldSkipPayload, v))
+}
+
+// ScopeIsNil applies the IsNil predicate on the "scope" field.
+func ScopeIsNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldScope))
+}
+
+// ScopeNotNil applies the NotNil predicate on the "scope" field.
+func ScopeNotNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldScope))
+}
+
+// StepEQ applies the EQ predicate on the "step" field.
+func StepEQ(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldStep, vc))
+}
+
+// StepNEQ applies the NEQ predicate on the "step" field.
+func StepNEQ(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldStep, vc))
+}
+
+// StepIn applies the In predicate on the "step" field.
+func StepIn(vs ...types.EventDeletionStep) predicate.EventDeletionRequest {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EventDeletionRequest(sql.FieldIn(FieldStep, v...))
+}
+
+// StepNotIn applies the NotIn predicate on the "step" field.
+func StepNotIn(vs ...types.EventDeletionStep) predicate.EventDeletionRequest {
+	v := make([]any, len(vs))
+	for i := range v {
+		v[i] = string(vs[i])
+	}
+	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldStep, v...))
+}
+
+// StepGT applies the GT predicate on the "step" field.
+func StepGT(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldGT(FieldStep, vc))
+}
+
+// StepGTE applies the GTE predicate on the "step" field.
+func StepGTE(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldGTE(FieldStep, vc))
+}
+
+// StepLT applies the LT predicate on the "step" field.
+func StepLT(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldLT(FieldStep, vc))
+}
+
+// StepLTE applies the LTE predicate on the "step" field.
+func StepLTE(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldLTE(FieldStep, vc))
+}
+
+// StepContains applies the Contains predicate on the "step" field.
+func StepContains(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldContains(FieldStep, vc))
+}
+
+// StepHasPrefix applies the HasPrefix predicate on the "step" field.
+func StepHasPrefix(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldHasPrefix(FieldStep, vc))
+}
+
+// StepHasSuffix applies the HasSuffix predicate on the "step" field.
+func StepHasSuffix(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldHasSuffix(FieldStep, vc))
+}
+
+// StepIsNil applies the IsNil predicate on the "step" field.
+func StepIsNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldStep))
+}
+
+// StepNotNil applies the NotNil predicate on the "step" field.
+func StepNotNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldStep))
+}
+
+// StepEqualFold applies the EqualFold predicate on the "step" field.
+func StepEqualFold(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldEqualFold(FieldStep, vc))
+}
+
+// StepContainsFold applies the ContainsFold predicate on the "step" field.
+func StepContainsFold(v types.EventDeletionStep) predicate.EventDeletionRequest {
+	vc := string(v)
+	return predicate.EventDeletionRequest(sql.FieldContainsFold(FieldStep, vc))
+}
+
+// ManifestRowsEQ applies the EQ predicate on the "manifest_rows" field.
+func ManifestRowsEQ(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestRows, v))
+}
+
+// ManifestRowsNEQ applies the NEQ predicate on the "manifest_rows" field.
+func ManifestRowsNEQ(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldManifestRows, v))
+}
+
+// ManifestRowsIn applies the In predicate on the "manifest_rows" field.
+func ManifestRowsIn(vs ...uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIn(FieldManifestRows, vs...))
+}
+
+// ManifestRowsNotIn applies the NotIn predicate on the "manifest_rows" field.
+func ManifestRowsNotIn(vs ...uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldManifestRows, vs...))
+}
+
+// ManifestRowsGT applies the GT predicate on the "manifest_rows" field.
+func ManifestRowsGT(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGT(FieldManifestRows, v))
+}
+
+// ManifestRowsGTE applies the GTE predicate on the "manifest_rows" field.
+func ManifestRowsGTE(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGTE(FieldManifestRows, v))
+}
+
+// ManifestRowsLT applies the LT predicate on the "manifest_rows" field.
+func ManifestRowsLT(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLT(FieldManifestRows, v))
+}
+
+// ManifestRowsLTE applies the LTE predicate on the "manifest_rows" field.
+func ManifestRowsLTE(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLTE(FieldManifestRows, v))
+}
+
+// ManifestEventsEQ applies the EQ predicate on the "manifest_events" field.
+func ManifestEventsEQ(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldManifestEvents, v))
+}
+
+// ManifestEventsNEQ applies the NEQ predicate on the "manifest_events" field.
+func ManifestEventsNEQ(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldManifestEvents, v))
+}
+
+// ManifestEventsIn applies the In predicate on the "manifest_events" field.
+func ManifestEventsIn(vs ...uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIn(FieldManifestEvents, vs...))
+}
+
+// ManifestEventsNotIn applies the NotIn predicate on the "manifest_events" field.
+func ManifestEventsNotIn(vs ...uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldManifestEvents, vs...))
+}
+
+// ManifestEventsGT applies the GT predicate on the "manifest_events" field.
+func ManifestEventsGT(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGT(FieldManifestEvents, v))
+}
+
+// ManifestEventsGTE applies the GTE predicate on the "manifest_events" field.
+func ManifestEventsGTE(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGTE(FieldManifestEvents, v))
+}
+
+// ManifestEventsLT applies the LT predicate on the "manifest_events" field.
+func ManifestEventsLT(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLT(FieldManifestEvents, v))
+}
+
+// ManifestEventsLTE applies the LTE predicate on the "manifest_events" field.
+func ManifestEventsLTE(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLTE(FieldManifestEvents, v))
+}
+
+// DeletedMeterUsageRowsEQ applies the EQ predicate on the "deleted_meter_usage_rows" field.
+func DeletedMeterUsageRowsEQ(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldDeletedMeterUsageRows, v))
+}
+
+// DeletedMeterUsageRowsNEQ applies the NEQ predicate on the "deleted_meter_usage_rows" field.
+func DeletedMeterUsageRowsNEQ(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldDeletedMeterUsageRows, v))
+}
+
+// DeletedMeterUsageRowsIn applies the In predicate on the "deleted_meter_usage_rows" field.
+func DeletedMeterUsageRowsIn(vs ...uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIn(FieldDeletedMeterUsageRows, vs...))
+}
+
+// DeletedMeterUsageRowsNotIn applies the NotIn predicate on the "deleted_meter_usage_rows" field.
+func DeletedMeterUsageRowsNotIn(vs ...uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldDeletedMeterUsageRows, vs...))
+}
+
+// DeletedMeterUsageRowsGT applies the GT predicate on the "deleted_meter_usage_rows" field.
+func DeletedMeterUsageRowsGT(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGT(FieldDeletedMeterUsageRows, v))
+}
+
+// DeletedMeterUsageRowsGTE applies the GTE predicate on the "deleted_meter_usage_rows" field.
+func DeletedMeterUsageRowsGTE(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGTE(FieldDeletedMeterUsageRows, v))
+}
+
+// DeletedMeterUsageRowsLT applies the LT predicate on the "deleted_meter_usage_rows" field.
+func DeletedMeterUsageRowsLT(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLT(FieldDeletedMeterUsageRows, v))
+}
+
+// DeletedMeterUsageRowsLTE applies the LTE predicate on the "deleted_meter_usage_rows" field.
+func DeletedMeterUsageRowsLTE(v uint64) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLTE(FieldDeletedMeterUsageRows, v))
+}
+
+// MutationAttemptsIsNil applies the IsNil predicate on the "mutation_attempts" field.
+func MutationAttemptsIsNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldMutationAttempts))
+}
+
+// MutationAttemptsNotNil applies the NotNil predicate on the "mutation_attempts" field.
+func MutationAttemptsNotNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldMutationAttempts))
+}
+
+// LastErrorEQ applies the EQ predicate on the "last_error" field.
+func LastErrorEQ(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEQ(FieldLastError, v))
+}
+
+// LastErrorNEQ applies the NEQ predicate on the "last_error" field.
+func LastErrorNEQ(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNEQ(FieldLastError, v))
+}
+
+// LastErrorIn applies the In predicate on the "last_error" field.
+func LastErrorIn(vs ...string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIn(FieldLastError, vs...))
+}
+
+// LastErrorNotIn applies the NotIn predicate on the "last_error" field.
+func LastErrorNotIn(vs ...string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotIn(FieldLastError, vs...))
+}
+
+// LastErrorGT applies the GT predicate on the "last_error" field.
+func LastErrorGT(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGT(FieldLastError, v))
+}
+
+// LastErrorGTE applies the GTE predicate on the "last_error" field.
+func LastErrorGTE(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldGTE(FieldLastError, v))
+}
+
+// LastErrorLT applies the LT predicate on the "last_error" field.
+func LastErrorLT(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLT(FieldLastError, v))
+}
+
+// LastErrorLTE applies the LTE predicate on the "last_error" field.
+func LastErrorLTE(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldLTE(FieldLastError, v))
+}
+
+// LastErrorContains applies the Contains predicate on the "last_error" field.
+func LastErrorContains(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldContains(FieldLastError, v))
+}
+
+// LastErrorHasPrefix applies the HasPrefix predicate on the "last_error" field.
+func LastErrorHasPrefix(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldHasPrefix(FieldLastError, v))
+}
+
+// LastErrorHasSuffix applies the HasSuffix predicate on the "last_error" field.
+func LastErrorHasSuffix(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldHasSuffix(FieldLastError, v))
+}
+
+// LastErrorIsNil applies the IsNil predicate on the "last_error" field.
+func LastErrorIsNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldLastError))
+}
+
+// LastErrorNotNil applies the NotNil predicate on the "last_error" field.
+func LastErrorNotNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldLastError))
+}
+
+// LastErrorEqualFold applies the EqualFold predicate on the "last_error" field.
+func LastErrorEqualFold(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldEqualFold(FieldLastError, v))
+}
+
+// LastErrorContainsFold applies the ContainsFold predicate on the "last_error" field.
+func LastErrorContainsFold(v string) predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldContainsFold(FieldLastError, v))
+}
+
+// RecheckIsNil applies the IsNil predicate on the "recheck" field.
+func RecheckIsNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldIsNull(FieldRecheck))
+}
+
+// RecheckNotNil applies the NotNil predicate on the "recheck" field.
+func RecheckNotNil() predicate.EventDeletionRequest {
+	return predicate.EventDeletionRequest(sql.FieldNotNull(FieldRecheck))
 }
 
 // And groups predicates with the AND operator between them.

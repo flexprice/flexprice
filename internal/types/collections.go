@@ -1,6 +1,9 @@
 package types
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // CollectionsColumnKey identifies a column on the collections board.
 type CollectionsColumnKey string
@@ -12,6 +15,22 @@ const (
 	CollectionsColumnHeld         CollectionsColumnKey = "held"
 	CollectionsColumnPaidThisWeek CollectionsColumnKey = "paid_this_week"
 )
+
+// CollectionsBoardColumns returns the column keys in display order.
+func CollectionsBoardColumns() []CollectionsColumnKey {
+	return []CollectionsColumnKey{
+		CollectionsColumnNotDue,
+		CollectionsColumnOverdue,
+		CollectionsColumnChasing,
+		CollectionsColumnHeld,
+		CollectionsColumnPaidThisWeek,
+	}
+}
+
+// IsBoardColumn reports whether the key identifies a collections board column.
+func (k CollectionsColumnKey) IsBoardColumn() bool {
+	return slices.Contains(CollectionsBoardColumns(), k)
+}
 
 // ReminderStatus is the state of an invoice reminder; an invoice nobody acted on is pending.
 type ReminderStatus string
@@ -33,6 +52,11 @@ const (
 )
 
 const CollectionsPaidWindow = 7 * 24 * time.Hour
+
+// IsEditable reports whether the reminder's mail can still be changed.
+func (s ReminderStatus) IsEditable() bool {
+	return s == ReminderStatusPending || s == ReminderStatusHeld
+}
 
 func (s ReminderStatus) Valid() bool {
 	switch s {

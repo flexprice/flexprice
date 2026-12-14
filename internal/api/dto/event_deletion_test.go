@@ -2,6 +2,7 @@ package dto
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,8 +42,8 @@ func TestDeleteEventsRequest_Validate(t *testing.T) {
 			name: "a period that has just closed is allowed",
 			req: DeleteEventsRequest{
 				ExternalCustomerIDs: []string{"ext_1"},
-				PeriodStart:         time.Now().UTC().Add(-time.Hour),
-				PeriodEnd:           time.Now().UTC().Add(-time.Second),
+				PeriodStart:         time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
+				PeriodEnd:           time.Now().UTC().Add(-time.Second).Truncate(time.Second),
 			},
 		},
 		{
@@ -72,13 +73,32 @@ func TestDeleteEventsRequest_Validate(t *testing.T) {
 			},
 		},
 		{
-			// Sub-second bounds are taken as given, with no widening and no refusal.
-			name: "sub-second period bounds are accepted",
+			name: "sub-second period_start is refused",
 			req: DeleteEventsRequest{
 				ExternalCustomerIDs: []string{"ext_1"},
 				PeriodStart:         start.Add(500 * time.Millisecond),
+				PeriodEnd:           start.AddDate(0, 0, 1),
+			},
+			wantErr: true,
+		},
+		{
+			name: "sub-second period_end is refused",
+			req: DeleteEventsRequest{
+				ExternalCustomerIDs: []string{"ext_1"},
+				PeriodStart:         start,
 				PeriodEnd:           start.AddDate(0, 0, 1).Add(900 * time.Millisecond),
 			},
+			wantErr: true,
+		},
+		{
+			name: "event id longer than 255",
+			req: DeleteEventsRequest{
+				ExternalCustomerIDs: []string{"ext_1"},
+				EventIDs:            []string{strings.Repeat("e", 256)},
+				PeriodStart:         start,
+				PeriodEnd:           start.AddDate(0, 0, 1),
+			},
+			wantErr: true,
 		},
 		{
 			name:    "no customers",

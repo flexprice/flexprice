@@ -35,6 +35,11 @@ type AuthResponse struct {
 // This flow provisions a user identity and sets the initial password (no auth token issuance).
 type UserInviteRequest struct {
 	Email string
+	// EmailInvite creates the account with no password, for InviteSender.SendInvite to email a link.
+	EmailInvite bool
+	// TenantName and InvitedBy are shown in the invite email.
+	TenantName string
+	InvitedBy  string
 }
 
 type UserInviteResponse struct {
@@ -56,6 +61,12 @@ type UserInviteResponse struct {
 // return a meaningless value.
 type EmailConfirmChecker interface {
 	EmailConfirmed(ctx context.Context, userID string) (bool, error)
+}
+
+// InviteSender is implemented by providers that email the invite themselves (Supabase).
+type InviteSender interface {
+	EmailConfirmChecker
+	SendInvite(ctx context.Context, email, redirectTo string) error
 }
 
 type Provider interface {

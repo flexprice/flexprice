@@ -12,6 +12,7 @@ type Repository interface {
 	// Core invoice operations
 	Create(ctx context.Context, inv *Invoice) error
 	Get(ctx context.Context, id string) (*Invoice, error)
+	GetWithoutLineItems(ctx context.Context, id string) (*Invoice, error)
 	// GetForUpdate retrieves an invoice with a row-level lock (SELECT FOR UPDATE).
 	// Must be called within a transaction so the lock is held until commit/rollback.
 	GetForUpdate(ctx context.Context, id string) (*Invoice, error)
@@ -55,14 +56,14 @@ type Repository interface {
 	// GetNextBillingSequence returns the next billing sequence number for a subscription
 	GetNextBillingSequence(ctx context.Context, subscriptionID string) (int, error)
 
-	// GetInvoicesForExport retrieves invoices for export purposes with pagination
-	GetInvoicesForExport(ctx context.Context, tenantID, envID string, startTime, endTime time.Time, limit, offset int) ([]*Invoice, error)
+	// GetInvoicesForExport pages invoices; nil customerIDs means all.
+	GetInvoicesForExport(ctx context.Context, tenantID, envID string, startTime, endTime time.Time, limit, offset int, customerIDs []string) ([]*Invoice, error)
 
 	// Dashboard methods
 	GetRevenueTrend(ctx context.Context, windowCount int) ([]types.RevenueTrendWindow, error)
 	GetInvoicePaymentStatus(ctx context.Context) (*types.InvoicePaymentStatus, error)
 
-	// ListPendingInvoicesByProvider returns finalized+unpaid invoices for tenant/env pairs
-	// that have an active connection for the given provider.
+	// ListPendingInvoicesByProvider returns finalized+unpaid invoices already synced to
+	// an active connection of the given provider.
 	ListPendingInvoicesByProvider(ctx context.Context, provider types.SecretProvider) ([]PendingProviderInvoice, error)
 }

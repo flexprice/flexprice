@@ -1,15 +1,18 @@
 package export
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
@@ -25,9 +28,26 @@ import (
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
+	"github.com/flexprice/flexprice/internal/storage/storagetypes"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
+
+// DestinationWriteMessage is safe to show users.
+const DestinationWriteMessage = "Could not write to the destination. Check the connection and its permissions."
+
+// ErrDestinationWrite marks failed writes to a customer connection.
+var ErrDestinationWrite = errors.New(DestinationWriteMessage)
+
+// uploadFailure tags customer-connection upload errors.
+func uploadFailure(request *dto.ExportRequest, err error) error {
+	if !request.ManagedCopy {
+		err = fmt.Errorf("%w: %w", ErrDestinationWrite, err)
+	}
+	return ierr.WithError(err).
+		WithHint("Failed to upload CSV export").
+		Mark(ierr.ErrHTTPClient)
+}
 
 // Exporter defines the interface for entity-specific exporters
 type Exporter interface {
@@ -61,6 +81,7 @@ type ExportService struct {
 	eventRepo                events.Repository
 	subscriptionLineItemRepo subscription.LineItemRepository
 	revenueFactRepo          revenuefact.Repository
+	reportRunner             ReportRunner
 }
 
 // NewExportService creates a new export service
@@ -106,6 +127,7 @@ func NewExportServiceWithWallet(
 	eventRepo events.Repository,
 	subscriptionLineItemRepo subscription.LineItemRepository,
 	revenueFactRepo revenuefact.Repository,
+	reportRunner ReportRunner,
 ) *ExportService {
 	return &ExportService{
 		meterUsageRepo:           meterUsageRepo,
@@ -123,6 +145,7 @@ func NewExportServiceWithWallet(
 		eventRepo:                eventRepo,
 		subscriptionLineItemRepo: subscriptionLineItemRepo,
 		revenueFactRepo:          revenueFactRepo,
+		reportRunner:             reportRunner,
 	}
 }
 
@@ -166,22 +189,26 @@ func (s *ExportService) executeExport(ctx context.Context, request *dto.ExportRe
 	ctx = types.SetTenantID(ctx, request.TenantID)
 	ctx = types.SetEnvironmentID(ctx, request.EnvID)
 
-	conn, err := s.connectionRepo.Get(ctx, request.ConnectionID)
-	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to get connection for export").
-			Mark(ierr.ErrDatabase)
+	var conn *connection.Connection
+	if !request.ManagedCopy {
+		var err error
+		conn, err = s.connectionRepo.Get(ctx, request.ConnectionID)
+		if err != nil {
+			return nil, ierr.WithError(err).
+				WithHint("Failed to get connection for export").
+				Mark(ierr.ErrDatabase)
+		}
+
+		switch conn.ProviderType {
+		case types.SecretProviderS3, types.SecretProviderGCS:
+		default:
+			return nil, ierr.NewError("unsupported provider type").
+				WithHintf("Provider type '%s' is not supported for exports", conn.ProviderType).
+				Mark(ierr.ErrValidation)
+		}
 	}
 
-	switch conn.ProviderType {
-	case types.SecretProviderS3, types.SecretProviderGCS:
-	default:
-		return nil, ierr.NewError("unsupported provider type").
-			WithHintf("Provider type '%s' is not supported for exports", conn.ProviderType).
-			Mark(ierr.ErrValidation)
-	}
-
-	store, err := s.resolveExportStore(ctx, request)
+	store, err := s.resolveExportStore(ctx, request, conn)
 	if err != nil {
 		if ierr.IsValidation(err) {
 			return nil, err
@@ -236,12 +263,10 @@ func (s *ExportService) streamToStorage(ctx context.Context, request *dto.Export
 		UncompressedSize: csvSize,
 	})
 	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to upload CSV export").
-			Mark(ierr.ErrHTTPClient)
+		return nil, uploadFailure(request, err)
 	}
 
-	return s.exportResponse(ctx, request, recordCount, uploadResponse), nil
+	return s.exportResponse(ctx, request, exporter, recordCount, uploadResponse), nil
 }
 
 // writeExportCSV writes the export to w, gzipped when asked, and returns the record count and CSV size.
@@ -278,7 +303,7 @@ func (cw *countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// exportObjectKey builds <key_prefix>/<entity>/<entity>-<start>-<end>[-customers-<digest>].csv[.gz].
+// exportObjectKey builds <key_prefix>/<entity>/<entity>-<start>-<end>[-customers-<digest>][-filter-<digest>].csv[.gz].
 // A customer-filtered run gets its own key so it never replaces the full export of the same window.
 func exportObjectKey(request *dto.ExportRequest, exporter Exporter) string {
 	startTimeStr := request.StartTime.Format("060102150405")
@@ -288,35 +313,123 @@ func exportObjectKey(request *dto.ExportRequest, exporter Exporter) string {
 	if len(request.CustomerExternalIDs) > 0 {
 		filename += "-customers-" + customerFilterDigest(request.CustomerExternalIDs)
 	}
+	if cf := request.SourceConfig.GetCustomerFilter(); cf != nil {
+		filename += "-filter-" + jsonDigest(cf)
+	}
+	if request.ManagedCopy {
+		if suffix := runKeySuffix(request.TaskID); suffix != "" {
+			filename += "-" + suffix
+		}
+	}
 	return storage.ObjectKey(request.JobConfig.KeyPrefix, filenamePrefix, filename, "csv", request.JobConfig.Compression == types.S3CompressionTypeGzip)
 }
 
-func (s *ExportService) exportResponse(ctx context.Context, request *dto.ExportRequest, recordCount int, uploadResponse *storage.UploadResponse) *dto.ExportResponse {
+func runKeySuffix(taskID string) string {
+	if len(taskID) > 12 {
+		taskID = taskID[len(taskID)-12:]
+	}
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
+			return r
+		}
+		return '-'
+	}, taskID)
+}
+
+func (s *ExportService) exportResponse(ctx context.Context, request *dto.ExportRequest, exporter Exporter, recordCount int, uploadResponse *storage.UploadResponse) *dto.ExportResponse {
 	s.logger.Info(ctx, "successfully uploaded export",
 		"file_url", uploadResponse.FileURL,
 		"file_size_bytes", uploadResponse.FileSizeBytes)
 
-	return &dto.ExportResponse{
+	response := &dto.ExportResponse{
 		EntityType:    request.EntityType,
 		RecordCount:   recordCount,
 		FileURL:       uploadResponse.FileURL,
 		FileSizeBytes: uploadResponse.FileSizeBytes,
 		ExportedAt:    uploadResponse.UploadedAt,
 	}
+	if withMetadata, ok := exporter.(RunMetadataExporter); ok {
+		response.Metadata = withMetadata.RunMetadata()
+	}
+	return response
 }
 
-func (s *ExportService) resolveExportStore(ctx context.Context, request *dto.ExportRequest) (storage.Storage, error) {
+func (s *ExportService) resolveExportStore(ctx context.Context, request *dto.ExportRequest, conn *connection.Connection) (storage.Storage, error) {
 	if request.JobConfig == nil {
 		return nil, ierr.NewError("job configuration is required").
 			WithHint("job configuration must be provided for storage uploads").
 			Mark(ierr.ErrValidation)
 	}
 
+	if request.ManagedCopy {
+		return s.resolvePlatformExportStore(ctx, request)
+	}
+
+	if err := s.checkManagedDestination(ctx, conn, request.JobConfig); err != nil {
+		return nil, err
+	}
 	return s.storageResolver.ForConnectionExport(ctx, request.ConnectionID, request.JobConfig)
+}
+
+// checkManagedDestination pins managed connections to the platform bucket.
+func (s *ExportService) checkManagedDestination(ctx context.Context, conn *connection.Connection, cfg *types.S3JobConfig) error {
+	if conn == nil || conn.SyncConfig == nil || conn.SyncConfig.Storage == nil || !conn.SyncConfig.Storage.IsFlexpriceManaged {
+		return nil
+	}
+	if s.config == nil {
+		return ierr.NewError("managed export destination unavailable").Mark(ierr.ErrValidation)
+	}
+	bucket := s.config.FlexpriceS3Exports.Bucket
+	if conn.ProviderType == types.SecretProviderGCS {
+		bucket = s.config.FlexpriceGCSExports.Bucket
+	}
+	scope := fmt.Sprintf("%s/%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	inScope := strings.HasPrefix(cfg.KeyPrefix, storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))) || cfg.KeyPrefix == scope || strings.HasPrefix(cfg.KeyPrefix, scope+"/")
+	if bucket == "" || cfg.Bucket != bucket || !inScope || !storage.IsCleanKey(cfg.KeyPrefix) {
+		return ierr.NewError("managed export destination mismatch").
+			WithHint("job config does not match the Flexprice export bucket or tenant prefix").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// Platform store, validated against job config.
+func (s *ExportService) resolvePlatformExportStore(ctx context.Context, request *dto.ExportRequest) (storage.Storage, error) {
+	store, err := s.storageResolver.ForPlatform(ctx, storage.PurposeExport)
+	if err != nil {
+		return nil, err
+	}
+
+	_, bucket, _, err := storage.ParseFileURL(store.FileURL("x"))
+	if err != nil {
+		return nil, err
+	}
+
+	cfg := request.JobConfig
+	cfgProvider := cfg.Provider
+	if cfgProvider == "" {
+		cfgProvider = types.SecretProviderS3
+	}
+	prefix := storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	if cfg.Bucket != bucket || string(cfgProvider) != string(store.Provider()) || !storage.IsCleanKey(cfg.KeyPrefix) || !strings.HasPrefix(cfg.KeyPrefix, prefix) {
+		return nil, ierr.NewError("managed export destination mismatch").
+			WithHint("job config does not match the Flexprice export bucket or tenant prefix").
+			Mark(ierr.ErrValidation)
+	}
+	return store, nil
 }
 
 func (s *ExportService) uploadToStorage(ctx context.Context, request *dto.ExportRequest, exporter Exporter, store storage.Storage, csvBytes []byte, recordCount int) (*dto.ExportResponse, error) {
 	key := exportObjectKey(request, exporter)
+	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
+	body := csvBytes
+	if gzipped {
+		zipped, err := storagetypes.Gzip(csvBytes)
+		if err != nil {
+			return nil, err
+		}
+		body = zipped
+	}
 
 	// Use resolved destination, not JobConfig.Bucket.
 	s.logger.Info(ctx, "uploading export",
@@ -324,19 +437,18 @@ func (s *ExportService) uploadToStorage(ctx context.Context, request *dto.Export
 		"provider", store.Provider(),
 		"destination", store.FileURL(key))
 
-	uploadResponse, err := store.Upload(ctx, &storage.UploadRequest{
-		Key:      key,
-		Data:     csvBytes,
-		Format:   storage.UploadFormatCSV,
-		Compress: request.JobConfig.Compression == types.S3CompressionTypeGzip,
+	uploadResponse, err := store.UploadStream(ctx, &storage.StreamUploadRequest{
+		Key:              key,
+		Body:             bytes.NewReader(body),
+		Format:           storage.UploadFormatCSV,
+		Gzipped:          gzipped,
+		UncompressedSize: int64(len(csvBytes)),
 	})
 	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to upload CSV export").
-			Mark(ierr.ErrHTTPClient)
+		return nil, uploadFailure(request, err)
 	}
 
-	return s.exportResponse(ctx, request, recordCount, uploadResponse), nil
+	return s.exportResponse(ctx, request, exporter, recordCount, uploadResponse), nil
 }
 
 // getExporter returns the appropriate exporter for the given entity type
@@ -345,13 +457,13 @@ func (s *ExportService) getExporter(entityType types.ScheduledTaskEntityType) Ex
 	case types.ScheduledTaskEntityTypeEvents:
 		return NewEventExporter(s.meterUsageRepo, s.priceRepo, s.integrationFactory, s.config, s.logger)
 	case types.ScheduledTaskEntityTypeInvoice:
-		return NewInvoiceExporter(s.invoiceRepo, s.integrationFactory, s.logger)
+		return NewInvoiceExporter(s.invoiceRepo, s.customerRepo, s.integrationFactory, s.logger)
 	case types.ScheduledTaskEntityTypeCreditTopups:
 		if s.walletRepo == nil {
 			s.logger.Info(context.Background(), "wallet repository not configured for credit topup export")
 			return nil
 		}
-		return NewCreditTopupExporter(s.walletRepo, s.integrationFactory, s.logger)
+		return NewCreditTopupExporter(s.walletRepo, s.customerRepo, s.integrationFactory, s.logger)
 	case types.ScheduledTaskEntityTypeWalletDebits:
 		if s.walletRepo == nil {
 			s.logger.Info(context.Background(), "wallet repository not configured for wallet debit export")
@@ -363,7 +475,7 @@ func (s *ExportService) getExporter(entityType types.ScheduledTaskEntityType) Ex
 			s.logger.Info(context.Background(), "wallet repository not configured for wallet ledger export")
 			return nil
 		}
-		return NewWalletLedgerExporter(s.walletRepo, s.logger)
+		return NewWalletLedgerExporter(s.walletRepo, s.customerRepo, s.logger)
 	case types.ScheduledTaskEntityTypeCreditUsage:
 		if s.walletRepo == nil || s.walletBalanceGetter == nil || s.customerRepo == nil {
 			s.logger.Info(context.Background(), "wallet or customer repository not configured for credit usage export",
@@ -387,6 +499,18 @@ func (s *ExportService) getExporter(entityType types.ScheduledTaskEntityType) Ex
 			return nil
 		}
 		return NewUsageAnalyticsExporter(s.customerRepo, s.eventRepo, s.subscriptionLineItemRepo, s.usageAnalyticsGetter, s.logger)
+	case types.ScheduledTaskEntityTypeReport, types.ScheduledTaskEntityTypeAnalyticsView:
+		if s.reportRunner == nil {
+			s.logger.Info(context.Background(), "report runner not configured for report export")
+			return nil
+		}
+		return NewReportExporter(s.reportRunner, entityType, s.customerRepo)
+	case types.ScheduledTaskEntityTypeCustomers:
+		if s.customerRepo == nil {
+			s.logger.Info(context.Background(), "customer repository not configured for customers export")
+			return nil
+		}
+		return NewCustomersExporter(s.customerRepo)
 	default:
 		return nil
 	}
@@ -397,7 +521,12 @@ func customerFilterDigest(customerExternalIDs []string) string {
 	ids := lo.Uniq(customerExternalIDs)
 	sort.Strings(ids)
 	// JSON, not a joined string: an ID may contain the separator.
-	encoded, _ := json.Marshal(ids)
+	return jsonDigest(ids)
+}
+
+// Struct JSON is canonical: fixed field order.
+func jsonDigest(v any) string {
+	encoded, _ := json.Marshal(v)
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:6])
 }

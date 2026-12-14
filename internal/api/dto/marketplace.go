@@ -3,15 +3,7 @@ package dto
 import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 )
-
-// allowedMarketplaceProviders are the SecretProvider values this endpoint accepts.
-var allowedMarketplaceProviders = []types.SecretProvider{
-	types.SecretProviderAWSMarketplace,
-	types.SecretProviderGCPMarketplace,
-	types.SecretProviderAzureMarketplace,
-}
 
 // RegisterMarketplaceAgreementRequest is the request body for POST /v1/marketplace/agreements, sent
 // once per buyer purchase to link a Flexprice subscription to its marketplace agreement (AWS),
@@ -131,7 +123,7 @@ func (r *RegisterMarketplaceAgreementRequest) Validate() error {
 			WithHint("provider is required (\"aws_marketplace\", \"gcp_marketplace\" or \"azure_marketplace\")").
 			Mark(ierr.ErrValidation)
 	}
-	if !lo.Contains(allowedMarketplaceProviders, r.Provider) {
+	if !r.Provider.IsMarketplace() {
 		return ierr.NewErrorf("unsupported marketplace provider %q", r.Provider).
 			WithHint("provider must be one of: aws_marketplace, gcp_marketplace, azure_marketplace").
 			Mark(ierr.ErrValidation)

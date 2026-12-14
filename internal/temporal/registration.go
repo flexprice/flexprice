@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
 	"github.com/flexprice/flexprice/internal/integration/awsmarketplace"
@@ -14,6 +15,7 @@ import (
 	alertActivities "github.com/flexprice/flexprice/internal/temporal/activities/alerts"
 	billingEntityActivities "github.com/flexprice/flexprice/internal/temporal/activities/billingentity"
 	chargebeeActivities "github.com/flexprice/flexprice/internal/temporal/activities/chargebee"
+	contractActivities "github.com/flexprice/flexprice/internal/temporal/activities/contract"
 	cronActivities "github.com/flexprice/flexprice/internal/temporal/activities/cron"
 	customerActivities "github.com/flexprice/flexprice/internal/temporal/activities/customer"
 	dlqActivities "github.com/flexprice/flexprice/internal/temporal/activities/dlq"
@@ -73,8 +75,10 @@ type cronActivityBundle struct {
 	meterUsageOptimize           *cronActivities.MeterUsageOptimizeActivities
 	revenueRecognition           *cronActivities.RevenueRecognitionActivities
 	selfBillingHourly            *cronActivities.SelfBillingHourlyActivities
+	usageCheckpoint              *cronActivities.UsageCheckpointActivities
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
+	staleExportSweep             *cronActivities.StaleExportSweepActivities
 }
 
 // RegisterWorkflowsAndActivities registers all workflows and activities with the temporal service
@@ -83,6 +87,7 @@ func RegisterWorkflowsAndActivities(
 	params service.ServiceParams,
 	webhookService *webhook.WebhookService,
 	chStore *clickhouse.ClickHouseStore,
+	contractIngest contractsvc.ContractIngestService,
 ) error {
 	// Create workflow tracking activity (follows standard activity pattern)
 	workflowTrackingActivities := workflowActivities.NewWorkflowTrackingActivities(
@@ -115,22 +120,10 @@ func RegisterWorkflowsAndActivities(
 	// Export activities
 	taskActivity := exportActivities.NewTaskActivity(params.TaskRepo, params.Logger)
 
-	// Create scheduled task service for interval boundary calculations
-	// Note: temporal client is nil because activity only uses CalculateIntervalBoundaries method
-	scheduledTaskService := service.NewScheduledTaskService(
-		params.ScheduledTaskRepo,
-		params.ConnectionRepo,
-		nil, // temporal client not needed for boundary calculations
-		params.Logger,
-		params.Config,
-		params.StorageResolver,
-	)
-
 	scheduledTaskActivity := exportActivities.NewScheduledTaskActivity(
 		params.ScheduledTaskRepo,
 		params.TaskRepo,
 		params.Logger,
-		scheduledTaskService,
 	)
 
 	// Meter usage service satisfies UsageAnalyticsGetter for the usage_analytics
@@ -155,6 +148,16 @@ func RegisterWorkflowsAndActivities(
 		params.EventRepo,
 		params.SubscriptionLineItemRepo,
 		params.RevenueFactRepo,
+		service.NewAnalyticsService(params),
+	)
+
+	deliveryActivity := exportActivities.NewDeliveryActivity(
+		params.EmailProvider,
+		params.UserRepo,
+		params.RedisCache,
+		params.TaskRepo,
+		params.Config,
+		params.Logger,
 	)
 
 	entityScope := service.NewBillingEntityService(params)
@@ -306,6 +309,10 @@ func RegisterWorkflowsAndActivities(
 		entityScope,
 		params.Logger,
 	)
+	contractExtractionActivities := contractActivities.NewExtractionActivities(
+		contractIngest,
+		params.Logger,
+	)
 
 	// Customer activities
 	customerActivities := customerActivities.NewCustomerActivities(
@@ -337,6 +344,8 @@ func RegisterWorkflowsAndActivities(
 	envAccessService := service.NewEnvAccessService(params.Config)
 	settingsService := service.NewSettingsService(params)
 	environmentService := service.NewEnvironmentService(params.EnvironmentRepo, envAccessService, settingsService, params)
+	eventDeletionActivities := eventsActivities.NewEventDeletionActivities(
+		service.NewEventDeletionService(params), tenantService, environmentService, params.Logger)
 	// Marketplace activities
 	awsMarketplaceClient := awsmarketplace.NewClient(params.Config, params.Logger)
 	gcpMarketplaceClient := gcpmarketplace.NewClient(params.Config, params.Logger)
@@ -368,10 +377,12 @@ func RegisterWorkflowsAndActivities(
 		dailyDraftAndCompute:         cronActivities.NewDailyDraftAndComputeActivities(service.NewInvoiceService(params), subscriptionService, params.Logger),
 		revenueRollup:                cronActivities.NewRevenueRollupActivities(revenue.New(params), params.Config, params.Logger),
 		meterUsageOptimize:           cronActivities.NewMeterUsageOptimizeActivities(chStore.GetConn(), params.Config),
-		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.JournalService, params.Logger),
+		revenueRecognition:           cronActivities.NewRevenueRecognitionActivities(params.RevenueRecognitionService, params.BillingJournalService, params.SettingsRepo, params.Logger),
 		selfBillingHourly:            cronActivities.NewSelfBillingHourlyActivities(selfbilling.New(params), params.Logger),
+		usageCheckpoint:              cronActivities.NewUsageCheckpointActivities(service.NewUsageCheckpointService(params), params.Config, params.Logger),
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
+		staleExportSweep:             cronActivities.NewStaleExportSweepActivities(params.TaskRepo, params.ScheduledTaskRepo, params.Logger),
 	}
 
 	// Get all task queues and register workflows/activities for each
@@ -386,6 +397,7 @@ func RegisterWorkflowsAndActivities(
 			taskActivity,
 			scheduledTaskActivity,
 			exportActivity,
+			deliveryActivity,
 			hubspotDealSyncActivities,
 			hubspotInvoiceSyncActivities,
 			hubspotQuoteSyncActivities,
@@ -407,11 +419,13 @@ func RegisterWorkflowsAndActivities(
 			qbCustomerSyncActivities,
 			zohoInvoiceSyncActivities,
 			tabsInvoiceSyncActivities,
+			contractExtractionActivities,
 			customerActivities,
 			scheduleBillingActivities,
 			billingActivities,
 			invoiceActs,
 			reprocessRawEventsActivities,
+			eventDeletionActivities,
 			replayDLQActivities,
 			envActivities,
 			beActivities,
@@ -439,6 +453,7 @@ func buildWorkerConfig(
 	taskActivity *exportActivities.TaskActivity,
 	scheduledTaskActivity *exportActivities.ScheduledTaskActivity,
 	exportActivity *exportActivities.ExportActivity,
+	deliveryActivity *exportActivities.DeliveryActivity,
 	hubspotDealSyncActivities *hubspotActivities.DealSyncActivities,
 	hubspotInvoiceSyncActivities *hubspotActivities.InvoiceSyncActivities,
 	hubspotQuoteSyncActivities *hubspotActivities.QuoteSyncActivities,
@@ -460,11 +475,13 @@ func buildWorkerConfig(
 	qbCustomerSyncActivities *qbActivities.QuickBooksCustomerSyncActivities,
 	zohoInvoiceSyncActivities *zohoActivities.InvoiceSyncActivities,
 	tabsInvoiceSyncActivities *tabsActivities.InvoiceSyncActivities,
+	contractExtractionActivities *contractActivities.ExtractionActivities,
 	customerActivities *customerActivities.CustomerActivities,
 	scheduleBillingActivities *subscriptionActivities.SubscriptionActivities,
 	billingActivities *subscriptionActivities.BillingActivities,
 	invoiceActs *invoiceActivities.InvoiceActivities,
 	reprocessRawEventsActivities *eventsActivities.ReprocessRawEventsActivities,
+	eventDeletionActivities *eventsActivities.EventDeletionActivities,
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
@@ -501,6 +518,7 @@ func buildWorkerConfig(
 			workflows.ZohoBooksInvoiceMarkPaidWorkflow,
 			workflows.ZohoBooksCreditNoteSyncWorkflow,
 			workflows.TabsInvoiceSyncWorkflow,
+			workflows.ContractExtractionWorkflow,
 			workflows.StripeCustomerSyncWorkflow,
 			workflows.RazorpayCustomerSyncWorkflow,
 			workflows.ChargebeeCustomerSyncWorkflow,
@@ -530,6 +548,10 @@ func buildWorkerConfig(
 			zohoInvoiceSyncActivities.MarkZohoBooksInvoicePaid,
 			zohoCreditNoteSyncActivities.SyncCreditNoteToZoho,
 			tabsInvoiceSyncActivities.SyncInvoiceToTabs,
+			contractExtractionActivities.ExtractContract,
+			contractExtractionActivities.MarkContractExtractionFailed,
+			contractExtractionActivities.MatchContractCustomer,
+			contractExtractionActivities.MarkCustomerMatchUnavailable,
 			invoiceActs.PublishInvoiceSyncWebhookActivity,
 			stripeCustomerSyncActivities.SyncCustomerToStripe,
 			razorpayCustomerSyncActivities.SyncCustomerToRazorpay,
@@ -570,6 +592,8 @@ func buildWorkerConfig(
 			taskActivity.CompleteTask,
 			scheduledTaskActivity.GetScheduledTaskDetails,
 			exportActivity.ExportData,
+			deliveryActivity.SendExportEmails,
+			deliveryActivity.RecordDeliveries,
 		)
 	case types.TemporalTaskQueueSubscription:
 		workflowsList = append(
@@ -653,6 +677,14 @@ func buildWorkerConfig(
 			replayDLQActivities.ReplayDLQ,
 		)
 
+	case types.TemporalTaskQueueEventDeletion:
+		workflowsList = append(workflowsList,
+			eventsWorkflows.EventDeletionSchedulerWorkflow,
+		)
+		activitiesList = append(activitiesList,
+			eventDeletionActivities,
+		)
+
 	case types.TemporalTaskQueueCron:
 		workflowsList = append(workflowsList,
 			cronWorkflows.CreditGrantProcessingWorkflow,
@@ -676,8 +708,10 @@ func buildWorkerConfig(
 			cronWorkflows.RevenueRecognitionWorkflow,
 			cronWorkflows.RevenueRecognitionBackfillWorkflow,
 			cronWorkflows.SelfBillingHourlyWorkflow,
+			cronWorkflows.UsageCheckpointWorkflow,
 			cronWorkflows.BillingInstalmentsDueWorkflow,
 			cronWorkflows.EmailDispatchWorkflow,
+			cronWorkflows.StaleExportSweepWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			cron.creditGrant.ProcessScheduledCreditGrantApplicationsActivity,
@@ -700,11 +734,15 @@ func buildWorkerConfig(
 			cron.revenueRollup.RollupDirtyActivity,
 			cron.revenueRollup.ReconcileBookedInvoicesActivity,
 			cron.meterUsageOptimize.OptimizeMeterUsageActivity,
+			cron.revenueRecognition.ReconcileBillingActivity,
 			cron.revenueRecognition.RecognizeRevenueActivity,
 			cron.revenueRecognition.BackfillRevenueActivity,
 			cron.selfBillingHourly.SelfBillingHourlyActivity,
+			cron.usageCheckpoint.ListUsageCheckpointEnvironmentsActivity,
+			cron.usageCheckpoint.CheckpointEnvironmentUsageActivity,
 			cron.commitment.BillDueInstalmentsActivity,
 			cron.emailDispatch.DispatchEmailsActivity,
+			cron.staleExportSweep.SweepStaleExportRunsActivity,
 		)
 
 	case types.TemporalTaskQueueBilling:

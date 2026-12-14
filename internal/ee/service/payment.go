@@ -108,11 +108,14 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 
 	// Offline and credit payments need no gateway, so they skip the billing entity's connection check.
 	if p.PaymentMethodType != types.PaymentMethodTypeOffline && p.PaymentMethodType != types.PaymentMethodTypeCredits {
-		customerID := p.DestinationID
+		// An invoice is paid through the gateway of the entity that issued it, which differs
+		// from the customer's after a billing entity change.
+		beService := NewBillingEntityService(s.ServiceParams)
 		if invoice != nil {
-			customerID = invoice.CustomerID
+			ctx, err = beService.ScopeToInvoice(ctx, invoice.ID)
+		} else {
+			ctx, err = beService.ScopeToCustomer(ctx, p.DestinationID)
 		}
-		ctx, err = NewBillingEntityService(s.ServiceParams).ScopeToCustomer(ctx, customerID)
 		if err != nil {
 			return nil, err
 		}
@@ -291,19 +294,19 @@ func (s *paymentService) validateInvoicePaymentEligibility(ctx context.Context, 
 		return errInvoiceCheckoutGated(invoice.ID, "pay")
 	}
 
-	// Paying a draft in full finalizes it outside FinalizeInvoice, the one path that
-	// takes the deletion gate, so it would seal usage the deletion is about to remove.
-	gatedDeletion, err := invSvc.isInvoiceGatedOnEventDeletion(ctx, invoice)
-	if err != nil {
-		return err
-	}
-	if gatedDeletion != nil {
-		return errInvoiceEventDeletionGated(invoice.ID, gatedDeletion.RequestID)
-	}
-
 	// A payment a gateway already collected (process_payment false) is still recorded; ProcessPayment checks it if it
 	// is charged later.
 	if p.ProcessPayment {
+		// Paying a draft in full finalizes it outside FinalizeInvoice, the one path that
+		// takes the deletion gate, so it would seal usage the deletion is about to remove.
+		gatedDeletion, err := invSvc.isInvoiceGatedOnEventDeletion(ctx, invoice)
+		if err != nil {
+			return err
+		}
+		if gatedDeletion != nil {
+			return errInvoiceEventDeletionGated(invoice.ID, gatedDeletion.RequestID)
+		}
+
 		if err := invSvc.requireFreshDraft(ctx, invoice); err != nil {
 			return err
 		}
@@ -1174,7 +1177,7 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 
 	if newStatus == types.PaymentStatusSucceeded && p.DestinationType == types.PaymentDestinationTypeInvoice {
 		invoiceSvc := NewInvoiceService(s.ServiceParams)
-		if err := invoiceSvc.ReconcilePaymentStatus(ctx, p.DestinationID, types.PaymentStatusSucceeded, &p.Amount); err != nil {
+		if err := invoiceSvc.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: p.DestinationID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &p.Amount}); err != nil {
 			s.Logger.Error(ctx, "failed to reconcile invoice after gateway sync",
 				"payment_id", p.ID, "invoice_id", p.DestinationID, "error", err)
 		}

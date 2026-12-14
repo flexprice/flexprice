@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -179,6 +181,12 @@ func (s *supabaseAuth) ValidateToken(ctx context.Context, token string) (*auth.C
 func (s *supabaseAuth) EmailConfirmed(ctx context.Context, userID string) (bool, error) {
 	user, err := s.client.Admin.GetUser(ctx, userID)
 	if err != nil {
+		var errRes *supabase.ErrorResponse
+		if errors.As(err, &errRes) && errRes.Code == http.StatusNotFound {
+			return false, ierr.WithError(err).
+				WithHint("The user has no account with the authentication provider").
+				Mark(ierr.ErrNotFound)
+		}
 		return false, ierr.WithError(err).
 			WithHint("Failed to read the user's email confirmation status").
 			Mark(ierr.ErrSystem)
@@ -339,21 +347,32 @@ func (s *supabaseAuth) UserInvite(ctx context.Context, req UserInviteRequest) (*
 			Mark(ierr.ErrValidation)
 	}
 
-	// Generate an initial password (no auth token issuance here).
-	createdPassword, err := password.Generate(16, 4, 2, false, false)
-	if err != nil {
-		return nil, err
-	}
-
-	// Create in Supabase first. We intentionally do NOT return any auth token here.
-	supabaseUser, err := s.client.Admin.CreateUser(ctx, supabase.AdminUserParams{
-		Email:        req.Email,
-		Password:     &createdPassword,
-		EmailConfirm: true,
+	params := supabase.AdminUserParams{
+		Email: req.Email,
 		AppMetadata: map[string]interface{}{
 			"tenant_id": tenantID,
 		},
-	})
+	}
+	// An emailed invite has no password: the person sets one from the email's link.
+	var createdPassword string
+	if req.EmailInvite {
+		params.UserMetadata = map[string]interface{}{
+			"tenant_name": req.TenantName,
+			"invited_by":  req.InvitedBy,
+		}
+	} else {
+		// Generate an initial password (no auth token issuance here).
+		generated, err := password.Generate(16, 4, 2, false, false)
+		if err != nil {
+			return nil, err
+		}
+		createdPassword = generated
+		params.Password = &createdPassword
+		params.EmailConfirm = true
+	}
+
+	// Create in Supabase first. We intentionally do NOT return any auth token here.
+	supabaseUser, err := s.client.Admin.CreateUser(ctx, params)
 	if err != nil {
 		// supabase-go returns a raw *supabase.ErrorResponse with no ierr classification,
 		// which would otherwise surface as an opaque HTTP 500 with an empty body. Wrap it
@@ -386,6 +405,56 @@ func (s *supabaseAuth) UserInvite(ctx context.Context, req UserInviteRequest) (*
 	}
 
 	return &UserInviteResponse{ID: supabaseUser.ID, Password: createdPassword, AuthRecord: nil}, nil
+}
+
+func (s *supabaseAuth) SendInvite(ctx context.Context, email, redirectTo string) error {
+	body, err := json.Marshal(map[string]string{"email": email})
+	if err != nil {
+		return ierr.WithError(err).
+			WithHint("Failed to build the invite request").
+			Mark(ierr.ErrSystem)
+	}
+	// Not the library's invite helper: it sends the redirect in the body, where Supabase ignores it.
+	reqURL := fmt.Sprintf("%s/%s/invite?redirect_to=%s", s.client.BaseURL, supabase.AuthEndpoint, url.QueryEscape(redirectTo))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(body))
+	if err != nil {
+		return ierr.WithError(err).
+			WithHint("Failed to build the invite request").
+			Mark(ierr.ErrSystem)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.AuthConfig.Supabase.ServiceKey)
+	req.Header.Set("apikey", s.AuthConfig.Supabase.ServiceKey)
+
+	resp, err := s.client.HTTPClient.Do(req)
+	if err != nil {
+		return ierr.WithError(err).
+			WithHint("Failed to send the invite email").
+			Mark(ierr.ErrSystem)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		return nil
+	}
+
+	var supaErr supabase.ErrorResponse
+	_ = json.NewDecoder(resp.Body).Decode(&supaErr)
+	reason := supaErr.Message
+	if reason == "" {
+		reason = http.StatusText(resp.StatusCode)
+	}
+	mark := ierr.ErrSystem
+	if resp.StatusCode == http.StatusTooManyRequests {
+		mark = ierr.ErrTooManyRequests
+	}
+	return ierr.NewError("failed to send invite email").
+		WithHintf("Supabase did not send the invite email: %s", reason).
+		WithReportableDetails(map[string]interface{}{
+			"email":       email,
+			"status_code": resp.StatusCode,
+		}).
+		Mark(mark)
 }
 
 // GenerateCheckoutToken creates a short-lived JWT for frontend payment checkout flows.

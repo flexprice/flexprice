@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 const (
@@ -39,6 +40,16 @@ const (
 	FieldJobConfig = "job_config"
 	// FieldTemporalScheduleID holds the string denoting the temporal_schedule_id field in the database.
 	FieldTemporalScheduleID = "temporal_schedule_id"
+	// FieldName holds the string denoting the name field in the database.
+	FieldName = "name"
+	// FieldSchedule holds the string denoting the schedule field in the database.
+	FieldSchedule = "schedule"
+	// FieldSourceConfig holds the string denoting the source_config field in the database.
+	FieldSourceConfig = "source_config"
+	// FieldEmailConfig holds the string denoting the email_config field in the database.
+	FieldEmailConfig = "email_config"
+	// FieldOrigin holds the string denoting the origin field in the database.
+	FieldOrigin = "origin"
 	// Table holds the table name of the scheduledtask in the database.
 	Table = "scheduled_tasks"
 )
@@ -59,6 +70,11 @@ var Columns = []string{
 	FieldEnabled,
 	FieldJobConfig,
 	FieldTemporalScheduleID,
+	FieldName,
+	FieldSchedule,
+	FieldSourceConfig,
+	FieldEmailConfig,
+	FieldOrigin,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -84,14 +100,16 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// DefaultEnvironmentID holds the default value on creation for the "environment_id" field.
 	DefaultEnvironmentID string
-	// ConnectionIDValidator is a validator for the "connection_id" field. It is called by the builders before save.
-	ConnectionIDValidator func(string) error
+	// DefaultConnectionID holds the default value on creation for the "connection_id" field.
+	DefaultConnectionID string
 	// EntityTypeValidator is a validator for the "entity_type" field. It is called by the builders before save.
 	EntityTypeValidator func(string) error
 	// IntervalValidator is a validator for the "interval" field. It is called by the builders before save.
 	IntervalValidator func(string) error
 	// DefaultEnabled holds the default value on creation for the "enabled" field.
 	DefaultEnabled bool
+	// DefaultOrigin holds the default value on creation for the "origin" field.
+	DefaultOrigin types.ExportOrigin
 )
 
 // OrderOption defines the ordering options for the ScheduledTask queries.
@@ -160,4 +178,14 @@ func ByEnabled(opts ...sql.OrderTermOption) OrderOption {
 // ByTemporalScheduleID orders the results by the temporal_schedule_id field.
 func ByTemporalScheduleID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTemporalScheduleID, opts...).ToFunc()
+}
+
+// ByName orders the results by the name field.
+func ByName(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldName, opts...).ToFunc()
+}
+
+// ByOrigin orders the results by the origin field.
+func ByOrigin(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOrigin, opts...).ToFunc()
 }

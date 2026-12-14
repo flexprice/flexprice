@@ -39,8 +39,6 @@ var reminderTransitions = map[types.ReminderStatus][]types.ReminderStatus{
 	types.ReminderStatusSkipped:  {types.ReminderStatusPending},
 }
 
-var editableStatuses = []types.ReminderStatus{types.ReminderStatusPending, types.ReminderStatusHeld}
-
 type reminderMail struct {
 	tone    types.ReminderTone
 	subject string
@@ -291,7 +289,7 @@ func (s *reminderService) plan(ctx context.Context, row collections.InvoiceWithR
 		return nil, reminderConflict("This reminder is already %s.", current)
 	case target != current && !lo.Contains(reminderTransitions[current], target):
 		return nil, reminderConflict("This reminder is %s, so it cannot be set to %s.", current, target)
-	case editsMail && !lo.Contains(editableStatuses, current):
+	case editsMail && !current.IsEditable():
 		return nil, reminderConflict("This reminder is %s, so its mail cannot be edited. Reopen it first.", current)
 	}
 

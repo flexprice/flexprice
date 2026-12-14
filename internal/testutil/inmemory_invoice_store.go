@@ -234,6 +234,15 @@ func (s *InMemoryInvoiceStore) Get(ctx context.Context, id string) (*invoice.Inv
 	return copyInvoice(inv), nil
 }
 
+func (s *InMemoryInvoiceStore) GetWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error) {
+	inv, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	inv.LineItems = nil
+	return inv, nil
+}
+
 // GetForUpdate returns the invoice; the in-memory store has no row locking, so
 // it cannot provide real mutual exclusion (that is SELECT ... FOR UPDATE in
 // Postgres). It records the access so tests can assert that a code path takes
@@ -317,7 +326,7 @@ func (s *InMemoryInvoiceStore) UpdateDraftInvoicePeriod(ctx context.Context, id 
 	if err != nil {
 		return err
 	}
-	if inv.InvoiceStatus != types.InvoiceStatusDraft {
+	if inv.InvoiceStatus != types.InvoiceStatusDraft && inv.InvoiceStatus != types.InvoiceStatusSkipped {
 		return ierr.NewError("draft invoice not found").WithHint("Only a draft invoice can have its period moved").Mark(ierr.ErrNotFound)
 	}
 	updated := copyInvoice(inv)
@@ -513,7 +522,7 @@ func (s *InMemoryInvoiceStore) GetNextBillingSequence(ctx context.Context, subsc
 	return maxSeq + 1, nil
 }
 
-func (s *InMemoryInvoiceStore) GetInvoicesForExport(ctx context.Context, tenantID, envID string, startTime, endTime time.Time, limit, offset int) ([]*invoice.Invoice, error) {
+func (s *InMemoryInvoiceStore) GetInvoicesForExport(ctx context.Context, tenantID, envID string, startTime, endTime time.Time, limit, offset int, customerIDs []string) ([]*invoice.Invoice, error) {
 	filter := types.NewNoLimitInvoiceFilter()
 	invoices, err := s.List(ctx, filter)
 	if err != nil {
@@ -525,6 +534,7 @@ func (s *InMemoryInvoiceStore) GetInvoicesForExport(ctx context.Context, tenantI
 	for _, inv := range invoices {
 		if inv.TenantID == tenantID && inv.EnvironmentID == envID &&
 			inv.Status == types.StatusPublished &&
+			(customerIDs == nil || lo.Contains(customerIDs, inv.CustomerID)) &&
 			!inv.CreatedAt.Before(startTime) && !inv.CreatedAt.After(endTime) {
 			result = append(result, copyInvoice(inv))
 		}
@@ -673,6 +683,10 @@ func invoiceFilterFn(ctx context.Context, inv *invoice.Invoice, filter interface
 		if inv.PeriodStart == nil || inv.PeriodStart.After(*f.PeriodStartLTE) {
 			return false
 		}
+	}
+
+	if f.UpdatedAtGTE != nil && inv.UpdatedAt.Before(*f.UpdatedAtGTE) {
+		return false
 	}
 
 	// Filter by period_end_gte (periodEnd >= value)

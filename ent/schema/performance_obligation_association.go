@@ -8,7 +8,8 @@ import (
 	baseMixin "github.com/flexprice/flexprice/ent/schema/mixin"
 )
 
-// PerformanceObligationAssociation links a performance obligation to the entities it covers.
+// PerformanceObligationAssociation is no longer read or written; the schema stays so migrations keep its table
+// for servers still running the old code. Drop it in a later release.
 type PerformanceObligationAssociation struct {
 	ent.Schema
 }

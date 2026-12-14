@@ -24,6 +24,8 @@ func TestAutoBindEnvCategories(t *testing.T) {
 	t.Setenv("FLEXPRICE_KAFKA_TLS_SERVER_NAME", "broker.internal")        // no default tag
 	t.Setenv("FLEXPRICE_KAFKA_SECONDARY_CONSUMER_GROUP", "gmk-dualwrite") // pointer struct field
 	t.Setenv("FLEXPRICE_KAFKA_COMPRESSION", "zstd")
+	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_REGION", "us-east-1")
+	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE", "ambient")
 
 	cfg, err := NewConfig()
 	if err != nil {
@@ -46,6 +48,8 @@ func TestAutoBindEnvCategories(t *testing.T) {
 		{"kafka.tls_ca_cert_file", cfg.Kafka.TLSCACertFile, "/etc/kafka-ca/ca.crt"},
 		{"kafka.tls_server_name", cfg.Kafka.TLSServerName, "broker.internal"},
 		{"kafka.compression", cfg.Kafka.Compression, "zstd"},
+		{"marketplace.aws.region", cfg.Marketplace.AWS.Region, "us-east-1"},
+		{"marketplace.aws.credential_source", cfg.Marketplace.AWS.CredentialSource, "ambient"},
 	}
 	for _, c := range cases {
 		if c.got != c.want {

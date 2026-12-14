@@ -30,8 +30,6 @@ func (EventDeletionRequest) Fields() []ent.Field {
 			Unique().
 			Immutable(),
 
-		// Shared by every row of one request, returned to the caller and stamped on
-		// every audit row. Not the HTTP request id.
 		field.String("request_id").
 			SchemaType(map[string]string{"postgres": "varchar(128)"}).
 			NotEmpty().
@@ -78,6 +76,32 @@ func (EventDeletionRequest) Fields() []ent.Field {
 		field.Bool("skip_payload").
 			Default(false).
 			Immutable(),
+
+		field.JSON("scope", &types.EventDeletionScope{}).
+			SchemaType(map[string]string{"postgres": "jsonb"}).
+			Optional(),
+
+		field.String("step").
+			SchemaType(map[string]string{"postgres": "varchar(32)"}).
+			GoType(types.EventDeletionStep("")).
+			Optional(),
+
+		field.Uint64("manifest_rows").Default(0),
+		field.Uint64("manifest_events").Default(0),
+		field.Uint64("deleted_meter_usage_rows").Default(0),
+
+		field.JSON("mutation_attempts", map[string]int{}).
+			SchemaType(map[string]string{"postgres": "jsonb"}).
+			Optional(),
+
+		field.String("last_error").
+			SchemaType(map[string]string{"postgres": "varchar(64)"}).
+			Optional().
+			Nillable(),
+
+		field.JSON("recheck", &types.EventDeletionRecheck{}).
+			SchemaType(map[string]string{"postgres": "jsonb"}).
+			Optional(),
 	}
 }
 

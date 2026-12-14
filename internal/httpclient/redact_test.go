@@ -314,6 +314,15 @@ func TestRedactor_ProviderCorpus(t *testing.T) {
 			mustKeep: []string{"sub_1", "pro"},
 		},
 		{
+			name:        "openrouter chat with customer details in the prompt",
+			contentType: "application/json",
+			body: `{"model":"openai/gpt-4.1-mini","messages":[{"role":"system","content":"Match the customer."},
+				{"role":"user","content":"Contract customer: Jane Doe, 1 Main St, Springfield 94107, billing jane@acme.com"},
+				{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"search_customers_by_name","arguments":"{\"query\":\"Jane Doe\"}"}}]},
+				{"role":"tool","tool_call_id":"call_1","content":"[{\"name\":\"Jane Doe\",\"city\":\"Springfield\"}]"}]}`,
+			mustKeep: []string{"openai/gpt-4.1-mini", "call_1"},
+		},
+		{
 			name:        "paddle customer",
 			contentType: "application/json",
 			body:        `{"data":{"id":"ctm_1","email":"jane@acme.com","name":"Jane Doe","status":"active"}}`,

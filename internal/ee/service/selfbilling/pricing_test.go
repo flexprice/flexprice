@@ -135,6 +135,12 @@ func TestRemoteSummary_OfferedPlanFiltersPrices(t *testing.T) {
 	require.NotNil(t, got.plan)
 	require.Len(t, got.plan.Charges, 1)
 	assert.Equal(t, "other_currency", got.plan.Charges[0].PriceID)
+
+	for currency, want := range map[string]bool{"": true, "EUR": true, "SAR": false} {
+		canStart, err := newTestRemoteClientWith(t, f, config.BillingConfig{Currency: currency}).CanStartTrial(context.Background(), "plan_1")
+		require.NoError(t, err)
+		assert.Equal(t, want, canStart, "currency %q", currency)
+	}
 }
 
 func TestRemoteSummary_SubscriptionOverrides(t *testing.T) {

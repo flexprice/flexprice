@@ -1778,6 +1778,46 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_LineItemGroupingEndToE
 	}
 }
 
+// An empty include list attaches no plan prices, so a plan without prices can carry a subscription made of
+// line items alone.
+func (s *SubscriptionServiceSuite) TestCreateSubscription_PlanWithoutPricesAndEmptyIncludeList() {
+	ctx := s.GetContext()
+	planID := "plan_without_prices"
+	s.NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{ID: planID, Name: "No prices", BaseModel: types.GetDefaultBaseModel(ctx)}))
+
+	resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             planID,
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingCycle:       types.BillingCycleAnniversary,
+		StartDate:          lo.ToPtr(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+		SubscriptionStatus: types.SubscriptionStatusDraft,
+		IncludePriceIDs:    lo.ToPtr([]string{}),
+		LineItems: []dto.CreateSubscriptionLineItemRequest{{
+			Price: &dto.SubscriptionPriceCreateRequest{
+				Type:               types.PRICE_TYPE_FIXED,
+				PriceUnitType:      types.PRICE_UNIT_TYPE_FIAT,
+				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1,
+				BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+				InvoiceCadence:     types.InvoiceCadenceAdvance,
+				Amount:             lo.ToPtr(decimal.NewFromInt(100)),
+			},
+		}},
+	})
+	s.Require().NoError(err)
+
+	items, err := s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, resp.Subscription)
+	s.Require().NoError(err)
+	s.Require().Len(items, 1, "only the inline line item, no plan prices")
+	s.Equal(planID, resp.Subscription.PlanID)
+	linePrice, err := s.GetStores().PriceRepo.Get(ctx, items[0].PriceID)
+	s.Require().NoError(err)
+	s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, linePrice.EntityType)
+	s.True(linePrice.Amount.Equal(decimal.NewFromInt(100)), "price amount = %s, want 100", linePrice.Amount)
+}
+
 // A plan price already scheduled to end gives the new line item that end date, so it does not
 // stay live next to the price that replaces it. A subscription or phase ending earlier still wins,
 // and a price that has ended before the line item would start gets no line item.

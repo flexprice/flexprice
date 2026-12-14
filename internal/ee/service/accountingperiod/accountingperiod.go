@@ -8,12 +8,14 @@ import (
 	domainAccountingPeriod "github.com/flexprice/flexprice/internal/domain/accountingperiod"
 	accountingPeriodRepo "github.com/flexprice/flexprice/internal/repository/accountingperiod"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 )
 
 // AccountingPeriodService resolves and materializes the periods journal entries post to.
 type AccountingPeriodService interface {
 	PeriodFor(ctx context.Context, businessDate time.Time) (*domainAccountingPeriod.AccountingPeriod, error)
+	PeriodEnds(ctx context.Context, first, today time.Time, openPeriod bool) ([]time.Time, error)
 	GetAccountingPeriods(ctx context.Context, filter *accountingPeriodRepo.Filter) (*dto.ListAccountingPeriodsResponse, error)
 }
 
@@ -40,6 +42,16 @@ func (s *accountingPeriodService) PeriodFor(ctx context.Context, businessDate ti
 		}
 		start = start.AddDate(0, 1, 0)
 	}
+}
+
+// PeriodEnds returns local exclusive period-end dates from first's period to today's;
+// with openPeriod it includes today unless today is the first day of a period.
+func (s *accountingPeriodService) PeriodEnds(_ context.Context, first, today time.Time, openPeriod bool) ([]time.Time, error) {
+	ends := lo.Drop(utils.Months(first, today), 1)
+	if openPeriod && today.Day() != 1 && today.After(first) {
+		ends = append(ends, today)
+	}
+	return ends, nil
 }
 
 func (s *accountingPeriodService) GetAccountingPeriods(ctx context.Context, filter *accountingPeriodRepo.Filter) (*dto.ListAccountingPeriodsResponse, error) {

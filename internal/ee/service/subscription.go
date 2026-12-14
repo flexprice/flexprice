@@ -876,14 +876,33 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	sub.CurrentPeriodStart = sub.StartDate
 	sub.CurrentPeriodEnd = nextBillingDate
 
-	// Update line item start dates and end dates
+	// Line items copied the draft's start, so they move with the subscription; explicit later dates are kept.
+	// e.g. a draft created Dec 5 is activated from Nov 1: its Dec 5 items now start Nov 1, an item set to Feb 1 stays Feb 1.
+	draftStart := newStartDate.Add(-startShift)
 	for _, item := range sub.LineItems {
-		// Get price to check if it has a start date
 		price, err := s.PriceRepo.Get(ctx, item.PriceID)
 		if err != nil {
 			return nil, err
 		}
-		item.StartDate = price.LineItemStart(sub.StartDate)
+
+		start := newStartDate
+
+		itemHasOwnStart := !item.StartDate.Equal(draftStart)
+		if itemHasOwnStart {
+			start = lo.Latest(item.StartDate, newStartDate)
+		}
+
+		ownPrice := price.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION && price.EntityID == sub.ID
+		priceCopiedDraftStart := ownPrice && price.StartDate != nil && price.StartDate.Equal(draftStart)
+		if !priceCopiedDraftStart {
+			start = price.LineItemStart(start)
+		}
+
+		// A one-time item is active for one second after its start, so its end moves with it.
+		if item.BillingPeriod == types.BILLING_PERIOD_ONETIME && !item.EndDate.IsZero() {
+			item.EndDate = item.EndDate.Add(start.Sub(item.StartDate))
+		}
+		item.StartDate = start
 	}
 
 	invoiceService := NewInvoiceService(s.ServiceParams)
@@ -4426,6 +4445,11 @@ func (s *subscriptionService) ValidateAndFilterPricesForSubscription(
 		return filterValidPricesForSubscription(items, subscription, includePriceIDs)
 	}
 
+	// An empty include list attaches no plan prices, so the plan may have none.
+	if entityType == types.PRICE_ENTITY_TYPE_PLAN && includePriceIDs != nil && len(*includePriceIDs) == 0 {
+		return []*dto.PriceResponse{}, nil
+	}
+
 	// Check if empty prices are allowed for this workflow type
 	if !s.allowsEmptyPrices(workflowType) {
 		if len(pricesResponse.Items) == 0 {
@@ -4440,11 +4464,6 @@ func (s *subscriptionService) ValidateAndFilterPricesForSubscription(
 
 		validPrices := filter(pricesResponse.Items)
 		if len(validPrices) == 0 {
-			// An empty include list on the plan path is a legal way to attach
-			// zero plan prices — don't treat it as a "no valid prices" error.
-			if entityType == types.PRICE_ENTITY_TYPE_PLAN && includePriceIDs != nil && len(*includePriceIDs) == 0 {
-				return validPrices, nil
-			}
 			return nil, ierr.NewError("no valid prices found for subscription").
 				WithHint("No prices match the subscription criteria").
 				WithReportableDetails(map[string]interface{}{
@@ -4629,6 +4648,10 @@ func (s *subscriptionService) PauseSubscription(
 			EndDate:                  lockedSub.EndDate,
 			OriginalCurrentPeriodEnd: lockedSub.CurrentPeriodEnd,
 		}
+		// Marked paused before the draft moves, so a period invoice SKIPPED at $0 moves with it.
+		lockedSub.SubscriptionStatus = types.SubscriptionStatusPaused
+		lockedSub.PauseStatus = types.PauseStatusActive
+		lockedSub.ActivePauseID = lo.ToPtr(pause.ID)
 		invoiceService := NewInvoiceService(s.ServiceParams)
 		if cancelAt.Before(lockedSub.CurrentPeriodEnd) {
 			if _, err := invoiceService.MoveCycleDraft(txCtx, lockedSub, cancelAt, types.InvoiceBillingReasonSubscriptionCycle); err != nil {
@@ -4636,9 +4659,6 @@ func (s *subscriptionService) PauseSubscription(
 			}
 		}
 
-		lockedSub.SubscriptionStatus = types.SubscriptionStatusPaused
-		lockedSub.PauseStatus = types.PauseStatusActive
-		lockedSub.ActivePauseID = lo.ToPtr(pause.ID)
 		if err := s.updateSubscriptionForCancellation(txCtx, lockedSub, cancelReq.CancellationType, cancelAt, cancelReq.Reason); err != nil {
 			return err
 		}
@@ -4939,6 +4959,7 @@ func (s *subscriptionService) publishSystemEvent(ctx context.Context, eventName 
 	if err := s.WebhookPublisher.PublishWebhook(ctx, webhookEvent); err != nil {
 		s.Logger.Error(ctx, "failed to publish webhook event", "event_name", webhookEvent.EventName, "error", err)
 	}
+	NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupSubscription, subscriptionID)
 }
 
 func (s *subscriptionService) PublishCancellationEvents(ctx context.Context, sub *subscription.Subscription) {
@@ -5312,9 +5333,10 @@ func (s *subscriptionService) createAddonAttachParams(
 	// so anchoring the proration at requestedStart alone would price a window the addon is not live for.
 	// e.g. attach Jan 10 with a price starting Jan 15 → prorate from Jan 15.
 	// A backdated start is charged from the current period start: closed periods are never billed.
-	prorationEffectiveDate := lo.Reduce(lineItems, func(acc time.Time, li *subscription.SubscriptionLineItem, _ int) time.Time {
-		return lo.Ternary(li.StartDate.After(acc), li.StartDate, acc)
-	}, types.LatestOf(addonRequestedStart, sub.CurrentPeriodStart))
+	prorationEffectiveDate := types.LatestOf(addonRequestedStart, sub.CurrentPeriodStart)
+	for _, li := range lineItems {
+		prorationEffectiveDate = types.LatestOf(li.StartDate, prorationEffectiveDate)
+	}
 
 	// Ensure subscription-level and line-item-level commitments don't conflict
 	originalLineItems := sub.LineItems
@@ -6250,6 +6272,7 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 		// Keyed by billing entity; nil when that entity has no Stripe integration.
 		stripeByEntity := make(map[string]*integration.StripeIntegration)
 		invoiceService := NewInvoiceService(s.ServiceParams)
+		beService := NewBillingEntityService(s.ServiceParams)
 
 		// Void on Stripe, cancel, then void in Flexprice so a failed cancel retries next tick.
 		for _, sub := range subscriptions {
@@ -6281,34 +6304,39 @@ func (s *subscriptionService) ProcessAutoCancellationSubscriptions(ctx context.C
 				continue
 			}
 
-			subCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToSubscription(tenantCtx, sub.ID)
-			if err != nil {
-				s.Logger.Error(ctx, "failed to resolve billing entity for auto-cancellation",
-					"error", err,
-					"subscription_id", sub.ID)
-				continue
-			}
-			entityID := types.GetBillingEntityID(subCtx)
-			stripeIntegration, seen := stripeByEntity[entityID]
-			if !seen {
-				stripeIntegration, err = s.IntegrationFactory.GetStripeIntegration(subCtx)
-				if err != nil {
-					s.Logger.Error(ctx, "failed to get Stripe integration for auto-cancellation",
-						"error", err,
-						"tenant_id", tenantConfig.TenantID,
-						"environment_id", tenantConfig.EnvironmentID,
-						"billing_entity_id", entityID)
-					stripeIntegration = nil
-				}
-				stripeByEntity[entityID] = stripeIntegration
-			}
-			if stripeIntegration == nil {
-				continue
-			}
-
+			// Each invoice is voided in the gateway of the entity that issued it, which is not the
+			// subscription's current entity once its customer has moved to another billing entity.
 			voidedInStripe := true
 			for _, inv := range overdueInvoices {
-				ok, err := stripeIntegration.InvoiceSyncSvc.VoidInvoice(subCtx, inv.ID)
+				invCtx, err := beService.ScopeToInvoice(tenantCtx, inv.ID)
+				if err != nil {
+					s.Logger.Error(ctx, "failed to resolve billing entity for auto-cancellation",
+						"error", err,
+						"invoice_id", inv.ID,
+						"subscription_id", sub.ID)
+					voidedInStripe = false
+					break
+				}
+				entityID := types.GetBillingEntityID(invCtx)
+				stripeIntegration, seen := stripeByEntity[entityID]
+				if !seen {
+					stripeIntegration, err = s.IntegrationFactory.GetStripeIntegration(invCtx)
+					if err != nil {
+						s.Logger.Error(ctx, "failed to get Stripe integration for auto-cancellation",
+							"error", err,
+							"tenant_id", tenantConfig.TenantID,
+							"environment_id", tenantConfig.EnvironmentID,
+							"billing_entity_id", entityID)
+						stripeIntegration = nil
+					}
+					stripeByEntity[entityID] = stripeIntegration
+				}
+				if stripeIntegration == nil {
+					voidedInStripe = false
+					break
+				}
+
+				ok, err := stripeIntegration.InvoiceSyncSvc.VoidInvoice(invCtx, inv.ID)
 				if err != nil {
 					s.Logger.Error(ctx, "failed to void overdue invoice in Stripe, retrying next run",
 						"error", err,
@@ -6705,6 +6733,7 @@ func toSubscriptionMeterUsageRequest(req *dto.GetUsageBySubscriptionRequest) *Ge
 		LifetimeUsage:   req.LifetimeUsage,
 		UseFinal:        req.Source == string(types.UsageSourceInvoiceCreation),
 		IncludeFeatures: false,
+		Source:          types.UsageSource(req.Source),
 		// Billing for a Parent subscription must roll up every inherited
 		// child's usage — that is the consolidated-invoice contract.
 		IncludeChildren: true,

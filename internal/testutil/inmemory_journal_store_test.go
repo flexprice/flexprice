@@ -54,6 +54,7 @@ func TestInMemoryJournalSumLines(t *testing.T) {
 			WithCustomerID(customerID).
 			WithContractID(contractID).
 			WithCurrency(currency).
+			WithEntryStatus(types.JournalEntryStatusDraft).
 			WithLines(lines).
 			WithCreatedAt(createdAt).
 			Build()))

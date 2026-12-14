@@ -35,4 +35,7 @@ type Repository interface {
 
 	// UpdateLastUsed updates the last used timestamp of a secret
 	UpdateLastUsed(ctx context.Context, id string) error
+
+	// UpdateAllowedCIDRs replaces a secret's IP allowlist
+	UpdateAllowedCIDRs(ctx context.Context, id string, cidrs []string) (*Secret, error)
 }

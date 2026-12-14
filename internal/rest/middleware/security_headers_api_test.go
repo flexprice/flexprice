@@ -42,8 +42,10 @@ func TestSecurityHeadersDoNotAffectAPIClients(t *testing.T) {
 		if got := w.Header().Get("Access-Control-Allow-Origin"); got != "*" {
 			t.Errorf("ACAO = %q, want * — browser clients would break", got)
 		}
-		if got := w.Header().Get("Access-Control-Allow-Methods"); !strings.Contains(got, http.MethodPost) {
-			t.Errorf("ACAM = %q, want it to include POST", got)
+		for _, m := range []string{http.MethodPost, http.MethodPatch} {
+			if got := w.Header().Get("Access-Control-Allow-Methods"); !strings.Contains(got, m) {
+				t.Errorf("ACAM = %q, want it to include %s", got, m)
+			}
 		}
 		if got := w.Header().Get("Access-Control-Allow-Headers"); got != "*" {
 			t.Errorf("ACAH = %q, want * — x-api-key must be allowed", got)

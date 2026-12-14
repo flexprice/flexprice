@@ -364,3 +364,99 @@ func TestBuildBillingQuery_TopNOffset(t *testing.T) {
 	_, err = buildBillingQuery(rv, "reports_db", "t", "e", 1000)
 	require.Error(t, err)
 }
+
+func TestBuildBillingQuery_CheckoutReports(t *testing.T) {
+	tests := []struct {
+		name    string
+		metric  types.Metric
+		shape   types.Shape
+		dims    []string
+		compare string
+		want    []string
+		cols    []string
+	}{
+		{
+			name:   "sessions by outcome",
+			metric: types.MetricCheckoutSessions,
+			shape:  types.ShapeBreakdown,
+			dims:   []string{"checkout_outcome"},
+			want: []string{
+				"FROM (SELECT * FROM reports_db.checkout_sessions WHERE tenant_id = {tenant_id:String} AND environment_id = {environment_id:String} ORDER BY id, _peerdb_version DESC LIMIT 1 BY id) WHERE",
+				"ifNull(toString(" + checkoutOutcomeExpr + "), '') AS d_checkout_outcome",
+				"ifNull(toString(count()), '') AS m_value",
+				"created_at >= toDateTime64({from:String}, 6, 'UTC')",
+				"status = 'published'",
+			},
+			cols: []string{"checkout_outcome", "checkout_sessions"},
+		},
+		{
+			name:    "sessions compared",
+			metric:  types.MetricCheckoutSessions,
+			shape:   types.ShapeScalar,
+			compare: "previous_period",
+			want:    []string{"countIf(created_at >= toDateTime64({from:String}"},
+			cols:    []string{"checkout_sessions", "checkout_sessions_prev"},
+		},
+		{
+			name:   "conversion by provider",
+			metric: types.MetricCheckoutConversion,
+			shape:  types.ShapeBreakdown,
+			dims:   []string{"payment_provider", "checkout_action"},
+			want: []string{
+				"if(count() = 0, NULL, countIf(checkout_status = 'completed') / count())",
+				"ifNull(toString(action), '') AS d_checkout_action",
+			},
+			cols: []string{"payment_provider", "checkout_action", "checkout_conversion_rate"},
+		},
+		{
+			name:    "conversion compared",
+			metric:  types.MetricCheckoutConversion,
+			shape:   types.ShapeTimeseries,
+			compare: "previous_period",
+			want:    []string{"countIf(checkout_status = 'completed' AND created_at >= toDateTime64({prev_from:String}"},
+			cols:    []string{"bucket", "checkout_conversion_rate", "checkout_conversion_rate_prev"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rv := billingRV(tc.shape, tc.dims...)
+			rv.Metrics = []types.Metric{tc.metric}
+			rv.Compare = tc.compare
+			q, err := buildBillingQuery(rv, "reports_db", "t", "e", 0)
+			require.NoError(t, err)
+			for _, frag := range tc.want {
+				assert.Contains(t, q.SQL, frag)
+			}
+			assert.NotContains(t, q.SQL, "currency")
+			assert.Equal(t, tc.cols, columnNames(q))
+		})
+	}
+}
+
+func TestBuildBillingQuery_CheckoutOutcomeRejectedOnConversion(t *testing.T) {
+	rv := billingRV(types.ShapeBreakdown, "checkout_outcome")
+	rv.Metrics = []types.Metric{types.MetricCheckoutConversion}
+	_, err := buildBillingQuery(rv, "reports_db", "t", "e", 0)
+	require.Error(t, err)
+}
+
+func TestBuildBillingQuery_PaymentsFromDerivedSource(t *testing.T) {
+	rv := billingRV(types.ShapeBreakdown, "payment_flow", "payment_status_group")
+	rv.Metrics = []types.Metric{types.MetricPaymentVolume}
+	rv.Filters = []*analytics.Filter{{Field: "payment_channel", Op: types.EQUAL, Value: []string{"auto_charge"}}}
+	q, err := buildBillingQuery(rv, "reports_db", "t", "e", 0)
+	require.NoError(t, err)
+	for _, frag := range []string{
+		"FROM (SELECT p.*, ",
+		"FROM (SELECT * FROM reports_db.payments WHERE tenant_id = {tenant_id:String} AND environment_id = {environment_id:String} ORDER BY id, _peerdb_version DESC LIMIT 1 BY id) AS p",
+		"INNER JOIN (SELECT id, billing_reason, metadata FROM (SELECT * FROM reports_db.invoices WHERE tenant_id = {tenant_id:String} AND environment_id = {environment_id:String} ORDER BY id, _peerdb_version DESC LIMIT 1 BY id) WHERE _peerdb_is_deleted = 0) AS i",
+		"ifNull(nullIf(p.succeeded_at, toDateTime64(0, 6)), p.created_at) AS collected_at",
+		"lower(ifNull(i.billing_reason, '')) IN ('', 'manual'), 'one_off', 'other') AS payment_flow",
+		") WHERE tenant_id = {tenant_id:String}",
+		"payment_channel IN ({f0_0:String})",
+		"sum(amount)",
+	} {
+		assert.Contains(t, q.SQL, frag)
+	}
+	assert.Equal(t, []string{"payment_flow", "payment_status_group", "currency", "payment_volume"}, columnNames(q))
+}

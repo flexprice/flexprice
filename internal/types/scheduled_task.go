@@ -1,6 +1,14 @@
 package types
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/url"
+	"strings"
+	"time"
+
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/validator"
 )
@@ -9,21 +17,21 @@ import (
 type ScheduledTaskInterval string
 
 const (
-	ScheduledTaskIntervalEvery15Minutes ScheduledTaskInterval = "15MIN"
-	ScheduledTaskIntervalEvery30Minutes ScheduledTaskInterval = "30MIN"
-	ScheduledTaskIntervalCustom         ScheduledTaskInterval = "custom" // 10 minutes for testing
-	ScheduledTaskIntervalHourly         ScheduledTaskInterval = "hourly"
-	ScheduledTaskIntervalDaily          ScheduledTaskInterval = "daily"
+	ScheduledTaskIntervalHourly  ScheduledTaskInterval = "hourly"
+	ScheduledTaskIntervalDaily   ScheduledTaskInterval = "daily"
+	ScheduledTaskIntervalWeekly  ScheduledTaskInterval = "weekly"
+	ScheduledTaskIntervalMonthly ScheduledTaskInterval = "monthly"
+	ScheduledTaskIntervalManual  ScheduledTaskInterval = "manual"
 )
 
 // Validate validates the scheduled task interval
 func (s ScheduledTaskInterval) Validate() error {
 	allowedIntervals := []ScheduledTaskInterval{
-		ScheduledTaskIntervalEvery15Minutes,
-		ScheduledTaskIntervalEvery30Minutes,
-		ScheduledTaskIntervalCustom,
 		ScheduledTaskIntervalHourly,
 		ScheduledTaskIntervalDaily,
+		ScheduledTaskIntervalWeekly,
+		ScheduledTaskIntervalMonthly,
+		ScheduledTaskIntervalManual,
 	}
 	if s == "" {
 		return ierr.NewError("interval is required").
@@ -35,9 +43,35 @@ func (s ScheduledTaskInterval) Validate() error {
 			return nil
 		}
 	}
+	switch s {
+	case "15MIN", "30MIN", "custom":
+		return ierr.NewError("scheduled task interval is retired").
+			WithHintf("Interval %q is retired. Use hourly, daily, weekly, monthly or manual.", string(s)).
+			Mark(ierr.ErrValidation)
+	}
 	return ierr.NewError("invalid scheduled task interval").
-		WithHint("Interval must be one of: 15MIN, 30MIN, custom, hourly, daily").
+		WithHint("Interval must be one of: hourly, daily, weekly, monthly, manual").
 		Mark(ierr.ErrValidation)
+}
+
+// SupportsEmail reports whether runs may email recipients.
+func (s ScheduledTaskInterval) SupportsEmail() bool {
+	switch s {
+	case ScheduledTaskIntervalDaily, ScheduledTaskIntervalWeekly, ScheduledTaskIntervalMonthly, ScheduledTaskIntervalManual:
+		return true
+	}
+	return false
+}
+
+// ExportSchedule is an export's run time.
+type ExportSchedule struct {
+	Hour   int `json:"hour" minimum:"0" maximum:"23"`
+	Minute int `json:"minute" minimum:"0" maximum:"59"`
+	// Required for weekly; 0 is Sunday.
+	DayOfWeek *int `json:"day_of_week,omitempty" minimum:"0" maximum:"6"`
+	// Required for monthly.
+	DayOfMonth *int   `json:"day_of_month,omitempty" minimum:"1" maximum:"28"`
+	Timezone   string `json:"timezone" binding:"required"`
 }
 
 // ScheduledTaskEntityType represents the entity type for scheduled tasks
@@ -52,7 +86,122 @@ const (
 	ScheduledTaskEntityTypeCreditUsage    ScheduledTaskEntityType = "credit_usage"
 	ScheduledTaskEntityTypeUsageAnalytics ScheduledTaskEntityType = "usage_analytics"
 	ScheduledTaskEntityTypeRevenueFacts   ScheduledTaskEntityType = "revenue_facts"
+	ScheduledTaskEntityTypeReport         ScheduledTaskEntityType = "report"
+	ScheduledTaskEntityTypeAnalyticsView  ScheduledTaskEntityType = "analytics_view"
+	ScheduledTaskEntityTypeCustomers      ScheduledTaskEntityType = "customers"
 )
+
+const (
+	MaxExportFilteredCustomers = 10000
+	MaxReportFilteredCustomers = 1000
+)
+
+// MaxFilteredCustomers is the customer cap for an export source.
+func (e ScheduledTaskEntityType) MaxFilteredCustomers() int {
+	switch e {
+	case ScheduledTaskEntityTypeReport:
+		return MaxReportFilteredCustomers
+	}
+	return MaxExportFilteredCustomers
+}
+
+// FilteredCustomersCapError is the over-cap validation error.
+func FilteredCustomersCapError(max int) error {
+	return ierr.NewErrorf("Filter matches more than %d customers; narrow it", max).
+		WithHintf("Filter matches more than %d customers; narrow it", max).
+		Mark(ierr.ErrValidation)
+}
+
+// ExportOrigin is where an export was created.
+type ExportOrigin string
+
+const (
+	ExportOriginConsole       ExportOrigin = "console"
+	ExportOriginCustomersPage ExportOrigin = "customers_page"
+)
+
+// Validate checks the origin; empty is allowed.
+func (o ExportOrigin) Validate() error {
+	switch o {
+	case "", ExportOriginConsole, ExportOriginCustomersPage:
+		return nil
+	}
+	return ierr.NewError("invalid origin").
+		WithHint("Origin must be one of: console, customers_page").
+		Mark(ierr.ErrValidation)
+}
+
+// ValidateExportCustomerFilter rejects id lists a saved export cannot keep.
+func ValidateExportCustomerFilter(f *CustomerFilter) error {
+	if f != nil && (len(f.CustomerIDs) > 0 || len(f.ExternalIDs) > 0 || f.ExternalID != "") {
+		return ierr.NewError("customer ids not supported").
+			WithHint("Filter by fields instead of customer ids.").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// One report filter.
+type ReportParamFilter struct {
+	Field string   `json:"field"`
+	Op    string   `json:"op" enums:"eq,in"`
+	Value []string `json:"value,omitempty"`
+}
+
+// Report export parameters.
+type ReportParams struct {
+	Shape      string              `json:"shape" validate:"required" enums:"timeseries,breakdown,scalar"`
+	Dimensions []string            `json:"dimensions,omitempty"`
+	Grain      string              `json:"grain,omitempty" enums:"day,week,month"`
+	Currency   string              `json:"currency,omitempty"`
+	Filters    []ReportParamFilter `json:"filters,omitempty"`
+}
+
+// Report or view source.
+type ExportSourceConfig struct {
+	ReportKey    string        `json:"report_key,omitempty"`
+	ReportParams *ReportParams `json:"report_params,omitempty"`
+	ViewID       string        `json:"view_id,omitempty"`
+	// Limits the export to matching customers.
+	CustomerFilter *CustomerFilter `json:"customer_filter,omitempty"`
+}
+
+// UnmarshalJSON rejects unknown customer_filter fields.
+func (c *ExportSourceConfig) UnmarshalJSON(data []byte) error {
+	type plain ExportSourceConfig
+	aux := struct {
+		*plain
+		CustomerFilter json.RawMessage `json:"customer_filter"`
+	}{plain: (*plain)(c)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	c.CustomerFilter = nil
+	if len(aux.CustomerFilter) == 0 || string(aux.CustomerFilter) == "null" {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(aux.CustomerFilter))
+	dec.DisallowUnknownFields()
+	filter := &CustomerFilter{}
+	if err := dec.Decode(filter); err != nil {
+		if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			return ierr.NewErrorf("unknown customer filter field %s", name).
+				WithHintf("Unknown customer filter field: %s", strings.Trim(name, `"`)).
+				Mark(ierr.ErrValidation)
+		}
+		return err
+	}
+	c.CustomerFilter = filter
+	return nil
+}
+
+// GetCustomerFilter is nil-safe.
+func (c *ExportSourceConfig) GetCustomerFilter() *CustomerFilter {
+	if c == nil {
+		return nil
+	}
+	return c.CustomerFilter
+}
 
 // Validate validates the entity type
 func (e ScheduledTaskEntityType) Validate() error {
@@ -65,6 +214,9 @@ func (e ScheduledTaskEntityType) Validate() error {
 		ScheduledTaskEntityTypeCreditUsage,
 		ScheduledTaskEntityTypeUsageAnalytics,
 		ScheduledTaskEntityTypeRevenueFacts,
+		ScheduledTaskEntityTypeReport,
+		ScheduledTaskEntityTypeAnalyticsView,
+		ScheduledTaskEntityTypeCustomers,
 	}
 	if e == "" {
 		return ierr.NewError("entity type is required").
@@ -77,8 +229,34 @@ func (e ScheduledTaskEntityType) Validate() error {
 		}
 	}
 	return ierr.NewError("invalid entity type").
-		WithHint("Entity type must be one of: events, invoice, credit_topups, wallet_debits, wallet_ledger, credit_usage, usage_analytics, revenue_facts").
+		WithHint("Entity type must be one of: events, invoice, credit_topups, wallet_debits, wallet_ledger, credit_usage, usage_analytics, revenue_facts, report, analytics_view, customers").
 		Mark(ierr.ErrValidation)
+}
+
+// MaxExportEmailRecipients caps recipients per export.
+const MaxExportEmailRecipients = 10
+
+// ExportEmailConfig lists export email recipients.
+type ExportEmailConfig struct {
+	Recipients []string `json:"recipients"`
+}
+
+// NormalizeRecipients trims, lowercases and dedupes, keeping order.
+func NormalizeRecipients(in []string) []string {
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		addr := NormalizeEmail(raw)
+		if addr == "" {
+			continue
+		}
+		if _, dup := seen[addr]; dup {
+			continue
+		}
+		seen[addr] = struct{}{}
+		out = append(out, addr)
+	}
+	return out
 }
 
 // S3CompressionType represents the compression type for S3 uploads
@@ -194,8 +372,8 @@ func (s *StorageExportConfig) ValidateForProvider(providerType SecretProvider) e
 // S3JobConfig represents the configuration for an S3 export job
 // This is stored in the job_config JSON field of scheduled_tasks table
 type S3JobConfig struct {
-	Bucket               string               `json:"bucket"`                           // S3 bucket name
-	Region               string               `json:"region"`                           // AWS region (e.g., "us-west-2")
+	Bucket               string               `json:"bucket,omitempty"`                 // S3 bucket name
+	Region               string               `json:"region,omitempty"`                 // AWS region (e.g., "us-west-2")
 	KeyPrefix            string               `json:"key_prefix,omitempty"`             // Optional prefix for S3 keys (e.g., "flexprice-exports/")
 	Compression          S3CompressionType    `json:"compression,omitempty"`            // Compression type: "gzip", "none" (default: "none")
 	Encryption           S3EncryptionType     `json:"encryption,omitempty"`             // Encryption type: "AES256", "aws:kms", "aws:kms:dsse" (default: "AES256")
@@ -296,15 +474,67 @@ func (s *S3JobConfig) validateEndpointURL() error {
 	}
 
 	if err := validator.ValidateOutboundURL(s.EndpointURL); err != nil {
-		return ierr.WithError(err).
-			WithHint("S3 endpoint_url must be an https URL pointing to a publicly routable host").
-			WithReportableDetails(map[string]any{
-				"endpoint_url": s.EndpointURL,
-			}).
-			Mark(ierr.ErrValidation)
+		return s.endpointNotPublicError(err)
+	}
+
+	// With virtual-hosted addressing the SDK connects to "<bucket>.<endpoint
+	// host>", so the bucket name decides the final host. Wildcard DNS such as
+	// nip.io turns a bucket like "127-0-0-1" into a loopback target, so the
+	// expanded host has to pass the same check as the endpoint itself.
+	virtualHostURL, ok, err := virtualHostedEndpointURL(s.EndpointURL, s.Bucket, s.UsePathStyle)
+	if err != nil {
+		return s.endpointNotPublicError(err)
+	}
+	if ok {
+		if err := validator.ValidateOutboundURL(virtualHostURL); err != nil {
+			return s.endpointNotPublicError(err)
+		}
 	}
 
 	return nil
+}
+
+func (s *S3JobConfig) endpointNotPublicError(err error) error {
+	return ierr.WithError(err).
+		WithHint("S3 endpoint_url must be an https URL pointing to a publicly routable host").
+		WithReportableDetails(map[string]any{
+			"endpoint_url":   s.EndpointURL,
+			"bucket":         s.Bucket,
+			"use_path_style": s.UsePathStyle,
+		}).
+		Mark(ierr.ErrValidation)
+}
+
+// virtualHostedEndpointURL returns the URL the S3 SDK connects to when it puts
+// the bucket in the host, and false when the SDK uses path-style addressing
+// instead. It mirrors the SDK's endpoint rules for https custom endpoints:
+// path style is used when forced, when the endpoint host is an IP literal, or
+// when the bucket is not a single lowercase DNS label.
+func virtualHostedEndpointURL(endpointURL, bucket string, usePathStyle bool) (string, bool, error) {
+	if usePathStyle || !isVirtualHostableBucket(bucket) {
+		return "", false, nil
+	}
+	u, err := url.Parse(strings.TrimSpace(endpointURL))
+	if err != nil {
+		return "", false, errors.New("url must be a valid URL")
+	}
+	if net.ParseIP(u.Hostname()) != nil {
+		return "", false, nil
+	}
+	u.Host = bucket + "." + u.Host
+	return u.String(), true, nil
+}
+
+func isVirtualHostableBucket(bucket string) bool {
+	if len(bucket) < 3 || len(bucket) > 63 || net.ParseIP(bucket) != nil {
+		return false
+	}
+	for _, r := range bucket {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // SetDefaults sets default values for the S3 job configuration
@@ -436,4 +666,48 @@ func (s *S3JobConfig) GetExportMetadataFields() ExportMetadataFields {
 		return nil
 	}
 	return s.ExportMetadataFields
+}
+
+// Export delivery types and statuses.
+const (
+	ExportDeliveryTypeFlexprice = "flexprice"
+	ExportDeliveryTypeS3        = "s3"
+	ExportDeliveryTypeGCS       = "gcs"
+	ExportDeliveryTypeEmail     = "email"
+
+	ExportDeliveryStatusDelivered   = "delivered"
+	ExportDeliveryStatusFailed      = "failed"
+	ExportDeliveryStatusSkipped     = "skipped"
+	ExportDeliveryStatusRateLimited = "rate_limited"
+)
+
+// ExportDelivery is one destination result.
+type ExportDelivery struct {
+	Type   string    `json:"type"`
+	Target string    `json:"target"`
+	Status string    `json:"status"`
+	Detail string    `json:"detail,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// NewFileDelivery returns a delivered entry for the run's file destination.
+func NewFileDelivery(connectionID string, cfg *S3JobConfig, at time.Time) ExportDelivery {
+	d := ExportDelivery{
+		Type:   ExportDeliveryTypeFlexprice,
+		Target: "Flexprice",
+		Status: ExportDeliveryStatusDelivered,
+		At:     at,
+	}
+	if connectionID == "" {
+		return d
+	}
+	d.Type = ExportDeliveryTypeS3
+	d.Target = "s3"
+	if cfg != nil {
+		d.Target = cfg.Bucket + "/" + cfg.KeyPrefix
+		if cfg.Provider == SecretProviderGCS {
+			d.Type = ExportDeliveryTypeGCS
+		}
+	}
+	return d
 }

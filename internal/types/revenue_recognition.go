@@ -1,6 +1,9 @@
 package types
 
-import "github.com/shopspring/decimal"
+import (
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/shopspring/decimal"
+)
 
 // AmortizationMethod weights the days of a revenue schedule segment.
 type AmortizationMethod string
@@ -126,6 +129,31 @@ const (
 	JournalDirectionCredit JournalDirection = "credit"
 )
 
+type JournalEntryStatus string
+
+const (
+	JournalEntryStatusPreview   JournalEntryStatus = "preview"
+	JournalEntryStatusDraft     JournalEntryStatus = "draft"
+	JournalEntryStatusFinalized JournalEntryStatus = "finalized"
+)
+
+// DraftAndFinalizedJournalStatuses selects persisted journal entries for revenue reports.
+var DraftAndFinalizedJournalStatuses = []JournalEntryStatus{
+	JournalEntryStatusDraft,
+	JournalEntryStatusFinalized,
+}
+
+func (s JournalEntryStatus) Validate() error {
+	switch s {
+	case JournalEntryStatusPreview, JournalEntryStatusDraft, JournalEntryStatusFinalized:
+		return nil
+	default:
+		return ierr.NewError("invalid journal entry status").
+			WithHint("entry_status must be one of preview, draft, or finalized").
+			Mark(ierr.ErrValidation)
+	}
+}
+
 type JournalEventType string
 
 const (
@@ -140,6 +168,11 @@ const (
 	JournalEventRevenueOffset       JournalEventType = "revenue_offset"
 )
 
+// IsRecognitionEvent reports whether the event records earned revenue or offsets it.
+func (t JournalEventType) IsRecognitionEvent() bool {
+	return t == JournalEventRevenueEarned || t == JournalEventRevenueOffset
+}
+
 // RevenueReportGroupBy is a key a revenue report can group journal lines by.
 type RevenueReportGroupBy string
 
@@ -148,6 +181,11 @@ const (
 	RevenueReportGroupByContract RevenueReportGroupBy = "contract_id"
 	RevenueReportGroupByPOB      RevenueReportGroupBy = "pob_id"
 )
+
+// Valid reports whether the key can group revenue report lines.
+func (k RevenueReportGroupBy) Valid() bool {
+	return k == RevenueReportGroupByCustomer || k == RevenueReportGroupByContract || k == RevenueReportGroupByPOB
+}
 
 // MovementCategory groups a rollforward's movements by what changed the balance.
 type MovementCategory string

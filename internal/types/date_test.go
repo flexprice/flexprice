@@ -2891,7 +2891,7 @@ func TestNextBillingDate_FirstPeriodBounds(t *testing.T) {
 			for unit := 1; unit <= 3; unit++ {
 				for day := 0; day < 730; day += 5 {
 					start := time.Date(2024, 1, 1, 10, 37, 0, 0, loc).AddDate(0, 0, day).UTC()
-					onePeriodLater := addMonthsClamped(start.In(loc), unit*monthsPerPeriod(period))
+					onePeriodLater := AddMonthsClamped(start.In(loc), unit*MonthsPerPeriod(period))
 					anchors := []time.Time{CalculateCalendarBillingAnchor(start, period, tz)}
 					for _, offset := range anchorOffsetsDays {
 						if anchor := AdvanceDays(start, offset, tz); !anchor.After(onePeriodLater) {

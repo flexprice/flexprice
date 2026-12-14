@@ -108,16 +108,23 @@ const (
 
 // Billing family metrics.
 const (
-	MetricInvoiceTotal      Metric = "invoice_total"
-	MetricTotalReceivables  Metric = "total_receivables"
-	MetricReceivablesAging  Metric = "receivables_aging"
-	MetricDaysToPay         Metric = "days_to_pay"
-	MetricARPU              Metric = "arpu"
-	MetricARPUPaid          Metric = "arpu_paid"
-	MetricCreditConsumption Metric = "credit_consumption"
-	MetricCreditTopups      Metric = "credit_topups"
-	MetricNetBilling        Metric = "net_billing"
-	MetricActiveCustomers   Metric = "active_customers"
+	MetricInvoiceTotal       Metric = "invoice_total"
+	MetricTotalReceivables   Metric = "total_receivables"
+	MetricReceivablesAging   Metric = "receivables_aging"
+	MetricDaysToPay          Metric = "days_to_pay"
+	MetricARPU               Metric = "arpu"
+	MetricARPUPaid           Metric = "arpu_paid"
+	MetricCreditConsumption  Metric = "credit_consumption"
+	MetricCreditTopups       Metric = "credit_topups"
+	MetricNetBilling         Metric = "net_billing"
+	MetricActiveCustomers    Metric = "active_customers"
+	MetricCheckoutSessions   Metric = "checkout_sessions"
+	MetricCheckoutConversion Metric = "checkout_conversion_rate"
+	MetricPayments           Metric = "payments"
+	MetricPaymentVolume      Metric = "payment_volume"
+	MetricPaymentsCollected  Metric = "payments_collected"
+	MetricPaymentFailures    Metric = "payment_failures"
+	MetricRefunds            Metric = "refunds"
 )
 
 func (m Metric) Validate() error {
@@ -179,6 +186,7 @@ const (
 	ReportCategoryCustomers   ReportCategory = "customers"
 	ReportCategoryCredits     ReportCategory = "credits"
 	ReportCategoryUsage       ReportCategory = "usage"
+	ReportCategoryPayments    ReportCategory = "payments"
 )
 
 // ReportKind is how a report's value behaves over time.
@@ -197,6 +205,8 @@ const (
 	ReportValueTypeMoney ReportValueType = "money"
 	ReportValueTypeCount ReportValueType = "count"
 	ReportValueTypeDays  ReportValueType = "days"
+	// A fraction from 0 to 1.
+	ReportValueTypePercent ReportValueType = "percent"
 )
 
 // ImprovementDirection says which way a report value improves.

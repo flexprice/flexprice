@@ -381,6 +381,8 @@ type GetUsageAnalyticsRequest struct {
 	// json:"-" so it can never be set from an HTTP body — user-facing callers
 	// must not read or write this field.
 	ForceApplyCommitment bool `json:"-" form:"-"`
+	// CustomerID resolves the customer by id, reaching archived ones. Internal-only.
+	CustomerID string `json:"-" form:"-"`
 }
 
 // GetUsageAnalyticsResponse represents the response for the usage analytics API

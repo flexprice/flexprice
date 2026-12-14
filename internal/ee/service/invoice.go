@@ -58,6 +58,7 @@ type InvoiceService interface {
 	CreateSubscriptionInvoice(ctx context.Context, req *dto.CreateSubscriptionInvoiceRequest, paymentParams *dto.PaymentParameters, flowType types.InvoiceFlowType, isDraftSubscription bool) (*dto.InvoiceResponse, *subscription.Subscription, error)
 	CreateDraftInvoiceForSubscription(ctx context.Context, req dto.CreateSubscriptionDraftInvoiceRequest) (*dto.InvoiceResponse, error)
 	ComputeInvoice(ctx context.Context, invoiceID string, req *dto.InvoiceComputeRequest) (*invoice.Invoice, bool, error)
+	GetInvoiceWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error)
 	// GetOrComputeCurrentPeriodDraft gets or creates the subscription's cycle draft for its current
 	// period and computes it. skipped is true when the period is already invoiced or has no charges.
 	GetOrComputeCurrentPeriodDraft(ctx context.Context, sub *subscription.Subscription) (inv *invoice.Invoice, skipped bool, err error)
@@ -591,7 +592,7 @@ func (s *invoiceService) VoidCycleDraft(ctx context.Context, sub *subscription.S
 
 // currentCycleDraft returns the subscription's open cycle draft for its current period, or nil.
 func (s *invoiceService) currentCycleDraft(ctx context.Context, sub *subscription.Subscription) (*invoice.Invoice, error) {
-	draft, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
+	periodInvoice, err := s.InvoiceRepo.GetForPeriod(ctx, sub.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
 		string(types.InvoiceBillingReasonSubscriptionCycle))
 	if ierr.IsNotFound(err) {
 		return nil, nil
@@ -599,10 +600,12 @@ func (s *invoiceService) currentCycleDraft(ctx context.Context, sub *subscriptio
 	if err != nil {
 		return nil, err
 	}
-	if draft.InvoiceStatus != types.InvoiceStatusDraft {
+	// A paused subscription's invoice is SKIPPED mid-period while its active time bills $0, and is still the period's one invoice.
+	skippedWhilePaused := sub.ActivePauseID != nil && periodInvoice.InvoiceStatus == types.InvoiceStatusSkipped
+	if periodInvoice.InvoiceStatus != types.InvoiceStatusDraft && !skippedWhilePaused {
 		return nil, nil
 	}
-	return draft, nil
+	return periodInvoice, nil
 }
 
 func (s *invoiceService) ListOpenCycleDrafts(ctx context.Context, subscriptionID string, startedBefore time.Time) ([]*invoice.Invoice, error) {
@@ -965,6 +968,10 @@ func (s *invoiceService) getInvoiceWithLineItems(ctx context.Context, id string)
 	}
 	inv.LineItems = lineItems
 	return inv, nil
+}
+
+func (s *invoiceService) GetInvoiceWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error) {
+	return s.InvoiceRepo.GetWithoutLineItems(ctx, id)
 }
 
 func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
@@ -2650,6 +2657,10 @@ func (s *invoiceService) SyncInvoiceToZohoBooksIfEnabled(ctx context.Context, in
 		return err
 	}
 
+	if resp.Skipped {
+		return nil
+	}
+
 	s.Logger.Info(ctx, "successfully synced invoice to Zoho Books",
 		"invoice_id", inv.ID,
 		"zoho_invoice_id", resp.ZohoInvoiceID,
@@ -2876,8 +2887,8 @@ func (s *invoiceService) UpdatePaymentStatus(ctx context.Context, id string, sta
 
 // ReconcilePaymentStatus updates the invoice payment status and amounts for payment reconciliation
 // This method bypasses the payment record validation since it's called during payment processing
-func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, status types.PaymentStatus, amount *decimal.Decimal) error {
-	inv, err := s.InvoiceRepo.Get(ctx, id)
+func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, req dto.ReconcilePaymentStatusRequest) error {
+	inv, err := s.InvoiceRepo.Get(ctx, req.InvoiceID)
 	if err != nil {
 		return err
 	}
@@ -2897,29 +2908,29 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 	}
 
 	// Validate the payment status transition
-	if err := s.validatePaymentStatusTransition(inv.PaymentStatus, status); err != nil {
+	if err := s.validatePaymentStatusTransition(inv.PaymentStatus, req.PaymentStatus); err != nil {
 		return err
 	}
 
 	// Validate the request amount
-	if amount != nil && amount.IsNegative() {
+	if req.Amount != nil && req.Amount.IsNegative() {
 		return ierr.NewError("amount must be non-negative").
 			WithHint("amount must be non-negative").
 			Mark(ierr.ErrValidation)
 	}
 
-	now := clock.Now()
-	inv.PaymentStatus = status
+	paidAt := lo.FromPtrOr(req.PaidAt, clock.Now())
+	inv.PaymentStatus = req.PaymentStatus
 
-	switch status {
+	switch req.PaymentStatus {
 	case types.PaymentStatusPending:
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
+		if req.Amount != nil {
+			inv.AmountPaid = inv.AmountPaid.Add(*req.Amount)
 			inv.AmountRemaining = inv.AmountDue.Sub(inv.AmountPaid)
 		}
 	case types.PaymentStatusSucceeded:
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
+		if req.Amount != nil {
+			inv.AmountPaid = inv.AmountPaid.Add(*req.Amount)
 		} else {
 			inv.AmountPaid = inv.AmountDue
 		}
@@ -2933,18 +2944,18 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 			inv.AmountRemaining = inv.AmountDue.Sub(inv.AmountPaid)
 		}
 
-		inv.PaidAt = &now
+		inv.PaidAt = &paidAt
 
 	case types.PaymentStatusOverpaid:
 		// Handle additional payments to an already overpaid invoice
-		if amount != nil {
-			inv.AmountPaid = inv.AmountPaid.Add(*amount)
+		if req.Amount != nil {
+			inv.AmountPaid = inv.AmountPaid.Add(*req.Amount)
 		}
 		// For overpaid invoices, amount_remaining is always 0
 		inv.AmountRemaining = decimal.Zero
 		// Status remains OVERPAID
 		if inv.PaidAt == nil {
-			inv.PaidAt = &now
+			inv.PaidAt = &paidAt
 		}
 	case types.PaymentStatusFailed:
 		// Don't change amount_paid for failed payments
@@ -2956,12 +2967,12 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 		return err
 	}
 
-	ctx = withInvoicePaid(ctx, id, inv.PaymentStatus)
+	ctx = withInvoicePaid(ctx, req.InvoiceID, inv.PaymentStatus)
 	if err := s.InvoiceRepo.Update(ctx, inv); err != nil {
 		return err
 	}
 
-	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+	if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 		if err := s.HandleIncompleteSubscriptionPayment(ctx, inv); err != nil {
 			s.Logger.Error(ctx, "failed to handle subscription invoice payment",
 				"invoice_id", inv.ID,
@@ -2974,7 +2985,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 	if inv.Metadata != nil {
 		if walletTransactionID, ok := inv.Metadata["wallet_transaction_id"]; ok && walletTransactionID != "" {
 			// Only complete the transaction if payment is fully succeeded
-			if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+			if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 				walletService := NewWalletService(s.ServiceParams)
 				if err := walletService.CompletePurchasedCreditTransactionWithRetry(ctx, walletTransactionID, inv.ID); err != nil {
 					s.Logger.Error(ctx, "failed to complete purchased credit transaction",
@@ -2997,7 +3008,7 @@ func (s *invoiceService) ReconcilePaymentStatus(ctx context.Context, id string, 
 	// Invoice is fully paid — dispatch mark-paid to whichever providers are connected.
 	// This is the reconciliation path used by checkout and every payment gateway integration,
 	// separate from ProcessPayment's own invoice-update logic which dispatches independently.
-	if status == types.PaymentStatusSucceeded || status == types.PaymentStatusOverpaid {
+	if req.PaymentStatus == types.PaymentStatusSucceeded || req.PaymentStatus == types.PaymentStatusOverpaid {
 		paymentProcessorService := NewPaymentProcessorService(s.ServiceParams)
 		paymentProcessorService.DispatchMarkPaid(ctx, inv.ID)
 	}
@@ -3453,18 +3464,6 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 
 	for _, record := range invoices {
 		inv := dto.NewInvoiceResponse(record)
-		// For uncomputed subscription drafts, compute inline to get accurate amounts.
-		// Without this, uncomputed drafts have zero AmountRemaining and would be skipped,
-		// understating pending charges and overstating available wallet balance.
-		if inv.InvoiceStatus == types.InvoiceStatusDraft && inv.LastComputedAt == nil {
-			computedInv, _, computeErr := s.ComputeInvoice(ctx, inv.ID, nil)
-			if computeErr != nil {
-				s.Logger.Error(ctx, "failed to compute draft invoice for wallet balance",
-					"invoice_id", inv.ID, "error", computeErr)
-				continue
-			}
-			inv = dto.NewInvoiceResponse(computedInv)
-		}
 
 		// A custom-currency invoice also matches a wallet in that custom currency.
 		inCustomCurrency := inv.CustomCurrency != nil && types.IsMatchingCurrency(inv.CustomCurrency.Code, req.Currency)
@@ -3491,6 +3490,18 @@ func (s *invoiceService) GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.
 
 		if !matchesCurrency {
 			continue
+		}
+
+		// An uncomputed past draft has zero AmountRemaining and would be skipped, overstating the
+		// balance. Computed only here, after the skips above, so a read never computes a draft it drops.
+		if inv.InvoiceStatus == types.InvoiceStatusDraft && inv.LastComputedAt == nil {
+			computedInv, _, computeErr := s.ComputeInvoice(ctx, inv.ID, nil)
+			if computeErr != nil {
+				s.Logger.Error(ctx, "failed to compute draft invoice for wallet balance",
+					"invoice_id", inv.ID, "error", computeErr)
+				continue
+			}
+			inv = dto.NewInvoiceResponse(computedInv)
 		}
 
 		if inv.AmountRemaining.IsZero() {
@@ -5409,6 +5420,9 @@ func (s *invoiceService) UpdateInvoice(ctx context.Context, id string, req dto.U
 			}
 		}
 		if locked.InvoiceStatus == types.InvoiceStatusFinalized && req.ApplyDiscount {
+			if err := s.rejectIfGatedOnEventDeletion(txCtx, locked); err != nil {
+				return err
+			}
 			draft, err := s.voidAndRecreateDraftForEdit(txCtx, locked)
 			if err != nil {
 				return err

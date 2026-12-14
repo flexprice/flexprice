@@ -3,6 +3,7 @@ package zoho
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +33,9 @@ const (
 	zohoPaymentTermsEndOfMonth     = -2
 	zohoPaymentTermsEndOfNextMonth = -3
 )
+
+// ErrNoSyncableLines indicates an invoice that cannot be represented in Zoho.
+var ErrNoSyncableLines = ierr.NewError("invoice has no syncable line items").Mark(ierr.ErrValidation)
 
 type ZohoInvoiceService interface {
 	SyncInvoiceToZoho(ctx context.Context, req ZohoInvoiceSyncRequest) (*ZohoInvoiceSyncResponse, error)
@@ -143,11 +147,19 @@ func (s *InvoiceService) SyncInvoiceToZoho(ctx context.Context, req ZohoInvoiceS
 		}, nil
 	}
 
+	if !slices.ContainsFunc(flexInvoice.LineItems, isSyncableLineItem) {
+		if !flexInvoice.Total.IsZero() {
+			return nil, ErrNoSyncableLines
+		}
+		s.logger.Info(ctx, "Skipping Zoho Books invoice sync with no syncable line items", "invoice_id", req.InvoiceID)
+		return &ZohoInvoiceSyncResponse{Skipped: true}, nil
+	}
+
 	flexCustomer, err := s.customerRepo.Get(ctx, flexInvoice.CustomerID)
 	if err != nil {
 		return nil, err
 	}
-	zohoCustomerID, err := s.customerSvc.GetOrCreateZohoCustomer(ctx, flexCustomer)
+	zohoCustomerID, err := s.customerSvc.GetOrCreateZohoCustomer(ctx, flexCustomer, flexInvoice.Currency)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +221,7 @@ func (s *InvoiceService) buildInvoiceRequest(ctx context.Context, flexInvoice *i
 		return nil, err
 	}
 	if len(lineItems) == 0 {
-		return nil, ierr.NewError("invoice has no syncable line items").Mark(ierr.ErrValidation)
+		return nil, ErrNoSyncableLines
 	}
 
 	reqPayload := &InvoiceCreateRequest{
@@ -243,16 +255,16 @@ func (s *InvoiceService) buildInvoiceRequest(ctx context.Context, flexInvoice *i
 
 	reqPayload.PaymentOptions = s.paymentOptions(ctx, flexInvoice.ID, settings)
 
-	curCode, exchRate, err := s.client.ResolveInvoiceCurrency(ctx, flexInvoice.Currency)
+	currencyID, exchRate, err := s.client.ResolveInvoiceCurrency(ctx, flexInvoice.Currency)
 	if err != nil {
 		return nil, err
 	}
 	s.logger.Info(ctx, "resolved Zoho invoice currency for sync",
 		"invoice_id", flexInvoice.ID,
 		"flexprice_currency", flexInvoice.Currency,
-		"zoho_currency_code", curCode,
+		"zoho_currency_id", currencyID,
 		"zoho_exchange_rate", exchRate)
-	reqPayload.CurrencyCode = curCode
+	reqPayload.CurrencyID = currencyID
 	reqPayload.ExchangeRate = exchRate
 	return reqPayload, nil
 }

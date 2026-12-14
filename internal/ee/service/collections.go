@@ -124,23 +124,13 @@ func (s *collectionsService) GetBoard(ctx context.Context, req *dto.CollectionsB
 	return resp, nil
 }
 
-func isBoardColumn(key types.CollectionsColumnKey) bool {
-	for _, meta := range boardColumns {
-		if meta.key == key {
-			return true
-		}
-	}
-
-	return false
-}
-
 func (s *collectionsService) GetColumn(ctx context.Context, key string, req *dto.CollectionsBoardRequest) (*dto.CollectionsColumnPageResponse, error) {
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
 	column := types.CollectionsColumnKey(key)
-	if !isBoardColumn(column) {
+	if !column.IsBoardColumn() {
 		return nil, ierr.NewErrorf("unknown column %s", key).
 			WithHintf("Column %s does not exist.", key).
 			Mark(ierr.ErrNotFound)

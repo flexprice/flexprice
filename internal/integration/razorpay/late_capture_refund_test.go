@@ -29,16 +29,19 @@ func (grantingLocker) AcquireLock(context.Context, string, time.Duration) (cache
 
 type lateCaptureClient struct {
 	RazorpayClient
-	refunds      int
-	refundStatus string
+	refunds        int
+	refundStatus   string
+	amountRefunded float64
+	refundAmounts  []int64
 }
 
 func (c *lateCaptureClient) FetchPayment(context.Context, string) (map[string]interface{}, error) {
-	return map[string]interface{}{"status": "captured", "refund_status": c.refundStatus}, nil
+	return map[string]interface{}{"status": "captured", "refund_status": c.refundStatus, "amount_refunded": c.amountRefunded}, nil
 }
 
-func (c *lateCaptureClient) RefundPayment(context.Context, string, int64, string) (map[string]interface{}, error) {
+func (c *lateCaptureClient) RefundPayment(_ context.Context, _ string, amountPaise int64, _ string) (map[string]interface{}, error) {
 	c.refunds++
+	c.refundAmounts = append(c.refundAmounts, amountPaise)
 	return map[string]interface{}{"id": "rfnd_1"}, nil
 }
 
@@ -130,4 +133,30 @@ func TestRefundLateCapturedPayment_RepeatKeepsRefundID(t *testing.T) {
 
 	assert.Zero(t, client.refunds)
 	assert.Equal(t, "rfnd_1", payments.metadata["razorpay_refund_id"])
+}
+
+func TestEnsureRefunded(t *testing.T) {
+	tests := []struct {
+		name           string
+		refundStatus   string
+		amountRefunded float64
+		wantAmounts    []int64
+	}{
+		{name: "not refunded refunds full amount", wantAmounts: []int64{10000}},
+		{name: "partially refunded refunds the rest", refundStatus: "partial", amountRefunded: 2500, wantAmounts: []int64{7500}},
+		{name: "partial covering the amount refunds nothing", refundStatus: "partial", amountRefunded: 10000},
+		{name: "fully refunded refunds nothing", refundStatus: "full", amountRefunded: 10000},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &lateCaptureClient{refundStatus: tt.refundStatus, amountRefunded: tt.amountRefunded}
+			svc := &PaymentService{client: client, logger: logger.NewNoopLogger()}
+
+			_, err := svc.EnsureRefunded(context.Background(), "pay_rzp", 10000)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantAmounts, client.refundAmounts)
+		})
+	}
 }

@@ -50,7 +50,9 @@ type JournalEntry struct {
 	// Currency holds the value of the "currency" field.
 	Currency string `json:"currency,omitempty"`
 	// ReversalOf holds the value of the "reversal_of" field.
-	ReversalOf   *string `json:"reversal_of,omitempty"`
+	ReversalOf *string `json:"reversal_of,omitempty"`
+	// EntryStatus holds the value of the "entry_status" field.
+	EntryStatus  string `json:"entry_status,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -59,7 +61,7 @@ func (*JournalEntry) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case journalentry.FieldID, journalentry.FieldTenantID, journalentry.FieldStatus, journalentry.FieldCreatedBy, journalentry.FieldUpdatedBy, journalentry.FieldEnvironmentID, journalentry.FieldEventType, journalentry.FieldSourceEntityType, journalentry.FieldSourceEntityID, journalentry.FieldIdempotencyKey, journalentry.FieldAccountingPeriodID, journalentry.FieldCustomerID, journalentry.FieldContractID, journalentry.FieldCurrency, journalentry.FieldReversalOf:
+		case journalentry.FieldID, journalentry.FieldTenantID, journalentry.FieldStatus, journalentry.FieldCreatedBy, journalentry.FieldUpdatedBy, journalentry.FieldEnvironmentID, journalentry.FieldEventType, journalentry.FieldSourceEntityType, journalentry.FieldSourceEntityID, journalentry.FieldIdempotencyKey, journalentry.FieldAccountingPeriodID, journalentry.FieldCustomerID, journalentry.FieldContractID, journalentry.FieldCurrency, journalentry.FieldReversalOf, journalentry.FieldEntryStatus:
 			values[i] = new(sql.NullString)
 		case journalentry.FieldCreatedAt, journalentry.FieldUpdatedAt, journalentry.FieldBusinessDate:
 			values[i] = new(sql.NullTime)
@@ -189,6 +191,12 @@ func (_m *JournalEntry) assignValues(columns []string, values []any) error {
 				_m.ReversalOf = new(string)
 				*_m.ReversalOf = value.String
 			}
+		case journalentry.FieldEntryStatus:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field entry_status", values[i])
+			} else if value.Valid {
+				_m.EntryStatus = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -281,6 +289,9 @@ func (_m *JournalEntry) String() string {
 		builder.WriteString("reversal_of=")
 		builder.WriteString(*v)
 	}
+	builder.WriteString(", ")
+	builder.WriteString("entry_status=")
+	builder.WriteString(_m.EntryStatus)
 	builder.WriteByte(')')
 	return builder.String()
 }

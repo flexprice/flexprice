@@ -335,3 +335,41 @@ func TestCreateInvoiceRequest_ValidateIssueDate(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateInvoiceRequest_ValidateBillingReason(t *testing.T) {
+	start := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name        string
+		invoiceType types.InvoiceType
+		reason      types.InvoiceBillingReason
+		wantErr     bool
+	}{
+		{name: "subscription without reason", invoiceType: types.InvoiceTypeSubscription, wantErr: true},
+		{name: "subscription create", invoiceType: types.InvoiceTypeSubscription, reason: types.InvoiceBillingReasonSubscriptionCreate},
+		{name: "subscription cycle", invoiceType: types.InvoiceTypeSubscription, reason: types.InvoiceBillingReasonSubscriptionCycle},
+		{name: "one-off without reason", invoiceType: types.InvoiceTypeOneOff},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := CreateInvoiceRequest{
+				CustomerID:    "cust_1",
+				InvoiceType:   tt.invoiceType,
+				BillingReason: tt.reason,
+				Currency:      "usd",
+			}
+			if tt.invoiceType == types.InvoiceTypeSubscription {
+				req.SubscriptionID = lo.ToPtr("subs_1")
+				req.BillingPeriod = lo.ToPtr(string(types.BILLING_PERIOD_QUARTER))
+				req.PeriodStart = &start
+				req.PeriodEnd = &end
+			}
+			err := req.Validate()
+			if tt.wantErr {
+				require.ErrorContains(t, err, "billing_reason is required for subscription invoice")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

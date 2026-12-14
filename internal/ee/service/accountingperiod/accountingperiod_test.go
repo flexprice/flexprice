@@ -87,3 +87,68 @@ func TestGetAccountingPeriods(t *testing.T) {
 		require.True(t, item.PeriodEnd.Equal(item.PeriodStart.AddDate(0, 1, 0)))
 	}
 }
+
+func TestPeriodEnds(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_test")
+	svc := NewAccountingPeriodService(testutil.NewInMemoryAccountingPeriodStore())
+	d := func(y int, m time.Month, day int) time.Time {
+		return time.Date(y, m, day, 0, 0, 0, 0, time.UTC)
+	}
+
+	tests := []struct {
+		name       string
+		first      time.Time
+		today      time.Time
+		openPeriod bool
+		want       []time.Time
+	}{
+		{
+			name:  "closed months only",
+			first: d(2026, 1, 15),
+			today: d(2026, 4, 2),
+			want:  []time.Time{d(2026, 2, 1), d(2026, 3, 1), d(2026, 4, 1)},
+		},
+		{
+			name:       "open period appends today",
+			first:      d(2026, 1, 15),
+			today:      d(2026, 4, 2),
+			openPeriod: true,
+			want:       []time.Time{d(2026, 2, 1), d(2026, 3, 1), d(2026, 4, 1), d(2026, 4, 2)},
+		},
+		{
+			name:       "open period on day 1 does not duplicate boundary",
+			first:      d(2026, 1, 15),
+			today:      d(2026, 4, 1),
+			openPeriod: true,
+			want:       []time.Time{d(2026, 2, 1), d(2026, 3, 1), d(2026, 4, 1)},
+		},
+		{
+			name:  "same month closed returns empty",
+			first: d(2026, 1, 10),
+			today: d(2026, 1, 20),
+			want:  []time.Time{},
+		},
+		{
+			name:       "same month open returns today",
+			first:      d(2026, 1, 10),
+			today:      d(2026, 1, 20),
+			openPeriod: true,
+			want:       []time.Time{d(2026, 1, 20)},
+		},
+		{
+			name:       "today before first returns empty",
+			first:      d(2026, 3, 10),
+			today:      d(2026, 2, 15),
+			openPeriod: true,
+			want:       []time.Time{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := svc.PeriodEnds(ctx, tt.first, tt.today, tt.openPeriod)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

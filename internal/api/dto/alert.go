@@ -10,14 +10,6 @@ import (
 	"github.com/samber/lo"
 )
 
-// allowedAlertSettingsEntityTypes are the entity types this CRUD accepts. AlertEntityType.Validate
-// also allows wallet/feature, which belong to the older AlertLogsService, so we narrow it here.
-var allowedAlertSettingsEntityTypes = []types.AlertEntityType{
-	types.AlertEntityTypeSubscription,
-	types.AlertEntityTypeSubscriptionLineItem,
-	types.AlertEntityTypeGroup,
-}
-
 // CreateAlertSettingsRequest is the body for creating a subscription-, line-item-, or
 // group-level spend alert configuration.
 type CreateAlertSettingsRequest struct {
@@ -50,7 +42,7 @@ func (r *CreateAlertSettingsRequest) Validate() error {
 	if err := r.EntityType.Validate(); err != nil {
 		return err
 	}
-	if !lo.Contains(allowedAlertSettingsEntityTypes, r.EntityType) {
+	if !r.EntityType.SupportsAlertSettings() {
 		return ierr.NewError("invalid entity type for alert settings").
 			WithHint("entity_type must be one of subscription, subscription_line_item, group").
 			WithReportableDetails(map[string]any{
