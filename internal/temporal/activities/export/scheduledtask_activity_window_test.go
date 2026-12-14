@@ -172,3 +172,25 @@ func TestGetScheduledTaskDetails_Destinations(t *testing.T) {
 		})
 	}
 }
+
+func TestDetails_MultiDestinationIgnoresInvalidMirror(t *testing.T) {
+	row := &scheduledtask.ScheduledTask{
+		ID:           "st1",
+		ConnectionID: "c1",
+		Interval:     types.ScheduledTaskIntervalManual,
+		JobConfig:    &types.S3JobConfig{Bucket: "b1", Region: "us-east-1", EndpointURL: "http://bad"},
+		Destinations: []types.ExportDestination{
+			{ConnectionID: "c1", Bucket: "b1", Region: "us-east-1"},
+			{ConnectionID: "c2", Bucket: "b2", Region: "us-east-1"},
+		},
+	}
+	a := newDetailsActivity(t, row)
+
+	got, err := a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{ScheduledTaskID: "st1"})
+	require.NoError(t, err)
+	require.Len(t, got.Destinations, 2)
+
+	row.Destinations = row.Destinations[:1]
+	_, err = a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{ScheduledTaskID: "st1"})
+	require.Error(t, err)
+}

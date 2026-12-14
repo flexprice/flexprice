@@ -57,8 +57,8 @@ func (r destResolver) ForConnectionExport(_ context.Context, id string, _ *types
 
 func TestExportToDestinations(t *testing.T) {
 	dests := []types.ExportDestination{
-		{ConnectionID: "c1", Bucket: "b1", KeyPrefix: "p1"},
-		{ConnectionID: "c2", Bucket: "b2", KeyPrefix: "p2"},
+		{ConnectionID: "c1", Bucket: "b1", Region: "us-east-1", KeyPrefix: "p1"},
+		{ConnectionID: "c2", Bucket: "b2", Region: "us-east-1", KeyPrefix: "p2"},
 	}
 	tests := []struct {
 		name         string

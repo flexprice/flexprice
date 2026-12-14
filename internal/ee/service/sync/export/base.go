@@ -669,6 +669,12 @@ func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.Ex
 	destRequest.JobConfig = dest.JobConfig(request.JobConfig)
 	result.ObjectKey = exportObjectKey(&destRequest, exporter)
 
+	if err := destRequest.JobConfig.Validate(); err != nil {
+		s.logger.Error(ctx, "invalid export destination config", "error", err, "connection_id", dest.ConnectionID)
+		result.Detail = DestinationWriteMessage
+		return result, nil
+	}
+
 	if err := s.checkManagedDestination(destCtx, conn, destRequest.JobConfig); err != nil {
 		s.logger.Error(ctx, "export destination outside managed scope", "error", err, "connection_id", dest.ConnectionID)
 		result.Detail = DestinationWriteMessage

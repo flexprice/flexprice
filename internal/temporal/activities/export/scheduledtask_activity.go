@@ -91,8 +91,14 @@ func (a *ScheduledTaskActivity) GetScheduledTaskDetails(ctx context.Context, inp
 		return nil, temporal.NewNonRetryableApplicationError("invalid export interval", "InvalidInterval", err)
 	}
 
-	// Parse job config
-	jobConfig, err := task.GetS3JobConfig()
+	// Multi-destination tasks validate each destination at upload.
+	var jobConfig *types.S3JobConfig
+	if len(task.ResolvedDestinations()) > 1 && task.JobConfig != nil {
+		task.JobConfig.SetDefaults()
+		jobConfig = task.JobConfig
+	} else {
+		jobConfig, err = task.GetS3JobConfig()
+	}
 	if err != nil {
 		a.logger.Error(ctx, "failed to parse job config", "error", err)
 		return nil, ierr.WithError(err).
