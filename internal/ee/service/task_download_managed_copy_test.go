@@ -43,6 +43,7 @@ type downloadResolver struct {
 	platformErr  error
 	conn         storagetypes.Storage
 	platformCall int
+	platformBkt  string
 	connCall     int
 	connIDs      []string
 	cfgs         []*types.S3JobConfig
@@ -66,7 +67,7 @@ func (r *downloadResolver) ForConnectionExport(_ context.Context, id string, cfg
 }
 func (r *downloadResolver) Provider() storage.Provider { return storage.ProviderS3 }
 func (r *downloadResolver) BucketConfigFor(storage.Purpose) (config.BucketConfig, error) {
-	return config.BucketConfig{}, nil
+	return config.BucketConfig{Bucket: r.platformBkt}, nil
 }
 
 type stubScheduledTaskRepo struct {
@@ -80,14 +81,19 @@ func (r *stubScheduledTaskRepo) Get(context.Context, string) (*scheduledtask.Sch
 
 type stubConnectionRepo struct {
 	connection.Repository
-	gone map[string]bool
+	gone    map[string]bool
+	managed map[string]bool
 }
 
 func (r *stubConnectionRepo) Get(_ context.Context, id string) (*connection.Connection, error) {
 	if r.gone[id] {
 		return nil, ierr.NewError("connection not found").Mark(ierr.ErrNotFound)
 	}
-	return &connection.Connection{ID: id, ProviderType: types.SecretProviderS3}, nil
+	conn := &connection.Connection{ID: id, ProviderType: types.SecretProviderS3}
+	if r.managed[id] {
+		conn.SyncConfig = &types.SyncConfig{Storage: &types.StorageExportConfig{IsFlexpriceManaged: true, Bucket: "platform-bkt"}}
+	}
+	return conn, nil
 }
 
 type downloadFixture struct {
@@ -394,4 +400,74 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotConnectionGone() {
 	s.Require().True(ierr.IsNotFound(err), "got %v", err)
 	s.Require().Contains(err.Error(), "expired or was removed")
 	s.Require().Equal(0, f.resolver.connCall)
+}
+
+func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotBeatsCurrentHostedMode() {
+	f := s.snapshotFixture("t4", nil,
+		snapshotDelivery("conn_1", "a/run.csv", types.ExportDeliveryStatusDelivered, "us-east-1"),
+	)
+	st := managedScheduledTask("platform-bkt")
+	f.svc.(*taskService).ScheduledTaskRepo = &stubScheduledTaskRepo{st: st}
+
+	url, err := f.svc.GenerateDownloadURL(f.ctx, "t4")
+	s.Require().NoError(err)
+	s.Require().Equal("https://fake/a/run.csv", url)
+	s.Require().Equal([]string{"conn_1"}, f.resolver.connIDs)
+	s.Require().Equal(0, f.resolver.platformCall)
+}
+
+func (s *TaskServiceSuite) TestDownload_HostedRunAfterSwitchToCustomerConnection() {
+	st := &scheduledtask.ScheduledTask{
+		ID:           "sched_1",
+		ConnectionID: "conn_1",
+		JobConfig:    &types.S3JobConfig{Bucket: "cust-bkt", Region: "us-east-1"},
+	}
+	f := s.newDownloadFixture(st, exportTask("t5", ""))
+	f.resolver.platformBkt = "platform-bkt"
+	s.setFileURL(f, "t5", "s3://platform-bkt/"+f.prefix+"sched_1/run.csv")
+
+	url, err := f.svc.GenerateDownloadURL(f.ctx, "t5")
+	s.Require().NoError(err)
+	s.Require().Equal("https://fake/"+f.prefix+"sched_1/run.csv", url)
+	s.Require().Equal(1, f.resolver.platformCall)
+	s.Require().Equal(0, f.resolver.connCall)
+}
+
+func (s *TaskServiceSuite) TestGenerateDownloadURL_ManagedSnapshotContainment() {
+	cases := map[string]struct {
+		key     string
+		bucket  string
+		wantErr bool
+	}{
+		"inside tenant scope": {key: "", bucket: "platform-bkt"},
+		"other tenant":        {key: "exports/other/env/sched_1/run.csv", bucket: "platform-bkt", wantErr: true},
+		"other bucket":        {key: "", bucket: "cust-bkt", wantErr: true},
+	}
+	for name, tc := range cases {
+		s.Run(name, func() {
+			id := "t_" + strings.ReplaceAll(name, " ", "_")
+			st := managedScheduledTask("platform-bkt")
+			prefix := "exports/" + types.GetTenantID(s.GetContext()) + "/env_test/"
+			key := tc.key
+			if key == "" {
+				key = prefix + "sched_1/run.csv"
+			}
+			d := types.NewDestinationDelivery(types.ExportDestination{
+				ConnectionID: "conn_1", Provider: types.SecretProviderS3, Bucket: tc.bucket,
+			}, key, types.ExportDeliveryStatusDelivered, "", time.Now())
+			tk := exportTask(id, "s3://"+tc.bucket+"/"+key)
+			tk.Metadata = map[string]interface{}{"deliveries": []types.ExportDelivery{d}}
+			f := s.newDownloadFixture(st, tk)
+			f.svc.(*taskService).ConnectionRepo = &stubConnectionRepo{managed: map[string]bool{"conn_1": true}}
+
+			_, err := f.svc.GenerateDownloadURL(f.ctx, id)
+			if tc.wantErr {
+				s.Require().Error(err)
+				s.Require().True(ierr.IsValidation(err), "got %v", err)
+				s.Require().Equal(0, f.resolver.connCall)
+				return
+			}
+			s.Require().NoError(err)
+		})
+	}
 }

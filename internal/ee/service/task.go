@@ -1280,12 +1280,12 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 		return "", err
 	}
 
-	if scheduledTask.IsManagedCopy() {
-		return s.presignManagedCopy(ctx, t, scheduledTask, bucket, key)
-	}
-
 	if snapshots := deliverySnapshots(t); len(snapshots) > 0 {
 		return s.presignDelivered(ctx, t, scheduledTask, snapshots)
+	}
+
+	if s.isManagedRunFile(scheduledTask, bucket) {
+		return s.presignManagedCopy(ctx, t, scheduledTask, bucket, key)
 	}
 
 	if scheduledTask.ConnectionID == "" {
@@ -1389,6 +1389,15 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 	return url, nil
 }
 
+// isManagedRunFile routes by the run's own file URL, not the export's current mode.
+func (s *taskService) isManagedRunFile(st *scheduledtask.ScheduledTask, bucket string) bool {
+	if st.IsManagedCopy() {
+		return true
+	}
+	platform, err := s.StorageResolver.BucketConfigFor(storage.PurposeExport)
+	return err == nil && platform.Bucket != "" && bucket == platform.Bucket
+}
+
 // deliverySnapshots returns deliveries with a destination.
 func deliverySnapshots(t *task.Task) []types.ExportDelivery {
 	raw, ok := t.Metadata["deliveries"]
@@ -1429,6 +1438,10 @@ func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *sc
 			return "", err
 		}
 
+		if err := s.checkManagedSnapshot(ctx, conn, d); err != nil {
+			return "", err
+		}
+
 		scopedCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToConnection(ctx, conn.ID, conn.ProviderType)
 		if err != nil {
 			return "", err
@@ -1461,12 +1474,43 @@ func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *sc
 		Mark(ierr.ErrNotFound)
 }
 
+func (s *taskService) isManagedBucket(st *scheduledtask.ScheduledTask, bucket string) bool {
+	if st.IsManagedCopy() {
+		return st.JobConfig != nil && bucket == st.JobConfig.Bucket
+	}
+	platform, err := s.StorageResolver.BucketConfigFor(storage.PurposeExport)
+	return err == nil && platform.Bucket != "" && bucket == platform.Bucket
+}
+
+// checkManagedSnapshot pins a managed connection's file to its tenant scope.
+func (s *taskService) checkManagedSnapshot(ctx context.Context, conn *connection.Connection, d types.ExportDelivery) error {
+	if conn.SyncConfig == nil || conn.SyncConfig.Storage == nil || !conn.SyncConfig.Storage.IsFlexpriceManaged {
+		return nil
+	}
+
+	expected := s.Config.FlexpriceS3Exports.Bucket
+	if conn.ProviderType == types.SecretProviderGCS {
+		expected = s.Config.FlexpriceGCSExports.Bucket
+	}
+	if conn.SyncConfig.Storage.Bucket != "" {
+		expected = conn.SyncConfig.Storage.Bucket
+	}
+
+	inScope := storage.InManagedScope(types.GetTenantID(ctx), types.GetEnvironmentID(ctx), d.ObjectKey)
+	if expected == "" || d.Destination.Bucket != expected || !inScope {
+		return ierr.NewError("managed export destination mismatch").
+			WithHint("File does not match the Flexprice export bucket or tenant prefix").
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
 // Presigns a Flexprice-bucket run file.
 func (s *taskService) presignManagedCopy(ctx context.Context, t *task.Task, st *scheduledtask.ScheduledTask, bucket, key string) (string, error) {
 	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	prefix := storage.ManagedExportPrefix(tenantID, envID)
 	if tenantID == "" || envID == "" || t.TaskType != types.TaskTypeExport ||
-		st.JobConfig == nil || bucket != st.JobConfig.Bucket ||
+		!s.isManagedBucket(st, bucket) ||
 		!storage.IsCleanKey(key) || !strings.HasPrefix(key, prefix) {
 		s.Logger.Info(ctx, "managed export file check failed", "task_id", t.ID, "bucket", bucket)
 		return "", ierr.NewError("file does not belong to this export").
