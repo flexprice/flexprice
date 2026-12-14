@@ -70,7 +70,7 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 			return err
 		}
 
-		t, err := s.TenantRepo.GetByID(ctx, tenantID)
+		t, err := s.TenantRepo.GetForUpdate(ctx, tenantID)
 		if err != nil {
 			return err
 		}
@@ -326,13 +326,53 @@ func targetStatus(current types.TenantInternalStatus, sub *remoteSubscription, n
 func (s *selfBillingService) updateTenantStatus(ctx context.Context, t *tenant.Tenant, sub *remoteSubscription) (types.TenantInternalStatus, error) {
 	ctx = types.SetTenantID(ctx, t.ID)
 
-	next, reason := targetStatus(t.InternalStatus, sub, clock.Now())
-	if next != t.InternalStatus {
-		updated := tenant.NewBuilder(t).WithInternalStatus(next).Build()
-		if err := s.TenantRepo.Update(ctx, updated); err != nil {
-			return "", err
+	var (
+		current *tenant.Tenant
+		next    types.TenantInternalStatus
+		reason  suspensionReason
+		changed bool
+	)
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		// Serialize with SetTenantStatus and bypass L1/L2 cache so a stale read never suspends an activated tenant.
+		if err := s.DB.LockWithWait(txCtx, postgres.LockRequest{Key: "tenant_status:" + t.ID}); err != nil {
+			return err
 		}
-		s.Logger.Info(ctx, "self-billing tenant status updated", "tenant_id", t.ID, "from", t.InternalStatus, "to", next, "reason", reason)
+
+		fresh, err := s.TenantRepo.GetForUpdate(txCtx, t.ID)
+		if err != nil {
+			return err
+		}
+		current = fresh
+		next, reason = targetStatus(fresh.InternalStatus, sub, clock.Now())
+		if next == fresh.InternalStatus {
+			return nil
+		}
+
+		// Re-read Cloud under the lock before transitioning from an earlier snapshot so a concurrent
+		// admin suspension or trial restart is never overwritten with stale remote state.
+		latest, err := s.client.LatestSubscription(txCtx, s.extID(t.ID))
+		if err != nil {
+			return err
+		}
+		sub = latest
+		next, reason = targetStatus(fresh.InternalStatus, sub, clock.Now())
+		if next == fresh.InternalStatus {
+			return nil
+		}
+
+		updated := tenant.NewBuilder(fresh).WithInternalStatus(next).Build()
+		if err := s.TenantRepo.Update(txCtx, updated); err != nil {
+			return err
+		}
+		changed = true
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	if changed {
+		s.Logger.Info(ctx, "self-billing tenant status updated", "tenant_id", current.ID, "from", current.InternalStatus, "to", next, "reason", reason)
 
 		event := alertTenantSuspended
 		if next == types.TenantInternalStatusActive {
@@ -340,10 +380,10 @@ func (s *selfBillingService) updateTenantStatus(ctx context.Context, t *tenant.T
 		}
 		s.notify(ctx, alert{
 			Event:      event,
-			TenantID:   t.ID,
-			TenantName: t.Name,
-			Email:      t.BillingDetails.Email,
-			FromStatus: t.InternalStatus,
+			TenantID:   current.ID,
+			TenantName: current.Name,
+			Email:      current.BillingDetails.Email,
+			FromStatus: current.InternalStatus,
 			ToStatus:   next,
 			Reason:     reason,
 		})
@@ -355,7 +395,7 @@ func (s *selfBillingService) updateTenantStatus(ctx context.Context, t *tenant.T
 
 	// A bought plan replaces the trial; one still running would otherwise end into an invoice.
 	if sub != nil && sub.status == types.SubscriptionStatusActive {
-		if err := s.client.EndTrials(ctx, s.extID(t.ID)); err != nil {
+		if err := s.client.EndTrials(ctx, s.extID(current.ID)); err != nil {
 			return "", err
 		}
 	}
