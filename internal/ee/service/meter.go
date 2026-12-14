@@ -163,23 +163,9 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 		return nil, err
 	}
 
-	// Fetch the existing meter
-	existingMeter, err := s.meterRepo.GetMeter(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-
-	// Merge filters
-	mergedFilters := mergeFilters(existingMeter.Filters, filters)
-
-	// Update only the filters field in the database
-	if err := s.meterRepo.UpdateMeter(ctx, id, mergedFilters); err != nil {
-		return nil, err
-	}
-
-	// Return the updated meter object
-	existingMeter.Filters = mergedFilters
-	return existingMeter, nil
+	return s.meterRepo.UpdateFilters(ctx, id, func(current []meter.Filter) []meter.Filter {
+		return mergeFilters(current, filters)
+	})
 }
 
 func mergeFilters(existing, additions []meter.Filter) []meter.Filter {

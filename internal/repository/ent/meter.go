@@ -5,13 +5,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/clock"
-
+	"entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/meter"
+	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/clock"
 	domainMeter "github.com/flexprice/flexprice/internal/domain/meter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -355,55 +356,51 @@ func (r *meterRepository) DisableMeter(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *meterRepository) UpdateMeter(ctx context.Context, id string, filters []domainMeter.Filter) error {
-	span := StartRepositorySpan(ctx, "meter", "update", map[string]interface{}{
-		"meter_id": id,
-	})
+func (r *meterRepository) UpdateFilters(ctx context.Context, id string, merge func([]domainMeter.Filter) []domainMeter.Filter) (*domainMeter.Meter, error) {
+	span := StartRepositorySpan(ctx, "meter", "update_filters", map[string]interface{}{"meter_id": id})
 	defer FinishSpan(span)
 
-	client := r.client.Writer(ctx)
-
-	r.logger.Debug(ctx, "updating meter",
-		"meter_id", id,
-		"tenant_id", types.GetTenantID(ctx),
-	)
-
-	m := &domainMeter.Meter{Filters: filters}
-	updated, err := client.Meter.UpdateOneID(id).
-		Where(
-			meter.TenantID(types.GetTenantID(ctx)),
-			meter.EnvironmentID(types.GetEnvironmentID(ctx)),
-		).
-		SetFilters(m.ToEntFilters()).
-		SetUpdatedAt(clock.Now()).
-		SetUpdatedBy(types.GetUserID(ctx)).
-		Save(ctx)
-
+	var updated *ent.Meter
+	err := r.client.WithTx(ctx, func(txCtx context.Context) error {
+		client := r.client.Writer(txCtx)
+		scope := []predicate.Meter{
+			meter.TenantID(types.GetTenantID(txCtx)),
+			meter.EnvironmentID(types.GetEnvironmentID(txCtx)),
+			meter.StatusEQ(string(types.StatusPublished)),
+		}
+		// A delayed cache fill can contain filters from before the last append.
+		row, err := client.Meter.Query().Where(scope...).Where(
+			meter.ID(id),
+			func(s *sql.Selector) { s.ForUpdate() },
+		).Only(txCtx)
+		if err != nil {
+			return err
+		}
+		current := domainMeter.FromEnt(row)
+		current.Filters = merge(current.Filters)
+		updated, err = client.Meter.UpdateOneID(id).Where(scope...).
+			SetFilters(current.ToEntFilters()).
+			SetUpdatedAt(clock.Now()).
+			SetUpdatedBy(types.GetUserID(txCtx)).
+			Save(txCtx)
+		if err != nil {
+			return err
+		}
+		r.invalidateCache(txCtx, id, updated.EventName)
+		return nil
+	})
 	if err != nil {
 		SetSpanError(span, err)
 		if ent.IsNotFound(err) {
-			return ierr.WithError(err).
-				WithMessage("meter not found").
-				WithHint("Meter not found").
-				WithReportableDetails(map[string]any{
-					"meter_id":  id,
-					"tenant_id": types.GetTenantID(ctx),
-				}).
-				Mark(ierr.ErrNotFound)
+			return nil, ierr.WithError(err).WithHint("Meter not found").
+				WithReportableDetails(map[string]any{"meter_id": id}).Mark(ierr.ErrNotFound)
 		}
-		return ierr.WithError(err).
-			WithMessage("failed to update meter").
-			WithHint("Failed to update meter").
-			WithReportableDetails(map[string]any{
-				"meter_id":  id,
-				"tenant_id": types.GetTenantID(ctx),
-			}).
-			Mark(ierr.ErrDatabase)
+		return nil, ierr.WithError(err).WithHint("Failed to update meter filters").
+			WithReportableDetails(map[string]any{"meter_id": id}).Mark(ierr.ErrDatabase)
 	}
 
 	SetSpanSuccess(span)
-	r.invalidateCache(ctx, id, updated.EventName)
-	return nil
+	return domainMeter.FromEnt(updated), nil
 }
 
 // Query option methods

@@ -4,9 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/cache"
+	domainMeter "github.com/flexprice/flexprice/internal/domain/meter"
+	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -39,4 +42,49 @@ func TestMeterCacheInvalidation(t *testing.T) {
 			require.Contains(t, shared.store, other)
 		})
 	}
+}
+
+func TestMeterUpdateFiltersLocksCurrentRow(t *testing.T) {
+	db := newRealPostgresTestClient(t)
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "meter-test"), "sandbox")
+	shared := newFakeRedisCache()
+	repo := NewMeterRepository(db, logger.NewNoopLogger(), shared)
+	m := &domainMeter.Meter{
+		ID:          types.GenerateUUIDWithPrefix("meter"),
+		Name:        "Requests",
+		EventName:   "request",
+		Aggregation: domainMeter.Aggregation{Type: types.AggregationCount},
+		ResetUsage:  types.ResetUsageBillingPeriod,
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+		Filters:     []domainMeter.Filter{{Key: "account", Values: []string{"staff"}, Exclude: true}},
+	}
+	require.NoError(t, repo.CreateMeter(ctx, m))
+	t.Cleanup(func() {
+		_, err := db.Writer(ctx).ExecContext(ctx,
+			"DELETE FROM meters WHERE id = $1 AND tenant_id = $2 AND environment_id = $3",
+			m.ID, m.TenantID, m.EnvironmentID)
+		require.NoError(t, err)
+	})
+
+	// Simulate a delayed cache fill from before "staff" was added.
+	key := cache.GenerateKey(ctx, cache.PrefixMeter, m.ID)
+	shared.Set(ctx, key, &domainMeter.Meter{ID: m.ID}, 0)
+	addition := domainMeter.Filter{Key: "region", Values: []string{"us"}}
+	var lockErr error
+	updated, err := repo.UpdateFilters(ctx, m.ID, func(filters []domainMeter.Filter) []domainMeter.Filter {
+		// A second connection must be unable to acquire the row during the merge.
+		_, lockErr = db.Writer(ctx).ExecContext(ctx,
+			"SELECT id FROM meters WHERE id = $1 AND tenant_id = $2 AND environment_id = $3 FOR UPDATE NOWAIT",
+			m.ID, m.TenantID, m.EnvironmentID)
+		return append(filters, addition)
+	})
+	require.NoError(t, err)
+	var pgErr *pq.Error
+	require.ErrorAs(t, lockErr, &pgErr)
+	require.Equal(t, "lock_not_available", pgErr.Code.Name())
+	require.NotContains(t, shared.store, key)
+	stored, err := repo.GetMeter(ctx, m.ID)
+	require.NoError(t, err)
+	require.Equal(t, append(m.Filters, addition), stored.Filters)
+	require.Equal(t, stored.Filters, updated.Filters)
 }

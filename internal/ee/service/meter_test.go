@@ -5,7 +5,6 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -320,12 +319,22 @@ func (s *MeterServiceSuite) TestDisableMeter() {
 
 func (s *MeterServiceSuite) TestUpdateMeter() {
 	testMeter := &meter.Meter{
-		ID:      "test-meter-id",
-		Name:    "Test Meter",
-		Filters: []meter.Filter{{Key: "status", Values: []string{"active"}}},
+		ID:        "test-meter-id",
+		BaseModel: types.GetDefaultBaseModel(s.ctx),
+		Name:      "Test Meter",
+		Filters:   []meter.Filter{{Key: "status", Values: []string{"active"}}},
 	}
 	err := s.store.CreateMeter(s.ctx, testMeter)
-	s.NoError(err)
+	s.Require().NoError(err)
+	s.Require().NoError(s.store.CreateMeter(s.ctx, &meter.Meter{
+		ID:        "repeated",
+		BaseModel: types.GetDefaultBaseModel(s.ctx),
+		Filters: []meter.Filter{
+			{Key: "region", Values: []string{"us", "eu"}},
+			{Key: "region", Values: []string{"us"}},
+			{Key: "region", Values: []string{"test"}, Exclude: true},
+		},
+	}))
 
 	testCases := []struct {
 		name            string
@@ -334,6 +343,16 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 		expectedError   bool
 		expectedFilters []meter.Filter
 	}{
+		{
+			name:    "extend every matching inclusion",
+			id:      "repeated",
+			filters: []meter.Filter{{Key: "region", Values: []string{"ca"}}},
+			expectedFilters: []meter.Filter{
+				{Key: "region", Values: []string{"us", "eu", "ca"}},
+				{Key: "region", Values: []string{"us", "ca"}},
+				{Key: "region", Values: []string{"test"}, Exclude: true},
+			},
+		},
 		{
 			name:          "add_new_filter",
 			id:            "test-meter-id",
@@ -401,38 +420,13 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 				s.Error(err)
 				return
 			}
-			s.NoError(err)
-			s.NotNil(meter)
+			s.Require().NoError(err)
+			s.Equal(tc.expectedFilters, meter.Filters)
 
 			updatedMeter, err := s.store.GetMeter(s.ctx, tc.id)
 			s.NoError(err)
 
-			// Sort filters before comparison
-			sortFilters(tc.expectedFilters)
-			sortFilters(updatedMeter.Filters)
-
 			s.Equal(tc.expectedFilters, updatedMeter.Filters)
 		})
 	}
-}
-
-// Helper function to sort Filters by Key
-func sortFilters(filters []meter.Filter) {
-	sort.Slice(filters, func(i, j int) bool {
-		return filters[i].Key < filters[j].Key
-	})
-}
-
-func TestMergeFiltersExtendsEveryInclusion(t *testing.T) {
-	existing := []meter.Filter{
-		{Key: "region", Values: []string{"us", "eu"}},
-		{Key: "region", Values: []string{"us"}},
-		{Key: "region", Values: []string{"test"}, Exclude: true},
-	}
-	additions := []meter.Filter{{Key: "region", Values: []string{"ca"}}}
-	merged := mergeFilters(existing, additions)
-	require.Equal(t, []string{"us", "eu", "ca"}, merged[0].Values)
-	require.Equal(t, []string{"us", "ca"}, merged[1].Values)
-	require.Equal(t, existing[2], merged[2])
-	require.Equal(t, merged, mergeFilters(merged, additions))
 }
