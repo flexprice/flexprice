@@ -379,7 +379,7 @@ func (s *invoiceService) CreateEmptyDraftInvoice(ctx context.Context, req dto.Cr
 	}
 
 	if resp.InvoiceStatus == types.InvoiceStatusFinalized {
-		notifyInvoiceFinalized(ctx, s.ServiceParams, resp.ID)
+		notifyInvoiceFinalized(ctx, s.ServiceParams, resp.ID, resp.CustomerID)
 	}
 
 	return resp, nil
@@ -1680,7 +1680,7 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 	}
 	recordInvoiceTransition(ctx, inv)
 
-	notifyInvoiceFinalized(ctx, s.ServiceParams, inv.ID)
+	notifyInvoiceFinalized(ctx, s.ServiceParams, inv.ID, inv.CustomerID)
 
 	if inv.PaymentStatus == types.PaymentStatusSucceeded {
 		if err := s.HandleIncompleteSubscriptionPayment(ctx, inv); err != nil {
@@ -2069,7 +2069,7 @@ func (s *invoiceService) VoidInvoice(ctx context.Context, id string, req dto.Inv
 			"invoice_number", lo.FromPtr(inv.InvoiceNumber))
 	}
 
-	notifyInvoiceVoided(ctx, s.ServiceParams, inv.ID)
+	notifyInvoiceVoided(ctx, s.ServiceParams, inv.ID, inv.CustomerID)
 
 	return inv, nil
 }

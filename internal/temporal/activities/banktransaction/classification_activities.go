@@ -61,6 +61,21 @@ func (a *ClassificationActivities) ClassifyBankStatement(ctx context.Context, in
 	return nil
 }
 
+// RematchBankTransactions matches the customers' pending lines again after their invoices changed.
+func (a *ClassificationActivities) RematchBankTransactions(ctx context.Context, input models.BankTransactionRematchWorkflowInput) error {
+	if err := input.Validate(); err != nil {
+		return temporal.NewNonRetryableApplicationError(reason(err), errTypeBankTransactionClassification, err)
+	}
+	ctx = withScope(ctx, input.TenantID, input.EnvironmentID, "")
+	defer heartbeat.Start(ctx, heartbeatInterval)()
+
+	if err := a.matching.RematchCustomers(ctx, input.CustomerIDs); err != nil {
+		a.logger.Error(ctx, "RematchBankTransactions activity failed", "error", err, "customers", len(input.CustomerIDs))
+		return classificationError(err)
+	}
+	return nil
+}
+
 func withScope(ctx context.Context, tenantID, environmentID, userID string) context.Context {
 	ctx = types.SetTenantID(ctx, tenantID)
 	ctx = types.SetEnvironmentID(ctx, environmentID)

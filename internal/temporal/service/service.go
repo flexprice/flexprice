@@ -175,6 +175,25 @@ func (s *temporalService) SignalWorkflow(ctx context.Context, workflowID, runID,
 	return s.client.SignalWorkflow(ctx, workflowID, runID, signalName, arg)
 }
 
+// SignalWithStartWorkflow implements TemporalService
+func (s *temporalService) SignalWithStartWorkflow(ctx context.Context, signalName string, signalArg interface{}, options models.StartWorkflowOptions, workflow types.TemporalWorkflowType, args ...interface{}) (models.WorkflowRun, error) {
+	if err := s.validateTenantContext(ctx); err != nil {
+		return nil, err
+	}
+	if err := workflow.Validate(); err != nil {
+		return nil, errors.WithError(err).
+			WithHint("Invalid workflow type provided").
+			Mark(errors.ErrValidation)
+	}
+	if options.ID == "" || signalName == "" {
+		return nil, errors.NewError("workflow ID and signal name are required").
+			WithHint("Workflow ID and signal name cannot be empty").
+			Mark(errors.ErrValidation)
+	}
+
+	return s.client.SignalWithStartWorkflow(ctx, signalName, signalArg, options, workflow, args...)
+}
+
 // QueryWorkflow implements TemporalService
 func (s *temporalService) QueryWorkflow(ctx context.Context, workflowID, runID, queryType string, args ...interface{}) (interface{}, error) {
 	// Validate context and inputs

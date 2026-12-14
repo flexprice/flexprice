@@ -660,6 +660,7 @@ func buildWorkerConfig(
 			workflows.BillingEntityEnableWorkflow,
 			workflows.UsageAlertWorkflow,
 			workflows.BankStatementClassificationWorkflow,
+			workflows.BankTransactionRematchWorkflow,
 		)
 		activitiesList = append(activitiesList,
 			customerActivities.CreateCustomerActivity,
@@ -678,6 +679,7 @@ func buildWorkerConfig(
 			alertActs.WalletAlertsActivity,
 			bankClassificationActivities.IdentifyBankStatementLines,
 			bankClassificationActivities.ClassifyBankStatement,
+			bankClassificationActivities.RematchBankTransactions,
 		)
 	case types.TemporalTaskQueueReprocessEvents:
 		workflowsList = append(workflowsList,

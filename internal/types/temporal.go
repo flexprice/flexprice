@@ -75,6 +75,7 @@ const (
 	TemporalEnvironmentCloneWorkflow                       TemporalWorkflowType = "EnvironmentCloneWorkflow"
 	TemporalBillingEntityEnableWorkflow                    TemporalWorkflowType = "BillingEntityEnableWorkflow"
 	TemporalBankStatementClassificationWorkflow            TemporalWorkflowType = "BankStatementClassificationWorkflow"
+	TemporalBankTransactionRematchWorkflow                 TemporalWorkflowType = "BankTransactionRematchWorkflow"
 	TemporalExecuteExportWorkflow                          TemporalWorkflowType = "ExecuteExportWorkflow"
 	TemporalFinalizeDraftInvoiceWorkflow                   TemporalWorkflowType = "FinalizeDraftInvoiceWorkflow"
 	TemporalHubSpotDealSyncWorkflow                        TemporalWorkflowType = "HubSpotDealSyncWorkflow"
@@ -155,6 +156,8 @@ var workflowTypesExcludedFromTrackingCore = []TemporalWorkflowType{
 	// from tracking to avoid ballooning workflow_execution rows. Bring back into tracking
 	// if observability beyond Temporal UI is needed.
 	TemporalUsageAlertWorkflow,
+	// One run per environment while invoices change; Temporal UI is enough.
+	TemporalBankTransactionRematchWorkflow,
 }
 
 // WorkflowTypesExcludedFromTracking are workflow types that are not persisted to the
@@ -187,6 +190,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalEnvironmentCloneWorkflow,
 		TemporalBillingEntityEnableWorkflow,
 		TemporalBankStatementClassificationWorkflow,
+		TemporalBankTransactionRematchWorkflow,
 		TemporalExecuteExportWorkflow,
 		TemporalFinalizeDraftInvoiceWorkflow,
 		TemporalHubSpotDealSyncWorkflow,
@@ -263,7 +267,7 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 		return TemporalTaskQueueSubscription
 	case TemporalProcessInvoiceWorkflow, TemporalFinalizeDraftInvoiceWorkflow, TemporalScheduleDraftFinalizationWorkflow, TemporalComputeInvoiceWorkflow, TemporalDraftAndComputeSubscriptionInvoiceWorkflow:
 		return TemporalTaskQueueInvoice
-	case TemporalCustomerOnboardingWorkflow, TemporalPrepareProcessedEventsWorkflow, TemporalEnvironmentCloneWorkflow, TemporalUsageAlertWorkflow, TemporalBillingEntityEnableWorkflow, TemporalBankStatementClassificationWorkflow:
+	case TemporalCustomerOnboardingWorkflow, TemporalPrepareProcessedEventsWorkflow, TemporalEnvironmentCloneWorkflow, TemporalUsageAlertWorkflow, TemporalBillingEntityEnableWorkflow, TemporalBankStatementClassificationWorkflow, TemporalBankTransactionRematchWorkflow:
 		return TemporalTaskQueueWorkflows
 	case TemporalReprocessRawEventsWorkflow, TemporalReplayDLQWorkflow:
 		return TemporalTaskQueueReprocessEvents
@@ -353,6 +357,7 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 			TemporalUsageAlertWorkflow,
 			TemporalBillingEntityEnableWorkflow,
 			TemporalBankStatementClassificationWorkflow,
+			TemporalBankTransactionRematchWorkflow,
 		}
 	case TemporalTaskQueueReprocessEvents:
 		return []TemporalWorkflowType{
