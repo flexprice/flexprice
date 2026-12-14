@@ -37,7 +37,7 @@ type billingClient interface {
 	// EndTrials cancels the customer's self-serve trials without an invoice, voiding the invoice of one that already ended unpaid.
 	EndTrials(ctx context.Context, extID string) error
 
-	// ActivateTrial ends a trialing subscription immediately on its current plan without a checkout.
+	// ActivateTrial ends a trialing subscription immediately on its current plan without a checkout and marks it active.
 	ActivateTrial(ctx context.Context, subscriptionID string) error
 
 	// CancelSubscription immediately cancels a subscription without generating a final invoice.
