@@ -53,8 +53,8 @@ func insertBankLine(t *testing.T, f *reminderFixture, ctx context.Context, l ban
 	require.NoError(t, err)
 }
 
-// CreateBulk saves more lines than one insert can bind, in batches of one transaction: a duplicate in the last batch
-// saves none of them.
+// CreateBulk saves more lines than one insert can bind, in batches of one transaction, scoped to the tenant and
+// environment in ctx: a duplicate in the last batch saves none of them. An archived line cannot be updated.
 func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	f := pinnedFixture(t)
 	t.Cleanup(func() {
@@ -75,9 +75,10 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 			ValueDate:            f.asOf,
 			Source:               types.BankTransactionSourceStatementUpload,
 			ReconciliationStatus: types.BankTransactionStatusPending,
-			EnvironmentID:        types.GetEnvironmentID(f.ctx),
+			EnvironmentID:        "env_from_the_row",
 			BaseModel:            types.GetDefaultBaseModel(f.ctx),
 		}
+		lines[i].TenantID = "tenant_from_the_row"
 	}
 	count := func() int {
 		_, total, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: types.NewDefaultQueryFilter()})
@@ -93,6 +94,10 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 
 	require.NoError(t, repo.CreateBulk(f.ctx, lines))
 	require.Equal(t, len(lines), count())
+
+	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE bank_transactions SET status = 'archived' WHERE id = $1`, lines[0].ID)
+	require.NoError(t, err)
+	require.True(t, ierr.IsNotFound(repo.Update(f.ctx, lines[0])), "an archived line is not updated")
 }
 
 // The statement-file list groups by file with its first name, the file filter keeps only those files' lines, and the
@@ -228,10 +233,12 @@ func TestTransactionSearch(t *testing.T) {
 		idempotency_key, file_sha256, file_name, amount, currency, value_date, reconciliation_status, narration, customer_id, split)
 		VALUES ($1,$2,$3,'published',now(),now(),$4,'srch','srch.csv',5000000,'inr',now(),'PENDING','NEFT CR',$5,$6::jsonb),
 		       ($7,$2,$3,'published',now(),now(),$8,'srch','srch.csv',123,'inr',now(),'PENDING','NEFT CR',$9,NULL),
-		       ($10,$2,$3,'published',now(),now(),$11,'srch','srch.csv',50685.60,'inr',now(),'PENDING','IMPS CR',NULL,NULL)`,
+		       ($10,$2,$3,'published',now(),now(),$11,'srch','srch.csv',50685.60,'inr',now(),'PENDING','IMPS CR',NULL,NULL),
+		       ($12,$2,$3,'published',now(),now(),$13,'srch','srch.csv',7,'inr',now(),'CONFIRMED','RTGS CR',NULL,'{"lines":null,"written_off_amount":"7"}'::jsonb)`,
 		lineID, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "key_"+lineID, customerID,
 		`{"lines":[{"invoice_id":"inv_srch_`+f.run+`","amount":"5000000"}],"written_off_amount":"0"}`,
-		hiddenLine, "key_"+hiddenLine, hiddenID, "btxn_srch_paise_"+f.run, "key_btxn_srch_paise_"+f.run)
+		hiddenLine, "key_"+hiddenLine, hiddenID, "btxn_srch_paise_"+f.run, "key_btxn_srch_paise_"+f.run,
+		"btxn_srch_writeoff_"+f.run, "key_btxn_srch_writeoff_"+f.run)
 	require.NoError(t, err)
 
 	for name, tc := range map[string]struct {
@@ -239,7 +246,7 @@ func TestTransactionSearch(t *testing.T) {
 		want int
 	}{
 		"customer name":              {q: "squirrelly", want: 1},
-		"split invoice number":       {q: "test-sq-" + f.run, want: 1},
+		"split invoice number":       {q: "test-sq-" + f.run, want: 1}, // past a written-off split stored with "lines": null
 		"amount, Indian grouping":    {q: "₹50,00,000", want: 1},
 		"amount with a code":         {q: "INR 5000000.00", want: 1},
 		"amount, no grouping":        {q: "50,00,000", want: 1},

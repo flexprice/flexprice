@@ -65,6 +65,9 @@ func TestBankTransactionEnumsValidate(t *testing.T) {
 		{"known view", PaymentViewMatched.Validate(), false},
 		{"no view means all", PaymentView("").Validate(), false},
 		{"unknown view", PaymentView("archived").Validate(), true},
+		{"known include", TransactionListIncludeSummary.Validate(), false},
+		{"no include", TransactionListInclude("").Validate(), false},
+		{"unknown include", TransactionListInclude("totals").Validate(), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

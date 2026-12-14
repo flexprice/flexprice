@@ -70,7 +70,9 @@ func (s *InMemoryBankTransactionStore) CreateBulk(ctx context.Context, lines []*
 		ids[line.ID], keys[line.IdempotencyKey] = true, true
 	}
 	for _, line := range lines {
-		s.rows[line.ID] = copyOf(line)
+		row := copyOf(line)
+		row.TenantID, row.EnvironmentID = types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+		s.rows[line.ID] = row
 	}
 	return nil
 }

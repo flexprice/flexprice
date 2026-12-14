@@ -56,6 +56,10 @@ type TransactionListInclude string
 
 const TransactionListIncludeSummary TransactionListInclude = "summary"
 
+func (i TransactionListInclude) Validate() error {
+	return validateEnum("include", i, []TransactionListInclude{TransactionListIncludeSummary})
+}
+
 // TransactionFilter is GET /transactions: bank statement lines in any status.
 type TransactionFilter struct {
 	*QueryFilter

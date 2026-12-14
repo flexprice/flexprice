@@ -63,8 +63,8 @@ func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*dom
 		for _, b := range lines {
 			builders = append(builders, client.BankTransaction.Create().
 				SetID(b.ID).
-				SetTenantID(b.TenantID).
-				SetEnvironmentID(b.EnvironmentID).
+				SetTenantID(types.GetTenantID(ctx)).
+				SetEnvironmentID(types.GetEnvironmentID(ctx)).
 				SetStatus(string(b.Status)).
 				SetCreatedAt(b.CreatedAt).
 				SetUpdatedAt(b.UpdatedAt).
@@ -245,6 +245,7 @@ func (r *bankTransactionRepository) updateOne(ctx context.Context, b *domainBank
 		Where(
 			banktransaction.TenantID(types.GetTenantID(ctx)),
 			banktransaction.EnvironmentID(types.GetEnvironmentID(ctx)),
+			banktransaction.Status(string(types.StatusPublished)),
 		).
 		SetUpdatedAt(b.UpdatedAt).
 		SetUpdatedBy(types.GetUserID(ctx))
@@ -470,11 +471,11 @@ func amountPredicate(amount types.SearchAmount) predicate.BankTransaction {
 	return banktransaction.And(banktransaction.AmountGTE(amount.From), banktransaction.AmountLT(*amount.To))
 }
 
-// paysInvoiceIn matches a line whose split pays one of invoiceIDs.
+// paysInvoiceIn matches a line whose split pays one of invoiceIDs. A split stored with "lines": null pays none.
 func paysInvoiceIn(invoiceIDs []string) predicate.BankTransaction {
 	return func(s *entsql.Selector) {
 		s.Where(entsql.P(func(b *entsql.Builder) {
-			b.WriteString("EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(" + s.C(banktransaction.FieldSplit) + " -> 'lines', '[]'::jsonb)) l").
+			b.WriteString("EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(NULLIF(" + s.C(banktransaction.FieldSplit) + " -> 'lines', 'null'::jsonb), '[]'::jsonb)) l").
 				WriteString(" WHERE l ->> 'invoice_id' = ANY(").Arg(pq.Array(invoiceIDs)).WriteString("))")
 		}))
 	}
