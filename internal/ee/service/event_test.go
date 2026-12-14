@@ -426,6 +426,7 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 			Field: "duration_ms",
 		},
 		Filters: []meter.Filter{
+			{Key: "status", Values: []string{"error"}, Exclude: true},
 			{
 				Key:    "status",
 				Values: []string{"success", "error"},
@@ -525,7 +526,7 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 
 	s.NoError(err)
 	s.NotNil(result)
-	s.Equal(decimal.NewFromFloat(300).InexactFloat64(), result.Value.InexactFloat64()) // Only sum of us-east-1 events (100 + 200)
+	s.True(result.Value.Equal(decimal.NewFromInt(100)))
 	s.Equal("api_request", result.EventName)
 	s.Equal(types.AggregationSum, result.Type)
 }
@@ -630,6 +631,18 @@ func (s *EventServiceSuite) TestGetEvents() {
 		s.Equal("evt-1", result.Events[1].ID)
 		// For cursor-based pagination, we should still have the total count
 		s.Equal(uint64(4), result.TotalCount)
+	})
+
+	s.Run("exclude before counting and paginating", func() {
+		result, err := s.service.GetEvents(s.ctx, &dto.GetEventsRequest{
+			ExternalCustomerID:      "cust-1",
+			PageSize:                1,
+			ExcludedPropertyFilters: map[string][]string{"model": {"gpt-4o"}},
+		})
+		s.Require().NoError(err)
+		s.Equal(uint64(2), result.TotalCount)
+		s.Require().Len(result.Events, 1)
+		s.Equal("evt-2", result.Events[0].ID)
 	})
 
 	s.Run("get_events_with_property_filters", func() {

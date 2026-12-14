@@ -240,6 +240,17 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 		Timezone:            req.Timezone,
 	}
 
+	for _, filter := range m.Filters {
+		if !filter.Exclude {
+			continue
+		}
+		if getUsageRequest.ExcludedPropertyFilters == nil {
+			getUsageRequest.ExcludedPropertyFilters = make(map[string][]string)
+		}
+		excluded := getUsageRequest.ExcludedPropertyFilters
+		excluded[filter.Key] = append(excluded[filter.Key], filter.Values...)
+	}
+
 	// Pass the multiplier from meter configuration if it's a SUM_WITH_MULTIPLIER aggregation
 	if m.Aggregation.Type == types.AggregationSumWithMultiplier {
 		getUsageRequest.Multiplier = m.Aggregation.Multiplier
@@ -610,16 +621,17 @@ func (s *eventService) GetEvents(ctx context.Context, req *dto.GetEventsRequest)
 
 	// Set up params for repository call
 	params := &events.GetEventsParams{
-		ExternalCustomerID: req.ExternalCustomerID,
-		EventName:          req.EventName,
-		EventID:            req.EventID,
-		StartTime:          req.StartTime,
-		EndTime:            req.EndTime,
-		PropertyFilters:    req.PropertyFilters,
-		Source:             req.Source,
-		Sort:               req.Sort,
-		Order:              req.Order,
-		CountTotal:         true,
+		ExternalCustomerID:      req.ExternalCustomerID,
+		EventName:               req.EventName,
+		EventID:                 req.EventID,
+		StartTime:               req.StartTime,
+		EndTime:                 req.EndTime,
+		PropertyFilters:         req.PropertyFilters,
+		ExcludedPropertyFilters: req.ExcludedPropertyFilters,
+		Source:                  req.Source,
+		Sort:                    req.Sort,
+		Order:                   req.Order,
+		CountTotal:              true,
 	}
 
 	if !useOffsetPagination {

@@ -2738,7 +2738,9 @@ func (s *meterUsageService) ConvertToBillingCharges(
 		if lu.Meter != nil {
 			charge.MeterDisplayName = lu.Meter.Name
 			for _, filter := range lu.Meter.Filters {
-				charge.FilterValues[filter.Key] = filter.Values
+				if !filter.Exclude {
+					charge.FilterValues[filter.Key] = filter.Values
+				}
 			}
 		}
 

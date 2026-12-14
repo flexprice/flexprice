@@ -51,6 +51,10 @@ type Filter struct {
 	// Values are the possible values for the filter to be considered for the meter
 	// For ex "model_name" could have values "o1-mini", "gpt-4o" etc
 	Values []string `json:"values"`
+
+	// Exclude skips this meter when the property matches any listed value.
+	// Missing properties pass exclusions. By default, every filter must match.
+	Exclude bool `json:"exclude,omitempty"`
 }
 
 type Aggregation struct {
@@ -98,8 +102,9 @@ func FromEnt(e *ent.Meter) *Meter {
 	filters := make([]Filter, len(e.Filters))
 	for i, f := range e.Filters {
 		filters[i] = Filter{
-			Key:    f.Key,
-			Values: f.Values,
+			Key:     f.Key,
+			Values:  f.Values,
+			Exclude: f.Exclude,
 		}
 	}
 
@@ -149,8 +154,9 @@ func (m *Meter) ToEntFilters() []schema.MeterFilter {
 	filters := make([]schema.MeterFilter, len(m.Filters))
 	for i, f := range m.Filters {
 		filters[i] = schema.MeterFilter{
-			Key:    f.Key,
-			Values: f.Values,
+			Key:     f.Key,
+			Values:  f.Values,
+			Exclude: f.Exclude,
 		}
 	}
 	return filters
@@ -273,7 +279,12 @@ func (m *Meter) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 
-	for _, filter := range m.Filters {
+	return ValidateFilters(m.Filters)
+}
+
+// ValidateFilters checks property rules on both creation and append-only updates.
+func ValidateFilters(filters []Filter) error {
+	for _, filter := range filters {
 		if filter.Key == "" {
 			return ierr.NewError("filter key cannot be empty").
 				WithHint("Please provide a key for each filter").
@@ -330,13 +341,16 @@ func NewMeter(name string, tenantID, createdBy string) *Meter {
 	}
 }
 
+// ToFilterMap returns only positive property constraints for raw usage queries.
 func (m *Meter) ToFilterMap() map[string][]string {
 	if len(m.Filters) == 0 {
 		return nil
 	}
 	filters := make(map[string][]string, len(m.Filters))
 	for _, f := range m.Filters {
-		filters[f.Key] = f.Values
+		if !f.Exclude {
+			filters[f.Key] = f.Values
+		}
 	}
 	return filters
 }

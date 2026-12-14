@@ -80,6 +80,8 @@ type UsageAnalytic struct {
 }
 
 type UsageParams struct {
+	ExcludedPropertyFilters map[string][]string `json:"excluded_property_filters,omitempty"`
+
 	ExternalCustomerID  string                `json:"external_customer_id"`
 	ExternalCustomerIDs []string              `json:"-" form:"-"`
 	CustomerID          string                `json:"customer_id"`
@@ -148,6 +150,8 @@ type GetProcessedEventsParams struct {
 }
 
 type GetEventsParams struct {
+	ExcludedPropertyFilters map[string][]string `json:"excluded_property_filters,omitempty"`
+
 	ExternalCustomerID string              `json:"external_customer_id"`
 	EventName          string              `json:"event_name" validate:"required"`
 	EventID            string              `json:"event_id"`

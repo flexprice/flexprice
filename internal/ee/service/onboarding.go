@@ -187,8 +187,9 @@ func createMeterInfoFromMeter(m *dto.MeterResponse) types.MeterInfo {
 	filterInfos := make([]types.FilterInfo, len(m.Filters))
 	for j, f := range m.Filters {
 		filterInfos[j] = types.FilterInfo{
-			Key:    f.Key,
-			Values: f.Values,
+			Key:     f.Key,
+			Values:  f.Values,
+			Exclude: f.Exclude,
 		}
 	}
 
@@ -400,7 +401,7 @@ func (s *onboardingService) createEventRequest(eventMsg *types.OnboardingEventsM
 
 	// Apply filter values if available
 	for _, filter := range meter.Filters {
-		if len(filter.Values) > 0 {
+		if !filter.Exclude && len(filter.Values) > 0 {
 			// Select a random value from the filter values
 			properties[filter.Key] = filter.Values[rand.Intn(len(filter.Values))] // #nosec G404 -- synthetic demo data, non-security
 		}

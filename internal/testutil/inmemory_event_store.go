@@ -122,6 +122,21 @@ func (s *InMemoryEventStore) ListEventsByID(ctx context.Context, externalCustome
 	return matched, nil
 }
 
+func matchesEventProperties(event *events.Event, included, excluded map[string][]string) bool {
+	for key, values := range included {
+		value, ok := event.Properties[key]
+		if len(values) > 0 && (!ok || !lo.Contains(values, fmt.Sprint(value))) {
+			return false
+		}
+	}
+	for key, values := range excluded {
+		if value, ok := event.Properties[key]; ok && lo.Contains(values, fmt.Sprint(value)) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *InMemoryEventStore) GetUsage(ctx context.Context, params *events.UsageParams) (*events.AggregationResult, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -145,31 +160,10 @@ func (s *InMemoryEventStore) GetUsage(ctx context.Context, params *events.UsageP
 			continue
 		}
 
-		// Apply property filters
-		matchesFilters := true
-		for key, expectedValues := range params.Filters {
-			if propertyValue, exists := event.Properties[key]; exists {
-				valueStr := fmt.Sprintf("%v", propertyValue)
-				valueMatches := false
-				for _, expectedValue := range expectedValues {
-					if valueStr == expectedValue {
-						valueMatches = true
-						break
-					}
-				}
-				if !valueMatches {
-					matchesFilters = false
-					break
-				}
-			} else {
-				matchesFilters = false
-				break
-			}
+		if !matchesEventProperties(event, params.Filters, params.ExcludedPropertyFilters) {
+			continue
 		}
-
-		if matchesFilters {
-			filteredEvents = append(filteredEvents, event)
-		}
+		filteredEvents = append(filteredEvents, event)
 	}
 
 	// Calculate aggregation
@@ -470,41 +464,9 @@ func (s *InMemoryEventStore) GetEvents(ctx context.Context, params *events.GetEv
 			continue
 		}
 
-		// Apply property filters
-		if len(params.PropertyFilters) > 0 {
-			propertyFilterMatched := true
-			for property, values := range params.PropertyFilters {
-				if len(values) == 0 {
-					continue
-				}
-
-				if propValue, ok := event.Properties[property]; !ok {
-					propertyFilterMatched = false
-					break
-				} else {
-					// Convert property value to string for comparison
-					propValueStr := fmt.Sprintf("%v", propValue)
-
-					valueMatched := false
-					for _, value := range values {
-						if propValueStr == value {
-							valueMatched = true
-							break
-						}
-					}
-
-					if !valueMatched {
-						propertyFilterMatched = false
-						break
-					}
-				}
-			}
-
-			if !propertyFilterMatched {
-				continue
-			}
+		if !matchesEventProperties(event, params.PropertyFilters, params.ExcludedPropertyFilters) {
+			continue
 		}
-
 		allMatchingEvents = append(allMatchingEvents, event)
 	}
 

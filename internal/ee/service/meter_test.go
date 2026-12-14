@@ -363,6 +363,22 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 			},
 		},
 		{
+			name:          "reject exclusion without values",
+			id:            "test-meter-id",
+			filters:       []meter.Filter{{Key: "status", Exclude: true}},
+			expectedError: true,
+		},
+		{
+			name:    "keep exclusion separate on the same key",
+			id:      "test-meter-id",
+			filters: []meter.Filter{{Key: "status", Values: []string{"inactive"}, Exclude: true}},
+			expectedFilters: []meter.Filter{
+				{Key: "status", Values: []string{"active", "inactive"}},
+				{Key: "region", Values: []string{"us-east-1"}},
+				{Key: "status", Values: []string{"inactive"}, Exclude: true},
+			},
+		},
+		{
 			name:          "empty_id",
 			id:            "",
 			filters:       []meter.Filter{{Key: "status", Values: []string{"inactive"}}},

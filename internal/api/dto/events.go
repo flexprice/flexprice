@@ -94,6 +94,8 @@ func (r *IngestEventRequest) ToEvent(ctx context.Context) *events.Event {
 }
 
 type GetUsageRequest struct {
+	ExcludedPropertyFilters map[string][]string `json:"-" form:"-"`
+
 	ExternalCustomerID  string                `form:"external_customer_id" json:"external_customer_id" example:"customer456"`
 	ExternalCustomerIDs []string              `form:"-" json:"-" example:"customer456,customer789"`
 	CustomerID          string                `form:"customer_id" json:"customer_id" example:"customer456"`
@@ -193,6 +195,8 @@ type GetEventsRequest struct {
 	IterLastKey string `json:"iter_last_key"`
 	// Property filters to filter the events by the keys in `properties` field of the event
 	PropertyFilters map[string][]string `json:"property_filters,omitempty"`
+	// Skip events matching any listed value on any of these properties. Missing properties pass.
+	ExcludedPropertyFilters map[string][]string `json:"excluded_property_filters,omitempty"`
 	// Page size to fetch the events and is set to 50 by default
 	PageSize int `json:"page_size"`
 	// Offset to fetch the events and is set to 0 by default
@@ -281,21 +285,22 @@ func (r *GetUsageRequest) ToUsageParams() *events.UsageParams {
 	}
 
 	return &events.UsageParams{
-		ExternalCustomerID:  r.ExternalCustomerID,
-		ExternalCustomerIDs: r.ExternalCustomerIDs,
-		CustomerID:          r.CustomerID,
-		EventName:           r.EventName,
-		PropertyName:        r.PropertyName,
-		AggregationType:     types.AggregationType(strings.ToUpper(string(r.AggregationType))),
-		StartTime:           r.StartTime,
-		EndTime:             r.EndTime,
-		WindowSize:          r.WindowSize,
-		BucketSize:          r.BucketSize,
-		Filters:             r.Filters,
-		Multiplier:          r.Multiplier,
-		BillingAnchor:       r.BillingAnchor,
-		GroupBy:             groupBy,
-		Timezone:            r.Timezone,
+		ExternalCustomerID:      r.ExternalCustomerID,
+		ExternalCustomerIDs:     r.ExternalCustomerIDs,
+		CustomerID:              r.CustomerID,
+		EventName:               r.EventName,
+		PropertyName:            r.PropertyName,
+		AggregationType:         types.AggregationType(strings.ToUpper(string(r.AggregationType))),
+		StartTime:               r.StartTime,
+		EndTime:                 r.EndTime,
+		WindowSize:              r.WindowSize,
+		BucketSize:              r.BucketSize,
+		Filters:                 r.Filters,
+		ExcludedPropertyFilters: r.ExcludedPropertyFilters,
+		Multiplier:              r.Multiplier,
+		BillingAnchor:           r.BillingAnchor,
+		GroupBy:                 groupBy,
+		Timezone:                r.Timezone,
 	}
 }
 

@@ -28187,6 +28187,16 @@ const docTemplate = `{
                     "description": "Event name / Unique identifier for the event in your system",
                     "type": "string"
                 },
+                "excluded_property_filters": {
+                    "description": "Skip events matching any listed value on any of these properties. Missing properties pass.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "external_customer_id": {
                     "description": "Customer ID in your system that was sent with the event",
                     "type": "string"
@@ -44560,6 +44570,10 @@ const docTemplate = `{
         "meter.Filter": {
             "type": "object",
             "properties": {
+                "exclude": {
+                    "description": "Exclude skips this meter when the property matches any listed value.\nMissing properties pass exclusions. By default, every filter must match.",
+                    "type": "boolean"
+                },
                 "key": {
                     "description": "Key is the key for the filter from $event.properties\nCurrently we support only first level keys in the properties and not nested keys",
                     "type": "string"

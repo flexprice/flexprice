@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -142,16 +143,6 @@ func (s *meterService) DisableMeter(ctx context.Context, id string) error {
 	return s.meterRepo.DisableMeter(ctx, id)
 }
 
-// contains checks if a slice contains a specific value
-func contains(slice []string, value string) bool {
-	for _, v := range slice {
-		if v == value {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []meter.Filter) (*meter.Meter, error) {
 	// Validate input
 	if id == "" {
@@ -164,6 +155,10 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 		return nil, ierr.NewError("filters cannot be empty").
 			WithHint("Filters cannot be empty").
 			Mark(ierr.ErrValidation)
+	}
+
+	if err := meter.ValidateFilters(filters); err != nil {
+		return nil, err
 	}
 
 	// Fetch the existing meter
@@ -185,35 +180,21 @@ func (s *meterService) UpdateMeter(ctx context.Context, id string, filters []met
 	return existingMeter, nil
 }
 
-// mergeFilters combines existing filters with new filters, ensuring no duplicates
-func mergeFilters(existingFilters, newFilters []meter.Filter) []meter.Filter {
-	filterMap := make(map[string][]string)
-
-	// Add existing filters to the map
-	for _, f := range existingFilters {
-		filterMap[f.Key] = f.Values
-	}
-
-	// Merge new filters into the map
-	for _, newFilter := range newFilters {
-		if _, exists := filterMap[newFilter.Key]; !exists {
-			filterMap[newFilter.Key] = []string{}
+func mergeFilters(existing, additions []meter.Filter) []meter.Filter {
+	merged := slices.Clone(existing)
+	for _, addition := range additions {
+		index := slices.IndexFunc(merged, func(f meter.Filter) bool {
+			return f.Key == addition.Key && f.Exclude == addition.Exclude
+		})
+		if index < 0 {
+			index = len(merged)
+			merged = append(merged, meter.Filter{Key: addition.Key, Exclude: addition.Exclude})
 		}
-		for _, value := range newFilter.Values {
-			if !contains(filterMap[newFilter.Key], value) {
-				filterMap[newFilter.Key] = append(filterMap[newFilter.Key], value)
+		for _, value := range addition.Values {
+			if !slices.Contains(merged[index].Values, value) {
+				merged[index].Values = append(merged[index].Values, value)
 			}
 		}
 	}
-
-	// Convert the map back to a slice of filters
-	mergedFilters := make([]meter.Filter, 0, len(filterMap))
-	for key, values := range filterMap {
-		mergedFilters = append(mergedFilters, meter.Filter{
-			Key:    key,
-			Values: values,
-		})
-	}
-
-	return mergedFilters
+	return merged
 }
