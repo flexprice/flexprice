@@ -11,7 +11,7 @@ merge_base=$(git merge-base "$base" HEAD)
 
 # judged prints the paths this check applies to: handwritten, non-test Go.
 judged() {
-	grep -E '\.go$' | grep -Ev '_test\.go$' | grep -Ev '^(ent/|api/|docs/)' | grep -Ev '/testdata/' || true
+	grep -E '\.go$' | grep -Ev '_test\.go$' | grep -Ev '^(ent/|api/|docs/)' | grep -Ev '(^|/)testdata/' || true
 }
 
 # A path absent at the base (a new file) counts as 0 lines. Tested explicitly
