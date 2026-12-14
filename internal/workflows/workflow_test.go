@@ -449,7 +449,6 @@ func TestCheckRunInput(t *testing.T) {
 			"when":   {Type: InputTypeTimestamp},
 			"region": {Type: InputTypeString},
 		},
-		Concurrency: &Concurrency{Key: Value{Ref: "input.region"}},
 	}
 
 	tests := []struct {
@@ -464,7 +463,6 @@ func TestCheckRunInput(t *testing.T) {
 		{name: "boolean wrong type", input: map[string]any{"name": "a", "flag": "true"}, wantPaths: []string{"input.flag"}},
 		{name: "timestamp wrong type", input: map[string]any{"name": "a", "when": "yesterday"}, wantPaths: []string{"input.when"}},
 		{name: "unknown key", input: map[string]any{"name": "a", "extra": 1.0}, wantPaths: []string{"input.extra"}},
-		{name: "concurrency value too long", input: map[string]any{"name": "a", "region": strings.Repeat("x", 256)}, wantPaths: []string{"input.region"}},
 	}
 
 	for _, tt := range tests {
@@ -477,22 +475,6 @@ func TestCheckRunInput(t *testing.T) {
 			assert.Equal(t, tt.wantPaths, fieldErrorPaths(t, err))
 		})
 	}
-}
-
-func TestConcurrencyValue(t *testing.T) {
-	keyed := &Definition{
-		Inputs:      map[string]InputSpec{"org": {Type: InputTypeString}, "n": {Type: InputTypeNumber}},
-		Concurrency: &Concurrency{Key: Value{Ref: "input.org"}},
-	}
-	numeric := &Definition{
-		Inputs:      map[string]InputSpec{"n": {Type: InputTypeNumber}},
-		Concurrency: &Concurrency{Key: Value{Ref: "input.n"}},
-	}
-
-	assert.Equal(t, "org_42", keyed.ConcurrencyValue(map[string]any{"org": "org_42"}))
-	assert.Equal(t, "", keyed.ConcurrencyValue(map[string]any{}))
-	assert.Equal(t, "", (&Definition{}).ConcurrencyValue(map[string]any{"org": "org_42"}))
-	assert.Equal(t, "12345678901", numeric.ConcurrencyValue(map[string]any{"n": 12345678901.0}))
 }
 
 func TestRequestHash(t *testing.T) {
@@ -511,12 +493,4 @@ func TestRequestHash(t *testing.T) {
 	assert.Equal(t, hash("wfdef_a", `{"n":1}`), hash("wfdef_a", `{"n":1.0}`))
 	assert.NotEqual(t, base, hash("wfdef_b", `{"a":"x","b":2}`))
 	assert.NotEqual(t, base, hash("wfdef_a", `{"a":"y","b":2}`))
-}
-
-func TestWorkflowID(t *testing.T) {
-	a := WorkflowID("wfdef_1", "wfrun_1", "org_42")
-	assert.Equal(t, a, WorkflowID("wfdef_1", "wfrun_2", "org_42"))
-	assert.NotEqual(t, a, WorkflowID("wfdef_1", "wfrun_1", "org_43"))
-	assert.NotEqual(t, a, WorkflowID("wfdef_2", "wfrun_1", "org_42"))
-	assert.NotEqual(t, WorkflowID("wfdef_1", "wfrun_1", ""), WorkflowID("wfdef_1", "wfrun_2", ""))
 }

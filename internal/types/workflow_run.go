@@ -42,7 +42,6 @@ func (s WorkflowRunStatus) IsFinal() bool {
 type WorkflowRunConflictReason string
 
 const (
-	WorkflowRunConflictReasonRunInProgress        WorkflowRunConflictReason = "run_in_progress"
 	WorkflowRunConflictReasonIdempotencyKeyReused WorkflowRunConflictReason = "idempotency_key_reused"
 )
 

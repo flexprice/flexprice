@@ -8,7 +8,6 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
-	"github.com/samber/lo"
 )
 
 // CreateWorkflowRunRequest triggers a run of a workflow's current version.
@@ -40,7 +39,7 @@ func (r *CreateWorkflowRunRequest) Validate() error {
 }
 
 // ToRun builds the queued run row for a workflow definition version.
-func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinitionID, versionID, requestHash string, concurrencyValue *string) *domainWorkflowDefinition.Run {
+func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinitionID, versionID, requestHash string) *domainWorkflowDefinition.Run {
 	return &domainWorkflowDefinition.Run{
 		ID:                          types.GenerateUUIDWithPrefix(types.UUID_PREFIX_WORKFLOW_RUN),
 		WorkflowDefinitionID:        workflowDefinitionID,
@@ -48,7 +47,6 @@ func (r *CreateWorkflowRunRequest) ToRun(ctx context.Context, workflowDefinition
 		IdempotencyKey:              r.IdempotencyKey,
 		RequestHash:                 requestHash,
 		Input:                       r.Input,
-		ConcurrencyValue:            concurrencyValue,
 		RunStatus:                   types.WorkflowRunStatusQueued,
 		EnvironmentID:               types.GetEnvironmentID(ctx),
 		BaseModel:                   types.GetDefaultBaseModel(ctx),
@@ -64,7 +62,6 @@ type WorkflowRunResponse struct {
 	WorkflowDefinitionVersion   int                     `json:"workflow_definition_version"`
 	IdempotencyKey              string                  `json:"idempotency_key"`
 	Input                       map[string]interface{}  `json:"input"`
-	ConcurrencyValue            string                  `json:"concurrency_value,omitempty"`
 	Status                      types.WorkflowRunStatus `json:"status"`
 	Output                      types.WorkflowRunOutput `json:"output"`
 	Error                       *types.WorkflowRunError `json:"error"`
@@ -82,7 +79,6 @@ func ToWorkflowRunResponse(run *domainWorkflowDefinition.Run, workflowDefinition
 		WorkflowDefinitionVersion:   workflowDefinitionVersion,
 		IdempotencyKey:              run.IdempotencyKey,
 		Input:                       run.Input,
-		ConcurrencyValue:            lo.FromPtr(run.ConcurrencyValue),
 		Status:                      run.RunStatus,
 		Output:                      run.Output,
 		Error:                       run.Failure(),

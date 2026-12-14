@@ -62,7 +62,6 @@ func (r *workflowRunRepository) Create(ctx context.Context, run *domainWorkflowD
 		SetIdempotencyKey(run.IdempotencyKey).
 		SetRequestHash(run.RequestHash).
 		SetInput(run.Input).
-		SetNillableConcurrencyValue(run.ConcurrencyValue).
 		SetRunStatus(run.RunStatus).
 		SetTemporalWorkflowID(run.TemporalWorkflowID).
 		SetCreatedAt(run.CreatedAt).
@@ -198,34 +197,6 @@ func (r *workflowRunRepository) Count(ctx context.Context, filter *types.Workflo
 	return count, nil
 }
 
-func (r *workflowRunRepository) ListOpen(ctx context.Context, workflowDefinitionID, concurrencyValue string) ([]*domainWorkflowDefinition.Run, error) {
-	client := r.client.Reader(ctx)
-
-	span := StartRepositorySpan(ctx, "workflow_run", "list_open", map[string]interface{}{
-		"workflow_definition_id": workflowDefinitionID,
-	})
-	defer FinishSpan(span)
-
-	runs, err := client.WorkflowRun.Query().
-		Where(
-			workflowrun.TenantID(types.GetTenantID(ctx)),
-			workflowrun.EnvironmentID(types.GetEnvironmentID(ctx)),
-			workflowrun.WorkflowDefinitionID(workflowDefinitionID),
-			workflowrun.ConcurrencyValue(concurrencyValue),
-			workflowrun.RunStatusIn(openWorkflowRunStatuses...),
-		).
-		All(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to list open workflow runs").
-			Mark(ierr.ErrDatabase)
-	}
-
-	SetSpanSuccess(span)
-	return domainWorkflowDefinition.RunFromEntList(runs), nil
-}
-
 func (r *workflowRunRepository) SetTemporalRunID(ctx context.Context, id, runID string) error {
 	span := StartRepositorySpan(ctx, "workflow_run", "set_temporal_run_id", map[string]interface{}{
 		"workflow_run_id": id,
@@ -337,27 +308,6 @@ func (r *workflowRunRepository) MarkFailed(ctx context.Context, id string, outpu
 	return moved > 0, nil
 }
 
-func (r *workflowRunRepository) DeleteQueued(ctx context.Context, id string) (bool, error) {
-	span := StartRepositorySpan(ctx, "workflow_run", "delete_queued", map[string]interface{}{
-		"workflow_run_id": id,
-	})
-	defer FinishSpan(span)
-
-	deleted, err := r.client.Writer(ctx).WorkflowRun.Delete().
-		Where(r.scope(ctx, id)...).
-		Where(workflowrun.RunStatusIn(types.WorkflowRunStatusQueued)).
-		Exec(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return false, ierr.WithError(err).
-			WithHint("Failed to delete queued workflow run").
-			Mark(ierr.ErrDatabase)
-	}
-
-	SetSpanSuccess(span)
-	return deleted > 0, nil
-}
-
 // WorkflowRunQuery type alias for better readability
 type WorkflowRunQuery = *ent.WorkflowRunQuery
 
@@ -420,10 +370,6 @@ func (o WorkflowRunQueryOptions) applyEntityQueryOptions(_ context.Context, f *t
 
 	if len(f.RunStatus) > 0 {
 		query = query.Where(workflowrun.RunStatusIn(f.RunStatus...))
-	}
-
-	if f.ConcurrencyValue != "" {
-		query = query.Where(workflowrun.ConcurrencyValue(f.ConcurrencyValue))
 	}
 
 	if f.TimeRangeFilter != nil {

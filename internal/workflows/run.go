@@ -15,7 +15,6 @@ type Run struct {
 	IdempotencyKey              string                  `json:"idempotency_key"`
 	RequestHash                 string                  `json:"request_hash"`
 	Input                       map[string]any          `json:"input"`
-	ConcurrencyValue            *string                 `json:"concurrency_value"`
 	RunStatus                   types.WorkflowRunStatus `json:"run_status"`
 	Output                      types.WorkflowRunOutput `json:"output"`
 	FailedStepID                *string                 `json:"failed_step_id"`
@@ -54,7 +53,6 @@ func RunFromEnt(e *ent.WorkflowRun) *Run {
 		IdempotencyKey:              e.IdempotencyKey,
 		RequestHash:                 e.RequestHash,
 		Input:                       e.Input,
-		ConcurrencyValue:            e.ConcurrencyValue,
 		RunStatus:                   e.RunStatus,
 		Output:                      e.Output,
 		FailedStepID:                e.FailedStepID,
