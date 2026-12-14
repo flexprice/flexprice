@@ -90,7 +90,7 @@ func (h *WorkflowRunHandler) ListWorkflowRuns(c *gin.Context) {
 
 // @Summary Get workflow run
 // @ID getWorkflowRun
-// @Description Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step, code and message.
+// @Description Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step and message.
 // @Tags Workflow Runs
 // @Produce json
 // @Security ApiKeyAuth

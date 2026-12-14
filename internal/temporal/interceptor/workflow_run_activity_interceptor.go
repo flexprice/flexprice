@@ -15,6 +15,9 @@ import (
 
 const flowsDisabledMessage = "Workflows were turned off while this run was in progress. Run it again once they are back on."
 
+// finalStepErrorType is the Temporal error type of every step failure that is not retried.
+const finalStepErrorType = "workflow_step_failed"
+
 // workflowDefinitionBookkeepingActivities run even with workflows off, so waiting runs still reach a final status.
 var workflowDefinitionBookkeepingActivities = []string{
 	workflowdef.ActivityMarkRunStarted,
@@ -47,7 +50,7 @@ type workflowDefinitionActivityInterceptor struct {
 
 func (a *workflowDefinitionActivityInterceptor) ExecuteActivity(ctx context.Context, in *interceptor.ExecuteActivityInput) (interface{}, error) {
 	if !a.enabled && !slices.Contains(workflowDefinitionBookkeepingActivities, activity.GetInfo(ctx).ActivityType.Name) {
-		return nil, temporal.NewNonRetryableApplicationError(flowsDisabledMessage, string(workflowdef.ErrorCodeWorkflowsDisabled), nil)
+		return nil, temporal.NewNonRetryableApplicationError(flowsDisabledMessage, finalStepErrorType, nil)
 	}
 
 	out, err := a.Next.ExecuteActivity(ctx, in)
@@ -67,11 +70,11 @@ func finalWorkflowDefinitionError(err error) error {
 
 	var stepErr *workflowdef.StepError
 	if errors.As(err, &stepErr) {
-		return temporal.NewNonRetryableApplicationError(stepErr.Message, string(stepErr.Code), nil)
+		return temporal.NewNonRetryableApplicationError(stepErr.Message, finalStepErrorType, nil)
 	}
 
 	if ierr.IsValidation(err) || ierr.IsNotFound(err) {
-		return temporal.NewNonRetryableApplicationError(ierr.DisplayMessage(err), string(workflowdef.ErrorCodeInvalidInput), nil)
+		return temporal.NewNonRetryableApplicationError(ierr.DisplayMessage(err), finalStepErrorType, nil)
 	}
 
 	return err

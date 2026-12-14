@@ -19378,7 +19378,7 @@ const docTemplate = `{
         },
         "/webhook-events/workflow_run.failed": {
             "post": {
-                "description": "Fired when a workflow run fails. ` + "`" + `workflow_run.error` + "`" + ` names the failed step, its code and message. Doc-only for parsing.",
+                "description": "Fired when a workflow run fails. ` + "`" + `workflow_run.error` + "`" + ` names the failed step and its message. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20170,7 +20170,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step, code and message.",
+                "description": "Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step and message.",
                 "produces": [
                     "application/json"
                 ],
@@ -46608,9 +46608,6 @@ const docTemplate = `{
         "types.WorkflowRunError": {
             "type": "object",
             "properties": {
-                "code": {
-                    "type": "string"
-                },
                 "message": {
                     "type": "string"
                 },

@@ -4633,7 +4633,7 @@
           "Workflow Runs"
         ],
         "summary": "workflow_run.failed",
-        "description": "Fired when a workflow run fails. `workflow_run.error` names the failed step, its code and message.",
+        "description": "Fired when a workflow run fails. `workflow_run.error` names the failed step and its message.",
         "parameters": [
           {
             "$ref": "#/components/parameters/SvixId"
@@ -6633,9 +6633,6 @@
       "types.WorkflowRunError": {
         "type": "object",
         "properties": {
-          "code": {
-            "type": "string"
-          },
           "message": {
             "type": "string"
           },

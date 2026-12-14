@@ -313,7 +313,6 @@ func (r *workflowRunRepository) MarkCompleted(ctx context.Context, id string, ou
 func (r *workflowRunRepository) MarkFailed(ctx context.Context, id string, output types.WorkflowRunOutput, failure types.WorkflowRunError, at time.Time) (bool, error) {
 	span := StartRepositorySpan(ctx, "workflow_run", "mark_failed", map[string]interface{}{
 		"workflow_run_id": id,
-		"code":            failure.Code,
 	})
 	defer FinishSpan(span)
 
@@ -323,7 +322,6 @@ func (r *workflowRunRepository) MarkFailed(ctx context.Context, id string, outpu
 		SetRunStatus(types.WorkflowRunStatusFailed).
 		SetOutput(output).
 		SetNillableFailedStepID(types.ToNillableString(failure.StepID)).
-		SetFailureReason(failure.Code).
 		SetFailureMessage(failure.Message).
 		SetCompletedAt(at).
 		SetUpdatedAt(clock.Now()).

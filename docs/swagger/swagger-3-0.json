@@ -22306,7 +22306,7 @@
           "Workflow Runs"
         ],
         "summary": "Get workflow run",
-        "description": "Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step, code and message.",
+        "description": "Use when checking a run's outcome: its status, input, the version it executed, each step's result and, when it failed, the error with the failed step and message.",
         "operationId": "getWorkflowRun",
         "parameters": [
           {
@@ -48077,9 +48077,6 @@
       "types.WorkflowRunError": {
         "type": "object",
         "properties": {
-          "code": {
-            "type": "string"
-          },
           "message": {
             "type": "string"
           },

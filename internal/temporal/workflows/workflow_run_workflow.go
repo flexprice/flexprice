@@ -131,17 +131,17 @@ func (r *workflowRunWalk) runAction(ctx workflow.Context, step workflowdef.Step)
 	return nil
 }
 
-// fail records a step's failure: a final step or activity error keeps its code and message, anything else is internal_error.
+// fail records a step's failure: a final step or activity error keeps its message, anything else gets the generic one.
 func (r *workflowRunWalk) fail(stepID string, err error) *types.WorkflowRunError {
-	failure := &types.WorkflowRunError{StepID: stepID, Code: string(workflowdef.ErrorCodeInternalError), Message: workflowStepFailedMessage}
+	failure := &types.WorkflowRunError{StepID: stepID, Message: workflowStepFailedMessage}
 
 	var stepErr *workflowdef.StepError
 	var appErr *temporal.ApplicationError
 	switch {
 	case errors.As(err, &stepErr):
-		failure.Code, failure.Message = string(stepErr.Code), stepErr.Message
+		failure.Message = stepErr.Message
 	case errors.As(err, &appErr) && appErr.NonRetryable():
-		failure.Code, failure.Message = appErr.Type(), appErr.Message()
+		failure.Message = appErr.Message()
 	}
 
 	r.output[stepID] = types.WorkflowStepResult{Status: types.WorkflowStepStatusFailed, Error: failure}
