@@ -24,7 +24,7 @@ func NewWorkflowDefinitionHandler(service service.WorkflowDefinitionService, log
 // @Summary Create workflow definition
 // @ID createWorkflowDefinition
 // @Description Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every problem in details.errors.
-// @Tags Workflow Definitions
+// @Tags Workflow
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -56,7 +56,7 @@ func (h *WorkflowDefinitionHandler) CreateWorkflowDefinition(c *gin.Context) {
 // @Summary List workflow definitions
 // @ID listWorkflowDefinitions
 // @Description Use when listing the environment's workflows, each with its current version number. Definitions are not included; get a workflow by id for its definition.
-// @Tags Workflow Definitions
+// @Tags Workflow
 // @Produce json
 // @Security ApiKeyAuth
 // @Param filter query types.WorkflowDefinitionFilter false "Filter"
@@ -86,7 +86,7 @@ func (h *WorkflowDefinitionHandler) ListWorkflowDefinitions(c *gin.Context) {
 // @Summary Get workflow definition
 // @ID getWorkflowDefinition
 // @Description Use when you need a workflow and its current definition, for example to open it in the builder.
-// @Tags Workflow Definitions
+// @Tags Workflow
 // @Produce json
 // @Security ApiKeyAuth
 // @Param id path string true "Workflow ID"
@@ -108,7 +108,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinition(c *gin.Context) {
 // @Summary Get workflow definition by lookup key
 // @ID getWorkflowDefinitionByLookupKey
 // @Description Use when you know a workflow's lookup key (for example migrate-to-pro) and need the workflow and its current definition. Archived workflows are not found.
-// @Tags Workflow Definitions
+// @Tags Workflow
 // @Produce json
 // @Security ApiKeyAuth
 // @Param lookup_key path string true "Workflow lookup key"
@@ -130,7 +130,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionByLookupKey(c *gin.Cont
 // @Summary Update workflow definition
 // @ID updateWorkflowDefinition
 // @Description Use when changing a workflow. Send the name and the whole definition; they are validated and saved as a new version, which new runs use at once. Runs already started keep their version.
-// @Tags Workflow Definitions
+// @Tags Workflow
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -164,7 +164,7 @@ func (h *WorkflowDefinitionHandler) UpdateWorkflowDefinition(c *gin.Context) {
 // @Summary Get workflow definition version
 // @ID getWorkflowDefinitionVersion
 // @Description Use when you need the definition of one saved version of a workflow, for example the version a run executed.
-// @Tags Workflow Definitions
+// @Tags Workflow
 // @Produce json
 // @Security ApiKeyAuth
 // @Param id path string true "Workflow ID"
@@ -196,7 +196,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionVersion(c *gin.Context)
 // @Summary Delete workflow definition
 // @ID deleteWorkflowDefinition
 // @Description Use when retiring a workflow. The workflow is archived: new runs are refused, runs in flight finish, and its lookup key can be used by a new workflow.
-// @Tags Workflow Definitions
+// @Tags Workflow
 // @Produce json
 // @Security ApiKeyAuth
 // @Param id path string true "Workflow ID"
