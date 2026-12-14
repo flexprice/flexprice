@@ -226,6 +226,19 @@ func TestListRequests_PagesByRequestNewestFirst(t *testing.T) {
 	require.Equal(t, 1, total)
 	require.Len(t, rows, 1)
 
+	legs, err := f.repo.ListByRequestID(f.ctx, f.requestID)
+	require.NoError(t, err)
+	require.NoError(t, f.repo.MarkTerminal(f.ctx, []string{legs[0].ID, legs[1].ID}, types.EventDeletionStatusCompleted, ""))
+
+	deleting := &types.EventDeletionRequestFilter{
+		QueryFilter:    &types.QueryFilter{Limit: lo.ToPtr(10)},
+		DeletionStatus: types.EventDeletionStatusDeleting,
+	}
+	rows, total, err = f.repo.ListRequests(f.ctx, deleting)
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	require.Len(t, rows, 3, "mixed-status legs all returned")
+
 	other := types.SetTenantID(f.ctx, "tenant_unrelated")
 	rows, total, err = f.repo.ListRequests(other, filter)
 	require.NoError(t, err)

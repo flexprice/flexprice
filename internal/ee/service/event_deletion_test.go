@@ -1033,15 +1033,19 @@ func (s *EventDeletionServiceSuite) TestList_FiltersByStatus() {
 	s.seedLegs(ctx, "broken", base.Add(2*time.Hour), []string{"d"}, nil, "d")
 	s.closeRequest("done", types.EventDeletionStatusCompleted)
 	s.closeRequest("broken", types.EventDeletionStatusFailed)
+	s.seedLegs(ctx, "mixed", base.Add(3*time.Hour), []string{"x", "y", "z"}, nil, "x", "y", "z")
+	mixedLegs, err := s.requestRepo.ListByRequestID(ctx, "mixed")
+	s.NoError(err)
+	s.NoError(s.requestRepo.MarkTerminal(ctx, []string{mixedLegs[0].ID, mixedLegs[1].ID}, types.EventDeletionStatusCompleted, ""))
 
 	tests := []struct {
 		status types.EventDeletionStatus
 		want   []string
 	}{
-		{types.EventDeletionStatusDeleting, []string{"running"}},
-		{types.EventDeletionStatusCompleted, []string{"done"}},
+		{types.EventDeletionStatusDeleting, []string{"mixed", "running"}},
+		{types.EventDeletionStatusCompleted, []string{"mixed", "done"}},
 		{types.EventDeletionStatusFailed, []string{"broken"}},
-		{"", []string{"broken", "done", "running"}},
+		{"", []string{"mixed", "broken", "done", "running"}},
 	}
 	for _, tt := range tests {
 		resp, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: tt.status})
@@ -1051,6 +1055,10 @@ func (s *EventDeletionServiceSuite) TestList_FiltersByStatus() {
 		s.Equal(len(tt.want), resp.Pagination.Total, tt.status)
 	}
 
+	deleting, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: types.EventDeletionStatusDeleting})
+	s.NoError(err)
+	s.Equal([]string{"x", "y", "z"}, deleting.Items[0].ExternalCustomerIDs, "mixed-status legs all present")
+
 	failed, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: types.EventDeletionStatusFailed})
 	s.NoError(err)
 	s.Equal(lo.ToPtr(types.EventDeletionReasonTooManyEvents.String()), failed.Items[0].FailureReason)
@@ -1058,6 +1066,17 @@ func (s *EventDeletionServiceSuite) TestList_FiltersByStatus() {
 
 	_, err = s.svc.List(ctx, &dto.ListEventDeletionsRequest{Status: "BOGUS"})
 	s.True(ierr.IsValidation(err))
+}
+
+func (s *EventDeletionServiceSuite) TestList_LegacyRowsFallBackToLegCustomers() {
+	ctx := s.GetContext()
+	base := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	s.seedLegs(ctx, "legacy", base, nil, nil, "p", "q")
+
+	resp, err := s.svc.List(ctx, &dto.ListEventDeletionsRequest{})
+
+	s.NoError(err)
+	s.Equal([]string{"p", "q"}, resp.Items[0].ExternalCustomerIDs)
 }
 
 func (s *EventDeletionServiceSuite) TestList_IsolatedByTenantAndEnvironment() {

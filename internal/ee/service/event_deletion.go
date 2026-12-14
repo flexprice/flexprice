@@ -175,6 +175,14 @@ func statusResponse(rows []*events.DeletionRequest) *dto.EventDeletionStatusResp
 		deletedMeterUsageRows = &first.DeletedMeterUsageRows
 	}
 
+	externalCustomerIDs := first.ExternalCustomerIDs
+	if len(externalCustomerIDs) == 0 {
+		for _, row := range rows {
+			externalCustomerIDs = append(externalCustomerIDs, row.ExternalCustomerID)
+		}
+		externalCustomerIDs = lo.Uniq(externalCustomerIDs)
+	}
+
 	return &dto.EventDeletionStatusResponse{
 		RequestID:             first.RequestID,
 		Status:                first.DeletionStatus,
@@ -187,7 +195,7 @@ func statusResponse(rows []*events.DeletionRequest) *dto.EventDeletionStatusResp
 		StartedAt:             first.StartedAt,
 		CompletedAt:           first.CompletedAt,
 		FailedAt:              first.FailedAt,
-		ExternalCustomerIDs:   first.ExternalCustomerIDs,
+		ExternalCustomerIDs:   externalCustomerIDs,
 		FeatureIDs:            first.FeatureIDs,
 		EventIDsCount:         len(first.EventIDs),
 		PeriodStart:           first.PeriodStart,

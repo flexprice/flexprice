@@ -180,15 +180,26 @@ func (s *InMemoryEventDeletionRequestStore) ListRequests(
 
 	unpaged := *filter
 	unpaged.QueryFilter = types.NewNoLimitQueryFilter()
+	unpaged.DeletionStatus = ""
 	rows, err := s.InMemoryStore.List(ctx, &unpaged, eventDeletionRequestFilterFn, nil)
 	if err != nil {
 		return nil, 0, err
+	}
+
+	matching := make(map[string]bool)
+	for _, row := range rows {
+		if filter.DeletionStatus == "" || row.DeletionStatus == filter.DeletionStatus {
+			matching[row.RequestID] = true
+		}
 	}
 
 	var requestIDs []string
 	startedAt := make(map[string]time.Time)
 	legs := make(map[string][]*events.DeletionRequest)
 	for _, row := range rows {
+		if !matching[row.RequestID] {
+			continue
+		}
 		if _, seen := startedAt[row.RequestID]; !seen {
 			requestIDs = append(requestIDs, row.RequestID)
 			startedAt[row.RequestID] = row.StartedAt

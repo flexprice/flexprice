@@ -245,18 +245,24 @@ func (r *eventDeletionRequestRepository) ListRequests(
 		return nil, 0, err
 	}
 
+	span := StartRepositorySpan(ctx, "event_deletion_request", "list_requests", map[string]interface{}{
+		"deletion_status": filter.DeletionStatus,
+	})
+	defer FinishSpan(span)
+
 	scope := []predicate.EventDeletionRequest{
 		entDeletion.TenantID(types.GetTenantID(ctx)),
 		entDeletion.EnvironmentID(types.GetEnvironmentID(ctx)),
 		entDeletion.Status(string(types.StatusPublished)),
 	}
+	idScope := scope
 	if filter.DeletionStatus != "" {
-		scope = append(scope, entDeletion.DeletionStatus(filter.DeletionStatus))
+		idScope = append(append([]predicate.EventDeletionRequest{}, scope...), entDeletion.DeletionStatus(filter.DeletionStatus))
 	}
 
 	var requestIDs []string
 	err := r.client.Reader(ctx).EventDeletionRequest.Query().
-		Where(scope...).
+		Where(idScope...).
 		Order(func(s *sql.Selector) {
 			s.OrderBy(
 				sql.Desc(sql.Min(s.C(entDeletion.FieldStartedAt))),
@@ -266,6 +272,7 @@ func (r *eventDeletionRequestRepository) ListRequests(
 		GroupBy(entDeletion.FieldRequestID).
 		Scan(ctx, &requestIDs)
 	if err != nil {
+		SetSpanError(span, err)
 		return nil, 0, ierr.WithError(err).
 			WithHint("Failed to list the event deletion requests").
 			Mark(ierr.ErrDatabase)
@@ -274,6 +281,7 @@ func (r *eventDeletionRequestRepository) ListRequests(
 	total := len(requestIDs)
 	pageIDs := paginateIDs(requestIDs, filter.GetOffset(), filter.GetLimit(), filter.QueryFilter == nil || filter.IsUnlimited())
 	if len(pageIDs) == 0 {
+		SetSpanSuccess(span)
 		return nil, total, nil
 	}
 
@@ -282,6 +290,7 @@ func (r *eventDeletionRequestRepository) ListRequests(
 		Order(ent.Asc(entDeletion.FieldCreatedAt), ent.Asc(entDeletion.FieldID)).
 		All(ctx)
 	if err != nil {
+		SetSpanError(span, err)
 		return nil, 0, ierr.WithError(err).
 			WithHint("Failed to list the event deletion request rows").
 			Mark(ierr.ErrDatabase)
@@ -295,6 +304,7 @@ func (r *eventDeletionRequestRepository) ListRequests(
 		return position[rows[i].RequestID] < position[rows[j].RequestID]
 	})
 
+	SetSpanSuccess(span)
 	return domainEvents.DeletionRequestListFromEnt(rows), total, nil
 }
 
