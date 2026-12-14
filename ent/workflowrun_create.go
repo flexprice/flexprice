@@ -189,20 +189,6 @@ func (_c *WorkflowRunCreate) SetNillableFailedStepID(v *string) *WorkflowRunCrea
 	return _c
 }
 
-// SetFailureReason sets the "failure_reason" field.
-func (_c *WorkflowRunCreate) SetFailureReason(v string) *WorkflowRunCreate {
-	_c.mutation.SetFailureReason(v)
-	return _c
-}
-
-// SetNillableFailureReason sets the "failure_reason" field if the given value is not nil.
-func (_c *WorkflowRunCreate) SetNillableFailureReason(v *string) *WorkflowRunCreate {
-	if v != nil {
-		_c.SetFailureReason(*v)
-	}
-	return _c
-}
-
 // SetFailureMessage sets the "failure_message" field.
 func (_c *WorkflowRunCreate) SetFailureMessage(v string) *WorkflowRunCreate {
 	_c.mutation.SetFailureMessage(v)
@@ -468,10 +454,6 @@ func (_c *WorkflowRunCreate) createSpec() (*WorkflowRun, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.FailedStepID(); ok {
 		_spec.SetField(workflowrun.FieldFailedStepID, field.TypeString, value)
 		_node.FailedStepID = &value
-	}
-	if value, ok := _c.mutation.FailureReason(); ok {
-		_spec.SetField(workflowrun.FieldFailureReason, field.TypeString, value)
-		_node.FailureReason = &value
 	}
 	if value, ok := _c.mutation.FailureMessage(); ok {
 		_spec.SetField(workflowrun.FieldFailureMessage, field.TypeString, value)

@@ -41,7 +41,6 @@ func (s WorkflowRunStatus) IsFinal() bool {
 // WorkflowRunError is the failure recorded on a step.
 type WorkflowRunError struct {
 	StepID  string `json:"step_id"`
-	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 

@@ -4,31 +4,13 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
-// ErrorCode is the stable code of a failed step.
-type ErrorCode string
-
-const (
-	ErrorCodeAmbiguousSubscription ErrorCode = "ambiguous_subscription"
-	ErrorCodePendingChange         ErrorCode = "pending_change"
-	ErrorCodeSubscriptionPaused    ErrorCode = "subscription_paused"
-	ErrorCodeSubscriptionNotActive ErrorCode = "subscription_not_active"
-	ErrorCodeSubscriptionHasPhases ErrorCode = "subscription_has_phases"
-	ErrorCodePlanNotFound          ErrorCode = "plan_not_found"
-	ErrorCodePlanChangeRejected    ErrorCode = "plan_change_rejected"
-	ErrorCodeInvalidInput          ErrorCode = "invalid_input"
-	ErrorCodeConditionError        ErrorCode = "condition_error"
-	ErrorCodeWorkflowsDisabled     ErrorCode = "workflows_disabled"
-	ErrorCodeInternalError         ErrorCode = "internal_error"
-)
-
 // StepError is a final step failure with a finished client message.
 type StepError struct {
-	Code    ErrorCode
 	Message string
 }
 
 func (e *StepError) Error() string {
-	return string(e.Code) + ": " + e.Message
+	return e.Message
 }
 
 // Problem is one invalid field, with its JSON path.

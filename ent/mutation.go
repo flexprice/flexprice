@@ -123575,7 +123575,6 @@ type WorkflowRunMutation struct {
 	run_status                     *types.WorkflowRunStatus
 	output                         *types.WorkflowRunOutput
 	failed_step_id                 *string
-	failure_reason                 *string
 	failure_message                *string
 	temporal_workflow_id           *string
 	temporal_run_id                *string
@@ -124358,55 +124357,6 @@ func (m *WorkflowRunMutation) ResetFailedStepID() {
 	delete(m.clearedFields, workflowrun.FieldFailedStepID)
 }
 
-// SetFailureReason sets the "failure_reason" field.
-func (m *WorkflowRunMutation) SetFailureReason(s string) {
-	m.failure_reason = &s
-}
-
-// FailureReason returns the value of the "failure_reason" field in the mutation.
-func (m *WorkflowRunMutation) FailureReason() (r string, exists bool) {
-	v := m.failure_reason
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldFailureReason returns the old "failure_reason" field's value of the WorkflowRun entity.
-// If the WorkflowRun object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *WorkflowRunMutation) OldFailureReason(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldFailureReason is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldFailureReason requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldFailureReason: %w", err)
-	}
-	return oldValue.FailureReason, nil
-}
-
-// ClearFailureReason clears the value of the "failure_reason" field.
-func (m *WorkflowRunMutation) ClearFailureReason() {
-	m.failure_reason = nil
-	m.clearedFields[workflowrun.FieldFailureReason] = struct{}{}
-}
-
-// FailureReasonCleared returns if the "failure_reason" field was cleared in this mutation.
-func (m *WorkflowRunMutation) FailureReasonCleared() bool {
-	_, ok := m.clearedFields[workflowrun.FieldFailureReason]
-	return ok
-}
-
-// ResetFailureReason resets all changes to the "failure_reason" field.
-func (m *WorkflowRunMutation) ResetFailureReason() {
-	m.failure_reason = nil
-	delete(m.clearedFields, workflowrun.FieldFailureReason)
-}
-
 // SetFailureMessage sets the "failure_message" field.
 func (m *WorkflowRunMutation) SetFailureMessage(s string) {
 	m.failure_message = &s
@@ -124673,7 +124623,7 @@ func (m *WorkflowRunMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WorkflowRunMutation) Fields() []string {
-	fields := make([]string, 0, 22)
+	fields := make([]string, 0, 21)
 	if m.tenant_id != nil {
 		fields = append(fields, workflowrun.FieldTenantID)
 	}
@@ -124721,9 +124671,6 @@ func (m *WorkflowRunMutation) Fields() []string {
 	}
 	if m.failed_step_id != nil {
 		fields = append(fields, workflowrun.FieldFailedStepID)
-	}
-	if m.failure_reason != nil {
-		fields = append(fields, workflowrun.FieldFailureReason)
 	}
 	if m.failure_message != nil {
 		fields = append(fields, workflowrun.FieldFailureMessage)
@@ -124780,8 +124727,6 @@ func (m *WorkflowRunMutation) Field(name string) (ent.Value, bool) {
 		return m.Output()
 	case workflowrun.FieldFailedStepID:
 		return m.FailedStepID()
-	case workflowrun.FieldFailureReason:
-		return m.FailureReason()
 	case workflowrun.FieldFailureMessage:
 		return m.FailureMessage()
 	case workflowrun.FieldTemporalWorkflowID:
@@ -124833,8 +124778,6 @@ func (m *WorkflowRunMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldOutput(ctx)
 	case workflowrun.FieldFailedStepID:
 		return m.OldFailedStepID(ctx)
-	case workflowrun.FieldFailureReason:
-		return m.OldFailureReason(ctx)
 	case workflowrun.FieldFailureMessage:
 		return m.OldFailureMessage(ctx)
 	case workflowrun.FieldTemporalWorkflowID:
@@ -124966,13 +124909,6 @@ func (m *WorkflowRunMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetFailedStepID(v)
 		return nil
-	case workflowrun.FieldFailureReason:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetFailureReason(v)
-		return nil
 	case workflowrun.FieldFailureMessage:
 		v, ok := value.(string)
 		if !ok {
@@ -125059,9 +124995,6 @@ func (m *WorkflowRunMutation) ClearedFields() []string {
 	if m.FieldCleared(workflowrun.FieldFailedStepID) {
 		fields = append(fields, workflowrun.FieldFailedStepID)
 	}
-	if m.FieldCleared(workflowrun.FieldFailureReason) {
-		fields = append(fields, workflowrun.FieldFailureReason)
-	}
 	if m.FieldCleared(workflowrun.FieldFailureMessage) {
 		fields = append(fields, workflowrun.FieldFailureMessage)
 	}
@@ -125108,9 +125041,6 @@ func (m *WorkflowRunMutation) ClearField(name string) error {
 		return nil
 	case workflowrun.FieldFailedStepID:
 		m.ClearFailedStepID()
-		return nil
-	case workflowrun.FieldFailureReason:
-		m.ClearFailureReason()
 		return nil
 	case workflowrun.FieldFailureMessage:
 		m.ClearFailureMessage()
@@ -125179,9 +125109,6 @@ func (m *WorkflowRunMutation) ResetField(name string) error {
 		return nil
 	case workflowrun.FieldFailedStepID:
 		m.ResetFailedStepID()
-		return nil
-	case workflowrun.FieldFailureReason:
-		m.ResetFailureReason()
 		return nil
 	case workflowrun.FieldFailureMessage:
 		m.ResetFailureMessage()

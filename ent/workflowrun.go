@@ -51,8 +51,6 @@ type WorkflowRun struct {
 	Output types.WorkflowRunOutput `json:"output,omitempty"`
 	// FailedStepID holds the value of the "failed_step_id" field.
 	FailedStepID *string `json:"failed_step_id,omitempty"`
-	// FailureReason holds the value of the "failure_reason" field.
-	FailureReason *string `json:"failure_reason,omitempty"`
 	// FailureMessage holds the value of the "failure_message" field.
 	FailureMessage *string `json:"failure_message,omitempty"`
 	// TemporalWorkflowID holds the value of the "temporal_workflow_id" field.
@@ -73,7 +71,7 @@ func (*WorkflowRun) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case workflowrun.FieldInput, workflowrun.FieldOutput:
 			values[i] = new([]byte)
-		case workflowrun.FieldID, workflowrun.FieldTenantID, workflowrun.FieldStatus, workflowrun.FieldCreatedBy, workflowrun.FieldUpdatedBy, workflowrun.FieldEnvironmentID, workflowrun.FieldWorkflowDefinitionID, workflowrun.FieldWorkflowDefinitionVersionID, workflowrun.FieldIdempotencyKey, workflowrun.FieldRequestHash, workflowrun.FieldConcurrencyValue, workflowrun.FieldRunStatus, workflowrun.FieldFailedStepID, workflowrun.FieldFailureReason, workflowrun.FieldFailureMessage, workflowrun.FieldTemporalWorkflowID, workflowrun.FieldTemporalRunID:
+		case workflowrun.FieldID, workflowrun.FieldTenantID, workflowrun.FieldStatus, workflowrun.FieldCreatedBy, workflowrun.FieldUpdatedBy, workflowrun.FieldEnvironmentID, workflowrun.FieldWorkflowDefinitionID, workflowrun.FieldWorkflowDefinitionVersionID, workflowrun.FieldIdempotencyKey, workflowrun.FieldRequestHash, workflowrun.FieldConcurrencyValue, workflowrun.FieldRunStatus, workflowrun.FieldFailedStepID, workflowrun.FieldFailureMessage, workflowrun.FieldTemporalWorkflowID, workflowrun.FieldTemporalRunID:
 			values[i] = new(sql.NullString)
 		case workflowrun.FieldCreatedAt, workflowrun.FieldUpdatedAt, workflowrun.FieldStartedAt, workflowrun.FieldCompletedAt:
 			values[i] = new(sql.NullTime)
@@ -200,13 +198,6 @@ func (_m *WorkflowRun) assignValues(columns []string, values []any) error {
 				_m.FailedStepID = new(string)
 				*_m.FailedStepID = value.String
 			}
-		case workflowrun.FieldFailureReason:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field failure_reason", values[i])
-			} else if value.Valid {
-				_m.FailureReason = new(string)
-				*_m.FailureReason = value.String
-			}
 		case workflowrun.FieldFailureMessage:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field failure_message", values[i])
@@ -326,11 +317,6 @@ func (_m *WorkflowRun) String() string {
 	builder.WriteString(", ")
 	if v := _m.FailedStepID; v != nil {
 		builder.WriteString("failed_step_id=")
-		builder.WriteString(*v)
-	}
-	builder.WriteString(", ")
-	if v := _m.FailureReason; v != nil {
-		builder.WriteString("failure_reason=")
 		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")

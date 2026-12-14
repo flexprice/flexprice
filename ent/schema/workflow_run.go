@@ -92,13 +92,6 @@ func (WorkflowRun) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		field.String("failure_reason").
-			SchemaType(map[string]string{
-				"postgres": "varchar(100)",
-			}).
-			Optional().
-			Nillable(),
-
 		field.Text("failure_message").
 			Optional().
 			Nillable(),
