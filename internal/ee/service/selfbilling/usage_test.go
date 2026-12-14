@@ -152,23 +152,31 @@ func TestPushUsage_USDConversion(t *testing.T) {
 	hour := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		name       string
-		currency   string
-		total      string
-		rates      map[string]decimal.Decimal
-		wantAmount string
-		wantRate   string
+		name          string
+		billing       string
+		currency      string
+		total         string
+		rates         map[string]decimal.Decimal
+		wantAmount    string
+		wantUSDAmount string
+		wantRate      string
 	}{
-		{"inr_converted", "inr", "100000", map[string]decimal.Decimal{"inr": decimal.RequireFromString("0.012")}, "1200", "0.012"},
-		{"sub_cent_amount_not_rounded", "inr", "24", map[string]decimal.Decimal{"inr": decimal.RequireFromString("0.0001913876")}, "0.0045933024", "0.0001913876"},
-		{"currency_case_ignored", "EUR", "100", map[string]decimal.Decimal{"eur": decimal.RequireFromString("1.08")}, "108", "1.08"},
-		{"usd_total_kept_exact", "usd", "1.005", nil, "1.005", "1"},
+		{"inr_converted", "", "inr", "100000", map[string]decimal.Decimal{"inr": decimal.RequireFromString("0.012")}, "1200", "1200", "0.012"},
+		{"sub_cent_amount_not_rounded", "", "inr", "24", map[string]decimal.Decimal{"inr": decimal.RequireFromString("0.0001913876")}, "0.0045933024", "0.0045933024", "0.0001913876"},
+		{"currency_case_ignored", "", "EUR", "100", map[string]decimal.Decimal{"eur": decimal.RequireFromString("1.08")}, "108", "108", "1.08"},
+		{"usd_total_kept_exact", "", "usd", "1.005", nil, "1.005", "1.005", "1"},
+		{"usd_converted_to_billing_currency", "SAR", "usd", "10", map[string]decimal.Decimal{"sar": decimal.RequireFromString("0.25")}, "40", "10", "1"},
+		{"cross_rate_to_billing_currency", "SAR", "eur", "100", map[string]decimal.Decimal{"sar": decimal.RequireFromString("0.25"), "eur": decimal.RequireFromString("1.08")}, "432", "108", "1.08"},
+		{"billing_currency_total_kept_exact", "SAR", "sar", "33.33", map[string]decimal.Decimal{"sar": decimal.RequireFromString("0.25")}, "33.33", "8.3325", "0.25"},
+		{"billing_currency_total_needs_no_rate", "SAR", "sar", "33.33", nil, "33.33", "", ""},
+		{"missing_billing_rate_sends_zero", "SAR", "usd", "10", nil, "0", "10", "1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fc := newFakeClient()
 			fc.usdRates = tt.rates
 			s, d := newTestService(fc)
+			s.Config.Billing.Currency = tt.billing
 			d.usage.AddInvoices(&domainsb.TenantHourInvoices{
 				TenantID:      "t1",
 				EnvironmentID: "env_1",
@@ -185,7 +193,7 @@ func TestPushUsage_USDConversion(t *testing.T) {
 			currency := strings.ToUpper(tt.currency)
 			assert.Equal(t, "inv:us:t1:env_1:"+currency+":2026100109", events[0].id, "the ID keeps the invoice currency")
 			assert.Equal(t, tt.wantAmount, events[0].properties["amount"])
-			assert.Equal(t, tt.wantAmount, events[0].properties["usd_amount"])
+			assert.Equal(t, tt.wantUSDAmount, events[0].properties["usd_amount"])
 			assert.Equal(t, tt.wantRate, events[0].properties["usd_rate"])
 			assert.Equal(t, tt.total, events[0].properties["total"], "total stays in the invoice currency")
 			assert.Equal(t, currency, events[0].properties["currency"])
