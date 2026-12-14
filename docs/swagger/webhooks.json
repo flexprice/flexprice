@@ -6652,7 +6652,8 @@
             "type": "string"
           },
           "step_id": {
-            "type": "string"
+            "type": "string",
+            "description": "StepID is the failed step; empty when the run stopped outside a step."
           }
         },
         "x-speakeasy-name-override": "WorkflowRunError"
