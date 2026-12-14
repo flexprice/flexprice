@@ -449,6 +449,7 @@ type ZohoInvoiceSyncRequest struct {
 }
 
 type ZohoInvoiceSyncResponse struct {
+	Skipped       bool            `json:"-"`
 	ZohoInvoiceID string          `json:"zoho_invoice_id"`
 	Status        string          `json:"status"`
 	Total         decimal.Decimal `json:"total"`
