@@ -108,7 +108,7 @@ func (r *CreateScheduledTaskRequest) Validate() error {
 		if jc.Bucket != "" || jc.Region != "" || jc.KeyPrefix != "" || jc.EndpointURL != "" ||
 			jc.UsePathStyle || jc.Encryption != "" || jc.Provider != "" {
 			return ierr.NewError("job_config storage fields are set by Flexprice when no connection_id is given").
-				WithHint("Only export_metadata_fields and compression may be set").
+				WithHint("Only export_metadata_fields and compression may be set. When using destinations, put bucket, region and key_prefix inside each destination.").
 				Mark(ierr.ErrValidation)
 		}
 		if err := jc.Compression.Validate(); err != nil {
@@ -274,7 +274,7 @@ func ToScheduledTaskResponse(task *scheduledtask.ScheduledTask) *ScheduledTaskRe
 		TenantID:      task.TenantID,
 		EnvironmentID: task.EnvironmentID,
 		ConnectionID:  task.ConnectionID,
-		Destinations:  task.ResolvedDestinations(),
+		Destinations:  append([]types.ExportDestination{}, task.ResolvedDestinations()...),
 		EntityType:    task.EntityType,
 		Interval:      task.Interval,
 		Enabled:       task.Enabled,

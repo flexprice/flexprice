@@ -735,7 +735,7 @@ func ValidateDestinations(dests []ExportDestination) error {
 			return err
 		}
 
-		key := [3]string{dest.EndpointURL, dest.Bucket, dest.KeyPrefix}
+		key := [3]string{dest.EndpointURL, dest.Bucket, strings.Trim(dest.KeyPrefix, "/")}
 		if _, duplicate := seen[key]; duplicate {
 			return ierr.NewError("duplicate export destination").
 				WithHint("two destinations write to the same bucket and key prefix").

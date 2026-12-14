@@ -1524,3 +1524,10 @@ func TestResponse_LegacyRowHasOneDestination(t *testing.T) {
 	require.Len(t, resp.Destinations, 1)
 	require.Equal(t, "c1", resp.Destinations[0].ConnectionID)
 }
+
+func TestResponse_HostedRowHasEmptyDestinationList(t *testing.T) {
+	resp := dto.ToScheduledTaskResponse(scheduledRow(nil))
+	encoded, err := json.Marshal(resp)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"destinations":[]`)
+}

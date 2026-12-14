@@ -162,6 +162,14 @@ func TestValidateDestinations(t *testing.T) {
 			wantErrMsg: "duplicate",
 		},
 		{
+			name: "duplicate_after_slash_trim",
+			dests: []ExportDestination{
+				{ConnectionID: "conn_1", Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports"},
+				{ConnectionID: "conn_2", Bucket: "shared", Region: "us-west-2", KeyPrefix: "/exports/"},
+			},
+			wantErrMsg: "duplicate",
+		},
+		{
 			name: "same_conn_diff_prefix",
 			dests: []ExportDestination{
 				{ConnectionID: "conn_1", Bucket: "shared", Region: "us-west-2", KeyPrefix: "a/"},
