@@ -44,6 +44,8 @@ type downloadResolver struct {
 	conn         storagetypes.Storage
 	platformCall int
 	connCall     int
+	connIDs      []string
+	cfgs         []*types.S3JobConfig
 }
 
 func (r *downloadResolver) ForPlatform(context.Context, storage.Purpose) (storagetypes.Storage, error) {
@@ -56,8 +58,10 @@ func (r *downloadResolver) ForPlatform(context.Context, storage.Purpose) (storag
 func (r *downloadResolver) ForConnection(context.Context, string) (storagetypes.Storage, error) {
 	return nil, nil
 }
-func (r *downloadResolver) ForConnectionExport(context.Context, string, *types.S3JobConfig) (storagetypes.Storage, error) {
+func (r *downloadResolver) ForConnectionExport(_ context.Context, id string, cfg *types.S3JobConfig) (storagetypes.Storage, error) {
 	r.connCall++
+	r.connIDs = append(r.connIDs, id)
+	r.cfgs = append(r.cfgs, cfg)
 	return r.conn, nil
 }
 func (r *downloadResolver) Provider() storage.Provider { return storage.ProviderS3 }
@@ -76,9 +80,13 @@ func (r *stubScheduledTaskRepo) Get(context.Context, string) (*scheduledtask.Sch
 
 type stubConnectionRepo struct {
 	connection.Repository
+	gone map[string]bool
 }
 
 func (r *stubConnectionRepo) Get(_ context.Context, id string) (*connection.Connection, error) {
+	if r.gone[id] {
+		return nil, ierr.NewError("connection not found").Mark(ierr.ErrNotFound)
+	}
 	return &connection.Connection{ID: id, ProviderType: types.SecretProviderS3}, nil
 }
 
@@ -330,4 +338,60 @@ func (s *TaskServiceSuite) TestDownload_ExistsErrorPropagates() {
 	_, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
 	s.Require().Error(err)
 	s.Require().False(ierr.IsNotFound(err))
+}
+
+func snapshotDelivery(connID, key, status, region string) types.ExportDelivery {
+	return types.NewDestinationDelivery(types.ExportDestination{
+		ConnectionID: connID,
+		Provider:     types.SecretProviderS3,
+		Bucket:       "bkt-" + connID,
+		Region:       region,
+		EndpointURL:  "https://r2.example",
+	}, key, status, "", time.Now())
+}
+
+func (s *TaskServiceSuite) snapshotFixture(id string, gone map[string]bool, deliveries ...types.ExportDelivery) *downloadFixture {
+	st := &scheduledtask.ScheduledTask{
+		ID:           "sched_1",
+		ConnectionID: "conn_current",
+		JobConfig:    &types.S3JobConfig{Bucket: "current-bkt", Region: "us-east-1"},
+	}
+	tk := exportTask(id, "s3://bkt-conn_1/a/run.csv")
+	tk.Metadata = map[string]interface{}{"deliveries": deliveries}
+	f := s.newDownloadFixture(st, tk)
+	f.svc.(*taskService).ConnectionRepo = &stubConnectionRepo{gone: gone}
+	return f
+}
+
+func (s *TaskServiceSuite) TestGenerateDownloadURL_UsesDeliverySnapshot() {
+	f := s.snapshotFixture("t1", nil,
+		snapshotDelivery("conn_1", "a/run.csv", types.ExportDeliveryStatusFailed, "us-east-1"),
+		snapshotDelivery("conn_2", "b/run.csv", types.ExportDeliveryStatusDelivered, "eu-west-1"),
+	)
+
+	url, err := f.svc.GenerateDownloadURL(f.ctx, "t1")
+	s.Require().NoError(err)
+	s.Require().Equal("https://fake/b/run.csv", url)
+	s.Require().Equal([]string{"conn_2"}, f.resolver.connIDs)
+	s.Require().Equal("eu-west-1", f.resolver.cfgs[0].Region)
+	s.Require().Equal("https://r2.example", f.resolver.cfgs[0].EndpointURL)
+	s.Require().Equal("bkt-conn_2", f.resolver.cfgs[0].Bucket)
+}
+
+func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotConnectionGone() {
+	d1 := snapshotDelivery("conn_1", "a/run.csv", types.ExportDeliveryStatusDelivered, "us-east-1")
+	d2 := snapshotDelivery("conn_2", "b/run.csv", types.ExportDeliveryStatusDelivered, "eu-west-1")
+
+	f := s.snapshotFixture("t2", map[string]bool{"conn_1": true}, d1, d2)
+	url, err := f.svc.GenerateDownloadURL(f.ctx, "t2")
+	s.Require().NoError(err)
+	s.Require().Equal("https://fake/b/run.csv", url)
+	s.Require().Equal([]string{"conn_2"}, f.resolver.connIDs)
+
+	f = s.snapshotFixture("t3", map[string]bool{"conn_1": true, "conn_2": true}, d1, d2)
+	_, err = f.svc.GenerateDownloadURL(f.ctx, "t3")
+	s.Require().Error(err)
+	s.Require().True(ierr.IsNotFound(err), "got %v", err)
+	s.Require().Contains(err.Error(), "expired or was removed")
+	s.Require().Equal(0, f.resolver.connCall)
 }

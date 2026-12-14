@@ -1283,6 +1283,10 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 		return s.presignManagedCopy(ctx, t, scheduledTask, bucket, key)
 	}
 
+	if snapshots := deliverySnapshots(t); len(snapshots) > 0 {
+		return s.presignDelivered(ctx, t, scheduledTask, snapshots)
+	}
+
 	if scheduledTask.ConnectionID == "" {
 		return "", ierr.NewError("scheduled task has no connection_id").
 			WithHint("Cannot generate download URL without connection").
@@ -1382,6 +1386,78 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 		"is_flexprice_managed", isFlexpriceManaged)
 
 	return url, nil
+}
+
+// Delivered file deliveries carrying a destination snapshot.
+func deliverySnapshots(t *task.Task) []types.ExportDelivery {
+	raw, ok := t.Metadata["deliveries"]
+	if !ok || raw == nil {
+		return nil
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+	var all []types.ExportDelivery
+	if err := json.Unmarshal(encoded, &all); err != nil {
+		return nil
+	}
+
+	var snapshots []types.ExportDelivery
+	for _, d := range all {
+		if d.Destination != nil && d.ObjectKey != "" {
+			snapshots = append(snapshots, d)
+		}
+	}
+	return snapshots
+}
+
+// Presigns from the first delivered, still-existing destination.
+func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *scheduledtask.ScheduledTask, snapshots []types.ExportDelivery) (string, error) {
+	jobCfg, _ := st.GetS3JobConfig()
+	for _, d := range snapshots {
+		if d.Status != types.ExportDeliveryStatusDelivered {
+			continue
+		}
+
+		conn, err := s.ConnectionRepo.Get(ctx, d.ConnectionID)
+		if ierr.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+
+		scopedCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToConnection(ctx, conn.ID, conn.ProviderType)
+		if err != nil {
+			return "", err
+		}
+
+		store, err := s.StorageResolver.ForConnectionExport(scopedCtx, d.ConnectionID, d.Destination.JobConfig(jobCfg))
+		if err != nil {
+			s.Logger.Error(ctx, "failed to get storage provider", "error", err, "task_id", t.ID)
+			return "", ierr.WithError(err).
+				WithHint("Failed to initialize storage provider").
+				Mark(ierr.ErrInternal)
+		}
+
+		if err := s.requireObject(ctx, store, d.ObjectKey, t.ID, false); err != nil {
+			return "", err
+		}
+
+		url, err := store.PresignGet(ctx, d.ObjectKey, 30*time.Minute)
+		if err != nil {
+			s.Logger.Error(ctx, "failed to generate presigned URL", "error", err, "task_id", t.ID)
+			return "", ierr.WithError(err).
+				WithHint("Failed to generate presigned URL").
+				Mark(ierr.ErrInternal)
+		}
+		return url, nil
+	}
+
+	return "", ierr.NewError("The export file has expired or was removed").
+		WithHint("The export file has expired or was removed").
+		Mark(ierr.ErrNotFound)
 }
 
 // Presigns a Flexprice-bucket run file.
