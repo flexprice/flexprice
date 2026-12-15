@@ -14,6 +14,8 @@ import (
 // featureHolder is one config measuring a feature, and when the change takes it away.
 type featureHolder struct {
 	reset types.EntitlementUsageResetPeriod
+	// grant marks a grant-backed config, whose cadence is grant_duration_unit, not reset.
+	grant bool
 	// departsAt is set only for a config this change removes; until then it still measures.
 	departsAt *time.Time
 }
@@ -37,8 +39,8 @@ func (s *subscriptionGrantService) validateEntitlementCompatibility(
 	return validateGrantDates(req, incomingByAddon)
 }
 
-// A metered feature measures usage over one reset period, so every config feeding it has to
-// agree on which.
+// A metered feature measures usage over one reset period, so every legacy config feeding it has
+// to agree on which. Two grant configs never conflict: grants ignore usage_reset_period.
 func (s *subscriptionGrantService) validateResetPeriods(
 	ctx context.Context,
 	req GrantChangeRequest,
@@ -62,6 +64,10 @@ func (s *subscriptionGrantService) validateResetPeriods(
 					continue
 				}
 
+				if featureEntitlement.grant && incomingEntitlement.Entitlement.HasGrantConfig() {
+					continue
+				}
+
 				// A config already gone by the time this entry lands cannot conflict with it.
 				if featureEntitlement.departsAt != nil && !featureEntitlement.departsAt.After(grantSource.EffectiveDate) {
 					continue
@@ -79,7 +85,7 @@ func (s *subscriptionGrantService) validateResetPeriods(
 			}
 
 			featuredEntitlmentHoldersMap[incomingEntitlement.FeatureID] = append(featuredEntitlmentHoldersMap[incomingEntitlement.FeatureID],
-				featureHolder{reset: incomingEntitlement.UsageResetPeriod})
+				featureHolder{reset: incomingEntitlement.UsageResetPeriod, grant: incomingEntitlement.Entitlement.HasGrantConfig()})
 		}
 	}
 
@@ -158,7 +164,7 @@ func (s *subscriptionGrantService) meteredFeatureHolders(
 			continue
 		}
 
-		held := featureHolder{reset: ent.UsageResetPeriod}
+		held := featureHolder{reset: ent.UsageResetPeriod, grant: ent.Entitlement.HasGrantConfig()}
 		if ent.EntityType == types.ENTITLEMENT_ENTITY_TYPE_ADDON {
 			if at, leaving := addonRemovalDatesMap[ent.EntityID]; leaving {
 				held.departsAt = lo.ToPtr(at)
@@ -188,7 +194,7 @@ func (s *subscriptionGrantService) meteredFeatureHolders(
 				continue
 			}
 			featuredEntitlmentHolderMap[ent.FeatureID] = append(featuredEntitlmentHolderMap[ent.FeatureID],
-				featureHolder{reset: ent.UsageResetPeriod})
+				featureHolder{reset: ent.UsageResetPeriod, grant: ent.Entitlement.HasGrantConfig()})
 		}
 	}
 

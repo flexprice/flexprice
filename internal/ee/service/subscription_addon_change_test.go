@@ -826,6 +826,69 @@ func (s *SubscriptionServiceSuite) TestAddonBatch_TwoAddsAgreeingOnOneFeature_Is
 	}))
 }
 
+// seedGrantAddonWithResetPeriod seeds a grant addon still carrying a usage_reset_period, as
+// grant rows created before the field was deprecated do.
+func (s *SubscriptionServiceSuite) seedGrantAddonWithResetPeriod(
+	addonID, featureID string,
+	resetPeriod types.EntitlementUsageResetPeriod,
+) {
+	ctx := s.GetContext()
+	s.seedGrantAddon(addonID, "ent_"+addonID, featureID, 100, types.EntitlementAggregationModeAdditive)
+	ec, err := s.GetStores().EntitlementRepo.Get(ctx, "ent_"+addonID)
+	s.Require().NoError(err)
+	ec.UsageResetPeriod = resetPeriod
+	_, err = s.GetStores().EntitlementRepo.Update(ctx, ec)
+	s.Require().NoError(err)
+}
+
+// Grants renew on grant_duration_unit, so a leftover usage_reset_period cannot make two of them conflict.
+func (s *SubscriptionServiceSuite) TestAddonCompat_GrantsWithDifferentResetPeriods_AreAllowed() {
+	sub := s.testData.subscription
+	featureID := s.seedGrantFeature("feat_grant_reset_mix")
+	s.seedGrantAddonWithResetPeriod("addon_grant_never", featureID, types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER)
+	s.seedGrantAddonWithResetPeriod("addon_grant_empty", featureID, "")
+
+	s.NoError(s.compatOf(AddonChangeRequest{
+		Subscription: sub,
+		Adds: []AddonAdd{
+			s.addEntry("addon_grant_never", s.testData.now),
+			s.addEntry("addon_grant_empty", s.testData.now),
+		},
+	}))
+}
+
+// The grant held on the subscription is checked the same way as one arriving in the change.
+func (s *SubscriptionServiceSuite) TestAddonCompat_GrantArrivingOnGrantSurvivor_IsAllowed() {
+	sub := s.testData.subscription
+	featureID := s.seedGrantFeature("feat_grant_survivor_mix")
+	s.seedGrantAddonWithResetPeriod("addon_grant_held", featureID, types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER)
+	s.seedGrantAddonWithResetPeriod("addon_grant_new", featureID, types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY)
+	s.attachForRemoval("addon_grant_held", 0)
+
+	s.NoError(s.compatOf(AddonChangeRequest{
+		Subscription: sub,
+		Adds:         []AddonAdd{s.addEntry("addon_grant_new", s.testData.now)},
+	}))
+}
+
+// A legacy config still bills on its usage_reset_period, so it must agree with a grant's.
+func (s *SubscriptionServiceSuite) TestAddonCompat_LegacyDisagreeingWithGrant_IsRejected() {
+	sub := s.testData.subscription
+	featureID := s.seedGrantFeature("feat_grant_legacy_mix")
+	s.seedGrantAddonWithResetPeriod("addon_mix_grant", featureID, types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER)
+	s.seedMeteredAddon("addon_mix_legacy", featureID, types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY)
+
+	err := s.compatOf(AddonChangeRequest{
+		Subscription: sub,
+		Adds: []AddonAdd{
+			s.addEntry("addon_mix_grant", s.testData.now),
+			s.addEntry("addon_mix_legacy", s.testData.now),
+		},
+	})
+	s.Require().Error(err)
+	s.ErrorContains(err, "reset period")
+}
+
 // -----------------------------------------------------------------------------
 // caller-supplied dates — cut to microseconds like `now`
 // -----------------------------------------------------------------------------
