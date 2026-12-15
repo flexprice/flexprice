@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -27,7 +28,7 @@ func TestEventBatcher_SizeTriggerReleasesAllWaiters(t *testing.T) {
 	}, nil)
 	defer b.Close()
 
-	// 10 callers x 10 events = 100 -> size trigger, before the 60s ticker.
+	// Size trigger fires before the ticker.
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
@@ -151,7 +152,12 @@ func TestEventBatcher_PublishPanicRecoversAndSurvives(t *testing.T) {
 // Cancelled ctx never reports success.
 func TestEventBatcher_EnqueueRespectsCtxCancel(t *testing.T) {
 	block := make(chan struct{})
+	entered := make(chan struct{}, 1)
 	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
 		<-block
 		return nil
 	}, nil)
@@ -161,7 +167,7 @@ func TestEventBatcher_EnqueueRespectsCtxCancel(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- b.Enqueue(ctx, mkEvents(1)) }()
 
-	time.Sleep(20 * time.Millisecond)
+	<-entered
 	cancel()
 
 	select {
@@ -177,14 +183,26 @@ func TestEventBatcher_EnqueueRespectsCtxCancel(t *testing.T) {
 // Waiter released only after publish.
 func TestEventBatcher_WaiterReleasedAfterPublish(t *testing.T) {
 	var publishDone int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
 	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
-		time.Sleep(30 * time.Millisecond)
+		close(entered)
+		<-release
 		atomic.StoreInt32(&publishDone, 1)
 		return nil
 	}, nil)
 	defer b.Close()
 
-	if err := b.Enqueue(context.Background(), mkEvents(1)); err != nil {
+	done := make(chan error, 1)
+	go func() { done <- b.Enqueue(context.Background(), mkEvents(1)) }()
+	<-entered
+	select {
+	case <-done:
+		t.Fatal("waiter released before publish completed")
+	default:
+	}
+	close(release)
+	if err := <-done; err != nil {
 		t.Fatalf("expected nil, got %v", err)
 	}
 	if atomic.LoadInt32(&publishDone) != 1 {
@@ -242,14 +260,14 @@ func TestEventBatcher_CloseFlushesBelowThreshold(t *testing.T) {
 	results := make(chan error, waiters+1)
 	go func() { results <- b.Enqueue(context.Background(), mkEvents(100)) }()
 	for atomic.LoadInt32(&calls) == 0 {
-		time.Sleep(time.Millisecond)
+		runtime.Gosched()
 	}
 
 	for i := 0; i < waiters; i++ {
 		go func() { results <- b.Enqueue(context.Background(), mkEvents(1)) }()
 	}
 	for len(b.input) < waiters {
-		time.Sleep(time.Millisecond)
+		runtime.Gosched()
 	}
 
 	go b.Close()

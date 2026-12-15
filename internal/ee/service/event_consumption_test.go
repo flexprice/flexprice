@@ -228,7 +228,7 @@ func TestBatchInsert_NoAckWithoutInsert(t *testing.T) {
 		{"stalled insert times out and nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 50 * time.Millisecond,
 			func(ctx context.Context, _ int) error { <-ctx.Done(); return ctx.Err() }, false, 0, 0},
 		{"handler ctx cancelled mid-insert nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0,
-			func(context.Context, int) error { time.Sleep(200 * time.Millisecond); return nil }, false, 20 * time.Millisecond, 0},
+			func(context.Context, int) error { <-time.After(200 * time.Millisecond); return nil }, false, 20 * time.Millisecond, 0},
 		{"enqueue after close nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, true, 0, 0},
 		{"invalid event fails alone", []*events.Event{blank, mkEvt("a", "tA", "e1")}, 1, 0, nil, false, 0, 1},
 	}
