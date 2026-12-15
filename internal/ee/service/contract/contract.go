@@ -11,7 +11,6 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
@@ -31,11 +30,10 @@ type ContractService interface {
 
 type contractService struct {
 	contractRepo contractRepo.Repository
-	config       *config.Configuration
 }
 
-func NewContractService(contractRepo contractRepo.Repository, cfg *config.Configuration) ContractService {
-	return &contractService{contractRepo: contractRepo, config: cfg}
+func NewContractService(contractRepo contractRepo.Repository) ContractService {
+	return &contractService{contractRepo: contractRepo}
 }
 
 // SyncForSubscription derives the status of the subscription's contract; nil for a subscription with no contract.
@@ -84,7 +82,7 @@ func (s *contractService) GetContract(ctx context.Context, id string) (*dto.Cont
 	}
 	resp := dto.NewContractResponse(c).WithAssociations(associations)
 	resp.DocumentTitle = s.documentTitle(c)
-	resp.Extraction = s.withShownCandidates(s.withContractName(resp.Extraction, c.Name()))
+	resp.Extraction = s.withContractName(resp.Extraction, c.Name())
 	return resp, nil
 }
 
@@ -145,33 +143,6 @@ func (s *contractService) withContractName(raw json.RawMessage, name string) jso
 		return raw
 	}
 	patched, err := json.Marshal(out)
-	if err != nil {
-		return raw
-	}
-	return patched
-}
-
-// withShownCandidates returns the extraction with only the customer candidates a person is shown, those at the
-// possible threshold or above; the stored extraction keeps them all.
-func (s *contractService) withShownCandidates(raw json.RawMessage) json.RawMessage {
-	var doc, result, match map[string]json.RawMessage
-	var candidates []extraction.MatchCandidate
-	if json.Unmarshal(raw, &doc) != nil || json.Unmarshal(doc["result"], &result) != nil ||
-		json.Unmarshal(result["customer_match"], &match) != nil || json.Unmarshal(match["candidates"], &candidates) != nil {
-		return raw
-	}
-	shown := types.ShownCandidates(candidates, possibleThreshold(s.config), func(m extraction.MatchCandidate) int { return m.Confidence })
-	var err error
-	if match["candidates"], err = json.Marshal(shown); err != nil {
-		return raw
-	}
-	if result["customer_match"], err = json.Marshal(match); err != nil {
-		return raw
-	}
-	if doc["result"], err = json.Marshal(result); err != nil {
-		return raw
-	}
-	patched, err := json.Marshal(doc)
 	if err != nil {
 		return raw
 	}

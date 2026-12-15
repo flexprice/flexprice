@@ -122,18 +122,6 @@ type InvoiceCandidate struct {
 	Amount        decimal.Decimal `json:"amount" swaggertype:"string"`
 }
 
-// ShownCandidates keeps the candidates sure enough to show a person, confidence at least min. Candidates are stored
-// from a lower floor; responses filter with this, so storage keeps them all.
-func ShownCandidates[T any](candidates []T, min int, confidence func(T) int) []T {
-	shown := []T{}
-	for _, c := range candidates {
-		if confidence(c) >= min {
-			shown = append(shown, c)
-		}
-	}
-	return shown
-}
-
 // Suggestions holds at most one suggestion per type, the latest.
 type Suggestions []*Suggestion
 

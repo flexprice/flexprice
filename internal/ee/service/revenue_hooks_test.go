@@ -220,7 +220,7 @@ func TestNotifySubscriptionChanged_SyncsOnlyWhenRevRecEnabled(t *testing.T) {
 				Logger:          logger.NewNoopLogger(),
 				SubRepo:         subRepo,
 				SettingsRepo:    settingsRepo,
-				ContractService: contractsvc.NewContractService(contractRepo, nil),
+				ContractService: contractsvc.NewContractService(contractRepo),
 				POBService: pobsvc.NewPerformanceObligationService(testutil.NewInMemoryPOBStore(contractRepo), contractRepo, subRepo,
 					testutil.NewInMemoryInvoiceStore(), testutil.NewInMemoryTaxAppliedStore(), testutil.NewInMemoryPriceStore(), settingsRepo, nil),
 			}

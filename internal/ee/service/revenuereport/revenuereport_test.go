@@ -645,7 +645,7 @@ func newE2EStack(t *testing.T, pobs ...e2ePOB) *e2eStack {
 	journal := journalsvc.NewJournalService(store, periods)
 	billing := billingjournal.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
-	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts, nil), pobService, periods,
+	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
 		store, contracts, pobStore, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil)
 	return &e2eStack{t: t, ctx: ctx, journal: journal, billing: billing, periods: periods, recognition: recService, reports: NewRevenueReportService(store, recService, contracts, subs, invoices, nil),
 		store: store, invoices: invoices, taxes: taxes}
@@ -863,7 +863,7 @@ func TestWaterfall_ContractAndStandalone(t *testing.T) {
 	billing := billingjournal.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
 		testutil.NewInMemoryCreditNoteStore(), testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
 	iRec := revrecsvc.NewInvoiceRecognizer(invoices, testutil.NewInMemoryCreditNoteStore(), taxes, contracts, store, periods, subs, customers, settingsStore)
-	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts, nil), pobService, periods,
+	recService := revrecsvc.NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
 		store, contracts, pobStore, invoices, testutil.NewInMemoryCreditNoteStore(), taxes, subs, customers, settingsStore, nil)
 
 	// Recognize prevMonth for both contract and standalone invoice so prevMonth is actual.

@@ -6,8 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/flexprice/flexprice/internal/config"
-
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
@@ -130,7 +128,7 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 		signals, dropped := c.checkSignals(query, record, cand.Evidence.Signals)
 		unsupported[record.ID] = dropped > 0 || !lo.Some(signals, identitySignals)
 		confidence := max(0, cand.Evidence.Confidence-dropped*unverifiedSignalPenalty)
-		if confidence < minStoredConfidence {
+		if confidence < c.possibleThreshold() {
 			continue
 		}
 		candidates = append(candidates, extraction.MatchCandidate{
@@ -149,15 +147,13 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 	if len(suggested.Candidates) > 0 && suggested.Candidates[0].Evidence != nil {
 		match.Model, match.Steps = suggested.Candidates[0].Evidence.Model, suggested.Candidates[0].Evidence.Steps
 	}
-	// Only candidates a person would be shown decide the status.
-	shown := types.ShownCandidates(candidates, possibleThreshold(c.config), func(m extraction.MatchCandidate) int { return m.Confidence })
-	if len(shown) == 0 {
+	if len(candidates) == 0 {
 		match.Reason = "No existing customer matched"
 		return match, nil
 	}
 
-	top := shown[0]
-	clearWinner := len(shown) == 1 || shown[1].Confidence < top.Confidence-runnerUpMargin
+	top := candidates[0]
+	clearWinner := len(candidates) == 1 || candidates[1].Confidence < top.Confidence-runnerUpMargin
 	if top.CustomerID == suggested.GetBestCustomerID() && top.Confidence >= c.existingThreshold() && clearWinner && !unsupported[top.CustomerID] {
 		match.Status = CustomerMatchExisting
 		match.CustomerID = top.CustomerID
@@ -270,9 +266,9 @@ func (c *contractIngestService) existingThreshold() int {
 	return DefaultExistingThreshold
 }
 
-func possibleThreshold(cfg *config.Configuration) int {
-	if cfg != nil && cfg.CustomerMatch.PossibleThreshold > 0 {
-		return cfg.CustomerMatch.PossibleThreshold
+func (c *contractIngestService) possibleThreshold() int {
+	if c.config != nil && c.config.CustomerMatch.PossibleThreshold > 0 {
+		return c.config.CustomerMatch.PossibleThreshold
 	}
 	return DefaultPossibleThreshold
 }

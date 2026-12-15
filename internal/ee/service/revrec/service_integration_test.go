@@ -102,7 +102,7 @@ func newTestStack(t *testing.T, ctx context.Context, src testSources) *testStack
 	journal := journalsvc.NewJournalService(store, periods)
 	billing := billingjournal.NewBillingJournalService(testutil.NewMockPostgresClient(nil), journal, store, pobService, contracts, subs, customers, invoices,
 		creditNotes, testutil.NewInMemoryPaymentStore(), testutil.NewInMemoryRefundStore(), taxes)
-	svc := NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts, nil), pobService, periods,
+	svc := NewRevenueRecognitionService(testutil.NewMockPostgresClient(nil), journal, contractsvc.NewContractService(contracts), pobService, periods,
 		store, contracts, pobs, invoices, creditNotes, taxes, subs, customers, settingsStore, nil).(*revenueRecognitionService)
 
 	return &testStack{
