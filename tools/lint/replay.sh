@@ -5,7 +5,7 @@ cd "$(git rev-parse --show-toplevel)"
 vettool="$PWD/tools/bin/flexlint"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-export GOWORK=off GOTOOLCHAIN=local
+export GOWORK=off
 
 check_revision() {
     local revision=$1 rule=$2 file=$3 expected=$4
