@@ -13,10 +13,12 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/alias"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -74,8 +76,8 @@ type contractIngestService struct {
 	plans           interfaces.PlanService
 	storage         storage.Resolver
 	extractor       extraction.ExtractionServiceInterface
-	matcher         customermatch.CustomerMatchServiceInterface
-	directory       *customerDirectory
+	matcher         suggestion.SuggestionService[*customersuggestion.CustomerRequest]
+	aliases         alias.Repository
 	catalog         *productCatalog
 	config          *config.Configuration
 	logger          *logger.Logger
@@ -91,7 +93,8 @@ func NewContractIngestService(
 	pobs pobsvc.PerformanceObligationService,
 	storageResolver storage.Resolver,
 	extractor extraction.ExtractionServiceInterface,
-	matcher customermatch.CustomerMatchServiceInterface,
+	matcher suggestion.SuggestionService[*customersuggestion.CustomerRequest],
+	aliases alias.Repository,
 	customers interfaces.CustomerService,
 	products interfaces.ProductService,
 	plans interfaces.PlanService,
@@ -110,7 +113,7 @@ func NewContractIngestService(
 		storage:         storageResolver,
 		extractor:       extractor,
 		matcher:         matcher,
-		directory:       newCustomerDirectory(customers),
+		aliases:         aliases,
 		catalog:         newProductCatalog(products),
 		config:          cfg,
 		logger:          logger,
@@ -354,6 +357,7 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 	// Subscriptions start on a whole second, so the contract's term does too.
 	req.TermStart = lo.ToPtr(req.TermStart.Truncate(time.Second))
 
+	var customerID string
 	err := c.db.WithTx(ctx, func(ctx context.Context) error {
 		// The lock serializes completions of one contract, so a double submit can't create two subscriptions.
 		if err := c.db.LockWithWait(ctx, postgres.LockRequest{Key: "contract_complete:" + contractID}); err != nil {
@@ -367,7 +371,7 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 			return err
 		}
 
-		customerID, err := c.contractCustomer(ctx, req)
+		customerID, err = c.contractCustomer(ctx, req)
 		if err != nil {
 			return err
 		}
@@ -455,6 +459,7 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 	if err != nil {
 		return nil, err
 	}
+	c.learnCustomer(ctx, contractID, customerID)
 
 	// Activation runs after completion commits: it may collect payment, and a failed activation leaves a completed
 	// draft to activate again rather than one that completes twice.
@@ -464,6 +469,36 @@ func (c *contractIngestService) CompleteDraft(ctx context.Context, contractID st
 		}
 	}
 	return c.contractService.GetContract(ctx, contractID)
+}
+
+// learnCustomer remembers the extracted legal name of a completed contract as an alias of the customer the person
+// completed it for, so the next contract under that name resolves to it. It runs after completion commits, through
+// the alias repository's latest-wins create: the person's choice replaces an older alias, and a concurrent
+// confirmation of the same name keeps its own. A failure is logged: the contract is complete.
+func (c *contractIngestService) learnCustomer(ctx context.Context, contractID, customerID string) {
+	if c.aliases == nil {
+		return
+	}
+	_, out, err := c.loadExtraction(ctx, contractID)
+	if err == nil && out != nil {
+		key := customersuggestion.AliasKey(out.Result.Customer.LegalName.Value, types.SuggestionSubjectContract)
+		if key == "" {
+			return
+		}
+		err = c.aliases.Create(ctx, &alias.Alias{
+			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS),
+			EntityID:        customerID,
+			EntityType:      types.AliasEntityTypeCustomer,
+			ValueNormalized: key,
+			SourceType:      types.AliasSourceContract,
+			SourceID:        contractID,
+			EnvironmentID:   types.GetEnvironmentID(ctx),
+			BaseModel:       types.GetDefaultBaseModel(ctx),
+		})
+	}
+	if err != nil {
+		c.logger.Error(ctx, "failed to learn the contract customer alias", "error", err, "contract_id", contractID)
+	}
 }
 
 func (c *contractIngestService) Activate(ctx context.Context, contractID string, req *dto.ActivateContractRequest) (*dto.ContractResponse, error) {

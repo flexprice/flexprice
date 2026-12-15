@@ -21,13 +21,14 @@ type AliasSource string
 
 const (
 	AliasSourceBankTransaction AliasSource = "bank_transaction"
+	AliasSourceContract        AliasSource = "contract"
 )
 
 func (s AliasSource) Validate() error {
 	if s == "" {
-		return ierr.NewError("alias source type is required").WithHint("source_type is bank_transaction").Mark(ierr.ErrValidation)
+		return ierr.NewError("alias source type is required").WithHint("source_type is bank_transaction or contract").Mark(ierr.ErrValidation)
 	}
-	return validateEnum("source_type", s, []AliasSource{AliasSourceBankTransaction})
+	return validateEnum("source_type", s, []AliasSource{AliasSourceBankTransaction, AliasSourceContract})
 }
 
 // AliasFilter lists active aliases, optionally for one entity.

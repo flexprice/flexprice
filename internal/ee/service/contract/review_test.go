@@ -7,8 +7,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/stretchr/testify/require"
@@ -287,9 +288,8 @@ func TestSaveReviewStep_CustomerDecisionSettlesAPossibleMatch(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
 	seedCustomers(t, ctx, f.customers)
-	f.matcher.result = &customermatch.MatchResult{
-		BestCustomerID: "cust_nw",
-		Candidates:     []customermatch.Candidate{candidate("cust_nw", 80, customermatch.EvidenceNameVariant), candidate("cust_nw_eu", 75, customermatch.EvidenceNameVariant)},
+	f.matcher.result = &suggestion.CustomerSuggestion{
+		Candidates: []*suggestion.CustomerCandidate{candidate("cust_nw", 80, customersuggestion.SignalNameVariant), candidate("cust_nw_eu", 75, customersuggestion.SignalNameVariant)},
 	}
 	id := extractedContract(t, ctx, f)
 	require.NoError(t, f.svc.MatchCustomer(ctx, id))
@@ -310,7 +310,7 @@ func TestSaveReviewStep_CustomerDecisionSettlesAPossibleMatch(t *testing.T) {
 func TestReview_SurvivesALaterMatch(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
-	f.matcher.result = &customermatch.MatchResult{Candidates: []customermatch.Candidate{}}
+	f.matcher.result = &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}
 	id := extractedContract(t, ctx, f)
 
 	_, err := f.svc.SaveReviewStep(ctx, id, stepTerms, &dto.SaveContractReviewRequest{Values: map[string]string{"term.term_months": "24"}})

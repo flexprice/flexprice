@@ -19,7 +19,7 @@ const (
 
 const (
 	DefaultExistingThreshold = 85
-	DefaultPossibleThreshold = 40
+	DefaultPossibleThreshold = 70
 )
 
 const maxConfidence = 100

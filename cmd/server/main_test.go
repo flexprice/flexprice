@@ -7,9 +7,10 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/alias"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
@@ -140,11 +141,12 @@ func TestContractIngestServiceProviders(t *testing.T) {
 			func() interfaces.SubscriptionService { return nil },
 			func() postgres.IClient { return nil },
 			func() pobsvc.PerformanceObligationService { return nil },
+			func() alias.Repository { return testutil.NewInMemoryAliasStore() },
 			contractsvc.NewContractService,
 			reducto.NewClient,
 			openrouter.NewClient,
+			customersuggestion.NewCustomerSuggestionService,
 			provideContractExtractionService,
-			customermatch.NewCustomerMatchService,
 			contractsvc.NewContractIngestService,
 		),
 		fx.Populate(&ingest),

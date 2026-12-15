@@ -705,7 +705,7 @@ func (c *contractIngestService) applyCustomerChoice(ctx context.Context, step st
 				WithHint("Choose the existing customer this contract is for").
 				Mark(ierr.ErrValidation)
 		}
-		_, err := c.directory.Get(ctx, choice.CustomerID)
+		_, err := c.customerRecord(ctx, choice.CustomerID)
 		if ierr.IsNotFound(err) {
 			return ierr.WithError(err).
 				WithHint("The chosen customer was not found").

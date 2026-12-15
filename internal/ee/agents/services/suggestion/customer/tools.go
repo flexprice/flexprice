@@ -1,26 +1,25 @@
-package customermatch
+package customer
 
 import (
 	"context"
 	"encoding/json"
 	"sort"
-
-	cerrors "github.com/cockroachdb/errors"
 	"strings"
 
+	cerrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 )
 
 type toolOutput struct {
-	Customers []CustomerRecord `json:"customers,omitempty"`
-	Customer  *CustomerRecord  `json:"customer,omitempty"`
-	Count     *int             `json:"count,omitempty"`
-	Error     string           `json:"error,omitempty"`
+	Customers []*CustomerRecord `json:"customers,omitempty"`
+	Customer  *CustomerRecord   `json:"customer,omitempty"`
+	Count     *int              `json:"count,omitempty"`
+	Error     string            `json:"error,omitempty"`
 }
 
-func (s *CustomerMatchService) tools() []openrouter.Tool {
+func (s *CustomerSuggestionService) tools() []openrouter.Tool {
 	return []openrouter.Tool{
 		s.tool(toolSearchByName,
 			"Find customers whose name contains the query, case-insensitive. Call it again with variants of the name.",
@@ -39,30 +38,37 @@ func (s *CustomerMatchService) tools() []openrouter.Tool {
 				"customer_id": s.str("A customer id returned by a search"),
 			})),
 		s.tool(toolSubmitMatch,
-			"Submit the final answer. Call exactly once.",
+			"Submit the final answer for every item. Call exactly once.",
 			s.object(map[string]any{
-				"best_customer_id": map[string]any{
-					"type":        []string{"string", "null"},
-					"description": "The matching customer id, or null when there is no single confident match",
-				},
-				"candidates": map[string]any{
+				"results": map[string]any{
 					"type":        "array",
-					"description": "Plausible customers, best first; empty when nothing fits",
+					"description": "One result per item, keyed by its item number",
 					"items": s.object(map[string]any{
-						"customer_id": s.str("A customer id returned by a tool"),
-						"confidence":  map[string]any{"type": "integer", "description": "0-100"},
-						"evidence": map[string]any{
-							"type":  "array",
-							"items": map[string]any{"type": "string", "enum": evidenceKinds},
+						"item": map[string]any{"type": "integer", "description": "The item's item number"},
+						"best_customer_id": map[string]any{
+							"type":        []string{"string", "null"},
+							"description": "The matching customer id, or null when there is no single confident match",
 						},
-						"reason": s.str("One short sentence explaining the score"),
+						"candidates": map[string]any{
+							"type":        "array",
+							"description": "Plausible customers, best first; empty when nothing fits",
+							"items": s.object(map[string]any{
+								"customer_id": s.str("A customer id returned by a tool"),
+								"confidence":  map[string]any{"type": "integer", "description": "0-100"},
+								"signals": map[string]any{
+									"type":  "array",
+									"items": map[string]any{"type": "string", "enum": customerSignals},
+								},
+								"reason": s.str("One short sentence explaining the score"),
+							}),
+						},
 					}),
 				},
 			})),
 	}
 }
 
-func (s *CustomerMatchService) tool(name, description string, params map[string]any) openrouter.Tool {
+func (s *CustomerSuggestionService) tool(name, description string, params map[string]any) openrouter.Tool {
 	raw, _ := json.Marshal(params)
 	return openrouter.Tool{
 		Type: openrouter.ToolTypeFunction,
@@ -75,7 +81,7 @@ func (s *CustomerMatchService) tool(name, description string, params map[string]
 	}
 }
 
-func (s *CustomerMatchService) object(props map[string]any) map[string]any {
+func (s *CustomerSuggestionService) object(props map[string]any) map[string]any {
 	required := lo.Keys(props)
 	sort.Strings(required)
 	return map[string]any{
@@ -86,15 +92,15 @@ func (s *CustomerMatchService) object(props map[string]any) map[string]any {
 	}
 }
 
-func (s *CustomerMatchService) str(description string) map[string]any {
+func (s *CustomerSuggestionService) str(description string) map[string]any {
 	return map[string]any{"type": "string", "description": description}
 }
 
 // runTool executes one lookup tool and returns its JSON result. Bad arguments, refused searches and unknown
 // customers go back to the model so it can try again. A failed lookup aborts the run, so it is never
 // mistaken for "no customer matched".
-func (s *CustomerMatchService) runTool(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory, seen map[string]bool) (string, error) {
-	out, err := s.dispatch(ctx, call, directory)
+func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter.ToolCall, seen map[string]*CustomerRecord) (string, error) {
+	out, err := s.dispatch(ctx, call)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ierr.WithError(ctxErr).
 			WithHint("Customer matching took too long").
@@ -106,16 +112,16 @@ func (s *CustomerMatchService) runTool(ctx context.Context, call openrouter.Tool
 			Mark(ierr.ErrDatabase)
 	}
 	for _, c := range out.Customers {
-		seen[c.ID] = true
+		seen[c.ID] = c
 	}
 	if out.Customer != nil {
-		seen[out.Customer.ID] = true
+		seen[out.Customer.ID] = out.Customer
 	}
 	b, _ := json.Marshal(out)
 	return string(b), nil
 }
 
-func (s *CustomerMatchService) dispatch(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory) (toolOutput, error) {
+func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openrouter.ToolCall) (toolOutput, error) {
 	switch call.Function.Name {
 	case toolSearchByName:
 		var args nameSearchArgs
@@ -126,7 +132,7 @@ func (s *CustomerMatchService) dispatch(ctx context.Context, call openrouter.Too
 		if len([]rune(query)) < minQueryLength || len([]rune(query)) > maxQueryLength {
 			return toolOutput{Error: "query must be 2 to 100 characters"}, nil
 		}
-		return s.listOutput(directory.SearchByName(ctx, query, s.limit(args.Limit)))
+		return s.listOutput(s.searchByName(ctx, query, s.limit(args.Limit)))
 	case toolSearchByEmail:
 		var args emailSearchArgs
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
@@ -136,13 +142,13 @@ func (s *CustomerMatchService) dispatch(ctx context.Context, call openrouter.Too
 		if value == "" || len(value) > maxQueryLength {
 			return toolOutput{Error: "email_or_domain is required"}, nil
 		}
-		return s.listOutput(directory.SearchByEmail(ctx, value, maxSearchLimit))
+		return s.listOutput(s.searchByEmail(ctx, value, maxSearchLimit))
 	case toolGetCustomer:
 		var args getCustomerArgs
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil || strings.TrimSpace(args.CustomerID) == "" {
 			return toolOutput{Error: "customer_id is required"}, nil
 		}
-		record, err := directory.Get(ctx, strings.TrimSpace(args.CustomerID))
+		record, err := s.getCustomer(ctx, strings.TrimSpace(args.CustomerID))
 		if ierr.IsNotFound(err) || (err == nil && record == nil) {
 			return toolOutput{Error: "customer not found"}, nil
 		}
@@ -156,7 +162,7 @@ func (s *CustomerMatchService) dispatch(ctx context.Context, call openrouter.Too
 }
 
 // listOutput turns a refused search into a message for the model and returns any other failure.
-func (s *CustomerMatchService) listOutput(records []CustomerRecord, err error) (toolOutput, error) {
+func (s *CustomerSuggestionService) listOutput(records []*CustomerRecord, err error) (toolOutput, error) {
 	if ierr.IsValidation(err) {
 		return toolOutput{Error: "search refused: " + cerrors.FlattenHints(err)}, nil
 	}
@@ -166,7 +172,7 @@ func (s *CustomerMatchService) listOutput(records []CustomerRecord, err error) (
 	return toolOutput{Customers: records, Count: lo.ToPtr(len(records))}, nil
 }
 
-func (s *CustomerMatchService) limit(requested int) int {
+func (s *CustomerSuggestionService) limit(requested int) int {
 	if requested <= 0 {
 		return defaultSearchLimit
 	}
