@@ -54,6 +54,8 @@ type Repository interface {
 	// read earlier cannot be applied after a concurrent transition. Returns
 	// ErrVersionConflict when the stored status has since changed.
 	DeleteWithExpectedStatus(ctx context.Context, id string, expectedStatus types.PaymentStatus) error
+	// DeleteCache evicts the cached payment entry for the caller's tenant and environment.
+	DeleteCache(ctx context.Context, paymentID string)
 	List(ctx context.Context, filter *types.PaymentFilter) ([]*Payment, error)
 	Count(ctx context.Context, filter *types.PaymentFilter) (int, error)
 	GetByIdempotencyKey(ctx context.Context, key string) (*Payment, error)

@@ -1147,6 +1147,8 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 	}
 	observedStatus := current.PaymentStatus
 	if observedStatus == newStatus {
+		// Drop the stale cache entry that triggered this sync so later reads see committed state.
+		s.PaymentRepo.DeleteCache(ctx, current.ID)
 		return current, nil
 	}
 	if err := observedStatus.ValidateTransitionTo(newStatus); err != nil {

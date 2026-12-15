@@ -1447,8 +1447,14 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 // mirroring a poisoned Redis cache entry while Postgres holds the committed status.
 type staleCachedPaymentRepo struct {
 	payment.Repository
-	staleStatus types.PaymentStatus
-	forcedReads []bool
+	staleStatus     types.PaymentStatus
+	forcedReads     []bool
+	deletedCacheIDs []string
+}
+
+func (r *staleCachedPaymentRepo) DeleteCache(ctx context.Context, paymentID string) {
+	r.deletedCacheIDs = append(r.deletedCacheIDs, paymentID)
+	r.Repository.DeleteCache(ctx, paymentID)
 }
 
 func (r *staleCachedPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
@@ -1601,7 +1607,6 @@ func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
 
 func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 	ctx := s.GetContext()
-	svc := s.service.(*paymentService)
 
 	tests := []struct {
 		name             string
@@ -1611,6 +1616,7 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 		repeatWithStale  bool
 		wantPaid         decimal.Decimal
 		wantInvStatus    types.PaymentStatus
+		wantCacheEvicts  int
 	}{
 		{
 			name:             "stale PENDING read against already SUCCEEDED payment skips duplicate reconciliation",
@@ -1619,6 +1625,7 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 			initialInvStatus: types.PaymentStatusSucceeded,
 			wantPaid:         decimal.NewFromInt(100),
 			wantInvStatus:    types.PaymentStatusSucceeded,
+			wantCacheEvicts:  1,
 		},
 		{
 			name:             "PENDING payment reconciles once even if stale sync retries",
@@ -1628,11 +1635,17 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 			repeatWithStale:  true,
 			wantPaid:         decimal.NewFromInt(100),
 			wantInvStatus:    types.PaymentStatusSucceeded,
+			wantCacheEvicts:  1,
 		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
+			repo := &staleCachedPaymentRepo{Repository: s.GetStores().PaymentRepo}
+			params := s.service.(*paymentService).ServiceParams
+			params.PaymentRepo = repo
+			svc := NewPaymentService(params).(*paymentService)
+
 			inv := &invoice.Invoice{
 				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
 				CustomerID:      s.testData.customer.ID,
@@ -1676,6 +1689,10 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 			s.Require().NoError(err)
 			s.True(tt.wantPaid.Equal(reconciled.AmountPaid), "expected amount_paid %s, got %s", tt.wantPaid, reconciled.AmountPaid)
 			s.Equal(tt.wantInvStatus, reconciled.PaymentStatus)
+			s.Len(repo.deletedCacheIDs, tt.wantCacheEvicts)
+			for _, id := range repo.deletedCacheIDs {
+				s.Equal(stored.ID, id)
+			}
 		})
 	}
 }

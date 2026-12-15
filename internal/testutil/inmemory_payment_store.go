@@ -215,6 +215,8 @@ func (m *InMemoryPaymentStore) Delete(ctx context.Context, id string) error {
 	return m.InMemoryStore.Update(ctx, id, p)
 }
 
+func (m *InMemoryPaymentStore) DeleteCache(_ context.Context, _ string) {}
+
 // GetByIdempotencyKey retrieves a payment by idempotency key.
 //
 // This scans directly rather than going through List: the real repository matches
