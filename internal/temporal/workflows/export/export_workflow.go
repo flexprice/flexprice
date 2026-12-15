@@ -19,9 +19,6 @@ const completeFailedMessage = "The file was delivered but the run status could n
 
 var temporalScheduledStartTimeKey = temporal.NewSearchAttributeKeyTime("TemporalScheduledStartTime")
 
-// runTailReserve covers status, email and delivery writes.
-const runTailReserve = 35 * time.Minute
-
 // IngestionLag delays scheduled runs after window end.
 const IngestionLag = 15 * time.Minute
 
@@ -59,26 +56,11 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		"tenant_id", input.TenantID,
 		"env_id", input.EnvID)
 
-	// Activity options for lightweight operations (fetching config, updating status)
-	lightweightActivityOptions := workflow.ActivityOptions{
-		StartToCloseTimeout: 1 * time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{
-			MaximumAttempts: 2,
-		},
-	}
+	lightweightActivityOptions := lightweightOptions()
 
 	heavyActivityOptions := heavyOptions(30 * time.Minute)
 
-	// 5 x 1m + 15s backoff = 5.25m per terminal write.
-	terminalActivityOptions := workflow.ActivityOptions{
-		StartToCloseTimeout: 1 * time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{
-			InitialInterval:    1 * time.Second,
-			BackoffCoefficient: 2.0,
-			MaximumInterval:    30 * time.Second,
-			MaximumAttempts:    5,
-		},
-	}
+	terminalActivityOptions := terminalOptions()
 
 	// Activity instances
 	var scheduledTaskActivity export.ScheduledTaskActivity
@@ -351,10 +333,7 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 		return
 	}
 	logger := workflow.GetLogger(ctx)
-	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: 2 * time.Minute,
-		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
-	})
+	ctx = workflow.WithActivityOptions(ctx, deliveryOptions())
 	var delivery export.DeliveryActivity
 
 	deliveries := fileDeliveries(ctx, details, fileErr, fileResults)
@@ -366,10 +345,7 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 	}
 	if len(details.EmailRecipients) > 0 && emailAllowed {
 		var out export.SendExportEmailsOutput
-		emailCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-			StartToCloseTimeout: 5 * time.Minute,
-			RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: export.EmailSendAttempts},
-		})
+		emailCtx := workflow.WithActivityOptions(ctx, emailOptions())
 		err := workflow.ExecuteActivity(emailCtx, delivery.SendExportEmails, export.SendExportEmailsInput{
 			TaskID:             taskID,
 			ScheduledTaskID:    details.ScheduledTaskID,
@@ -420,14 +396,7 @@ func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDet
 		return nil
 	}
 
-	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: 2 * time.Minute,
-		RetryPolicy: &temporal.RetryPolicy{
-			MaximumAttempts:    5,
-			InitialInterval:    2 * time.Second,
-			BackoffCoefficient: 2,
-		},
-	})
+	ctx = workflow.WithActivityOptions(ctx, snapshotOptions())
 	var delivery export.DeliveryActivity
 	err := workflow.ExecuteActivity(ctx, delivery.RecordDeliveries, export.RecordDeliveriesInput{
 		TaskID:     taskID,
@@ -476,7 +445,7 @@ func failedTargets(deliveries []types.ExportDelivery) []string {
 // One attempt so the run's tail always fits the workflow timeout.
 func multiDestinationOptions(destinationCount int) workflow.ActivityOptions {
 	timeout := 30*time.Minute + time.Duration(destinationCount-1)*10*time.Minute
-	timeout = min(timeout, types.ExportWorkflowTimeout-IngestionLag-runTailReserve)
+	timeout = min(timeout, maxMultiDestinationTimeout())
 
 	opts := heavyOptions(timeout)
 	opts.RetryPolicy.MaximumAttempts = 1
