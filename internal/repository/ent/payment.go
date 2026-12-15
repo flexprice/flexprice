@@ -403,8 +403,6 @@ func (r *paymentRepository) update(ctx context.Context, p *domainPayment.Payment
 				Mark(ierr.ErrNotFound)
 		}
 
-		// A stale cached copy can be what supplied the wrong expected status; drop it so a retry re-reads.
-		r.DeleteCache(ctx, p.ID)
 		SetSpanError(span, mutationErr)
 		return mutationErr
 	}

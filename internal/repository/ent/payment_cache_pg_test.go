@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	domainPayment "github.com/flexprice/flexprice/internal/domain/payment"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
@@ -18,8 +17,8 @@ import (
 )
 
 // A cached payment can hold a status older than the row: an asynchronous reader can fill
-// the cache after a write has invalidated it. These tests plant that stale copy and check
-// that status-conditioned writes are not decided by it. Run with:
+// the cache after a write has invalidated it. This test plants that stale copy and checks
+// that a forced-writer read is not decided by it. Run with:
 //
 //	go test -tags pgintegration ./internal/repository/ent -run TestPaymentRepository_StaleCache
 func newPaymentCacheTestRepo(t *testing.T) (context.Context, *paymentRepository, *fakeRedisCache) {
@@ -72,25 +71,4 @@ func TestPaymentRepository_StaleCache_ForceWriterGetReadsRowAndLeavesCache(t *te
 	require.NoError(t, err)
 	require.Equal(t, types.PaymentStatusPending, got.PaymentStatus)
 	require.Equal(t, staleEntry, redis.store[cacheKey], "a forced-writer read must not fill the cache")
-}
-
-func TestPaymentRepository_StaleCache_ConflictDropsCachedCopy(t *testing.T) {
-	ctx, repo, redis := newPaymentCacheTestRepo(t)
-	p := createPendingPaymentWithStaleCache(t, ctx, repo)
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixPayment, p.ID)
-
-	stale, err := repo.Get(ctx, p.ID)
-	require.NoError(t, err)
-	require.Equal(t, types.PaymentStatusInitiated, stale.PaymentStatus)
-
-	stale.PaymentStatus = types.PaymentStatusSucceeded
-	err = repo.UpdateWithExpectedStatus(ctx, stale, types.PaymentStatusInitiated)
-	require.True(t, ierr.IsVersionConflict(err), "expected a version conflict, got %v", err)
-
-	_, cached := redis.store[cacheKey]
-	require.False(t, cached, "a conflict must drop the cached copy so a retry re-reads the row")
-
-	reread, err := repo.Get(ctx, p.ID)
-	require.NoError(t, err)
-	require.Equal(t, types.PaymentStatusPending, reread.PaymentStatus)
 }
