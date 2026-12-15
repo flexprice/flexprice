@@ -67,8 +67,17 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 		return nil, err
 	}
 	// The person's columns win; detection fills the ones they did not send. An empty value is not sent, so it never
-	// unbinds a detected column, and a header the person bound is not left bound to another column.
+	// unbinds a detected column, and a header the person bound is not left bound to another column. Detection fills
+	// the amount, credit and debit columns only when the person sent none of them.
 	mapping := s.parser.detectColumns(table)
+	amountColumns := []types.StatementColumn{types.StatementColumnAmount, types.StatementColumnCredit, types.StatementColumnDebit}
+	if lo.SomeBy(amountColumns, func(c types.StatementColumn) bool { return req.Mapping[c] != "" }) {
+		for _, c := range amountColumns {
+			if req.Mapping[c] == "" {
+				delete(mapping, c)
+			}
+		}
+	}
 	for column, header := range req.Mapping {
 		if header == "" {
 			if _, detected := mapping[column]; !detected {
