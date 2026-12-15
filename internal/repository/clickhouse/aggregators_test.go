@@ -50,6 +50,7 @@ func TestBuildFilterConditions(t *testing.T) {
 	cases := []struct {
 		name     string
 		filters  map[string][]string
+		excluded map[string][]string
 		validate func(*testing.T, string, []interface{})
 	}{
 		{
@@ -61,6 +62,16 @@ func TestBuildFilterConditions(t *testing.T) {
 				assert.Contains(t, clause, "JSONExtractString(properties, ?)")
 				assert.Contains(t, args, maliciousProperty)
 				assert.Contains(t, args, "a")
+			},
+		},
+		{
+			name:     "Excluded properties are optional and bound",
+			excluded: map[string][]string{maliciousProperty: {"staff", "test"}},
+			validate: func(t *testing.T, clause string, args []interface{}) {
+				assert.Contains(t, clause, "NOT (JSONHas(properties, ?)")
+				assert.NotContains(t, clause, maliciousProperty)
+				assert.Contains(t, args, maliciousProperty)
+				assert.Contains(t, args, []string{"staff", "test"})
 			},
 		},
 		{
@@ -83,7 +94,7 @@ func TestBuildFilterConditions(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			clause, args := buildFilterConditions(tc.filters)
+			clause, args := buildFilterConditions(tc.filters, tc.excluded)
 			tc.validate(t, clause, args)
 		})
 	}

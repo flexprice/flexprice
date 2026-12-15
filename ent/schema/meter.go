@@ -71,8 +71,9 @@ func (Meter) Indexes() []ent.Index {
 
 // Additional types needed for JSON fields
 type MeterFilter struct {
-	Key    string   `json:"key"`
-	Values []string `json:"values"`
+	Key     string   `json:"key"`
+	Values  []string `json:"values"`
+	Exclude bool     `json:"exclude,omitempty"`
 }
 
 // MeterAggregation defines the aggregation configuration for a meter

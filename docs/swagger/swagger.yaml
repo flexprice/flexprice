@@ -6013,6 +6013,14 @@ definitions:
       event_name:
         description: Event name / Unique identifier for the event in your system
         type: string
+      excluded_property_filters:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        description: Skip events matching any listed value on any of these properties.
+          Missing properties pass.
+        type: object
       external_customer_id:
         description: Customer ID in your system that was sent with the event
         type: string
@@ -18037,6 +18045,11 @@ definitions:
     type: object
   meter.Filter:
     properties:
+      exclude:
+        description: |-
+          Exclude skips this meter when the property matches any listed value.
+          Missing properties pass exclusions. By default, every filter must match.
+        type: boolean
       key:
         description: |-
           Key is the key for the filter from $event.properties
