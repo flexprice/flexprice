@@ -216,6 +216,14 @@ func (s *CommitmentServiceSuite) TestCommitmentsV2_OptOutRequiresAnEmptyEnvironm
 	_, err = s.svc.Create(ctx, req)
 	s.Require().NoError(err)
 
+	// A batch planned while disabled must stop if a commitment appeared before the insert.
+	line := *s.fx.lineAPI
+	line.ID = "line_stale_sync"
+	err = s.svc.(*commitmentService).createPlanSyncBatch(ctx, []*subscription.SubscriptionLineItem{&line})
+	s.True(ierr.IsValidation(err), "got %v", err)
+	_, err = s.GetStores().SubscriptionLineItemRepo.Get(ctx, line.ID)
+	s.True(ierr.IsNotFound(err), "got %v", err)
+
 	_, err = settings.UpdateSettingByKey(ctx, types.SettingKeyCommitmentsV2, disable)
 	s.True(ierr.IsValidation(err), "got %v", err)
 	_, err = settings.UpdateSettingByKey(types.SetEnvironmentID(ctx, "env_other"), types.SettingKeyCommitmentsV2, disable)

@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -65,6 +66,94 @@ func NewCommitmentService(params ServiceParams) CommitmentService {
 // newCommitmentService hands same-package callers the concrete type, for create options beyond the public API.
 func newCommitmentService(params ServiceParams) *commitmentService {
 	return &commitmentService{ServiceParams: params}
+}
+
+func commitmentsSettingLock(ctx context.Context) postgres.LockRequest {
+	return postgres.LockRequest{Key: "commitments_v2:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx)}
+}
+
+// Commitment creates can run concurrently, but must wait for a pending opt-out or bulk insert.
+func (s *commitmentService) lockSettingForRead(ctx context.Context) error {
+	if err := s.DB.LockSharedWithWait(ctx, commitmentsSettingLock(ctx)); err != nil {
+		return ierr.WithError(err).WithHint("Failed to lock the commitments setting").Mark(ierr.ErrInternal)
+	}
+	return nil
+}
+
+func (s *commitmentService) isEnabled(ctx context.Context) (bool, error) {
+	settings := NewSettingsService(s.ServiceParams).(*settingsService)
+	cfg, err := GetSetting[types.CommitmentsV2Config](settings, ctx, types.SettingKeyCommitmentsV2)
+	return cfg.Enabled, err
+}
+
+func (s *commitmentService) withCommitmentCreationBlocked(ctx context.Context, write func(context.Context) error) error {
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.DB.LockWithWait(txCtx, commitmentsSettingLock(txCtx)); err != nil {
+			return ierr.WithError(err).WithHint("Failed to lock the commitments setting").Mark(ierr.ErrInternal)
+		}
+		return write(txCtx)
+	})
+}
+
+func (s *commitmentService) requireNoCommitments(ctx context.Context) error {
+	count, err := s.CommitmentRepo.Count(ctx, commitment.NewNoLimitFilter())
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return ierr.Validation("this environment has commitments and requires commitment checks")
+	}
+	return nil
+}
+
+// Legacy settings only held "enabled". Only a fresh opt-out has passed the no-commitments check.
+func (s *settingsService) fetchCommitmentsSetting(ctx context.Context) (*settings.Setting, error) {
+	stored, err := s.SettingsRepo.GetByKeyUncached(types.WithForceWriter(ctx), types.GetEnvironmentID(ctx), types.SettingKeyCommitmentsV2)
+	if err != nil {
+		return nil, err
+	}
+
+	optedOut := stored.Value["explicit_opt_out"] == true && stored.Value["enabled"] == false
+	resolved := *stored
+	resolved.Value = map[string]any{"enabled": !optedOut}
+	return &resolved, nil
+}
+
+func (s *settingsService) updateCommitmentsSetting(ctx context.Context, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
+	const key = types.SettingKeyCommitmentsV2
+	if _, ok := req.Value["enabled"]; !ok {
+		return s.GetSettingByKey(ctx, key)
+	}
+	if err := types.ValidateSettingValue(key, req.Value); err != nil {
+		return nil, err
+	}
+
+	enabled := req.Value["enabled"].(bool)
+	commitments := newCommitmentService(s.ServiceParams)
+	err := commitments.withCommitmentCreationBlocked(ctx, func(txCtx context.Context) error {
+		if !enabled {
+			if err := commitments.requireNoCommitments(txCtx); err != nil {
+				return err
+			}
+		}
+		cfg := types.CommitmentsV2Config{Enabled: enabled, ExplicitOptOut: !enabled}
+		return UpdateSetting(s, txCtx, key, cfg)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetSettingByKey(ctx, key)
+}
+
+// The override may have been removed since sync started. Exclude concurrent creates
+// until the batch commits and refuse the insert if a commitment has appeared.
+func (s *commitmentService) createPlanSyncBatch(ctx context.Context, batch []*subscription.SubscriptionLineItem) error {
+	return s.withCommitmentCreationBlocked(ctx, func(txCtx context.Context) error {
+		if err := s.requireNoCommitments(txCtx); err != nil {
+			return err
+		}
+		return s.SubscriptionLineItemRepo.CreateBulk(txCtx, batch)
+	})
 }
 
 func (s *commitmentService) Preview(

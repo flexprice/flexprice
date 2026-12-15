@@ -56,8 +56,10 @@ usage within it is shown at $0 and no true-up is billed.
 
 ## 4. Environment setting and legacy commitments
 
-First-class commitments default to enabled. In an environment with no published commitments, a super admin
-can send `PUT /v1/settings/commitments_v2` with `{"value":{"enabled":false}}`. This disables preview and creation,
+First-class commitments default to enabled. Old `commitments_v2` rows do not opt an environment out.
+Upgrade all API, admin, consumer and worker instances before disabling commitments. Older instances can
+still create them. In an environment with no published commitments, a super admin can send
+`PUT /v1/settings/commitments_v2` with `{"value":{"enabled":false}}`. This disables preview and creation,
 including inline commitments. Set `enabled` to `true` or delete the override to re-enable them. Terminated
 commitments still count because they can cover part of a billing period.
 
@@ -288,11 +290,11 @@ Other flows call these inside their own transaction:
 | `checkLineAttach` | A usage line joining a scope with legacy commitment fields (`checkLegacyLineFields`) or a price that breaks the scope rules (`CheckPriceAttach`) | line add / update (`subscription_line_item.go`), quantity change, line-item modification, addon attach |
 | `CheckPriceAttach` | A price whose meter, bucket size or overage disagrees with the commitments it joins (`checkPriceFits`, `checkCoveringCommitmentsAgree`) | the above, and line create in `subscription_line_item.go` |
 | `checkLineDetach` | Ending a line when an active binding commitment would be left with a gap in coverage (`coverageGap`) | line end / delete, line-item modification, addon detach |
-| `createPriceSyncLine` | Inserts the usage line under the commitments lock and logs and skips a violating price | `plan_price_sync.go` (v1 and v2 sync), `addon.go` |
+| `createPriceSyncLine` | Inserts the usage line under the commitments lock and logs and skips a violating price | `plan.go` (v1 and v2 sync), `addon.go` |
 
-Both plan sync versions read `commitments_v2` once per page with missing lines. When disabled, they insert usage
-lines in bulk. The bulk insert and commitment creation hold a shared environment lock while reading the setting
-and writing. A setting change takes the exclusive lock, so it waits for those writes to finish.
+Both plan sync versions read `commitments_v2` once before the sync loop. When disabled, they bulk-insert usage
+lines. Each batch checks for commitments under the same environment lock that protects opt-out. If a commitment
+appeared after sync started, the batch fails before writing and a retry picks up the current setting.
 
 ## 9. Billing terms and instalments
 

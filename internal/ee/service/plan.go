@@ -432,6 +432,12 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 		return nil, err
 	}
 
+	commitments := newCommitmentService(s.ServiceParams)
+	commitmentsOn, err := commitments.isEnabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	planPriceSyncParams := planpricesync.TerminateExpiredPlanPricesLineItemsParams{
 		PlanID: planID,
 		Limit:  1000,
@@ -518,11 +524,64 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 		}
 		subMap := lo.KeyBy(subs, func(s *subscription.Subscription) string { return s.ID })
 
-		created, err := s.createPlanSyncLines(ctx, plan, missingPairs, priceMap, subMap)
-		if err != nil {
-			return nil, err
+		var lineItemsToCreate []*subscription.SubscriptionLineItem
+		for _, pair := range missingPairs {
+			price, priceFound := priceMap[pair.PriceID]
+			sub, subFound := subMap[pair.SubscriptionID]
+
+			if !priceFound || !subFound {
+				return nil, ierr.NewError("price or subscription not found to create plan line item").
+					WithHint("Price or subscription not found to create plan line item").
+					WithReportableDetails(map[string]interface{}{
+						"price_id":        pair.PriceID,
+						"subscription_id": pair.SubscriptionID,
+					}).
+					Mark(ierr.ErrDatabase)
+			}
+
+			lineItem := createPlanLineItem(ctx, sub, price, plan)
+			// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
+			// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
+			if commitmentsOn && price.Type == types.PRICE_TYPE_USAGE {
+				created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
+				if err != nil {
+					return nil, err
+				}
+
+				if created {
+					lineItemsCreated++
+				}
+				continue
+			}
+			lineItemsToCreate = append(lineItemsToCreate, lineItem)
 		}
-		lineItemsCreated += created
+
+		if len(lineItemsToCreate) > 0 {
+			const bulkInsertBatchSize = 2000
+			totalCreated := 0
+			for i := 0; i < len(lineItemsToCreate); i += bulkInsertBatchSize {
+				end := i + bulkInsertBatchSize
+				if end > len(lineItemsToCreate) {
+					end = len(lineItemsToCreate)
+				}
+				batch := lineItemsToCreate[i:end]
+
+				err = commitments.createPlanSyncBatch(ctx, batch)
+				if err != nil {
+					s.Logger.Error(ctx, "failed to create plan line items in bulk batch",
+						"plan_id", planID,
+						"error", err,
+						"batch_start", i,
+						"batch_end", end,
+						"batch_count", len(batch),
+						"total_count", len(lineItemsToCreate))
+					return nil, err
+				}
+				totalCreated += len(batch)
+			}
+
+			lineItemsCreated += totalCreated
+		}
 
 		if nextSubID != nil {
 			cursorSubID = *nextSubID
@@ -556,9 +615,28 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 	return response, nil
 }
 
-// SyncPlanPricesV2 applies prices newer than each subscription's synced sequence.
-// Terminate after creation to catch prices that ended mid-page. Stamp last so a
-// retry rediscovers unfinished subscriptions and skips rows already written.
+// SyncPlanPricesV2 is the sequence-driven plan-price sync.
+//
+// Compared to V1 (SyncPlanPrices):
+//   - Discovery is narrowed to prices whose `sequence` is greater than each
+//     candidate sub's `synced_price_sequence`. Plans with many historical
+//     prices but few recent changes scan a tiny fraction of what V1 would.
+//   - Each iteration does discover → create → terminate → stamp. Stamping
+//     last preserves the invariant that "stamped = fully caught up"; running
+//     terminate after create (within the same page) closes the race where a
+//     price ends mid-loop and a just-created line item would otherwise leak
+//     as live. Stamping is the implicit cursor: stamped subs fall out of
+//     the next discovery via `synced_price_sequence < TargetSeq`.
+//
+// No transactions: every step (create, terminate, stamp) is idempotent, so a
+// mid-run failure resumes correctly on the next invocation. Subs that aren't
+// stamped get re-discovered; already-created line items are skipped via the
+// NOT EXISTS guard in the discovery query; already-terminated line items are
+// skipped by the `end_date IS NULL` guard; stamping is forward-only via
+// GREATEST.
+//
+// The line-item construction logic (display name, quantity, metadata, etc.)
+// is reused from `createPlanLineItem` to avoid behavior drift.
 func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto.SyncPlanPricesResponse, error) {
 	syncStartTime := clock.Mono()
 
@@ -582,6 +660,12 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 			PlanID:  planID,
 			Message: "No plan prices to sync",
 		}, nil
+	}
+
+	commitments := newCommitmentService(s.ServiceParams)
+	commitmentsOn, err := commitments.isEnabled(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	// Page through stale subs, doing discover → create → terminate → stamp.
@@ -648,11 +732,56 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 			}
 			subMap := lo.KeyBy(subs, func(sub *subscription.Subscription) string { return sub.ID })
 
-			created, err := s.createPlanSyncLines(ctx, plan, missingPairs, priceMap, subMap)
-			if err != nil {
-				return nil, err
+			lineItems := make([]*subscription.SubscriptionLineItem, 0, len(missingPairs))
+			for _, pair := range missingPairs {
+				price, okPrice := priceMap[pair.PriceID]
+				sub, okSub := subMap[pair.SubscriptionID]
+				if !okPrice || !okSub {
+					return nil, ierr.NewError("price or subscription not found for v2 sync").
+						WithHint("Price or subscription not found").
+						WithReportableDetails(map[string]interface{}{
+							"price_id":        pair.PriceID,
+							"subscription_id": pair.SubscriptionID,
+						}).
+						Mark(ierr.ErrDatabase)
+				}
+				lineItem := createPlanLineItem(ctx, sub, price, plan)
+				// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
+				// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
+				if commitmentsOn && price.Type == types.PRICE_TYPE_USAGE {
+					created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
+					if err != nil {
+						return nil, err
+					}
+
+					if created {
+						lineItemsCreated++
+					}
+					continue
+				}
+				lineItems = append(lineItems, lineItem)
 			}
-			lineItemsCreated += created
+
+			// Page size is 4000 subs but each sub can match multiple prices,
+			// so total line items per page can exceed a sensible single-
+			// statement insert size. Chunk the bulk insert.
+			const bulkInsertBatchSize = 1500
+			for i := 0; i < len(lineItems); i += bulkInsertBatchSize {
+				end := min(i+bulkInsertBatchSize, len(lineItems))
+				batch := lineItems[i:end]
+				if cerr := commitments.createPlanSyncBatch(ctx, batch); cerr != nil {
+					s.Logger.Error(ctx, "failed to create plan line items in bulk batch (v2)",
+						"plan_id", planID,
+						"page", pageIteration,
+						"batch_start", i,
+						"batch_end", end,
+						"batch_count", len(batch),
+						"total_count", len(lineItems),
+						"error", cerr)
+					return nil, cerr
+				}
+			}
+			lineItemsCreated += len(lineItems)
 			pageCreationDuration = time.Since(creationStart)
 			creationTotalDuration += pageCreationDuration
 		}

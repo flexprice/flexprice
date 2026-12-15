@@ -1416,7 +1416,8 @@ func (c SAMLConfig) Validate() error { return nil }
 
 // CommitmentsV2Config controls new commitments and plan price sync checks in one environment.
 type CommitmentsV2Config struct {
-	Enabled bool `json:"enabled"`
+	Enabled        bool `json:"enabled"`
+	ExplicitOptOut bool `json:"explicit_opt_out,omitempty"`
 }
 
 func (c CommitmentsV2Config) Validate() error { return nil }
