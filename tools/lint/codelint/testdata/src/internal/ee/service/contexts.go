@@ -7,6 +7,11 @@ type Worker struct {
 	name string
 }
 
+type Pair struct {
+	first, // want `CL010: a struct never carries a ctx; take it as the first parameter of the method that needs it \(lines \d+-\d+\)`
+	second context.Context
+}
+
 func (s *Service) withCtx(ctx context.Context) {
 	run(context.Background()) // want `CL010: context.Background\(\) inside a function that has .ctx.; pass ctx on, or context.WithoutCancel\(ctx\) for work that must outlive the request`
 	run(context.TODO())       // want `CL010: context.TODO\(\) inside a function that has .ctx.`
@@ -36,6 +41,24 @@ func (s *Service) guardedButMore(ctx context.Context) {
 	if ctx == nil {
 		run(nil)
 		ctx = context.Background() // want `CL010: context.Background\(\) inside a function that has .ctx.`
+	}
+	run(ctx)
+}
+
+func (s *Service) todoGuard(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.TODO() // want `CL010: context.TODO\(\) inside a function that has .ctx.`
+	}
+	run(ctx)
+}
+
+func (s *Service) shadowGuard(ctx context.Context) {
+	{
+		var ctx context.Context
+		if ctx == nil {
+			ctx = context.Background() // want `CL010: context.Background\(\) inside a function that has .ctx.`
+		}
+		run(ctx)
 	}
 	run(ctx)
 }

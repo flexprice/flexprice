@@ -8,19 +8,16 @@ import (
 
 const codeErrors = "CL011"
 
-// checkErrors keeps errors mappable across layers. In the business layers an
-// exported function or method returns errors built with ierr, so the caller
-// matches a sentinel rather than a string. An unexported helper may return a
-// plain error for its exported caller to wrap, and a package-level sentinel
-// declared with errors.New is a declaration, not a return. In the API layer
-// the text of an error never reaches a response: the error handler renders
-// the ierr hint.
+// checkErrors keeps errors mappable across layers: an exported function in a
+// business layer returns ierr errors so callers match a sentinel, not a string,
+// and the API layer never puts error text in a response. Exemptions and the
+// reasoning are in tools/lint/README.md under CL011.
 func (c *checker) checkErrors() {
 	pkg := c.packagePath()
 	if !isBusinessLayer(pkg) {
 		return
 	}
-	apiLayer := strings.HasPrefix(pkg, "internal/api/")
+	apiLayer := pkg == "internal/api" || strings.HasPrefix(pkg, "internal/api/")
 	c.insp.WithStack([]ast.Node{(*ast.ReturnStmt)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node, push bool, stack []ast.Node) bool {
 		if !push {
 			return true

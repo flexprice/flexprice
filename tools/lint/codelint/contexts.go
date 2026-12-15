@@ -51,10 +51,11 @@ func (c *checker) checkContexts() {
 		if !ok {
 			return true
 		}
-		ctxName := c.enclosingContextParam(stack)
-		if ctxName == "" || isNilGuard(stack, ctxName) {
+		param := c.enclosingContextParam(stack)
+		if param == nil || constructor == "Background" && c.isNilGuard(stack, param) {
 			return true
 		}
+		ctxName := param.Name
 		c.report(call.Pos(), codeContext, "context.%s() inside a function that has `%s`; pass %s on, or context.WithoutCancel(%s) for work that must outlive the request", constructor, ctxName, ctxName, ctxName)
 		return true
 	})
@@ -64,19 +65,15 @@ func (c *checker) checkContexts() {
 }
 
 // isNilGuard reports whether the call is `ctx = context.Background()` as the
-// only statement of `if ctx == nil { ... }`: a default for a missing context,
-// which keeps the parameter in use. An unguarded `ctx = context.Background()`
-// overwrites a live request context and is reported.
-func isNilGuard(stack []ast.Node, ctxName string) bool {
+// only statement of `if ctx == nil { ... }` on the parameter itself, not a
+// shadowing local: a default for a missing context keeps the parameter in use,
+// while an unguarded overwrite drops a live request context and is reported.
+func (c *checker) isNilGuard(stack []ast.Node, param *ast.Ident) bool {
 	if len(stack) < 4 {
 		return false
 	}
 	assign, ok := stack[len(stack)-2].(*ast.AssignStmt)
-	if !ok || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
-		return false
-	}
-	target, ok := assign.Lhs[0].(*ast.Ident)
-	if !ok || target.Name != ctxName {
+	if !ok || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 || !c.sameObject(assign.Lhs[0], param) {
 		return false
 	}
 	block, ok := stack[len(stack)-3].(*ast.BlockStmt)
@@ -91,12 +88,23 @@ func isNilGuard(stack []ast.Node, ctxName string) bool {
 	if !ok || cond.Op != token.EQL {
 		return false
 	}
-	return isIdent(cond.X, ctxName) && isIdent(cond.Y, "nil") || isIdent(cond.X, "nil") && isIdent(cond.Y, ctxName)
+	return c.sameObject(cond.X, param) && isNil(cond.Y) || isNil(cond.X) && c.sameObject(cond.Y, param)
 }
 
-func isIdent(expr ast.Expr, name string) bool {
+// sameObject reports whether expr is an identifier resolving to the same
+// variable as param, so a shadowing `ctx` declared in an inner block is not it.
+func (c *checker) sameObject(expr ast.Expr, param *ast.Ident) bool {
 	ident, ok := expr.(*ast.Ident)
-	return ok && ident.Name == name
+	if !ok {
+		return false
+	}
+	obj := c.pass.TypesInfo.ObjectOf(ident)
+	return obj != nil && obj == c.pass.TypesInfo.ObjectOf(param)
+}
+
+func isNil(expr ast.Expr) bool {
+	ident, ok := expr.(*ast.Ident)
+	return ok && ident.Name == "nil"
 }
 
 // contextConstructor names the context package function a call invokes when it
@@ -112,11 +120,11 @@ func (c *checker) contextConstructor(call *ast.CallExpr) (string, bool) {
 	return sel.Sel.Name, true
 }
 
-// enclosingContextParam returns the name of the nearest named context.Context
-// parameter on the stack of enclosing functions and literals, or "" when no
-// enclosing function was handed one. A blank parameter cannot be passed on
-// and does not count.
-func (c *checker) enclosingContextParam(stack []ast.Node) string {
+// enclosingContextParam returns the nearest named context.Context parameter
+// on the stack of enclosing functions and literals, or nil when no enclosing
+// function was handed one. A blank parameter cannot be passed on and does not
+// count.
+func (c *checker) enclosingContextParam(stack []ast.Node) *ast.Ident {
 	for i := len(stack) - 1; i >= 0; i-- {
 		var params *ast.FieldList
 		switch fn := stack[i].(type) {
@@ -127,16 +135,16 @@ func (c *checker) enclosingContextParam(stack []ast.Node) string {
 		default:
 			continue
 		}
-		if name := c.contextParamName(params); name != "" {
-			return name
+		if param := c.contextParam(params); param != nil {
+			return param
 		}
 	}
-	return ""
+	return nil
 }
 
-func (c *checker) contextParamName(params *ast.FieldList) string {
+func (c *checker) contextParam(params *ast.FieldList) *ast.Ident {
 	if params == nil {
-		return ""
+		return nil
 	}
 	for _, field := range params.List {
 		if !c.isContextType(field.Type) {
@@ -144,11 +152,11 @@ func (c *checker) contextParamName(params *ast.FieldList) string {
 		}
 		for _, name := range field.Names {
 			if name.Name != "_" {
-				return name.Name
+				return name
 			}
 		}
 	}
-	return ""
+	return nil
 }
 
 func (c *checker) isContextType(expr ast.Expr) bool {
@@ -171,7 +179,7 @@ func (c *checker) checkContextFields() {
 			}
 			for _, field := range structType.Fields.List {
 				if c.isContextType(field.Type) {
-					c.report(field.Pos(), codeContext, "a struct never carries a ctx; take it as the first parameter of the method that needs it")
+					c.reportRange(field.Pos(), field.End()-1, codeContext, "a struct never carries a ctx; take it as the first parameter of the method that needs it")
 				}
 			}
 			return true
