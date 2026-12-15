@@ -29,6 +29,9 @@ type BankTransactionService interface {
 	ImportStatement(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error)
 	// ClassifyFile suggests a customer and a split for every pending, unclassified line of a statement file.
 	ClassifyFile(ctx context.Context, fileSHA256 string) error
+	// Rematch suggests the split again for the classified pending lines of the customers of invoiceIDs, after those
+	// invoices were finalized or voided.
+	Rematch(ctx context.Context, invoiceIDs []string) error
 	// Confirm pays split's invoices from a pending line for customerID and confirms the line. Confirmed is final.
 	Confirm(ctx context.Context, id, customerID string, split []types.BankTransactionSplitLine) (*bankline.BankTransaction, error)
 	// Ignore sets a pending line aside for reason.

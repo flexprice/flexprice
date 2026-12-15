@@ -33,3 +33,15 @@ func (a *ClassificationActivities) ClassifyBankStatement(ctx context.Context, in
 	defer heartbeat.Start(ctx, 10*time.Second)()
 	return a.bankTransactions.ClassifyFile(ctx, input.FileSHA256)
 }
+
+// RematchBankTransactions rematches the pending lines of the customers whose invoices changed. A rematch is best
+// effort: the workflow logs a failure and goes on.
+func (a *ClassificationActivities) RematchBankTransactions(ctx context.Context, input models.BankTransactionRematchWorkflowInput) error {
+	if err := input.Validate(); err != nil {
+		return temporal.NewNonRetryableApplicationError(err.Error(), errTypeBankStatementClassification, err)
+	}
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.WithForceWriter(types.SetEnvironmentID(ctx, input.EnvironmentID))
+	defer heartbeat.Start(ctx, 10*time.Second)()
+	return a.bankTransactions.Rematch(ctx, input.InvoiceIDs)
+}

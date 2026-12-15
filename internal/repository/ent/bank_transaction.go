@@ -2,6 +2,7 @@ package ent
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -467,6 +468,12 @@ func (r *bankTransactionRepository) predicates(filter *types.BankTransactionFilt
 			banktransaction.CustomerIDIsNil(),
 		))
 	}
+	if filter.LinkedCustomerID != "" {
+		predicates = append(predicates, banktransaction.Or(
+			banktransaction.CustomerID(filter.LinkedCustomerID),
+			banktransaction.And(banktransaction.CustomerIDIsNil(), suggestsCustomer(filter.LinkedCustomerID)),
+		))
+	}
 	if filter.ReconciliationStatus != "" {
 		predicates = append(predicates, banktransaction.ReconciliationStatusEQ(filter.ReconciliationStatus))
 	}
@@ -521,6 +528,19 @@ func amountPredicate(amount domainBankTransaction.SearchAmount) predicate.BankTr
 		return banktransaction.AmountEQ(amount.From)
 	}
 	return banktransaction.And(banktransaction.AmountGTE(amount.From), banktransaction.AmountLT(*amount.To))
+}
+
+// suggestsCustomer matches a line whose customer suggestion has customerID among its candidates.
+func suggestsCustomer(customerID string) predicate.BankTransaction {
+	contains, _ := json.Marshal([]map[string]any{{
+		"type":     types.SuggestionTypeCustomer,
+		"customer": map[string]any{"candidates": []map[string]string{{"customer_id": customerID}}},
+	}})
+	return func(s *entsql.Selector) {
+		s.Where(entsql.P(func(b *entsql.Builder) {
+			b.WriteString(s.C(banktransaction.FieldSuggestions) + " @> ").Arg(string(contains)).WriteString("::jsonb")
+		}))
+	}
 }
 
 // paysInvoiceIn matches a line whose split pays one of invoiceIDs. A split stored with "lines": null pays none.

@@ -124,6 +124,9 @@ type BankTransactionFilter struct {
 	Unclassified           bool                    `form:"-" json:"-"`
 	// CustomerOrUnresolved keeps lines whose customer is this one, or that have none yet.
 	CustomerOrUnresolved string `form:"-" json:"-"`
+	// LinkedCustomerID keeps lines a person chose this customer for, and lines with no customer chosen whose customer
+	// suggestion names it.
+	LinkedCustomerID string `form:"-" json:"-"`
 	// SearchCustomerIDs and SearchInvoiceIDs are the customers and invoices named like Q.
 	SearchCustomerIDs []string `form:"-" json:"-"`
 	SearchInvoiceIDs  []string `form:"-" json:"-"`

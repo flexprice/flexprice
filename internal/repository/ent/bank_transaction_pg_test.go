@@ -391,6 +391,42 @@ func TestBankTransactionCustomerOrUnresolvedFilter(t *testing.T) {
 	require.ElementsMatch(t, []string{"btxn_chosen_" + f.run, "btxn_unknown_" + f.run}, ids)
 }
 
+// LinkedCustomerID keeps the lines a person chose the customer for, and those with no customer chosen whose customer
+// suggestion names it.
+func TestBankTransactionLinkedCustomerFilter(t *testing.T) {
+	f := pinnedFixture(t)
+	t.Cleanup(func() {
+		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM bank_transactions WHERE tenant_id = $1", types.GetTenantID(f.ctx))
+		require.NoError(t, err)
+	})
+	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
+	mine, other := "cust_mine_"+f.run, "cust_other_"+f.run
+	at := f.asOf.Add(-time.Hour)
+	for _, l := range []bankLineSpec{
+		{id: "btxn_chosen_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, customerID: lo.ToPtr(mine), createdAt: at},
+		{id: "btxn_suggested_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, createdAt: at},
+		{id: "btxn_chosen_other_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, customerID: lo.ToPtr(other), createdAt: at},
+		{id: "btxn_suggested_other_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, createdAt: at},
+		{id: "btxn_none_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, createdAt: at},
+	} {
+		insertBankLine(t, f, f.ctx, l)
+	}
+	suggest := func(id, customerID string) {
+		sugs := `[{"type":"customer","customer":{"candidates":[{"customer_id":"` + customerID + `","name":"X","evidence":{"source":"rules","confidence":90}}]}},{"type":"invoice","invoice":{"invoices":[],"unapplied_amount":"0","evidence":null}}]`
+		_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, "UPDATE bank_transactions SET suggestions = $1::jsonb WHERE id = $2", sugs, id)
+		require.NoError(t, err)
+	}
+	suggest("btxn_suggested_"+f.run, mine)
+	suggest("btxn_chosen_other_"+f.run, mine)
+	suggest("btxn_suggested_other_"+f.run, other)
+
+	lines, total := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), LinkedCustomerID: mine})
+	ids := lo.Map(lines, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID })
+	require.ElementsMatch(t, []string{"btxn_chosen_" + f.run, "btxn_suggested_" + f.run}, ids, "a person's other choice wins over the suggestion")
+	require.Equal(t, 2, total)
+}
+
 // listAndCount lists the lines under filter and counts them.
 func listAndCount(t *testing.T, repo domainBankTransaction.Repository, ctx context.Context, filter *types.BankTransactionFilter) ([]*domainBankTransaction.BankTransaction, int) {
 	t.Helper()

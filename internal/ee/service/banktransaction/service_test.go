@@ -3,12 +3,15 @@ package banktransaction
 import (
 	"strings"
 	"testing"
+	"time"
 
 	cockroacherrors "github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -481,6 +484,60 @@ func (s *BankTransactionServiceSuite) TestListSearchesLinkedCustomersAndInvoices
 		s.Require().NoError(err)
 		s.Equal(want, summary.Counts[types.PaymentViewAll], q)
 	}
+}
+
+// A rematch suggests the split again over the customer's open invoices for its classified pending lines: the one a
+// person chose the customer for and the one suggested for it. A voided invoice drops out; other lines stay.
+func (s *BankTransactionServiceSuite) TestRematch() {
+	ctx := s.GetContext()
+	_, invoices := s.seed(100)
+	base := types.GetDefaultBaseModel(ctx)
+	classifiedAt := clock.Now().Add(-time.Hour)
+	stale := &suggestion.Suggestion{Type: types.SuggestionTypeInvoice, Invoice: &suggestion.InvoiceSuggestion{
+		Invoices: []*suggestion.InvoiceCandidate{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}},
+		Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 90},
+	}}
+	suggests := func(customerID string) *suggestion.Suggestion {
+		return &suggestion.Suggestion{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			{CustomerID: customerID, Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 95}},
+		}}}
+	}
+	line := func(id string, customerID *string, classifiedAt *time.Time, sugs ...*suggestion.Suggestion) *bankline.BankTransaction {
+		return &bankline.BankTransaction{ID: id, IdempotencyKey: id, FileSHA256: "sha", Amount: decimal.NewFromInt(100), Currency: "usd",
+			CustomerID: customerID, Classification: types.MatchClassificationExactMatch, ClassifiedAt: classifiedAt, Suggestions: sugs,
+			Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusPending, BaseModel: base}
+	}
+	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, []*bankline.BankTransaction{
+		line("btxn_chosen", lo.ToPtr("cust_acme"), &classifiedAt, stale),
+		line("btxn_suggested", nil, &classifiedAt, suggests("cust_acme"), stale),
+		line("btxn_other", nil, &classifiedAt, suggests("cust_other"), stale),
+		line("btxn_unclassified", nil, nil, suggests("cust_acme")),
+	}))
+
+	voided := invoices[0]
+	voided.InvoiceStatus = types.InvoiceStatusVoided
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, voided))
+	s.Require().NoError(s.svc.Rematch(ctx, []string{voided.ID}))
+
+	invoiceSuggestion := func(id string) (*suggestion.InvoiceSuggestion, types.MatchClassification) {
+		got, err := s.GetStores().BankTransactionRepo.Get(ctx, id)
+		s.Require().NoError(err)
+		sug := lo.FindOrElse(got.Suggestions, nil, func(x *suggestion.Suggestion) bool { return x.Type == types.SuggestionTypeInvoice })
+		return sug.GetInvoice(), got.Classification
+	}
+	for _, id := range []string{"btxn_chosen", "btxn_suggested"} {
+		inv, classification := invoiceSuggestion(id)
+		s.Require().NotNil(inv, id)
+		s.Equal([]string{"inv_b"}, lo.Map(inv.Invoices, func(c *suggestion.InvoiceCandidate, _ int) string { return c.InvoiceID }), id)
+		s.Equal(types.MatchClassificationExactMatch, classification, id)
+	}
+	for _, id := range []string{"btxn_other"} {
+		inv, _ := invoiceSuggestion(id)
+		s.Equal("inv_a", inv.Invoices[0].InvoiceID, "another customer's line keeps its suggestion")
+	}
+	unclassified, err := s.GetStores().BankTransactionRepo.Get(ctx, "btxn_unclassified")
+	s.Require().NoError(err)
+	s.Nil(unclassified.ClassifiedAt, "an unclassified line is left to classify")
 }
 
 func (s *BankTransactionServiceSuite) TestClassifyFile() {

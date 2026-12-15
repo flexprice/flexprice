@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -278,6 +279,7 @@ func matches(r gridRow, filter *types.BankTransactionFilter) bool {
 		len(filter.IdempotencyKeys) > 0 && !lo.Contains(filter.IdempotencyKeys, l.IdempotencyKey),
 		filter.Unclassified && l.ClassifiedAt != nil,
 		filter.CustomerOrUnresolved != "" && l.CustomerID != nil && *l.CustomerID != filter.CustomerOrUnresolved,
+		filter.LinkedCustomerID != "" && customerID != filter.LinkedCustomerID && (l.CustomerID != nil || !suggestsCustomer(l, filter.LinkedCustomerID)),
 		filter.ReconciliationStatus != "" && l.ReconciliationStatus != filter.ReconciliationStatus,
 		filter.CustomerID != "" && customerID != filter.CustomerID,
 		filter.Currency != "" && r.currency != strings.ToLower(filter.Currency),
@@ -383,4 +385,14 @@ func (s *InMemoryBankTransactionStore) ImportProgress(ctx context.Context, fileS
 		}
 	}
 	return progress, nil
+}
+
+// suggestsCustomer reports a customer suggestion on the line with customerID among its candidates.
+func suggestsCustomer(l *banktransaction.BankTransaction, customerID string) bool {
+	for _, s := range l.Suggestions {
+		if c := s.GetCustomer(); c != nil && lo.SomeBy(c.Candidates, func(cand *suggestion.CustomerCandidate) bool { return cand != nil && cand.CustomerID == customerID }) {
+			return true
+		}
+	}
+	return false
 }
