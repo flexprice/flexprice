@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lib/pq"
@@ -17,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -209,4 +211,55 @@ func TestConfirmPG_RealLengthIDs(t *testing.T) {
 	inv, err := f.params.InvoiceRepo.Get(f.ctx, invoiceID)
 	require.NoError(t, err)
 	require.True(t, inv.AmountRemaining.IsZero(), inv.AmountRemaining.String())
+}
+
+// markPaidLookups counts the connection lookups that start a provider mark-paid dispatch.
+type markPaidLookups struct {
+	connection.Repository
+	calls atomic.Int32
+}
+
+func (r *markPaidLookups) ListPublishedInScope(ctx context.Context) ([]*connection.Connection, error) {
+	r.calls.Add(1)
+	return r.Repository.ListPublishedInScope(ctx)
+}
+
+// failingLineUpdate fails the confirm's last write, after the invoice is paid.
+type failingLineUpdate struct {
+	bankline.Repository
+}
+
+func (failingLineUpdate) Update(context.Context, *bankline.BankTransaction) error {
+	return ierr.NewError("bank line update failed").Mark(ierr.ErrDatabase)
+}
+
+// A confirm that rolls back after paying an invoice never told the providers it was paid: mark-paid is dispatched
+// only once the confirm commits.
+func TestConfirmPG_MarkPaidWaitsForCommit(t *testing.T) {
+	f := newPGFixture(t)
+	base := types.GetDefaultBaseModel(f.ctx)
+	customerID, invoiceID := "cust_markpaid_"+f.run, "inv_markpaid_"+f.run
+	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{ID: customerID, Name: "Acme", ExternalID: "acme",
+		TaxTreatment: types.TaxTreatmentTaxable, BaseModel: base}))
+	require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{ID: invoiceID, CustomerID: customerID, Currency: "usd",
+		InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+		AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
+	line := f.line(t, "btxn_markpaid_"+f.run, 100)
+	pay := []bankline.Line{{InvoiceID: invoiceID, Amount: decimal.NewFromInt(100)}}
+
+	lookups := &markPaidLookups{Repository: f.params.ConnectionRepo}
+	params := f.params
+	params.ConnectionRepo = lookups
+	params.BankTransactionRepo = failingLineUpdate{Repository: f.params.BankTransactionRepo}
+	_, err := NewBankTransactionService(params, nil, nil).Confirm(f.ctx, line.ID, customerID, pay)
+	require.Error(t, err)
+	require.Zero(t, lookups.calls.Load(), "a rolled-back confirm dispatched mark-paid")
+	inv, err := f.params.InvoiceRepo.Get(f.ctx, invoiceID)
+	require.NoError(t, err)
+	require.Equal(t, types.PaymentStatusPending, inv.PaymentStatus)
+
+	params.BankTransactionRepo = f.params.BankTransactionRepo
+	_, err = NewBankTransactionService(params, nil, nil).Confirm(f.ctx, line.ID, customerID, pay)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), lookups.calls.Load(), "a committed confirm dispatches mark-paid once")
 }
