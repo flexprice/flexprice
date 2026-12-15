@@ -334,3 +334,82 @@ func TestIncrementRedemptions_CacheFollowsTransactionOutcome(t *testing.T) {
 		})
 	}
 }
+
+// rowsAffectedDriver reports one updated row for every write and fails every read.
+type rowsAffectedDriver struct{ stubDriver }
+
+func (d *rowsAffectedDriver) Exec(_ context.Context, _ string, _ any, v any) error {
+	if res, ok := v.(*sql.Result); ok {
+		*res = driverRowsAffected(1)
+	}
+	return nil
+}
+
+type driverRowsAffected int64
+
+func (n driverRowsAffected) LastInsertId() (int64, error) { return 0, nil }
+func (n driverRowsAffected) RowsAffected() (int64, error) { return int64(n), nil }
+
+func newCachedCouponRepo(t *testing.T) (*couponRepository, *rowsAffectedDriver, context.Context) {
+	t.Helper()
+	log, err := logger.NewLogger(&config.Configuration{
+		Logging: config.LoggingConfig{Level: types.LogLevelInfo},
+	})
+	require.NoError(t, err)
+
+	drv := &rowsAffectedDriver{}
+	repo := &couponRepository{
+		client:     &stubClient{ent: ent.NewClient(ent.Driver(drv))},
+		log:        log,
+		redisCache: newFakeRedisCache(),
+	}
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1")
+	repo.SetCache(ctx, &domainCoupon.Coupon{ID: "coupon_1", TotalRedemptions: 0})
+	require.NotNil(t, repo.GetCache(ctx, "coupon_1"))
+	return repo, drv, ctx
+}
+
+func TestCouponGet_CacheOnlyOutsideTx(t *testing.T) {
+	t.Run("outside a transaction the cached coupon is returned", func(t *testing.T) {
+		repo, drv, ctx := newCachedCouponRepo(t)
+
+		c, err := repo.Get(ctx, "coupon_1")
+
+		require.NoError(t, err)
+		require.Equal(t, "coupon_1", c.ID)
+		require.Equal(t, 0, drv.queries)
+	})
+
+	t.Run("inside a transaction the database is read", func(t *testing.T) {
+		repo, drv, ctx := newCachedCouponRepo(t)
+
+		_, err := repo.Get(context.WithValue(ctx, txFlagKey{}, true), "coupon_1")
+
+		require.Error(t, err)
+		require.Equal(t, 1, drv.queries)
+	})
+}
+
+func TestCouponIncrementRedemptions_InvalidatesCacheOnlyAfterCommit(t *testing.T) {
+	tests := []struct {
+		name        string
+		finish      func(context.Context)
+		wantCleared bool
+	}{
+		{name: "rollback keeps the cached coupon", finish: types.DiscardPostCommitHooks},
+		{name: "commit clears the cached coupon", finish: types.RunPostCommitHooks, wantCleared: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, _, ctx := newCachedCouponRepo(t)
+			txCtx := types.WithPostCommitHooks(context.WithValue(ctx, txFlagKey{}, true))
+
+			require.NoError(t, repo.IncrementRedemptions(txCtx, "coupon_1", nil))
+			require.NotNil(t, repo.GetCache(ctx, "coupon_1"), "the cache is untouched before the transaction ends")
+
+			tt.finish(txCtx)
+
+			require.Equal(t, tt.wantCleared, repo.GetCache(ctx, "coupon_1") == nil)
+		})
+	}
+}
