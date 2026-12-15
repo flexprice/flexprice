@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	whop "github.com/flexprice/flexprice/internal/integration/whop"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -146,7 +147,7 @@ func (h *Handler) handleInvoicePaid(ctx context.Context, data *WhopInvoiceData, 
 
 	// Mark invoice as paid
 	amount := inv.AmountDue
-	if err := services.InvoiceService.ReconcilePaymentStatus(ctx, flexpriceInvoiceID, types.PaymentStatusSucceeded, &amount); err != nil {
+	if err := services.InvoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: flexpriceInvoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &amount}); err != nil {
 		h.logger.Error(ctx, "failed to reconcile invoice payment status",
 			"error", err, "invoice_id", flexpriceInvoiceID, "whop_invoice_id", data.ID)
 		return nil

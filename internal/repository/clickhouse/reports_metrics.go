@@ -66,16 +66,13 @@ var (
 	paymentStatusGroupExpr = "multiIf(p.payment_status IN ('" + string(types.PaymentStatusSucceeded) + "', '" + string(types.PaymentStatusOverpaid) + "'), 'paid', " +
 		"p.payment_status IN ('" + string(types.PaymentStatusRefunded) + "', '" + string(types.PaymentStatusPartiallyRefunded) + "'), 'refunded', " +
 		"lower(p.payment_status))"
-	paymentRenewalReasons         = []types.InvoiceBillingReason{types.InvoiceBillingReasonSubscriptionCycle, types.InvoiceBillingReasonAutoInvoiceThreshold}
-	paymentNewSubscriptionReasons = []types.InvoiceBillingReason{types.InvoiceBillingReasonSubscriptionCreate, types.InvoiceBillingReasonSubscriptionTrialStart, types.InvoiceBillingReasonSubscriptionTrialEnd}
-	paymentUpgradeReasons         = []types.InvoiceBillingReason{types.InvoiceBillingReasonSubscriptionUpdate, types.InvoiceBillingReasonProration}
-	paymentReason                 = "ifNull(i.billing_reason, '')"
+	paymentReason = "ifNull(i.billing_reason, '')"
 	// The invoice's purpose; purchased top-ups carry the wallet transaction in invoice metadata.
 	paymentFlowExpr = "multiIf(" +
-		paymentReason + " IN (" + quotedList(paymentRenewalReasons) + "), 'renewal', " +
+		paymentReason + " IN (" + quotedList(types.PaymentRenewalReasons) + "), 'renewal', " +
 		paymentReason + " = '" + string(types.InvoiceBillingReasonWalletAutoTopup) + "' OR JSONHas(ifNull(toString(i.metadata), ''), 'wallet_transaction_id'), 'topup', " +
-		paymentReason + " IN (" + quotedList(paymentNewSubscriptionReasons) + "), 'new_subscription', " +
-		paymentReason + " IN (" + quotedList(paymentUpgradeReasons) + "), 'upgrade', " +
+		paymentReason + " IN (" + quotedList(types.PaymentNewSubscriptionReasons) + "), 'new_subscription', " +
+		paymentReason + " IN (" + quotedList(types.PaymentUpgradeReasons) + "), 'upgrade', " +
 		"lower(" + paymentReason + ") IN ('', 'manual'), 'one_off', 'other')"
 	// Some deleted payments carry 'archived' in payment_status rather than status.
 	paymentsWhere = []string{"payment_status != '" + string(types.StatusArchived) + "'"}
@@ -158,13 +155,6 @@ var (
 		"invoice_status = '" + string(types.InvoiceStatusFinalized) + "'",
 		"amount_remaining > 0",
 	}
-	creditTopupReasons = []types.TransactionReason{
-		types.TransactionReasonPurchasedCreditDirect,
-		types.TransactionReasonPurchasedCreditInvoiced,
-		types.TransactionReasonPurchasedCreditBonus,
-		types.TransactionReasonFreeCredit,
-		types.TransactionReasonSubscriptionCredit,
-	}
 )
 
 func ratioIf(col, cond string) string {
@@ -239,7 +229,7 @@ var billingSQLs = map[types.Metric]*billingSQL{
 		Where: []string{
 			"type = '" + string(types.TransactionTypeCredit) + "'",
 			"transaction_status = '" + string(types.TransactionStatusCompleted) + "'",
-			"transaction_reason IN (" + quotedList(creditTopupReasons) + ")",
+			"transaction_reason IN (" + quotedList(types.CreditTopupReasons) + ")",
 		},
 	},
 	types.MetricInvoiceTotal:    invoiceTotalSQL("issue_date"),

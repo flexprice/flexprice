@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -55,6 +56,16 @@ func TestRevenueRecognitionStartBackfill(t *testing.T) {
 		_, err := svc.StartBackfill(context.Background(), req)
 		require.True(t, ierr.IsValidation(err))
 		require.Nil(t, runs.started)
+	})
+
+	t.Run("starts on the global default when the environment stores no setting", func(t *testing.T) {
+		svc, runs, _ := newRevenueRecognitionTestService(t)
+		svc.Config.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagRevRec: {Enabled: true}}
+
+		run, err := svc.StartBackfill(context.Background(), req)
+		require.NoError(t, err)
+		require.Equal(t, "run-1", run.RunID)
+		require.NotNil(t, runs.started)
 	})
 
 	t.Run("starts once enabled; a second start while running is rejected", func(t *testing.T) {

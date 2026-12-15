@@ -3,8 +3,6 @@ package cron
 import (
 	"context"
 
-	"github.com/samber/lo"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainPayment "github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -12,8 +10,6 @@ import (
 	cronModels "github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 )
-
-var savedMethodTypes = []types.PaymentMethodType{types.PaymentMethodTypeENACH, types.PaymentMethodTypeUPI, types.PaymentMethodTypeCard}
 
 // RazorpayPaymentStatusSyncActivities settles in-flight Razorpay payments on a schedule.
 type RazorpayPaymentStatusSyncActivities struct {
@@ -40,7 +36,7 @@ func (a *RazorpayPaymentStatusSyncActivities) SyncRazorpayInFlightPaymentsActivi
 		}
 
 		for _, p := range inFlight {
-			if !lo.Contains(savedMethodTypes, p.PaymentMethodType) {
+			if !p.PaymentMethodType.IsSavedMethod() {
 				continue
 			}
 			result.Total++

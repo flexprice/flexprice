@@ -600,6 +600,13 @@ usage_alerts:
 entitlement_grants:
   refresh_on_read: true # entitlement reads with refresh_grants=true evaluate grants first
 
+usage_benchmark:
+  enabled: false # samples usage rollup wallet reads and compares both paths in the consumer
+  topic: "usage_benchmark"
+  consumer_group: "v1_usage_benchmark_service"
+  rate_limit: 5 # messages consumed per second
+  sample_rate: 0.02 # share of wallet balance reads published
+
 wallet_balance_alert:
   enabled: true
   topic: "wallet_alert"
@@ -746,6 +753,14 @@ hosted_invoice:
 # Off rejects enabling billing entities for any environment (FLEXPRICE_BILLING_ENTITIES_ENABLED).
 billing_entities:
   enabled: false
+
+feature_configs:
+  dunning:
+    enabled: false
+  revrec:
+    enabled: false
+  transactions:
+    enabled: false
 
 onboarding:
   default_tenant_name: "Flexprice"

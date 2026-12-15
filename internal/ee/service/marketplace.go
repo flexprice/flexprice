@@ -34,7 +34,6 @@ func (s *marketplaceService) RegisterAgreement(ctx context.Context, req dto.Regi
 		return nil, err
 	}
 
-	// req.Provider is already validated against allowedMarketplaceProviders in Validate() above.
 	providerType := string(req.Provider)
 
 	// Pull the provider-specific identifiers out of whichever block Validate() confirmed is set.

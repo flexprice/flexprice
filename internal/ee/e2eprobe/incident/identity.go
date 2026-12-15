@@ -20,14 +20,15 @@ func (id Identity) Where() string {
 	return id.Host
 }
 
-// Line names the tenant and environment that are known; empty when neither is.
+// Line names the tenant and environment that are known, ids in code so they
+// copy cleanly out of Slack; empty when neither is.
 func (id Identity) Line() string {
 	var parts []string
 	if id.TenantID != "" {
-		parts = append(parts, "tenant "+id.TenantID)
+		parts = append(parts, "tenant `"+id.TenantID+"`")
 	}
 	if id.EnvironmentID != "" {
-		parts = append(parts, "env "+id.EnvironmentID)
+		parts = append(parts, "env `"+id.EnvironmentID+"`")
 	}
 	return strings.Join(parts, " · ")
 }

@@ -199,7 +199,7 @@ func (s *PaymentService) reconcileInvoice(
 	paymentAmount decimal.Decimal,
 	invoiceService interfaces.InvoiceService,
 ) error {
-	err := invoiceService.ReconcilePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &paymentAmount)
+	err := invoiceService.ReconcilePaymentStatus(ctx, apidto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &paymentAmount})
 	if err != nil {
 		s.logger.Error(ctx, "failed to reconcile invoice payment status",
 			"invoice_id", invoiceID,

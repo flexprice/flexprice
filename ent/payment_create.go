@@ -178,6 +178,20 @@ func (_c *PaymentCreate) SetNillableGatewayPaymentID(v *string) *PaymentCreate {
 	return _c
 }
 
+// SetBankTransactionID sets the "bank_transaction_id" field.
+func (_c *PaymentCreate) SetBankTransactionID(v string) *PaymentCreate {
+	_c.mutation.SetBankTransactionID(v)
+	return _c
+}
+
+// SetNillableBankTransactionID sets the "bank_transaction_id" field if the given value is not nil.
+func (_c *PaymentCreate) SetNillableBankTransactionID(v *string) *PaymentCreate {
+	if v != nil {
+		_c.SetBankTransactionID(*v)
+	}
+	return _c
+}
+
 // SetGatewayTrackingID sets the "gateway_tracking_id" field.
 func (_c *PaymentCreate) SetGatewayTrackingID(v string) *PaymentCreate {
 	_c.mutation.SetGatewayTrackingID(v)
@@ -582,6 +596,10 @@ func (_c *PaymentCreate) createSpec() (*Payment, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.GatewayPaymentID(); ok {
 		_spec.SetField(payment.FieldGatewayPaymentID, field.TypeString, value)
 		_node.GatewayPaymentID = &value
+	}
+	if value, ok := _c.mutation.BankTransactionID(); ok {
+		_spec.SetField(payment.FieldBankTransactionID, field.TypeString, value)
+		_node.BankTransactionID = &value
 	}
 	if value, ok := _c.mutation.GatewayTrackingID(); ok {
 		_spec.SetField(payment.FieldGatewayTrackingID, field.TypeString, value)

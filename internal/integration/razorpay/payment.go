@@ -438,7 +438,7 @@ func (s *PaymentService) reconcileInvoice(ctx context.Context, invoiceID string,
 		"new_payment_status", newPaymentStatus)
 
 	// Update invoice
-	err = invoiceService.ReconcilePaymentStatus(ctx, invoiceID, newPaymentStatus, &paymentAmount)
+	err = invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: newPaymentStatus, Amount: &paymentAmount})
 	if err != nil {
 		s.logger.Error(ctx, "failed to update invoice payment status",
 			"error", err,

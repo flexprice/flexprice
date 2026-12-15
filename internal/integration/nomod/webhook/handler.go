@@ -340,7 +340,7 @@ func (h *Handler) reconcileInvoice(ctx context.Context, invoiceID string, paymen
 		"payment_amount", paymentAmount.String())
 
 	// Use the invoice service's ReconcilePaymentStatus method
-	err := services.InvoiceService.ReconcilePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &paymentAmount)
+	err := services.InvoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &paymentAmount})
 	if err != nil {
 		return ierr.WithError(err).
 			WithHint("Failed to reconcile invoice payment status").

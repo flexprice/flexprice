@@ -169,6 +169,24 @@ func (s *InMemorySettingsStore) Clear() {
 	s.items = make(map[string]*domainSettings.Setting)
 }
 
+func (s *InMemorySettingsStore) ListByEnvironment(ctx context.Context) ([]*domainSettings.Setting, error) {
+	tenantID := types.GetTenantID(ctx)
+	environmentID := types.GetEnvironmentID(ctx)
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var result []*domainSettings.Setting
+	for _, setting := range s.items {
+		if setting.TenantID == tenantID &&
+			setting.EnvironmentID == environmentID &&
+			setting.Status == types.StatusPublished {
+			result = append(result, setting)
+		}
+	}
+	return result, nil
+}
+
 // ListAllTenantEnvSettingsByKey returns all settings for a given key across all tenants and environments
 func (s *InMemorySettingsStore) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error) {
 	s.mu.RLock()

@@ -26,6 +26,7 @@ func TestAutoBindEnvCategories(t *testing.T) {
 	t.Setenv("FLEXPRICE_KAFKA_COMPRESSION", "zstd")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_REGION", "us-east-1")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE", "ambient")
+	t.Setenv("FLEXPRICE_FEATURE_CONFIGS_DUNNING_ENABLED", "true")
 
 	cfg, err := NewConfig()
 	if err != nil {
@@ -55,6 +56,10 @@ func TestAutoBindEnvCategories(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q (env override not honored)", c.name, c.got, c.want)
 		}
+	}
+
+	if !cfg.FeatureConfigs.IsEnabled(types.FeatureFlagDunning) {
+		t.Errorf("feature_configs.dunning.enabled = false, want true (env override not honored)")
 	}
 
 	if !cfg.Redis.ClusterMode {
@@ -104,5 +109,25 @@ func TestAutoBindLeavesOptionalPointerNil(t *testing.T) {
 	}
 	if cfg.KafkaSecondary != nil {
 		t.Errorf("kafka_secondary = %#v, want nil (reflective bind must not allocate the optional pointer struct)", cfg.KafkaSecondary)
+	}
+}
+
+func TestFeatureConfigsValidate(t *testing.T) {
+	cases := []struct {
+		name    string
+		flags   FeatureConfigs
+		wantErr bool
+	}{
+		{name: "no flags", flags: nil},
+		{name: "known flags", flags: FeatureConfigs{types.FeatureFlagDunning: {Enabled: true}, types.FeatureFlagRevRec: {}, types.FeatureFlagTransactions: {Enabled: true}}},
+		{name: "unknown flag", flags: FeatureConfigs{"billing": {Enabled: true}}, wantErr: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := c.flags.Validate()
+			if (err != nil) != c.wantErr {
+				t.Errorf("Validate() error = %v, wantErr %v", err, c.wantErr)
+			}
+		})
 	}
 }

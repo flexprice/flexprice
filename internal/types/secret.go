@@ -49,6 +49,18 @@ const (
 	SecretProviderAzureMarketplace SecretProvider = "azure_marketplace" // #nosec G101 -- provider enum value, not a secret
 )
 
+// MarketplaceProviders lists the providers used for marketplace agreements and usage reporting.
+var MarketplaceProviders = []SecretProvider{
+	SecretProviderAWSMarketplace,
+	SecretProviderGCPMarketplace,
+	SecretProviderAzureMarketplace,
+}
+
+// IsMarketplace reports whether the provider supports marketplace agreements.
+func (p SecretProvider) IsMarketplace() bool {
+	return lo.Contains(MarketplaceProviders, p)
+}
+
 func (p SecretProvider) Validate() error {
 	allowedSecretProviders := []SecretProvider{
 		SecretProviderFlexPrice,

@@ -40,6 +40,7 @@ func newSettingsTestDeps(t *testing.T) *settingsTestDeps {
 	require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{ID: settingsTenantID, Name: "Acme"}))
 	d.params = service.ServiceParams{
 		Logger:       logger.NewNoopLogger(),
+		Config:       &config.Configuration{},
 		TenantRepo:   d.tenants,
 		SettingsRepo: d.settings,
 	}
