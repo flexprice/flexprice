@@ -182,12 +182,12 @@ func (r exportResolverFake) ForPlatform(context.Context, storage.Purpose) (stora
 	return exportStorageFake{provider: r.provider}, nil
 }
 
-func (r exportResolverFake) ForConnectionExport(ctx context.Context, connectionID string, _ *types.S3JobConfig) (storage.Storage, error) {
+func (r exportResolverFake) ForConnectionExport(ctx context.Context, conn *connection.Connection, _ *types.S3JobConfig) (storage.Storage, error) {
 	if r.owners != nil {
 		*r.owners = append(*r.owners, "store:"+types.GetBillingEntityID(ctx))
 	}
 	if fake, ok := r.exportStore.(exportStorageFake); ok {
-		fake.connID = connectionID
+		fake.connID = conn.ID
 		return fake, r.exportErr
 	}
 	return r.exportStore, r.exportErr

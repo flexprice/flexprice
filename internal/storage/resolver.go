@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -36,7 +37,7 @@ type Resolver interface {
 	// run's job_config snapshot, not the connection row; the connection
 	// contributes only credentials. bucket is required here; region is required
 	// later for S3 only (managed GCS job_config has no region).
-	ForConnectionExport(ctx context.Context, connectionID string, dest *types.S3JobConfig) (Storage, error)
+	ForConnectionExport(ctx context.Context, conn *connection.Connection, dest *types.S3JobConfig) (Storage, error)
 	Provider() Provider
 	// BucketConfigFor returns provider-specific bucket settings (prefix, presign
 	// expiry) for a purpose. Reading cfg.S3.* directly is what hardcoded the
@@ -51,7 +52,7 @@ type ConnectionStorageProvider interface {
 	GetStorageProvider(ctx context.Context, connectionID string) (Storage, error)
 	// GetStorageProviderExport builds storage for an export run: credentials from
 	// the connection, destination from the passed job_config.
-	GetStorageProviderExport(ctx context.Context, connectionID string, dest *types.S3JobConfig) (Storage, error)
+	GetStorageProviderExport(ctx context.Context, conn *connection.Connection, dest *types.S3JobConfig) (Storage, error)
 }
 
 type resolver struct {
@@ -134,7 +135,7 @@ func (r *resolver) ForConnection(ctx context.Context, connectionID string) (Stor
 	return r.connSvc.GetStorageProvider(ctx, connectionID)
 }
 
-func (r *resolver) ForConnectionExport(ctx context.Context, connectionID string, dest *types.S3JobConfig) (Storage, error) {
+func (r *resolver) ForConnectionExport(ctx context.Context, conn *connection.Connection, dest *types.S3JobConfig) (Storage, error) {
 	if r.connSvc == nil {
 		return nil, ierr.NewError("connection storage is not configured").
 			WithHint("No connection storage provider was wired into the storage resolver").
@@ -142,10 +143,10 @@ func (r *resolver) ForConnectionExport(ctx context.Context, connectionID string,
 	}
 	if dest == nil || dest.Bucket == "" {
 		return nil, ierr.NewError("export job_config is missing bucket").
-			WithHintf("scheduled task for connection %s has no bucket in its job_config", connectionID).
+			WithHint("scheduled task has no bucket in its job_config").
 			Mark(ierr.ErrValidation)
 	}
-	return r.connSvc.GetStorageProviderExport(ctx, connectionID, dest)
+	return r.connSvc.GetStorageProviderExport(ctx, conn, dest)
 }
 
 // signerFor returns the GCS signing identity for a purpose (S3 signs with the

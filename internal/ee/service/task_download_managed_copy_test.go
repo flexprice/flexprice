@@ -60,9 +60,9 @@ func (r *downloadResolver) ForPlatform(context.Context, storage.Purpose) (storag
 func (r *downloadResolver) ForConnection(context.Context, string) (storagetypes.Storage, error) {
 	return nil, nil
 }
-func (r *downloadResolver) ForConnectionExport(_ context.Context, id string, cfg *types.S3JobConfig) (storagetypes.Storage, error) {
+func (r *downloadResolver) ForConnectionExport(_ context.Context, conn *connection.Connection, cfg *types.S3JobConfig) (storagetypes.Storage, error) {
 	r.connCall++
-	r.connIDs = append(r.connIDs, id)
+	r.connIDs = append(r.connIDs, conn.ID)
 	r.cfgs = append(r.cfgs, cfg)
 	return r.conn, nil
 }

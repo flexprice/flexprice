@@ -75,7 +75,7 @@ func (r managedResolver) ForPlatform(context.Context, storage.Purpose) (storage.
 	return r.platform, r.platformErr
 }
 
-func (r managedResolver) ForConnectionExport(context.Context, string, *types.S3JobConfig) (storage.Storage, error) {
+func (r managedResolver) ForConnectionExport(context.Context, *connection.Connection, *types.S3JobConfig) (storage.Storage, error) {
 	return r.connection, r.connectionErr
 }
 

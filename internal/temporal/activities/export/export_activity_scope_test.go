@@ -36,8 +36,8 @@ type scopeResolver struct {
 	keys  *[]string
 }
 
-func (r scopeResolver) ForConnectionExport(_ context.Context, id string, _ *types.S3JobConfig) (storage.Storage, error) {
-	return scopeRecordingStore{owner: r.owner, id: id, keys: r.keys}, nil
+func (r scopeResolver) ForConnectionExport(_ context.Context, conn *connection.Connection, _ *types.S3JobConfig) (storage.Storage, error) {
+	return scopeRecordingStore{owner: r.owner, id: conn.ID, keys: r.keys}, nil
 }
 
 type stubReportRunner struct {

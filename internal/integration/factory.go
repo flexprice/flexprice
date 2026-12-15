@@ -1409,18 +1409,14 @@ type exportDestination struct {
 	usePathStyle bool
 }
 
-// GetStorageProviderExport builds storage for a scheduled export: credentials
-// and the managed flag from the connection, destination from the run's job_config.
-func (f *Factory) GetStorageProviderExport(ctx context.Context, connectionID string, dest *types.S3JobConfig) (storage.Storage, error) {
-	if connectionID == "" {
-		return nil, ierr.NewError("connection ID is required for storage").Mark(ierr.ErrValidation)
+// GetStorageProviderExport builds storage for a scheduled export from the given
+// connection snapshot: credentials and managed flag from it, destination from job_config.
+func (f *Factory) GetStorageProviderExport(ctx context.Context, conn *connection.Connection, dest *types.S3JobConfig) (storage.Storage, error) {
+	if conn == nil || conn.ID == "" {
+		return nil, ierr.NewError("connection is required for storage").Mark(ierr.ErrValidation)
 	}
 	if dest == nil {
 		return nil, ierr.NewError("export job_config is required").Mark(ierr.ErrValidation)
-	}
-	conn, err := f.connectionRepo.Get(ctx, connectionID)
-	if err != nil {
-		return nil, err
 	}
 	dst := &exportDestination{
 		bucket:       dest.Bucket,

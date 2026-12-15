@@ -51,8 +51,8 @@ type destResolver struct {
 	stores map[string]storage.Storage
 }
 
-func (r destResolver) ForConnectionExport(_ context.Context, id string, _ *types.S3JobConfig) (storage.Storage, error) {
-	return r.stores[id], nil
+func (r destResolver) ForConnectionExport(_ context.Context, conn *connection.Connection, _ *types.S3JobConfig) (storage.Storage, error) {
+	return r.stores[conn.ID], nil
 }
 
 func TestExportToDestinations(t *testing.T) {

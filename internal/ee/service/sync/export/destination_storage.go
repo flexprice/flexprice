@@ -18,7 +18,7 @@ func ResolveDestinationStorage(ctx context.Context, resolver storage.Resolver, c
 	}
 
 	scopedCtx := connection.WithOwner(ctx, conn)
-	store, err := resolver.ForConnectionExport(scopedCtx, conn.ID, jobCfg)
+	store, err := resolver.ForConnectionExport(scopedCtx, conn, jobCfg)
 	if err != nil {
 		return ctx, nil, err
 	}
