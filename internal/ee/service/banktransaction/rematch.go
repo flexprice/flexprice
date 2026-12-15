@@ -2,6 +2,7 @@ package banktransaction
 
 import (
 	"context"
+	"errors"
 
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
@@ -11,9 +12,9 @@ import (
 	"github.com/samber/lo"
 )
 
-// Rematch runs the invoice step again, without the AI, for each pending line classified with a customer of invoiceIDs
-// as its picked suggestion. A finalized invoice can now be suggested; a voided one drops out of the suggestions. A
-// pending line has no chosen customer (that is set at confirm), and lines not classified yet are left to classify.
+// Rematch suggests invoices again, without the AI, for pending classified lines whose picked customer owns one of
+// invoiceIDs. A failure for one customer or line is logged and the rest go on; the failures are returned joined so the
+// activity retries, which is safe as each line is reread under its lock.
 func (s *bankTransactionService) Rematch(ctx context.Context, invoiceIDs []string) error {
 	if len(invoiceIDs) == 0 {
 		return nil
@@ -24,6 +25,7 @@ func (s *bankTransactionService) Rematch(ctx context.Context, invoiceIDs []strin
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, customerID := range lo.Uniq(lo.Map(invoices, func(inv *invoice.Invoice, _ int) string { return inv.CustomerID })) {
 		suggestedFor, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
 			QueryFilter:            types.NewNoLimitQueryFilter(),
@@ -31,7 +33,9 @@ func (s *bankTransactionService) Rematch(ctx context.Context, invoiceIDs []strin
 			SuggestedCustomerID:    customerID,
 		})
 		if err != nil {
-			return err
+			s.Logger.Error(ctx, "failed to list bank lines to rematch", "error", err, "customer_id", customerID)
+			errs = append(errs, err)
+			continue
 		}
 		// The suggested customer counts only when classify picked it, as it then suggested a split over its invoices.
 		var lines []*bankline.BankTransaction
@@ -47,7 +51,9 @@ func (s *bankTransactionService) Rematch(ctx context.Context, invoiceIDs []strin
 			return l.ID, &lineSuggestion{classification: l.Classification, customerID: customerID}
 		})
 		if err := s.suggestInvoices(ctx, lines, suggested); err != nil {
-			return err
+			s.Logger.Error(ctx, "failed to suggest invoices to rematch", "error", err, "customer_id", customerID)
+			errs = append(errs, err)
+			continue
 		}
 
 		now := clock.Now()
@@ -67,10 +73,11 @@ func (s *bankTransactionService) Rematch(ctx context.Context, invoiceIDs []strin
 				return s.BankTransactionRepo.Update(ctx, bankline.NewBuilder(current).Classify(r.classification, now, r.invoice).Build())
 			})
 			if err != nil {
-				return err
+				s.Logger.Error(ctx, "failed to rematch bank line", "error", err, "bank_transaction_id", line.ID)
+				errs = append(errs, err)
 			}
 		}
 		s.Logger.Info(ctx, "bank lines rematched", "customer_id", customerID, "lines", len(lines))
 	}
-	return nil
+	return errors.Join(errs...)
 }
