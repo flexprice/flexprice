@@ -87,7 +87,12 @@ func terminalBudget() time.Duration {
 		maxActivityTime(deliveryOptions())
 }
 
+// preExportBudget covers details, task creation and status.
+func preExportBudget() time.Duration {
+	return 3 * maxActivityTime(lightweightOptions())
+}
+
 // maxMultiDestinationTimeout leaves room for lag and the terminal steps.
 func maxMultiDestinationTimeout() time.Duration {
-	return types.ExportWorkflowTimeout - IngestionLag - terminalBudget()
+	return types.ExportWorkflowTimeout - IngestionLag - preExportBudget() - terminalBudget()
 }

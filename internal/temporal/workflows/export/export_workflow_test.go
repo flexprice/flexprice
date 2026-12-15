@@ -610,7 +610,7 @@ func TestWorkflow_HeavyTimeoutScales(t *testing.T) {
 		{"one", 1, 30 * time.Minute},
 		{"two", 2, 40 * time.Minute},
 		{"three", 3, 50 * time.Minute},
-		{"capped", 6, 68*time.Minute + 9*time.Second},
+		{"capped", 6, 62*time.Minute + 6*time.Second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
