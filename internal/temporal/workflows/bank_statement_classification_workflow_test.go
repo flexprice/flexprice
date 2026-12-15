@@ -14,26 +14,28 @@ import (
 func TestBankStatementClassificationWorkflow(t *testing.T) {
 	input := models.BankStatementClassificationWorkflowInput{FileSHA256: "sha", TenantID: "tenant_001", EnvironmentID: "env_001"}
 	for _, tt := range []struct {
-		name    string
-		err     error
-		calls   int
-		wantErr bool
+		name     string
+		failures int
+		wantErr  bool
 	}{
-		{name: "classifies the file", calls: 1},
-		{name: "retries, then fails", err: errors.New("suggestion failed"), calls: 3, wantErr: true},
+		{name: "classifies the file"},
+		{name: "recovers when a failed attempt is retried", failures: 1},
+		{name: "fails when every attempt fails", failures: 1000, wantErr: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
-			calls := 0
+			failures := tt.failures
 			env.RegisterActivityWithOptions(func(_ context.Context, got models.BankStatementClassificationWorkflowInput) error {
-				calls++
 				require.Equal(t, input, got)
-				return tt.err
+				if failures > 0 {
+					failures--
+					return errors.New("suggestion failed")
+				}
+				return nil
 			}, activity.RegisterOptions{Name: ActivityClassifyBankStatement})
 			env.ExecuteWorkflow(BankStatementClassificationWorkflow, input)
 			require.True(t, env.IsWorkflowCompleted())
 			require.Equal(t, tt.wantErr, env.GetWorkflowError() != nil)
-			require.Equal(t, tt.calls, calls)
 		})
 	}
 

@@ -8,10 +8,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-const (
-	WorkflowBankStatementClassification = "BankStatementClassificationWorkflow"
-	ActivityClassifyBankStatement       = "ClassifyBankStatement"
-)
+const ActivityClassifyBankStatement = "ClassifyBankStatement"
 
 // BankStatementClassificationWorkflow suggests a customer and a split for the new lines of an imported statement.
 // The lines stay pending and unclassified when it fails; a person can still confirm them.

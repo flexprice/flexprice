@@ -750,14 +750,7 @@ func (s *temporalService) buildWorkflowInput(ctx context.Context, workflowType t
 	case types.TemporalContractExtractionWorkflow:
 		return s.buildContractExtractionInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalBankStatementClassificationWorkflow:
-		input, ok := params.(models.BankStatementClassificationWorkflowInput)
-		if !ok {
-			return nil, errors.NewError("invalid input for bank statement classification workflow").
-				WithHint("Provide BankStatementClassificationWorkflowInput with file_sha256").
-				Mark(errors.ErrValidation)
-		}
-		input.TenantID, input.EnvironmentID, input.UserID = tenantID, environmentID, userID
-		return input, input.Validate()
+		return s.buildBankStatementClassificationInput(ctx, tenantID, environmentID, userID, params)
 	case types.TemporalStripeCustomerSyncWorkflow:
 		return s.buildStripeCustomerSyncInput(ctx, tenantID, environmentID, params)
 	case types.TemporalRazorpayCustomerSyncWorkflow:
@@ -1283,6 +1276,22 @@ func (s *temporalService) buildContractExtractionInput(_ context.Context, tenant
 	default:
 		return nil, errors.NewError("invalid input for contract extraction workflow").
 			WithHint("Provide ContractExtractionWorkflowInput with contract_id").
+			Mark(errors.ErrValidation)
+	}
+	input.TenantID = tenantID
+	input.EnvironmentID = environmentID
+	input.UserID = userID
+	if err := input.Validate(); err != nil {
+		return nil, err
+	}
+	return input, nil
+}
+
+func (s *temporalService) buildBankStatementClassificationInput(_ context.Context, tenantID, environmentID, userID string, params interface{}) (interface{}, error) {
+	input, ok := params.(models.BankStatementClassificationWorkflowInput)
+	if !ok {
+		return nil, errors.NewError("invalid input for bank statement classification workflow").
+			WithHint("Provide BankStatementClassificationWorkflowInput with file_sha256").
 			Mark(errors.ErrValidation)
 	}
 	input.TenantID = tenantID
