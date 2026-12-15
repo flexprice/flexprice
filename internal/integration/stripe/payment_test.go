@@ -277,6 +277,7 @@ type checkoutTestPaymentService struct {
 	interfaces.PaymentService
 	payment            *dto.PaymentResponse
 	currentPayment     *dto.PaymentResponse
+	getPaymentErr      error
 	updatePaymentErr   error
 	updatePaymentReq   dto.UpdatePaymentRequest
 	recordAttemptCalls int
@@ -296,6 +297,9 @@ func (f *checkoutTestPaymentService) RecordAttempt(context.Context, string, dto.
 }
 
 func (f *checkoutTestPaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+	if f.getPaymentErr != nil {
+		return nil, f.getPaymentErr
+	}
 	if f.currentPayment != nil {
 		return f.currentPayment, nil
 	}
@@ -369,7 +373,7 @@ func TestHandleFlexPriceCheckoutPayment_ClaimLostToVoidIsNotAcknowledged(t *test
 
 	err := s.HandleFlexPriceCheckoutPayment(context.Background(), session, nil, payment, nil, invoiceSvc, paymentSvc)
 
-	require.Error(t, err)
+	require.True(t, ierr.IsVersionConflict(err), "the lost claim must surface, got %v", err)
 	require.Equal(t, 0, paymentSvc.recordAttemptCalls)
 	require.Equal(t, 0, invoiceSvc.reconcileCalls)
 }
@@ -430,6 +434,7 @@ func TestCompleteHostedInvoicePayment_SettlesOnce(t *testing.T) {
 		name        string
 		listed      *dto.PaymentResponse
 		current     *dto.PaymentResponse
+		getErr      error
 		updateErr   error
 		wantErr     error
 		wantDone    bool
@@ -450,6 +455,14 @@ func TestCompleteHostedInvoicePayment_SettlesOnce(t *testing.T) {
 			wantUpdates: 1,
 		},
 		{
+			name:        "lost claim with unreadable payment keeps the conflict",
+			listed:      &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusPending, GatewayMetadata: meta},
+			getErr:      ierr.NewError("db down").Mark(ierr.ErrDatabase),
+			updateErr:   conflict,
+			wantErr:     conflict,
+			wantUpdates: 1,
+		},
+		{
 			name: "delivery after the winning claim",
 			listed: &dto.PaymentResponse{
 				ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded, GatewayPaymentID: lo.ToPtr("pi_1"), GatewayMetadata: meta,
@@ -467,7 +480,7 @@ func TestCompleteHostedInvoicePayment_SettlesOnce(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &PaymentService{logger: logger.NewNoopLogger()}
 			paymentSvc := &hostedTestPaymentService{
-				checkoutTestPaymentService: checkoutTestPaymentService{currentPayment: tt.current, updatePaymentErr: tt.updateErr},
+				checkoutTestPaymentService: checkoutTestPaymentService{currentPayment: tt.current, getPaymentErr: tt.getErr, updatePaymentErr: tt.updateErr},
 				listed:                     []*dto.PaymentResponse{tt.listed},
 			}
 
