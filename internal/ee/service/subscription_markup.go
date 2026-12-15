@@ -144,6 +144,11 @@ func (s *subscriptionService) moveLineItemToPrice(
 	}
 
 	ended := *locked
+	scheduled, err := s.findPublishedSuccessor(ctx, &ended)
+	if err != nil {
+		return nil, err
+	}
+
 	if _, err := s.deleteSubscriptionLineItem(ctx, lineItemID, dto.DeleteSubscriptionLineItemRequest{EffectiveFrom: &effective}); err != nil {
 		return nil, err
 	}
@@ -154,8 +159,20 @@ func (s *subscriptionService) moveLineItemToPrice(
 	replacement.PredecessorLineItemID = lo.ToPtr(lineItemID)
 	replacement.SuccessorLineItemID = nil
 	clearLineItemMetadataIDs(replacement, lineageMetadataKeys...)
+	// The replacement takes the cut version's place in the chain, so a version scheduled after it follows the replacement.
+	if scheduled != nil {
+		replacement.SuccessorLineItemID = lo.ToPtr(scheduled.ID)
+	}
 	if err := s.SubscriptionLineItemRepo.Create(ctx, replacement); err != nil {
 		return nil, err
+	}
+
+	if scheduled != nil {
+		relinked := subscription.NewSubscriptionLineItemBuilder(scheduled).WithPredecessorLineItemID(lo.ToPtr(replacement.ID)).Build()
+		clearLineItemMetadataIDs(relinked, types.SubscriptionLineItemMetadataKeyPredecessorID)
+		if err := s.SubscriptionLineItemRepo.Update(ctx, relinked); err != nil {
+			return nil, err
+		}
 	}
 
 	cut, err := s.SubscriptionLineItemRepo.Get(ctx, lineItemID)

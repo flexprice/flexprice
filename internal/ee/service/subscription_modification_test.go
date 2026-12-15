@@ -2804,6 +2804,40 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification() {
 		s.Equal("1.25", billed.Amount.String())
 	})
 
+	s.Run("a scheduled version follows the replacement", func() {
+		sub := s.createActiveSub(s.createCustomer("markup-scheduled").ID)
+		planPrice := s.createUsageCharge(sub)
+		_, items, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, sub.ID)
+		s.Require().NoError(err)
+		current := items[0]
+		scheduled := *current
+		scheduled.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM)
+		scheduled.StartDate = time.Now().UTC().Add(48 * time.Hour)
+		scheduled.PredecessorLineItemID = lo.ToPtr(current.ID)
+		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, &scheduled))
+		current.EndDate = scheduled.StartDate
+		current.SuccessorLineItemID = lo.ToPtr(scheduled.ID)
+		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, current))
+
+		_, err = s.service.Execute(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25"))
+		s.Require().NoError(err)
+
+		cut, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, current.ID)
+		s.Require().NoError(err)
+		s.Require().NotNil(cut.SuccessorLineItemID)
+		replacement, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, *cut.SuccessorLineItemID)
+		s.Require().NoError(err)
+		s.Equal(scheduled.ID, lo.FromPtr(replacement.SuccessorLineItemID))
+		s.Equal(scheduled.StartDate, replacement.EndDate)
+
+		next, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, scheduled.ID)
+		s.Require().NoError(err)
+		s.Equal(replacement.ID, lo.FromPtr(next.PredecessorLineItemID))
+		billed, err := s.GetStores().PriceRepo.Get(ctx, next.PriceID)
+		s.Require().NoError(err)
+		s.Equal(planPrice.ID, billed.MarkupSourcePriceID)
+	})
+
 	s.Run("refused while the plan is ahead of the subscription", func() {
 		sub := s.createActiveSub(s.createCustomer("markup-behind").ID)
 		planPrice := s.createUsageCharge(sub)
