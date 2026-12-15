@@ -93,6 +93,7 @@ frontmatter_of() {
 field_of() {
   printf '%s\n' "$1" | awk -v key="$2" -v sq="'" -v dq='"' '
     block {
+      if ($0 ~ /^[ \t]*$/) next
       if ($0 ~ /^[ \t]+[^ \t]/) {
         sub(/^[ \t]+/, "")
         sub(/[ \t]+$/, "")
