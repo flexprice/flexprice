@@ -199,7 +199,7 @@ func (s *CommitmentServiceSuite) SetupTest() {
 	s.fx = seedCommitmentFixtures(s.T(), s.GetContext(), s.GetStores())
 }
 
-func (s *CommitmentServiceSuite) TestCommitmentsV2_OptOutRequiresAnEmptyEnvironment() {
+func (s *CommitmentServiceSuite) TestCommitmentsV2_OptOutBlocksPreviewAndCreation() {
 	ctx := types.SetEnvironmentID(s.GetContext(), "env_commitments")
 	settings := NewSettingsService(fullServiceParams(&s.BaseServiceTestSuite))
 	disable := &dto.UpdateSettingRequest{Value: map[string]any{"enabled": false}}
@@ -225,10 +225,8 @@ func (s *CommitmentServiceSuite) TestCommitmentsV2_OptOutRequiresAnEmptyEnvironm
 	s.True(ierr.IsNotFound(err), "got %v", err)
 
 	_, err = settings.UpdateSettingByKey(ctx, types.SettingKeyCommitmentsV2, disable)
-	s.True(ierr.IsValidation(err), "got %v", err)
-	_, err = settings.UpdateSettingByKey(types.SetEnvironmentID(ctx, "env_other"), types.SettingKeyCommitmentsV2, disable)
 	s.Require().NoError(err)
-	current, err := settings.GetSettingByKey(ctx, types.SettingKeyCommitmentsV2)
+	current, err := settings.GetSettingByKey(types.SetEnvironmentID(ctx, "env_other"), types.SettingKeyCommitmentsV2)
 	s.Require().NoError(err)
 	s.Equal(true, current.Value["enabled"])
 }
