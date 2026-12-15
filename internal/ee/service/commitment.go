@@ -118,6 +118,9 @@ func (s *commitmentService) create(
 	var created *dto.CommitmentResponse
 	var cc *commitmentContext
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockSettingForRead(txCtx); err != nil {
+			return err
+		}
 		if err := s.lockSubscriptionCommitments(txCtx, req.SubscriptionID); err != nil {
 			return err
 		}
@@ -275,6 +278,16 @@ func (s *commitmentService) prepare(
 	req *dto.CreateCommitmentRequest,
 	opts commitmentCreateOptions,
 ) (*dto.CommitmentResponse, *commitmentContext, error) {
+	enabled, err := s.isEnabled(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !enabled {
+		return nil, nil, ierr.NewError("commitments are disabled for this environment").
+			WithHint("Enable commitments_v2 before creating commitments").
+			Mark(ierr.ErrInvalidOperation)
+	}
+
 	cc, err := s.loadCommitmentContext(ctx, req.SubscriptionID)
 	if err != nil {
 		return nil, nil, err

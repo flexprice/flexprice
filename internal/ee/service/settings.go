@@ -171,6 +171,10 @@ func mergePreservingImmutableFields(key types.SettingKey, stored, update map[str
 //   - Use this helper instead of calling repository methods directly
 //   - This ensures consistent handling of tenant-level vs environment-level settings
 func (s *settingsService) fetchSetting(ctx context.Context, key types.SettingKey) (*settings.Setting, error) {
+	// A stale opt-out could bypass price validation after another process re-enables commitments.
+	if key == types.SettingKeyCommitmentsV2 {
+		return s.SettingsRepo.GetByKeyUncached(types.WithForceWriter(ctx), types.GetEnvironmentID(ctx), key)
+	}
 	if key.IsTenantLevel() {
 		return s.SettingsRepo.GetTenantLevelSettingByKey(ctx, key)
 	}
@@ -306,14 +310,27 @@ func UpdateSetting[T types.SettingConfig](s *settingsService, ctx context.Contex
 	}
 
 	// Convert typed struct to map for database storage
-	valueMap, err := utils.ToMap(value)
+	values, err := utils.ToMap(value)
 	if err != nil {
 		return ierr.WithError(err).
 			WithHintf("Failed to convert setting %s", key).
 			Mark(ierr.ErrValidation)
 	}
 
-	// Fetch existing setting to check if it exists
+	if key == types.SettingKeyCommitmentsV2 {
+		return s.withCommitmentsSettingWrite(ctx, func(txCtx context.Context) error {
+			if values["enabled"] == false {
+				if err := s.requireNoCommitments(txCtx); err != nil {
+					return err
+				}
+			}
+			return s.saveSetting(txCtx, key, values)
+		})
+	}
+	return s.saveSetting(ctx, key, values)
+}
+
+func (s *settingsService) saveSetting(ctx context.Context, key types.SettingKey, values map[string]any) error {
 	setting, err := s.fetchSetting(ctx, key)
 
 	if ierr.IsNotFound(err) {
@@ -322,7 +339,7 @@ func UpdateSetting[T types.SettingConfig](s *settingsService, ctx context.Contex
 			ID:        types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
 			BaseModel: types.GetDefaultBaseModel(ctx),
 			Key:       key,
-			Value:     valueMap,
+			Value:     values,
 		}
 		// Set environment_id only for environment-level settings
 		if !key.IsTenantLevel() {
@@ -335,7 +352,7 @@ func UpdateSetting[T types.SettingConfig](s *settingsService, ctx context.Contex
 	}
 
 	// Update existing setting
-	setting.Value = valueMap
+	setting.Value = values
 	return s.SettingsRepo.Update(ctx, setting)
 }
 
@@ -404,6 +421,8 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.CustomCurrencyConfig](s, ctx, key)
 	case types.SettingKeyTaxConfig:
 		return getSettingByKey[types.TaxConfig](s, ctx, key)
+	case types.SettingKeyCommitmentsV2:
+		return getSettingByKey[types.CommitmentsV2Config](s, ctx, key)
 	case types.SettingKeyRevenueRecognitionConfig:
 		return getSettingByKey[types.RevenueRecognitionConfig](s, ctx, key)
 	case types.SettingKeyRevenueAnalyticsConfig:
@@ -489,6 +508,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		return updateSettingByKey[*types.CustomCurrencyConfig](s, ctx, key, req)
 	case types.SettingKeyTaxConfig:
 		return s.updateBillingEntityGuardedSetting(ctx, key, req, updateSettingByKey[types.TaxConfig])
+	case types.SettingKeyCommitmentsV2:
+		return updateSettingByKey[types.CommitmentsV2Config](s, ctx, key, req)
 	case types.SettingKeyRevenueRecognitionConfig:
 		return updateSettingByKey[types.RevenueRecognitionConfig](s, ctx, key, req)
 	case types.SettingKeyEmailNotificationConfig:
@@ -538,6 +559,12 @@ func (s *settingsService) DeleteSettingByKey(ctx context.Context, key types.Sett
 	}
 	if err != nil {
 		return err
+	}
+
+	if key == types.SettingKeyCommitmentsV2 {
+		return s.withCommitmentsSettingWrite(ctx, func(txCtx context.Context) error {
+			return s.deleteSetting(txCtx, key)
+		})
 	}
 
 	// Deleting email_notification_config turns emails off.

@@ -199,6 +199,32 @@ func (s *CommitmentServiceSuite) SetupTest() {
 	s.fx = seedCommitmentFixtures(s.T(), s.GetContext(), s.GetStores())
 }
 
+func (s *CommitmentServiceSuite) TestCommitmentsV2_OptOutRequiresAnEmptyEnvironment() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_commitments")
+	settings := NewSettingsService(fullServiceParams(&s.BaseServiceTestSuite))
+	disable := &dto.UpdateSettingRequest{Value: map[string]any{"enabled": false}}
+	_, err := settings.UpdateSettingByKey(ctx, types.SettingKeyCommitmentsV2, disable)
+	s.Require().NoError(err)
+
+	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
+	_, err = s.svc.Preview(ctx, req)
+	s.True(ierr.IsInvalidOperation(err), "got %v", err)
+	_, err = s.svc.Create(ctx, req)
+	s.True(ierr.IsInvalidOperation(err), "got %v", err)
+
+	s.Require().NoError(settings.DeleteSettingByKey(ctx, types.SettingKeyCommitmentsV2))
+	_, err = s.svc.Create(ctx, req)
+	s.Require().NoError(err)
+
+	_, err = settings.UpdateSettingByKey(ctx, types.SettingKeyCommitmentsV2, disable)
+	s.True(ierr.IsValidation(err), "got %v", err)
+	_, err = settings.UpdateSettingByKey(types.SetEnvironmentID(ctx, "env_other"), types.SettingKeyCommitmentsV2, disable)
+	s.Require().NoError(err)
+	current, err := settings.GetSettingByKey(ctx, types.SettingKeyCommitmentsV2)
+	s.Require().NoError(err)
+	s.Equal(true, current.Value["enabled"])
+}
+
 func (s *CommitmentServiceSuite) TestCreate_ComputesNoStoredTotalForPerPeriod() {
 	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
 	resp, err := s.svc.Create(s.GetContext(), req)

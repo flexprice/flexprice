@@ -36,10 +36,11 @@ func (s *SettingsServiceSuite) newService(samlEnabled bool) SettingsService {
 	cfg := *s.GetConfig()
 	cfg.Auth.SAML.Enabled = samlEnabled
 	return NewSettingsService(ServiceParams{
-		Logger:       s.GetLogger(),
-		Config:       &cfg,
-		DB:           s.GetDB(),
-		SettingsRepo: s.GetStores().SettingsRepo,
+		Logger:         s.GetLogger(),
+		Config:         &cfg,
+		DB:             s.GetDB(),
+		SettingsRepo:   s.GetStores().SettingsRepo,
+		CommitmentRepo: s.GetStores().CommitmentRepo,
 	})
 }
 
@@ -206,6 +207,11 @@ func partialUpdateCases() []partialUpdateCase {
 				{"enabled": true},
 			},
 			want: map[string]string{"enabled": "true", "provider": string(types.TaxProviderStripe)},
+		},
+		{
+			key:      types.SettingKeyCommitmentsV2,
+			requests: []map[string]interface{}{{"enabled": false}, {}},
+			want:     map[string]string{"enabled": "false"},
 		},
 		{
 			key:      types.SettingKeyRevenueRecognitionConfig,

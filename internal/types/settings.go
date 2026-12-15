@@ -41,6 +41,7 @@ const (
 	SettingKeyRevenueAnalyticsConfig      SettingKey = "revenue_analytics_config"
 	SettingKeyUsageAlertConfig            SettingKey = "usage_alert_config"
 	SettingKeyTaxConfig                   SettingKey = "tax_config"
+	SettingKeyCommitmentsV2               SettingKey = "commitments_v2"
 	SettingKeyRevenueRecognitionConfig    SettingKey = "revenue_recognition_config"
 	SettingKeyBillingEntityConfig         SettingKey = "billing_entity_config"
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
@@ -80,6 +81,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyRevenueAnalyticsConfig,
 		SettingKeyUsageAlertConfig,
 		SettingKeyTaxConfig,
+		SettingKeyCommitmentsV2,
 		SettingKeyRevenueRecognitionConfig,
 		SettingKeyBillingEntityConfig,
 		SettingKeyEmailNotificationConfig,
@@ -1016,6 +1018,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{},
 			Description:  "Which external tax engine calculates tax, if any. Absent or disabled means the native engine",
 		},
+		SettingKeyCommitmentsV2: {
+			Key:          SettingKeyCommitmentsV2,
+			DefaultValue: map[string]interface{}{"enabled": true},
+			Description:  "Allow first-class commitments in this environment",
+		},
 		SettingKeyRevenueRecognitionConfig: {
 			Key:          SettingKeyRevenueRecognitionConfig,
 			DefaultValue: map[string]interface{}{"enabled": false},
@@ -1229,6 +1236,12 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return config.Validate()
 
+	case SettingKeyCommitmentsV2:
+		if _, ok := value["enabled"].(bool); !ok {
+			return ierr.Validation("commitments_v2.enabled must be a boolean")
+		}
+		return nil
+
 	case SettingKeyRevenueRecognitionConfig:
 		cfg, err := utils.ToStruct[RevenueRecognitionConfig](value)
 		if err != nil {
@@ -1400,6 +1413,13 @@ func validateSAMLConfig(value map[string]interface{}) error {
 // settings path calls. Putting rules here as well would mean two places to keep
 // in step.
 func (c SAMLConfig) Validate() error { return nil }
+
+// CommitmentsV2Config controls new commitments and plan price sync checks in one environment.
+type CommitmentsV2Config struct {
+	Enabled bool `json:"enabled"`
+}
+
+func (c CommitmentsV2Config) Validate() error { return nil }
 
 // RevenueRecognitionConfig gates every revenue recognition write per environment.
 type RevenueRecognitionConfig struct {
