@@ -3279,6 +3279,7 @@ func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_EnableRequiresCompleteAuto
 
 	tests := []struct {
 		name          string
+		existing      *types.AutoTopup
 		autoTopup     *types.AutoTopup
 		wantErr       bool
 		wantInvoicing *bool
@@ -3293,7 +3294,17 @@ func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_EnableRequiresCompleteAuto
 			autoTopup: &types.AutoTopup{Enabled: new(false)},
 		},
 		{
-			name: "enabled without invoicing defaults to direct",
+			name: "new config without invoicing",
+			autoTopup: &types.AutoTopup{
+				Enabled:   new(true),
+				Threshold: new(decimal.NewFromInt(15)),
+				Amount:    new(decimal.NewFromInt(25)),
+			},
+			wantErr: true,
+		},
+		{
+			name:     "legacy config without invoicing defaults to direct",
+			existing: &types.AutoTopup{Enabled: new(false)},
 			autoTopup: &types.AutoTopup{
 				Enabled:   new(true),
 				Threshold: new(decimal.NewFromInt(15)),
@@ -3315,7 +3326,7 @@ func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_EnableRequiresCompleteAuto
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			s.wallet.AutoTopup = nil
+			s.wallet.AutoTopup = tt.existing
 			s.NoError(s.GetStores().WalletRepo.UpdateWallet(ctx, s.wallet.ID, s.wallet))
 
 			_, err := s.svc().UpdateWallet(ctx, s.wallet.ID, &dto.UpdateWalletRequest{AutoTopup: tt.autoTopup})
