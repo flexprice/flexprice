@@ -1424,7 +1424,11 @@ func deliverySnapshots(t *task.Task) []types.ExportDelivery {
 
 // presignDelivered presigns the first delivered destination.
 func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *scheduledtask.ScheduledTask, snapshots []types.ExportDelivery) (string, error) {
-	jobCfg, _ := st.GetS3JobConfig()
+	jobCfg, err := st.GetS3JobConfig()
+	if err != nil {
+		s.Logger.Error(ctx, "invalid export job config; using snapshot only", "error", err, "task_id", t.ID)
+		jobCfg = nil
+	}
 	for _, d := range snapshots {
 		if d.Status != types.ExportDeliveryStatusDelivered {
 			continue

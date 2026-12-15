@@ -380,6 +380,17 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_UsesDeliverySnapshot() {
 	s.Require().Equal("bkt-conn_2", f.resolver.cfgs[0].Bucket)
 }
 
+func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotIgnoresInvalidCurrentConfig() {
+	f := s.snapshotFixture("t4", nil,
+		snapshotDelivery("conn_2", "b/run.csv", types.ExportDeliveryStatusDelivered, "eu-west-1"),
+	)
+	f.svc.(*taskService).ScheduledTaskRepo.(*stubScheduledTaskRepo).st.JobConfig = &types.S3JobConfig{}
+
+	url, err := f.svc.GenerateDownloadURL(f.ctx, "t4")
+	s.Require().NoError(err)
+	s.Require().Equal("https://cust-bkt.store.test/b/run.csv", url)
+}
+
 func (s *TaskServiceSuite) TestGenerateDownloadURL_SnapshotConnectionGone() {
 	d1 := snapshotDelivery("conn_1", "a/run.csv", types.ExportDeliveryStatusDelivered, "us-east-1")
 	d2 := snapshotDelivery("conn_2", "b/run.csv", types.ExportDeliveryStatusDelivered, "eu-west-1")
