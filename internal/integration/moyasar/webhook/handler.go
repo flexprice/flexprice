@@ -612,11 +612,8 @@ func (h *Handler) handleInvoicePaymentFailed(ctx context.Context, payment *moyas
 	return nil
 }
 
-// handlePaymentFailed handles payment_failed events.
-// A card-setup (CUSTOMER) decline is recorded as an attempt and leaves the payment open,
-// because every retry on the same checkout page reports back as the same payment.
-// An INVOICE decline marks the payment FAILED; a Moyasar-hosted invoice payment gets a FAILED
-// payment record. Either way the invoice stays unpaid for retry.
+// Card setup retries share a Flexprice payment, so a decline fails only the attempt.
+// Invoice declines fail the payment and leave the invoice unpaid for retry.
 func (h *Handler) handlePaymentFailed(ctx context.Context, payment *moyasar.MoyasarPayment, services *ServiceDependencies) error {
 	h.logger.Info(ctx, "received payment_failed webhook",
 		"moyasar_payment_id", payment.ID,
