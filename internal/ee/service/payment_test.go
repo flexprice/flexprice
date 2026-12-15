@@ -1515,3 +1515,84 @@ func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
 		})
 	}
 }
+
+func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
+	ctx := s.GetContext()
+	svc := s.service.(*paymentService)
+
+	tests := []struct {
+		name             string
+		storedStatus     types.PaymentStatus
+		initialPaid      decimal.Decimal
+		initialInvStatus types.PaymentStatus
+		repeatWithStale  bool
+		wantPaid         decimal.Decimal
+		wantInvStatus    types.PaymentStatus
+	}{
+		{
+			name:             "stale PENDING read against already SUCCEEDED payment skips duplicate reconciliation",
+			storedStatus:     types.PaymentStatusSucceeded,
+			initialPaid:      decimal.NewFromInt(100),
+			initialInvStatus: types.PaymentStatusSucceeded,
+			wantPaid:         decimal.NewFromInt(100),
+			wantInvStatus:    types.PaymentStatusSucceeded,
+		},
+		{
+			name:             "PENDING payment reconciles once even if stale sync retries",
+			storedStatus:     types.PaymentStatusPending,
+			initialPaid:      decimal.Zero,
+			initialInvStatus: types.PaymentStatusPending,
+			repeatWithStale:  true,
+			wantPaid:         decimal.NewFromInt(100),
+			wantInvStatus:    types.PaymentStatusSucceeded,
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := &invoice.Invoice{
+				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+				CustomerID:      s.testData.customer.ID,
+				InvoiceType:     types.InvoiceTypeOneOff,
+				InvoiceStatus:   types.InvoiceStatusFinalized,
+				PaymentStatus:   tt.initialInvStatus,
+				Currency:        "usd",
+				AmountDue:       decimal.NewFromInt(100),
+				AmountPaid:      tt.initialPaid,
+				AmountRemaining: decimal.NewFromInt(100).Sub(tt.initialPaid),
+				BaseModel:       types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+
+			stored := &payment.Payment{
+				ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT),
+				DestinationType:   types.PaymentDestinationTypeInvoice,
+				DestinationID:     inv.ID,
+				PaymentMethodType: types.PaymentMethodTypePaymentLink,
+				PaymentGateway:    lo.ToPtr(string(types.PaymentGatewayTypeStripe)),
+				PaymentStatus:     tt.storedStatus,
+				Amount:            decimal.NewFromInt(100),
+				Currency:          "usd",
+				BaseModel:         types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, stored))
+
+			stale := *stored
+			stale.PaymentStatus = types.PaymentStatusPending
+
+			got, err := svc.applyGatewayPaymentStatus(ctx, &stale, types.PaymentStatusSucceeded, "", "")
+			s.Require().NoError(err)
+			s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+
+			if tt.repeatWithStale {
+				_, err = svc.applyGatewayPaymentStatus(ctx, &stale, types.PaymentStatusSucceeded, "", "")
+				s.Require().NoError(err)
+			}
+
+			reconciled, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+			s.Require().NoError(err)
+			s.True(tt.wantPaid.Equal(reconciled.AmountPaid), "expected amount_paid %s, got %s", tt.wantPaid, reconciled.AmountPaid)
+			s.Equal(tt.wantInvStatus, reconciled.PaymentStatus)
+		})
+	}
+}

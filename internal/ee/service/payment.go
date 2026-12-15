@@ -1134,56 +1134,70 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 		return p, nil
 	}
 
+	// Re-read committed state from the writer so a stale cache or concurrent settlement cannot reconcile the invoice twice.
+	current, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), p.ID)
+	if err != nil {
+		return p, err
+	}
+	observedStatus := current.PaymentStatus
+	if observedStatus == newStatus {
+		return current, nil
+	}
+	if err := observedStatus.ValidateTransitionTo(newStatus); err != nil {
+		return p, err
+	}
+
 	s.Logger.Info(ctx, "gateway status differs from DB, applying transition",
-		"payment_id", p.ID,
-		"gateway", lo.FromPtr(p.PaymentGateway),
-		"db_status", p.PaymentStatus,
+		"payment_id", current.ID,
+		"gateway", lo.FromPtr(current.PaymentGateway),
+		"db_status", observedStatus,
 		"new_status", newStatus,
 	)
 
 	now := clock.Now()
-	updateReq := dto.UpdatePaymentRequest{
-		PaymentStatus: lo.ToPtr(string(newStatus)),
-	}
+	current.PaymentStatus = newStatus
 	if backfillGatewayPaymentID != "" {
-		updateReq.GatewayPaymentID = lo.ToPtr(backfillGatewayPaymentID)
+		current.GatewayPaymentID = lo.ToPtr(backfillGatewayPaymentID)
 	}
 	switch newStatus {
 	case types.PaymentStatusSucceeded:
-		updateReq.SucceededAt = lo.ToPtr(now)
+		current.SucceededAt = &now
 	case types.PaymentStatusFailed:
-		updateReq.FailedAt = lo.ToPtr(now)
-		updateReq.ErrorMessage = lo.EmptyableToPtr(gatewayError)
+		current.FailedAt = &now
+		current.ErrorMessage = lo.EmptyableToPtr(gatewayError)
 	}
 
-	updatedPayment, err := s.UpdatePayment(ctx, p.ID, updateReq)
-	if err != nil {
+	ctx = withPaymentStatusAction(ctx, current.ID, observedStatus, current.PaymentStatus)
+	if err := s.PaymentRepo.UpdateWithExpectedStatus(ctx, current, observedStatus); err != nil {
 		s.Logger.Error(ctx, "failed to update payment status from gateway sync",
-			"payment_id", p.ID, "new_status", newStatus, "error", err)
+			"payment_id", current.ID, "new_status", newStatus, "error", err)
 		return p, err
 	}
+	s.recordPaymentTransition(ctx, current, observedStatus)
+	postPaymentJournal(ctx, s.ServiceParams, current.ID)
+	s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, current.ID)
 
-	attemptID := lo.CoalesceOrEmpty(backfillGatewayPaymentID, lo.FromPtr(p.GatewayPaymentID))
+	attemptID := lo.CoalesceOrEmpty(backfillGatewayPaymentID, lo.FromPtr(current.GatewayPaymentID))
 	if attemptID != "" && (newStatus == types.PaymentStatusSucceeded || newStatus == types.PaymentStatusFailed) {
-		if err := s.RecordAttempt(ctx, p.ID, dto.RecordAttemptRequest{
+		if err := s.RecordAttempt(ctx, current.ID, dto.RecordAttemptRequest{
 			PaymentStatus:    newStatus,
 			ErrorMessage:     gatewayError,
 			GatewayAttemptID: attemptID,
 		}); err != nil {
 			s.Logger.Error(ctx, "failed to record attempt from gateway sync",
-				"error", err, "payment_id", p.ID, "gateway_attempt_id", attemptID)
+				"error", err, "payment_id", current.ID, "gateway_attempt_id", attemptID)
 		}
 	}
 
-	if newStatus == types.PaymentStatusSucceeded && p.DestinationType == types.PaymentDestinationTypeInvoice {
+	if newStatus == types.PaymentStatusSucceeded && current.DestinationType == types.PaymentDestinationTypeInvoice {
 		invoiceSvc := NewInvoiceService(s.ServiceParams)
-		if err := invoiceSvc.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: p.DestinationID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &p.Amount}); err != nil {
+		if err := invoiceSvc.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: current.DestinationID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &current.Amount}); err != nil {
 			s.Logger.Error(ctx, "failed to reconcile invoice after gateway sync",
-				"payment_id", p.ID, "invoice_id", p.DestinationID, "error", err)
+				"payment_id", current.ID, "invoice_id", current.DestinationID, "error", err)
 		}
 	}
 
-	return updatedPayment.ToPayment(), err
+	return current, nil
 }
 
 func (s *paymentService) fetchStripePaymentStatus(ctx context.Context, gatewayPaymentID string) (types.PaymentStatus, error) {

@@ -31,7 +31,7 @@ func (b *CheckoutSessionPayloadBuilder) BuildPayload(ctx context.Context, eventT
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	session, err := b.services.CheckoutSessionService.Get(types.WithForceWriter(ctx), ev.SessionID)
+	session, err := b.services.CheckoutSessionService.Get(ctx, ev.SessionID)
 	if err != nil {
 		return nil, err
 	}

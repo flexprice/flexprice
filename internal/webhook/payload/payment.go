@@ -41,7 +41,7 @@ func (b *PaymentPayloadBuilder) BuildPayload(ctx context.Context, eventType type
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	payment, err := b.services.PaymentService.GetPayment(types.WithForceWriter(ctx), dto.GetPaymentRequest{ID: paymentID, SkipGatewaySync: true})
+	payment, err := b.services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: paymentID, SkipGatewaySync: true})
 	if err != nil {
 		return nil, err
 	}
