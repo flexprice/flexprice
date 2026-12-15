@@ -848,7 +848,7 @@ func (s *addonService) createAddonSyncLineItems(
 	markupSource := make(map[string]string)
 	for _, op := range overridePrices {
 		if op.IsMarkedUp() {
-			markupSource[op.ID] = op.MarkupSourcePriceID
+			markupSource[op.ID] = op.OverriddenPriceID
 			continue
 		}
 		if op.ParentPriceID == "" {

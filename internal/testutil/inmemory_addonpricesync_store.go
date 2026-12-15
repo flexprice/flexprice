@@ -215,7 +215,7 @@ func (r *InMemoryAddonPriceSyncStore) TerminateEndedAddonLineItems(
 			if sp == nil || sp.Status != types.StatusPublished || sp.EntityType != types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
 				continue
 			}
-			if _, ended := endedPrice[sp.MarkupSourcePriceID]; ended && scopedByCtx(ctx, sp.TenantID, sp.EnvironmentID) {
+			if _, ended := endedPrice[sp.OverriddenPriceID]; ended && scopedByCtx(ctx, sp.TenantID, sp.EnvironmentID) {
 				copySource[sp.ID] = sp
 			}
 		}
@@ -256,7 +256,7 @@ func (r *InMemoryAddonPriceSyncStore) TerminateEndedAddonLineItems(
 		}
 		addonPriceID := li.PriceID
 		if copied, isCopy := copySource[li.PriceID]; isCopy && copied.EntityID == li.SubscriptionID {
-			addonPriceID = copied.MarkupSourcePriceID
+			addonPriceID = copied.OverriddenPriceID
 		}
 		pp, ok := endedPrice[addonPriceID]
 		if !ok || pp.EndDate == nil {

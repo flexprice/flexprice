@@ -58,9 +58,9 @@ func TestTerminateEndedAddonLineItems(t *testing.T) {
 	}{{"copy", "price_ended" + runID}, {"override", nil}} {
 		exec(`INSERT INTO prices (id, tenant_id, environment_id, status, created_at, updated_at, amount, currency, type,
 		        billing_period, billing_period_count, billing_model, entity_type, entity_id, parent_price_id,
-		        markup_source_price_id, start_date, sequence)
-		      VALUES ($1, $2, $3, 'published', now(), now(), 1.25, 'usd', 'USAGE', 'MONTHLY', 1, 'FLAT_FEE', 'SUBSCRIPTION', $4, $5, $6, $7, 0)`,
-			"price_"+cp.id+runID, tenantID, envID, subID, "price_ended"+runID, cp.source, start)
+		        overridden_price_id, override_type, start_date, sequence)
+		      VALUES ($1, $2, $3, 'published', now(), now(), 1.25, 'usd', 'USAGE', 'MONTHLY', 1, 'FLAT_FEE', 'SUBSCRIPTION', $4, $5, $6, $7, $8, 0)`,
+			"price_"+cp.id+runID, tenantID, envID, subID, "price_ended"+runID, cp.source, overrideTypeOf(cp.source), start)
 	}
 
 	// An active association and one cancelled at period end, which outlives the ended price.

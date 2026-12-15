@@ -935,7 +935,7 @@ func (s *SubscriptionServiceSuite) TestAddonAttach_Markup() {
 			s.Equal(tt.wantAmount, billed.Amount.String())
 			s.Equal(tt.wantMarkup, billed.IsMarkedUp())
 			if tt.wantMarkup {
-				s.Equal("price_"+addonID, billed.MarkupSourcePriceID)
+				s.Equal("price_"+addonID, billed.OverriddenPriceID)
 			}
 		})
 	}

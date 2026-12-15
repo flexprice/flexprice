@@ -244,7 +244,8 @@ func (r *addonPriceSyncRepository) TerminateEndedAddonLineItems(
 		  AND mp.status             = '%s'
 		  AND mp.entity_type        = '%s'
 		  AND mp.entity_id          = li.subscription_id
-		  AND mp.markup_source_price_id = p.id
+		  AND mp.override_type      = '%s'
+		  AND mp.overridden_price_id = p.id
 		  AND p.tenant_id           = $1
 		  AND p.environment_id      = $2
 		  AND p.entity_id           = $3
@@ -260,6 +261,7 @@ func (r *addonPriceSyncRepository) TerminateEndedAddonLineItems(
 		string(types.SubscriptionLineItemEntityTypeAddon),
 		string(types.StatusPublished),
 		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
+		string(types.PriceOverrideTypeMarkup),
 		string(types.PRICE_ENTITY_TYPE_ADDON),
 		string(types.PRICE_TYPE_USAGE),
 	)

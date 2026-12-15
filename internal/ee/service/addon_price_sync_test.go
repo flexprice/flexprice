@@ -494,7 +494,7 @@ func (s *AddonPriceSyncSuite) TestMarkupCopy_ReplacedOnNewVersion() {
 	s.mkSubOverridePrice("copy-a1", "sub-m", "a-p1", 4)
 	copied, err := stores.PriceRepo.Get(ctx, "copy-a1")
 	s.Require().NoError(err)
-	copied.MarkupSourcePriceID = "a-p1"
+	copied.OverriddenPriceID, copied.OverrideType = "a-p1", types.PriceOverrideTypeMarkup
 	s.Require().NoError(stores.PriceRepo.Update(ctx, copied, false))
 
 	s.mkSub("sub-m", types.SubscriptionStatusActive)
@@ -516,7 +516,7 @@ func (s *AddonPriceSyncSuite) TestMarkupCopy_ReplacedOnNewVersion() {
 	created, err := stores.PriceRepo.Get(ctx, live[0].PriceID)
 	s.Require().NoError(err)
 	s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, created.EntityType)
-	s.Equal("a-p2", created.MarkupSourcePriceID)
+	s.Equal("a-p2", created.OverriddenPriceID)
 	s.Equal("a-p1", created.ParentPriceID)
 	s.Equal("2.5", created.Amount.String())
 
