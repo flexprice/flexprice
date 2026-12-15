@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
@@ -16,7 +17,6 @@ func (s *subscriptionModificationService) executeMarkupModification(
 	params *dto.SubModifyMarkupParams,
 ) (*dto.SubscriptionModifyResponse, error) {
 	sp := s.serviceParams
-	effective := clock.Now()
 	var sub *subscription.Subscription
 	var lineItems []*subscription.SubscriptionLineItem
 	var changed []dto.ChangedLineItem
@@ -27,9 +27,10 @@ func (s *subscriptionModificationService) executeMarkupModification(
 			return err
 		}
 
+		effective := clock.Now()
 		var sources map[string]*dto.PriceResponse
 		var err error
-		sub, lineItems, sources, err = s.resolveMarkupChange(ctx, subscriptionID, params)
+		sub, lineItems, sources, err = s.resolveMarkupChange(ctx, subscriptionID, params, effective)
 		if err != nil {
 			return err
 		}
@@ -106,12 +107,12 @@ func (s *subscriptionModificationService) previewMarkupModification(
 	subscriptionID string,
 	params *dto.SubModifyMarkupParams,
 ) (*dto.SubscriptionModifyResponse, error) {
-	sub, lineItems, _, err := s.resolveMarkupChange(ctx, subscriptionID, params)
+	effective := clock.Now()
+	sub, lineItems, sources, err := s.resolveMarkupChange(ctx, subscriptionID, params, effective)
 	if err != nil {
 		return nil, err
 	}
 
-	effective := clock.Now()
 	changed := make([]dto.ChangedLineItem, 0, len(lineItems))
 	for _, li := range lineItems {
 		entry := dto.ChangedLineItem{
@@ -125,8 +126,18 @@ func (s *subscriptionModificationService) previewMarkupModification(
 		if !li.StartDate.Before(effective) {
 			entry.EndDate = optionalTimePtr(li.EndDate)
 			entry.ChangeAction = dto.ChangedLineItemActionUpdated
+			changed = append(changed, entry)
+			continue
 		}
-		changed = append(changed, entry)
+
+		changed = append(changed, entry, dto.ChangedLineItem{
+			ID:           previewCreatedID,
+			PriceID:      sources[li.ID].ID,
+			Quantity:     li.Quantity,
+			StartDate:    &effective,
+			EndDate:      optionalTimePtr(li.EndDate),
+			ChangeAction: dto.ChangedLineItemActionCreated,
+		})
 	}
 
 	subResp, err := s.subscriptionService.GetSubscription(ctx, sub.ID)
@@ -146,6 +157,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 	ctx context.Context,
 	subscriptionID string,
 	params *dto.SubModifyMarkupParams,
+	effective time.Time,
 ) (*subscription.Subscription, []*subscription.SubscriptionLineItem, map[string]*dto.PriceResponse, error) {
 	sp := s.serviceParams
 	sub, err := loadActiveSubscription(ctx, sp, subscriptionID)
@@ -177,7 +189,6 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 		return sub, nil, nil, nil
 	}
 
-	now := clock.Now()
 	priceService := NewPriceService(sp)
 	sources := make(map[string]*dto.PriceResponse)
 	var lineItems []*subscription.SubscriptionLineItem
@@ -188,7 +199,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 		if li.EntityType != types.SubscriptionLineItemEntityTypePlan && li.EntityType != types.SubscriptionLineItemEntityTypeAddon {
 			continue
 		}
-		if !li.EndDate.IsZero() && !li.EndDate.After(now) {
+		if !li.EndDate.IsZero() && !li.EndDate.After(effective) {
 			continue
 		}
 

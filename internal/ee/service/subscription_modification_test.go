@@ -2738,7 +2738,9 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification() {
 
 		resp, err := s.service.Preview(ctx, sub.ID, markup(dto.SubModifyMarkupActionSet, "25"))
 		s.Require().NoError(err)
-		s.Len(resp.ChangedResources.LineItems, 1)
+		s.Require().Len(resp.ChangedResources.LineItems, 2, "the ended line and the line that takes over, as on execute")
+		s.Equal(dto.ChangedLineItemActionEnded, resp.ChangedResources.LineItems[0].ChangeAction)
+		s.Equal(dto.ChangedLineItemActionCreated, resp.ChangedResources.LineItems[1].ChangeAction)
 		billed, lines := openPrice(sub.ID)
 		s.Equal(1, lines)
 		s.Equal(planPrice.ID, billed.ID)

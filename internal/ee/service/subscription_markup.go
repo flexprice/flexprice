@@ -128,6 +128,10 @@ func (s *subscriptionService) moveLineItemToPrice(
 	}
 
 	if !locked.StartDate.Before(effective) {
+		if err := checkLineDetach(ctx, s.ServiceParams, sub, locked, locked.StartDate); err != nil {
+			return nil, err
+		}
+
 		locked.PriceID = priceID
 		if err := s.SubscriptionLineItemRepo.Update(ctx, locked); err != nil {
 			return nil, err
