@@ -116,22 +116,6 @@ func (r *aliasRepository) replaceAlias(ctx context.Context, a *domainAlias.Alias
 	return err
 }
 
-// GetLinkedCustomerID returns the customer a customer alias points at, in any status; "" for another entity type.
-func (r *aliasRepository) GetLinkedCustomerID(ctx context.Context, id string) (string, error) {
-	return linkedCustomerID(ctx, "alias", id, func(ctx context.Context) (string, error) {
-		row, err := r.client.Reader(ctx).Alias.Query().
-			Where(alias.ID(id), alias.TenantID(types.GetTenantID(ctx)), alias.EnvironmentID(types.GetEnvironmentID(ctx))).
-			Only(ctx)
-		if err != nil {
-			return "", err
-		}
-		if row.EntityType != types.AliasEntityTypeCustomer {
-			return "", nil
-		}
-		return row.EntityID, nil
-	})
-}
-
 func (r *aliasRepository) Find(ctx context.Context, entityType types.AliasEntityType, values []string) (_ map[string]string, err error) {
 	span := StartRepositorySpan(ctx, "alias", "find_aliases", map[string]interface{}{"count": len(values)})
 	defer FinishSpan(span)

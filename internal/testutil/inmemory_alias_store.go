@@ -127,18 +127,3 @@ func (s *InMemoryAliasStore) Find(ctx context.Context, entityType types.AliasEnt
 	}
 	return result, nil
 }
-
-// GetLinkedCustomerID returns the customer a customer alias points at, in any status.
-func (s *InMemoryAliasStore) GetLinkedCustomerID(ctx context.Context, id string) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, row := range s.rows {
-		if row.ID == id && row.TenantID == types.GetTenantID(ctx) && row.EnvironmentID == types.GetEnvironmentID(ctx) {
-			if row.EntityType != types.AliasEntityTypeCustomer {
-				return "", nil
-			}
-			return row.EntityID, nil
-		}
-	}
-	return "", ierr.NewError("not found").WithHint("Alias not found").Mark(ierr.ErrNotFound)
-}

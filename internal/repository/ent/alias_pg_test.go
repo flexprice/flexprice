@@ -116,9 +116,8 @@ func TestAliasCreateConflictInCallerTransaction(t *testing.T) {
 	require.True(t, ierr.IsAlreadyExists(err), "err: %v", err)
 }
 
-// Reusing an alias id for another value is an id conflict, reported as already exists; the alias's customer stays
-// readable after the alias is replaced.
-func TestAliasCreateDuplicateIDAndLinkedCustomer(t *testing.T) {
+// Reusing an alias id for another value is an id conflict, reported as already exists.
+func TestAliasCreateDuplicateID(t *testing.T) {
 	f := aliasFixture(t)
 	repo := entrepo.NewAliasRepository(f.client, logger.NewNoopLogger())
 	alias := func(id, customerID, value string) *domainAlias.Alias {
@@ -129,9 +128,4 @@ func TestAliasCreateDuplicateIDAndLinkedCustomer(t *testing.T) {
 	require.NoError(t, repo.Create(f.ctx, alias(first, "cust_a_"+f.run, "V1-"+f.run)))
 	err := repo.Create(f.ctx, alias(first, "cust_a_"+f.run, "V2-"+f.run))
 	require.True(t, ierr.IsAlreadyExists(err), "err: %v", err)
-
-	require.NoError(t, repo.Create(f.ctx, alias("alias_b_"+f.run, "cust_b_"+f.run, "V1-"+f.run)))
-	customerID, err := repo.GetLinkedCustomerID(f.ctx, first)
-	require.NoError(t, err)
-	require.Equal(t, "cust_a_"+f.run, customerID, "a replaced alias still names its customer")
 }

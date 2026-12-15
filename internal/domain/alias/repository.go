@@ -18,6 +18,4 @@ type Repository interface {
 	List(ctx context.Context, filter *types.AliasFilter) ([]*Alias, int, error)
 	// Delete deactivates one alias.
 	Delete(ctx context.Context, id string) error
-	// GetLinkedCustomerID returns the customer a customer alias points at, in any status; "" for another entity type.
-	GetLinkedCustomerID(ctx context.Context, id string) (string, error)
 }
