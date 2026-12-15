@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
+	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -211,6 +213,11 @@ func partialUpdateCases() []partialUpdateCase {
 			want:     map[string]string{"enabled": "true"},
 		},
 		{
+			key:      types.SettingKeyTransactionsConfig,
+			requests: []map[string]interface{}{{"enabled": true}},
+			want:     map[string]string{"enabled": "true"},
+		},
+		{
 			key:      types.SettingKeyEmailNotificationConfig,
 			requests: []map[string]interface{}{{"attach_invoice_pdf": false}},
 			want: map[string]string{
@@ -310,6 +317,133 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_InvalidFieldRejected() {
 	_, err := s.update(s.service, s.GetContext(), types.SettingKeyInvoiceConfig, map[string]interface{}{"format": "MMYYYY"})
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+}
+
+func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
+	tests := []struct {
+		name        string
+		flag        types.FeatureFlag
+		defaultOn   bool
+		stored      map[string]interface{}
+		fetchFails  bool
+		wantEnabled bool
+		wantErr     bool
+	}{
+		{name: "default off, no override", flag: types.FeatureFlagDunning, wantEnabled: false},
+		{name: "default off, override on", flag: types.FeatureFlagDunning, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
+		{name: "default on, no override", flag: types.FeatureFlagDunning, defaultOn: true, wantEnabled: true},
+		{name: "default on, override off", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "default on, override on", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
+		{name: "default off, override off", flag: types.FeatureFlagDunning, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "fetch fails", flag: types.FeatureFlagDunning, defaultOn: true, fetchFails: true, wantErr: true},
+		{name: "default on, stored row without enabled", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{}, wantEnabled: true},
+		{name: "revrec default on, override off", flag: types.FeatureFlagRevRec, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "revrec default on, no override", flag: types.FeatureFlagRevRec, defaultOn: true, wantEnabled: true},
+		{name: "revrec default off, override on", flag: types.FeatureFlagRevRec, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
+		{name: "transactions default off, no override", flag: types.FeatureFlagTransactions, wantEnabled: false},
+		{name: "transactions default on, no override", flag: types.FeatureFlagTransactions, defaultOn: true, wantEnabled: true},
+		{name: "transactions default on, override off", flag: types.FeatureFlagTransactions, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+	}
+	for i, tc := range tests {
+		s.Run(tc.name, func() {
+			ctx := types.SetEnvironmentID(s.GetContext(), fmt.Sprintf("env_resolution_%d", i))
+			if tc.stored != nil {
+				s.storeSetting(ctx, tc.flag.SettingKey(), tc.stored)
+			}
+
+			cfg := *s.GetConfig()
+			cfg.FeatureConfigs = config.FeatureConfigs{tc.flag: {Enabled: tc.defaultOn}}
+			var repo domainSettings.Repository = s.GetStores().SettingsRepo
+			if tc.fetchFails {
+				repo = failingSettingsRepo{Repository: repo}
+			}
+			svc := NewSettingsService(ServiceParams{Logger: s.GetLogger(), Config: &cfg, DB: s.GetDB(), SettingsRepo: repo})
+
+			enabled, err := svc.IsFeatureEnabled(ctx, tc.flag)
+			if tc.wantErr {
+				s.Require().Error(err)
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(tc.wantEnabled, enabled)
+
+			resp, err := svc.GetSettingByKey(ctx, types.SettingKeyFeatureConfigs)
+			s.Require().NoError(err)
+			s.Equal(types.SettingKeyFeatureConfigs, resp.Key)
+			s.Equal(types.FeatureConfig{Enabled: tc.wantEnabled}, resp.Value[string(tc.flag)])
+		})
+	}
+}
+
+func (s *SettingsServiceSuite) TestFeatureConfigs_ListsEveryFeatureForTheEnvironment() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_feature_configs")
+	s.storeSetting(ctx, types.SettingKeyCollectionsConfig, map[string]interface{}{"enabled": false})
+	s.storeSetting(ctx, types.SettingKeyInvoiceConfig, map[string]interface{}{"enabled": true})
+	s.storeSetting(types.SetEnvironmentID(ctx, "env_feature_configs_other"), types.SettingKeyTransactionsConfig, map[string]interface{}{"enabled": true})
+
+	cfg := *s.GetConfig()
+	cfg.FeatureConfigs = config.FeatureConfigs{
+		types.FeatureFlagDunning: {Enabled: true},
+		types.FeatureFlagRevRec:  {Enabled: true},
+	}
+	svc := NewSettingsService(ServiceParams{Logger: s.GetLogger(), Config: &cfg, DB: s.GetDB(), SettingsRepo: s.GetStores().SettingsRepo})
+
+	resp, err := svc.GetSettingByKey(ctx, types.SettingKeyFeatureConfigs)
+	s.Require().NoError(err)
+	s.Equal(map[string]interface{}{
+		string(types.FeatureFlagDunning):      types.FeatureConfig{Enabled: false},
+		string(types.FeatureFlagRevRec):       types.FeatureConfig{Enabled: true},
+		string(types.FeatureFlagTransactions): types.FeatureConfig{Enabled: false},
+	}, resp.Value)
+}
+
+func (s *SettingsServiceSuite) TestFeatureConfigs_ReadOnly() {
+	_, err := s.update(s.service, s.GetContext(), types.SettingKeyFeatureConfigs, map[string]interface{}{"dunning": map[string]interface{}{"enabled": true}})
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+
+	err = s.service.DeleteSettingByKey(s.GetContext(), types.SettingKeyFeatureConfigs)
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+}
+
+func (s *SettingsServiceSuite) TestFeatureFlags_Isolation() {
+	overriddenCtx := s.GetContext()
+	s.storeSetting(overriddenCtx, types.SettingKeyRevenueRecognitionConfig, map[string]interface{}{"enabled": true})
+
+	tests := []struct {
+		name string
+		ctx  context.Context
+		want bool
+	}{
+		{name: "overridden environment", ctx: overriddenCtx, want: true},
+		{name: "other environment of the same tenant", ctx: types.SetEnvironmentID(overriddenCtx, "env_other"), want: false},
+		{name: "same environment id under another tenant", ctx: types.SetTenantID(overriddenCtx, "tenant_other"), want: false},
+	}
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			enabled, err := s.service.IsFeatureEnabled(tc.ctx, types.FeatureFlagRevRec)
+			s.Require().NoError(err)
+			s.Equal(tc.want, enabled)
+		})
+	}
+}
+
+func (s *SettingsServiceSuite) TestFeatureFlags_UnknownFlagRejected() {
+	_, err := s.service.IsFeatureEnabled(s.GetContext(), "billing")
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+}
+
+func (s *SettingsServiceSuite) storeSetting(ctx context.Context, key types.SettingKey, value map[string]interface{}) {
+	err := s.GetStores().SettingsRepo.Create(ctx, &domainSettings.Setting{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		Key:           key,
+		Value:         value,
+	})
+	s.Require().NoError(err)
 }
 
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {

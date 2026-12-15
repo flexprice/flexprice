@@ -53,6 +53,11 @@ const (
 	ENTITLEMENT_ENTITY_TYPE_ADDON        EntitlementEntityType = "ADDON"
 )
 
+// IsCacheable reports whether entitlements for this entity have a cache key.
+func (e EntitlementEntityType) IsCacheable() bool {
+	return e == ENTITLEMENT_ENTITY_TYPE_PLAN
+}
+
 func (e EntitlementEntityType) Validate() error {
 	if e == "" {
 		return nil

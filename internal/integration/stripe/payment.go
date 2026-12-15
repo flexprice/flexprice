@@ -54,12 +54,16 @@ func (s *PaymentService) buildSyncedLineItems(ctx context.Context, invoiceResp *
 
 	// Dedupe by PriceID before syncing — two line items can share a Price (e.g. base
 	// charge + usage overage) and would otherwise create two Stripe Products for one.
-	syncItems := lo.Map(
-		lo.UniqBy(priced, func(li *dto.InvoiceLineItemResponse) string { return *li.PriceID }),
-		func(li *dto.InvoiceLineItemResponse, _ int) priceSyncItem {
-			return priceSyncItem{PriceID: *li.PriceID, DisplayName: lo.FromPtrOr(li.DisplayName, *li.PriceID)}
-		},
-	)
+	uniquePrices := lo.UniqBy(priced, func(li *dto.InvoiceLineItemResponse) string { return *li.PriceID })
+	syncItems := make([]priceSyncItem, 0, len(uniquePrices))
+	for _, li := range uniquePrices {
+		priceID := *li.PriceID
+		syncItems = append(syncItems, priceSyncItem{
+			PriceID:     priceID,
+			DisplayName: lo.FromPtrOr(li.DisplayName, priceID),
+		})
+	}
+
 	productIDs, err := s.priceSyncSvc.EnsureBulkProductsSynced(ctx, syncItems)
 	if err != nil {
 		return nil, err

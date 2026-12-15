@@ -73,11 +73,6 @@ const (
 	periodLayout = "2006-01"
 )
 
-var draftAndFinalized = []types.JournalEntryStatus{
-	types.JournalEntryStatusDraft,
-	types.JournalEntryStatusFinalized,
-}
-
 // currencies lists every currency with entries, most entries first, and the one to report: the requested one, else
 // the first.
 func (s *revenueReportService) currencies(ctx context.Context, requested string) (string, []string, error) {
@@ -110,7 +105,7 @@ func (s *revenueReportService) GetRollforward(ctx context.Context, req *dto.Roll
 		PeriodStart:   start,
 		PeriodEnd:     end,
 		Accounts:      req.ReportAccounts(),
-		EntryStatuses: draftAndFinalized,
+		EntryStatuses: types.DraftAndFinalizedJournalStatuses,
 		CustomerIDs:   req.CustomerIDs,
 		ContractIDs:   req.ContractIDs,
 		POBIDs:        req.POBIDs,
@@ -338,7 +333,7 @@ func (s *revenueReportService) actualRevenue(ctx context.Context, req *dto.Water
 		PeriodStart:     start,
 		PeriodEnd:       end,
 		Accounts:        []types.LedgerAccountKey{types.LedgerAccountRevenue},
-		EntryStatuses:   draftAndFinalized,
+		EntryStatuses:   types.DraftAndFinalizedJournalStatuses,
 		CustomerIDs:     req.CustomerIDs,
 		ContractIDs:     req.ContractIDs,
 		POBIDs:          req.POBIDs,
@@ -416,7 +411,7 @@ func (s *revenueReportService) monthEndBalances(ctx context.Context, req *dto.Wa
 		PeriodStart:     start,
 		PeriodEnd:       detailsEnd,
 		Accounts:        []types.LedgerAccountKey{types.LedgerAccountDeferredRevenue, types.LedgerAccountUnbilledReceivable},
-		EntryStatuses:   draftAndFinalized,
+		EntryStatuses:   types.DraftAndFinalizedJournalStatuses,
 		CustomerIDs:     req.CustomerIDs,
 		ContractIDs:     req.ContractIDs,
 		POBIDs:          req.POBIDs,

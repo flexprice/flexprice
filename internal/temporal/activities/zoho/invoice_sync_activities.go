@@ -2,6 +2,7 @@ package zoho
 
 import (
 	"context"
+	"errors"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
@@ -28,19 +29,19 @@ func NewInvoiceSyncActivities(integrationFactory *integration.Factory, entitySco
 	}
 }
 
-func (a *InvoiceSyncActivities) SyncInvoiceToZoho(ctx context.Context, input models.ZohoBooksInvoiceSyncWorkflowInput) error {
+func (a *InvoiceSyncActivities) SyncInvoiceToZoho(ctx context.Context, input models.ZohoBooksInvoiceSyncWorkflowInput) (skipped bool, err error) {
 	ctx = types.SetTenantID(ctx, input.TenantID)
 	ctx = types.SetEnvironmentID(ctx, input.EnvironmentID)
 
-	ctx, err := billingentity.ScopeActivity(ctx, a.entityScope, "", input.InvoiceID, "")
+	ctx, err = billingentity.ScopeActivity(ctx, a.entityScope, "", input.InvoiceID, "")
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	zohoIntegration, err := a.integrationFactory.GetZohoBooksIntegration(ctx)
 	if err != nil {
 		if ierr.IsNotFound(err) {
-			return temporal.NewNonRetryableApplicationError("Zoho Books connection not configured", ierr.ErrConnectionNotFound, err)
+			return false, temporal.NewNonRetryableApplicationError("Zoho Books connection not configured", ierr.ErrConnectionNotFound, err)
 		}
 		a.logger.Error(ctx, "SyncInvoiceToZoho activity failed to get Zoho Books integration",
 			"error", err,
@@ -48,10 +49,10 @@ func (a *InvoiceSyncActivities) SyncInvoiceToZoho(ctx context.Context, input mod
 			"tenant_id", input.TenantID,
 			"environment_id", input.EnvironmentID,
 		)
-		return err
+		return false, err
 	}
 
-	_, err = zohoIntegration.InvoiceSvc.SyncInvoiceToZoho(ctx, zoho.ZohoInvoiceSyncRequest{
+	resp, err := zohoIntegration.InvoiceSvc.SyncInvoiceToZoho(ctx, zoho.ZohoInvoiceSyncRequest{
 		InvoiceID: input.InvoiceID,
 		Resync:    input.Resync,
 	})
@@ -61,11 +62,15 @@ func (a *InvoiceSyncActivities) SyncInvoiceToZoho(ctx context.Context, input mod
 			"invoice_id", input.InvoiceID,
 			"tenant_id", input.TenantID,
 			"environment_id", input.EnvironmentID)
-		if zoho.IsZohoRequestRejected(err) {
-			return temporal.NewNonRetryableApplicationError("Zoho Books rejected the invoice sync", "ZohoRequestRejected", err)
+		if errors.Is(err, zoho.ErrNoSyncableLines) {
+			return false, temporal.NewNonRetryableApplicationError(zoho.ErrNoSyncableLines.Error(), "ZohoNoSyncableLines", err)
 		}
+		if zoho.IsZohoRequestRejected(err) {
+			return false, temporal.NewNonRetryableApplicationError("Zoho Books rejected the invoice sync", "ZohoRequestRejected", err)
+		}
+		return false, err
 	}
-	return err
+	return resp.Skipped, nil
 }
 
 func (a *InvoiceSyncActivities) MarkZohoBooksInvoicePaid(ctx context.Context, input models.ZohoBooksInvoiceMarkPaidWorkflowInput) error {

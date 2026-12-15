@@ -93,7 +93,7 @@ func parsePeriodRange(periodStart, periodEnd string) (time.Time, time.Time, erro
 
 func validateGroupBy(keys ...types.RevenueReportGroupBy) error {
 	for _, key := range keys {
-		if !lo.Contains([]types.RevenueReportGroupBy{types.RevenueReportGroupByCustomer, types.RevenueReportGroupByContract, types.RevenueReportGroupByPOB}, key) {
+		if !key.Valid() {
 			return ierr.NewErrorf("unknown group_by %q", key).
 				WithHintf("Unknown group_by %q", key).
 				Mark(ierr.ErrValidation)

@@ -33,6 +33,16 @@ func (s PaymentStatus) IsTerminal() bool {
 	return s == PaymentStatusVoided || s == PaymentStatusRefunded || s == PaymentStatusFailed
 }
 
+// IsCollectable reports whether an invoice can still be charged without risking a duplicate payment.
+func (s PaymentStatus) IsCollectable() bool {
+	return s == PaymentStatusPending || s == PaymentStatusFailed
+}
+
+// BlocksDraftChanges reports whether a payment is underway or has already paid part of a draft invoice.
+func (s PaymentStatus) BlocksDraftChanges() bool {
+	return s == PaymentStatusPending || s == PaymentStatusProcessing || s == PaymentStatusSucceeded
+}
+
 // IsDeletable reports whether a payment in this status may be deleted.
 // Statuses that record settled or in-flight money movement are not deletable:
 // removing one hides it from reconciliation while the money it records still
@@ -177,6 +187,11 @@ func (s PaymentMethodType) String() string {
 // IsSavedMethod reports whether a charge of this type debits the customer's saved card or mandate.
 func (s PaymentMethodType) IsSavedMethod() bool {
 	return s == PaymentMethodTypeCard || s == PaymentMethodTypeUPI || s == PaymentMethodTypeENACH
+}
+
+// IsGatewayRefundable reports whether the original payment can be returned through its gateway.
+func (s PaymentMethodType) IsGatewayRefundable() bool {
+	return s.IsSavedMethod() || s == PaymentMethodTypePaymentLink
 }
 
 func (s PaymentMethodType) Validate() error {
@@ -351,6 +366,11 @@ const (
 	RecurringPaymentStatusExpired   RecurringPaymentStatus = "EXPIRED"
 	RecurringPaymentStatusUnknown   RecurringPaymentStatus = "UNKNOWN"
 )
+
+// IsRejectedOrCancelled identifies mandates whose status takes precedence over expiry.
+func (s RecurringPaymentStatus) IsRejectedOrCancelled() bool {
+	return s == RecurringPaymentStatusRejected || s == RecurringPaymentStatusCancelled
+}
 
 func (s RecurringPaymentStatus) String() string {
 	return string(s)

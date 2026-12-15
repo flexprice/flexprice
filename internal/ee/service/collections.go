@@ -59,12 +59,12 @@ func boardQuery(asOf time.Time, req *dto.CollectionsBoardRequest) collections.Qu
 
 // requireCollectionsEnabled refuses Collections requests in an environment where it is not turned on.
 func requireCollectionsEnabled(ctx context.Context, params ServiceParams) error {
-	cfg, err := GetSetting[types.CollectionsConfig](NewSettingsService(params).(*settingsService), ctx, types.SettingKeyCollectionsConfig)
+	enabled, err := NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagDunning)
 	if err != nil {
 		return err
 	}
 
-	if !cfg.Enabled {
+	if !enabled {
 		return ierr.NewError("collections is not enabled").
 			WithHint("Collections is not enabled for this environment. Ask an administrator to turn it on in Settings.").
 			Mark(ierr.ErrPermissionDenied)
@@ -124,23 +124,13 @@ func (s *collectionsService) GetBoard(ctx context.Context, req *dto.CollectionsB
 	return resp, nil
 }
 
-func isBoardColumn(key types.CollectionsColumnKey) bool {
-	for _, meta := range boardColumns {
-		if meta.key == key {
-			return true
-		}
-	}
-
-	return false
-}
-
 func (s *collectionsService) GetColumn(ctx context.Context, key string, req *dto.CollectionsBoardRequest) (*dto.CollectionsColumnPageResponse, error) {
 	if err := requireCollectionsEnabled(ctx, s.ServiceParams); err != nil {
 		return nil, err
 	}
 
 	column := types.CollectionsColumnKey(key)
-	if !isBoardColumn(column) {
+	if !column.IsBoardColumn() {
 		return nil, ierr.NewErrorf("unknown column %s", key).
 			WithHintf("Column %s does not exist.", key).
 			Mark(ierr.ErrNotFound)

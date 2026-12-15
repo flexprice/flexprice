@@ -37,6 +37,8 @@ type SettingsService interface {
 
 	// DeleteSettingByKey deletes a setting by key
 	DeleteSettingByKey(ctx context.Context, key types.SettingKey) error
+
+	IsFeatureEnabled(ctx context.Context, flag types.FeatureFlag) (bool, error)
 }
 
 type settingsService struct {
@@ -47,15 +49,6 @@ func NewSettingsService(params ServiceParams) SettingsService {
 	return &settingsService{
 		ServiceParams: params,
 	}
-}
-
-// isTenantLevelSetting checks if a setting is tenant-level (no environment_id)
-// Tenant-level settings apply across all environments for a tenant
-func isTenantLevelSetting(key types.SettingKey) bool {
-	// SAML is tenant-level because an identity provider is per-organisation, and
-	// because the pre-login endpoints run with no environment in context.
-	return key == types.SettingKeyTenantConfig ||
-		key == types.SettingKeySAMLConfig
 }
 
 // requireSAMLEnabled refuses a saml_config request on a deployment that does not
@@ -108,12 +101,17 @@ func requireSuperAdminToReadSAMLConfig(ctx context.Context, key types.SettingKey
 // rejectAPIReadOnlySetting refuses any settings API write or delete of a key only Flexprice changes.
 // To protect some fields of a key the API may still write, use apiImmutableSettingFields.
 func rejectAPIReadOnlySetting(key types.SettingKey) error {
-	if key != types.SettingKeyBillingEntityConfig {
-		return nil
+	switch key {
+	case types.SettingKeyBillingEntityConfig:
+		return ierr.NewError("billing_entity_config cannot be changed through the settings API").
+			WithHint("The billing entities mode changes only by enabling billing entities").
+			Mark(ierr.ErrValidation)
+	case types.SettingKeyFeatureConfigs:
+		return ierr.NewError("feature_configs cannot be changed through the settings API").
+			WithHint("Change a feature through its own setting, such as collections_config").
+			Mark(ierr.ErrValidation)
 	}
-	return ierr.NewError("billing_entity_config cannot be changed through the settings API").
-		WithHint("The billing entities mode changes only by enabling billing entities").
-		Mark(ierr.ErrValidation)
+	return nil
 }
 
 // apiImmutableSettingFields lists the fields of a setting that the settings API
@@ -173,7 +171,7 @@ func mergePreservingImmutableFields(key types.SettingKey, stored, update map[str
 //   - Use this helper instead of calling repository methods directly
 //   - This ensures consistent handling of tenant-level vs environment-level settings
 func (s *settingsService) fetchSetting(ctx context.Context, key types.SettingKey) (*settings.Setting, error) {
-	if isTenantLevelSetting(key) {
+	if key.IsTenantLevel() {
 		return s.SettingsRepo.GetTenantLevelSettingByKey(ctx, key)
 	}
 	return s.SettingsRepo.GetByKey(ctx, key)
@@ -327,7 +325,7 @@ func UpdateSetting[T types.SettingConfig](s *settingsService, ctx context.Contex
 			Value:     valueMap,
 		}
 		// Set environment_id only for environment-level settings
-		if !isTenantLevelSetting(key) {
+		if !key.IsTenantLevel() {
 			newSetting.EnvironmentID = types.GetEnvironmentID(ctx)
 		}
 		return s.SettingsRepo.Create(ctx, newSetting)
@@ -416,6 +414,10 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.EmailNotificationConfig](s, ctx, key)
 	case types.SettingKeyCollectionsConfig:
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
+	case types.SettingKeyTransactionsConfig:
+		return getSettingByKey[types.TransactionsConfig](s, ctx, key)
+	case types.SettingKeyFeatureConfigs:
+		return s.getFeatureConfigs(ctx)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -502,6 +504,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 			return nil, err
 		}
 		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
+	case types.SettingKeyTransactionsConfig:
+		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -557,7 +561,7 @@ func (s *settingsService) DeleteSettingByKey(ctx context.Context, key types.Sett
 
 // deleteSetting deletes a tenant-level or environment-level setting by key.
 func (s *settingsService) deleteSetting(ctx context.Context, key types.SettingKey) error {
-	if isTenantLevelSetting(key) {
+	if key.IsTenantLevel() {
 		return s.SettingsRepo.DeleteTenantLevelSettingByKey(ctx, key)
 	}
 	return s.SettingsRepo.DeleteByKey(ctx, key)
@@ -700,12 +704,12 @@ func (s *settingsService) refuseEmailsOffWhileCollectionsOn(ctx context.Context,
 		return nil
 	}
 
-	collections, err := GetSetting[types.CollectionsConfig](s, ctx, types.SettingKeyCollectionsConfig)
+	collectionsOn, err := s.IsFeatureEnabled(ctx, types.FeatureFlagDunning)
 	if err != nil {
 		return err
 	}
 
-	if collections.Enabled {
+	if collectionsOn {
 		return errCollectionsNeedEmails()
 	}
 

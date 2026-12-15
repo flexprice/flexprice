@@ -485,6 +485,43 @@ func TestSyncInvoiceToZoho_SkipsZeroAmountLines(t *testing.T) {
 	assert.True(t, decimal.NewFromInt(600).Equal(req.LineItems[0].Discount))
 }
 
+func TestSyncInvoiceToZoho_NoSyncableLines(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		items  []testLineItem
+		total  string
+		resync bool
+	}{
+		{name: "empty invoice"},
+		{name: "only zero charges", items: []testLineItem{{amount: "0"}}},
+		{name: "nonzero total needs investigation", total: "10"},
+		{name: "editable Zoho invoice would be stale", resync: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inv := buildTestInvoice("INR", "", "", "", tc.items)
+			inv.Total = dec(tc.total)
+			svc, client := newSyncTestService(inv, nil)
+			if tc.resync {
+				svc.mappingRepo = &fakeSyncMappingRepo{mappings: []*entityintegrationmapping.EntityIntegrationMapping{
+					{EntityID: inv.ID, ProviderEntityID: "zoho_inv_existing"},
+				}}
+				client.getInvoiceResp = &InvoiceResponse{Status: "draft"}
+			}
+
+			resp, err := svc.SyncInvoiceToZoho(context.Background(), ZohoInvoiceSyncRequest{InvoiceID: inv.ID, Resync: tc.resync})
+			require.Nil(t, client.createInvoiceReq)
+			require.Nil(t, client.updateInvoiceReq)
+			if tc.resync || !inv.Total.IsZero() {
+				require.ErrorIs(t, err, ErrNoSyncableLines)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, resp.Skipped)
+			require.Empty(t, resp.ZohoInvoiceID)
+		})
+	}
+}
+
 // Connections without payment gateway settings send the Zoho invoice exactly as before.
 func TestSyncInvoiceToZoho_OmitsPaymentOptionsWithoutGatewaySettings(t *testing.T) {
 	line := []testLineItem{{name: "Charge", priceID: "price_1", amount: "100"}}

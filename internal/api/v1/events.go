@@ -185,6 +185,7 @@ func (h *EventsHandler) BulkIngestRawEvent(c *gin.Context) {
 // @ID getUsageByMeter
 // @Description Use when showing usage for a specific meter (e.g. dashboard or overage check). Supports time range, filters, and grouping by customer or subscription.
 // @Tags Events
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -228,6 +229,7 @@ func (h *EventsHandler) GetUsageByMeter(c *gin.Context) {
 // @ID getUsageStatistics
 // @Description Use when building usage reports or dashboards across events. Supports filters and grouping; defaults to last 7 days if no range provided.
 // @Tags Events
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -356,6 +358,7 @@ func (h *EventsHandler) GetEvents(c *gin.Context) {
 // @ID listRawEvents
 // @Description Use when debugging ingestion or exporting raw event data (e.g. support or audit). Returns a paginated list; supports time range and sorting.
 // @Tags Events
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth
@@ -402,6 +405,7 @@ func (h *EventsHandler) QueryEvents(c *gin.Context) {
 // @Description Analytics are eventually consistent: concurrent ingestion or late events can make filtered allocations approximate across separate reads. These allocations are not an invoice preview.
 // @Description For non-additive meters such as MAX, quantities use the meter's aggregation, so individual group shares can change when filtering or grouping changes.
 // @Tags Events
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

@@ -160,13 +160,12 @@ func (l *commitmentLoader) load(
 		maxTime(l.periodStart, c.StartDate),
 		lo.ToPtr(c.Until(l.periodEnd)),
 	)
-	scopedItems := lo.FilterMap(
-		scopeLineItems,
-		func(li *subscription.SubscriptionLineItem, _ int) (*subscription.SubscriptionLineItem, bool) {
-			item, ok := billedItems[li.ID]
-			return item, ok
-		},
-	)
+	scopedItems := make([]*subscription.SubscriptionLineItem, 0, len(scopeLineItems))
+	for _, li := range scopeLineItems {
+		if item, ok := billedItems[li.ID]; ok {
+			scopedItems = append(scopedItems, item)
+		}
+	}
 	if len(scopedItems) == 0 {
 		return nil
 	}

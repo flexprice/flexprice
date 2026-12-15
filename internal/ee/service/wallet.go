@@ -24,7 +24,6 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/idempotency"
 	"github.com/flexprice/flexprice/internal/interfaces"
-	"github.com/flexprice/flexprice/internal/metrics"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
@@ -3398,12 +3397,14 @@ func (s *walletService) GetWalletBalanceV2(ctx context.Context, walletID string)
 	return resp, nil
 }
 
-// startUsageRollupComparison runs compareUsageRollupBalance in the background so the served response never
-// waits on it, bounded by the balance compute timeout.
+// startUsageRollupComparison compares a shadow tenant's served balance with the usage rollup one in the background,
+// bounded by the balance compute timeout, and samples an enabled tenant's read for the benchmark consumer.
 func (s *walletService) startUsageRollupComparison(ctx context.Context, w *wallet.Wallet, served *dto.WalletBalanceResponse) {
 	if !s.shadowsUsageRollup(ctx) {
+		s.sampleUsageRollupBenchmark(ctx, w)
 		return
 	}
+	requestedAt := clock.Now()
 	shadowCtx, cancel := context.WithTimeout(types.WithoutDBTransaction(context.WithoutCancel(ctx)), s.computeBalanceTimeout)
 	go func() {
 		defer cancel()
@@ -3412,7 +3413,7 @@ func (s *walletService) startUsageRollupComparison(ctx context.Context, w *walle
 				s.Logger.Error(shadowCtx, "panic in usage rollup shadow comparison", "error", fmt.Sprintf("%v", r), "wallet_id", w.ID)
 			}
 		}()
-		s.compareUsageRollupBalance(shadowCtx, w, served)
+		s.compareUsageRollupBalance(shadowCtx, w, served, usageRollupComparisonShadow, requestedAt)
 	}()
 }
 
@@ -3421,19 +3422,23 @@ func (s *walletService) shadowsUsageRollup(ctx context.Context) bool {
 	return usageRollup.Enabled && slices.Contains(usageRollup.ShadowTenants, types.GetTenantID(ctx))
 }
 
-// compareUsageRollupBalance runs a shadow tenant's balance on the usage rollup path too and records on
-// usage_rollup.shadow_reads how it compares with the served balance, which comes from the old path. It returns
-// the outcome, "" when the tenant is not a shadow tenant.
-func (s *walletService) compareUsageRollupBalance(ctx context.Context, w *wallet.Wallet, served *dto.WalletBalanceResponse) string {
-	if served == nil || served.RealTimeBalance == nil || !s.shadowsUsageRollup(ctx) {
+// compareUsageRollupBalance computes w's balance on the usage rollup path and records on usage_rollup.shadow_reads
+// how it compares with served, a balance from the old path for the read made at requestedAt. It returns the outcome,
+// "" when served has no balance.
+func (s *walletService) compareUsageRollupBalance(
+	ctx context.Context,
+	w *wallet.Wallet,
+	served *dto.WalletBalanceResponse,
+	source string,
+	requestedAt time.Time,
+) string {
+	if served == nil || served.RealTimeBalance == nil {
 		return ""
 	}
 	outcome := usageRollupShadowMatch
-	defer func() {
-		metrics.RecordCounter(ctx, metrics.UsageRollupShadowReads, 1, metrics.L(metrics.KeyOutcome, outcome))
-	}()
+	defer func() { recordUsageRollupComparison(ctx, outcome, source) }()
 
-	rollupCtx := withUsageRollupShadowRead(ctx)
+	rollupCtx := withUsageRollupPath(ctx, true)
 	// The usage rollup path only runs for eligible customers; for others the compute would read ClickHouse again.
 	eligible, err := (&usageRollupService{ServiceParams: s.ServiceParams}).isEligible(rollupCtx, w.CustomerID)
 	if err != nil {
@@ -3452,12 +3457,7 @@ func (s *walletService) compareUsageRollupBalance(ctx context.Context, w *wallet
 		s.Logger.Error(ctx, "usage rollup shadow balance failed", "error", err, "wallet_id", w.ID)
 	case !rollup.RealTimeBalance.Equal(*served.RealTimeBalance):
 		outcome = usageRollupShadowMismatch
-		s.Logger.Info(ctx, "usage rollup shadow balance differs",
-			"wallet_id", w.ID,
-			"customer_id", w.CustomerID,
-			"served_balance", served.RealTimeBalance.String(),
-			"usage_rollup_balance", rollup.RealTimeBalance.String(),
-			"diff", rollup.RealTimeBalance.Sub(*served.RealTimeBalance).String())
+		s.logUsageRollupMismatch(ctx, w, served, rollup, source, requestedAt)
 	}
 	return outcome
 }

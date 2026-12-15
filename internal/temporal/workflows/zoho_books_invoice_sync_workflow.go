@@ -26,7 +26,11 @@ func ZohoBooksInvoiceSyncWorkflow(ctx workflow.Context, input models.ZohoBooksIn
 		return err
 	}
 
+	var skipped bool
 	defer func() {
+		if skipped {
+			return
+		}
 		publishInvoiceSyncOutcome(ctx, types.SecretProviderZohoBooks, input.InvoiceID, input.TenantID, input.EnvironmentID, err)
 	}()
 
@@ -41,7 +45,7 @@ func ZohoBooksInvoiceSyncWorkflow(ctx workflow.Context, input models.ZohoBooksIn
 	if err := workflow.Sleep(ctx, 5*time.Second); err != nil {
 		return err
 	}
-	return workflow.ExecuteActivity(ctx, ActivitySyncInvoiceToZoho, input).Get(ctx, nil)
+	return workflow.ExecuteActivity(ctx, ActivitySyncInvoiceToZoho, input).Get(ctx, &skipped)
 }
 
 // ZohoBooksInvoiceMarkPaidWorkflow marks the corresponding Zoho Books invoice as paid

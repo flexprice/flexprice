@@ -74,7 +74,7 @@ const (
 	usageRollupReadError      = "error"
 )
 
-// Outcomes of comparing a shadow tenant's wallet balance on both paths, recorded on usage_rollup.shadow_reads.
+// Outcomes of comparing a wallet balance on both paths, recorded on usage_rollup.shadow_reads.
 const (
 	usageRollupShadowMatch      = "match"
 	usageRollupShadowMismatch   = "mismatch"
@@ -82,11 +82,18 @@ const (
 	usageRollupShadowError      = "error"
 )
 
-// usageRollupShadowReadKey marks a context whose wallet read takes the usage rollup path for a shadow tenant.
-type usageRollupShadowReadKey struct{}
+// Where a compared balance was read: an inline shadow read, or a sampled read in the benchmark consumer.
+const (
+	usageRollupComparisonShadow    = "shadow"
+	usageRollupComparisonBenchmark = "benchmark"
+)
 
-func withUsageRollupShadowRead(ctx context.Context) context.Context {
-	return context.WithValue(ctx, usageRollupShadowReadKey{}, true)
+// usageRollupPathKey forces the wallet reads in a context onto the usage rollup path (true) or the old path
+// (false), whatever the tenant's config says.
+type usageRollupPathKey struct{}
+
+func withUsageRollupPath(ctx context.Context, rollup bool) context.Context {
+	return context.WithValue(ctx, usageRollupPathKey{}, rollup)
 }
 
 // usageRollupLineItems is a subscription's usage line items in its current period, with their prices and meters
@@ -404,15 +411,17 @@ func (s *usageRollupService) IsUsageRollupEligible(ctx context.Context, sub *sub
 	return eligible
 }
 
-// readsUsageRollup reports whether wallet reads in ctx take the usage rollup path: an enabled tenant, or a shadow
-// tenant's comparison read.
+// readsUsageRollup reports whether wallet reads in ctx take the usage rollup path: the path forced on ctx, else
+// whether the tenant is enabled.
 func readsUsageRollup(ctx context.Context, cfg *config.Configuration) bool {
 	if cfg == nil {
 		return false
 	}
-	shadowRead, _ := ctx.Value(usageRollupShadowReadKey{}).(bool)
+	if rollup, forced := ctx.Value(usageRollupPathKey{}).(bool); forced {
+		return rollup
+	}
 	usageRollup := cfg.UsageRollup
-	return shadowRead || (usageRollup.Enabled && slices.Contains(usageRollup.EnabledTenants, types.GetTenantID(ctx)))
+	return usageRollup.Enabled && slices.Contains(usageRollup.EnabledTenants, types.GetTenantID(ctx))
 }
 
 // isEligible reads the flag from the cache, then Postgres, and evaluates it when a write has cleared it.

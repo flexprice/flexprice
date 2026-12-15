@@ -54,6 +54,12 @@ func (t AggregationType) Additive() bool {
 	}
 }
 
+// AdditiveAcrossWindows reports whether usage points can be summed across billing windows.
+// Weighted sums use the group's range usage when allocating billed amounts.
+func (t AggregationType) AdditiveAcrossWindows() bool {
+	return t == AggregationSum || t == AggregationCount || t == AggregationSumWithMultiplier
+}
+
 // SupportsExpression returns true if the aggregation type can accept a
 // CEL expression to compute per-event quantity. Types that require a
 // string discriminator (COUNT_UNIQUE), have no per-event quantity at all

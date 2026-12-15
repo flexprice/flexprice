@@ -26,6 +26,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	"github.com/flexprice/flexprice/internal/pubsub/memory"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -964,7 +965,7 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.Require().NoError(err)
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "1000 - 2 units at 2")
 	shadow(true)
-	s.Equal(usageRollupShadowMatch, wallets.compareUsageRollupBalance(ctx, w, served))
+	s.Equal(usageRollupShadowMatch, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow, time.Now()))
 	shadow(false)
 
 	// A unit only Redis holds: the served balance stays on ClickHouse, the usage rollup balance differs.
@@ -973,14 +974,11 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.Require().NoError(err)
 	s.Equal("996", lo.FromPtr(served.RealTimeBalance).String(), "the usage rollup balance is never served")
 	shadow(true)
-	s.Equal(usageRollupShadowMismatch, wallets.compareUsageRollupBalance(ctx, w, served))
+	s.Equal(usageRollupShadowMismatch, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow, time.Now()))
 
 	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
-	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served))
-
-	shadow(false)
-	s.Empty(wallets.compareUsageRollupBalance(ctx, w, served), "not a shadow tenant")
+	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow, time.Now()))
 }
 
 func (s *UsageRollupSuite) prepaidWallet(id, customerID string) *wallet.Wallet {
@@ -1003,4 +1001,66 @@ func (s *UsageRollupSuite) lineItemUsage(subscriptionID string, source types.Usa
 	s.Require().NoError(err)
 	s.Require().Len(usage.LineItemUsages, 1)
 	return usage.LineItemUsages[0].Usage
+}
+
+// The benchmark consumer computes an enabled tenant's sampled balance on both paths.
+func (s *UsageRollupSuite) TestBenchmarkComparesBothPathsForEnabledTenant() {
+	ctx := s.GetContext()
+	sub := s.seed(nil)
+	s.clearEligibility(UsageRollupSubscription, sub.ID)
+	s.svc.Config.UsageRollup = config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{types.DefaultTenantID}}
+	w := s.prepaidWallet("wallet_benchmark", sub.CustomerID)
+	wallets := NewWalletService(s.svc.ServiceParams).(*walletService)
+
+	recent := time.Now().UTC().Add(-time.Hour)
+	s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
+		Event: events.Event{ID: "evt_benchmark", TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+			ExternalCustomerID: "ext_rt", Timestamp: recent},
+		MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(2),
+	}}))
+	usageRollup := s.svc.HourlyUsageRepo.(*fakeHourlyUsageRepository)
+	usageRollup.hourly[recent.Truncate(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(2)}}
+	s.Equal(usageRollupShadowMatch, wallets.benchmarkUsageRollup(ctx, w.ID, time.Now()))
+
+	// A unit only Redis holds: the usage rollup path counts 3, the old path 2.
+	usageRollup.hourly[time.Now().UTC().Truncate(time.Hour)] = []usagerollup.HourlyUsage{{MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(1)}}
+	s.Equal(usageRollupShadowMismatch, wallets.benchmarkUsageRollup(ctx, w.ID, time.Now()))
+
+	s.Equal(usageRollupShadowError, wallets.benchmarkUsageRollup(ctx, "wallet_missing", time.Now()))
+
+	s.makeMeterUnsupported()
+	s.clearEligibility(UsageRollupPlan, "plan_rt")
+	s.Equal(usageRollupShadowIneligible, wallets.benchmarkUsageRollup(ctx, w.ID, time.Now()))
+}
+
+// An enabled tenant's wallet read is published for the benchmark consumer.
+func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
+	ctx := s.GetContext()
+	sub := s.seed(nil)
+	s.clearEligibility(UsageRollupSubscription, sub.ID)
+	s.svc.Config.UsageRollup = config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{types.DefaultTenantID}}
+	s.svc.Config.UsageBenchmark = config.UsageBenchmarkConfig{Enabled: true, Topic: "usage_benchmark", SampleRate: 1}
+	pubSub := memory.NewPubSub(s.svc.Config, s.GetLogger())
+	s.svc.UsageBenchmarkPubSub = types.UsageBenchmarkPubSub{PubSub: pubSub}
+	w := s.prepaidWallet("wallet_sampled", sub.CustomerID)
+
+	_, err := NewWalletService(s.svc.ServiceParams).GetWalletBalanceV2(ctx, w.ID)
+	s.Require().NoError(err)
+
+	samples, err := pubSub.Subscribe(ctx, "usage_benchmark")
+	s.Require().NoError(err)
+	select {
+	case msg := <-samples:
+		var sample usageBenchmarkMessage
+		s.Require().NoError(json.Unmarshal(msg.Payload, &sample))
+		s.Equal(usageBenchmarkSourceWalletBalance, sample.Source)
+		s.Equal(w.ID, sample.WalletID)
+		s.Equal(sub.CustomerID, sample.CustomerID)
+		s.Equal(types.GetTenantID(ctx), sample.TenantID)
+		// The consumer handles the sample end to end without failing it.
+		s.NoError(NewUsageRollupBenchmarkService(s.svc.ServiceParams).(*usageRollupBenchmarkService).processMessage(ctx, msg))
+		msg.Ack()
+	case <-time.After(5 * time.Second):
+		s.Fail("no benchmark sample published")
+	}
 }
