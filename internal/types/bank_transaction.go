@@ -104,7 +104,7 @@ func (s BankTransactionSplit) Validate(amount decimal.Decimal, currency string) 
 // adds the summary) and the services' reads, which also use the fields hidden from the query.
 type BankTransactionFilter struct {
 	*QueryFilter
-	View                 PaymentView           `form:"view" json:"view,omitempty"`
+	View                 PaymentView           `form:"view" json:"view,omitempty" validate:"omitempty,oneof=all needs_review matched excluded"`
 	ReconciliationStatus BankTransactionStatus `form:"reconciliation_status" json:"reconciliation_status,omitempty" validate:"omitempty,oneof=pending confirmed ignored"`
 	CustomerID           string                `form:"customer_id" json:"customer_id,omitempty" validate:"omitempty,max=50"`
 	Currency             string                `form:"currency" json:"currency,omitempty" validate:"omitempty,max=10"`

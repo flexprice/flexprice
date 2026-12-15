@@ -50,6 +50,7 @@ type Handlers struct {
 	Entitlement              *v1.EntitlementHandler
 	CreditGrant              *v1.CreditGrantHandler
 	Payment                  *v1.PaymentHandler
+	BankTransaction          *v1.BankTransactionHandler
 	Task                     *v1.TaskHandler
 	Secret                   *v1.SecretHandler
 	Costsheet                *v1.CostsheetHandler
@@ -629,6 +630,19 @@ func NewRouter(
 			creditGrant.GET("/:id", observe(types.EntityCreditGrant), handlers.CreditGrant.GetCreditGrant)
 			creditGrant.PUT("/:id", write(types.EntityCreditGrant, types.ActionWrite), handlers.CreditGrant.UpdateCreditGrant)
 			creditGrant.DELETE("/:id", write(types.EntityCreditGrant, types.ActionWrite), handlers.CreditGrant.DeleteCreditGrant)
+		}
+
+		v1Private.GET("/transactions", observe(types.EntityPayment), handlers.BankTransaction.ListTransactions)
+		bankTransactions := v1Private.Group("/bank-transactions")
+		{
+			bankTransactions.POST("/imports/preview", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.PreviewImport)
+			bankTransactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.CommitImport)
+			bankTransactions.GET("/imports", observe(types.EntityPayment), handlers.BankTransaction.ListImports)
+			bankTransactions.GET("/imports/:file_sha256/progress", observe(types.EntityPayment), handlers.BankTransaction.GetImportProgress)
+			bankTransactions.GET("/:id", observe(types.EntityPayment), handlers.BankTransaction.GetBankTransaction)
+			bankTransactions.POST("/:id/confirm", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBankTransaction)
+			bankTransactions.POST("/:id/ignore", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.IgnoreBankTransaction)
+			bankTransactions.POST("/:id/reopen", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ReopenBankTransaction)
 		}
 
 		payments := v1Private.Group("/payments")

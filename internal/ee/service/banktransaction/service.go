@@ -35,6 +35,16 @@ type BankTransactionService interface {
 	Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error)
 	// Reopen returns an ignored line to pending for reason.
 	Reopen(ctx context.Context, id, reason string) (*bankline.BankTransaction, error)
+
+	Get(ctx context.Context, id string) (*bankline.BankTransaction, error)
+	// List returns a page of the lines under filter and how many lines the filter keeps in all.
+	List(ctx context.Context, filter *types.BankTransactionFilter) ([]*bankline.BankTransaction, int, error)
+	// Summary counts every tab under filter and totals the amounts per currency, never across currencies.
+	Summary(ctx context.Context, filter *types.BankTransactionFilter) (*bankline.Summary, error)
+	// ListImports lists the statement files lines came from, newest first, and how many there are.
+	ListImports(ctx context.Context, filter *types.QueryFilter) ([]*bankline.StatementFile, int, error)
+	// ImportProgress says how far the classification of a statement file's lines got; an unknown file is not found.
+	ImportProgress(ctx context.Context, fileSHA256 string) (*bankline.ImportProgress, error)
 }
 
 type bankTransactionService struct {

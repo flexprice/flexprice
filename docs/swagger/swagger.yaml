@@ -420,6 +420,118 @@ definitions:
     - metrics
     - shape
     type: object
+  banktransaction.AutoMatch:
+    properties:
+      confirmed:
+        $ref: '#/definitions/banktransaction.MatchTally'
+      customer_payments:
+        $ref: '#/definitions/banktransaction.MatchTally'
+      pending:
+        $ref: '#/definitions/banktransaction.MatchTally'
+    type: object
+  banktransaction.DetectedBankAccount:
+    properties:
+      account_number_masked:
+        type: string
+      label:
+        type: string
+      source:
+        $ref: '#/definitions/types.BankAccountSource'
+    type: object
+  banktransaction.MatchTally:
+    properties:
+      amount:
+        type: string
+      count:
+        type: integer
+    type: object
+  banktransaction.StatementFile:
+    properties:
+      content_sha256:
+        type: string
+      currencies:
+        items:
+          type: string
+        type: array
+      file_name:
+        type: string
+      first_imported_at:
+        type: string
+      lines:
+        type: integer
+      pending:
+        type: integer
+    type: object
+  banktransaction.StatementRow:
+    properties:
+      amount:
+        type: string
+      balance:
+        type: string
+      currency:
+        type: string
+      error:
+        type: string
+      external_id:
+        description: ExternalID fingerprints the row, so the same transaction in two
+          files reads the same.
+        type: string
+      index:
+        type: integer
+      narration:
+        type: string
+      payer:
+        type: string
+      payer_account:
+        description: PayerAccount is the payer's account number, when the statement
+          has a payer account column.
+        type: string
+      payer_guessed:
+        description: PayerGuessed is set when the payer was read out of the narration,
+          not a payer column.
+        type: boolean
+      reference:
+        type: string
+      status:
+        $ref: '#/definitions/types.StatementRowStatus'
+      transaction_id:
+        type: string
+      value_date:
+        type: string
+    type: object
+  banktransaction.Summary:
+    properties:
+      auto_match:
+        additionalProperties:
+          $ref: '#/definitions/banktransaction.AutoMatch'
+        description: AutoMatch says, per currency, how the customer payments among
+          the bank lines were matched.
+        type: object
+      available_currencies:
+        description: AvailableCurrencies are the currencies under every filter but
+          currency, sorted.
+        items:
+          type: string
+        type: array
+      counts:
+        additionalProperties:
+          type: integer
+        type: object
+      matched_in_range:
+        additionalProperties:
+          type: string
+        description: MatchedInRange is what confirmed lines applied to invoices; their
+          unapplied amounts are left out.
+        type: object
+      needs_review_amount:
+        additionalProperties:
+          type: string
+        type: object
+      unmatched_cash:
+        additionalProperties:
+          type: string
+        type: object
+    type: object
   billingterm.Instalment:
     properties:
       amount:
@@ -1450,6 +1562,77 @@ definitions:
     - dimension
     - plan_id
     - resource_id
+    type: object
+  BankTransactionReasonRequest:
+    properties:
+      reason:
+        maxLength: 500
+        type: string
+    type: object
+  BankTransactionResponse:
+    properties:
+      amount:
+        type: string
+      classification:
+        $ref: '#/definitions/types.MatchClassification'
+      classified_at:
+        type: string
+      confirmed_at:
+        type: string
+      confirmed_by:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      currency:
+        type: string
+      customer_id:
+        type: string
+      environment_id:
+        type: string
+      file_name:
+        type: string
+      file_sha256:
+        type: string
+      id:
+        type: string
+      idempotency_key:
+        description: 'IdempotencyKey dedupes a line: the bank''s transaction id within
+          its account when the statement has one, else the row''s content.'
+        type: string
+      narration:
+        type: string
+      payer_name:
+        type: string
+      reconciliation_reason:
+        description: ReconciliationReason is the reason a person gave for the last
+          ignore or reopen; the audit log keeps every one.
+        type: string
+      reconciliation_status:
+        $ref: '#/definitions/types.BankTransactionStatus'
+      source:
+        allOf:
+        - $ref: '#/definitions/types.BankTransactionSource'
+        description: Source is how the line reached flexprice.
+      split:
+        $ref: '#/definitions/types.BankTransactionSplit'
+      status:
+        $ref: '#/definitions/types.Status'
+      suggestions:
+        description: Suggestions is what matching suggests, one entry per type; CustomerID
+          and Split hold only what a person chose.
+        items:
+          $ref: '#/definitions/suggestion.Suggestion'
+        type: array
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      value_date:
+        type: string
     type: object
   BillingCycleInfo:
     properties:
@@ -2484,6 +2667,15 @@ definitions:
     properties:
       plan_change:
         $ref: '#/definitions/PlanChangeScheduleDetails'
+    type: object
+  ConfirmBankTransactionRequest:
+    properties:
+      customer_id:
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/types.BankTransactionSplitLine'
+        type: array
     type: object
   ContractAssociationResponse:
     properties:
@@ -7451,6 +7643,17 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListBankTransactionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/BankTransactionResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+      summary:
+        $ref: '#/definitions/banktransaction.Summary'
+    type: object
   ListBillingEntitiesResponse:
     properties:
       items:
@@ -7571,6 +7774,15 @@ definitions:
       items:
         items:
           $ref: '#/definitions/SecretResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
+  ListStatementImportsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/banktransaction.StatementFile'
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
@@ -9471,6 +9683,52 @@ definitions:
         description: usage is the total usage amount from this source (optional, for
           additional context)
         type: string
+    type: object
+  StatementImportProgressResponse:
+    properties:
+      classifications:
+        additionalProperties:
+          type: integer
+        type: object
+      classified:
+        type: integer
+      created_at:
+        type: string
+      file_name:
+        type: string
+      file_sha256:
+        type: string
+      total:
+        type: integer
+    type: object
+  StatementImportResponse:
+    properties:
+      account:
+        $ref: '#/definitions/banktransaction.DetectedBankAccount'
+      counts:
+        additionalProperties:
+          type: integer
+        type: object
+      date_order:
+        $ref: '#/definitions/types.StatementDateOrder'
+      detected_currency:
+        description: 'DetectedCurrency is the currency the title block names ("Currency:
+          INR"); rows with none of their own take it.'
+        type: string
+      file_name:
+        type: string
+      file_sha256:
+        type: string
+      line_ids:
+        items:
+          type: string
+        type: array
+      mapping:
+        $ref: '#/definitions/types.StatementMapping'
+      rows:
+        items:
+          $ref: '#/definitions/banktransaction.StatementRow'
+        type: array
     type: object
   StripePaymentGatewayOptions:
     properties:
@@ -18555,6 +18813,82 @@ definitions:
       updated_by:
         type: string
     type: object
+  suggestion.CustomerCandidate:
+    properties:
+      customer_id:
+        type: string
+      email:
+        type: string
+      evidence:
+        $ref: '#/definitions/suggestion.SuggestionEvidence'
+      name:
+        type: string
+    type: object
+  suggestion.CustomerSuggestion:
+    properties:
+      candidates:
+        items:
+          $ref: '#/definitions/suggestion.CustomerCandidate'
+        type: array
+    type: object
+  suggestion.InvoiceCandidate:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        type: string
+    type: object
+  suggestion.InvoiceSuggestion:
+    properties:
+      evidence:
+        $ref: '#/definitions/suggestion.SuggestionEvidence'
+      invoices:
+        items:
+          $ref: '#/definitions/suggestion.InvoiceCandidate'
+        type: array
+      unapplied_amount:
+        type: string
+    type: object
+  suggestion.Suggestion:
+    properties:
+      customer:
+        $ref: '#/definitions/suggestion.CustomerSuggestion'
+      invoice:
+        $ref: '#/definitions/suggestion.InvoiceSuggestion'
+      type:
+        $ref: '#/definitions/types.SuggestionType'
+    type: object
+  suggestion.SuggestionEvidence:
+    properties:
+      confidence:
+        type: integer
+      model:
+        type: string
+      reason:
+        type: string
+      signals:
+        items:
+          type: string
+        type: array
+      source:
+        $ref: '#/definitions/types.SuggestionSource'
+      steps:
+        type: integer
+    type: object
+  types.BankAccountSource:
+    enum:
+    - statement
+    - column
+    - filename
+    - none
+    type: string
+    x-enum-varnames:
+    - BankAccountSourceStatement
+    - BankAccountSourceColumn
+    - BankAccountSourceFilename
+    - BankAccountSourceNone
   types.BankDetails:
     properties:
       account_type:
@@ -18568,6 +18902,40 @@ definitions:
       last4:
         type: string
     type: object
+  types.BankTransactionSource:
+    enum:
+    - statement_upload
+    type: string
+    x-enum-varnames:
+    - BankTransactionSourceStatementUpload
+  types.BankTransactionSplit:
+    properties:
+      lines:
+        items:
+          $ref: '#/definitions/types.BankTransactionSplitLine'
+        type: array
+      unapplied_amount:
+        type: string
+    type: object
+  types.BankTransactionSplitLine:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+    required:
+    - invoice_id
+    type: object
+  types.BankTransactionStatus:
+    enum:
+    - pending
+    - confirmed
+    - ignored
+    type: string
+    x-enum-varnames:
+    - BankTransactionStatusPending
+    - BankTransactionStatusConfirmed
+    - BankTransactionStatusIgnored
   types.CardDetails:
     properties:
       brand:
@@ -18866,6 +19234,34 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  types.MatchClassification:
+    enum:
+    - exact_match
+    - partial_payment
+    - multiple_invoices
+    - overpayment
+    - likely_match
+    - ambiguous_match
+    - unknown_customer
+    - customer_unclear
+    - no_matching_invoice
+    - double_payment
+    - currency_mismatch
+    - not_customer_payment
+    type: string
+    x-enum-varnames:
+    - MatchClassificationExactMatch
+    - MatchClassificationPartialPayment
+    - MatchClassificationMultipleInvoices
+    - MatchClassificationOverpayment
+    - MatchClassificationLikelyMatch
+    - MatchClassificationAmbiguousMatch
+    - MatchClassificationUnknownCustomer
+    - MatchClassificationCustomerUnclear
+    - MatchClassificationNoMatchingInvoice
+    - MatchClassificationDoublePayment
+    - MatchClassificationCurrencyMismatch
+    - MatchClassificationNotCustomerPayment
   types.OutboundOptions:
     properties:
       sync_automatically:
@@ -18916,6 +19312,18 @@ definitions:
     - PaymentTermsTypeDueOnReceipt
     - PaymentTermsTypeEndOfMonth
     - PaymentTermsTypeEndOfNextMonth
+  types.PaymentView:
+    enum:
+    - all
+    - needs_review
+    - matched
+    - excluded
+    type: string
+    x-enum-varnames:
+    - PaymentViewAll
+    - PaymentViewNeedsReview
+    - PaymentViewMatched
+    - PaymentViewExcluded
   types.ReminderStatus:
     enum:
     - pending
@@ -18979,6 +19387,46 @@ definitions:
     required:
     - shape
     type: object
+  types.StatementDateOrder:
+    enum:
+    - day_first
+    - month_first
+    type: string
+    x-enum-varnames:
+    - StatementDateOrderDayFirst
+    - StatementDateOrderMonthFirst
+  types.StatementMapping:
+    additionalProperties:
+      type: string
+    type: object
+  types.StatementRowStatus:
+    enum:
+    - new
+    - already_imported
+    - debit_ignored
+    - unparseable
+    type: string
+    x-enum-varnames:
+    - StatementRowStatusNew
+    - StatementRowStatusAlreadyImported
+    - StatementRowStatusDebitIgnored
+    - StatementRowStatusUnparseable
+  types.SuggestionSource:
+    enum:
+    - ai
+    - rules
+    type: string
+    x-enum-varnames:
+    - SuggestionSourceAI
+    - SuggestionSourceRules
+  types.SuggestionType:
+    enum:
+    - customer
+    - invoice
+    type: string
+    x-enum-varnames:
+    - SuggestionTypeCustomer
+    - SuggestionTypeInvoice
   types.UPIDetails:
     properties:
       vpa:
@@ -21039,6 +21487,303 @@ paths:
       tags:
       - Analytics
       x-scope: read
+  /bank-transactions/{id}:
+    get:
+      description: 'Use to show one bank statement line: the line as read, what matching
+        suggests, and once confirmed the customer and the split.'
+      operationId: getBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a bank transaction
+      tags:
+      - Transactions
+  /bank-transactions/{id}/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Use when a person settles which customer a pending line paid and
+        how much goes to each invoice. Pays every invoice in lines through a succeeded
+        offline payment, in one transaction; what the lines leave stays on the bank
+        line as unapplied. Every invoice must be the customer's, finalized, in the
+        line's currency and owe at least its amount. Confirming again with the same
+        customer and lines returns the line; anything else on a confirmed or ignored
+        line is a 409. Confirmed is final.
+      operationId: confirmBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Customer and invoice amounts
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ConfirmBankTransactionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Confirm a bank transaction
+      tags:
+      - Transactions
+  /bank-transactions/{id}/ignore:
+    post:
+      consumes:
+      - application/json
+      description: 'Use for money that is not a customer payment (a processor payout,
+        a refund, interest): sets a pending line aside with a reason. Ignoring an
+        ignored line returns it; a confirmed line is a 409.'
+      operationId: ignoreBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Why
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/BankTransactionReasonRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Ignore a bank transaction
+      tags:
+      - Transactions
+  /bank-transactions/{id}/reopen:
+    post:
+      consumes:
+      - application/json
+      description: Use to return an ignored line to pending, with a reason. Reopening
+        a pending line returns it; a confirmed line is a 409.
+      operationId: reopenBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Why
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/BankTransactionReasonRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Reopen a bank transaction
+      tags:
+      - Transactions
+  /bank-transactions/imports:
+    get:
+      description: Use to list the statement files imported in this environment, newest
+        first, with their lines, the lines still pending and their currencies. Filter
+        GET /transactions by a file with file_sha256.
+      operationId: listStatementImports
+      parameters:
+      - description: Page size, default 50, at most 1000
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListStatementImportsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List statement imports
+      tags:
+      - Transactions
+  /bank-transactions/imports/{file_sha256}/progress:
+    get:
+      description: 'Use while an imported statement''s lines are being classified,
+        to drive a progress screen: total lines and how many are classified (lines
+        a person already decided count as classified), with counts per classification.'
+      operationId: getStatementImportProgress
+      parameters:
+      - description: The file's file_sha256, from the import response
+        in: path
+        name: file_sha256
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportProgressResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a statement import's progress
+      tags:
+      - Transactions
+  /bank-transactions/imports/commit:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 'Use to import a statement after its preview: reads it again with
+        the choices sent and writes its new credits as pending bank transactions,
+        then suggests a customer and invoices for them in the background (poll GET
+        /bank-transactions/imports/{file_sha256}/progress). Rows already imported
+        are skipped. Nothing reaches payments or invoices until a line is confirmed.'
+      operationId: commitStatementImport
+      parameters:
+      - description: Statement, CSV or .xlsx, up to 10 MB
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Column per field, as a JSON object of field to header name
+        in: formData
+        name: mapping
+        type: string
+      - description: day_first or month_first
+        in: formData
+        name: date_order
+        type: string
+      - description: Currency of the statement's amounts, when it does not say
+        in: formData
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Import a bank statement
+      tags:
+      - Transactions
+  /bank-transactions/imports/preview:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 'Use before importing, to show what importing a statement would
+        do row by row. Reads CSV or .xlsx (the console converts other spreadsheets
+        to .xlsx first), finds the header row, maps the columns and reads the bank
+        account and currency. Rows already imported are marked already_imported. Nothing
+        is stored: to change a choice, send the file again with it.'
+      operationId: previewStatementImport
+      parameters:
+      - description: Statement, CSV or .xlsx, up to 10 MB
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Column per field, as a JSON object of field to header name
+        in: formData
+        name: mapping
+        type: string
+      - description: day_first or month_first
+        in: formData
+        name: date_order
+        type: string
+      - description: Currency of the statement's amounts, when it does not say
+        in: formData
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview a bank statement
+      tags:
+      - Transactions
   /billing-entities:
     get:
       consumes:
@@ -31244,6 +31989,133 @@ paths:
       summary: Update a tenant
       tags:
       - Tenants
+  /transactions:
+    get:
+      description: 'Use to list bank statement lines, newest money first. view picks
+        a tab: needs_review is every pending line, matched is confirmed lines, excluded
+        is ignored lines. q searches the payer, narration and amount; file_sha256
+        (repeated or comma-separated, from GET /bank-transactions/imports) keeps only
+        those files'' lines. expand=summary adds tab counts and per-currency totals,
+        never summed across currencies.'
+      operationId: listTransactions
+      parameters:
+      - collectionFormat: csv
+        in: query
+        items:
+          enum:
+          - exact_match
+          - partial_payment
+          - multiple_invoices
+          - overpayment
+          - likely_match
+          - ambiguous_match
+          - unknown_customer
+          - customer_unclear
+          - no_matching_invoice
+          - double_payment
+          - currency_mismatch
+          - not_customer_payment
+          type: string
+        name: classification
+        type: array
+      - in: query
+        maxLength: 10
+        name: currency
+        type: string
+      - in: query
+        maxLength: 50
+        name: customer_id
+        type: string
+      - in: query
+        name: expand
+        type: string
+      - collectionFormat: csv
+        in: query
+        items:
+          type: string
+        name: file_sha256
+        type: array
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - in: query
+        maxLength: 200
+        name: q
+        type: string
+      - in: query
+        name: received_from
+        type: string
+      - in: query
+        name: received_to
+        type: string
+      - enum:
+        - pending
+        - confirmed
+        - ignored
+        in: query
+        name: reconciliation_status
+        type: string
+        x-enum-varnames:
+        - BankTransactionStatusPending
+        - BankTransactionStatusConfirmed
+        - BankTransactionStatusIgnored
+      - in: query
+        name: sort
+        type: string
+      - enum:
+        - published
+        - deleted
+        - archived
+        - suppressed
+        in: query
+        name: status
+        type: string
+        x-enum-varnames:
+        - StatusPublished
+        - StatusDeleted
+        - StatusArchived
+        - StatusSuppressed
+      - enum:
+        - all
+        - needs_review
+        - matched
+        - excluded
+        in: query
+        name: view
+        type: string
+        x-enum-varnames:
+        - PaymentViewAll
+        - PaymentViewNeedsReview
+        - PaymentViewMatched
+        - PaymentViewExcluded
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListBankTransactionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List transactions
+      tags:
+      - Transactions
   /usage-records/search:
     post:
       consumes:

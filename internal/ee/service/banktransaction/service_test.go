@@ -332,6 +332,42 @@ func (s *BankTransactionServiceSuite) TestIgnoreAndReopen() {
 }
 
 // ClassifyFile classifies every pending line of the file, across batches.
+// The reads behind the transactions list: a tab and its count, the summary, the imported files and a file's progress.
+func (s *BankTransactionServiceSuite) TestListAndImports() {
+	ctx := s.GetContext()
+	imported, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	_, err = s.svc.Ignore(ctx, imported.LineIDs[0], "processor payout")
+	s.Require().NoError(err)
+
+	filter := &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), View: types.PaymentViewNeedsReview}
+	lines, total, err := s.svc.List(ctx, filter)
+	s.Require().NoError(err)
+	s.Equal(len(imported.LineIDs)-1, total)
+	s.Len(lines, total)
+	summary, err := s.svc.Summary(ctx, filter)
+	s.Require().NoError(err)
+	s.Equal(total, summary.Counts[types.PaymentViewNeedsReview])
+	s.Equal(1, summary.Counts[types.PaymentViewExcluded])
+
+	_, _, err = s.svc.List(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), View: "everything"})
+	s.True(ierr.IsValidation(err), "%v", err)
+
+	files, count, err := s.svc.ListImports(ctx, types.NewDefaultQueryFilter())
+	s.Require().NoError(err)
+	s.Equal(1, count)
+	s.Equal(imported.FileSHA256, files[0].ContentSHA256)
+	progress, err := s.svc.ImportProgress(ctx, imported.FileSHA256)
+	s.Require().NoError(err)
+	s.Equal(len(imported.LineIDs), progress.Total)
+	_, err = s.svc.ImportProgress(ctx, "unknown")
+	s.True(ierr.IsNotFound(err), "%v", err)
+
+	got, err := s.svc.Get(ctx, imported.LineIDs[0])
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusIgnored, got.ReconciliationStatus)
+}
+
 func (s *BankTransactionServiceSuite) TestClassifyFile() {
 	ctx := s.GetContext()
 	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
