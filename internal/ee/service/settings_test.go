@@ -317,6 +317,20 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_BillingEntityConfigRejecte
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }
 
+func (s *SettingsServiceSuite) TestCommitmentsV2_LegacyFalseRequiresFreshOptOut() {
+	ctx := s.GetContext()
+	key := types.SettingKeyCommitmentsV2
+	s.storeSetting(ctx, key, map[string]any{"enabled": false})
+
+	current, err := s.service.GetSettingByKey(ctx, key)
+	s.Require().NoError(err)
+	s.Equal(true, current.Value["enabled"])
+
+	updated, err := s.update(s.service, ctx, key, map[string]any{"enabled": false})
+	s.Require().NoError(err)
+	s.Equal(false, updated.Value["enabled"])
+}
+
 // Validation still applies to the merged value: an invalid field sent on its
 // own is rejected.
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_InvalidFieldRejected() {
