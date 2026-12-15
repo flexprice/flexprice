@@ -50,7 +50,7 @@ A pattern is `candidate` after one or two real dismissals and `recurring` after 
 
 - `candidate`: codecov/patch below target on `tools/`, `scripts/` or generated code. The target is the repository default, not a coverage goal for that path; say so and name the tests that do cover the change.
 - `candidate`: a bot reports that a changed-lines gate (codelint, golangci-lint) misses a violation on a line the PR did not change. The gates are anchored to changed lines by design; the legacy violation goes to an issue, not this PR.
-- `candidate`: Trivy or another repo-wide scan fails on a dependency the PR did not touch. Fix it on `develop` in its own PR, then merge `develop` in.
+- `candidate`: Trivy or another repo-wide scan fails on a dependency the PR did not touch. Report it with the fixed version; the bump is its own PR, opened only when the developer asks, and this PR goes green once the base branch has it merged in.
 
 When a dismissal does not fit a pattern, or a pattern's disproof does not hold on this PR, it is not a dismissal.
 
