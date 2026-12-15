@@ -73,7 +73,6 @@ type InvoiceService interface {
 	// already applied to it. A no-op when there is no open draft.
 	VoidCycleDraft(ctx context.Context, sub *subscription.Subscription) error
 	GetPreviewInvoice(ctx context.Context, req dto.GetPreviewInvoiceRequest) (*dto.InvoiceResponse, error)
-	GetInternalPreviewInvoice(ctx context.Context, req dto.GetPreviewInvoiceRequest) (*dto.InvoiceResponse, error)
 	CreatePreviewInvoice(ctx context.Context, req dto.CreateInvoiceRequest) (*dto.InvoiceResponse, error)
 	GetCustomerInvoiceSummary(ctx context.Context, customerID string, currency string) (*dto.CustomerInvoiceSummary, error)
 	GetUnpaidInvoicesToBePaid(ctx context.Context, req dto.GetUnpaidInvoicesToBePaidRequest) (*dto.GetUnpaidInvoicesToBePaidResponse, error)
@@ -3215,81 +3214,6 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	}
 
 	s.Logger.Info(ctx, "prepared invoice request for preview", "invoice_request", invReq)
-
-	if req.HideZeroChargesLineItems {
-		invReq.LineItems = lo.Filter(invReq.LineItems, func(item dto.CreateInvoiceLineItemRequest, _ int) bool {
-			return !item.Amount.IsZero() || item.Metadata[metadataKeySubscriptionEntitlementGrantAllowance] != ""
-		})
-	}
-
-	// Create a draft invoice object for preview; ToInvoice does not resolve discounts or tax
-	inv, err := invReq.ToInvoice(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	// Coupons first: discounts apply before tax, and the tax step below reads inv.TotalDiscount.
-	couponApplications, err := s.applyPreviewCoupons(ctx, inv, invReq)
-	if err != nil {
-		return nil, err
-	}
-
-	// Coupons ran in the subscription's currency; a real invoice is fiat from here on,
-	// so tax is computed on the same amounts finalization would use.
-	if err := s.projectPreviewToFiat(ctx, inv); err != nil {
-		return nil, err
-	}
-
-	// Calculate, never apply: applying writes a tax_applied record per rate, and this
-	// invoice is never created.
-	taxes := s.previewTax(ctx, inv, invReq.PreparedTaxRates)
-
-	// Create preview response
-	response := dto.NewInvoiceResponse(inv)
-	response.WithTaxes(taxes)
-	if len(couponApplications) > 0 {
-		response.CouponApplications = couponApplications
-	}
-
-	// Get customer information
-	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
-	if err != nil {
-		return nil, err
-	}
-	response.WithCustomer(&dto.CustomerResponse{Customer: customer})
-
-	return response, nil
-}
-
-func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.GetPreviewInvoiceRequest) (*dto.InvoiceResponse, error) {
-	billingService := NewBillingService(s.ServiceParams)
-
-	sub, _, err := s.SubRepo.GetWithLineItems(ctx, req.SubscriptionID)
-	if err != nil {
-		return nil, err
-	}
-
-	if req.PeriodStart == nil {
-		req.PeriodStart = &sub.CurrentPeriodStart
-	}
-
-	if req.PeriodEnd == nil {
-		req.PeriodEnd = &sub.CurrentPeriodEnd
-	}
-
-	// Prepare invoice request using billing service with the internal preview reference point
-	invReq, err := billingService.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
-		Subscription:   sub,
-		PeriodStart:    *req.PeriodStart,
-		PeriodEnd:      *req.PeriodEnd,
-		ReferencePoint: types.ReferencePointInternalPreview,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	s.Logger.Info(ctx, "prepared invoice request for internal preview",
-		"invoice_request", invReq)
 
 	if req.HideZeroChargesLineItems {
 		invReq.LineItems = lo.Filter(invReq.LineItems, func(item dto.CreateInvoiceLineItemRequest, _ int) bool {

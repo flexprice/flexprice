@@ -292,7 +292,7 @@ func (r *flakyDeletionRequestRepo) MarkTerminal(
 }
 
 func (s *EventDeletionWindowSuite) ingestThroughTheRealWindow(eventID, externalCustomerID string, ts time.Time) error {
-	eventSvc := NewEventService(s.eventRepo, nil, s.publisher, s.GetLogger(), s.GetConfig(), nil, s.window(s.requestRepo))
+	eventSvc := NewEventService(s.eventRepo, nil, s.publisher, s.GetLogger(), s.GetConfig(), s.window(s.requestRepo))
 	return eventSvc.CreateEvent(s.GetContext(), &dto.IngestEventRequest{
 		EventID:            eventID,
 		ExternalCustomerID: externalCustomerID,
@@ -304,7 +304,7 @@ func (s *EventDeletionWindowSuite) ingestThroughTheRealWindow(eventID, externalC
 func (s *EventDeletionWindowSuite) bulkIngestThroughTheRealWindow(batched bool, reqs ...*dto.IngestEventRequest) error {
 	cfg := s.GetConfig()
 	cfg.Event.BulkPublishEnabled = batched
-	eventSvc := NewEventService(s.eventRepo, nil, s.publisher, s.GetLogger(), cfg, nil, s.window(s.requestRepo))
+	eventSvc := NewEventService(s.eventRepo, nil, s.publisher, s.GetLogger(), cfg, s.window(s.requestRepo))
 	return eventSvc.BulkCreateEvents(s.GetContext(), &dto.BulkIngestEventRequest{Events: reqs})
 }
 

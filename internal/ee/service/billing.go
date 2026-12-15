@@ -54,12 +54,6 @@ type BillingService interface {
 	// CalculateFixedCharges calculates all fixed charges for a subscription.
 	CalculateFixedCharges(ctx context.Context, params *dto.CalculateFixedChargesParams) (*dto.CalculateFixedChargesResult, error)
 
-	// CalculateUsageCharges calculates all usage-based charges.
-	CalculateUsageCharges(ctx context.Context, params *dto.CalculateUsageChargesParams) (*dto.CalculateUsageChargesResult, error)
-
-	// CalculateAllCharges calculates both fixed and usage charges.
-	CalculateAllCharges(ctx context.Context, params *dto.CalculateAllChargesParams) (*dto.BillingCalculationResult, error)
-
 	// PrepareSubscriptionInvoiceRequest prepares a complete invoice request for a subscription period
 	// using the reference point to determine which charges to include.
 	PrepareSubscriptionInvoiceRequest(ctx context.Context, params *dto.PrepareSubscriptionInvoiceRequestParams) (*dto.CreateInvoiceRequest, error)
@@ -69,9 +63,6 @@ type BillingService interface {
 
 	// FilterLineItemsToBeInvoiced filters the line items to be invoiced for the given period.
 	FilterLineItemsToBeInvoiced(ctx context.Context, params *dto.FilterLineItemsToBeInvoicedParams) ([]*subscription.SubscriptionLineItem, error)
-
-	// CalculateCharges calculates charges for the given line items and period.
-	CalculateCharges(ctx context.Context, params *dto.CalculateChargesParams) (*dto.BillingCalculationResult, error)
 
 	// CalculateMeterUsageCharges computes usage-based invoice line items from meter_usage.
 	// asOf is optional (variadic to stay additive for existing callers): pass a resolved
@@ -825,595 +816,6 @@ func FindMatchingLineItemPeriodForInvoice(in FindMatchingLineItemPeriodInput) (F
 	return FindMatchingLineItemPeriodResult{}, nil
 }
 
-func (s *billingService) CalculateUsageCharges(
-	ctx context.Context,
-	params *dto.CalculateUsageChargesParams,
-) (*dto.CalculateUsageChargesResult, error) {
-	if err := params.Validate(); err != nil {
-		return nil, err
-	}
-	sub := params.Subscription
-	usage := params.Usage
-	periodStart := params.PeriodStart
-	periodEnd := params.PeriodEnd
-
-	if usage == nil {
-		return &dto.CalculateUsageChargesResult{TotalAmount: decimal.Zero}, nil
-	}
-
-	usageCharges := make([]dto.CreateInvoiceLineItemRequest, 0)
-	totalUsageCost := decimal.Zero
-
-	// Use subscription service to get aggregated entitlements
-	subscriptionService := NewSubscriptionService(s.ServiceParams)
-	aggregatedEntitlements, err := subscriptionService.GetAggregatedSubscriptionEntitlements(ctx, sub.ID, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	// Map aggregated entitlements by meter ID for efficient lookup
-	entitlementsByMeterID := make(map[string]*dto.AggregatedEntitlement)
-	for _, feature := range aggregatedEntitlements.Features {
-		if feature.Feature != nil && types.FeatureType(feature.Feature.Type) == types.FeatureTypeMetered &&
-			feature.Feature.MeterID != "" && feature.Entitlement != nil {
-			entitlementsByMeterID[feature.Feature.MeterID] = feature.Entitlement
-		}
-	}
-
-	// Create price service once before processing charges
-	priceService := NewPriceService(s.ServiceParams)
-
-	// First collect all meter IDs from line items and charges
-	meterIDs := make([]string, 0)
-	for _, item := range sub.LineItems {
-		if item.PriceType == types.PRICE_TYPE_USAGE && item.MeterID != "" {
-			meterIDs = append(meterIDs, item.MeterID)
-		}
-	}
-	meterIDs = lo.Uniq(meterIDs)
-
-	// Fetch all meters at once (routes through per-id cache).
-	meters, err := s.MeterRepo.ListByIDs(ctx, meterIDs)
-	if err != nil {
-		return nil, err
-	}
-
-	// Create meter lookup map
-	meterMap := make(map[string]*meter.Meter)
-	for _, m := range meters {
-		meterMap[m.ID] = m
-	}
-
-	extCustomerIDsForUsage, err := subscriptionService.ExternalCustomerIDsForSubscription(ctx, sub)
-	if err != nil {
-		return nil, err
-	}
-	eventService := NewEventService(s.EventRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
-
-	commitments, err := s.newCommitmentLoader(
-		ctx, sub, periodStart, periodEnd, clock.Now(), rawChargesByLine(sub, usage), meterMap, "",
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	handledByCommitments := commitments.HandledLineIDs()
-
-	// filter out line items that are not active
-	for _, item := range sub.LineItems {
-		if item.PriceType != types.PRICE_TYPE_USAGE || handledByCommitments[item.ID] {
-			continue
-		}
-
-		// Find matching usage charges - may have multiple if there's overage
-		var matchingCharges []*dto.SubscriptionUsageByMetersResponse
-		for _, charge := range usage.Charges {
-			if charge.Price.ID == item.PriceID {
-				matchingCharges = append(matchingCharges, charge)
-			}
-		}
-
-		if len(matchingCharges) == 0 {
-			s.Logger.Debug(ctx, "no matching charge found for usage line item",
-				"subscription_id", sub.ID,
-				"line_item_id", item.ID,
-				"price_id", item.PriceID)
-			continue
-		}
-
-		// Process each matching charge individually (normal and overage charges)
-		for _, matchingCharge := range matchingCharges {
-			quantityForCalculation := matchingCharge.QuantityDecimal()
-			matchingEntitlement, entitlementOk := entitlementsByMeterID[item.MeterID]
-			var entitlementAdjustedQty *decimal.Decimal
-
-			// Get meter from pre-fetched map for bucketed meter checks
-			meter, meterOk := meterMap[item.MeterID]
-			if !meterOk {
-				return nil, ierr.NewError("meter not found").
-					WithHint(fmt.Sprintf("Meter with ID %s not found", item.MeterID)).
-					WithReportableDetails(map[string]interface{}{
-						"meter_id": item.MeterID,
-					}).
-					Mark(ierr.ErrNotFound)
-			}
-
-			// Handle bucketed meters (max or sum) - calculate cost using bucket values.
-			// Per-group tiered pricing only applies to max meters with group_by;
-			// sum meters don't use per-group pricing.
-			if matchingCharge.Price != nil && (price.IsBucketedMax(matchingCharge.Price, meter) || price.IsBucketedSum(matchingCharge.Price, meter)) {
-				hasGroupBy := price.BucketedGroupBy(matchingCharge.Price, meter) != ""
-				usageRequest := &dto.GetUsageByMeterRequest{
-					MeterID:             item.MeterID,
-					PriceID:             item.PriceID,
-					Price:               matchingCharge.Price,
-					ExternalCustomerIDs: extCustomerIDsForUsage,
-					StartTime:           item.GetPeriodStart(periodStart),
-					EndTime:             item.GetPeriodEnd(periodEnd),
-					WindowSize:          price.ResolveBucketSize(matchingCharge.Price, meter),
-					BillingAnchor:       &sub.BillingAnchor,
-					Filters:             meter.InclusionFilters(),
-					Meter:               meter,
-					Timezone:            sub.Timezone,
-				}
-				usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
-				if err != nil {
-					return nil, err
-				}
-
-				cost := calculateBucketedMeterCost(ctx, priceService, matchingCharge.Price, usageResult, hasGroupBy)
-				matchingCharge.SetAmountWithCurrencyPrecision(cost.Amount, matchingCharge.Price.Currency)
-				matchingCharge.SetQuantityDecimal(cost.Quantity)
-				quantityForCalculation = cost.Quantity
-			}
-
-			rawQtyBeforeEntitlement := quantityForCalculation
-
-			// Apply entitlement adjustments for bucketed meters.
-			// Bucketed meters price each bucket independently, so entitlements apply at the
-			// aggregate level (total quantity = sum of bucket maxes).
-			// For unlimited entitlements → zero cost. For usage-limited entitlements →
-			// reduce total quantity and recalculate with standard pricing.
-			if !matchingCharge.IsOverage && entitlementOk && matchingEntitlement.IsEnabled &&
-				(price.IsBucketedMax(matchingCharge.Price, meter) || price.IsBucketedSum(matchingCharge.Price, meter)) {
-				if matchingEntitlement.UsageLimit != nil {
-					usageAllowed := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-					adjustedQuantity := decimal.Max(quantityForCalculation.Sub(usageAllowed), decimal.Zero)
-					if !adjustedQuantity.Equal(quantityForCalculation) {
-						quantityForCalculation = adjustedQuantity
-						if matchingCharge.Price != nil {
-							adjustedAmount := priceService.CalculateCost(ctx, matchingCharge.Price, quantityForCalculation)
-							matchingCharge.SetAmountWithCurrencyPrecision(adjustedAmount, matchingCharge.Price.Currency)
-						}
-						adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
-						entitlementAdjustedQty = &adj
-					}
-				} else {
-					// Unlimited entitlement → zero cost
-					quantityForCalculation = decimal.Zero
-					matchingCharge.SetAmountDecimal(decimal.Zero)
-					entitlementAdjustedQty = lo.ToPtr(decimal.Max(rawQtyBeforeEntitlement, decimal.Zero))
-				}
-			}
-
-			// Apply entitlement adjustments for non-bucketed meters:
-			// 1. This is not an overage charge
-			// 2. There is a matching entitlement
-			// 3. The entitlement is enabled
-			// 4. This is not a bucketed meter (handled above)
-			if !matchingCharge.IsOverage && entitlementOk && matchingEntitlement.IsEnabled && !price.IsBucketedMax(matchingCharge.Price, meter) && !price.IsBucketedSum(matchingCharge.Price, meter) {
-				if matchingEntitlement.UsageLimit != nil {
-
-					// consider the usage reset period
-					// TODO: Support other reset periods i.e. weekly, yearly
-					// usage limit is set, so we decrement the usage quantity by the already entitled usage
-
-					// case 1 : when the usage reset period is billing period
-					if (matchingEntitlement.UsageResetPeriod) == types.EntitlementUsageResetPeriod(sub.BillingPeriod) {
-
-						usageAllowed := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						adjustedQuantity := matchingCharge.QuantityDecimal().Sub(usageAllowed)
-						quantityForCalculation = decimal.Max(adjustedQuantity, decimal.Zero)
-						adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-
-					} else if matchingEntitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY {
-
-						// case 2 : when the usage reset period is daily
-						// For daily reset periods, we need to fetch usage with daily window size
-						// and calculate overage per day, then sum the total overage
-
-						// Create usage request with daily window size
-						usageRequest := &dto.GetUsageByMeterRequest{
-							MeterID:             item.MeterID,
-							PriceID:             item.PriceID,
-							Price:               matchingCharge.Price,
-							ExternalCustomerIDs: extCustomerIDsForUsage,
-							StartTime:           item.GetPeriodStart(periodStart),
-							EndTime:             item.GetPeriodEnd(periodEnd),
-							WindowSize:          types.WindowSizeDay, // Use daily window size
-							Filters:             meter.InclusionFilters(),
-							Meter:               meter,
-							Timezone:            sub.Timezone,
-						}
-
-						// Get usage data with daily windows
-						usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
-						if err != nil {
-							return nil, err
-						}
-
-						// Calculate daily limit
-						dailyLimit := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						totalBillableQuantity := decimal.Zero
-
-						s.Logger.Debug(ctx, "calculating daily usage charges",
-							"subscription_id", sub.ID,
-							"line_item_id", item.ID,
-							"meter_id", item.MeterID,
-							"daily_limit", dailyLimit,
-							"num_daily_windows", len(usageResult.Results))
-
-						// Process each daily window
-						for _, dailyResult := range usageResult.Results {
-							dailyUsage := dailyResult.Value
-
-							// Calculate overage for this day: max(0, daily_usage - daily_limit)
-							dailyOverage := decimal.Max(decimal.Zero, dailyUsage.Sub(dailyLimit))
-
-							if dailyOverage.GreaterThan(decimal.Zero) {
-								// Add to total billable quantity
-								totalBillableQuantity = totalBillableQuantity.Add(dailyOverage)
-
-								s.Logger.Debug(ctx, "daily overage calculated",
-									"subscription_id", sub.ID,
-									"line_item_id", item.ID,
-									"date", dailyResult.WindowSize,
-									"daily_usage", dailyUsage,
-									"daily_limit", dailyLimit,
-									"daily_overage", dailyOverage)
-							}
-						}
-
-						// Use the total billable quantity for calculation
-						quantityForCalculation = totalBillableQuantity
-						adj := rawQtyBeforeEntitlement.Sub(totalBillableQuantity)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-
-					} else if matchingEntitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY {
-
-						// case 3 : when the usage reset period is monthly
-						// For monthly reset periods, we need to fetch usage with monthly window size
-						// and calculate overage per month, then sum the total overage
-
-						// Create usage request with monthly window size
-						usageRequest := &dto.GetUsageByMeterRequest{
-							MeterID:             item.MeterID,
-							PriceID:             item.PriceID,
-							Price:               matchingCharge.Price,
-							ExternalCustomerIDs: extCustomerIDsForUsage,
-							StartTime:           item.GetPeriodStart(periodStart),
-							EndTime:             item.GetPeriodEnd(periodEnd),
-							BillingAnchor:       &sub.BillingAnchor,
-							WindowSize:          types.WindowSizeMonth, // Use monthly window size
-							Filters:             meter.InclusionFilters(),
-							Meter:               meter,
-							Timezone:            sub.Timezone,
-						}
-
-						// Get usage data with monthly windows
-						usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
-						if err != nil {
-							return nil, err
-						}
-
-						// Calculate monthly limit
-						monthlyLimit := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						totalBillableQuantity := decimal.Zero
-
-						s.Logger.Debug(ctx, "calculating monthly usage charges",
-							"subscription_id", sub.ID,
-							"line_item_id", item.ID,
-							"meter_id", item.MeterID,
-							"monthly_limit", monthlyLimit,
-							"num_monthly_windows", len(usageResult.Results))
-
-						// Process each monthly window
-						for _, monthlyResult := range usageResult.Results {
-							monthlyUsage := monthlyResult.Value
-
-							// Calculate overage for this month: max(0, monthly_usage - monthly_limit)
-							monthlyOverage := decimal.Max(decimal.Zero, monthlyUsage.Sub(monthlyLimit))
-
-							if monthlyOverage.GreaterThan(decimal.Zero) {
-								// Add to total billable quantity
-								totalBillableQuantity = totalBillableQuantity.Add(monthlyOverage)
-
-								s.Logger.Debug(ctx, "monthly overage calculated",
-									"subscription_id", sub.ID,
-									"line_item_id", item.ID,
-									"month", monthlyResult.WindowSize,
-									"monthly_usage", monthlyUsage,
-									"monthly_limit", monthlyLimit,
-									"monthly_overage", monthlyOverage)
-							}
-						}
-
-						// Use the total billable quantity for calculation
-						quantityForCalculation = totalBillableQuantity
-						adj := rawQtyBeforeEntitlement.Sub(totalBillableQuantity)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-
-					} else if matchingEntitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER {
-						// Calculate usage for never reset entitlements using helper function
-						usageAllowed := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						quantityForCalculation, err = s.calculateNeverResetUsage(ctx, sub, item, extCustomerIDsForUsage, eventService, periodStart, periodEnd, usageAllowed)
-						if err != nil {
-							return nil, err
-						}
-						adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-					} else {
-						usageAllowed := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						adjustedQuantity := matchingCharge.QuantityDecimal().Sub(usageAllowed)
-						quantityForCalculation = decimal.Max(adjustedQuantity, decimal.Zero)
-						adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-					}
-
-					// Recalculate the amount based on the adjusted quantity (only for non-bucketed meters)
-					if matchingCharge.Price != nil {
-						// For regular pricing, use standard cost calculation
-						adjustedAmount := priceService.CalculateCost(ctx, matchingCharge.Price, quantityForCalculation)
-						matchingCharge.SetAmountDecimal(adjustedAmount)
-					}
-				} else {
-					// unlimited usage allowed, so we set the usage quantity for calculation to 0
-					quantityForCalculation = decimal.Zero
-					matchingCharge.SetAmountDecimal(decimal.Zero)
-					entitlementAdjustedQty = lo.ToPtr(decimal.Max(rawQtyBeforeEntitlement, decimal.Zero))
-				}
-			}
-			// For all other cases (no entitlement, disabled entitlement, or overage),
-			// use the full quantity and calculate the amount normally
-
-			// Add the amount to total usage cost
-			lineItemAmount := matchingCharge.AmountDecimal()
-
-			// Store commitment info separately
-			var commitmentInfo *types.CommitmentInfo
-
-			// Apply line-item commitment if configured
-			// Line item commitment takes precedence over subscription-level commitment
-			if item.HasAnyCommitment() {
-				// Defensive check: skip commitment application if Price is nil
-				if matchingCharge.Price == nil {
-					s.Logger.Debug(ctx, "skipping commitment application due to missing price",
-						"subscription_id", sub.ID,
-						"line_item_id", item.ID,
-						"price_id", item.PriceID)
-				} else {
-					commitmentCalc := newCommitmentCalculator(s.Logger, priceService)
-
-					// Check if this is window-based commitment
-					if item.CommitmentWindowed {
-						// For window commitment, we need bucketed values
-						// Get meter to access bucket configuration
-						meter, ok := meterMap[item.MeterID]
-						if !ok {
-							return nil, ierr.NewError("meter not found for window commitment").
-								WithHint(fmt.Sprintf("Meter with ID %s not found", item.MeterID)).
-								WithReportableDetails(map[string]interface{}{
-									"meter_id":     item.MeterID,
-									"line_item_id": item.ID,
-								}).
-								Mark(ierr.ErrNotFound)
-						}
-
-						// Fetch bucketed usage values
-						usageRequest := &dto.GetUsageByMeterRequest{
-							MeterID:             item.MeterID,
-							PriceID:             item.PriceID,
-							Price:               matchingCharge.Price,
-							ExternalCustomerIDs: extCustomerIDsForUsage,
-							StartTime:           item.GetPeriodStart(periodStart),
-							EndTime:             item.GetPeriodEnd(periodEnd),
-							WindowSize:          price.ResolveBucketSize(matchingCharge.Price, meter),
-							BillingAnchor:       &sub.BillingAnchor,
-							Meter:               meter,
-							Filters:             meter.InclusionFilters(),
-							Timezone:            sub.Timezone,
-						}
-
-						usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
-						if err != nil {
-							return nil, err
-						}
-
-						bucketedValues, bucketStarts := s.fillBucketedValuesForWindowedCommitment(
-							item,
-							usageResult,
-							item.GetPeriodStart(periodStart),
-							item.GetPeriodEnd(periodEnd),
-							price.ResolveBucketSize(matchingCharge.Price, meter),
-							&sub.BillingAnchor,
-							meter.Aggregation.Type,
-						)
-
-						// Apply window-based commitment
-						adjustedAmount, info, err := commitmentCalc.applyWindowCommitmentToLineItem(
-							ctx, item, bucketedValues, bucketStarts, matchingCharge.Price)
-						if err != nil {
-							return nil, err
-						}
-
-						lineItemAmount = adjustedAmount
-						matchingCharge.SetAmountDecimal(adjustedAmount)
-						commitmentInfo = info
-					} else {
-						// Non-window commitment: apply to aggregated usage cost
-						adjustedAmount, info, err := commitmentCalc.applyCommitmentToLineItem(
-							ctx, item, lineItemAmount, matchingCharge.Price)
-						if err != nil {
-							return nil, err
-						}
-
-						lineItemAmount = adjustedAmount
-						matchingCharge.SetAmountDecimal(adjustedAmount)
-						commitmentInfo = info
-					}
-				}
-			}
-
-			// Round line item amount to currency precision before creating invoice line item
-			// This ensures all line items use proper currency precision from the start
-			// Example: $10.278798 → $10.28 for USD (2 decimals), ¥1023.45 → ¥1023 for JPY (0 decimals)
-			roundedLineItemAmount := types.RoundToCurrencyPrecision(lineItemAmount, sub.Currency)
-
-			// Add rounded amount to total to ensure subtotal = sum of rounded line items
-			totalUsageCost = totalUsageCost.Add(roundedLineItemAmount)
-
-			// Create metadata for the line item, including overage information if applicable
-			metadata := types.Metadata{
-				"description": fmt.Sprintf("%s (Usage Charge)", item.DisplayName),
-			}
-
-			displayName := lo.ToPtr(item.DisplayName)
-
-			// Add overage specific information
-			if matchingCharge.IsOverage {
-				metadata[types.MetadataKeyIsOverage] = types.MetadataValueTrue
-				metadata[types.MetadataKeyOverageFactor] = fmt.Sprintf("%v", matchingCharge.OverageFactor)
-				metadata["description"] = fmt.Sprintf("%s (Overage Charge)", item.DisplayName)
-				displayName = lo.ToPtr(fmt.Sprintf("%s (Overage)", item.DisplayName))
-			}
-
-			// Add usage reset period metadata if entitlement has daily, monthly, or never reset
-			if !matchingCharge.IsOverage && entitlementOk && matchingEntitlement.IsEnabled {
-				switch matchingEntitlement.UsageResetPeriod {
-				case types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY:
-					metadata[types.MetadataKeyUsageResetPeriod] = "daily"
-				case types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY:
-					metadata[types.MetadataKeyUsageResetPeriod] = "monthly"
-				case types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER:
-					metadata[types.MetadataKeyUsageResetPeriod] = "never"
-				}
-			}
-
-			s.Logger.Debug(ctx, "usage charges for line item",
-				"amount", matchingCharge.Amount,
-				"quantity", matchingCharge.Quantity,
-				"is_overage", matchingCharge.IsOverage,
-				"subscription_id", sub.ID,
-				"line_item_id", item.ID,
-				"price_id", item.PriceID)
-
-			// Calculate price unit amount if price unit is available
-			var priceUnitAmount decimal.Decimal
-			if item.PriceUnit != nil {
-				priceUnit, err := s.PriceUnitRepo.GetByCode(ctx, lo.FromPtr(item.PriceUnit))
-				if err != nil {
-					s.Logger.Info(context.Background(), "failed to get price unit",
-						"error", err,
-						"price_unit", lo.FromPtr(item.PriceUnit),
-						"amount", lineItemAmount)
-					continue
-				}
-				convertedAmount, err := priceunit.ConvertToPriceUnitAmount(ctx, lineItemAmount, priceUnit.ConversionRate, priceUnit.BaseCurrency)
-				if err != nil {
-					s.Logger.Info(context.Background(), "failed to convert amount to price unit",
-						"error", err,
-						"price_unit", lo.FromPtr(item.PriceUnit),
-						"amount", lineItemAmount)
-					continue
-				}
-				priceUnitAmount = convertedAmount
-			}
-
-			usageCharges = append(usageCharges, dto.CreateInvoiceLineItemRequest{
-				EntityID:                    lo.ToPtr(item.EntityID),
-				EntityType:                  lo.ToPtr(string(item.EntityType)),
-				PlanDisplayName:             lo.ToPtr(item.PlanDisplayName),
-				PriceType:                   lo.ToPtr(string(item.PriceType)),
-				PriceID:                     lo.ToPtr(item.PriceID),
-				MeterID:                     lo.ToPtr(item.MeterID),
-				MeterDisplayName:            lo.ToPtr(item.MeterDisplayName),
-				PriceUnit:                   item.PriceUnit,
-				PriceUnitAmount:             lo.ToPtr(priceUnitAmount),
-				DisplayName:                 displayName,
-				Amount:                      roundedLineItemAmount,
-				Quantity:                    quantityForCalculation,
-				PeriodStart:                 lo.ToPtr(item.GetPeriodStart(periodStart)),
-				PeriodEnd:                   lo.ToPtr(item.GetPeriodEnd(periodEnd)),
-				SubscriptionLineItemID:      lo.ToPtr(item.ID),
-				Metadata:                    metadata,
-				CommitmentInfo:              commitmentInfo,
-				AdjustedEntitlementQuantity: entitlementAdjustedQty,
-			})
-		}
-	}
-
-	// Add commitment true-up line item if there's remaining commitment
-	commitmentAmount := lo.FromPtr(sub.CommitmentAmount)
-	overageFactor := lo.FromPtr(sub.OverageFactor)
-	hasCommitment := commitmentAmount.GreaterThan(decimal.Zero) && overageFactor.GreaterThan(decimal.NewFromInt(1))
-
-	if hasCommitment {
-		// If there's overage, commitment is fully utilized, so no true-up needed
-		if !usage.HasOverage && sub.EnableTrueUp {
-			remainingCommitment := s.calculateRemainingCommitment(usage, commitmentAmount)
-
-			if remainingCommitment.GreaterThan(decimal.Zero) {
-				// Get plan display name from line items
-				planDisplayName := ""
-				for _, item := range sub.LineItems {
-					if item.PlanDisplayName != "" {
-						planDisplayName = item.PlanDisplayName
-						break
-					}
-				}
-				// Round remaining commitment to currency precision (2 decimal places for most currencies)
-				precision := types.GetCurrencyPrecision(sub.Currency)
-				roundedRemainingCommitment := remainingCommitment.Round(precision)
-				commitmentUtilized := commitmentAmount.Sub(roundedRemainingCommitment)
-				trueUpLineItem := dto.CreateInvoiceLineItemRequest{
-					EntityID:        lo.ToPtr(sub.PlanID),
-					EntityType:      lo.ToPtr(string(types.SubscriptionLineItemEntityTypePlan)),
-					PriceType:       lo.ToPtr(string(types.PRICE_TYPE_FIXED)),
-					PlanDisplayName: lo.ToPtr(planDisplayName),
-					DisplayName:     lo.ToPtr(fmt.Sprintf("%s True Up", planDisplayName)), // Plan display name with true up suffix
-					Amount:          roundedRemainingCommitment,
-					Quantity:        decimal.NewFromInt(1),
-					PeriodStart:     &periodStart,
-					PeriodEnd:       &periodEnd,
-					PriceID:         lo.ToPtr(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)),
-					Metadata: types.Metadata{
-						types.MetadataKeyIsCommitmentTrueup: types.MetadataValueTrue,
-						"description":                       "Remaining commitment amount for billing period",
-						types.MetadataKeyCommitmentAmount:   commitmentAmount.String(),
-						types.MetadataKeyCommitmentUtilized: commitmentUtilized.String(),
-					},
-				}
-
-				usageCharges = append(usageCharges, trueUpLineItem)
-				totalUsageCost = totalUsageCost.Add(roundedRemainingCommitment)
-			}
-		}
-	}
-
-	if len(handledByCommitments) > 0 {
-		commitmentLines, commitmentTotal, err := commitments.BillingLines(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		usageCharges = append(usageCharges, commitmentLines...)
-		totalUsageCost = totalUsageCost.Add(commitmentTotal)
-	}
-
-	return &dto.CalculateUsageChargesResult{LineItems: usageCharges, TotalAmount: totalUsageCost}, nil
-}
-
 // getCumulativePriorBaseFromInvoices derives total_prior_base from prior invoice line items
 // for subscriptions with cumulative commitment. Returns (totalPriorBase, hasPriorInvoices).
 // When hasPriorInvoices is false, caller should use existing per-period logic.
@@ -1564,46 +966,6 @@ func (s *billingService) fillBucketedValuesForWindowedCommitment(
 		}
 	}
 	return bucketedValues, bucketStarts
-}
-
-func (s *billingService) CalculateAllCharges(
-	ctx context.Context,
-	params *dto.CalculateAllChargesParams,
-) (*dto.BillingCalculationResult, error) {
-	if err := params.Validate(); err != nil {
-		return nil, err
-	}
-	sub := params.Subscription
-	usage := params.Usage
-	periodStart := params.PeriodStart
-	periodEnd := params.PeriodEnd
-
-	fixedResult, err := s.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{
-		Subscription:                   sub,
-		PeriodStart:                    periodStart,
-		PeriodEnd:                      periodEnd,
-		OpeningInvoiceAdjustmentAmount: params.OpeningInvoiceAdjustmentAmount,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	usageResult, err := s.CalculateUsageCharges(ctx, &dto.CalculateUsageChargesParams{
-		Subscription: sub,
-		Usage:        usage,
-		PeriodStart:  periodStart,
-		PeriodEnd:    periodEnd,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return &dto.BillingCalculationResult{
-		FixedCharges: fixedResult.LineItems,
-		UsageCharges: usageResult.LineItems,
-		TotalAmount:  fixedResult.TotalAmount.Add(usageResult.TotalAmount),
-		Currency:     sub.Currency,
-	}, nil
 }
 
 // use the attached price without an additional per-item DB call.
@@ -1762,16 +1124,21 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 			return zeroAmountInvoice, nil
 		}
 
-		calculationResult, err = s.CalculateCharges(ctx, &dto.CalculateChargesParams{
-			Subscription:                   sub,
-			LineItems:                      advanceLineItems,
+		filteredSub := *sub
+		filteredSub.LineItems = advanceLineItems
+		fixedResult, err := s.CalculateFixedCharges(ctx, &dto.CalculateFixedChargesParams{
+			Subscription:                   &filteredSub,
 			PeriodStart:                    periodStart,
 			PeriodEnd:                      periodEnd,
-			IncludeUsage:                   false, // No usage for advance
 			OpeningInvoiceAdjustmentAmount: params.OpeningInvoiceAdjustmentAmount,
 		})
 		if err != nil {
 			return nil, err
+		}
+		calculationResult = &dto.BillingCalculationResult{
+			FixedCharges: fixedResult.LineItems,
+			TotalAmount:  fixedResult.TotalAmount,
+			Currency:     sub.Currency,
 		}
 
 	case types.ReferencePointPeriodEnd:
@@ -1807,8 +1174,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 			return s.mergeGroupedInvoicingChildren(ctx, sub, zeroAmountInvoice, periodStart, periodEnd, referencePoint)
 		}
 
-		// For current period arrear charges (meter_usage path when enabled for
-		// cumulative commitment support; falls back to raw-events CalculateCharges otherwise)
+		// For current period arrear charges (meter_usage path).
 		arrearResult, err := s.calculateMeterUsageCharges(
 			ctx,
 			types.UsageSourceInvoiceCreation,
@@ -1882,44 +1248,6 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 			&asOf,
 			nil,
 		)
-		if err != nil {
-			return nil, err
-		}
-
-		// Combine results
-		calculationResult = &dto.BillingCalculationResult{
-			FixedCharges: append(arrearResult.FixedCharges, advanceResult.FixedCharges...),
-			UsageCharges: arrearResult.UsageCharges, // Only arrear has usage
-			TotalAmount:  arrearResult.TotalAmount.Add(advanceResult.TotalAmount),
-			Currency:     sub.Currency,
-		}
-
-		metadata[types.MetadataKeyIsPreview] = types.MetadataValueTrue
-
-	case types.ReferencePointInternalPreview:
-		// Same as ReferencePointPreview but uses CalculateCharges (regular usage path)
-		// instead of calculateMeterUsageCharges (ClickHouse FINAL meter_usage path).
-
-		// For current period arrear charges
-		arrearResult, err := s.CalculateCharges(ctx, &dto.CalculateChargesParams{
-			Subscription: sub,
-			LineItems:    classification.CurrentPeriodArrear,
-			PeriodStart:  periodStart,
-			PeriodEnd:    periodEnd,
-			IncludeUsage: classification.HasUsageCharges, // Include usage for arrear
-		})
-		if err != nil {
-			return nil, err
-		}
-
-		// For next period advance charges
-		advanceResult, err := s.CalculateCharges(ctx, &dto.CalculateChargesParams{
-			Subscription: sub,
-			LineItems:    classification.NextPeriodAdvance,
-			PeriodStart:  nextPeriodStart,
-			PeriodEnd:    nextPeriodEnd,
-			IncludeUsage: false, // No usage for advance
-		})
 		if err != nil {
 			return nil, err
 		}
@@ -2316,49 +1644,6 @@ func (s *billingService) FilterLineItemsToBeInvoiced(
 		"filtered_line_items", len(filteredLineItems))
 
 	return filteredLineItems, nil
-}
-
-func (s *billingService) CalculateCharges(
-	ctx context.Context,
-	params *dto.CalculateChargesParams,
-) (*dto.BillingCalculationResult, error) {
-	if err := params.Validate(); err != nil {
-		return nil, err
-	}
-	sub := params.Subscription
-	lineItems := params.LineItems
-	periodStart := params.PeriodStart
-	periodEnd := params.PeriodEnd
-	includeUsage := params.IncludeUsage
-
-	// Create a filtered subscription with only the specified line items
-	filteredSub := *sub
-	filteredSub.LineItems = lineItems
-
-	// Get usage data if needed
-	var usage *dto.GetUsageBySubscriptionResponse
-	var err error
-
-	if includeUsage {
-		subscriptionService := NewSubscriptionService(s.ServiceParams)
-		usage, err = subscriptionService.GetUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
-			SubscriptionID: sub.ID,
-			StartTime:      periodStart,
-			EndTime:        periodEnd,
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// Calculate charges
-	return s.CalculateAllCharges(ctx, &dto.CalculateAllChargesParams{
-		Subscription:                   &filteredSub,
-		Usage:                          usage,
-		PeriodStart:                    periodStart,
-		PeriodEnd:                      periodEnd,
-		OpeningInvoiceAdjustmentAmount: params.OpeningInvoiceAdjustmentAmount,
-	})
 }
 
 // SumUsageAmountForSubscription is a thin public wrapper over
@@ -3136,7 +2421,6 @@ func (s *billingService) GetCustomerUsageSummary(ctx context.Context, customerID
 		return nil, err
 	}
 	subscriptionService := NewSubscriptionService(s.ServiceParams)
-	eventService := NewEventService(s.EventRepo, s.MeterRepo, s.EventPublisher, s.Logger, s.Config, s.TracingSvc, nil)
 
 	// get customer
 	customer, err := s.CustomerRepo.Get(ctx, customerID)
@@ -3187,13 +2471,17 @@ func (s *billingService) GetCustomerUsageSummary(ctx context.Context, customerID
 	featureMeterMap := make(map[string]string) // feature ID -> meter ID
 	featureUsageResetPeriodMap := make(map[string]types.EntitlementUsageResetPeriod)
 
-	// Collect unique subscription IDs and build feature maps
+	// Collect unique subscription IDs and meter IDs and build feature maps
 	subscriptionIDs := make([]string, 0)
+	meterIDs := make([]string, 0)
 	for _, feature := range entitlements.Features {
 		usageByFeature[feature.Feature.ID] = decimal.Zero
 		meterFeatureMap[feature.Feature.MeterID] = feature.Feature.ID
 		featureMeterMap[feature.Feature.ID] = feature.Feature.MeterID
 		featureUsageResetPeriodMap[feature.Feature.ID] = feature.Entitlement.UsageResetPeriod
+		if feature.Feature.MeterID != "" {
+			meterIDs = append(meterIDs, feature.Feature.MeterID)
+		}
 
 		// Map feature to its subscription (use first source)
 		if len(feature.Sources) > 0 {
@@ -3201,6 +2489,18 @@ func (s *billingService) GetCustomerUsageSummary(ctx context.Context, customerID
 		}
 	}
 	subscriptionIDs = lo.Uniq(subscriptionIDs)
+	meterIDs = lo.Uniq(meterIDs)
+
+	metersByID := make(map[string]*meter.Meter, len(meterIDs))
+	if len(meterIDs) > 0 {
+		loadedMeters, err := s.MeterRepo.ListByIDs(ctx, meterIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range loadedMeters {
+			metersByID[m.ID] = m
+		}
+	}
 
 	// Fetch all subscriptions at once
 	for _, subscriptionID := range subscriptionIDs {
@@ -3247,169 +2547,54 @@ func (s *billingService) GetCustomerUsageSummary(ctx context.Context, customerID
 
 		// Process usage data for features that have charges
 		for _, charge := range usage.Charges {
-			if featureID, ok := meterFeatureMap[charge.MeterID]; ok {
-				resetPeriod := featureUsageResetPeriodMap[featureID]
-				if resetPeriod.String() == sub.BillingPeriod.String() {
-					currentUsage := usageByFeature[featureID]
-					usageByFeature[featureID] = currentUsage.Add(charge.QuantityDecimal())
-				} else if resetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY {
-					// Handle daily reset features: get today's usage from daily windows
-					meterID := featureMeterMap[featureID]
-					// Create usage request with daily window size for current billing period
-					usageRequest := &dto.GetUsageByMeterRequest{
-						MeterID:             meterID,
-						ExternalCustomerIDs: extCustomerIDsForMeter,
-						StartTime:           sub.CurrentPeriodStart,
-						EndTime:             sub.CurrentPeriodEnd,
-						WindowSize:          types.WindowSizeDay,
-						Timezone:            sub.Timezone,
-					}
-
-					// Get usage data with daily windows
-					usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
-					if err != nil {
-						s.Logger.Info(ctx, "failed to get daily usage for feature",
-							"feature_id", featureID,
-							"meter_id", meterID,
-							"subscription_id", subscriptionID,
-							"error", err)
-						continue
-					}
-
-					// Pick the last bucket (today's usage) if available
-					dailyUsage := decimal.Zero
-					usageLoc := time.UTC
-					if sub.Timezone != "" && sub.Timezone != types.DefaultTimezone {
-						if loc, err := time.LoadLocation(sub.Timezone); err == nil {
-							usageLoc = loc
-						}
-					}
-					today := clock.Now().In(usageLoc)
-					todayStart := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, today.Location())
-
-					todayEnd := todayStart.AddDate(0, 0, 1)
-					if len(usageResult.Results) > 0 {
-						lastBucket := usageResult.Results[len(usageResult.Results)-1]
-						// check if last bucket is today's usage
-						if (lastBucket.WindowSize.After(todayStart) || lastBucket.WindowSize.Equal(todayStart)) && lastBucket.WindowSize.Before(todayEnd) {
-							dailyUsage = lastBucket.Value
-						}
-
-						s.Logger.Debug(ctx, "using daily usage for feature summary",
-							"customer_id", customerID,
-							"external_customer_id", customer.ExternalID,
-							"feature_id", featureID,
-							"meter_id", meterID,
-							"subscription_id", subscriptionID,
-							"today_usage", dailyUsage,
-							"today_start", todayStart,
-							"today_end", todayEnd,
-							"last_bucket", lastBucket.WindowSize,
-							"last_bucket_value", lastBucket.Value,
-							"total_daily_windows", len(usageResult.Results))
-					}
-					usageByFeature[featureID] = dailyUsage
-				} else if resetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY {
-					// Handle monthly reset features: get current month's usage from monthly windows
-					meterID := featureMeterMap[featureID]
-
-					// Create usage request for current month with monthly window size
-					usageRequest := &dto.GetUsageByMeterRequest{
-						MeterID:             meterID,
-						ExternalCustomerIDs: extCustomerIDsForMeter,
-						StartTime:           sub.CurrentPeriodStart,
-						EndTime:             sub.CurrentPeriodEnd,
-						WindowSize:          types.WindowSizeMonth,
-						BillingAnchor:       &sub.BillingAnchor,
-						Timezone:            sub.Timezone,
-					}
-
-					// Get usage data for current month
-					usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
-					if err != nil {
-						s.Logger.Info(ctx, "failed to get monthly usage for feature",
-							"feature_id", featureID,
-							"meter_id", meterID,
-							"subscription_id", subscriptionID,
-							"error", err)
-						continue
-					}
-
-					// Get the current month's usage (last bucket if available)
-					monthlyUsage := decimal.Zero
-					usageLoc2 := time.UTC
-					if sub.Timezone != "" && sub.Timezone != types.DefaultTimezone {
-						if loc, err := time.LoadLocation(sub.Timezone); err == nil {
-							usageLoc2 = loc
-						}
-					}
-					currentTime := clock.Now().In(usageLoc2)
-					if len(usageResult.Results) > 0 {
-						// Find the current month's bucket
-						for _, result := range usageResult.Results {
-							windowStart := result.WindowSize
-							// Calculate window end (next month's start)
-							windowEnd := windowStart.AddDate(0, 1, 0)
-							// TODO : critical think of cliff cases here ex 28th feb of a leap year adding 1 month
-							// will miss factoring in the 29th feb from this bucket
-							// TODO : move this all to flexprice calculated buckets logics upfront
-							// rather than relying on clickhouse calculated window sizes
-
-							// Check if current time falls within this window
-							if (currentTime.Equal(windowStart) || currentTime.After(windowStart)) && currentTime.Before(windowEnd) {
-								monthlyUsage = result.Value
-								break
-							}
-						}
-					}
-
-					s.Logger.Debug(ctx, "using monthly usage for feature summary",
-						"customer_id", customerID,
-						"external_customer_id", customer.ExternalID,
-						"feature_id", featureID,
-						"meter_id", meterID,
-						"subscription_id", subscriptionID,
-						"current_time", currentTime,
-						"monthly_usage", monthlyUsage)
-
-					usageByFeature[featureID] = monthlyUsage
-				} else if resetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER {
-					// Handle never reset features: get cumulative usage from subscription start
-					meterID := featureMeterMap[featureID]
-
-					// For never reset features, calculate cumulative usage from subscription start to current period end
-					// This maintains consistency with the billing logic
-					totalUsageRequest := &dto.GetUsageByMeterRequest{
-						MeterID:             meterID,
-						ExternalCustomerIDs: extCustomerIDsForMeter,
-						StartTime:           sub.StartDate,
-						EndTime:             sub.CurrentPeriodEnd,
-					}
-
-					totalUsageResult, err := eventService.GetUsageByMeter(ctx, totalUsageRequest)
-					if err != nil {
-						s.Logger.Info(ctx, "failed to get total usage for never reset feature",
-							"feature_id", featureID,
-							"meter_id", meterID,
-							"subscription_id", subscriptionID,
-							"error", err)
-						continue
-					}
-
-					// Calculate total cumulative usage from subscription start
-					usageByFeature[featureID] = totalUsageResult.Value
-
-					s.Logger.Debug(ctx, "using cumulative usage for never reset feature summary",
-						"customer_id", customerID,
-						"external_customer_id", customer.ExternalID,
-						"feature_id", featureID,
-						"meter_id", meterID,
-						"subscription_id", subscriptionID,
-						"subscription_start", sub.StartDate,
-						"current_period_end", sub.CurrentPeriodEnd,
-						"total_cumulative_usage", totalUsageResult.Value)
-				}
+			featureID, ok := meterFeatureMap[charge.MeterID]
+			if !ok {
+				continue
 			}
+
+			resetPeriod := featureUsageResetPeriodMap[featureID]
+			if resetPeriod.String() == sub.BillingPeriod.String() {
+				usageByFeature[featureID] = usageByFeature[featureID].Add(charge.QuantityDecimal())
+				continue
+			}
+
+			if resetPeriod != types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY &&
+				resetPeriod != types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY &&
+				resetPeriod != types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER {
+				continue
+			}
+
+			meterID := featureMeterMap[featureID]
+			m := metersByID[meterID]
+			if m == nil {
+				s.Logger.Info(ctx, "meter not found for entitlement usage summary",
+					"feature_id", featureID,
+					"meter_id", meterID,
+					"subscription_id", subscriptionID)
+				continue
+			}
+
+			resetUsage, err := s.usageForResetPeriod(ctx, sub, m, resetPeriod, extCustomerIDsForMeter)
+			if err != nil {
+				s.Logger.Info(ctx, "failed to get reset-period usage for feature",
+					"feature_id", featureID,
+					"meter_id", meterID,
+					"reset_period", resetPeriod,
+					"subscription_id", subscriptionID,
+					"error", err)
+				continue
+			}
+
+			s.Logger.Debug(ctx, "using meter_usage for reset-period feature summary",
+				"customer_id", customerID,
+				"external_customer_id", customer.ExternalID,
+				"feature_id", featureID,
+				"meter_id", meterID,
+				"reset_period", resetPeriod,
+				"subscription_id", subscriptionID,
+				"usage", resetUsage)
+
+			usageByFeature[featureID] = resetUsage
 		}
 	}
 
@@ -3586,95 +2771,6 @@ func (s *billingService) getUsagePercent(usage decimal.Decimal, limit *int64) de
 	}
 
 	return usage.Div(decimal.NewFromInt(*limit))
-}
-
-// calculateNeverResetUsage calculates billable usage for never reset entitlements with line item lifecycle awareness
-// This function is optimized for period-end billing scenarios where we need to calculate cumulative usage
-// that respects line item boundaries and lifecycle states.
-//
-// Never Reset Entitlement Logic:
-// - Usage accumulates from subscription start date and never resets
-// - Respects line item lifecycle: active, expired, or future states
-// - Only bills for the intersection of line item active period and billing period
-// - Handles line item transitions gracefully (similar to plan sync logic)
-//
-// Calculation Method:
-// - totalUsage: From subscription start to line item period end
-// - previousPeriodUsage: From subscription start to line item period start
-// - billableQuantity: totalUsage - previousPeriodUsage - usageAllowed
-// - Ensures billable quantity is never negative (max with zero)
-func (s *billingService) calculateNeverResetUsage(
-	ctx context.Context,
-	sub *subscription.Subscription,
-	item *subscription.SubscriptionLineItem,
-	externalCustomerIDs []string,
-	eventService EventService,
-	periodStart,
-	periodEnd time.Time,
-	usageAllowed decimal.Decimal,
-) (decimal.Decimal, error) {
-
-	// Calculate line item period boundaries
-	lineItemPeriodStart := item.GetPeriodStart(periodStart)
-	lineItemPeriodEnd := item.GetPeriodEnd(periodEnd)
-
-	// For never reset entitlements, calculate cumulative usage from subscription start
-	// This maintains the "never reset" behavior while respecting line item boundaries
-
-	// Get total cumulative usage from subscription start to line item period end
-	totalUsageRequest := &dto.GetUsageByMeterRequest{
-		MeterID:             item.MeterID,
-		PriceID:             item.PriceID,
-		ExternalCustomerIDs: externalCustomerIDs,
-		StartTime:           sub.StartDate,
-		EndTime:             lineItemPeriodEnd,
-		BillingAnchor:       &sub.BillingAnchor,
-	}
-
-	totalUsageResult, err := eventService.GetUsageByMeter(ctx, totalUsageRequest)
-	if err != nil {
-		return decimal.Zero, err
-	}
-
-	// Get cumulative usage from subscription start to line item period start
-	// This represents usage that was already billed in previous periods
-	previousPeriodUsageRequest := &dto.GetUsageByMeterRequest{
-		MeterID:             item.MeterID,
-		PriceID:             item.PriceID,
-		ExternalCustomerIDs: externalCustomerIDs,
-		StartTime:           sub.StartDate,
-		EndTime:             lineItemPeriodStart,
-	}
-
-	previousPeriodUsageResult, err := eventService.GetUsageByMeter(ctx, previousPeriodUsageRequest)
-	if err != nil {
-		return decimal.Zero, err
-	}
-
-	// Calculate cumulative usage totals
-	totalUsage := totalUsageResult.Value
-	previousPeriodUsage := previousPeriodUsageResult.Value
-
-	// Calculate billable quantity = totalUsage - previousPeriodUsage - usageAllowed
-	periodUsage := totalUsage.Sub(previousPeriodUsage)
-	billableQuantity := totalUsage.Sub(previousPeriodUsage).Sub(usageAllowed)
-
-	// Ensure billable quantity is not negative
-	billableQuantity = decimal.Max(billableQuantity, decimal.Zero)
-
-	s.Logger.Debug(ctx, "calculated never reset usage for line item",
-		"line_item_id", item.ID,
-		"meter_id", item.MeterID,
-		"subscription_start", sub.StartDate,
-		"line_item_period_start", lineItemPeriodStart,
-		"line_item_period_end", lineItemPeriodEnd,
-		"total_cumulative_usage", totalUsage,
-		"previous_period_usage", previousPeriodUsage,
-		"period_usage", periodUsage,
-		"usage_allowed", usageAllowed,
-		"billable_quantity", billableQuantity)
-
-	return billableQuantity, nil
 }
 
 // applyCouponPreview computes coupon discounts for the prepared request

@@ -13,42 +13,11 @@ type Repository interface {
 	BulkInsertEvents(ctx context.Context, events []*Event) error
 	GetUsage(ctx context.Context, params *UsageParams) (*AggregationResult, error)
 	GetEvents(ctx context.Context, params *GetEventsParams) ([]*Event, uint64, error)
-	GetEventByID(ctx context.Context, eventID string) (*Event, error)
 	// ListEventsByID returns unmerged events-table rows for the customer's event id with timestamp in window, newest ingested_at first.
 	ListEventsByID(ctx context.Context, externalCustomerID, eventID string, window TimeRange, limit int) ([]*Event, error)
-	FindUnprocessedEvents(ctx context.Context, params *FindUnprocessedEventsParams) ([]*Event, error)
-	GetDistinctEventNames(ctx context.Context, externalCustomerIDs []string, startTime, endTime time.Time) ([]string, error)
-	GetDistinctExternalCustomerIDs(ctx context.Context, startTime, endTime time.Time) ([]string, error)
 
 	// Monitoring methods
 	GetTotalEventCount(ctx context.Context, startTime, endTime time.Time, windowSize types.WindowSize) (*EventCountResult, error)
-}
-
-// ProcessedEventRepository defines operations for processed events
-type ProcessedEventRepository interface {
-	// Inserts a single processed event into events_processed table
-	InsertProcessedEvent(ctx context.Context, event *ProcessedEvent) error
-
-	// Bulk insert events into events_processed table
-	BulkInsertProcessedEvents(ctx context.Context, events []*ProcessedEvent) error
-
-	// Get processed events with filtering options
-	GetProcessedEvents(ctx context.Context, params *GetProcessedEventsParams) ([]*ProcessedEvent, uint64, error)
-
-	// Check for duplicate event using unique_hash
-	IsDuplicate(ctx context.Context, subscriptionID, meterID string, periodID uint64, uniqueHash string) (bool, error)
-
-	// Get usage cost to date for a customer's subscription in a billing period
-	GetPeriodCost(ctx context.Context, tenantID, environmentID, customerID, subscriptionID string, periodID uint64) (decimal.Decimal, error)
-
-	// Get usage totals per feature for invoicing
-	GetPeriodFeatureTotals(ctx context.Context, tenantID, environmentID, customerID, subscriptionID string, periodID uint64) ([]*PeriodFeatureTotal, error)
-
-	// Get usage analytics for recent events
-	GetUsageAnalytics(ctx context.Context, tenantID, environmentID, customerID string, lookbackHours int) ([]*UsageAnalytic, error)
-
-	// GetDetailedUsageAnalytics provides comprehensive usage analytics with filtering, grouping, and time-series data
-	GetDetailedUsageAnalytics(ctx context.Context, params *UsageAnalyticsParams) ([]*DetailedUsageAnalytic, error)
 }
 
 // RawEventRepository defines operations for raw events
@@ -59,24 +28,6 @@ type RawEventRepository interface {
 	// FindUnprocessedRawEvents finds raw events that haven't been processed yet
 	// Uses ANTI JOIN with feature_usage table to exclude already processed events
 	FindUnprocessedRawEvents(ctx context.Context, params *FindRawEventsParams) ([]*RawEvent, *KeysetCursor, error)
-}
-
-// Additional types needed for the new methods
-
-// PeriodFeatureTotal represents aggregated usage for a feature in a period
-type PeriodFeatureTotal struct {
-	FeatureID string          `json:"feature_id"`
-	Quantity  decimal.Decimal `json:"quantity" swaggertype:"string"`
-	FreeUnits decimal.Decimal `json:"free_units" swaggertype:"string"`
-	Cost      decimal.Decimal `json:"cost" swaggertype:"string"`
-}
-
-// UsageAnalytic represents usage analytics data grouped by source and feature
-type UsageAnalytic struct {
-	Source    string          `json:"source"`
-	FeatureID string          `json:"feature_id"`
-	Cost      decimal.Decimal `json:"cost" swaggertype:"string"`
-	Usage     decimal.Decimal `json:"usage" swaggertype:"string"`
 }
 
 type UsageParams struct {
@@ -121,31 +72,6 @@ type UsageParams struct {
 	// repo's per-row SQL consumes the first dim for legacy single-property
 	// grouping (multi-dim support is on the bucketed-meter path).
 	GroupBy []string `json:"group_by,omitempty"`
-}
-
-// UsageSummaryParams defines parameters for querying pre-computed usage
-type UsageSummaryParams struct {
-	StartTime      time.Time `json:"start_time" validate:"required"`
-	EndTime        time.Time `json:"end_time" validate:"required"`
-	CustomerID     string    `json:"customer_id"`
-	SubscriptionID string    `json:"subscription_id"`
-	MeterID        string    `json:"meter_id"`
-	PriceID        string    `json:"price_id"`
-	FeatureID      string    `json:"feature_id"`
-}
-
-// GetProcessedEventsParams defines parameters for querying processed events
-type GetProcessedEventsParams struct {
-	StartTime      time.Time `json:"start_time" validate:"required"`
-	EndTime        time.Time `json:"end_time" validate:"required"`
-	CustomerID     string    `json:"customer_id"`
-	SubscriptionID string    `json:"subscription_id"`
-	MeterID        string    `json:"meter_id"`
-	FeatureID      string    `json:"feature_id"`
-	PriceID        string    `json:"price_id"`
-	Offset         int       `json:"offset"`
-	Limit          int       `json:"limit"`
-	CountTotal     bool      `json:"count_total"`
 }
 
 type GetEventsParams struct {
@@ -222,19 +148,4 @@ type EventCountPoint struct {
 type EventCountResult struct {
 	TotalCount uint64            `json:"total_count"`
 	Points     []EventCountPoint `json:"points,omitempty"`
-}
-
-// Cost Usage Params
-
-type GetCostUsageEventsParams struct {
-	StartTime   time.Time `json:"start_time" validate:"required"`
-	EndTime     time.Time `json:"end_time" validate:"required"`
-	CustomerID  string    `json:"customer_id"`
-	CostSheetID string    `json:"costsheet_id"`
-	MeterID     string    `json:"meter_id"`
-	FeatureID   string    `json:"feature_id"`
-	PriceID     string    `json:"price_id"`
-	Offset      int       `json:"offset"`
-	Limit       int       `json:"limit"`
-	CountTotal  bool      `json:"count_total"`
 }

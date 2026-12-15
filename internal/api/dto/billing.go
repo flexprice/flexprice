@@ -55,41 +55,6 @@ func (p *CalculateFixedChargesParams) Validate() error {
 	return nil
 }
 
-// CalculateUsageChargesParams holds inputs for CalculateUsageCharges.
-type CalculateUsageChargesParams struct {
-	Subscription *subscription.Subscription `validate:"required"`
-	Usage        *GetUsageBySubscriptionResponse
-	PeriodStart  time.Time `validate:"required"`
-	PeriodEnd    time.Time `validate:"required"`
-}
-
-// Validate enforces struct tags.
-func (p *CalculateUsageChargesParams) Validate() error {
-	return validator.ValidateRequest(p)
-}
-
-// CalculateAllChargesParams holds inputs for CalculateAllCharges.
-type CalculateAllChargesParams struct {
-	Subscription *subscription.Subscription `validate:"required"`
-	Usage        *GetUsageBySubscriptionResponse
-	PeriodStart  time.Time `validate:"required"`
-	PeriodEnd    time.Time `validate:"required"`
-	// OpeningInvoiceAdjustmentAmount is forwarded to CalculateFixedCharges only (usage unchanged).
-	OpeningInvoiceAdjustmentAmount *decimal.Decimal `json:"-"`
-}
-
-// Validate enforces struct tags and a non-negative optional adjustment.
-func (p *CalculateAllChargesParams) Validate() error {
-	if err := validator.ValidateRequest(p); err != nil {
-		return err
-	}
-	if p.OpeningInvoiceAdjustmentAmount != nil && p.OpeningInvoiceAdjustmentAmount.IsNegative() {
-		return ierr.NewError("opening_invoice_adjustment_amount must not be negative").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
-}
-
 // PrepareSubscriptionInvoiceRequestParams holds inputs for PrepareSubscriptionInvoiceRequest.
 type PrepareSubscriptionInvoiceRequestParams struct {
 	Subscription   *subscription.Subscription  `validate:"required"`
@@ -151,29 +116,6 @@ func (p *FilterLineItemsToBeInvoicedParams) Validate() error {
 	return validator.ValidateRequest(p)
 }
 
-// CalculateChargesParams holds inputs for CalculateCharges.
-type CalculateChargesParams struct {
-	Subscription *subscription.Subscription `validate:"required"`
-	LineItems    []*subscription.SubscriptionLineItem
-	PeriodStart  time.Time `validate:"required"`
-	PeriodEnd    time.Time `validate:"required"`
-	IncludeUsage bool
-	// OpeningInvoiceAdjustmentAmount is forwarded to fixed-charge calculation only.
-	OpeningInvoiceAdjustmentAmount *decimal.Decimal `json:"-"`
-}
-
-// Validate enforces struct tags and a non-negative optional adjustment.
-func (p *CalculateChargesParams) Validate() error {
-	if err := validator.ValidateRequest(p); err != nil {
-		return err
-	}
-	if p.OpeningInvoiceAdjustmentAmount != nil && p.OpeningInvoiceAdjustmentAmount.IsNegative() {
-		return ierr.NewError("opening_invoice_adjustment_amount must not be negative").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
-}
-
 // CreateInvoiceRequestForChargesParams holds inputs for CreateInvoiceRequestForCharges.
 type CreateInvoiceRequestForChargesParams struct {
 	Subscription  *subscription.Subscription `validate:"required"`
@@ -209,12 +151,6 @@ func (p *AggregateEntitlementsParams) Validate() error {
 
 // CalculateFixedChargesResult holds the output of CalculateFixedCharges.
 type CalculateFixedChargesResult struct {
-	LineItems   []CreateInvoiceLineItemRequest
-	TotalAmount decimal.Decimal
-}
-
-// CalculateUsageChargesResult holds the output of CalculateUsageCharges.
-type CalculateUsageChargesResult struct {
 	LineItems   []CreateInvoiceLineItemRequest
 	TotalAmount decimal.Decimal
 }

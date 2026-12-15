@@ -16,7 +16,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/price"
 	priceDomain "github.com/flexprice/flexprice/internal/domain/price"
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/expression"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -31,21 +30,15 @@ type CostSheetUsageTrackingService interface {
 
 type costsheetUsageTrackingService struct {
 	ServiceParams
-	eventRepo           events.Repository
-	expressionEvaluator expression.Evaluator
 }
 
 // NewCostSheetUsageTrackingService creates a new cost sheet usage tracking service
 func NewCostSheetUsageTrackingService(
 	params ServiceParams,
-	eventRepo events.Repository,
 ) CostSheetUsageTrackingService {
-	ev := &costsheetUsageTrackingService{
-		ServiceParams:       params,
-		eventRepo:           eventRepo,
-		expressionEvaluator: expression.NewCELEvaluator(),
+	return &costsheetUsageTrackingService{
+		ServiceParams: params,
 	}
-	return ev
 }
 
 // GetCostAnalyticsFromMeterUsage computes cost analytics by combining the

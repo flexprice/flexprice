@@ -48,9 +48,6 @@ const (
 	ReferencePointPreview InvoiceReferencePoint = "preview"
 	// ReferencePointCancel indicates invoice creation at the end of a period (for arrear charges)
 	ReferencePointCancel InvoiceReferencePoint = "cancel"
-	// ReferencePointInternalPreview indicates a preview invoice using the regular usage path
-	// (GetUsageBySubscription) instead of the meter_usage ClickHouse FINAL path.
-	ReferencePointInternalPreview InvoiceReferencePoint = "internal_preview"
 	// ReferencePointRevenueFacts is the revenue_facts rollup preview: currently
 	// identical to ReferencePointPreview, declared separately so facts-specific
 	// behavior (coupon application without DB writes, etc.) has its own branch.
@@ -63,7 +60,7 @@ func (r InvoiceReferencePoint) String() string {
 
 // IsPreview reports whether billing reads stored grant usage without refreshing it.
 func (r InvoiceReferencePoint) IsPreview() bool {
-	return r == ReferencePointPreview || r == ReferencePointInternalPreview || r == ReferencePointRevenueFacts
+	return r == ReferencePointPreview || r == ReferencePointRevenueFacts
 }
 
 func (r InvoiceReferencePoint) Validate() error {
@@ -72,7 +69,6 @@ func (r InvoiceReferencePoint) Validate() error {
 		ReferencePointPeriodEnd,
 		ReferencePointPreview,
 		ReferencePointCancel,
-		ReferencePointInternalPreview,
 		ReferencePointRevenueFacts,
 	}
 

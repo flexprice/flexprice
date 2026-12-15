@@ -199,23 +199,21 @@ func newAssignPlanScript() (*assignPlanScript, error) {
 	featureRepo := entRepo.NewFeatureRepository(client, log, cacheClient, redisCache)
 	entitlementRepo := entRepo.NewEntitlementRepository(client, log, cacheClient, redisCache)
 	eventRepo := chRepo.NewEventRepository(chStore, log)
-	processedEventRepo := chRepo.NewProcessedEventRepository(chStore, log)
 
 	// Create service params (we need this for the subscription service)
 	serviceParams := service.ServiceParams{
-		Logger:             log,
-		Config:             cfg,
-		DB:                 client,
-		CustomerRepo:       customerRepo,
-		PlanRepo:           planRepo,
-		SubRepo:            subscriptionRepo,
-		PriceRepo:          priceRepo,
-		MeterRepo:          meterRepo,
-		EntitlementRepo:    entitlementRepo,
-		InvoiceRepo:        invoiceRepo,
-		FeatureRepo:        featureRepo,
-		EventRepo:          eventRepo,
-		ProcessedEventRepo: processedEventRepo,
+		Logger:          log,
+		Config:          cfg,
+		DB:              client,
+		CustomerRepo:    customerRepo,
+		PlanRepo:        planRepo,
+		SubRepo:         subscriptionRepo,
+		PriceRepo:       priceRepo,
+		MeterRepo:       meterRepo,
+		EntitlementRepo: entitlementRepo,
+		InvoiceRepo:     invoiceRepo,
+		FeatureRepo:     featureRepo,
+		EventRepo:       eventRepo,
 	}
 
 	// Create subscription service

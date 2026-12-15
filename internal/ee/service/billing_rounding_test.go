@@ -171,7 +171,7 @@ func TestLineItemRounding_SubtotalEqualsSum(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			expectedSubtotal := decimal.RequireFromString(tt.expectedSubtotal)
 
-			// Simulate what happens in CalculateFixedCharges/CalculateUsageCharges
+			// Simulate what happens in CalculateFixedCharges/CalculateMeterUsageCharges
 			subtotal := decimal.Zero
 			for _, amountStr := range tt.lineItemAmounts {
 				amount := decimal.RequireFromString(amountStr)
@@ -453,7 +453,7 @@ func generateRepeatingAmounts(amount string, count int) []string {
 func TestLineItemRounding_RealWorldScenario(t *testing.T) {
 
 	// Simulate a subscription with multiple line items
-	// This tests the actual flow through CalculateFixedCharges/CalculateUsageCharges
+	// This tests the actual flow through CalculateFixedCharges/CalculateMeterUsageCharges
 
 	t.Run("Mixed_Line_Items", func(t *testing.T) {
 		// Scenario:

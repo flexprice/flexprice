@@ -183,7 +183,9 @@ func (h *EventsHandler) BulkIngestRawEvent(c *gin.Context) {
 
 // @Summary Get usage by meter
 // @ID getUsageByMeter
+// @Description Deprecated: use POST /meter-usage/query or POST /events/analytics instead.
 // @Description Use when showing usage for a specific meter (e.g. dashboard or overage check). Supports time range, filters, and grouping by customer or subscription.
+// @Deprecated true
 // @Tags Events
 // @x-scope "read"
 // @Accept json
@@ -227,7 +229,9 @@ func (h *EventsHandler) GetUsageByMeter(c *gin.Context) {
 
 // @Summary Get usage statistics
 // @ID getUsageStatistics
+// @Description Deprecated: use POST /meter-usage/query or POST /events/analytics instead.
 // @Description Use when building usage reports or dashboards across events. Supports filters and grouping; defaults to last 7 days if no range provided.
+// @Deprecated true
 // @Tags Events
 // @x-scope "read"
 // @Accept json

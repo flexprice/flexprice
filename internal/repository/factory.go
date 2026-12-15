@@ -106,10 +106,6 @@ func NewEventRepository(p RepositoryParams) events.Repository {
 	return clickhouseRepo.NewEventRepository(p.ClickHouseDB, p.Logger)
 }
 
-func NewProcessedEventRepository(p RepositoryParams) events.ProcessedEventRepository {
-	return clickhouseRepo.NewProcessedEventRepository(p.ClickHouseDB, p.Logger)
-}
-
 func NewRawEventRepository(p RepositoryParams) events.RawEventRepository {
 	return clickhouseRepo.NewRawEventRepository(p.ClickHouseDB, p.Logger)
 }

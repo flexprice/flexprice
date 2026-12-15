@@ -7489,7 +7489,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when building usage reports or dashboards across events. Supports filters and grouping; defaults to last 7 days if no range provided.",
+                "description": "Deprecated: use POST /meter-usage/query or POST /events/analytics instead.\nUse when building usage reports or dashboards across events. Supports filters and grouping; defaults to last 7 days if no range provided.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7501,6 +7501,7 @@ const docTemplate = `{
                 ],
                 "summary": "Get usage statistics",
                 "operationId": "getUsageStatistics",
+                "deprecated": true,
                 "parameters": [
                     {
                         "description": "Request body",
@@ -7542,7 +7543,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when showing usage for a specific meter (e.g. dashboard or overage check). Supports time range, filters, and grouping by customer or subscription.",
+                "description": "Deprecated: use POST /meter-usage/query or POST /events/analytics instead.\nUse when showing usage for a specific meter (e.g. dashboard or overage check). Supports time range, filters, and grouping by customer or subscription.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7554,6 +7555,7 @@ const docTemplate = `{
                 ],
                 "summary": "Get usage by meter",
                 "operationId": "getUsageByMeter",
+                "deprecated": true,
                 "parameters": [
                     {
                         "description": "Request body",

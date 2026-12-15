@@ -134,21 +134,19 @@ func newCSVFeatureProcessor(tenantID, environmentID, userID string) (*CSVFeature
 	planRepo := entRepo.NewPlanRepository(pgClient, log, cacheClient)
 	addonRepo := entRepo.NewAddonRepository(pgClient, log, cacheClient)
 	eventRepo := chRepo.NewEventRepository(chStore, log)
-	processedEventRepo := chRepo.NewProcessedEventRepository(chStore, log)
 
 	// Create service params (following the pattern from other scripts)
 	serviceParams := service.ServiceParams{
-		Logger:             log,
-		Config:             cfg,
-		DB:                 pgClient,
-		FeatureRepo:        featureRepo,
-		MeterRepo:          meterRepo,
-		PriceRepo:          priceRepo,
-		PlanRepo:           planRepo,
-		AddonRepo:          addonRepo,
-		EventRepo:          eventRepo,
-		ProcessedEventRepo: processedEventRepo,
-		WebhookPublisher:   &mockWebhookPublisher{},
+		Logger:           log,
+		Config:           cfg,
+		DB:               pgClient,
+		FeatureRepo:      featureRepo,
+		MeterRepo:        meterRepo,
+		PriceRepo:        priceRepo,
+		PlanRepo:         planRepo,
+		AddonRepo:        addonRepo,
+		EventRepo:        eventRepo,
+		WebhookPublisher: &mockWebhookPublisher{},
 	}
 
 	// Create service instances once for reuse

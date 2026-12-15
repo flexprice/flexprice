@@ -404,48 +404,70 @@ func (s *WalletServiceSuite) setupTestData() {
 	}
 	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), s.testData.subscription, s.testData.subscription.LineItems))
 
-	// Create test events
+	// Seed meter_usage records for real-time balance calculation (GetWalletBalanceV2).
+	ts := s.testData.now.Add(-1 * time.Hour)
+	meterUsageRecords := make([]*events.MeterUsage, 0, 1502)
 	for i := 0; i < 1500; i++ {
-		event := &events.Event{
-			ID:                 s.GetUUID(),
+		id := s.GetUUID()
+		meterUsageRecords = append(meterUsageRecords, &events.MeterUsage{
+			Event: events.Event{
+				ID:                 id,
+				TenantID:           s.testData.subscription.TenantID,
+				EnvironmentID:      s.testData.subscription.EnvironmentID,
+				EventName:          s.testData.meters.apiCalls.EventName,
+				ExternalCustomerID: s.testData.customer.ExternalID,
+				CustomerID:         s.testData.customer.ID,
+				Timestamp:          ts,
+				IngestedAt:         ts,
+			},
+			MeterID:    s.testData.meters.apiCalls.ID,
+			QtyTotal:   decimal.NewFromInt(1),
+			UniqueHash: fmt.Sprintf("%s:%s", s.testData.meters.apiCalls.EventName, id),
+		})
+	}
+	storageID := s.GetUUID()
+	meterUsageRecords = append(meterUsageRecords, &events.MeterUsage{
+		Event: events.Event{
+			ID:                 storageID,
 			TenantID:           s.testData.subscription.TenantID,
-			EventName:          s.testData.meters.apiCalls.EventName,
+			EnvironmentID:      s.testData.subscription.EnvironmentID,
+			EventName:          s.testData.meters.storage.EventName,
 			ExternalCustomerID: s.testData.customer.ExternalID,
-			Timestamp:          s.testData.now.Add(-1 * time.Hour),
-			Properties:         map[string]interface{}{},
-		}
-		s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-	}
-
-	// Create storage events
-	storageEvent := &events.Event{
-		ID:                 s.GetUUID(),
-		TenantID:           s.testData.subscription.TenantID,
-		EventName:          s.testData.meters.storage.EventName,
-		ExternalCustomerID: s.testData.customer.ExternalID,
-		Timestamp:          s.testData.now.Add(-1 * time.Hour),
-		Properties: map[string]interface{}{
-			"bytes_used": 315,
-			"region":     "us-east-1",
-			"tier":       "standard",
+			CustomerID:         s.testData.customer.ID,
+			Timestamp:          ts,
+			IngestedAt:         ts,
+			Properties: map[string]interface{}{
+				"bytes_used": 315,
+				"region":     "us-east-1",
+				"tier":       "standard",
+			},
 		},
-	}
-	s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), storageEvent))
-
-	// Create storage archive events
-	storageArchiveEvent := &events.Event{
-		ID:                 s.GetUUID(),
-		TenantID:           s.testData.subscription.TenantID,
-		EventName:          s.testData.meters.storageArchive.EventName,
-		ExternalCustomerID: s.testData.customer.ExternalID,
-		Timestamp:          s.testData.now.Add(-1 * time.Hour),
-		Properties: map[string]interface{}{
-			"bytes_used": 250,
-			"region":     "us-east-1",
-			"tier":       "archive",
+		MeterID:    s.testData.meters.storage.ID,
+		QtyTotal:   decimal.NewFromInt(315),
+		UniqueHash: fmt.Sprintf("%s:%s", s.testData.meters.storage.EventName, storageID),
+	})
+	storageArchiveID := s.GetUUID()
+	meterUsageRecords = append(meterUsageRecords, &events.MeterUsage{
+		Event: events.Event{
+			ID:                 storageArchiveID,
+			TenantID:           s.testData.subscription.TenantID,
+			EnvironmentID:      s.testData.subscription.EnvironmentID,
+			EventName:          s.testData.meters.storageArchive.EventName,
+			ExternalCustomerID: s.testData.customer.ExternalID,
+			CustomerID:         s.testData.customer.ID,
+			Timestamp:          ts,
+			IngestedAt:         ts,
+			Properties: map[string]interface{}{
+				"bytes_used": 250,
+				"region":     "us-east-1",
+				"tier":       "archive",
+			},
 		},
-	}
-	s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), storageArchiveEvent))
+		MeterID:    s.testData.meters.storageArchive.ID,
+		QtyTotal:   decimal.NewFromInt(250),
+		UniqueHash: fmt.Sprintf("%s:%s", s.testData.meters.storageArchive.EventName, storageArchiveID),
+	})
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(s.GetContext(), meterUsageRecords))
 
 	// Setup subscriptions with different currencies
 	subscriptions := []*subscription.Subscription{
@@ -1270,7 +1292,7 @@ func (s *WalletServiceSuite) TestGetWalletBalance() {
 
 	for _, tc := range testCases {
 		s.Run(tc.name, func() {
-			resp, err := s.service.GetWalletBalance(s.GetContext(), tc.walletID)
+			resp, err := s.service.GetWalletBalanceV2(s.GetContext(), tc.walletID)
 			if tc.expectedError {
 				s.Error(err)
 				return
@@ -2658,7 +2680,7 @@ func (s *WalletServiceSuite) TestGetWalletBalanceWithEntitlements() {
 			if tt.setupFunc != nil {
 				tt.setupFunc()
 			}
-			resp, err := s.service.GetWalletBalance(s.GetContext(), s.testData.wallet.ID)
+			resp, err := s.service.GetWalletBalanceV2(s.GetContext(), s.testData.wallet.ID)
 			if tt.wantErr {
 				s.Error(err)
 				return

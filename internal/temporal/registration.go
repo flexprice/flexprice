@@ -145,7 +145,6 @@ func RegisterWorkflowsAndActivities(
 		params.Config,
 		params.Logger,
 		meterUsageService,
-		params.EventRepo,
 		params.SubscriptionLineItemRepo,
 		params.RevenueFactRepo,
 		service.NewAnalyticsService(params),

@@ -78,7 +78,6 @@ type ExportService struct {
 	storageResolver          storage.Resolver
 	config                   *config.Configuration
 	logger                   *logger.Logger
-	eventRepo                events.Repository
 	subscriptionLineItemRepo subscription.LineItemRepository
 	revenueFactRepo          revenuefact.Repository
 	reportRunner             ReportRunner
@@ -94,7 +93,6 @@ func NewExportService(
 	storageResolver storage.Resolver,
 	cfg *config.Configuration,
 	logger *logger.Logger,
-	eventRepo events.Repository,
 ) *ExportService {
 	return &ExportService{
 		meterUsageRepo:     meterUsageRepo,
@@ -106,7 +104,6 @@ func NewExportService(
 		storageResolver:    storageResolver,
 		config:             cfg,
 		logger:             logger,
-		eventRepo:          eventRepo,
 	}
 }
 
@@ -124,7 +121,6 @@ func NewExportServiceWithWallet(
 	cfg *config.Configuration,
 	logger *logger.Logger,
 	usageAnalyticsGetter UsageAnalyticsGetter,
-	eventRepo events.Repository,
 	subscriptionLineItemRepo subscription.LineItemRepository,
 	revenueFactRepo revenuefact.Repository,
 	reportRunner ReportRunner,
@@ -142,7 +138,6 @@ func NewExportServiceWithWallet(
 		config:                   cfg,
 		logger:                   logger,
 		usageAnalyticsGetter:     usageAnalyticsGetter,
-		eventRepo:                eventRepo,
 		subscriptionLineItemRepo: subscriptionLineItemRepo,
 		revenueFactRepo:          revenueFactRepo,
 		reportRunner:             reportRunner,
@@ -492,13 +487,14 @@ func (s *ExportService) getExporter(entityType types.ScheduledTaskEntityType) Ex
 		}
 		return NewRevenueFactsExporter(s.revenueFactRepo, s.logger)
 	case types.ScheduledTaskEntityTypeUsageAnalytics:
-		if s.customerRepo == nil || s.subscriptionLineItemRepo == nil {
-			s.logger.Info(context.Background(), "customer or subscription line item repository not configured for usage analytics export",
+		if s.customerRepo == nil || s.meterUsageRepo == nil || s.subscriptionLineItemRepo == nil {
+			s.logger.Info(context.Background(), "required repository not configured for usage analytics export",
 				"customer_repo_nil", s.customerRepo == nil,
+				"meter_usage_repo_nil", s.meterUsageRepo == nil,
 				"subscription_line_item_repo_nil", s.subscriptionLineItemRepo == nil)
 			return nil
 		}
-		return NewUsageAnalyticsExporter(s.customerRepo, s.eventRepo, s.subscriptionLineItemRepo, s.usageAnalyticsGetter, s.logger)
+		return NewUsageAnalyticsExporter(s.customerRepo, s.meterUsageRepo, s.subscriptionLineItemRepo, s.usageAnalyticsGetter, s.logger)
 	case types.ScheduledTaskEntityTypeReport, types.ScheduledTaskEntityTypeAnalyticsView:
 		if s.reportRunner == nil {
 			s.logger.Info(context.Background(), "report runner not configured for report export")

@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
@@ -455,11 +456,14 @@ type stubLineItemRepo struct {
 
 type stubRevenueRepo struct{ revenuefact.Repository }
 
+type stubMeterUsageRepo struct{ events.MeterUsageRepository }
+
 func TestGetExporter_RequiresItsRepositories(t *testing.T) {
 	full := &ExportService{
 		walletRepo:               stubWalletRepo{},
 		walletBalanceGetter:      stubBalanceGetter{},
 		customerRepo:             stubCustomerRepo{},
+		meterUsageRepo:           stubMeterUsageRepo{},
 		usageAnalyticsGetter:     stubUsageGetter{},
 		subscriptionLineItemRepo: stubLineItemRepo{},
 		revenueFactRepo:          stubRevenueRepo{},

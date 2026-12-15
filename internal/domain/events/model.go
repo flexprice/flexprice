@@ -7,9 +7,6 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
-
-	"github.com/shopspring/decimal"
-
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -50,66 +47,6 @@ type Event struct {
 	ExternalCustomerID string `json:"external_customer_id" ch:"external_customer_id"`
 
 	ForceReprocess bool `json:"-" ch:"-"` // if true, the event will be reprocessed even if it has already been processed
-}
-
-// ProcessedEvent represents an event that has been processed for billing
-type ProcessedEvent struct {
-	// Original event fields
-	Event
-	// Processing fields
-	SubscriptionID string `json:"subscription_id" ch:"subscription_id"`
-	SubLineItemID  string `json:"sub_line_item_id" ch:"sub_line_item_id"`
-	PriceID        string `json:"price_id" ch:"price_id"`
-	FeatureID      string `json:"feature_id" ch:"feature_id"`
-	MeterID        string `json:"meter_id" ch:"meter_id"`
-	PeriodID       uint64 `json:"period_id" ch:"period_id"`
-	Currency       string `json:"currency" ch:"currency"`
-
-	// Deduplication and metrics
-	UniqueHash     string          `json:"unique_hash" ch:"unique_hash"`
-	QtyTotal       decimal.Decimal `json:"qty_total" ch:"qty_total" swaggertype:"string"`
-	QtyBillable    decimal.Decimal `json:"qty_billable" ch:"qty_billable" swaggertype:"string"`
-	QtyFreeApplied decimal.Decimal `json:"qty_free_applied" ch:"qty_free_applied" swaggertype:"string"`
-	TierSnapshot   decimal.Decimal `json:"tier_snapshot" ch:"tier_snapshot" swaggertype:"string"`
-	UnitCost       decimal.Decimal `json:"unit_cost" ch:"unit_cost" swaggertype:"string"`
-	Cost           decimal.Decimal `json:"cost" ch:"cost" swaggertype:"string"`
-
-	// Audit fields
-	Version uint64 `json:"version" ch:"version"`
-	Sign    int8   `json:"sign" ch:"sign"`
-
-	// Processing metadata
-	ProcessedAt time.Time `json:"processed_at" ch:"processed_at,timezone('UTC')"`
-	FinalLagMs  uint32    `json:"final_lag_ms" ch:"final_lag_ms"`
-}
-
-// FindUnprocessedEventsParams contains parameters for finding events that haven't been processed
-type FindUnprocessedEventsParams struct {
-	ExternalCustomerID string    // Optional filter by external customer ID
-	EventName          string    // Optional filter by event name
-	StartTime          time.Time // Optional filter by start time
-	EndTime            time.Time // Optional filter by end time
-	BatchSize          int       // Number of events to return per batch
-	LastID             string    // Last event ID for keyset pagination (more efficient than offset)
-	LastTimestamp      time.Time // Last event timestamp for keyset pagination
-}
-
-// ReprocessEventsParams contains parameters for event reprocessing
-type ReprocessEventsParams struct {
-	ExternalCustomerID string    // Filter by external customer ID (optional)
-	EventName          string    // Filter by event name (optional)
-	StartTime          time.Time // Filter by start time (optional)
-	EndTime            time.Time // Filter by end time (optional)
-	BatchSize          int       // Number of events to process per batch (default 100)
-	ForceReprocess     bool      // If true, fetches events directly from events table (bypasses processed check)
-	RunStartTime       time.Time // Immutable checkpoint for this run (UTC)
-}
-
-// ReprocessEventsResult contains the result of event reprocessing
-type ReprocessEventsResult struct {
-	TotalEventsFound     int // Total number of events found matching the criteria
-	TotalEventsPublished int // Total number of events successfully published for reprocessing
-	ProcessedBatches     int // Number of batches processed
 }
 
 // RawEvent represents a raw event from the raw_events table
@@ -210,71 +147,6 @@ func (e *Event) Validate() error {
 	}
 
 	return validator.ValidateRequest(e)
-}
-
-// ToProcessedEvent creates a new ProcessedEvent from this Event with pending status
-func (e *Event) ToProcessedEvent() *ProcessedEvent {
-	return &ProcessedEvent{
-		Event:          *e,
-		QtyTotal:       decimal.Zero,
-		QtyBillable:    decimal.Zero,
-		QtyFreeApplied: decimal.Zero,
-		TierSnapshot:   decimal.Zero,
-		UnitCost:       decimal.Zero,
-		Cost:           decimal.Zero,
-	}
-}
-
-// Feature Usage Model
-type FeatureUsageEvent struct {
-	Event
-	FeatureID string `json:"feature_id" ch:"feature_id"`
-}
-
-// Feature Usage Processed Event
-type FeatureUsage struct {
-	// Original event fields
-	Event
-	// Processing fields
-	SubscriptionID string `json:"subscription_id" ch:"subscription_id"`
-	SubLineItemID  string `json:"sub_line_item_id" ch:"sub_line_item_id"`
-	PriceID        string `json:"price_id" ch:"price_id"`
-	FeatureID      string `json:"feature_id" ch:"feature_id"`
-	MeterID        string `json:"meter_id" ch:"meter_id"`
-	PeriodID       uint64 `json:"period_id" ch:"period_id"`
-	// Deduplication and metrics
-	UniqueHash string          `json:"unique_hash" ch:"unique_hash"`
-	QtyTotal   decimal.Decimal `json:"qty_total" ch:"qty_total" swaggertype:"string"`
-
-	// Audit fields
-	Version uint64 `json:"version" ch:"version"`
-	Sign    int8   `json:"sign" ch:"sign"`
-
-	// Processing metadata
-	ProcessedAt     time.Time `json:"processed_at" ch:"processed_at,timezone('UTC')"`
-	ProcessingLagMs uint32    `json:"processing_lag_ms" ch:"processing_lag_ms"`
-}
-
-type CostUsage struct {
-	// Original event fields
-	Event
-	// Processing fields
-	CostSheetID string `json:"costsheet_id" ch:"costsheet_id"`
-	PriceID     string `json:"price_id" ch:"price_id"`
-	FeatureID   string `json:"feature_id" ch:"feature_id"`
-	MeterID     string `json:"meter_id" ch:"meter_id"`
-
-	// Deduplication and metrics
-	UniqueHash string          `json:"unique_hash" ch:"unique_hash"`
-	QtyTotal   decimal.Decimal `json:"qty_total" ch:"qty_total"`
-
-	// Audit fields
-	Version uint64 `json:"version" ch:"version"`
-	Sign    int8   `json:"sign" ch:"sign"`
-
-	// Processing metadata
-	ProcessedAt     time.Time `json:"processed_at" ch:"processed_at,timezone('UTC')"`
-	ProcessingLagMs uint32    `json:"processing_lag_ms" ch:"processing_lag_ms"`
 }
 
 // MatchesExclusion compares strings directly and other values as stored in

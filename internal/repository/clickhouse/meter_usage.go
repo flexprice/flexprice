@@ -834,6 +834,61 @@ func (r *MeterUsageRepository) GetDistinctMeterIDs(ctx context.Context, params *
 	return meterIDs, nil
 }
 
+// GetDistinctExternalCustomerIDs returns distinct external_customer_ids that have meter_usage rows in [startTime, endTime).
+func (r *MeterUsageRepository) GetDistinctExternalCustomerIDs(ctx context.Context, startTime, endTime time.Time) ([]string, error) {
+	span := StartRepositorySpan(ctx, "meter_usage", "get_distinct_external_customer_ids", map[string]interface{}{
+		"start_time": startTime,
+		"end_time":   endTime,
+	})
+	defer FinishSpan(span)
+
+	where, args := r.qb.BuildWhereClause(&events.MeterUsageQueryParams{
+		TenantID:      types.GetTenantID(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		StartTime:     startTime,
+		EndTime:       endTime,
+	})
+
+	query := fmt.Sprintf(`
+		SELECT DISTINCT external_customer_id
+		FROM meter_usage
+		WHERE %s
+		AND external_customer_id != ''
+		ORDER BY external_customer_id
+		SETTINGS %s
+	`, where, maxMemoryUsageSetting)
+
+	rows, err := r.store.GetConn().Query(ctx, query, args...)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to query distinct external customer ids from meter_usage").
+			Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	var externalCustomerIDs []string
+	for rows.Next() {
+		var externalCustomerID string
+		if err := rows.Scan(&externalCustomerID); err != nil {
+			SetSpanError(span, err)
+			return nil, ierr.WithError(err).
+				WithHint("Failed to scan distinct external customer id").
+				Mark(ierr.ErrDatabase)
+		}
+		externalCustomerIDs = append(externalCustomerIDs, externalCustomerID)
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read distinct external customer ids").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return externalCustomerIDs, nil
+}
+
 // GetDetailedAnalytics provides comprehensive analytics with filtering, grouping, and time-series data.
 func (r *MeterUsageRepository) GetDetailedAnalytics(ctx context.Context, params *events.MeterUsageDetailedAnalyticsParams) ([]*events.MeterUsageDetailedResult, error) {
 	if params == nil {

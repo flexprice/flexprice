@@ -1473,7 +1473,60 @@ func (s *SubscriptionServiceSuite) setupTestData() {
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
+func (s *SubscriptionServiceSuite) seedDefaultMeterUsage() {
+	ctx := s.GetContext()
+	apiTS := s.testData.now.Add(-1 * time.Hour)
+	storageTS := s.testData.now.Add(-30 * time.Minute)
+	records := make([]*events.MeterUsage, 0, 1503)
+	for i := 0; i < 1500; i++ {
+		id := s.GetUUID()
+		records = append(records, &events.MeterUsage{
+			Event: events.Event{
+				ID:                 id,
+				TenantID:           s.testData.subscription.TenantID,
+				EnvironmentID:      s.testData.subscription.EnvironmentID,
+				EventName:          s.testData.meters.apiCalls.EventName,
+				ExternalCustomerID: s.testData.customer.ExternalID,
+				CustomerID:         s.testData.customer.ID,
+				Timestamp:          apiTS,
+				IngestedAt:         apiTS,
+			},
+			MeterID:    s.testData.meters.apiCalls.ID,
+			QtyTotal:   decimal.NewFromInt(1),
+			UniqueHash: fmt.Sprintf("%s:%s", s.testData.meters.apiCalls.EventName, id),
+		})
+	}
+	storageSamples := []struct {
+		meter *meter.Meter
+		qty   int64
+	}{
+		{s.testData.meters.storage, 100},
+		{s.testData.meters.storage, 200},
+		{s.testData.meters.storageArchive, 300},
+	}
+	for _, sample := range storageSamples {
+		id := s.GetUUID()
+		records = append(records, &events.MeterUsage{
+			Event: events.Event{
+				ID:                 id,
+				TenantID:           s.testData.subscription.TenantID,
+				EnvironmentID:      s.testData.subscription.EnvironmentID,
+				EventName:          sample.meter.EventName,
+				ExternalCustomerID: s.testData.customer.ExternalID,
+				CustomerID:         s.testData.customer.ID,
+				Timestamp:          storageTS,
+				IngestedAt:         storageTS,
+			},
+			MeterID:    sample.meter.ID,
+			QtyTotal:   decimal.NewFromInt(sample.qty),
+			UniqueHash: fmt.Sprintf("%s:%s", sample.meter.EventName, id),
+		})
+	}
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+}
+
+func (s *SubscriptionServiceSuite) TestGetMeterUsageBySubscription() {
+	s.seedDefaultMeterUsage()
 	tests := []struct {
 		name    string
 		req     *dto.GetUsageBySubscriptionRequest
@@ -1527,7 +1580,11 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 				EndTime:   s.testData.now.Add(-50 * 24 * time.Hour),
 				Amount:    0,
 				Currency:  "usd",
-				Charges:   []*dto.SubscriptionUsageByMetersResponse{},
+				Charges: []*dto.SubscriptionUsageByMetersResponse{
+					{MeterDisplayName: "Storage", Quantity: 0, Amount: 0, Price: s.testData.prices.storage},
+					{MeterDisplayName: "Storage Archive", Quantity: 0, Amount: 0, Price: s.testData.prices.storageArchive},
+					{MeterDisplayName: "API Calls", Quantity: 0, Amount: 0, Price: s.testData.prices.apiCalls},
+				},
 			},
 			wantErr: false,
 		},
@@ -1582,7 +1639,7 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			got, err := s.service.GetUsageBySubscription(s.GetContext(), tt.req)
+			got, err := s.service.GetMeterUsageBySubscription(s.GetContext(), tt.req)
 			if tt.wantErr {
 				s.Error(err)
 				return
@@ -1595,20 +1652,17 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 			s.Equal(tt.want.Currency, got.Currency)
 
 			if tt.want.Charges != nil {
-				s.Len(got.Charges, len(tt.want.Charges), "Charges length mismatch", got.Charges, tt.want.Charges)
-				for i, wantCharge := range tt.want.Charges {
+				s.Len(got.Charges, len(tt.want.Charges), "Charges length mismatch")
+				gotByName := make(map[string]*dto.SubscriptionUsageByMetersResponse, len(got.Charges))
+				for _, charge := range got.Charges {
+					gotByName[charge.MeterDisplayName] = charge
+				}
+				for _, wantCharge := range tt.want.Charges {
 					if wantCharge == nil {
 						continue
 					}
-
-					if i >= len(got.Charges) {
-						err := fmt.Errorf("got %d charges, want %d", len(got.Charges), len(tt.want.Charges))
-						s.Error(err)
-						return
-					}
-
-					gotCharge := got.Charges[i]
-					s.Equal(wantCharge.MeterDisplayName, gotCharge.MeterDisplayName)
+					gotCharge, ok := gotByName[wantCharge.MeterDisplayName]
+					s.Require().True(ok, "missing charge for %s", wantCharge.MeterDisplayName)
 					s.Equal(wantCharge.Quantity, gotCharge.Quantity)
 					s.Equal(wantCharge.Amount, gotCharge.Amount)
 				}
@@ -1617,7 +1671,8 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription() {
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestGetUsageBySubscription_IncludesHistoricalUsageLineItemAfterSubscriptionAdvanced() {
+func (s *SubscriptionServiceSuite) TestGetMeterUsageBySubscription_IncludesHistoricalUsageLineItemAfterSubscriptionAdvanced() {
+	s.seedDefaultMeterUsage()
 	ctx := s.GetContext()
 	oldStart := s.testData.subscription.CurrentPeriodStart
 	oldEnd := s.testData.subscription.CurrentPeriodEnd
@@ -1654,7 +1709,7 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription_IncludesHistorical
 		StartTime:      s.testData.now.Add(-48 * time.Hour),
 		EndTime:        s.testData.now,
 	}
-	resp, err := s.service.GetUsageBySubscription(ctx, req)
+	resp, err := s.service.GetMeterUsageBySubscription(ctx, req)
 	s.NoError(err)
 	s.NotNil(resp)
 	found := false
@@ -5208,7 +5263,7 @@ func (s *SubscriptionServiceSuite) TestCancelSubscription() {
 			EndTime:        *cancelledSub.CancelledAt,
 		}
 
-		usageResp, err := s.service.GetUsageBySubscription(s.GetContext(), usageReq)
+		usageResp, err := s.service.GetMeterUsageBySubscription(s.GetContext(), usageReq)
 		s.NoError(err, "Should be able to calculate usage for cancellation period")
 		s.NotNil(usageResp)
 
@@ -6708,8 +6763,8 @@ func (s *SubscriptionServiceSuite) TestSubscriptionAnchor_CalendarAndAnniversary
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithCommitment() {
-	// Create a subscription with commitment amount and overage factor
+func (s *SubscriptionServiceSuite) TestGetMeterUsageBySubscriptionWithCommitment() {
+	ctx := s.GetContext()
 	commitmentSub := &subscription.Subscription{
 		ID:                 "sub_commitment",
 		PlanID:             s.testData.plan.ID,
@@ -6723,10 +6778,9 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithCommitment() {
 		SubscriptionStatus: types.SubscriptionStatusActive,
 		CommitmentAmount:   lo.ToPtr(decimal.NewFromFloat(50)),
 		OverageFactor:      lo.ToPtr(decimal.NewFromFloat(1.5)),
-		BaseModel:          types.GetDefaultBaseModel(s.GetContext()),
+		BaseModel:          types.GetDefaultBaseModel(ctx),
 	}
 
-	// Create line items for the subscription (just using API calls for simplicity)
 	lineItems := []*subscription.SubscriptionLineItem{
 		{
 			ID:               types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM),
@@ -6743,113 +6797,69 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithCommitment() {
 			Quantity:         decimal.Zero,
 			Currency:         commitmentSub.Currency,
 			BillingPeriod:    commitmentSub.BillingPeriod,
-			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
+			BaseModel:        types.GetDefaultBaseModel(ctx),
 		},
 	}
+	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(ctx, commitmentSub, lineItems))
 
-	s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), commitmentSub, lineItems))
-
-	// Create test events - just API calls for simplicity
+	ts := s.testData.now.Add(-1 * time.Hour)
+	records := make([]*events.MeterUsage, 0, 1000)
 	for i := 0; i < 1000; i++ {
-		event := &events.Event{
-			ID:                 s.GetUUID(),
-			TenantID:           commitmentSub.TenantID,
-			EventName:          s.testData.meters.apiCalls.EventName,
-			ExternalCustomerID: s.testData.customer.ExternalID,
-			Timestamp:          s.testData.now.Add(-1 * time.Hour),
-			Properties:         map[string]interface{}{},
-		}
-		s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
+		id := s.GetUUID()
+		records = append(records, &events.MeterUsage{
+			Event: events.Event{
+				ID:                 id,
+				TenantID:           commitmentSub.TenantID,
+				EnvironmentID:      commitmentSub.EnvironmentID,
+				EventName:          s.testData.meters.apiCalls.EventName,
+				ExternalCustomerID: s.testData.customer.ExternalID,
+				CustomerID:         s.testData.customer.ID,
+				Timestamp:          ts,
+				IngestedAt:         ts,
+			},
+			MeterID:    s.testData.meters.apiCalls.ID,
+			QtyTotal:   decimal.NewFromInt(1),
+			UniqueHash: fmt.Sprintf("%s:%s", s.testData.meters.apiCalls.EventName, id),
+		})
+	}
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
+
+	req := &dto.GetUsageBySubscriptionRequest{
+		SubscriptionID: commitmentSub.ID,
+		StartTime:      s.testData.now.Add(-48 * time.Hour),
+		EndTime:        s.testData.now,
 	}
 
-	// Test case 1: Usage below commitment amount
 	s.Run("usage_below_commitment", func() {
-		// Set commitment to a high value to ensure usage is below it
 		commitmentSub.CommitmentAmount = lo.ToPtr(decimal.NewFromFloat(100))
 		commitmentSub.OverageFactor = lo.ToPtr(decimal.NewFromFloat(1.5))
-		s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), commitmentSub))
+		s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, commitmentSub))
 
-		req := &dto.GetUsageBySubscriptionRequest{
-			SubscriptionID: commitmentSub.ID,
-			StartTime:      s.testData.now.Add(-48 * time.Hour),
-			EndTime:        s.testData.now,
-		}
-
-		resp, err := s.service.GetUsageBySubscription(s.GetContext(), req)
+		resp, err := s.service.GetMeterUsageBySubscription(ctx, req)
 		s.NoError(err)
-		s.NotNil(resp)
-
-		// Log the response for debugging
-		s.T().Logf("Case 1 - Total amount: %v, Commitment: %v, HasOverage: %v, Overage: %v",
-			resp.Amount, resp.CommitmentAmount, resp.HasOverage, resp.OverageAmount)
-
-		// Check that commitment amount is correct and no overage
 		s.Equal(100.0, resp.CommitmentAmount)
 		s.False(resp.HasOverage)
 		s.Equal(0.0, resp.OverageAmount)
 	})
 
-	// Test case 2: Usage exceeds commitment amount
 	s.Run("usage_exceeds_commitment", func() {
-		// Set commitment to a low value to ensure usage exceeds it
 		commitmentSub.CommitmentAmount = lo.ToPtr(decimal.NewFromFloat(10))
 		commitmentSub.OverageFactor = lo.ToPtr(decimal.NewFromFloat(1.5))
-		s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), commitmentSub))
+		s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, commitmentSub))
 
-		req := &dto.GetUsageBySubscriptionRequest{
-			SubscriptionID: commitmentSub.ID,
-			StartTime:      s.testData.now.Add(-48 * time.Hour),
-			EndTime:        s.testData.now,
-		}
-
-		resp, err := s.service.GetUsageBySubscription(s.GetContext(), req)
+		resp, err := s.service.GetMeterUsageBySubscription(ctx, req)
 		s.NoError(err)
-		s.NotNil(resp)
 
-		// Log the response for debugging
-		s.T().Logf("Case 2 - Total amount: %v, Commitment: %v, HasOverage: %v, Overage: %v",
-			resp.Amount, resp.CommitmentAmount, resp.HasOverage, resp.OverageAmount)
-
-		// Get base amount without commitment
-		baseReq := &dto.GetUsageBySubscriptionRequest{
-			SubscriptionID: commitmentSub.ID,
-			StartTime:      s.testData.now.Add(-48 * time.Hour),
-			EndTime:        s.testData.now,
-		}
-
-		// Temporarily remove commitment to get base amount
-		origCommitment := commitmentSub.CommitmentAmount
-		origFactor := commitmentSub.OverageFactor
 		commitmentSub.CommitmentAmount = lo.ToPtr(decimal.Zero)
 		commitmentSub.OverageFactor = lo.ToPtr(decimal.NewFromInt(1))
-		s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), commitmentSub))
-
-		baseResp, err := s.service.GetUsageBySubscription(s.GetContext(), baseReq)
+		s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, commitmentSub))
+		baseResp, err := s.service.GetMeterUsageBySubscription(ctx, req)
 		s.NoError(err)
 
-		// Restore commitment
-		commitmentSub.CommitmentAmount = origCommitment
-		commitmentSub.OverageFactor = origFactor
-		s.NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), commitmentSub))
-
-		s.T().Logf("Base amount without commitment: %v", baseResp.Amount)
-
-		// Check that commitment amount is correct
 		s.Equal(10.0, resp.CommitmentAmount)
 		s.True(resp.HasOverage)
-
-		// Check that at least one charge is marked as overage
-		hasOverageCharge := false
-		for _, charge := range resp.Charges {
-			if charge.IsOverage {
-				hasOverageCharge = true
-				break
-			}
-		}
-		s.True(hasOverageCharge, "Should have at least one charge marked as overage")
-
-		// Check total amount logic - should be higher with overage than base amount
-		s.Greater(resp.Amount, baseResp.Amount, "Amount with overage should be greater than base amount")
+		s.True(lo.SomeBy(resp.Charges, func(c *dto.SubscriptionUsageByMetersResponse) bool { return c.IsOverage }))
+		s.Greater(resp.Amount, baseResp.Amount)
 	})
 }
 
@@ -6911,7 +6921,7 @@ func (s *SubscriptionServiceSuite) TestSubscriptionWithEndDate() {
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggregation() {
+func (s *SubscriptionServiceSuite) TestGetMeterUsageBySubscriptionWithBucketedMaxAggregation() {
 	// Create a bucketed max meter
 	bucketedMaxMeter := &meter.Meter{
 		ID:        "meter_bucketed_max",
@@ -6920,7 +6930,7 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggr
 		Aggregation: meter.Aggregation{
 			Type:       types.AggregationMax,
 			Field:      "usage_value",
-			BucketSize: "minute", // Bucketed by minute
+			BucketSize: types.WindowSizeMinute,
 		},
 		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
 	}
@@ -7093,43 +7103,41 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggr
 
 			s.NoError(s.GetStores().SubscriptionRepo.CreateWithLineItems(s.GetContext(), testSub, lineItems))
 
-			// Create events in two different minute buckets
-			// First bucket: [2,5,6,9] -> max = 9
+			// Seed meter_usage rows in two minute buckets (isolated per test case).
+			s.GetStores().MeterUsageRepo.(*testutil.InMemoryMeterUsageStore).Clear()
 			bucket1Values := []float64{2, 5, 6, 9}
 			bucket1Time := s.testData.now.Add(-2 * time.Minute)
-			for _, value := range bucket1Values {
-				event := &events.Event{
-					ID:                 s.GetUUID(),
-					TenantID:           testSub.TenantID,
-					EventName:          bucketedMaxMeter.EventName,
-					ExternalCustomerID: s.testData.customer.ExternalID,
-					Timestamp:          bucket1Time,
-					Properties: map[string]interface{}{
-						"usage_value": value,
-					},
-				}
-				s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
-			}
-
-			// Second bucket: [10] -> max = 10 (or [10,15] for tiered tests)
 			bucket2Values := []float64{10}
 			if tc.name == "bucketed_max_tiered_slab" || tc.name == "bucketed_max_tiered_volume" {
-				bucket2Values = []float64{10, 15} // For tiered tests we want max=15
+				bucket2Values = []float64{10, 15}
 			}
 			bucket2Time := s.testData.now.Add(-1 * time.Minute)
-			for _, value := range bucket2Values {
-				event := &events.Event{
-					ID:                 s.GetUUID(),
-					TenantID:           testSub.TenantID,
-					EventName:          bucketedMaxMeter.EventName,
-					ExternalCustomerID: s.testData.customer.ExternalID,
-					Timestamp:          bucket2Time,
-					Properties: map[string]interface{}{
-						"usage_value": value,
-					},
+
+			var muRecords []*events.MeterUsage
+			appendBucket := func(ts time.Time, vals []float64) {
+				for _, value := range vals {
+					id := s.GetUUID()
+					muRecords = append(muRecords, &events.MeterUsage{
+						Event: events.Event{
+							ID:                 id,
+							TenantID:           testSub.TenantID,
+							EnvironmentID:      testSub.EnvironmentID,
+							EventName:          bucketedMaxMeter.EventName,
+							ExternalCustomerID: s.testData.customer.ExternalID,
+							CustomerID:         s.testData.customer.ID,
+							Timestamp:          ts,
+							IngestedAt:         ts,
+							Properties:         map[string]interface{}{"usage_value": value},
+						},
+						MeterID:    bucketedMaxMeter.ID,
+						QtyTotal:   decimal.NewFromFloat(value),
+						UniqueHash: fmt.Sprintf("%s:%s", bucketedMaxMeter.EventName, id),
+					})
 				}
-				s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
 			}
+			appendBucket(bucket1Time, bucket1Values)
+			appendBucket(bucket2Time, bucket2Values)
+			s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(s.GetContext(), muRecords))
 
 			// Test the usage calculation
 			req := &dto.GetUsageBySubscriptionRequest{
@@ -7138,7 +7146,7 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscriptionWithBucketedMaxAggr
 				EndTime:        s.testData.now,
 			}
 
-			resp, err := s.service.GetUsageBySubscription(s.GetContext(), req)
+			resp, err := s.service.GetMeterUsageBySubscription(s.GetContext(), req)
 			s.NoError(err, "Failed to get usage for test case: %s", tc.description)
 			s.NotNil(resp)
 
@@ -8655,7 +8663,8 @@ func (s *SubscriptionServiceSuite) TestExternalCustomerIDsForSubscription() {
 	}
 }
 
-func (s *SubscriptionServiceSuite) TestGetUsageBySubscription_ParentIncludesChildUsage() {
+func (s *SubscriptionServiceSuite) TestGetMeterUsageBySubscription_ParentIncludesChildUsage() {
+	s.seedDefaultMeterUsage()
 	ctx := s.GetContext()
 	now := s.testData.now
 
@@ -8686,23 +8695,31 @@ func (s *SubscriptionServiceSuite) TestGetUsageBySubscription_ParentIncludesChil
 	}
 	s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, childSub))
 
-	// Ingest 500 api_call events for the child customer
+	// Seed 500 api_call meter_usage rows for the child customer.
+	ts := now.Add(-1 * time.Hour)
+	childRecords := make([]*events.MeterUsage, 0, 500)
 	for i := 0; i < 500; i++ {
-		event := &events.Event{
-			ID:                 s.GetUUID(),
-			TenantID:           parentSub.TenantID,
-			EventName:          s.testData.meters.apiCalls.EventName,
-			ExternalCustomerID: childCust.ExternalID,
-			Timestamp:          now.Add(-1 * time.Hour),
-			Properties:         map[string]interface{}{},
-		}
-		s.NoError(s.GetStores().EventRepo.InsertEvent(ctx, event))
+		id := s.GetUUID()
+		childRecords = append(childRecords, &events.MeterUsage{
+			Event: events.Event{
+				ID:                 id,
+				TenantID:           parentSub.TenantID,
+				EnvironmentID:      parentSub.EnvironmentID,
+				EventName:          s.testData.meters.apiCalls.EventName,
+				ExternalCustomerID: childCust.ExternalID,
+				CustomerID:         childCust.ID,
+				Timestamp:          ts,
+				IngestedAt:         ts,
+			},
+			MeterID:    s.testData.meters.apiCalls.ID,
+			QtyTotal:   decimal.NewFromInt(1),
+			UniqueHash: fmt.Sprintf("%s:%s", s.testData.meters.apiCalls.EventName, id),
+		})
 	}
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, childRecords))
 
-	// Parent already has 1500 api_call events from setupTestData.
-	// After this test: parent=1500 + child=500 = 2000 total api_calls.
-	// Cost at tiered pricing: (1000*0.02) + (1000*0.005) = 20 + 5 = 25
-	resp, err := s.service.GetUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
+	// Parent has 1500 + child has 500 = 2000 api_calls -> (1000*0.02) + (1000*0.005) = 25.
+	resp, err := s.service.GetMeterUsageBySubscription(ctx, &dto.GetUsageBySubscriptionRequest{
 		SubscriptionID: parentSub.ID,
 		StartTime:      now.Add(-48 * time.Hour),
 		EndTime:        now,

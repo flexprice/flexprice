@@ -9057,7 +9057,7 @@
           "Events"
         ],
         "summary": "Get usage statistics",
-        "description": "Use when building usage reports or dashboards across events. Supports filters and grouping; defaults to last 7 days if no range provided.",
+        "description": "Deprecated: use POST /meter-usage/query or POST /events/analytics instead.\nUse when building usage reports or dashboards across events. Supports filters and grouping; defaults to last 7 days if no range provided.",
         "operationId": "getUsageStatistics",
         "requestBody": {
           "description": "Request body",
@@ -9102,6 +9102,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "ApiKeyAuth": []
@@ -9117,7 +9118,7 @@
           "Events"
         ],
         "summary": "Get usage by meter",
-        "description": "Use when showing usage for a specific meter (e.g. dashboard or overage check). Supports time range, filters, and grouping by customer or subscription.",
+        "description": "Deprecated: use POST /meter-usage/query or POST /events/analytics instead.\nUse when showing usage for a specific meter (e.g. dashboard or overage check). Supports time range, filters, and grouping by customer or subscription.",
         "operationId": "getUsageByMeter",
         "requestBody": {
           "description": "Request body",
@@ -9172,6 +9173,7 @@
             }
           }
         },
+        "deprecated": true,
         "security": [
           {
             "ApiKeyAuth": []

@@ -884,6 +884,32 @@ func (s *InMemoryMeterUsageStore) GetDistinctMeterIDs(_ context.Context, params 
 	return ids, nil
 }
 
+func (s *InMemoryMeterUsageStore) GetDistinctExternalCustomerIDs(ctx context.Context, startTime, endTime time.Time) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	params := &events.MeterUsageQueryParams{
+		TenantID:      types.GetTenantID(ctx),
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		StartTime:     startTime,
+		EndTime:       endTime,
+	}
+
+	seen := make(map[string]struct{})
+	for _, r := range s.records {
+		if !matchRecord(r, params) || r.ExternalCustomerID == "" {
+			continue
+		}
+		seen[r.ExternalCustomerID] = struct{}{}
+	}
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids, nil
+}
+
 func (s *InMemoryMeterUsageStore) GetSourcesForBucketedMeter(_ context.Context, params *events.MeterUsageQueryParams) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

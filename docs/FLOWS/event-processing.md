@@ -29,17 +29,15 @@ Controlled by **`FLEXPRICE_DEPLOYMENT_MODE`** registrations in `cmd/server/main.
 
 Registered alongside ingestion in **`registerRouterHandlers`** when `includeProcessingHandlers` true:
 
-- `feature_usage_tracking` (feature/cost-sheet meters)
-- `cost_sheet_usage_tracking`
 - `wallet_balance_alert`
 - `raw_event_consumption`
-- `meter_usage_tracking`
+- `meter_usage_tracking` (drives billing, analytics, and wallet real-time balance)
 - `usage_benchmark`
 
 ## Modules touched
 
 - API: `internal/api/v1/events*.go`
-- Services: `internal/ee/service/event.go`, `event_consumption.go`, `feature_usage_tracking.go`, `costsheet_usage_tracking.go`, `meter_usage_tracking.go`, `raw_event_consumption.go`, `wallet_balance_alert.go`
+- Services: `internal/ee/service/event.go`, `event_consumption.go`, `costsheet_usage_tracking.go`, `meter_usage_tracking.go`, `raw_event_consumption.go`, `wallet_balance_alert.go`
 - Messaging: `internal/pubsub/**`, `internal/kafka/**`
 - Storage: ClickHouse repos under `internal/repository/clickhouse`
 
