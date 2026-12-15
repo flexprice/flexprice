@@ -156,3 +156,33 @@ func TestImportStatementPG_AlreadyImportedAcrossBatches(t *testing.T) {
 	require.Equal(t, rows, again.Counts[types.StatementRowStatusAlreadyImported])
 	require.Equal(t, 10, again.Counts[types.StatementRowStatusNew])
 }
+
+// A search finds every line paying an invoice whose number matches, however many invoices match.
+func TestListPG_SearchFindsEveryMatchingInvoice(t *testing.T) {
+	f := newPGFixture(t)
+	base := types.GetDefaultBaseModel(f.ctx)
+	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{ID: "cust_bulk", Name: "Bulk", ExternalID: "bulk",
+		TaxTreatment: types.TaxTreatmentTaxable, BaseModel: base}))
+	const matching = 101
+	for i := range matching {
+		id := fmt.Sprintf("inv_bulk_%03d", i)
+		require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{ID: id, CustomerID: "cust_bulk", Currency: "usd",
+			InvoiceNumber: lo.ToPtr(fmt.Sprintf("BULK-%03d", i)), IdempotencyKey: lo.ToPtr(id), InvoiceType: types.InvoiceTypeOneOff,
+			InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+			AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
+		l := &bankline.BankTransaction{ID: fmt.Sprintf("btxn_bulk_%03d", i), IdempotencyKey: fmt.Sprintf("key_bulk_%03d", i),
+			FileSHA256: "sha", FileName: "a.csv", Amount: decimal.NewFromInt(100), Currency: "usd",
+			Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusConfirmed,
+			Split:     &types.BankTransactionSplit{Lines: []types.BankTransactionSplitLine{{InvoiceID: id, Amount: decimal.NewFromInt(100)}}},
+			BaseModel: base}
+		require.NoError(t, f.params.BankTransactionRepo.CreateBulk(f.ctx, []*bankline.BankTransaction{l}))
+	}
+
+	lines, total, err := f.svc.List(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: "bulk-"})
+	require.NoError(t, err)
+	require.Equal(t, matching, total)
+	require.Len(t, lines, matching)
+	summary, err := f.svc.Summary(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: "bulk-"})
+	require.NoError(t, err)
+	require.Equal(t, matching, summary.Counts[types.PaymentViewAll])
+}
