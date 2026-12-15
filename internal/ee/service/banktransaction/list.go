@@ -78,7 +78,7 @@ func (s *bankTransactionService) resolveSearch(ctx context.Context, filter *type
 		}
 		customerIDs = append(customerIDs, lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })...)
 	}
-	invoices, err := s.InvoiceRepo.List(ctx, &types.InvoiceFilter{QueryFilter: page(), Filters: contains("invoice_number")})
+	invoices, err := s.InvoiceRepo.List(ctx, &types.InvoiceFilter{QueryFilter: page(), Filters: contains("invoice_number"), SkipLineItems: true})
 	if err != nil {
 		return err
 	}
