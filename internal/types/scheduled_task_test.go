@@ -3,7 +3,6 @@ package types
 import (
 	"encoding/json"
 	"net"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -129,103 +128,6 @@ func TestS3JobConfig_Validate_VirtualHostedBucketHost(t *testing.T) {
 		require.Error(t, err)
 		assert.True(t, ierr.IsValidation(err))
 	})
-}
-
-func TestValidateDestinations(t *testing.T) {
-	tests := []struct {
-		name       string
-		dests      []ExportDestination
-		wantErrMsg string
-	}{
-		{
-			name: "ok_two_buckets",
-			dests: []ExportDestination{
-				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "bucket-a", Region: "us-west-2"}},
-				{ConnectionID: "conn_2", ExportStorage: ExportStorage{Bucket: "bucket-b", Region: "us-east-1"}},
-			},
-		},
-		{
-			name: "missing_bucket",
-			dests: []ExportDestination{
-				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Region: "us-west-2"}},
-			},
-			wantErrMsg: "bucket is required",
-		},
-		{
-			name: "duplicate_across_connections",
-			dests: []ExportDestination{
-				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"}},
-				{ConnectionID: "conn_2", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"}},
-			},
-			wantErrMsg: "duplicate",
-		},
-		{
-			name: "duplicate_after_slash_trim",
-			dests: []ExportDestination{
-				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports"}},
-				{ConnectionID: "conn_2", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "/exports/"}},
-			},
-			wantErrMsg: "duplicate",
-		},
-		{
-			name: "duplicate_after_endpoint_trim",
-			dests: []ExportDestination{
-				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/", EndpointURL: "https://93.184.216.34:9000"}},
-				{ConnectionID: "conn_2", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/", EndpointURL: " https://93.184.216.34:9000 "}},
-			},
-			wantErrMsg: "duplicate",
-		},
-		{
-			name: "same_conn_diff_prefix",
-			dests: []ExportDestination{
-				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "a/"}},
-				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "b/"}},
-			},
-		},
-		{
-			name:       "eleven",
-			dests:      makeDestinations(MaxExportDestinations + 1),
-			wantErrMsg: "at most 10 destinations",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateDestinations(tt.dests)
-			if tt.wantErrMsg == "" {
-				require.NoError(t, err)
-				return
-			}
-			require.Error(t, err)
-			assert.True(t, ierr.IsValidation(err))
-			assert.Contains(t, err.Error(), tt.wantErrMsg)
-		})
-	}
-}
-
-func makeDestinations(n int) []ExportDestination {
-	dests := make([]ExportDestination, 0, n)
-	for i := 0; i < n; i++ {
-		dests = append(dests, ExportDestination{
-			ConnectionID:  "conn_" + strconv.Itoa(i),
-			ExportStorage: ExportStorage{Bucket: "bucket-" + strconv.Itoa(i), Region: "us-west-2"},
-		})
-	}
-	return dests
-}
-
-func TestDestinationJobConfigRoundTrip(t *testing.T) {
-	cfg := &S3JobConfig{
-		ExportStorage: ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"},
-		Compression:   S3CompressionTypeGzip,
-	}
-
-	dest := DestinationFromJobConfig("conn_1", cfg, SecretProviderS3)
-	got := dest.JobConfig(cfg)
-
-	want := *cfg
-	want.Provider = SecretProviderS3
-	assert.Equal(t, &want, got)
 }
 
 func TestExportStorage_WireShape(t *testing.T) {

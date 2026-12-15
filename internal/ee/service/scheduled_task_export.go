@@ -212,7 +212,7 @@ func (s *scheduledTaskService) createStorage(ctx context.Context, req dto.Create
 			jobConfig, err := s.managedJobConfig(ctx, conn, req)
 			return jobConfig, nil, err
 		}
-		dests = []types.ExportDestination{types.DestinationFromJobConfig(req.ConnectionID, req.JobConfig, conn.ProviderType)}
+		dests = []types.ExportDestination{scheduledtask.DestinationFromJobConfig(req.ConnectionID, req.JobConfig, conn.ProviderType)}
 	}
 
 	if len(dests) == 0 {
@@ -241,7 +241,7 @@ func (s *scheduledTaskService) createStorage(ctx context.Context, req dto.Create
 
 // resolveDestinations validates and probes new destinations.
 func (s *scheduledTaskService) resolveDestinations(ctx context.Context, entityType types.ScheduledTaskEntityType, dests []types.ExportDestination, previous []types.ExportDestination) ([]types.ExportDestination, error) {
-	if err := types.ValidateDestinations(dests); err != nil {
+	if err := scheduledtask.ValidateDestinations(dests); err != nil {
 		return nil, err
 	}
 
@@ -269,7 +269,7 @@ func (s *scheduledTaskService) resolveDestinations(ctx context.Context, entityTy
 		}
 
 		connsByID[dest.ConnectionID] = conn
-		resolved = append(resolved, types.DestinationFromJobConfig(dest.ConnectionID, cfg, conn.ProviderType))
+		resolved = append(resolved, scheduledtask.DestinationFromJobConfig(dest.ConnectionID, cfg, conn.ProviderType))
 	}
 
 	for _, dest := range resolved {

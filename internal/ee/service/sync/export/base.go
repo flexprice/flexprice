@@ -23,6 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -609,7 +610,7 @@ func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.Ex
 	objectKey := exportObjectKey(&destRequest, exporter)
 
 	failed := func(detail string) (types.ExportDelivery, *storage.UploadResponse) {
-		return types.NewDestinationDelivery(dest, objectKey, types.ExportDeliveryStatusFailed, detail, clock.Now()), nil
+		return scheduledtask.NewDestinationDelivery(dest, objectKey, types.ExportDeliveryStatusFailed, detail, clock.Now()), nil
 	}
 
 	conn, err := s.connectionRepo.Get(ctx, dest.ConnectionID)
@@ -644,5 +645,5 @@ func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.Ex
 		return failed(DestinationWriteMessage)
 	}
 
-	return types.NewDestinationDelivery(dest, objectKey, types.ExportDeliveryStatusDelivered, "", clock.Now()), upload
+	return scheduledtask.NewDestinationDelivery(dest, objectKey, types.ExportDeliveryStatusDelivered, "", clock.Now()), upload
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/temporal/activities/export"
@@ -449,7 +450,7 @@ func singleDestinationDelivery(ctx workflow.Context, dest types.ExportDestinatio
 		return nil
 	}
 	return []types.ExportDelivery{
-		types.NewDestinationDelivery(dest, key, types.ExportDeliveryStatusDelivered, "", workflow.Now(ctx)),
+		scheduledtask.NewDestinationDelivery(dest, key, types.ExportDeliveryStatusDelivered, "", workflow.Now(ctx)),
 	}
 }
 

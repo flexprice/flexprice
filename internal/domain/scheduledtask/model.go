@@ -1,8 +1,10 @@
 package scheduledtask
 
 import (
+	"strings"
 	"time"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -99,5 +101,57 @@ func (j *ScheduledTask) ResolvedDestinations() []types.ExportDestination {
 	if j.JobConfig != nil {
 		provider = j.JobConfig.Provider
 	}
-	return []types.ExportDestination{types.DestinationFromJobConfig(j.ConnectionID, j.JobConfig, provider)}
+	return []types.ExportDestination{DestinationFromJobConfig(j.ConnectionID, j.JobConfig, provider)}
+}
+
+// DestinationFromJobConfig maps a legacy job config.
+func DestinationFromJobConfig(connectionID string, cfg *types.S3JobConfig, provider types.SecretProvider) types.ExportDestination {
+	dest := types.ExportDestination{ConnectionID: connectionID}
+	if cfg != nil {
+		dest.ExportStorage = cfg.ExportStorage
+	}
+	dest.Provider = provider
+	return dest
+}
+
+// ValidateDestinations checks count, config and duplicates.
+func ValidateDestinations(dests []types.ExportDestination) error {
+	if len(dests) > types.MaxExportDestinations {
+		return ierr.NewErrorf("an export can have at most %d destinations", types.MaxExportDestinations).
+			Mark(ierr.ErrValidation)
+	}
+
+	seen := make(map[[3]string]struct{}, len(dests))
+	for _, dest := range dests {
+		if err := dest.JobConfig(nil).Validate(); err != nil {
+			return err
+		}
+
+		key := [3]string{strings.TrimSpace(dest.EndpointURL), dest.Bucket, strings.Trim(dest.KeyPrefix, "/")}
+		if _, duplicate := seen[key]; duplicate {
+			return ierr.NewError("duplicate export destination").
+				WithHint("two destinations write to the same bucket and key prefix").
+				Mark(ierr.ErrValidation)
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
+// NewDestinationDelivery returns one destination's result.
+func NewDestinationDelivery(d types.ExportDestination, objectKey, status, detail string, at time.Time) types.ExportDelivery {
+	deliveryType := types.ExportDeliveryTypeS3
+	if d.Provider == types.SecretProviderGCS {
+		deliveryType = types.ExportDeliveryTypeGCS
+	}
+	return types.ExportDelivery{
+		Type:         deliveryType,
+		Target:       d.Bucket + "/" + d.KeyPrefix,
+		Status:       status,
+		Detail:       detail,
+		At:           at,
+		ConnectionID: d.ConnectionID,
+		ObjectKey:    objectKey,
+		Destination:  &d,
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	"github.com/flexprice/flexprice/internal/temporal/activities/export"
 	"github.com/flexprice/flexprice/internal/types"
@@ -214,7 +215,7 @@ func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailE
 			}
 			out := &export.ExportDataToDestinationsOutput{ExportDataOutput: export.ExportDataOutput{FileURL: "f", RecordCount: 3}}
 			for _, d := range in.Destinations {
-				out.Deliveries = append(out.Deliveries, types.NewDestinationDelivery(d, "k", types.ExportDeliveryStatusDelivered, "", time.Now()))
+				out.Deliveries = append(out.Deliveries, scheduledtask.NewDestinationDelivery(d, "k", types.ExportDeliveryStatusDelivered, "", time.Now()))
 			}
 			return out, nil
 		})
@@ -487,8 +488,8 @@ func TestWorkflow_MultiDestination_Partial(t *testing.T) {
 		return &export.ExportDataToDestinationsOutput{
 			ExportDataOutput: export.ExportDataOutput{FileURL: "first", RecordCount: 3},
 			Deliveries: []types.ExportDelivery{
-				types.NewDestinationDelivery(a, "p/k", types.ExportDeliveryStatusDelivered, "", time.Now()),
-				types.NewDestinationDelivery(b, "", types.ExportDeliveryStatusFailed, "denied", time.Now()),
+				scheduledtask.NewDestinationDelivery(a, "p/k", types.ExportDeliveryStatusDelivered, "", time.Now()),
+				scheduledtask.NewDestinationDelivery(b, "", types.ExportDeliveryStatusFailed, "denied", time.Now()),
 			},
 		}, nil
 	}
@@ -535,7 +536,7 @@ func TestWorkflow_MultiDestination_AllFail(t *testing.T) {
 
 func TestWorkflow_SingleDestinationUsesExportData(t *testing.T) {
 	cfg := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}}
-	dest := types.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
+	dest := scheduledtask.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
 		Destinations: []types.ExportDestination{dest},
@@ -556,7 +557,7 @@ func TestWorkflow_SingleDestinationUsesExportData(t *testing.T) {
 
 func TestWorkflow_SnapshotFailureFailsRun(t *testing.T) {
 	cfg := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}}
-	dest := types.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
+	dest := scheduledtask.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
 		Destinations: []types.ExportDestination{dest}, EmailRecipients: []string{"a@x.com"},

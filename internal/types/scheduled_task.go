@@ -699,40 +699,6 @@ func (d ExportDestination) JobConfig(file *S3JobConfig) *S3JobConfig {
 	return cfg
 }
 
-// DestinationFromJobConfig maps a legacy job config.
-func DestinationFromJobConfig(connectionID string, cfg *S3JobConfig, provider SecretProvider) ExportDestination {
-	dest := ExportDestination{ConnectionID: connectionID}
-	if cfg != nil {
-		dest.ExportStorage = cfg.ExportStorage
-	}
-	dest.Provider = provider
-	return dest
-}
-
-// ValidateDestinations checks count, config and duplicates.
-func ValidateDestinations(dests []ExportDestination) error {
-	if len(dests) > MaxExportDestinations {
-		return ierr.NewErrorf("an export can have at most %d destinations", MaxExportDestinations).
-			Mark(ierr.ErrValidation)
-	}
-
-	seen := make(map[[3]string]struct{}, len(dests))
-	for _, dest := range dests {
-		if err := dest.JobConfig(nil).Validate(); err != nil {
-			return err
-		}
-
-		key := [3]string{strings.TrimSpace(dest.EndpointURL), dest.Bucket, strings.Trim(dest.KeyPrefix, "/")}
-		if _, duplicate := seen[key]; duplicate {
-			return ierr.NewError("duplicate export destination").
-				WithHint("two destinations write to the same bucket and key prefix").
-				Mark(ierr.ErrValidation)
-		}
-		seen[key] = struct{}{}
-	}
-	return nil
-}
-
 // Export delivery types and statuses.
 const (
 	ExportDeliveryTypeFlexprice = "flexprice"
@@ -756,24 +722,6 @@ type ExportDelivery struct {
 	ConnectionID string             `json:"connection_id,omitempty"`
 	ObjectKey    string             `json:"object_key,omitempty"`
 	Destination  *ExportDestination `json:"destination,omitempty"`
-}
-
-// NewDestinationDelivery returns one destination's result.
-func NewDestinationDelivery(d ExportDestination, objectKey, status, detail string, at time.Time) ExportDelivery {
-	deliveryType := ExportDeliveryTypeS3
-	if d.Provider == SecretProviderGCS {
-		deliveryType = ExportDeliveryTypeGCS
-	}
-	return ExportDelivery{
-		Type:         deliveryType,
-		Target:       d.Bucket + "/" + d.KeyPrefix,
-		Status:       status,
-		Detail:       detail,
-		At:           at,
-		ConnectionID: d.ConnectionID,
-		ObjectKey:    objectKey,
-		Destination:  &d,
-	}
 }
 
 // NewFileDelivery returns a delivered entry for the run's file destination.

@@ -344,7 +344,7 @@ func (s *TaskServiceSuite) TestDownload_ExistsErrorPropagates() {
 }
 
 func snapshotDelivery(connID, key, status, region string) types.ExportDelivery {
-	return types.NewDestinationDelivery(types.ExportDestination{
+	return scheduledtask.NewDestinationDelivery(types.ExportDestination{
 		ConnectionID:  connID,
 		ExportStorage: types.ExportStorage{Provider: types.SecretProviderS3, Bucket: "bkt-" + connID, Region: region, EndpointURL: "https://r2.example"},
 	}, key, status, "", time.Now())
@@ -454,7 +454,7 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_ManagedSnapshotContainment() 
 			if key == "" {
 				key = prefix + "sched_1/run.csv"
 			}
-			d := types.NewDestinationDelivery(types.ExportDestination{
+			d := scheduledtask.NewDestinationDelivery(types.ExportDestination{
 				ConnectionID: "conn_1", ExportStorage: types.ExportStorage{Provider: types.SecretProviderS3, Bucket: tc.bucket, KeyPrefix: path.Dir(key)},
 			}, key, types.ExportDeliveryStatusDelivered, "", time.Now())
 			tk := exportTask(id, "s3://"+tc.bucket+"/"+key)
