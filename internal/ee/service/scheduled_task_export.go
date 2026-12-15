@@ -21,106 +21,126 @@ const runNowRollbackTimeout = 10 * time.Second
 
 // managedJobConfig builds the job config of a Flexprice-managed connection.
 func (s *scheduledTaskService) managedJobConfig(ctx context.Context, conn *connection.Connection, req dto.CreateScheduledTaskRequest) (*types.S3JobConfig, error) {
-	tenantID := types.GetTenantID(ctx)
-	envID := types.GetEnvironmentID(ctx)
-
-	var jobConfig *types.S3JobConfig
-	if conn.ProviderType == types.SecretProviderGCS {
-		s.logger.Info(ctx, "handling flexprice-managed GCS connection for scheduled task",
-			"connection_id", req.ConnectionID,
-			"tenant_id", tenantID)
-
-		if req.JobConfig == nil {
-			return nil, ierr.NewError("job config is required for flexprice-managed GCS").
-				WithHint("Storage job configuration must be provided").
-				Mark(ierr.ErrValidation)
-		}
-
-		if err := req.JobConfig.Compression.Validate(); err != nil {
-			return nil, err
-		}
-
-		if err := s.config.FlexpriceGCSExports.Validate(); err != nil {
-			return nil, err
-		}
-
-		jobConfig = &types.S3JobConfig{
-			ExportStorage:        types.ExportStorage{Provider: types.SecretProviderGCS, Bucket: s.config.FlexpriceGCSExports.Bucket, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix},
-			Compression:          req.JobConfig.Compression,
-			ExportMetadataFields: req.JobConfig.ExportMetadataFields,
-		}
-		if jobConfig.Compression == "" {
-			jobConfig.Compression = types.S3CompressionTypeNone
-		}
-
-		if err := jobConfig.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
-			return nil, err
-		}
-
-		s.logger.Info(ctx, "populated job config for flexprice-managed GCS",
-			"bucket", jobConfig.Bucket,
-			"key_prefix", jobConfig.KeyPrefix,
-			"tenant_id", tenantID,
-			"environment_id", envID,
-			"compression", jobConfig.Compression)
-	} else if conn.ProviderType == types.SecretProviderS3 {
-		s.logger.Info(ctx, "handling flexprice-managed S3 connection for scheduled task",
-			"connection_id", req.ConnectionID,
-			"tenant_id", tenantID)
-
-		if req.JobConfig == nil {
-			return nil, ierr.NewError("job config is required for flexprice-managed S3").
-				WithHint("S3 job configuration must be provided").
-				Mark(ierr.ErrValidation)
-		}
-
-		if err := req.JobConfig.ValidateForFlexpriceManaged(); err != nil {
-			s.logger.Error(ctx, "invalid job config for flexprice-managed S3", "error", err)
-			return nil, err
-		}
-
-		jobConfig = &types.S3JobConfig{
-			ExportStorage:        types.ExportStorage{Bucket: s.config.FlexpriceS3Exports.Bucket, Region: s.config.FlexpriceS3Exports.Region, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix, Encryption: req.JobConfig.Encryption},
-			Compression:          req.JobConfig.Compression,
-			ExportMetadataFields: req.JobConfig.ExportMetadataFields,
-		}
-
-		if jobConfig.Compression == "" {
-			jobConfig.Compression = types.S3CompressionTypeNone
-		}
-		if jobConfig.Encryption == "" {
-			jobConfig.Encryption = types.S3EncryptionTypeAES256
-		}
-
-		s.logger.Info(ctx, "populated job config for flexprice-managed S3",
-			"bucket", jobConfig.Bucket,
-			"region", jobConfig.Region,
-			"key_prefix", jobConfig.KeyPrefix,
-			"tenant_id", tenantID,
-			"environment_id", envID,
-			"compression", jobConfig.Compression,
-			"encryption", jobConfig.Encryption)
-
-		if err := jobConfig.Validate(); err != nil {
-			s.logger.Error(ctx, "invalid populated job config for flexprice-managed S3", "error", err)
-			return nil, err
-		}
-		if err := jobConfig.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
-			return nil, err
-		}
-	} else {
+	var (
+		jobConfig *types.S3JobConfig
+		err       error
+	)
+	switch conn.ProviderType {
+	case types.SecretProviderGCS:
+		jobConfig, err = s.managedGCSJobConfig(ctx, conn, req)
+	case types.SecretProviderS3:
+		jobConfig, err = s.managedS3JobConfig(ctx, conn, req)
+	default:
 		return nil, ierr.NewError("unsupported managed storage provider").
 			WithHint("Choose a Flexprice-managed S3 or GCS connection").
 			Mark(ierr.ErrValidation)
 	}
+	if err != nil {
+		return nil, err
+	}
 
-	_, _, err := syncExport.ResolveDestinationStorage(ctx, s.storageResolver, s.config, conn, jobConfig)
+	_, _, err = syncExport.ResolveDestinationStorage(ctx, s.storageResolver, s.config, conn, jobConfig)
 	if err != nil {
 		s.logger.Error(ctx, "export storage is not resolvable for scheduled task",
 			"error", err, "connection_id", conn.ID)
 		return nil, err
 	}
 
+	return jobConfig, nil
+}
+
+func (s *scheduledTaskService) managedGCSJobConfig(ctx context.Context, conn *connection.Connection, req dto.CreateScheduledTaskRequest) (*types.S3JobConfig, error) {
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+
+	s.logger.Info(ctx, "handling flexprice-managed GCS connection for scheduled task",
+		"connection_id", req.ConnectionID,
+		"tenant_id", tenantID)
+
+	if req.JobConfig == nil {
+		return nil, ierr.NewError("job config is required for flexprice-managed GCS").
+			WithHint("Storage job configuration must be provided").
+			Mark(ierr.ErrValidation)
+	}
+
+	if err := req.JobConfig.Compression.Validate(); err != nil {
+		return nil, err
+	}
+
+	if err := s.config.FlexpriceGCSExports.Validate(); err != nil {
+		return nil, err
+	}
+
+	jobConfig := &types.S3JobConfig{
+		ExportStorage:        types.ExportStorage{Provider: types.SecretProviderGCS, Bucket: s.config.FlexpriceGCSExports.Bucket, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix},
+		Compression:          req.JobConfig.Compression,
+		ExportMetadataFields: req.JobConfig.ExportMetadataFields,
+	}
+	if jobConfig.Compression == "" {
+		jobConfig.Compression = types.S3CompressionTypeNone
+	}
+
+	if err := jobConfig.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
+		return nil, err
+	}
+
+	s.logger.Info(ctx, "populated job config for flexprice-managed GCS",
+		"bucket", jobConfig.Bucket,
+		"key_prefix", jobConfig.KeyPrefix,
+		"tenant_id", tenantID,
+		"environment_id", envID,
+		"compression", jobConfig.Compression)
+	return jobConfig, nil
+}
+
+func (s *scheduledTaskService) managedS3JobConfig(ctx context.Context, conn *connection.Connection, req dto.CreateScheduledTaskRequest) (*types.S3JobConfig, error) {
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+
+	s.logger.Info(ctx, "handling flexprice-managed S3 connection for scheduled task",
+		"connection_id", req.ConnectionID,
+		"tenant_id", tenantID)
+
+	if req.JobConfig == nil {
+		return nil, ierr.NewError("job config is required for flexprice-managed S3").
+			WithHint("S3 job configuration must be provided").
+			Mark(ierr.ErrValidation)
+	}
+
+	if err := req.JobConfig.ValidateForFlexpriceManaged(); err != nil {
+		s.logger.Error(ctx, "invalid job config for flexprice-managed S3", "error", err)
+		return nil, err
+	}
+
+	jobConfig := &types.S3JobConfig{
+		ExportStorage:        types.ExportStorage{Bucket: s.config.FlexpriceS3Exports.Bucket, Region: s.config.FlexpriceS3Exports.Region, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix, Encryption: req.JobConfig.Encryption},
+		Compression:          req.JobConfig.Compression,
+		ExportMetadataFields: req.JobConfig.ExportMetadataFields,
+	}
+
+	if jobConfig.Compression == "" {
+		jobConfig.Compression = types.S3CompressionTypeNone
+	}
+	if jobConfig.Encryption == "" {
+		jobConfig.Encryption = types.S3EncryptionTypeAES256
+	}
+
+	s.logger.Info(ctx, "populated job config for flexprice-managed S3",
+		"bucket", jobConfig.Bucket,
+		"region", jobConfig.Region,
+		"key_prefix", jobConfig.KeyPrefix,
+		"tenant_id", tenantID,
+		"environment_id", envID,
+		"compression", jobConfig.Compression,
+		"encryption", jobConfig.Encryption)
+
+	if err := jobConfig.Validate(); err != nil {
+		s.logger.Error(ctx, "invalid populated job config for flexprice-managed S3", "error", err)
+		return nil, err
+	}
+	if err := jobConfig.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
+		return nil, err
+	}
 	return jobConfig, nil
 }
 

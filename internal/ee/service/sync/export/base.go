@@ -542,47 +542,12 @@ func (s *ExportService) ExportToDestinations(ctx context.Context, request *dto.E
 func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dests []types.ExportDestination) (*dto.ExportResponse, []types.ExportDelivery, error) {
 	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
 
-	var (
-		recordCount int
-		csvSize     int64
-		open        func() io.ReadSeeker
-	)
-
-	if streaming, ok := exporter.(StreamingExporter); ok {
-		tmp, count, size, err := s.stageExportFile(ctx, request, streaming)
-		if err != nil {
-			return nil, nil, err
-		}
-		defer discardExportFile(tmp)
-
-		info, err := tmp.Stat()
-		if err != nil {
-			return nil, nil, ierr.WithError(err).
-				WithHint("Failed to read staged export").
-				Mark(ierr.ErrSystem)
-		}
-		recordCount, csvSize = count, size
-		open = func() io.ReadSeeker {
-			return io.NewSectionReader(tmp, 0, info.Size())
-		}
-	} else {
-		csvBytes, count, err := exporter.PrepareData(ctx, request)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		body := csvBytes
-		if gzipped {
-			body, err = storagetypes.Gzip(csvBytes)
-			if err != nil {
-				return nil, nil, err
-			}
-		}
-		recordCount, csvSize = count, int64(len(csvBytes))
-		open = func() io.ReadSeeker {
-			return bytes.NewReader(body)
-		}
+	file, err := s.exportFile(ctx, request, exporter, gzipped)
+	if err != nil {
+		return nil, nil, err
 	}
+	defer file.discard()
+	recordCount, csvSize, open := file.count, file.size, file.open
 
 	deliveries := make([]types.ExportDelivery, 0, len(dests))
 	var response *dto.ExportResponse
@@ -601,6 +566,64 @@ func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.E
 			Mark(ierr.ErrHTTPClient)
 	}
 	return response, deliveries, nil
+}
+
+// exportBody is one prepared export, reopened per destination.
+type exportBody struct {
+	count   int
+	size    int64
+	open    func() io.ReadSeeker
+	discard func()
+}
+
+// exportFile prepares the body once for every destination.
+func (s *ExportService) exportFile(ctx context.Context, request *dto.ExportRequest, exporter Exporter, gzipped bool) (*exportBody, error) {
+	if streaming, ok := exporter.(StreamingExporter); ok {
+		return s.stagedExportFile(ctx, request, streaming)
+	}
+
+	csvBytes, count, err := exporter.PrepareData(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	body := csvBytes
+	if gzipped {
+		body, err = storagetypes.Gzip(csvBytes)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &exportBody{
+		count:   count,
+		size:    int64(len(csvBytes)),
+		open:    func() io.ReadSeeker { return bytes.NewReader(body) },
+		discard: func() {},
+	}, nil
+}
+
+// stagedExportFile streams the export to a temp file.
+func (s *ExportService) stagedExportFile(ctx context.Context, request *dto.ExportRequest, streaming StreamingExporter) (*exportBody, error) {
+	tmp, count, size, err := s.stageExportFile(ctx, request, streaming)
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := tmp.Stat()
+	if err != nil {
+		discardExportFile(tmp)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read staged export").
+			Mark(ierr.ErrSystem)
+	}
+
+	return &exportBody{
+		count:   count,
+		size:    size,
+		open:    func() io.ReadSeeker { return io.NewSectionReader(tmp, 0, info.Size()) },
+		discard: func() { discardExportFile(tmp) },
+	}, nil
 }
 
 // uploadToDestination uploads to one destination.
