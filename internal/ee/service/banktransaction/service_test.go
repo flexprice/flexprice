@@ -231,6 +231,8 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 		want      types.StatementMapping
 		amount    string
 		narration string
+		// status is the row's status; empty is new.
+		status types.StatementRowStatus
 		// sameKeyAs is another mapping that must give the row the same idempotency key.
 		sameKeyAs types.StatementMapping
 	}{
@@ -278,6 +280,28 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 			want:   types.StatementMapping{types.StatementColumnCredit: ""},
 			amount: "100",
 		},
+		{
+			name:    "a sent debit keeps the detected credit",
+			csv:     "Date,Description,Credit,Money Spent\n2026-11-20,ACME,100.00,\n",
+			mapping: types.StatementMapping{types.StatementColumnDebit: "Money Spent"},
+			want:    types.StatementMapping{types.StatementColumnCredit: "Credit", types.StatementColumnDebit: "Money Spent"},
+			amount:  "100",
+		},
+		{
+			name:    "a sent credit keeps the detected debit",
+			csv:     "Date,Description,Money In,Debit\n2026-11-20,ACME,,50.00\n",
+			mapping: types.StatementMapping{types.StatementColumnCredit: "Money In"},
+			want:    types.StatementMapping{types.StatementColumnCredit: "Money In", types.StatementColumnDebit: "Debit"},
+			amount:  "-50",
+			status:  types.StatementRowStatusDebitIgnored,
+		},
+		{
+			name:    "a sent credit drops the detected signed amount",
+			csv:     "Date,Description,Amount,Money In\n2026-11-20,ACME,-5.00,100.00\n",
+			mapping: types.StatementMapping{types.StatementColumnCredit: "Money In"},
+			want:    types.StatementMapping{types.StatementColumnCredit: "Money In", types.StatementColumnAmount: ""},
+			amount:  "100",
+		},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -295,7 +319,7 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 			}
 			s.Require().NoError(err)
 			s.Require().Len(got.Rows, 1)
-			s.Equal(types.StatementRowStatusNew, got.Rows[0].Status)
+			s.Equal(lo.Ternary(tt.status == "", types.StatementRowStatusNew, tt.status), got.Rows[0].Status)
 			for column, header := range tt.want {
 				s.Equal(header, got.Mapping[column], column)
 			}
