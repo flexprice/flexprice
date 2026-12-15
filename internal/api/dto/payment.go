@@ -421,7 +421,7 @@ func (r *CreatePaymentRequest) ToPayment(ctx context.Context) (*payment.Payment,
 	if r.BankTransactionID != nil {
 		if r.PaymentMethodType != types.PaymentMethodTypeOffline {
 			return nil, ierr.NewError("a bank-line payment is a recorded offline payment").
-				WithHint("Record a bank-line payment as OFFLINE and unprocessed").
+				WithHint("Record a bank-line payment as OFFLINE").
 				WithReportableDetails(map[string]interface{}{
 					"payment_method_type": r.PaymentMethodType,
 					"process_payment":     r.ProcessPayment,
@@ -429,7 +429,6 @@ func (r *CreatePaymentRequest) ToPayment(ctx context.Context) (*payment.Payment,
 				Mark(ierr.ErrValidation)
 		}
 		p.BankTransactionID = r.BankTransactionID
-		p.SucceededAt = lo.ToPtr(p.CreatedAt)
 	}
 
 	return p, nil

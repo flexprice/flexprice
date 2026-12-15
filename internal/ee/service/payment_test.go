@@ -1474,7 +1474,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 			}
 			s.Require().NoError(err)
 			s.Equal(tt.wantStatus, resp.PaymentStatus)
-			s.NotNil(resp.SucceededAt)
+			s.Equal(tt.wantStatus == types.PaymentStatusSucceeded, resp.SucceededAt != nil, "succeeded_at is set only once processing succeeds")
 			stored, err := s.GetStores().PaymentRepo.Get(ctx, resp.ID)
 			s.Require().NoError(err)
 			s.Equal("btxn_test", lo.FromPtr(stored.BankTransactionID))
