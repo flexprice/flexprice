@@ -209,22 +209,7 @@ func unknownFieldPath(raw json.RawMessage, t reflect.Type, prefix, name string) 
 
 	switch t.Kind() {
 	case reflect.Struct:
-		var obj map[string]json.RawMessage
-		if json.Unmarshal(raw, &obj) != nil {
-			return "", false
-		}
-		for _, key := range slices.Sorted(maps.Keys(obj)) {
-			path := joinPath(prefix, key)
-			f, known := fieldByJSONName(t, key)
-			if !known && key == name {
-				return path, true
-			}
-			if known {
-				if found, ok := unknownFieldPath(obj[key], f.Type, path, name); ok {
-					return found, true
-				}
-			}
-		}
+		return unknownStructFieldPath(raw, t, prefix, name)
 	case reflect.Map:
 		var obj map[string]json.RawMessage
 		if json.Unmarshal(raw, &obj) != nil {
@@ -242,6 +227,26 @@ func unknownFieldPath(raw json.RawMessage, t reflect.Type, prefix, name string) 
 		}
 		for i, item := range items {
 			if found, ok := unknownFieldPath(item, t.Elem(), joinPath(prefix, strconv.Itoa(i)), name); ok {
+				return found, true
+			}
+		}
+	}
+	return "", false
+}
+
+func unknownStructFieldPath(raw json.RawMessage, t reflect.Type, prefix, name string) (string, bool) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return "", false
+	}
+	for _, key := range slices.Sorted(maps.Keys(obj)) {
+		path := joinPath(prefix, key)
+		f, known := fieldByJSONName(t, key)
+		if !known && key == name {
+			return path, true
+		}
+		if known {
+			if found, ok := unknownFieldPath(obj[key], f.Type, path, name); ok {
 				return found, true
 			}
 		}

@@ -130,9 +130,9 @@ const (
 	UUID_PREFIX_ALERT_LOG                        = "alert"
 	UUID_PREFIX_ALERT_SETTINGS                   = "alert_set"
 	UUID_PREFIX_GROUP                            = "group"
-	UUID_PREFIX_WORKFLOW_DEFINITION              = "wfdef"
-	UUID_PREFIX_WORKFLOW_DEFINITION_VERSION      = "wfdefv"
-	UUID_PREFIX_WORKFLOW_RUN                     = "wfrun"
+	UUID_PREFIX_WORKFLOW_DEFINITION              = "wfdef"  //nolint:revive // matches the UUID_PREFIX_* convention
+	UUID_PREFIX_WORKFLOW_DEFINITION_VERSION      = "wfdefv" //nolint:revive // matches the UUID_PREFIX_* convention
+	UUID_PREFIX_WORKFLOW_RUN                     = "wfrun"  //nolint:revive // matches the UUID_PREFIX_* convention
 	UUID_PREFIX_SUBSCRIPTION_ENTITLEMENT         = "sub_ent"
 	UUID_PREFIX_SUBSCRIPTION_PHASE               = "phase"
 	UUID_PREFIX_SYSTEM_EVENT                     = "sys_event"

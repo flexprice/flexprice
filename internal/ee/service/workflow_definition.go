@@ -9,7 +9,7 @@ import (
 	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	workflowdef "github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflowdef"
 )
 
 // WorkflowDefinitionService saves workflows and serves the action catalog.

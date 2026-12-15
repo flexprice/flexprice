@@ -7,7 +7,7 @@ import (
 	domainWorkflowDefinition "github.com/flexprice/flexprice/internal/domain/workflowdefinition"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
-	workflowdef "github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflowdef"
 )
 
 // CreateWorkflowDefinitionRequest saves a new workflow as version 1.
