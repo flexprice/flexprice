@@ -6,6 +6,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
+	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/models"
@@ -14,7 +17,7 @@ import (
 	"github.com/samber/lo"
 )
 
-// classifyBatchSize is how many lines one Classify call takes.
+// classifyBatchSize is how many lines one classify call takes.
 const classifyBatchSize = 100
 
 // BankTransactionService imports bank statement lines and records what a person decides for each.
@@ -36,12 +39,17 @@ type BankTransactionService interface {
 
 type bankTransactionService struct {
 	service.ServiceParams
-	suggestions BankTransactionSuggestionService
-	parser      *statementParser
+	customers suggestion.SuggestionService[*customersuggestion.CustomerRequest]
+	invoices  suggestion.SuggestionService[*invoicesuggestion.InvoiceRequest]
+	parser    *statementParser
 }
 
-func NewBankTransactionService(params service.ServiceParams, suggestions BankTransactionSuggestionService) BankTransactionService {
-	return &bankTransactionService{ServiceParams: params, suggestions: suggestions, parser: &statementParser{}}
+func NewBankTransactionService(
+	params service.ServiceParams,
+	customers suggestion.SuggestionService[*customersuggestion.CustomerRequest],
+	invoices suggestion.SuggestionService[*invoicesuggestion.InvoiceRequest],
+) BankTransactionService {
+	return &bankTransactionService{ServiceParams: params, customers: customers, invoices: invoices, parser: &statementParser{}}
 }
 
 func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 string) error {
@@ -56,7 +64,7 @@ func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 st
 			return err
 		}
 		ids := lo.Map(lines, func(l *bankline.BankTransaction, _ int) string { return l.ID })
-		if err := s.suggestions.Classify(ctx, ids); err != nil {
+		if err := s.classify(ctx, ids); err != nil {
 			return err
 		}
 	}

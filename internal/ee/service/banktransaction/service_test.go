@@ -41,8 +41,7 @@ func (s *BankTransactionServiceSuite) SetupTest() {
 		EventPublisher:               s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(),
 	}
 	customers := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, s.GetConfig(), s.GetLogger())
-	suggestions := NewBankTransactionSuggestionService(params, customers, invoicesuggestion.NewInvoiceSuggestionService())
-	s.svc = NewBankTransactionService(params, suggestions)
+	s.svc = NewBankTransactionService(params, customers, invoicesuggestion.NewInvoiceSuggestionService())
 }
 
 func (s *BankTransactionServiceSuite) upload(name string, data []byte) *bankline.StatementImportRequest {

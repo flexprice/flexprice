@@ -74,7 +74,7 @@ func newPGFixture(t *testing.T) *pgFixture {
 		EventPublisher:               testutil.NewInMemoryEventPublisher(testutil.NewInMemoryEventStore()),
 		WebhookPublisher:             testutil.NewInMemoryWebhookPublisher(),
 	}
-	return &pgFixture{ctx: ctx, params: params, svc: NewBankTransactionService(params, nil)}
+	return &pgFixture{ctx: ctx, params: params, svc: NewBankTransactionService(params, nil, nil)}
 }
 
 func (f *pgFixture) line(t *testing.T, id string, amount int64) *bankline.BankTransaction {

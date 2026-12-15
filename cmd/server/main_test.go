@@ -168,7 +168,6 @@ func TestBankTransactionServiceProviders(t *testing.T) {
 			openrouter.NewClient,
 			customersuggestion.NewCustomerSuggestionService,
 			invoicesuggestion.NewInvoiceSuggestionService,
-			banktransactionsvc.NewBankTransactionSuggestionService,
 			banktransactionsvc.NewBankTransactionService,
 		),
 		fx.Populate(&svc),
