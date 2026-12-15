@@ -9,7 +9,7 @@ Every PR gets this before it is opened and before every later push. The rules li
 
 ## Read before you judge
 
-1. Diff the working tree from where the branch left its base: `git diff $(git merge-base <remote>/<base> HEAD) --stat`, then the full diff, so uncommitted work is included and changes that landed on the base since are not, plus `git ls-files --others --exclude-standard` for files not yet added; the base is `develop` for a feature PR and `main` for a release PR, and the remote is the one that tracks `flexprice/flexprice` (`flexprice/develop` on a fork, `origin/develop` on a clone). List the changed paths and what the PR claims to do.
+1. Diff the working tree from where the branch left its base: `git diff $(git merge-base <remote>/<base> HEAD) --stat`, then the full diff, so uncommitted work is included and changes that landed on the base since are not, plus `git ls-files --others --exclude-standard` for files not yet added, each of which you read in full since no hunk shows them; before a push, commit first, so the diff is what the push will send. The base is `develop` for a feature PR and `main` for a release PR, and the remote is the one that tracks `flexprice/flexprice` (`flexprice/develop` on a fork, `origin/develop` on a clone). List the changed paths and what the PR claims to do.
 2. For each hunk, read the whole function and every caller of a changed signature, response shape, table or column. A finding you cannot tie to a line and a concrete trigger is not a finding; fix it or drop it.
 3. Read the directory `AGENTS.md` for every changed path, and the root `AGENTS.md` sections named below.
 
