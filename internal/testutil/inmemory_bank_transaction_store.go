@@ -279,12 +279,16 @@ func (s *InMemoryBankTransactionStore) searched(ctx context.Context, filter *typ
 	for _, field := range []string{"name", "external_id"} {
 		customers, _ := s.customers.List(ctx, &types.CustomerFilter{QueryFilter: types.NewNoLimitQueryFilter(), Filters: contains(field)})
 		for _, c := range customers {
-			found.customerIDs = append(found.customerIDs, c.ID)
+			if status := types.CustomerStatusOrDefault(c.Status); status == string(types.StatusPublished) || status == string(types.StatusArchived) {
+				found.customerIDs = append(found.customerIDs, c.ID)
+			}
 		}
 	}
 	invoices, _ := s.invoices.List(ctx, &types.InvoiceFilter{QueryFilter: types.NewNoLimitQueryFilter(), Filters: contains("invoice_number"), SkipLineItems: true})
 	for _, inv := range invoices {
-		found.invoiceIDs = append(found.invoiceIDs, inv.ID)
+		if inv.Status == types.StatusPublished {
+			found.invoiceIDs = append(found.invoiceIDs, inv.ID)
+		}
 	}
 	return found
 }

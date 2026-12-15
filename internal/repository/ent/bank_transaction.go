@@ -528,7 +528,7 @@ func searchesCustomer(ctx context.Context, search string) predicate.BankTransact
 		customers := entsql.Select(t.C(customer.FieldID)).From(t).Where(entsql.And(
 			entsql.EQ(t.C(customer.FieldTenantID), types.GetTenantID(ctx)),
 			entsql.EQ(t.C(customer.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
-			entsql.EQ(t.C(customer.FieldStatus), string(types.StatusPublished)),
+			entsql.In(t.C(customer.FieldStatus), string(types.StatusPublished), string(types.StatusArchived)),
 			entsql.Or(entsql.ContainsFold(t.C(customer.FieldName), search), entsql.ContainsFold(t.C(customer.FieldExternalID), search)),
 		))
 		s.Where(entsql.In(s.C(banktransaction.FieldCustomerID), customers))
