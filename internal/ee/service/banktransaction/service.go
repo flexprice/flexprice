@@ -1,0 +1,121 @@
+package banktransaction
+
+import (
+	"context"
+	"strings"
+
+	"github.com/flexprice/flexprice/internal/clock"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+)
+
+// classifyBatchSize is how many lines one Classify call takes.
+const classifyBatchSize = 100
+
+// BankTransactionService imports bank statement lines and records what a person decides for each.
+type BankTransactionService interface {
+	// PreviewImport reads a statement file and says what importing it would do, row by row. Nothing is written.
+	PreviewImport(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error)
+	// ImportStatement writes the file's new credits as pending lines, once each across files, then starts suggesting
+	// a customer and a split for them.
+	ImportStatement(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error)
+	// ClassifyFile suggests a customer and a split for every pending, unclassified line of a statement file.
+	ClassifyFile(ctx context.Context, fileSHA256 string) error
+	// Confirm pays split's invoices from a pending line for customerID and confirms the line. Confirmed is final.
+	Confirm(ctx context.Context, id, customerID string, split []types.BankTransactionSplitLine) (*bankline.BankTransaction, error)
+	// Ignore sets a pending line aside for reason.
+	Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error)
+	// Reopen returns an ignored line to pending for reason.
+	Reopen(ctx context.Context, id, reason string) (*bankline.BankTransaction, error)
+}
+
+type bankTransactionService struct {
+	service.ServiceParams
+	suggestions BankTransactionSuggestionService
+	parser      *statementParser
+}
+
+func NewBankTransactionService(params service.ServiceParams, suggestions BankTransactionSuggestionService) BankTransactionService {
+	return &bankTransactionService{ServiceParams: params, suggestions: suggestions, parser: &statementParser{}}
+}
+
+func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 string) error {
+	for {
+		lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
+			QueryFilter:            &types.QueryFilter{Limit: lo.ToPtr(classifyBatchSize), Offset: lo.ToPtr(0)},
+			FileSHA256:             []string{fileSHA256},
+			ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
+			Unclassified:           true,
+		})
+		if err != nil || len(lines) == 0 {
+			return err
+		}
+		ids := lo.Map(lines, func(l *bankline.BankTransaction, _ int) string { return l.ID })
+		if err := s.suggestions.Classify(ctx, ids); err != nil {
+			return err
+		}
+	}
+}
+
+// startClassification classifies the file's new lines after the import commits. A failure leaves them unclassified
+// for a retry; the import stands.
+func (s *bankTransactionService) startClassification(ctx context.Context, fileSHA256 string) {
+	if err := s.ClassifyFile(ctx, fileSHA256); err != nil {
+		s.Logger.Error(ctx, "failed to classify statement lines", "error", err, "file_sha256", fileSHA256)
+	}
+}
+
+func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {
+	var out *bankline.BankTransaction
+	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		switch line.ReconciliationStatus {
+		case types.BankTransactionStatusIgnored:
+			out = line
+			return nil
+		case types.BankTransactionStatusConfirmed:
+			return ierr.NewError("bank transaction is confirmed").
+				WithHint("A confirmed bank transaction cannot be ignored").
+				WithReportableDetails(map[string]any{"bank_transaction_id": id}).
+				Mark(ierr.ErrVersionConflict)
+		}
+		out = bankline.NewBuilder(line).Ignore(strings.TrimSpace(reason), clock.Now()).Build()
+		return s.BankTransactionRepo.Update(ctx, out)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *bankTransactionService) Reopen(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {
+	var out *bankline.BankTransaction
+	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		switch line.ReconciliationStatus {
+		case types.BankTransactionStatusPending:
+			out = line
+			return nil
+		case types.BankTransactionStatusConfirmed:
+			return ierr.NewError("bank transaction is confirmed").
+				WithHint("A confirmed bank transaction cannot be reopened").
+				WithReportableDetails(map[string]any{"bank_transaction_id": id}).
+				Mark(ierr.ErrVersionConflict)
+		}
+		out = bankline.NewBuilder(line).Reopen(strings.TrimSpace(reason), clock.Now()).Build()
+		return s.BankTransactionRepo.Update(ctx, out)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

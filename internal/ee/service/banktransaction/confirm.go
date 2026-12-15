@@ -1,0 +1,150 @@
+package banktransaction
+
+import (
+	"context"
+	"sort"
+	"strings"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/alias"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+)
+
+// Confirm holds the line, then each invoice in id order, and pays every invoice from the line through the payment
+// service: an OFFLINE payment, processed, so it succeeds and is applied to the invoice in this transaction. What the
+// split leaves stays on the line as unapplied. Confirming again with the same choice returns the line.
+func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID string, lines []types.BankTransactionSplitLine) (*bankline.BankTransaction, error) {
+	if customerID == "" || len(lines) == 0 {
+		return nil, ierr.NewError("customer and at least one invoice are required").
+			WithHint("Choose the customer and the invoices this payment pays").
+			Mark(ierr.ErrValidation)
+	}
+	var out *bankline.BankTransaction
+	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		if s.sameConfirmation(line, customerID, lines) {
+			out = line
+			return nil
+		}
+		if !line.IsPending() {
+			return ierr.NewErrorf("bank transaction is %s", line.ReconciliationStatus).
+				WithHint("Only a pending bank transaction can be confirmed").
+				WithReportableDetails(map[string]any{"bank_transaction_id": id, "status": line.ReconciliationStatus}).
+				Mark(ierr.ErrVersionConflict)
+		}
+		paid := decimal.Zero
+		for _, l := range lines {
+			paid = paid.Add(l.Amount)
+		}
+		split := &types.BankTransactionSplit{Lines: lines, UnappliedAmount: line.Amount.Sub(paid)}
+		if err := split.Validate(line.Amount, line.Currency); err != nil {
+			return err
+		}
+		if _, err := s.CustomerRepo.Get(ctx, customerID); err != nil {
+			return err
+		}
+
+		byInvoice := append([]types.BankTransactionSplitLine{}, lines...)
+		sort.Slice(byInvoice, func(i, j int) bool { return byInvoice[i].InvoiceID < byInvoice[j].InvoiceID })
+		payments := service.NewPaymentService(s.ServiceParams)
+		for _, l := range byInvoice {
+			if err := s.payInvoice(ctx, payments, line, customerID, l); err != nil {
+				return err
+			}
+		}
+		out = bankline.NewBuilder(line).Confirm(customerID, split, types.GetUserID(ctx), clock.Now()).Build()
+		return s.BankTransactionRepo.Update(ctx, out)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// The payer's name now points at the customer, so the next line from it is suggested for them. The line stays
+	// confirmed whatever happens here.
+	if key := customersuggestion.AliasKey(out.PayerName, types.SuggestionSubjectBankPayment); key != "" {
+		err := s.AliasRepo.Create(ctx, &alias.Alias{
+			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS),
+			EntityID:        customerID,
+			EntityType:      types.AliasEntityTypeCustomer,
+			ValueNormalized: key,
+			SourceType:      types.AliasSourceBankTransaction,
+			SourceID:        out.ID,
+			EnvironmentID:   types.GetEnvironmentID(ctx),
+			BaseModel:       types.GetDefaultBaseModel(ctx),
+		})
+		if err != nil {
+			s.Logger.Error(ctx, "failed to learn the payer alias", "error", err, "bank_transaction_id", out.ID)
+		}
+	}
+	return out, nil
+}
+
+// sameConfirmation reports a confirmed line already holding this customer and these invoice amounts.
+func (s *bankTransactionService) sameConfirmation(line *bankline.BankTransaction, customerID string, lines []types.BankTransactionSplitLine) bool {
+	if line.ReconciliationStatus != types.BankTransactionStatusConfirmed || lo.FromPtr(line.CustomerID) != customerID ||
+		line.Split == nil || len(line.Split.Lines) != len(lines) {
+		return false
+	}
+	chosen := lo.SliceToMap(line.Split.Lines, func(l types.BankTransactionSplitLine) (string, decimal.Decimal) { return l.InvoiceID, l.Amount })
+	for _, l := range lines {
+		if amount, ok := chosen[l.InvoiceID]; !ok || !amount.Equal(l.Amount) {
+			return false
+		}
+	}
+	return true
+}
+
+// payInvoice checks the invoice can take l from the line under its lock, then records the payment.
+func (s *bankTransactionService) payInvoice(ctx context.Context, payments service.PaymentService, line *bankline.BankTransaction, customerID string, l types.BankTransactionSplitLine) error {
+	// The payment processor takes the same lock; holding it first keeps the remaining amount checked here true.
+	if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Key: "invoice:" + l.InvoiceID}); err != nil {
+		return ierr.WithError(err).WithHint("Failed to lock the invoice").Mark(ierr.ErrInternal)
+	}
+	inv, err := s.InvoiceRepo.Get(ctx, l.InvoiceID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case inv.CustomerID != customerID:
+		return ierr.NewErrorf("invoice %s belongs to another customer", inv.ID).
+			WithHint("Choose invoices of the chosen customer").Mark(ierr.ErrValidation)
+	case !strings.EqualFold(inv.Currency, line.Currency):
+		return ierr.NewErrorf("invoice %s is in %s, the payment is in %s", inv.ID, inv.Currency, line.Currency).
+			WithHint("Choose invoices in the payment's currency").Mark(ierr.ErrValidation)
+	case inv.InvoiceStatus != types.InvoiceStatusFinalized:
+		return ierr.NewErrorf("invoice %s is %s", inv.ID, inv.InvoiceStatus).
+			WithHint("Only a finalized invoice can be paid").Mark(ierr.ErrValidation)
+	case l.Amount.GreaterThan(inv.AmountRemaining):
+		return ierr.NewErrorf("invoice %s has %s left to pay, the split gives it %s", inv.ID, inv.AmountRemaining, l.Amount).
+			WithHint("Pay an invoice at most what is left on it").Mark(ierr.ErrValidation)
+	}
+	p, err := payments.CreatePayment(ctx, &dto.CreatePaymentRequest{
+		IdempotencyKey:    "btxn:" + line.ID + ":" + inv.ID,
+		DestinationType:   types.PaymentDestinationTypeInvoice,
+		DestinationID:     inv.ID,
+		PaymentMethodType: types.PaymentMethodTypeOffline,
+		Amount:            l.Amount,
+		Currency:          line.Currency,
+		ProcessPayment:    true,
+		BankTransactionID: lo.ToPtr(line.ID),
+	})
+	if err != nil {
+		return err
+	}
+	if p.PaymentStatus != types.PaymentStatusSucceeded {
+		return ierr.NewErrorf("payment for invoice %s is %s", inv.ID, p.PaymentStatus).
+			WithHint("The payment could not be recorded; try again").Mark(ierr.ErrInternal)
+	}
+	return nil
+}

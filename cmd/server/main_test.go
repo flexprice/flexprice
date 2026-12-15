@@ -158,8 +158,8 @@ func TestContractIngestServiceProviders(t *testing.T) {
 	assert.NotNil(t, ingest)
 }
 
-func TestBankTransactionSuggestionServiceProviders(t *testing.T) {
-	var suggest banktransactionsvc.BankTransactionSuggestionService
+func TestBankTransactionServiceProviders(t *testing.T) {
+	var svc banktransactionsvc.BankTransactionService
 	app := fxtest.New(t,
 		fx.Supply(&config.Configuration{}, logger.NewNoopLogger(), service.ServiceParams{}),
 		fx.Provide(
@@ -169,10 +169,11 @@ func TestBankTransactionSuggestionServiceProviders(t *testing.T) {
 			customersuggestion.NewCustomerSuggestionService,
 			invoicesuggestion.NewInvoiceSuggestionService,
 			banktransactionsvc.NewBankTransactionSuggestionService,
+			banktransactionsvc.NewBankTransactionService,
 		),
-		fx.Populate(&suggest),
+		fx.Populate(&svc),
 	)
 	app.RequireStart().RequireStop()
 
-	assert.NotNil(t, suggest)
+	assert.NotNil(t, svc)
 }

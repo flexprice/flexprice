@@ -374,6 +374,7 @@ func main() {
 			provideContractExtractionService,
 			invoicesuggestion.NewInvoiceSuggestionService,
 			banktransactionsvc.NewBankTransactionSuggestionService,
+			banktransactionsvc.NewBankTransactionService,
 			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,
 			accountingperiodsvc.NewAccountingPeriodService,
