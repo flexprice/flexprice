@@ -76,6 +76,7 @@ type Configuration struct {
 	Checkout               CheckoutConfig               `mapstructure:"checkout" validate:"omitempty"`
 	HostedInvoice          HostedInvoiceConfig          `mapstructure:"hosted_invoice" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
+	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
 	RawEventsReprocessing  RawEventsReprocessingConfig  `mapstructure:"raw_events_reprocessing" validate:"required"`
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
@@ -1441,6 +1442,21 @@ type BillingEntitiesConfig struct {
 	Enabled bool `mapstructure:"enabled" default:"false"`
 }
 
+type FeatureConfigs map[types.FeatureFlag]types.FeatureConfig
+
+func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
+	return c[flag].Enabled
+}
+
+func (c FeatureConfigs) Validate() error {
+	for flag := range c {
+		if err := flag.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // HostedInvoiceConfig holds the hosted invoice page base; empty returns no Flexprice hosted links.
 type HostedInvoiceConfig struct {
 	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
@@ -1524,6 +1540,9 @@ func NewConfig() (*Configuration, error) {
 	// forgotten. Runs once at startup; reflection cost is irrelevant. See bindEnvs below.
 	// clickhouse.protocol (FLEXPRICE_CLICKHOUSE_PROTOCOL) is bound automatically here.
 	bindEnvs(v, reflect.TypeOf(Configuration{}))
+	for _, flag := range types.AllFeatureFlags() {
+		_ = v.BindEnv("feature_configs." + string(flag) + ".enabled")
+	}
 
 	// Exception capture is on by default. Struct `default:` tags aren't applied at runtime
 	// here (defaults live in config.yaml), so guarantee default-on for deploys whose
@@ -1573,6 +1592,10 @@ func NewConfig() (*Configuration, error) {
 	}
 	cfg.Webhook.Tenants = tenantWebhookConfig
 	cfg.Webhook.normalizeTenantKeys()
+
+	if err := cfg.FeatureConfigs.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid feature_configs config: %w", err)
+	}
 
 	// Alternative: try to parse user_env_mapping directly
 	userEnvMappingJSON := v.GetString("user_env_mapping")

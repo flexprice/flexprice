@@ -753,6 +753,14 @@ hosted_invoice:
 billing_entities:
   enabled: false
 
+feature_configs:
+  dunning:
+    enabled: false
+  revrec:
+    enabled: false
+  transactions:
+    enabled: false
+
 onboarding:
   default_tenant_name: "Flexprice"
 
