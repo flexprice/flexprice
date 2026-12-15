@@ -630,21 +630,7 @@ func (s *PaymentServiceSuite) TestProcessPayment_CreditsRejectWalletOfAnotherCus
 	p.PaymentMethodID = foreignWallet.ID
 	s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
 
-	processor := NewPaymentProcessorService(ServiceParams{
-		Logger:           s.GetLogger(),
-		Config:           s.GetConfig(),
-		DB:               s.GetDB(),
-		PaymentRepo:      s.GetStores().PaymentRepo,
-		InvoiceRepo:      s.GetStores().InvoiceRepo,
-		CustomerRepo:     s.GetStores().CustomerRepo,
-		WalletRepo:       s.GetStores().WalletRepo,
-		TenantRepo:       s.GetStores().TenantRepo,
-		EnvironmentRepo:  s.GetStores().EnvironmentRepo,
-		SettingsRepo:     s.GetStores().SettingsRepo,
-		EventPublisher:   s.GetPublisher(),
-		WebhookPublisher: s.GetWebhookPublisher(),
-	})
-	processed, err := processor.ProcessPayment(ctx, p.ID)
+	processed, err := s.newCreditsProcessor().ProcessPayment(ctx, p.ID)
 	s.True(ierr.IsValidation(err), "expected validation error, got: %v", err)
 	s.Equal(types.PaymentStatusFailed, processed.PaymentStatus)
 
@@ -655,6 +641,59 @@ func (s *PaymentServiceSuite) TestProcessPayment_CreditsRejectWalletOfAnotherCus
 	inv, err := s.GetStores().InvoiceRepo.Get(ctx, s.testData.invoice.ID)
 	s.Require().NoError(err)
 	s.True(inv.AmountPaid.IsZero())
+}
+
+func (s *PaymentServiceSuite) TestProcessPayment_CreditsAcceptOwnWallet() {
+	ctx := s.GetContext()
+	ownWallet := &wallet.Wallet{
+		ID:             "wallet_own_customer_process",
+		CustomerID:     s.testData.customer.ID,
+		Currency:       "usd",
+		ConversionRate: decimal.NewFromInt(1),
+		WalletStatus:   types.WalletStatusActive,
+		WalletType:     types.WalletTypePostPaid,
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, ownWallet))
+	s.Require().NoError(NewWalletService(s.creditsParams()).CreditWallet(ctx, &wallet.WalletOperation{
+		WalletID:          ownWallet.ID,
+		Type:              types.TransactionTypeCredit,
+		CreditAmount:      decimal.NewFromInt(200),
+		TransactionReason: types.TransactionReasonFreeCredit,
+	}))
+	p := s.newMetricsPayment("pay_own_wallet", "", types.PaymentMethodTypeCredits, types.PaymentStatusPending)
+	p.PaymentMethodID = ownWallet.ID
+	s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+
+	processed, err := s.newCreditsProcessor().ProcessPayment(ctx, p.ID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusSucceeded, processed.PaymentStatus)
+
+	got, err := s.GetStores().WalletRepo.GetWalletByID(ctx, ownWallet.ID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(100).Equal(got.Balance))
+}
+
+func (s *PaymentServiceSuite) newCreditsProcessor() PaymentProcessorService {
+	return NewPaymentProcessorService(s.creditsParams())
+}
+
+func (s *PaymentServiceSuite) creditsParams() ServiceParams {
+	return ServiceParams{
+		Logger:           s.GetLogger(),
+		Config:           s.GetConfig(),
+		DB:               s.GetDB(),
+		PaymentRepo:      s.GetStores().PaymentRepo,
+		InvoiceRepo:      s.GetStores().InvoiceRepo,
+		CustomerRepo:     s.GetStores().CustomerRepo,
+		WalletRepo:       s.GetStores().WalletRepo,
+		TenantRepo:       s.GetStores().TenantRepo,
+		EnvironmentRepo:  s.GetStores().EnvironmentRepo,
+		SettingsRepo:     s.GetStores().SettingsRepo,
+		AlertLogsRepo:    s.GetStores().AlertLogsRepo,
+		EventPublisher:   s.GetPublisher(),
+		WebhookPublisher: s.GetWebhookPublisher(),
+	}
 }
 
 // The VAPT finding: CreatePayment previously auto-generated its idempotency key
