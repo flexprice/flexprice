@@ -579,8 +579,12 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 		// API would accept any status for any payment, including settling one
 		// without the gateway ever being involved.
 		target := types.PaymentStatus(*req.PaymentStatus)
+		// The line and the invoice it paid would no longer agree.
 		if target != observedStatus && p.BankTransactionID != nil {
-			return nil, errBankLinePayment(p)
+			return nil, ierr.NewError("this payment came from a bank line").
+				WithHint("This payment came from a confirmed bank line and its status cannot be changed here").
+				WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
+				Mark(ierr.ErrVersionConflict)
 		}
 		if err := p.PaymentStatus.ValidateTransitionTo(target); err != nil {
 			return nil, err
@@ -965,7 +969,10 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 		return err // Repository already using ierr
 	}
 	if p.BankTransactionID != nil {
-		return errBankLinePayment(p)
+		return ierr.NewError("this payment came from a bank line").
+			WithHint("This payment came from a confirmed bank line and cannot be deleted here").
+			WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
+			Mark(ierr.ErrVersionConflict)
 	}
 
 	// Payments that represent settled money movement must not be deletable:
@@ -986,15 +993,6 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 	// payment that becomes non-deletable between the read and the write is not
 	// deleted on the strength of a stale check.
 	return s.PaymentRepo.DeleteWithExpectedStatus(ctx, id, p.PaymentStatus) // Repository already using ierr
-}
-
-// errBankLinePayment refuses a status change or delete of a payment a confirmed bank line wrote: the line and the
-// invoice it paid would no longer agree.
-func errBankLinePayment(p *payment.Payment) error {
-	return ierr.NewError("this payment came from a bank line").
-		WithHint("This payment came from a confirmed bank line and cannot be changed or deleted here").
-		WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
-		Mark(ierr.ErrVersionConflict)
 }
 
 func (s *paymentService) publishSystemEvent(ctx context.Context, eventName types.WebhookEventName, paymentID string) {
