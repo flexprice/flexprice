@@ -17,12 +17,14 @@ import (
 // InMemoryBankTransactionStore implements banktransaction.Repository, scoped by tenant and environment like the SQL.
 // The grid's search reads customer names and invoice numbers from the given stores.
 type InMemoryBankTransactionStore struct {
-	mu   sync.Mutex
-	rows map[string]*banktransaction.BankTransaction
+	mu        sync.Mutex
+	rows      map[string]*banktransaction.BankTransaction
+	customers *InMemoryCustomerStore
+	invoices  *InMemoryInvoiceStore
 }
 
-func NewInMemoryBankTransactionStore() *InMemoryBankTransactionStore {
-	return &InMemoryBankTransactionStore{rows: map[string]*banktransaction.BankTransaction{}}
+func NewInMemoryBankTransactionStore(customers *InMemoryCustomerStore, invoices *InMemoryInvoiceStore) *InMemoryBankTransactionStore {
+	return &InMemoryBankTransactionStore{rows: map[string]*banktransaction.BankTransaction{}, customers: customers, invoices: invoices}
 }
 
 func (s *InMemoryBankTransactionStore) Clear() {
@@ -234,6 +236,7 @@ func tallyAutoMatch(summary *banktransaction.Summary, r gridRow) {
 // filtered copies the lines of the scope and status the filter keeps, each with the tabs it belongs to; the view is left
 // to the caller.
 func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *types.BankTransactionFilter) []gridRow {
+	searched := s.searched(ctx, filter)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	status := lo.CoalesceOrEmpty(types.Status(filter.GetStatus()), types.StatusPublished)
@@ -243,7 +246,7 @@ func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *typ
 			continue
 		}
 		r := newGridRow(copyOf(b))
-		if !matches(r, filter) {
+		if !matches(r, filter, searched) {
 			continue
 		}
 		r.views = map[types.PaymentView]bool{
@@ -254,6 +257,36 @@ func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *typ
 		rows = append(rows, r)
 	}
 	return rows
+}
+
+// searchedIDs are the customers whose name or external id, and the invoices whose number, contain the search, as the
+// SQL subselects find them.
+type searchedIDs struct {
+	customerIDs []string
+	invoiceIDs  []string
+}
+
+func (s *InMemoryBankTransactionStore) searched(ctx context.Context, filter *types.BankTransactionFilter) searchedIDs {
+	q := strings.TrimSpace(filter.Q)
+	if q == "" {
+		return searchedIDs{}
+	}
+	contains := func(field string) []*types.FilterCondition {
+		return []*types.FilterCondition{{Field: lo.ToPtr(field), Operator: lo.ToPtr(types.CONTAINS),
+			DataType: lo.ToPtr(types.DataTypeString), Value: &types.Value{String: lo.ToPtr(q)}}}
+	}
+	var found searchedIDs
+	for _, field := range []string{"name", "external_id"} {
+		customers, _ := s.customers.List(ctx, &types.CustomerFilter{QueryFilter: types.NewNoLimitQueryFilter(), Filters: contains(field)})
+		for _, c := range customers {
+			found.customerIDs = append(found.customerIDs, c.ID)
+		}
+	}
+	invoices, _ := s.invoices.List(ctx, &types.InvoiceFilter{QueryFilter: types.NewNoLimitQueryFilter(), Filters: contains("invoice_number"), SkipLineItems: true})
+	for _, inv := range invoices {
+		found.invoiceIDs = append(found.invoiceIDs, inv.ID)
+	}
+	return found
 }
 
 func newGridRow(l *banktransaction.BankTransaction) gridRow {
@@ -269,7 +302,7 @@ func newGridRow(l *banktransaction.BankTransaction) gridRow {
 }
 
 // matches applies the filter's conditions as the SQL does; a NULL column matches no equality or IN filter.
-func matches(r gridRow, filter *types.BankTransactionFilter) bool {
+func matches(r gridRow, filter *types.BankTransactionFilter, searched searchedIDs) bool {
 	l := r.line
 	customerID := lo.FromPtr(l.CustomerID)
 	switch {
@@ -291,7 +324,7 @@ func matches(r gridRow, filter *types.BankTransactionFilter) bool {
 	if q == "" || l.ID == q {
 		return true
 	}
-	if (customerID != "" && lo.Contains(filter.SearchCustomerIDs, customerID)) || lo.Some(filter.SearchInvoiceIDs, r.invoiceIDs) {
+	if (customerID != "" && lo.Contains(searched.customerIDs, customerID)) || lo.Some(searched.invoiceIDs, r.invoiceIDs) {
 		return true
 	}
 	if amount, ok := banktransaction.ParseSearchAmount(q); ok && amount.Matches(l.Amount) {
