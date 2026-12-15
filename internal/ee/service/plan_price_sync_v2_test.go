@@ -1,9 +1,11 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -155,5 +157,46 @@ func (s *PlanPriceSyncV2Suite) TestSync_TerminatesOnlyPricesEndedSinceSyncedSequ
 		sub, err := s.GetStores().SubscriptionRepo.Get(ctx, id)
 		s.Require().NoError(err)
 		s.Equal(int64(13), sub.SyncedPriceSequence)
+	}
+}
+
+func (s *PlanPriceSyncV2Suite) TestSync_BulkCreatesUsageLinesWithoutCommitments() {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{
+		ID:            "plan_sync",
+		Name:          "Plan",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+	s.createPrice("price_usage", types.PRICE_TYPE_USAGE, 1, nil)
+
+	var events []string
+	s.svc.SubscriptionLineItemRepo = &recordingLineItemRepo{
+		LineItemRepository: s.GetStores().SubscriptionLineItemRepo,
+		events:             &events,
+	}
+	for _, tc := range []struct {
+		name string
+		sync func(context.Context, string) (*dto.SyncPlanPricesResponse, error)
+	}{
+		{"v1", s.svc.SyncPlanPrices},
+		{"v2", s.svc.SyncPlanPricesV2},
+	} {
+		s.Run(tc.name, func() {
+			events = nil
+			s.createSub(tc.name+"_a", 0)
+			s.createSub(tc.name+"_b", 0)
+
+			resp, err := tc.sync(ctx, "plan_sync")
+			s.Require().NoError(err)
+			s.Equal(2, resp.Summary.LineItemsCreated)
+			s.Equal([]string{"create_bulk:price_usage", "create_bulk:price_usage"}, events)
+			s.Contains(s.lineItemEnds(tc.name+"_a"), "price_usage")
+			s.Contains(s.lineItemEnds(tc.name+"_b"), "price_usage")
+
+			retry, err := tc.sync(ctx, "plan_sync")
+			s.Require().NoError(err)
+			s.Zero(retry.Summary.LineItemsCreated)
+		})
 	}
 }
