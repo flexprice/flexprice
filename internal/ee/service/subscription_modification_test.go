@@ -2710,14 +2710,14 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_SetChangeA
 	billed, lines := s.markupOpenPrice(sub.ID)
 	s.Equal(2, lines)
 	s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, billed.EntityType)
-	s.Equal(planPrice.ID, billed.MarkupSourcePriceID)
+	s.Equal(planPrice.ID, billed.OverriddenPriceID)
 	s.Equal("1.25", billed.Amount.String())
 
 	_, err = s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "30"))
 	s.Require().NoError(err)
 	billed, lines = s.markupOpenPrice(sub.ID)
 	s.Equal(3, lines)
-	s.Equal(planPrice.ID, billed.MarkupSourcePriceID, "the new rate is built on the plan price, not on the previous marked-up price")
+	s.Equal(planPrice.ID, billed.OverriddenPriceID, "the new rate is built on the plan price, not on the previous marked-up price")
 	s.Equal("1.3", billed.Amount.String())
 
 	resp, err = s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionRemove, ""))
@@ -2806,7 +2806,7 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_NotStarted
 	s.Equal(dto.ChangedLineItemActionUpdated, resp.ChangedResources.LineItems[0].ChangeAction)
 	billed, lines := s.markupOpenPrice(sub.ID)
 	s.Equal(1, lines)
-	s.Equal(planPrice.ID, billed.MarkupSourcePriceID)
+	s.Equal(planPrice.ID, billed.OverriddenPriceID)
 	s.Equal("1.25", billed.Amount.String())
 }
 
@@ -2842,7 +2842,7 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_ScheduledV
 	s.Equal(replacement.ID, lo.FromPtr(next.PredecessorLineItemID))
 	billed, err := s.GetStores().PriceRepo.Get(ctx, next.PriceID)
 	s.Require().NoError(err)
-	s.Equal(planPrice.ID, billed.MarkupSourcePriceID)
+	s.Equal(planPrice.ID, billed.OverriddenPriceID)
 }
 
 func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedWhilePlanIsAhead() {

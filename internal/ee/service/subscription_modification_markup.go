@@ -215,7 +215,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 				continue
 			}
 
-			source, err = priceService.GetPrice(ctx, current.MarkupSourcePriceID)
+			source, err = priceService.GetPrice(ctx, current.OverriddenPriceID)
 			if err != nil {
 				return nil, nil, nil, err
 			}
