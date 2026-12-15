@@ -379,12 +379,17 @@ type S3JobConfig struct {
 
 // ExportStorage is the bucket a job config or destination writes to.
 type ExportStorage struct {
-	Bucket       string           `json:"bucket,omitempty"`
-	Region       string           `json:"region,omitempty"`
-	KeyPrefix    string           `json:"key_prefix,omitempty"`
-	Encryption   S3EncryptionType `json:"encryption,omitempty"`
-	EndpointURL  string           `json:"endpoint_url,omitempty"`
-	UsePathStyle bool             `json:"use_path_style,omitempty"`
+	// Bucket name.
+	Bucket string `json:"bucket,omitempty"`
+	// Cloud region, e.g. us-west-2.
+	Region string `json:"region,omitempty"`
+	// Optional object key prefix.
+	KeyPrefix  string           `json:"key_prefix,omitempty"`
+	Encryption S3EncryptionType `json:"encryption,omitempty"`
+	// Public https S3-compatible endpoint.
+	EndpointURL string `json:"endpoint_url,omitempty"`
+	// Path-style addressing, needed for MinIO.
+	UsePathStyle bool `json:"use_path_style,omitempty"`
 	// Empty means S3 for back-compat.
 	Provider SecretProvider `json:"provider,omitempty"`
 }
