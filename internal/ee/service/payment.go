@@ -567,7 +567,8 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 			Mark(ierr.ErrValidation)
 	}
 
-	p, err := s.PaymentRepo.Get(ctx, id)
+	// The write below is conditioned on this status, so it is read from the primary, not the cache.
+	p, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), id)
 	if err != nil {
 		return nil, err // Repository already using ierr
 	}

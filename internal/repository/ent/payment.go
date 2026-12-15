@@ -139,9 +139,13 @@ func (r *paymentRepository) Get(ctx context.Context, id string) (*domainPayment.
 	})
 	defer FinishSpan(span)
 
-	// Try to get from cache first
-	if cachedPayment := r.GetCache(ctx, id); cachedPayment != nil {
-		return cachedPayment, nil
+	// A forced-writer read neither trusts nor fills the cache: its caller acts on the
+	// row, and a fill from a slow reader can land after a later write's invalidation.
+	useCache := !types.ShouldForceWriter(ctx)
+	if useCache {
+		if cachedPayment := r.GetCache(ctx, id); cachedPayment != nil {
+			return cachedPayment, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
@@ -179,7 +183,9 @@ func (r *paymentRepository) Get(ctx context.Context, id string) (*domainPayment.
 	}
 
 	paymentData := domainPayment.FromEnt(p)
-	r.SetCache(ctx, paymentData)
+	if useCache {
+		r.SetCache(ctx, paymentData)
+	}
 	return paymentData, nil
 }
 
@@ -397,6 +403,8 @@ func (r *paymentRepository) update(ctx context.Context, p *domainPayment.Payment
 				Mark(ierr.ErrNotFound)
 		}
 
+		// A stale cached copy can be what supplied the wrong expected status; drop it so a retry re-reads.
+		r.DeleteCache(ctx, p.ID)
 		SetSpanError(span, mutationErr)
 		return mutationErr
 	}
