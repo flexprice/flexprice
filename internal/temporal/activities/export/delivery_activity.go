@@ -236,6 +236,8 @@ func (a *DeliveryActivity) admit(ctx context.Context, in SendExportEmailsInput, 
 func (a *DeliveryActivity) compose(in SendExportEmailsInput) (render.Content, error) {
 	state := "failed"
 	switch {
+	case in.RunStatus == types.TaskStatusCompleted && len(failedTargets(in.Destinations)) > 0:
+		state = "partial"
 	case in.RunStatus == types.TaskStatusCompleted:
 		state = "completed"
 	case in.FileDelivered:
@@ -261,13 +263,26 @@ func destinationSummary(outcomes []DestinationOutcome) string {
 		return ""
 	}
 
-	delivered := 0
+	failed := failedTargets(outcomes)
+	summary := fmt.Sprintf("Delivered to %d of %d destinations", len(outcomes)-len(failed), len(outcomes))
+	if len(failed) == 0 {
+		return summary
+	}
+	return summary + ". Failed: " + strings.Join(failed, ", ")
+}
+
+func failedTargets(outcomes []DestinationOutcome) []string {
+	if len(outcomes) < 2 {
+		return nil
+	}
+
+	var failed []string
 	for _, o := range outcomes {
-		if o.Status == types.ExportDeliveryStatusDelivered {
-			delivered++
+		if o.Status != types.ExportDeliveryStatusDelivered {
+			failed = append(failed, sanitizeName(o.Target))
 		}
 	}
-	return fmt.Sprintf("Delivered to %d of %d destinations", delivered, len(outcomes))
+	return failed
 }
 
 func exportLabel(in SendExportEmailsInput) string {

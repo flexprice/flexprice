@@ -419,9 +419,11 @@ func TestSendExportEmails_DestinationSummary(t *testing.T) {
 		name     string
 		outcomes []DestinationOutcome
 		want     string
+		subject  string
 	}{
-		{"one of one", []DestinationOutcome{{Target: "b/p", Status: "delivered"}}, ""},
-		{"two of three", []DestinationOutcome{{Target: "a", Status: "delivered"}, {Target: "b", Status: "delivered"}, {Target: "c", Status: "failed"}}, "Delivered to 2 of 3 destinations"},
+		{"one of one", []DestinationOutcome{{Target: "b/p", Status: "delivered"}}, "", "Flexprice export completed"},
+		{"two of two", []DestinationOutcome{{Target: "a", Status: "delivered"}, {Target: "b", Status: "delivered"}}, "Delivered to 2 of 2 destinations", "Flexprice export completed"},
+		{"two of three", []DestinationOutcome{{Target: "a", Status: "delivered"}, {Target: "b", Status: "delivered"}, {Target: "c", Status: "failed"}}, "Delivered to 2 of 3 destinations. Failed: c", "Flexprice export partially delivered"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -431,6 +433,7 @@ func TestSendExportEmails_DestinationSummary(t *testing.T) {
 			in.Destinations = tc.outcomes
 			_, err := a.SendExportEmails(context.Background(), in)
 			require.NoError(t, err)
+			require.Equal(t, tc.subject, sender.sent[0].Subject)
 			if tc.want == "" {
 				require.NotContains(t, sender.sent[0].Text, "Delivered to")
 				return
