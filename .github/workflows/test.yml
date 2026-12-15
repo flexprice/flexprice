@@ -86,6 +86,9 @@ jobs:
       - name: Install dependencies
         run: go mod download
 
+      - name: Lint tool tests
+        run: cd tools/lint && go test -count=1 ./...
+
       - name: gofmt and goimports on changed files, loglint on the repo, codelint on changed lines
         env:
           BASE_REF: ${{ github.base_ref }}
