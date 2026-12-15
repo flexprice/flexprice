@@ -567,7 +567,7 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 			Mark(ierr.ErrValidation)
 	}
 
-	p, err := s.PaymentRepo.Get(ctx, id)
+	p, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), id)
 	if err != nil {
 		return nil, err // Repository already using ierr
 	}
@@ -959,7 +959,7 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 			Mark(ierr.ErrValidation)
 	}
 
-	p, err := s.PaymentRepo.Get(ctx, id)
+	p, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), id)
 	if err != nil {
 		return err // Repository already using ierr
 	}

@@ -65,7 +65,8 @@ func TestRejectedEventPayloadBuilder_BuildPayload_InvalidData(t *testing.T) {
 
 type attemptTestPaymentService struct {
 	interfaces.PaymentService
-	payments []*dto.PaymentResponse
+	payments    []*dto.PaymentResponse
+	forceWriter bool
 }
 
 func (s *attemptTestPaymentService) GetAttempt(_ context.Context, id string) (*dto.PaymentAttemptResponse, error) {
@@ -74,7 +75,8 @@ func (s *attemptTestPaymentService) GetAttempt(_ context.Context, id string) (*d
 		Error:         &types.PaymentAttemptError{Reason: "incorrect_card_details"}}, nil
 }
 
-func (s *attemptTestPaymentService) GetPayment(_ context.Context, req dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+func (s *attemptTestPaymentService) GetPayment(ctx context.Context, req dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
+	s.forceWriter = types.ShouldForceWriter(ctx)
 	if len(s.payments) == 0 || !req.SkipGatewaySync {
 		return nil, ierr.NewError("payment not found").Mark(ierr.ErrNotFound)
 	}
@@ -83,7 +85,16 @@ func (s *attemptTestPaymentService) GetPayment(_ context.Context, req dto.GetPay
 
 type attemptTestCheckoutService struct {
 	interfaces.CheckoutSessionService
-	sessions []*dto.CheckoutSessionResponse
+	sessions    []*dto.CheckoutSessionResponse
+	forceWriter bool
+}
+
+func (s *attemptTestCheckoutService) Get(ctx context.Context, id string) (*dto.CheckoutSessionResponse, error) {
+	s.forceWriter = types.ShouldForceWriter(ctx)
+	if len(s.sessions) == 0 {
+		return nil, ierr.NewError("session not found").Mark(ierr.ErrNotFound)
+	}
+	return s.sessions[0], nil
 }
 
 func (s *attemptTestCheckoutService) List(_ context.Context, _ *types.CheckoutSessionFilter) (*dto.ListCheckoutSessionsResponse, error) {
@@ -224,6 +235,90 @@ func TestInvoicePaymentFailedPayloadBuilder_BuildPayload(t *testing.T) {
 			assert.Equal(t, true, got["is_auto_charge_attempt"])
 			assert.Nil(t, got["payment_id"])
 			assert.Nil(t, got["error"])
+		})
+	}
+}
+
+func TestPaymentPayloadBuilder_BuildPayload(t *testing.T) {
+	tests := []struct {
+		name     string
+		event    webhookDto.InternalPaymentEvent
+		payments []*dto.PaymentResponse
+		wantErr  bool
+	}{
+		{
+			name:     "reads from writer and skips gateway sync",
+			event:    webhookDto.InternalPaymentEvent{PaymentID: "pay_01", TenantID: "tenant_01"},
+			payments: []*dto.PaymentResponse{{ID: "pay_01", DestinationID: "inv_01"}},
+		},
+		{
+			name:    "rejects missing payment id",
+			event:   webhookDto.InternalPaymentEvent{TenantID: "tenant_01"},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			paymentSvc := &attemptTestPaymentService{payments: tt.payments}
+			builder := NewPaymentPayloadBuilder(&Services{PaymentService: paymentSvc})
+			raw, err := json.Marshal(tt.event)
+			require.NoError(t, err)
+
+			out, err := builder.BuildPayload(context.Background(), types.WebhookEventPaymentCreated, raw)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, paymentSvc.forceWriter)
+
+			var got map[string]any
+			require.NoError(t, json.Unmarshal(out, &got))
+			assert.Equal(t, string(types.WebhookEventPaymentCreated), got["event_type"])
+			assert.Equal(t, "pay_01", got["payment"].(map[string]any)["id"])
+		})
+	}
+}
+
+func TestCheckoutSessionPayloadBuilder_BuildPayload(t *testing.T) {
+	tests := []struct {
+		name     string
+		event    webhookDto.InternalCheckoutSessionEvent
+		sessions []*dto.CheckoutSessionResponse
+		wantErr  bool
+	}{
+		{
+			name:     "reads from writer",
+			event:    webhookDto.InternalCheckoutSessionEvent{SessionID: "cs_01", TenantID: "tenant_01"},
+			sessions: []*dto.CheckoutSessionResponse{{ID: "cs_01", CustomerID: "cust_01"}},
+		},
+		{
+			name:    "rejects missing session id",
+			event:   webhookDto.InternalCheckoutSessionEvent{TenantID: "tenant_01"},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			checkoutSvc := &attemptTestCheckoutService{sessions: tt.sessions}
+			builder := NewCheckoutSessionPayloadBuilder(&Services{CheckoutSessionService: checkoutSvc})
+			raw, err := json.Marshal(tt.event)
+			require.NoError(t, err)
+
+			out, err := builder.BuildPayload(context.Background(), types.WebhookEventCheckoutSessionInitiated, raw)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, checkoutSvc.forceWriter)
+
+			var got map[string]any
+			require.NoError(t, json.Unmarshal(out, &got))
+			assert.Equal(t, string(types.WebhookEventCheckoutSessionInitiated), got["event_type"])
+			assert.Equal(t, "cs_01", got["checkout_session"].(map[string]any)["id"])
 		})
 	}
 }

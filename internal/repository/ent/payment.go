@@ -139,9 +139,12 @@ func (r *paymentRepository) Get(ctx context.Context, id string) (*domainPayment.
 	})
 	defer FinishSpan(span)
 
-	// Try to get from cache first
-	if cachedPayment := r.GetCache(ctx, id); cachedPayment != nil {
-		return cachedPayment, nil
+	// Transactions and force-writer reads must see committed database state without reading or populating Redis.
+	bypassCache := r.client.TxFromContext(ctx) != nil || types.ShouldForceWriter(ctx)
+	if !bypassCache {
+		if cachedPayment := r.GetCache(ctx, id); cachedPayment != nil {
+			return cachedPayment, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
@@ -179,7 +182,9 @@ func (r *paymentRepository) Get(ctx context.Context, id string) (*domainPayment.
 	}
 
 	paymentData := domainPayment.FromEnt(p)
-	r.SetCache(ctx, paymentData)
+	if !bypassCache {
+		r.SetCache(ctx, paymentData)
+	}
 	return paymentData, nil
 }
 
@@ -381,6 +386,8 @@ func (r *paymentRepository) update(ctx context.Context, p *domainPayment.Payment
 		// payment as gone.
 		var mutationErr error
 		if expectedStatus != nil {
+			// Evict immediately so a stale cache entry that triggered the conflict does not persist.
+			r.DeleteCache(ctx, p.ID)
 			mutationErr = ierr.NewError("payment status changed during update").
 				WithHint("The payment was modified concurrently. Retry with the current payment state.").
 				WithReportableDetails(map[string]interface{}{
@@ -401,7 +408,7 @@ func (r *paymentRepository) update(ctx context.Context, p *domainPayment.Payment
 		return mutationErr
 	}
 
-	r.DeleteCache(ctx, p.ID)
+	r.invalidateCache(ctx, p.ID)
 	return nil
 }
 
@@ -463,6 +470,8 @@ func (r *paymentRepository) delete(ctx context.Context, id string, expectedStatu
 	if len(affected) == 0 {
 		var mutationErr error
 		if expectedStatus != nil {
+			// Evict immediately so a stale cache entry that triggered the conflict does not persist.
+			r.DeleteCache(ctx, id)
 			mutationErr = ierr.NewError("payment status changed during delete").
 				WithHint("The payment was modified concurrently. Re-read it before deleting.").
 				WithReportableDetails(map[string]interface{}{
@@ -483,7 +492,7 @@ func (r *paymentRepository) delete(ctx context.Context, id string, expectedStatu
 		return mutationErr
 	}
 
-	r.DeleteCache(ctx, id)
+	r.invalidateCache(ctx, id)
 	return nil
 }
 
@@ -591,7 +600,7 @@ func (r *paymentRepository) CreateAttempt(ctx context.Context, a *domainPayment.
 	}
 
 	*a = *domainPayment.FromEntAttempt(attempt)
-	r.DeleteCache(ctx, a.PaymentID)
+	r.invalidateCache(ctx, a.PaymentID)
 	return nil
 }
 
@@ -693,7 +702,7 @@ func (r *paymentRepository) UpdateAttempt(ctx context.Context, a *domainPayment.
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.DeleteCache(ctx, a.PaymentID)
+	r.invalidateCache(ctx, a.PaymentID)
 	return nil
 }
 
@@ -940,6 +949,13 @@ func (r *paymentRepository) DeleteCache(ctx context.Context, paymentID string) {
 
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixPayment, paymentID)
 	r.redisCache.Delete(ctx, cacheKey)
+}
+
+// invalidateCache drops the cached payment once the surrounding transaction commits.
+func (r *paymentRepository) invalidateCache(ctx context.Context, paymentID string) {
+	afterCommit(ctx, func() {
+		r.DeleteCache(ctx, paymentID)
+	})
 }
 
 // GetLinkedCustomerID returns the paid invoice's customer, or the customer a payment is made for.

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -1437,6 +1438,80 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 				return ev.EventName, ev.EntityID == id
 			})
 			s.Equal(tt.want, got)
+		})
+	}
+}
+
+type writerCheckedPaymentRepo struct {
+	payment.Repository
+	forcedReads []bool
+}
+
+func (r *writerCheckedPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
+	r.forcedReads = append(r.forcedReads, types.ShouldForceWriter(ctx))
+	return r.Repository.Get(ctx, id)
+}
+
+func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
+	tests := []struct {
+		name   string
+		method types.PaymentMethodType
+		status types.PaymentStatus
+		run    func(ServiceParams, string) error
+	}{
+		{
+			name:   "UpdatePayment reads uncached from writer",
+			method: types.PaymentMethodTypePaymentLink,
+			status: types.PaymentStatusPending,
+			run: func(params ServiceParams, id string) error {
+				_, err := NewPaymentService(params).UpdatePayment(s.GetContext(), id, dto.UpdatePaymentRequest{
+					PaymentStatus: lo.ToPtr(string(types.PaymentStatusSucceeded)),
+				})
+				return err
+			},
+		},
+		{
+			name:   "DeletePayment reads uncached from writer",
+			method: types.PaymentMethodTypePaymentLink,
+			status: types.PaymentStatusInitiated,
+			run: func(params ServiceParams, id string) error {
+				return NewPaymentService(params).DeletePayment(s.GetContext(), id)
+			},
+		},
+		{
+			name:   "ProcessPayment reads uncached from writer",
+			method: types.PaymentMethodTypeOffline,
+			status: types.PaymentStatusPending,
+			run: func(params ServiceParams, id string) error {
+				_, err := NewPaymentProcessorService(params).ProcessPayment(s.GetContext(), id)
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			p := s.newMetricsPayment(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT), "", tt.method, tt.status)
+			repo := &writerCheckedPaymentRepo{Repository: s.GetStores().PaymentRepo}
+			params := ServiceParams{
+				Logger:           s.GetLogger(),
+				Config:           s.GetConfig(),
+				DB:               s.GetDB(),
+				PaymentRepo:      repo,
+				InvoiceRepo:      s.GetStores().InvoiceRepo,
+				CustomerRepo:     s.GetStores().CustomerRepo,
+				TenantRepo:       s.GetStores().TenantRepo,
+				EnvironmentRepo:  s.GetStores().EnvironmentRepo,
+				SettingsRepo:     s.GetStores().SettingsRepo,
+				EventPublisher:   s.GetPublisher(),
+				WebhookPublisher: s.GetWebhookPublisher(),
+			}
+
+			s.Require().NoError(tt.run(params, p.ID))
+			s.Require().NotEmpty(repo.forcedReads)
+			for _, forced := range repo.forcedReads {
+				s.True(forced)
+			}
 		})
 	}
 }
