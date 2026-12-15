@@ -57,7 +57,7 @@ business layers.
 
 ## Adding a rule
 
-1. Use [correct](../../.agents/skills/correct/SKILL.md) to check the evidence. Prefer an
+1. Use [the enforcement criteria](../../AGENTS.md#enforcement) to check the evidence. Prefer an
    existing linter when one covers the pattern.
 2. For a custom check, add `checkX` under `codelint/` with a `CL0NN` code and a diagnostic
    that suggests the fix. Start pilots as advisories in `checker.reportRange`.

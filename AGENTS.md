@@ -15,11 +15,13 @@ Flexprice is monetization infrastructure for AI-native and SaaS companies: usage
 
 We like small systems that make the correct behaviour unsurprising. Find the real constraint, then fight for the smallest change that satisfies it. Do not preserve complexity because it exists, and do not add machinery because it looks thorough.
 
-Use [discover](.agents/skills/discover/SKILL.md) before adding an abstraction. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
+Use `discover` before adding an abstraction. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
 
 Write for the reader, not for the token count. A 20-line function with a guard clause and a named intermediate value beats a 6-line one that nests three calls. Never compress code to save output. Never widen a function because it is the one you happen to be in; `subscription.go` and `invoice.go` are already too long, and new behaviour goes in a file named for its concern.
 
 These are good defaults, not laws. The developer's preferences override them. If a rule here fights the task in front of you, say so plainly and get a human decision before breaking it.
+
+Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harness). With access, run `./tools/install-skills.py --profile backend` from that checkout. On forks or machines without Harness, follow the equivalent steps here directly. The checks and review requirements still apply.
 
 ## Glossary
 
@@ -121,7 +123,7 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 
 ## Tests
 
-Use [verify](.agents/skills/verify/SKILL.md) to challenge a behavioural test before relying on it.
+Use `verify` to challenge a behavioural test. Name a plausible wrong result and demonstrate that the test rejects it.
 
 - Test behaviour that can break: billing arithmetic, state transitions, idempotency, tenant filtering, provider protocol translation, migrations, race fixes, and whatever a bug fix changed. Do not test what types guarantee, trivial getters, copy text, or that a mock was called.
 - **Extend before you add.** When a suite or table already covers the function, add a row or an assertion there. A new test file is for a new source file, not a new scenario; reviewers will ask you to move it.
@@ -153,10 +155,10 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 ## Pull requests
 
 - Never open a PR unless the developer asks. Feature branches go to `flexprice/flexprice:develop`; `main` is releases only.
-- Self-review is mandatory. Run the `self-review` skill before opening the PR and before every push to it, fix what it finds, and put what it found under Verification in the body. The skill walks the six angles under [What review will check](#what-review-will-check) against the rules in this file.
+- Self-review is mandatory. Run the `self-review` skill before opening the PR and before every push to it, fix what it finds, and put what it found under Verification in the body. Compare the full diff from the merge base with the target branch, include untracked files, and confirm the intended changes are committed before pushing. Review the six angles under [What review will check](#what-review-will-check) against the rules in this file.
 - One problem per PR. Title in conventional-commit form, plain language: `fix(wallet): compute balance changes from the locked row`. Body: Problem, Change, Verification (what you ran and what you saw, each claim marked measured or inferred), Tradeoffs when you rejected an alternative a reviewer would otherwise ask about, and the follow-ups you accepted but are not fixing here.
 - Review replies name the commit and the proof: `Fixed in 3afe93e: reused afterCommit, dropped the ent hook.` or `Not changing: <reason, with the invariant or data that supports it>.` A valid finding you defer gets a ticket and a line in the PR body, not a promise in a thread.
-- Verify each bot finding against the source before acting on it. Fix the real ones; dismiss the rest with a written reason. Stop when the bots are green on the latest commit. Use the `babysit-pr` skill.
+- Verify each bot finding against the source before acting on it. Fix the real ones; dismiss the rest with a written reason. Stop when the bots are green on the latest commit. Use `babysit-pr`. Resolve conflicts by merging the PR base into the head. Batch verified fixes before pushing. Reply in the original thread with evidence and leave unresolved decisions to a maintainer. Never force-push or merge the PR during monitoring.
 - Review comments do not widen the PR. A fix the reviewer asked for that is not this problem is a follow-up.
 
 ## Documentation
@@ -164,12 +166,12 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 - Most changes need no documentation; agents and people can read the code.
 - `docs/FLOWS/` explains how a flow works across layers. Update it when the flow changes; do not append a second account.
 - `docs/design/` holds dated design docs. Decisions and their reasons go there, not in code comments.
-- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every repository path it names in backticks (one that starts with a tracked top-level directory, such as `internal/` or `docs/`) or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. The same check covers each `SKILL.md` under `.agents/skills/`, whose frontmatter must name the skill after its directory and say when to use it.
+- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every repository path it names in backticks (one that starts with a tracked top-level directory, such as `internal/` or `docs/`) or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. For any repository-local skill, its frontmatter must name the skill after its directory and say when to use it.
 - Do not commit plans, research notes or agent scratch files. The merged PR is the record.
 
 ## Enforcement
 
-Use [correct](.agents/skills/correct/SKILL.md) when the same mistake appears in two independent PRs. Prefer a type, then a lint, then a test, prose last. The PR adding a rule links both reviews and their fixes and shows the replay results.
+Use `correct` when the same mistake appears in two independent PRs. Prefer a type, then a lint, then a test, prose last. The PR adding a rule links both reviews and their fixes and shows the replay results.
 
 | Gate | Checks | Scope |
 |---|---|---|
@@ -177,7 +179,7 @@ Use [correct](.agents/skills/correct/SKILL.md) when the same mistake appears in 
 | `make lint-changed` | [Blocking codelint rules CL000–CL011](tools/lint/README.md#codelint-rules) and loglint | codelint on lines changed from the PR base, loglint on all of `internal/` |
 | `make lint-changed` (advisory) | CL012 flags competing expansion enums, CL013 missing Ent enum typing in mappers and CL014 literal enum defaults in `ent/schema`. | Changed lines only. Warnings do not block. |
 | `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed from the PR base, except on PRs into `main` |
-| `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or `SKILL.md` resolves; a skill's frontmatter names it after its directory and has a description | all `AGENTS.md` and `.agents/skills/*/SKILL.md`, CI |
+| `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or `SKILL.md` resolves; a skill's frontmatter names it after its directory and has a description | tracked agent instructions and repository-local skills, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the six angles under [What review will check](#what-review-will-check) | pull requests it is pointed at, while piloted |
