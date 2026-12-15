@@ -182,16 +182,26 @@ func validationScenarios() []scenario {
 			if !e.expectAccepted("create monthly sub", err) || len(sub.LineItems) == 0 {
 				return nil
 			}
-			for label, at := range map[string]time.Time{
-				"before current period start": sub.CurrentPeriodStart.Add(-time.Hour),
-				"at current period end":       sub.CurrentPeriodEnd,
+			for _, tc := range []struct {
+				label    string
+				at       time.Time
+				accepted bool
+			}{
+				{"before current period start", sub.CurrentPeriodStart.Add(-time.Hour), false},
+				{"at current period end", sub.CurrentPeriodEnd, true},
+				{"after current period end", sub.CurrentPeriodEnd.Add(time.Hour), false},
 			} {
 				_, err := e.client().modify(ctx, sub.ID, map[string]any{
 					"type": "line_item_change", "line_item_change_params": map[string]any{"line_items": []any{
-						map[string]any{"id": sub.LineItems[0].ID, "quantity": 2, "effective_date": at.Format(time.RFC3339)},
+						map[string]any{"id": sub.LineItems[0].ID, "quantity": 2, "effective_date": tc.at.Format(time.RFC3339)},
 					}},
 				}, true)
-				e.expectRejected("line_item_change "+label+" (D8)", err)
+				label := "line_item_change " + tc.label + " (D8)"
+				if tc.accepted {
+					e.expectAccepted(label, err)
+				} else {
+					e.expectRejected(label, err)
+				}
 			}
 			return nil
 		}),
