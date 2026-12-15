@@ -53,21 +53,22 @@ func NewBankTransactionService(
 }
 
 func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 string) error {
-	for {
-		lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
-			QueryFilter:            &types.QueryFilter{Limit: lo.ToPtr(classifyBatchSize), Offset: lo.ToPtr(0)},
-			FileSHA256:             []string{fileSHA256},
-			ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
-			Unclassified:           true,
-		})
-		if err != nil || len(lines) == 0 {
-			return err
-		}
-		ids := lo.Map(lines, func(l *bankline.BankTransaction, _ int) string { return l.ID })
-		if err := s.classify(ctx, ids); err != nil {
+	// The lines are listed once and classified in batches, so a line that stays unclassified is not listed again.
+	lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
+		QueryFilter:            types.NewNoLimitQueryFilter(),
+		FileSHA256:             []string{fileSHA256},
+		ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
+		Unclassified:           true,
+	})
+	if err != nil {
+		return err
+	}
+	for _, batch := range lo.Chunk(lines, classifyBatchSize) {
+		if err := s.classify(ctx, lo.Map(batch, func(l *bankline.BankTransaction, _ int) string { return l.ID })); err != nil {
 			return err
 		}
 	}
+	return nil
 }
 
 // startClassification has the file's new lines classified in the background, after the import commits. A failure to
@@ -91,17 +92,18 @@ func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) 
 			return err
 		}
 		switch line.ReconciliationStatus {
+		case types.BankTransactionStatusPending:
+			out = bankline.NewBuilder(line).Ignore(strings.TrimSpace(reason), clock.Now()).Build()
+			return s.BankTransactionRepo.Update(ctx, out)
 		case types.BankTransactionStatusIgnored:
 			out = line
 			return nil
-		case types.BankTransactionStatusConfirmed:
-			return ierr.NewError("bank transaction is confirmed").
-				WithHint("A confirmed bank transaction cannot be ignored").
-				WithReportableDetails(map[string]any{"bank_transaction_id": id}).
+		default:
+			return ierr.NewErrorf("bank transaction is %s", line.ReconciliationStatus).
+				WithHint("Only a pending bank transaction can be ignored").
+				WithReportableDetails(map[string]any{"bank_transaction_id": id, "status": line.ReconciliationStatus}).
 				Mark(ierr.ErrVersionConflict)
 		}
-		out = bankline.NewBuilder(line).Ignore(strings.TrimSpace(reason), clock.Now()).Build()
-		return s.BankTransactionRepo.Update(ctx, out)
 	})
 	if err != nil {
 		return nil, err
@@ -117,17 +119,18 @@ func (s *bankTransactionService) Reopen(ctx context.Context, id, reason string) 
 			return err
 		}
 		switch line.ReconciliationStatus {
+		case types.BankTransactionStatusIgnored:
+			out = bankline.NewBuilder(line).Reopen(strings.TrimSpace(reason), clock.Now()).Build()
+			return s.BankTransactionRepo.Update(ctx, out)
 		case types.BankTransactionStatusPending:
 			out = line
 			return nil
-		case types.BankTransactionStatusConfirmed:
-			return ierr.NewError("bank transaction is confirmed").
-				WithHint("A confirmed bank transaction cannot be reopened").
-				WithReportableDetails(map[string]any{"bank_transaction_id": id}).
+		default:
+			return ierr.NewErrorf("bank transaction is %s", line.ReconciliationStatus).
+				WithHint("Only an ignored bank transaction can be reopened").
+				WithReportableDetails(map[string]any{"bank_transaction_id": id, "status": line.ReconciliationStatus}).
 				Mark(ierr.ErrVersionConflict)
 		}
-		out = bankline.NewBuilder(line).Reopen(strings.TrimSpace(reason), clock.Now()).Build()
-		return s.BankTransactionRepo.Update(ctx, out)
 	})
 	if err != nil {
 		return nil, err

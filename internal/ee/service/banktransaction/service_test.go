@@ -319,6 +319,16 @@ func (s *BankTransactionServiceSuite) TestIgnoreAndReopen() {
 	s.True(ierr.IsVersionConflict(err), "%v", err)
 	_, err = s.svc.Reopen(ctx, line.ID, "")
 	s.True(ierr.IsVersionConflict(err), "%v", err)
+
+	// A status neither knows is refused, not overwritten.
+	odd := &bankline.BankTransaction{ID: "btxn_odd", IdempotencyKey: "key_odd", FileSHA256: "sha", FileName: "a.csv",
+		Amount: decimal.NewFromInt(1), Currency: "usd", Source: types.BankTransactionSourceStatementUpload,
+		ReconciliationStatus: types.BankTransactionStatus("archived"), BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, []*bankline.BankTransaction{odd}))
+	_, err = s.svc.Ignore(ctx, odd.ID, "")
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+	_, err = s.svc.Reopen(ctx, odd.ID, "")
+	s.True(ierr.IsVersionConflict(err), "%v", err)
 }
 
 // ClassifyFile classifies every pending line of the file, across batches.
