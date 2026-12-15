@@ -48,12 +48,16 @@ func (s BankTransactionStatus) Validate() error {
 type BankTransactionSplit struct {
 	Lines           []BankTransactionSplitLine `json:"lines"`
 	UnappliedAmount decimal.Decimal            `json:"unapplied_amount" swaggertype:"string"`
+	// CustomerName is the confirmed customer's name when the line was confirmed.
+	CustomerName string `json:"customer_name,omitempty"`
 }
 
 // BankTransactionSplitLine is an amount to one invoice.
 type BankTransactionSplitLine struct {
 	InvoiceID string          `json:"invoice_id" validate:"required"`
 	Amount    decimal.Decimal `json:"amount" swaggertype:"string"`
+	// InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.
+	InvoiceNumber string `json:"invoice_number,omitempty"`
 }
 
 // Total is what the split places: the invoice lines and the unapplied amount.
@@ -104,7 +108,7 @@ func (s BankTransactionSplit) Validate(amount decimal.Decimal, currency string) 
 // adds the summary) and the services' reads, which also use the fields hidden from the query.
 type BankTransactionFilter struct {
 	*QueryFilter
-	View                 PaymentView           `form:"view" json:"view,omitempty"`
+	View                 PaymentView           `form:"view" json:"view,omitempty" validate:"omitempty,oneof=all needs_review matched excluded"`
 	ReconciliationStatus BankTransactionStatus `form:"reconciliation_status" json:"reconciliation_status,omitempty" validate:"omitempty,oneof=pending confirmed ignored"`
 	CustomerID           string                `form:"customer_id" json:"customer_id,omitempty" validate:"omitempty,max=50"`
 	Currency             string                `form:"currency" json:"currency,omitempty" validate:"omitempty,max=10"`
@@ -120,8 +124,6 @@ type BankTransactionFilter struct {
 	Unclassified           bool                    `form:"-" json:"-"`
 	// CustomerOrUnresolved keeps lines whose customer is this one, or that have none yet.
 	CustomerOrUnresolved string `form:"-" json:"-"`
-	// ProcessingFiles are statement files still being classified; their unclassified lines stay out of needs review.
-	ProcessingFiles []string `form:"-" json:"-"`
 	// SearchCustomerIDs and SearchInvoiceIDs are the customers and invoices named like Q.
 	SearchCustomerIDs []string `form:"-" json:"-"`
 	SearchInvoiceIDs  []string `form:"-" json:"-"`
@@ -129,33 +131,6 @@ type BankTransactionFilter struct {
 
 func NewNoLimitBankTransactionFilter() *BankTransactionFilter {
 	return &BankTransactionFilter{QueryFilter: NewNoLimitQueryFilter()}
-}
-
-// SplitLists splits comma-separated classification and file_sha256 values, so both query encodings filter the same.
-func (f *BankTransactionFilter) SplitLists() {
-	values := make([]string, 0, len(f.Classifications))
-	for _, c := range f.Classifications {
-		values = append(values, string(c))
-	}
-
-	var classifications []MatchClassification
-	for _, value := range splitComma(values) {
-		classifications = append(classifications, MatchClassification(value))
-	}
-	f.Classifications = classifications
-	f.FileSHA256 = splitComma(f.FileSHA256)
-}
-
-func splitComma(values []string) []string {
-	var split []string
-	for _, value := range values {
-		for _, part := range strings.Split(value, ",") {
-			if part = strings.TrimSpace(part); part != "" {
-				split = append(split, part)
-			}
-		}
-	}
-	return split
 }
 
 // WithoutCurrency is the filter with its currency dropped, for listing the currencies the other filters leave.

@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -576,6 +577,14 @@ func invoiceFilterFn(ctx context.Context, inv *invoice.Invoice, filter interface
 
 	if len(f.InvoiceIDs) > 0 && !lo.Contains(f.InvoiceIDs, inv.ID) {
 		return false
+	}
+
+	// A CONTAINS on invoice_number, case-insensitively as the SQL's ILIKE.
+	for _, cond := range f.Filters {
+		if cond != nil && lo.FromPtr(cond.Field) == "invoice_number" && lo.FromPtr(cond.Operator) == types.CONTAINS && cond.Value != nil &&
+			!strings.Contains(strings.ToLower(lo.FromPtr(inv.InvoiceNumber)), strings.ToLower(lo.FromPtr(cond.Value.String))) {
+			return false
+		}
 	}
 
 	// Filter by customer ID

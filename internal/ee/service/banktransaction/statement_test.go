@@ -138,30 +138,30 @@ func TestStatementParser_DetectsColumnsAndClassifiesRows(t *testing.T) {
 	require.Equal(t, []string{"EMBER FOODS", "GRANITE SYSTEMS INC", "IRIS ENERGY LLC", "NIMBUS LOGISTICS", "DELTA FOODS", "JUNIPER ENERGY PVT LTD", "HOOLI INC"}, payers[:7])
 
 	// The two Cobalt credits of the same day and amount are both real: different balances, different ids.
-	require.NotEqual(t, rows[9].ExternalID, rows[10].ExternalID)
+	require.NotEqual(t, rows[9].IdempotencyKey, rows[10].IdempotencyKey)
 }
 
-func TestStatementParser_FingerprintsAreCanonical(t *testing.T) {
+func TestStatementParser_IdempotencyKeysAreCanonical(t *testing.T) {
 	p := &statementParser{}
 	first := statementRows(t, p, "nov-1.csv", readStatementFixture(t, "acme-sandbox-statement-nov-1.csv"), "HDFC 1234")
 	second := statementRows(t, p, "nov-2.csv", readStatementFixture(t, "acme-sandbox-statement-nov-2-overlap.csv"), "  hdfc   1234 ")
 
-	firstIDs := lo.SliceToMap(first, func(r bankline.StatementRow) (string, bool) { return r.ExternalID, true })
-	repeated := lo.Filter(second, func(r bankline.StatementRow, _ int) bool { return firstIDs[r.ExternalID] })
+	firstIDs := lo.SliceToMap(first, func(r bankline.StatementRow) (string, bool) { return r.IdempotencyKey, true })
+	repeated := lo.Filter(second, func(r bankline.StatementRow, _ int) bool { return firstIDs[r.IdempotencyKey] })
 	require.Len(t, repeated, 4, "the first four rows of nov-2 repeat nov-1, whatever the label's case and spacing")
 
 	// Another bank account never collides.
 	other := statementRows(t, p, "x.csv", readStatementFixture(t, "acme-sandbox-statement-nov-1.csv"), "ICICI 9999")
-	require.NotEqual(t, first[0].ExternalID, other[0].ExternalID)
+	require.NotEqual(t, first[0].IdempotencyKey, other[0].IdempotencyKey)
 
 	// The same rows written differently (a signed amount column, other number formats, a different column order)
-	// fingerprint the same.
+	// get the same idempotency keys.
 	rewritten := "Balance;Value Date;Narration;Reference No;Amount;Currency\n" +
 		"259.065,00;20/11/2026;NEFT CR-HDFC0001234-EMBER FOODS-INV MOCK-ND-45;utr  hdfcn52026112000123;9.065,00;USD\n" +
 		"264.065,00;20/11/2026;RTGS CR-GRANITE SYSTEMS INC-PART PAYMENT MOCK-ND-22;UTR ICICR52026112000456;5.000;USD\n"
 	again := statementRows(t, p, "rewritten.csv", []byte(rewritten), "HDFC 1234")
-	require.Equal(t, first[0].ExternalID, again[0].ExternalID)
-	require.Equal(t, first[1].ExternalID, again[1].ExternalID)
+	require.Equal(t, first[0].IdempotencyKey, again[0].IdempotencyKey)
+	require.Equal(t, first[1].IdempotencyKey, again[1].IdempotencyKey)
 
 	// Rows alike in every other field stay apart when the bank's id, reference or currency differs.
 	alike := "Date,Narration,Txn ID,Reference,Amount,Currency\n" +
@@ -170,12 +170,12 @@ func TestStatementParser_FingerprintsAreCanonical(t *testing.T) {
 		"2026-11-20,UPI CR ACME,,UTR1,100.00,INR\n" +
 		"2026-11-20,UPI CR ACME,,UTR1,100.00,USD\n"
 	rows := statementRows(t, p, "alike.csv", []byte(alike), "HDFC 1234")
-	require.Len(t, lo.Uniq(lo.Map(rows, func(r bankline.StatementRow, _ int) string { return r.ExternalID })), 4)
+	require.Len(t, lo.Uniq(lo.Map(rows, func(r bankline.StatementRow, _ int) string { return r.IdempotencyKey })), 4)
 	reordered := statementRows(t, p, "alike.csv", []byte("Date,Narration,Txn ID,Reference,Amount,Currency\n2026-11-20,UPI CR ACME,T2,,100.00,INR\n"), "HDFC 1234")
-	require.Equal(t, rows[1].ExternalID, reordered[0].ExternalID, "a transaction id alone tells same-day twins apart across files")
+	require.Equal(t, rows[1].IdempotencyKey, reordered[0].IdempotencyKey, "a transaction id alone tells same-day twins apart across files")
 }
 
-func TestStatementParser_XLSXOfTheSameStatementFingerprintsTheSame(t *testing.T) {
+func TestStatementParser_XLSXOfTheSameStatementKeysTheSame(t *testing.T) {
 	p := &statementParser{}
 	csvRows := statementRows(t, p, "nov-1.csv", readStatementFixture(t, "acme-sandbox-statement-nov-1.csv"), "HDFC 1234")
 
@@ -189,7 +189,7 @@ func TestStatementParser_XLSXOfTheSameStatementFingerprintsTheSame(t *testing.T)
 	require.Len(t, xlsxRows, 1)
 	require.Equal(t, "9065", xlsxRows[0].Amount)
 	require.Equal(t, "259065", xlsxRows[0].Balance)
-	require.Equal(t, csvRows[0].ExternalID, xlsxRows[0].ExternalID)
+	require.Equal(t, csvRows[0].IdempotencyKey, xlsxRows[0].IdempotencyKey)
 }
 
 func TestStatementParser_IdenticalRowsSameDayAreKeptApart(t *testing.T) {
@@ -201,7 +201,7 @@ func TestStatementParser_IdenticalRowsSameDayAreKeptApart(t *testing.T) {
 
 	require.Equal(t, types.StatementRowStatusNew, rows[0].Status)
 	require.Equal(t, types.StatementRowStatusNew, rows[1].Status)
-	require.NotEqual(t, rows[0].ExternalID, rows[1].ExternalID)
+	require.NotEqual(t, rows[0].IdempotencyKey, rows[1].IdempotencyKey)
 	require.Equal(t, types.StatementRowStatusDebitIgnored, rows[2].Status)
 	require.Equal(t, "inr", rows[0].Currency)
 }
@@ -1014,7 +1014,7 @@ func TestStatementParser_RefusesMalformedAmounts(t *testing.T) {
 	}
 }
 
-func TestStatementParser_FingerprintFieldsCannotShift(t *testing.T) {
+func TestStatementParser_IdempotencyKeyFieldsCannotShift(t *testing.T) {
 	p := &statementParser{}
 	date := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
@@ -1028,7 +1028,7 @@ func TestStatementParser_FingerprintFieldsCannotShift(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.NotEqual(t, p.fingerprintBase("acct", tt.a), p.fingerprintBase("acct", tt.b))
+			require.NotEqual(t, p.idempotencyKeyBase("acct", tt.a), p.idempotencyKeyBase("acct", tt.b))
 		})
 	}
 }

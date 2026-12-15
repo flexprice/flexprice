@@ -193,15 +193,18 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 		require.Equal(t, types.BankTransactionSourceStatementUpload, lines[0].Source, name)
 	}
 
-	// A line of a file still being classified, with no classification yet, waits outside needs review.
-	processing := &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewNeedsReview, ProcessingFiles: []string{fileB}}
-	review, total := listAndCount(t, repo, f.ctx, processing)
-	require.Equal(t, 2, total, "file A's two pending lines; file B's unclassified lines are still processing")
-	require.ElementsMatch(t, []string{"btxn_a2_" + f.run, "btxn_a3_" + f.run}, lo.Map(review, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID }))
-	processingSummary, err := repo.Summary(f.ctx, processing)
+	// Needs review is every pending line, an unclassified one too: the console shows it as still matching.
+	needsReview := &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewNeedsReview}
+	review, total := listAndCount(t, repo, f.ctx, needsReview)
+	every, _ := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	pending := lo.FilterMap(every, func(l *domainBankTransaction.BankTransaction, _ int) (string, bool) { return l.ID, l.IsPending() })
+	require.Equal(t, len(pending), total)
+	require.ElementsMatch(t, pending, lo.Map(review, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID }))
+	require.True(t, lo.SomeBy(review, func(l *domainBankTransaction.BankTransaction) bool { return l.ClassifiedAt == nil }), "an unclassified pending line is in needs review")
+	reviewSummary, err := repo.Summary(f.ctx, needsReview)
 	require.NoError(t, err)
-	require.Equal(t, 2, processingSummary.Counts[types.PaymentViewNeedsReview], "the summary agrees with the list")
-	require.Equal(t, 5, processingSummary.Counts[types.PaymentViewAll], "the view is not applied to the summary")
+	require.Equal(t, total, reviewSummary.Counts[types.PaymentViewNeedsReview], "the summary agrees with the list")
+	require.Equal(t, 5, reviewSummary.Counts[types.PaymentViewAll], "the view is not applied to the summary")
 
 	chosen, total := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), CustomerID: "cust_chosen"})
 	require.Equal(t, 1, total)

@@ -48,13 +48,15 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 		for _, l := range lines {
 			paid = paid.Add(l.Amount)
 		}
-		split := &types.BankTransactionSplit{Lines: lines, UnappliedAmount: line.Amount.Sub(paid)}
+		split := &types.BankTransactionSplit{Lines: append([]types.BankTransactionSplitLine{}, lines...), UnappliedAmount: line.Amount.Sub(paid)}
 		if err := split.Validate(line.Amount, line.Currency); err != nil {
 			return err
 		}
-		if _, err := s.CustomerRepo.Get(ctx, customerID); err != nil {
+		cust, err := s.CustomerRepo.Get(ctx, customerID)
+		if err != nil {
 			return err
 		}
+		split.CustomerName = cust.Name
 
 		byInvoice := append([]types.BankTransactionSplitLine{}, lines...)
 		sort.Slice(byInvoice, func(i, j int) bool { return byInvoice[i].InvoiceID < byInvoice[j].InvoiceID })
@@ -65,6 +67,10 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 			if invoices[i], err = s.checkInvoice(ctx, line, customerID, l); err != nil {
 				return err
 			}
+		}
+		numbers := lo.SliceToMap(invoices, func(inv *invoice.Invoice) (string, string) { return inv.ID, lo.FromPtr(inv.InvoiceNumber) })
+		for i := range split.Lines {
+			split.Lines[i].InvoiceNumber = numbers[split.Lines[i].InvoiceID]
 		}
 		payments := service.NewPaymentService(s.ServiceParams)
 		for i, l := range byInvoice {

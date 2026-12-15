@@ -235,7 +235,7 @@ func withDefaults(filter *types.BankTransactionFilter) *types.BankTransactionFil
 func (r *bankTransactionRepository) filtered(ctx context.Context, filter *types.BankTransactionFilter) *ent.BankTransactionQuery {
 	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).BankTransaction.Query(), filter, r.queryOpts).
 		Where(r.predicates(filter)...)
-	if view := viewPredicate(filter.View, filter.ProcessingFiles); view != nil {
+	if view := viewPredicate(filter.View); view != nil {
 		query = query.Where(view)
 	}
 	return query
@@ -332,9 +332,9 @@ func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.B
 	filter = withDefaults(filter)
 	pending := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)
 	confirmed := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusConfirmed)
-	needsReview := viewPredicate(types.PaymentViewNeedsReview, filter.ProcessingFiles)
-	matched := viewPredicate(types.PaymentViewMatched, nil)
-	excluded := viewPredicate(types.PaymentViewExcluded, nil)
+	needsReview := viewPredicate(types.PaymentViewNeedsReview)
+	matched := viewPredicate(types.PaymentViewMatched)
+	excluded := viewPredicate(types.PaymentViewExcluded)
 	// A customer payment is a line an auto-match rate counts: not excluded and not not_customer_payment.
 	customerPayment := banktransaction.And(
 		banktransaction.ReconciliationStatusNEQ(types.BankTransactionStatusIgnored),
@@ -533,17 +533,12 @@ func paysInvoiceIn(invoiceIDs []string) predicate.BankTransaction {
 	}
 }
 
-// viewPredicate is a tab: needs review is every pending line except one still being classified, matched the confirmed
-// lines, excluded the ignored ones. All has none.
-func viewPredicate(view types.PaymentView, processingFiles []string) predicate.BankTransaction {
+// viewPredicate is a tab: needs review is every pending line, classified or not, matched the confirmed lines, excluded
+// the ignored ones. All has none.
+func viewPredicate(view types.PaymentView) predicate.BankTransaction {
 	switch view {
 	case types.PaymentViewNeedsReview:
-		pending := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)
-		if len(processingFiles) == 0 {
-			return pending
-		}
-		processing := banktransaction.And(banktransaction.FileSha256In(processingFiles...), unclassified())
-		return banktransaction.And(pending, banktransaction.Not(processing))
+		return banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)
 	case types.PaymentViewMatched:
 		return banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusConfirmed)
 	case types.PaymentViewExcluded:

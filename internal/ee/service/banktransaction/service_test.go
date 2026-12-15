@@ -1,8 +1,10 @@
 package banktransaction
 
 import (
+	"strings"
 	"testing"
 
+	cockroacherrors "github.com/cockroachdb/errors"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -77,6 +79,18 @@ func (s *BankTransactionServiceSuite) TestImportStatement() {
 	again, err := s.svc.ImportStatement(ctx, s.upload("nov-1-again.csv", nov1))
 	s.Require().NoError(err)
 	s.Empty(again.LineIDs)
+	// An already imported row names the line it was imported as.
+	byKey := lo.SliceToMap(first.Rows, func(r bankline.StatementRow) (string, int) { return r.IdempotencyKey, r.Index })
+	for _, r := range again.Rows {
+		if r.Status != types.StatementRowStatusAlreadyImported {
+			s.Empty(r.ExistingBankTransactionID)
+			continue
+		}
+		existing, err := s.GetStores().BankTransactionRepo.Get(ctx, r.ExistingBankTransactionID)
+		s.Require().NoError(err)
+		s.Equal(r.IdempotencyKey, existing.IdempotencyKey)
+		s.Contains(byKey, r.IdempotencyKey)
+	}
 	s.Equal(first.Counts[types.StatementRowStatusNew], again.Counts[types.StatementRowStatusAlreadyImported])
 
 	overlap, err := s.svc.ImportStatement(ctx, s.upload("nov-2.csv", nov2))
@@ -115,6 +129,10 @@ func (s *BankTransactionServiceSuite) TestImportStatement_LineIdentity() {
 			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n"),
 			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n"),
 			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported, types.StatementRowStatusNew}},
+		{"two identical rows with one transaction id stay two lines",
+			statement("5234567890", "2026-11-20,WIRE IN HOOLI,TX-3,100.00,100.00\n"),
+			statement("5234567890", "2026-11-20,WIRE IN HOOLI,TX-3,100.00,100.00\n2026-11-20,WIRE IN HOOLI,TX-3,100.00,200.00\n"),
+			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported, types.StatementRowStatusNew}},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -126,6 +144,25 @@ func (s *BankTransactionServiceSuite) TestImportStatement_LineIdentity() {
 			s.Equal(tt.want, statuses(again))
 		})
 	}
+}
+
+// A row sharing its transaction id with another row of an imported file is the line with its own date and amount.
+func (s *BankTransactionServiceSuite) TestImportStatement_SharedTransactionIDNamesItsOwnLine() {
+	ctx := s.GetContext()
+	statement := func(rows string) []byte {
+		return []byte("Account Number: 6234567890\nCurrency: USD\nDate,Description,Transaction ID,Credit,Balance\n" + rows)
+	}
+	first, err := s.svc.ImportStatement(ctx, s.upload("a.csv", statement("2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n")))
+	s.Require().NoError(err)
+	s.Require().Len(first.LineIDs, 2)
+
+	again, err := s.svc.PreviewImport(ctx, s.upload("b.csv", statement("2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n")))
+	s.Require().NoError(err)
+	s.Require().Len(again.Rows, 1)
+	s.Equal(types.StatementRowStatusAlreadyImported, again.Rows[0].Status)
+	existing, err := s.GetStores().BankTransactionRepo.Get(ctx, again.Rows[0].ExistingBankTransactionID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(50).Equal(existing.Amount), "names the $50 line, not the $100 one: %s", existing.Amount)
 }
 
 func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {
@@ -143,7 +180,7 @@ func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {
 	}
 }
 
-// A request's choices replace what was detected.
+// A request's date order and currency replace what was detected.
 func (s *BankTransactionServiceSuite) TestPreviewImport_RequestChoices() {
 	ctx := s.GetContext()
 	csv := []byte("Date,Description,Credit\n04/05/2026,ACH CREDIT NIMBUS LOGISTICS,100.00\n")
@@ -151,6 +188,7 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_RequestChoices() {
 		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderMonthFirst, Currency: "EUR",
 	})
 	s.Require().NoError(err)
+	s.Equal([]string{"Date", "Description", "Credit"}, got.Headers)
 	s.Equal(types.StatementDateOrderMonthFirst, got.DateOrder)
 	s.Empty(got.DetectedCurrency)
 	s.Require().Len(got.Rows, 1)
@@ -163,6 +201,56 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_RequestChoices() {
 	s.Require().NoError(err)
 	s.Equal("inr", got.DetectedCurrency)
 	s.Equal([]string{"inr", "usd"}, lo.Map(got.Rows, func(r bankline.StatementRow, _ int) string { return r.Currency }))
+}
+
+// A file whose columns cannot be mapped is refused with its header row, so the console can offer the mapping.
+func (s *BankTransactionServiceSuite) TestPreviewImport_MissingColumnsNamesHeaders() {
+	_, err := s.svc.PreviewImport(s.GetContext(), &bankline.StatementImportRequest{FileName: "a.csv", Data: []byte("Posted,Memo,In\n04/05/2026,WIRE HOOLI,100.00\n")})
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	var payloads []string
+	for _, d := range cockroacherrors.GetAllSafeDetails(err) {
+		payloads = append(payloads, d.SafeDetails...)
+	}
+	s.Contains(strings.Join(payloads, " "), `"headers":["Posted","Memo","In"]`)
+}
+
+// A sent mapping is merged with detection: the person's columns win, detection fills the rest, and an empty value
+// leaves the detected column bound.
+func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromDetection() {
+	ctx := s.GetContext()
+	preview := func(csv string, mapping types.StatementMapping) (*bankline.StatementImport, error) {
+		return s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: []byte(csv), Currency: "USD", Mapping: mapping})
+	}
+	csv := "Txn Posted On,Description,Cr Amount\n20/11/2026,WIRE IN HOOLI,100.00\n"
+
+	_, err := preview(csv, nil)
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	var payloads []string
+	for _, d := range cockroacherrors.GetAllSafeDetails(err) {
+		payloads = append(payloads, d.SafeDetails...)
+	}
+	s.Contains(strings.Join(payloads, " "), `"missing_columns":["date"]`)
+	s.Contains(strings.Join(payloads, " "), `"headers":["Txn Posted On","Description","Cr Amount"]`)
+
+	got, err := preview(csv, types.StatementMapping{types.StatementColumnDate: "Txn Posted On"})
+	s.Require().NoError(err)
+	s.Equal("Txn Posted On", got.Mapping[types.StatementColumnDate])
+	s.Equal("Description", got.Mapping[types.StatementColumnNarration])
+	s.Equal("Cr Amount", got.Mapping[types.StatementColumnCredit])
+	s.Require().Len(got.Rows, 1)
+	s.Equal(types.StatementRowStatusNew, got.Rows[0].Status)
+	s.Equal(20, got.Rows[0].ValueDate.Day())
+	s.Equal("WIRE IN HOOLI", got.Rows[0].Narration)
+
+	// A sent column wins over the detected one; an empty value leaves the detected column bound.
+	withRemarks := "Txn Posted On,Description,Cr Amount,Remarks\n20/11/2026,WIRE IN HOOLI,100.00,REF 1\n"
+	got, err = preview(withRemarks, types.StatementMapping{
+		types.StatementColumnDate: "Txn Posted On", types.StatementColumnNarration: "Remarks", types.StatementColumnCredit: "",
+	})
+	s.Require().NoError(err)
+	s.Equal("Remarks", got.Mapping[types.StatementColumnNarration])
+	s.Equal("Cr Amount", got.Mapping[types.StatementColumnCredit])
+	s.Equal("REF 1", got.Rows[0].Narration)
 }
 
 func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransaction, []*invoice.Invoice) {
@@ -182,6 +270,7 @@ func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransact
 		{"inv_other", "cust_other", "usd", types.InvoiceStatusFinalized},
 	} {
 		i := &invoice.Invoice{ID: inv.id, CustomerID: inv.customerID, Currency: inv.currency, InvoiceType: types.InvoiceTypeOneOff,
+			InvoiceNumber: lo.ToPtr(strings.ToUpper(strings.ReplaceAll(inv.id, "_", "-"))),
 			InvoiceStatus: inv.status, PaymentStatus: types.PaymentStatusPending, AmountDue: decimal.NewFromInt(100),
 			AmountRemaining: decimal.NewFromInt(100), BaseModel: base}
 		s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, i))
@@ -209,6 +298,12 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 	s.Equal(types.BankTransactionStatusConfirmed, got.ReconciliationStatus)
 	s.Equal("cust_acme", lo.FromPtr(got.CustomerID))
 	s.True(decimal.NewFromInt(90).Equal(got.Split.UnappliedAmount), got.Split.UnappliedAmount.String())
+	s.Equal("Acme", got.Split.CustomerName)
+	s.Equal([]string{"INV-B", "INV-A"}, lo.Map(got.Split.Lines, func(l types.BankTransactionSplitLine, _ int) string { return l.InvoiceNumber }))
+	s.Empty(split[0].InvoiceNumber, "the request's lines are left as sent")
+	stored, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
+	s.Require().NoError(err)
+	s.Equal(got.Split, stored.Split)
 	s.NotNil(got.ConfirmedAt)
 
 	payments, err := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})
@@ -332,6 +427,62 @@ func (s *BankTransactionServiceSuite) TestIgnoreAndReopen() {
 }
 
 // ClassifyFile classifies every pending line of the file, across batches.
+// The reads behind the transactions list: a tab and its count, the summary, the imported files and a file's progress.
+func (s *BankTransactionServiceSuite) TestListAndImports() {
+	ctx := s.GetContext()
+	imported, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	_, err = s.svc.Ignore(ctx, imported.LineIDs[0], "processor payout")
+	s.Require().NoError(err)
+
+	filter := &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), View: types.PaymentViewNeedsReview}
+	lines, total, err := s.svc.List(ctx, filter)
+	s.Require().NoError(err)
+	s.Equal(len(imported.LineIDs)-1, total)
+	s.Len(lines, total)
+	summary, err := s.svc.Summary(ctx, filter)
+	s.Require().NoError(err)
+	s.Equal(total, summary.Counts[types.PaymentViewNeedsReview])
+	s.Equal(1, summary.Counts[types.PaymentViewExcluded])
+
+	_, _, err = s.svc.List(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), View: "everything"})
+	s.True(ierr.IsValidation(err), "%v", err)
+
+	files, count, err := s.svc.ListImports(ctx, types.NewDefaultQueryFilter())
+	s.Require().NoError(err)
+	s.Equal(1, count)
+	s.Equal(imported.FileSHA256, files[0].ContentSHA256)
+	progress, err := s.svc.ImportProgress(ctx, imported.FileSHA256)
+	s.Require().NoError(err)
+	s.Equal(len(imported.LineIDs), progress.Total)
+	_, err = s.svc.ImportProgress(ctx, "unknown")
+	s.True(ierr.IsNotFound(err), "%v", err)
+
+	got, err := s.svc.Get(ctx, imported.LineIDs[0])
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusIgnored, got.ReconciliationStatus)
+}
+
+// A search also finds the lines linked to a customer named like it, or paying an invoice numbered like it, and the
+// list, its total and the summary agree.
+func (s *BankTransactionServiceSuite) TestListSearchesLinkedCustomersAndInvoices() {
+	ctx := s.GetContext()
+	line, _ := s.seed(100)
+	_, err := s.svc.Confirm(ctx, line.ID, "cust_other", []types.BankTransactionSplitLine{{InvoiceID: "inv_other", Amount: decimal.NewFromInt(100)}})
+	s.Require().NoError(err)
+
+	for q, want := range map[string]int{"Othe": 1, "OTHER": 1, "inv-oth": 1, "hooli": 0} {
+		filter := &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), Q: q}
+		lines, total, err := s.svc.List(ctx, filter)
+		s.Require().NoError(err)
+		s.Equal(want, total, q)
+		s.Len(lines, want, q)
+		summary, err := s.svc.Summary(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), Q: q})
+		s.Require().NoError(err)
+		s.Equal(want, summary.Counts[types.PaymentViewAll], q)
+	}
+}
+
 func (s *BankTransactionServiceSuite) TestClassifyFile() {
 	ctx := s.GetContext()
 	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
