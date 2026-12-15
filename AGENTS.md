@@ -130,7 +130,7 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 
 ## What review will check
 
-Every PR is reviewed by CodeRabbit (`.coderabbit.yaml`) and by the harness reviewer (`flexprice/harness`, skills `pr-review` and `review-{security,infra,product,billing,practices}`), then by a maintainer. The bots judge changed lines against the rules in this file; a maintainer should only have to think about the design. Clear these before you open the PR, using the `self-review` skill:
+Every PR is reviewed by CodeRabbit (`.coderabbit.yaml`) and Devin, then by a maintainer. The harness reviewer (`flexprice/harness`, skills `pr-review` and `review-{security,infra,product,billing,practices}`) is being piloted and runs only on PRs it is pointed at. The bots judge changed lines against the rules in this file; a maintainer should only have to think about the design. Clear these before you open the PR, using the `self-review` skill:
 
 - **Security.** Both tenant filters on every query, raw SQL and ClickHouse included. An id from the request is loaded inside the caller's tenant before use. New routes carry auth middleware and the right `@x-scope`. Secrets and personal data never reach logs, errors, responses or the activity snapshot.
 - **Infra.** Migrations follow `ent/schema/AGENTS.md`: additive, guarded, `CONCURRENTLY` for indexes, a real `-- migrate:down`. Old and new code run side by side during a deploy, so a column the running version reads is never dropped or renamed in one step. New config keys have defaults in `internal/config/config.yaml`. New services are provided in `cmd/server/main.go` for the deployment modes that need them.
@@ -160,7 +160,7 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 - Most changes need no documentation; agents and people can read the code.
 - `docs/FLOWS/` explains how a flow works across layers. Update it when the flow changes; do not append a second account.
 - `docs/design/` holds dated design docs. Decisions and their reasons go there, not in code comments.
-- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every path it names in backticks or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree.
+- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every path it names in backticks or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. The same check covers each `SKILL.md` under `.agents/skills/`, whose frontmatter must name the skill after its directory and say when to use it.
 - Do not commit plans, research notes or agent scratch files. The merged PR is the record.
 
 ## Enforcement
@@ -172,9 +172,9 @@ Prose above says what a rule is for; these make it stick.
 | `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo; CI on pushes and PRs into `main`, and inside `lint-changed` on PRs into `develop` |
 | `make lint-changed` (codelint CL000–CL009; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, count-only bulk writes on tracked entities, `Truncate(time.Microsecond)` outside the four precision boundaries, grab-bag package names, type-suffixed names, enum predicates and sets declared outside `internal/types`, `lo` calls that hide a loop; also every loglint finding under `internal/` | codelint on lines changed since `develop`, loglint on all of `internal/`; CI |
 | `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed since `develop`, CI |
-| `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` resolves | all `AGENTS.md`, CI |
+| `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` or `SKILL.md` resolves; a skill's frontmatter names it after its directory and has a description | all `AGENTS.md` and `.agents/skills/*/SKILL.md`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
-| Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests |
+| Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests it is pointed at, while piloted |
 
 The struct and builder conventions in [Code shape](#code-shape) are review-enforced today.

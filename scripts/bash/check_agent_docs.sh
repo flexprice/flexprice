@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Every path an AGENTS.md names must exist, so the map agents navigate by
-# cannot drift from the tree. Covered forms: backticked repo paths, brace
-# groups such as `internal/ee/service/{admin,revenue}/`, bare filenames
-# (resolved against the document's directory, then anywhere in the tree),
-# and relative Markdown links (resolved against the document's directory only).
+# Every path an AGENTS.md or a skill's SKILL.md names must exist, so the map
+# agents navigate by cannot drift from the tree. Covered forms: backticked repo
+# paths, brace groups such as `internal/ee/service/{admin,revenue}/`, bare
+# filenames (resolved against the document's directory, then anywhere in the
+# tree), and relative Markdown links (resolved against the document's directory
+# only). A skill is also picked by its frontmatter, so that must name the skill
+# after its directory and carry a description.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
+
+agent_docs() {
+  git ls-files '*AGENTS.md' 'AGENTS.md' '.agents/skills/*/SKILL.md'
+}
 
 top_dirs='cmd|internal|ent|docs|tools|scripts|api|migrations|\.github|\.agents|\.claude|\.cursor|integration-testing-suite'
 file_exts='go|md|mdc|sql|yaml|yml|json|sh|toml|mod|sum|local|example'
@@ -63,10 +69,32 @@ missing_paths() {
         resolves "$kind" "$doc_dir" "$expanded" || echo "$doc: \`$path\` does not exist"
       done
     done
-  done < <(git ls-files '*AGENTS.md' 'AGENTS.md')
+  done < <(agent_docs)
 }
 
-missing="$(missing_paths)"
+# frontmatter_of prints the lines between the opening and closing `---` of a
+# skill file, or nothing when the file does not start with one.
+frontmatter_of() {
+  [ "$(head -n 1 "$1")" = "---" ] || return 0
+  sed -n '2,/^---$/p' "$1" | sed '$d'
+}
+
+bad_skill_frontmatter() {
+  local skill dir name frontmatter
+  while IFS= read -r skill; do
+    dir=$(basename "$(dirname "$skill")")
+    frontmatter=$(frontmatter_of "$skill")
+    if [ -z "$frontmatter" ]; then
+      echo "$skill: no frontmatter; a skill starts with --- name: ... description: ... ---"
+      continue
+    fi
+    name=$(printf '%s\n' "$frontmatter" | sed -n 's/^name: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' | head -n 1)
+    [ "$name" = "$dir" ] || echo "$skill: frontmatter name \`$name\` is not the directory name \`$dir\`"
+    printf '%s\n' "$frontmatter" | grep -qE '^description: *[^ ]' || echo "$skill: frontmatter has no description"
+  done < <(git ls-files '.agents/skills/*/SKILL.md')
+}
+
+missing="$(missing_paths; bad_skill_frontmatter)"
 if [ -n "$missing" ]; then
   echo "$missing"
   echo "Fix the path or the document; agents follow these literally."
