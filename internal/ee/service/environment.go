@@ -220,6 +220,12 @@ func (s *environmentService) UpdateEnvironment(ctx context.Context, id string, r
 // It authorises the path's environment, not the caller's selected one: the two differ whenever
 // the request omits X-Environment-ID.
 func (s *environmentService) accessibleEnvironment(ctx context.Context, id string) (*environment.Environment, error) {
+	if bound := types.GetBoundEnvironmentID(ctx); bound != "" && bound != id {
+		return nil, ierr.NewErrorf("credential bound to environment %s used for environment %s", bound, id).
+			WithHint("This API key can only access its own environment").
+			Mark(ierr.ErrPermissionDenied)
+	}
+
 	env, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -293,11 +299,7 @@ func (s *environmentService) saveBrandingKey(ctx context.Context, env *environme
 				return err
 			}
 		}
-		if asset == types.BrandingAssetLogo {
-			cfg.LogoKey = key
-		} else {
-			cfg.IconKey = key
-		}
+		cfg.SetKey(asset, key)
 		value, err := utils.ToMap(cfg)
 		if err != nil {
 			return err

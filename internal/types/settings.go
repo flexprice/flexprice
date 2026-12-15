@@ -1573,6 +1573,15 @@ func (c BrandingConfig) Validate() error {
 	return nil
 }
 
+// SetKey sets the image key of one asset; nil clears it.
+func (c *BrandingConfig) SetKey(asset BrandingAsset, key *string) {
+	if asset == BrandingAssetLogo {
+		c.LogoKey = key
+		return
+	}
+	c.IconKey = key
+}
+
 // BrandingAsset names one of the two branding images an environment or billing entity can carry.
 type BrandingAsset string
 

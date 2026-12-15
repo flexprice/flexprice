@@ -165,7 +165,7 @@ func (h *BillingEntityHandler) GetBranding(c *gin.Context) {
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
 // @Router /billing-entities/{id}/branding/{asset} [put]
 func (h *BillingEntityHandler) UploadBrandingAsset(c *gin.Context) {
-	data, err := readUploadedFile(c, "file", middleware.MaxBrandingUploadBodyBytes)
+	data, _, err := readUploadedFile(c, "file", "Upload the image in a form field named file", middleware.MaxBrandingUploadBodyBytes)
 	if err != nil {
 		c.Error(err)
 		return

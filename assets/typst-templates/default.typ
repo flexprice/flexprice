@@ -99,6 +99,24 @@
   }
 }
 
+// Logo fits 1.4cm tall, narrowed for very wide logos so it never passes 6cm.
+#let brand-logo(path) = context {
+  let size = measure(image(path))
+  if size.width / size.height * 1.4cm > 6cm {
+    image(path, width: 6cm)
+  } else {
+    image(path, height: 1.4cm)
+  }
+}
+
+#let brand-icon-and-name(path, name) = grid(
+  columns: (auto, auto),
+  gutter: 0.6em,
+  align: horizon,
+  image(path, height: 1.1cm),
+  text(weight: "bold", size: 1.3em)[#name],
+)
+
 #let default-invoice(
   language: "en",
   currency: "$",

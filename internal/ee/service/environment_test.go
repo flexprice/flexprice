@@ -177,6 +177,21 @@ func (s *EnvironmentServiceSuite) TestUpdateEnvironmentDeniesUnauthorisedTarget(
 	s.Equal("Production", unchanged.Name)
 }
 
+// A credential bound to one environment must not reach another through the path id.
+func (s *EnvironmentServiceSuite) TestBoundCredentialDeniedOtherEnvironment() {
+	ctx := context.WithValue(context.Background(), types.CtxTenantID, "t_tenant1")
+	ctx = context.WithValue(ctx, types.CtxBoundEnvironmentID, "env_dev")
+
+	_ = s.environmentRepo.Create(ctx, &environment.Environment{ID: "env_dev", Name: "Development", Type: types.EnvironmentDevelopment})
+	_ = s.environmentRepo.Create(ctx, &environment.Environment{ID: "env_prod", Name: "Production", Type: types.EnvironmentProduction})
+
+	_, err := s.environmentService.UpdateEnvironment(ctx, "env_dev", dto.UpdateEnvironmentRequest{Name: "Renamed Dev"})
+	s.NoError(err)
+
+	_, err = s.environmentService.RemoveBrandingAsset(ctx, "env_prod", types.BrandingAssetLogo)
+	s.True(ierr.IsPermissionDenied(err))
+}
+
 func brandingPNG(s *EnvironmentServiceSuite, w, h int) []byte {
 	var buf bytes.Buffer
 	s.Require().NoError(png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))))
@@ -187,6 +202,17 @@ func brandingJPEG(s *EnvironmentServiceSuite, w, h int) []byte {
 	var buf bytes.Buffer
 	s.Require().NoError(jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h)), nil))
 	return buf.Bytes()
+}
+
+// brandingJPEGOriented returns a w x h JPEG carrying an EXIF orientation tag.
+func brandingJPEGOriented(s *EnvironmentServiceSuite, w, h int, orientation uint16) []byte {
+	tiff := []byte{'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0}
+	binary.BigEndian.PutUint16(tiff[18:20], orientation)
+	payload := append([]byte("Exif\x00\x00"), tiff...)
+	segment := []byte{0xFF, 0xE1, 0, 0}
+	binary.BigEndian.PutUint16(segment[2:4], uint16(len(payload)+2))
+	segment = append(segment, payload...)
+	return append([]byte{0xFF, 0xD8}, append(segment, brandingJPEG(s, w, h)[2:]...)...)
 }
 
 // brandingPNGDeclaring returns a tiny PNG whose header claims w x h pixels.
@@ -243,6 +269,15 @@ func (s *EnvironmentServiceSuite) TestProcessBrandingImage() {
 		cfg, _, err := image.DecodeConfig(bytes.NewReader(img.Data()))
 		s.Require().NoError(err)
 		s.Equal(200, cfg.Width)
+		s.Equal(200, cfg.Height)
+	})
+
+	s.Run("jpeg is turned upright by its EXIF orientation", func() {
+		img, err := processBrandingImage(brandingJPEGOriented(s, 200, 130, 6), types.BrandingAssetLogo)
+		s.Require().NoError(err)
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(img.Data()))
+		s.Require().NoError(err)
+		s.Equal(130, cfg.Width)
 		s.Equal(200, cfg.Height)
 	})
 

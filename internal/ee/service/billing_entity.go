@@ -538,11 +538,7 @@ func (s *billingEntityService) saveBrandingKey(ctx context.Context, existing *bi
 		}
 
 		branding := entityBranding(current)
-		if asset == types.BrandingAssetLogo {
-			branding.LogoKey = key
-		} else {
-			branding.IconKey = key
-		}
+		branding.SetKey(asset, key)
 		settings := types.SettingsOverride{}
 		if current.Settings != nil {
 			settings = *current.Settings

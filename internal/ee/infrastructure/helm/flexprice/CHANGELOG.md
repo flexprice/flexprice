@@ -9,6 +9,17 @@ Chart versions are independent of the application (`appVersion`) version —
 `Chart.yaml#version` bumps on every chart change, `appVersion` follows the
 FlexPrice app release.
 
+## [1.13.0] - 2026-12-15
+
+### Added
+- **`s3.publicAsset.bucket`** — private bucket for tenant logos and icons
+  (`s3.public_asset.bucket`). Branding uploads return 500 until it is set; the
+  API role needs `s3:GetObject`, `s3:PutObject` and `s3:ListBucket` on it (see
+  `docs/AWS-IAM.md`).
+- **`assets.baseUrl`** — public URL prefix for those images (`assets.base_url`),
+  e.g. `https://<api host>/v1/assets`. Empty keeps hosted pages and the portal
+  unbranded; PDFs stay branded.
+
 ## [1.12.0] - 2026-12-07
 
 ### Added

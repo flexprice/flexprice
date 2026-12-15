@@ -366,7 +366,7 @@ sequenceDiagram
     API->>Store: store <key>
   end
   API->>DB: set logo key in branding_config (environment setting or entity settings)
-  API-->>Admin: 200 updated record with logo_url
+  API-->>Admin: 200 branding object (logo_url, icon_url)
 ```
 
 **Branding lookup** (one function used by the hosted invoice API, the portal API, the PDF pipeline and, later, emails)
@@ -467,8 +467,8 @@ Alt text on every logo and icon is the issuer's name (NFR-12). The console adds 
 | Access control | Upload and remove reuse environment and billing entity write permission; lookups are scoped to the caller's tenant and environment. | NFR-5, NFR-6 |
 | Privacy | Logos are public by nature. Metadata such as EXIF location is stripped on upload. Public URLs contain the tenant ID, which is not a credential. | NFR-1 |
 | Observability | Rejected uploads return a message naming the rule and are not logged as errors. Storage failures on upload, on the image endpoint and during PDF rendering are logged with the tenant, environment and entity IDs. | NFR-10 |
-| Failure: storage off or unreachable | Upload returns 500 with a branding-specific message and keeps the current key. The image endpoint returns 500 without caching headers, so nothing bad is cached; the hosted page and portal treat the failed image as not uploaded and show the no-asset layout, with the Flexprice favicon in the tab. PDF rendering falls back to the no-asset header. | NFR-10, NFR-12 |
-| Failure: public address not configured | URL fields are omitted, and every surface shows its no-asset fallback. | — |
+| Failure: storage off or unreachable | Upload returns 500 with a branding-specific message and keeps the current key. The image endpoint returns 500 without caching headers, so nothing bad is cached; the hosted page and portal treat the failed image as not uploaded and show the no-asset layout, with the Flexprice favicon in the tab. PDF rendering fails and is retried, since a stored PDF is never re-rendered; only an image that no longer exists renders the no-asset header. | NFR-10, NFR-12 |
+| Failure: public address not configured | URL fields are omitted, so the hosted page and portal show their no-asset fallback. PDFs stay branded, since they read storage by key. | — |
 | Failure: asset host down or misrouted | Images fail to load and the pages show the no-asset layout, as for a failed image above. PDFs are unaffected, since they read storage directly. Pointing `assets.base_url` back at the regional API address restores images on pages loaded afterwards. | — |
 | Failure: portal branding call fails | The portal keeps today's header and wording. | — |
 | Idempotency and concurrency | The same image always produces the same key, so a repeated upload stores nothing new. Two concurrent uploads to one asset end with the last write's key; both images stay stored. Concurrent uploads of the logo and the icon both stick (section 9.1, Writes). | NFR-9 |
@@ -489,7 +489,7 @@ Alt text on every logo and icon is the issuer's name (NFR-12). The console adds 
 | One asset host fronts every region, so a fault or a wrong rule there breaks images in all of them. | Low / Medium | The pages that show the images are served by the same provider; PDFs read storage directly; `assets.base_url` can be pointed back at the regional API address. |
 | A lifecycle rule on an images bucket could expire images and break links. | Low / High | The images buckets are created with no expiry rule. |
 | Public image URLs reveal the tenant ID to anyone who sees a page or, later, an email. | Medium / Low | The ID grants nothing without an API key or session token; URLs carry no other data. |
-| A rebranded billing entity shows its new logo next to its old frozen name on earlier finalized invoices. | Medium / Low | Accepted: the logo is read live by decision. |
+| A rebranded billing entity shows its new logo next to its old frozen name on earlier finalized invoices. | Medium / Low | Accepted: the logo is read live by decision. A stored PDF keeps the logo of its first render; only `force_generate`, the uncached binary download or a first render after the rebrand pick up the new one. |
 | A PDF rendered during a storage read failure is stored without branding and stays that way. | Low / Medium | The failure is logged; a forced regeneration restores the branding. |
 | A phone-photo JPEG with an orientation tag shows rotated once metadata is stripped. | Low / Low | Logos are rarely photos. The preview draws the picked file upright, so the difference shows only after saving, when the field shows the stored image and the tenant can replace it. |
 | Stored images are never deleted, so storage only grows. | Low / Low | Each upload is capped at 512 KB, though the stored image can be larger (section 9.1); tenant-scoped paths would allow a later clean-up of removed tenants. |

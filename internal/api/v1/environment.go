@@ -132,7 +132,7 @@ func (h *EnvironmentHandler) GetBranding(c *gin.Context) {
 // @Failure 500 {object} ierr.ErrorResponse
 // @Router /environments/{id}/branding/{asset} [put]
 func (h *EnvironmentHandler) UploadBrandingAsset(c *gin.Context) {
-	data, err := readUploadedFile(c, "file", middleware.MaxBrandingUploadBodyBytes)
+	data, _, err := readUploadedFile(c, "file", "Upload the image in a form field named file", middleware.MaxBrandingUploadBodyBytes)
 	if err != nil {
 		c.Error(err)
 		return

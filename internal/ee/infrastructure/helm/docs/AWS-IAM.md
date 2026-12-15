@@ -48,6 +48,9 @@ the other two roles.
 
 The api needs:
 - S3 bucket for invoice PDF storage (if `s3.enabled=true`).
+- S3 bucket for tenant logos and icons (`s3.publicAsset.bucket`), read on
+  every image request and written on upload. `s3:ListBucket` lets a missing
+  image read as not found instead of access denied.
 - KMS decrypt for `secrets-manager` if you use IAM-auth Secrets Manager
   (otherwise the ESO controller's role handles that).
 - SES `SendEmail` if `email.enabled=true` (you use SES instead of Resend).
@@ -68,6 +71,15 @@ The api needs:
       "Resource": [
         "arn:aws:s3:::flexprice-invoices",
         "arn:aws:s3:::flexprice-invoices/*"
+      ]
+    },
+    {
+      "Sid": "PublicAssetBucket",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::flexprice-assets",
+        "arn:aws:s3:::flexprice-assets/*"
       ]
     },
     {

@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/domain/payment"
 	"math"
 	"path"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/payment"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -4096,13 +4097,15 @@ func (s *invoiceService) GetInvoicePDF(ctx context.Context, req dto.InvoicePDFRe
 
 }
 
-// brandingImagesForPDF returns the issuer's logo, else its icon. A failure is logged and the
-// PDF renders without branding, since a stored PDF must not depend on an image read.
-func (s *invoiceService) brandingImagesForPDF(ctx context.Context, inv *invoice.Invoice) (logo, icon *pdf.Image) {
+// brandingPDFImageReadTimeout bounds the image read so a stalled bucket cannot use up the render's deadline.
+const brandingPDFImageReadTimeout = 10 * time.Second
+
+// brandingImagesForPDF returns the issuer's logo, else its icon. A missing image renders without
+// branding; any other failure is returned, because the rendered PDF is stored and never re-rendered.
+func (s *invoiceService) brandingImagesForPDF(ctx context.Context, inv *invoice.Invoice) (logo, icon *pdf.Image, err error) {
 	brand, err := s.GetInvoiceIssuerBranding(ctx, inv)
 	if err != nil {
-		s.Logger.Error(ctx, "branding lookup failed, rendering invoice without it", "error", err, "invoice_id", inv.ID)
-		return nil, nil
+		return nil, nil, err
 	}
 
 	key := brand.LogoKey()
@@ -4110,20 +4113,26 @@ func (s *invoiceService) brandingImagesForPDF(ctx context.Context, inv *invoice.
 		key = brand.IconKey()
 	}
 	if key == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 
-	data, err := NewPublicAssetService(s.ServiceParams).Read(ctx, *key)
+	readCtx, cancel := context.WithTimeout(ctx, brandingPDFImageReadTimeout)
+	defer cancel()
+
+	data, err := NewPublicAssetService(s.ServiceParams).Read(readCtx, *key)
+	if ierr.IsNotFound(err) {
+		s.Logger.Info(ctx, "branding image missing, rendering invoice without it", "invoice_id", inv.ID, "key", *key)
+		return nil, nil, nil
+	}
 	if err != nil {
-		s.Logger.Error(ctx, "branding image read failed, rendering invoice without it", "error", err, "invoice_id", inv.ID, "key", *key)
-		return nil, nil
+		return nil, nil, err
 	}
 
 	image := &pdf.Image{Data: data, Ext: strings.TrimPrefix(path.Ext(*key), ".")}
 	if brand.LogoKey() != nil {
-		return image, nil
+		return image, nil, nil
 	}
-	return nil, image
+	return nil, image, nil
 }
 
 func (s *invoiceService) getInvoiceDataForPDFGen(
@@ -4193,7 +4202,10 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 		PaymentStatus:              string(inv.PaymentStatus),
 		InvoiceType:                string(inv.InvoiceType),
 	}
-	data.Logo, data.Icon = s.brandingImagesForPDF(ctx, &inv.Invoice)
+	data.Logo, data.Icon, err = s.brandingImagesForPDF(ctx, &inv.Invoice)
+	if err != nil {
+		return nil, err
+	}
 
 	// Convert dates
 	if inv.DueDate != nil {

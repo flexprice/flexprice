@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/settings"
@@ -51,8 +52,7 @@ func tenantIssuerBranding(ctx context.Context, params ServiceParams, environment
 func issuerBranding(ctx context.Context, params ServiceParams, name string, entity *billingentity.BillingEntity, environmentID string) (*issuerBrand, error) {
 	cfg, err := environmentBranding(ctx, params.SettingsRepo, environmentID)
 	if err != nil {
-		params.Logger.Error(ctx, "environment branding lookup failed, using the entity's own branding only", "error", err, "environment_id", environmentID)
-		cfg = nil
+		return nil, err
 	}
 	logoKey, iconKey := selectBrandingKeys(entity, cfg)
 	return &issuerBrand{name: name, logoKey: logoKey, iconKey: iconKey}, nil
@@ -76,12 +76,12 @@ func checkBrandingDimensions(asset types.BrandingAsset, width, height int) error
 			return imageRejection("Icon must be square")
 		}
 		if width < brandingMinSide {
-			return imageRejection("Icon must be at least 128 x 128 px")
+			return imageRejection(fmt.Sprintf("Icon must be at least %d x %d px", brandingMinSide, brandingMinSide))
 		}
 		return nil
 	}
 	if width < brandingMinSide || height < brandingMinSide {
-		return imageRejection("Logo must be at least 128 px on each side")
+		return imageRejection(fmt.Sprintf("Logo must be at least %d px on each side", brandingMinSide))
 	}
 	return nil
 }

@@ -93,7 +93,6 @@ func (s *InMemoryBillingEntityStore) Update(ctx context.Context, e *billingentit
 	return s.InMemoryStore.Update(ctx, e.ID, copyBillingEntity(e))
 }
 
-// checkUnique mirrors the database's partial unique indexes on default and prefix.
 func (s *InMemoryBillingEntityStore) UpdateSettings(ctx context.Context, id string, settings *types.SettingsOverride) error {
 	e, err := s.Get(ctx, id)
 	if err != nil {
@@ -103,6 +102,7 @@ func (s *InMemoryBillingEntityStore) UpdateSettings(ctx context.Context, id stri
 	return s.InMemoryStore.Update(ctx, e.ID, copyBillingEntity(e))
 }
 
+// checkUnique mirrors the database's partial unique indexes on default and prefix.
 func (s *InMemoryBillingEntityStore) checkUnique(ctx context.Context, e *billingentity.BillingEntity) error {
 	items, err := s.List(ctx, types.NewNoLimitBillingEntityFilter())
 	if err != nil {
