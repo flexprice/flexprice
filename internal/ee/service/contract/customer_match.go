@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -111,9 +112,9 @@ func (c *contractIngestService) findCustomer(ctx context.Context, cust extractio
 // verify re-reads every candidate and re-checks the signals that can be checked, lowering the score
 // of claims that do not hold, then decides the status from the thresholds. A candidate is linked
 // automatically only when every claim it makes holds.
-func (c *contractIngestService) verify(ctx context.Context, query *customersuggestion.CustomerQuery, suggested *types.CustomerSuggestion) (*extraction.CustomerMatch, error) {
+func (c *contractIngestService) verify(ctx context.Context, query *customersuggestion.CustomerQuery, suggested *suggestion.CustomerSuggestion) (*extraction.CustomerMatch, error) {
 	if suggested == nil {
-		suggested = &types.CustomerSuggestion{}
+		suggested = &suggestion.CustomerSuggestion{}
 	}
 	candidates := []extraction.MatchCandidate{}
 	unsupported := map[string]bool{}

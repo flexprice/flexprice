@@ -509,14 +509,14 @@ func searchPredicate(search string, filter *types.BankTransactionFilter) predica
 	if len(filter.SearchInvoiceIDs) > 0 {
 		conditions = append(conditions, paysInvoiceIn(filter.SearchInvoiceIDs))
 	}
-	if amount, ok := types.ParseSearchAmount(search); ok {
+	if amount, ok := domainBankTransaction.ParseSearchAmount(search); ok {
 		conditions = append(conditions, amountPredicate(amount))
 	}
 	return banktransaction.Or(conditions...)
 }
 
 // amountPredicate is a searched amount: exact, or the whole number's range.
-func amountPredicate(amount types.SearchAmount) predicate.BankTransaction {
+func amountPredicate(amount domainBankTransaction.SearchAmount) predicate.BankTransaction {
 	if amount.To == nil {
 		return banktransaction.AmountEQ(amount.From)
 	}

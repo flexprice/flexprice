@@ -1,7 +1,7 @@
 # Suggestion layer: customer, invoice, bank line, contract
 
 Every suggestion goes through one interface, `SuggestionService[Req]` (`internal/ee/agents/services/suggestion`):
-`Type()`, `Suggest(ctx, req) ([]*types.Suggestion, error)`, `IsConfigured()`. A `types.Suggestion` has a `type`
+`Type()`, `Suggest(ctx, req) ([]*suggestion.Suggestion, error)`, `IsConfigured()`. A `Suggestion` (`internal/domain/suggestion`) has a `type`
 and one payload (`customer` or `invoice`). Each candidate carries `evidence`: source (`rules` or `ai`), confidence,
 signals and a reason, which is the "Why this matches" text.
 

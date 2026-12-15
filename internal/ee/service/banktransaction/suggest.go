@@ -6,6 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
@@ -42,8 +43,8 @@ func NewBankTransactionSuggestionService(
 type lineSuggestion struct {
 	classification types.MatchClassification
 	customerID     string
-	customer       *types.Suggestion
-	invoice        *types.Suggestion
+	customer       *suggestiondomain.Suggestion
+	invoice        *suggestiondomain.Suggestion
 }
 
 func (s *bankTransactionSuggestionService) Classify(ctx context.Context, lineIDs []string) error {
@@ -126,7 +127,7 @@ func (s *bankTransactionSuggestionService) suggestCustomers(ctx context.Context,
 			continue
 		}
 		r.customer = sug
-		best := lo.FindOrElse(c.Candidates, nil, func(cand *types.CustomerCandidate) bool { return cand.CustomerID == c.GetBestCustomerID() })
+		best := lo.FindOrElse(c.Candidates, nil, func(cand *suggestiondomain.CustomerCandidate) bool { return cand.CustomerID == c.GetBestCustomerID() })
 		switch {
 		case best != nil && best.Evidence != nil && (best.Evidence.Source == types.SuggestionSourceRules || best.Evidence.Confidence >= s.Config.CustomerMatch.ExistingThreshold):
 			r.customerID = best.CustomerID
@@ -180,7 +181,7 @@ func (s *bankTransactionSuggestionService) suggestInvoices(ctx context.Context, 
 }
 
 // classify names what the suggested split does with the payment.
-func (s *bankTransactionSuggestionService) classify(sug *types.InvoiceSuggestion, invoices []*invoicesuggestion.InvoiceRecord) types.MatchClassification {
+func (s *bankTransactionSuggestionService) classify(sug *suggestiondomain.InvoiceSuggestion, invoices []*invoicesuggestion.InvoiceRecord) types.MatchClassification {
 	signals := sug.Evidence.Signals
 	if len(sug.Invoices) == 0 {
 		switch {
@@ -197,7 +198,7 @@ func (s *bankTransactionSuggestionService) classify(sug *types.InvoiceSuggestion
 	switch {
 	case sug.UnappliedAmount.IsPositive():
 		return types.MatchClassificationOverpayment
-	case lo.SomeBy(sug.Invoices, func(c *types.InvoiceCandidate) bool { return c.Amount.LessThan(remaining[c.InvoiceID]) }):
+	case lo.SomeBy(sug.Invoices, func(c *suggestiondomain.InvoiceCandidate) bool { return c.Amount.LessThan(remaining[c.InvoiceID]) }):
 		return types.MatchClassificationPartialPayment
 	case lo.Contains(signals, invoicesuggestion.SignalDigitsReference):
 		return types.MatchClassificationLikelyMatch
