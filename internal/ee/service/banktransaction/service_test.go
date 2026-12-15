@@ -6,6 +6,7 @@ import (
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/payment"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -232,6 +233,8 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 	s.Equal(got.ConfirmedAt, again.ConfirmedAt)
 	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", split[:1])
 	s.True(ierr.IsVersionConflict(err), "%v", err)
+	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []types.BankTransactionSplitLine{split[1], split[1]})
+	s.True(ierr.IsVersionConflict(err), "naming a stored invoice twice is another choice: %v", err)
 	payments, err = s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})
 	s.Require().NoError(err)
 	s.Len(payments, 2, "a repeated confirm pays nothing more")
@@ -256,6 +259,9 @@ func (s *BankTransactionServiceSuite) TestConfirm_Refuses() {
 		{"another currency", "cust_acme", pay("inv_eur", 10)},
 		{"a draft invoice", "cust_acme", pay("inv_draft", 10)},
 		{"an invoice twice", "cust_acme", append(pay("inv_a", 10), pay("inv_a", 10)...)},
+		// The first invoice is fine; the confirm is refused before it is paid.
+		{"a later invoice is a draft", "cust_acme", append(pay("inv_a", 10), pay("inv_draft", 10)...)},
+		{"a later invoice owes less", "cust_acme", append(pay("inv_a", 10), pay("inv_b", 120)...)},
 	}
 	for _, tt := range tests {
 		_, err := s.svc.Confirm(ctx, line.ID, tt.customer, tt.split)
@@ -264,6 +270,24 @@ func (s *BankTransactionServiceSuite) TestConfirm_Refuses() {
 	payments, err := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})
 	s.Require().NoError(err)
 	s.Empty(payments, "a refused confirm records no payment")
+	got, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusPending, got.ReconciliationStatus)
+}
+
+// A payment the processor records as succeeded but fails to apply to the invoice fails the confirm.
+func (s *BankTransactionServiceSuite) TestConfirm_PaymentNotApplied() {
+	ctx := s.GetContext()
+	line, _ := s.seed(100)
+	// Another succeeded payment on the invoice in another currency makes the processor's application step fail.
+	s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, &payment.Payment{
+		ID: "pay_eur", IdempotencyKey: "pay_eur", DestinationType: types.PaymentDestinationTypeInvoice, DestinationID: "inv_a",
+		PaymentMethodType: types.PaymentMethodTypeOffline, Amount: decimal.NewFromInt(1), Currency: "eur",
+		PaymentStatus: types.PaymentStatusSucceeded, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+
+	_, err := s.svc.Confirm(ctx, line.ID, "cust_acme", []types.BankTransactionSplitLine{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(10)}})
+	s.Require().Error(err)
 	got, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
 	s.Require().NoError(err)
 	s.Equal(types.BankTransactionStatusPending, got.ReconciliationStatus)

@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/alias"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -57,9 +58,17 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 
 		byInvoice := append([]types.BankTransactionSplitLine{}, lines...)
 		sort.Slice(byInvoice, func(i, j int) bool { return byInvoice[i].InvoiceID < byInvoice[j].InvoiceID })
+		// Every invoice is locked and checked before any is paid, so a bad later line never rolls back a payment whose
+		// provider sync has already started; after the checks only a database error can roll the confirm back.
+		invoices := make([]*invoice.Invoice, len(byInvoice))
+		for i, l := range byInvoice {
+			if invoices[i], err = s.checkInvoice(ctx, line, customerID, l); err != nil {
+				return err
+			}
+		}
 		payments := service.NewPaymentService(s.ServiceParams)
-		for _, l := range byInvoice {
-			if err := s.payInvoice(ctx, payments, line, customerID, l); err != nil {
+		for i, l := range byInvoice {
+			if err := s.payInvoice(ctx, payments, line, invoices[i], l); err != nil {
 				return err
 			}
 		}
@@ -101,34 +110,42 @@ func (s *bankTransactionService) sameConfirmation(line *bankline.BankTransaction
 		if amount, ok := chosen[l.InvoiceID]; !ok || !amount.Equal(l.Amount) {
 			return false
 		}
+		// Each stored invoice matches once, so naming one invoice twice is another choice.
+		delete(chosen, l.InvoiceID)
 	}
 	return true
 }
 
-// payInvoice checks the invoice can take l from the line under its lock, then records the payment.
-func (s *bankTransactionService) payInvoice(ctx context.Context, payments service.PaymentService, line *bankline.BankTransaction, customerID string, l types.BankTransactionSplitLine) error {
+// checkInvoice locks the invoice and checks it can take l from the line.
+func (s *bankTransactionService) checkInvoice(ctx context.Context, line *bankline.BankTransaction, customerID string, l types.BankTransactionSplitLine) (*invoice.Invoice, error) {
 	// The payment processor takes the same lock; holding it first keeps the remaining amount checked here true.
 	if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Key: "invoice:" + l.InvoiceID}); err != nil {
-		return ierr.WithError(err).WithHint("Failed to lock the invoice").Mark(ierr.ErrInternal)
+		return nil, ierr.WithError(err).WithHint("Failed to lock the invoice").Mark(ierr.ErrInternal)
 	}
 	inv, err := s.InvoiceRepo.Get(ctx, l.InvoiceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	switch {
 	case inv.CustomerID != customerID:
-		return ierr.NewErrorf("invoice %s belongs to another customer", inv.ID).
+		return nil, ierr.NewErrorf("invoice %s belongs to another customer", inv.ID).
 			WithHint("Choose invoices of the chosen customer").Mark(ierr.ErrValidation)
 	case !strings.EqualFold(inv.Currency, line.Currency):
-		return ierr.NewErrorf("invoice %s is in %s, the payment is in %s", inv.ID, inv.Currency, line.Currency).
+		return nil, ierr.NewErrorf("invoice %s is in %s, the payment is in %s", inv.ID, inv.Currency, line.Currency).
 			WithHint("Choose invoices in the payment's currency").Mark(ierr.ErrValidation)
 	case inv.InvoiceStatus != types.InvoiceStatusFinalized:
-		return ierr.NewErrorf("invoice %s is %s", inv.ID, inv.InvoiceStatus).
+		return nil, ierr.NewErrorf("invoice %s is %s", inv.ID, inv.InvoiceStatus).
 			WithHint("Only a finalized invoice can be paid").Mark(ierr.ErrValidation)
 	case l.Amount.GreaterThan(inv.AmountRemaining):
-		return ierr.NewErrorf("invoice %s has %s left to pay, the split gives it %s", inv.ID, inv.AmountRemaining, l.Amount).
+		return nil, ierr.NewErrorf("invoice %s has %s left to pay, the split gives it %s", inv.ID, inv.AmountRemaining, l.Amount).
 			WithHint("Pay an invoice at most what is left on it").Mark(ierr.ErrValidation)
 	}
+	return inv, nil
+}
+
+// payInvoice records the payment of l from the line to the checked invoice, and checks it was applied to it.
+func (s *bankTransactionService) payInvoice(ctx context.Context, payments service.PaymentService, line *bankline.BankTransaction, inv *invoice.Invoice, l types.BankTransactionSplitLine) error {
+	remaining := inv.AmountRemaining
 	p, err := payments.CreatePayment(ctx, &dto.CreatePaymentRequest{
 		IdempotencyKey:    "btxn:" + line.ID + ":" + inv.ID,
 		DestinationType:   types.PaymentDestinationTypeInvoice,
@@ -145,6 +162,17 @@ func (s *bankTransactionService) payInvoice(ctx context.Context, payments servic
 	if p.PaymentStatus != types.PaymentStatusSucceeded {
 		return ierr.NewErrorf("payment for invoice %s is %s", inv.ID, p.PaymentStatus).
 			WithHint("The payment could not be recorded; try again").Mark(ierr.ErrInternal)
+	}
+	// The processor applies a succeeded payment to the invoice but only logs a failure to; the confirm checks it did.
+	paid, err := s.InvoiceRepo.Get(ctx, inv.ID)
+	if err != nil {
+		return err
+	}
+	if !paid.AmountRemaining.Equal(remaining.Sub(l.Amount)) {
+		return ierr.NewErrorf("payment for invoice %s was not applied to it", inv.ID).
+			WithHint("The payment could not be applied to the invoice; try again").
+			WithReportableDetails(map[string]any{"invoice_id": inv.ID, "amount_remaining": paid.AmountRemaining}).
+			Mark(ierr.ErrInternal)
 	}
 	return nil
 }
