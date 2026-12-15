@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -18,7 +17,7 @@ import (
 )
 
 type fakeMatcher struct {
-	result     *suggestion.CustomerSuggestion
+	result     *types.CustomerSuggestion
 	err        error
 	configured bool
 	requests   []*customersuggestion.CustomerRequest
@@ -26,12 +25,12 @@ type fakeMatcher struct {
 
 func (f *fakeMatcher) Type() types.SuggestionType { return types.SuggestionTypeCustomer }
 
-func (f *fakeMatcher) Suggest(_ context.Context, req *customersuggestion.CustomerRequest) ([]*suggestion.Suggestion, error) {
+func (f *fakeMatcher) Suggest(_ context.Context, req *customersuggestion.CustomerRequest) ([]*types.Suggestion, error) {
 	f.requests = append(f.requests, req)
 	if f.err != nil {
 		return nil, f.err
 	}
-	return []*suggestion.Suggestion{{Type: types.SuggestionTypeCustomer, Customer: f.result}}, nil
+	return []*types.Suggestion{{Type: types.SuggestionTypeCustomer, Customer: f.result}}, nil
 }
 
 func (f *fakeMatcher) IsConfigured() bool { return f.configured }
@@ -72,15 +71,15 @@ func storedMatch(t *testing.T, ctx context.Context, f *ingestFixture, id string)
 	return out.Result.CustomerMatch, out.Result.ToCheck
 }
 
-func candidate(id string, confidence int, signals ...string) *suggestion.CustomerCandidate {
-	return &suggestion.CustomerCandidate{CustomerID: id, Evidence: &suggestion.SuggestionEvidence{
+func candidate(id string, confidence int, signals ...string) *types.CustomerCandidate {
+	return &types.CustomerCandidate{CustomerID: id, Evidence: &types.SuggestionEvidence{
 		Source: types.SuggestionSourceAI, Confidence: confidence, Signals: signals, Reason: "reason " + id}}
 }
 
 func TestMatchCustomer_Statuses(t *testing.T) {
 	tests := []struct {
 		name       string
-		result     *suggestion.CustomerSuggestion
+		result     *types.CustomerSuggestion
 		wantStatus string
 		wantID     string
 		wantConf   int
@@ -89,15 +88,15 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 	}{
 		{
 			name: "confident match becomes existing",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw", 93, customersuggestion.SignalExactName, customersuggestion.SignalEmailDomain),
-				candidate("cust_nw_eu", 72, customersuggestion.SignalNameVariant),
+				candidate("cust_nw_eu", 50, customersuggestion.SignalNameVariant),
 			}},
 			wantStatus: CustomerMatchExisting, wantID: "cust_nw", wantConf: 93, wantCands: []string{"cust_nw", "cust_nw_eu"},
 		},
 		{
 			name: "close runner-up needs a person",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw", 90, customersuggestion.SignalNameVariant),
 				candidate("cust_nw_eu", 85, customersuggestion.SignalNameVariant),
 			}},
@@ -105,56 +104,56 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 		},
 		{
 			name: "evidence that does not hold lowers the score",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw_eu", 100, customersuggestion.SignalExactName, customersuggestion.SignalEmailExact),
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
+				candidate("cust_nw_eu", 95, customersuggestion.SignalExactName, customersuggestion.SignalEmailExact),
 			}},
-			wantStatus: CustomerMatchPossible, wantConf: 70, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
+			wantStatus: CustomerMatchPossible, wantConf: 65, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "a sole candidate whose every claim fails is not linked",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw_eu", 100, customersuggestion.SignalEmailExact),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 85, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "an address claim without a stored city is dropped",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw_eu", 99, customersuggestion.SignalNameVariant, customersuggestion.SignalAddress),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 84, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "a name variant alone is not linked",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw", 95, customersuggestion.SignalNameVariant),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 95, wantCands: []string{"cust_nw"}, wantCheck: 1,
 		},
 		{
 			name: "a claim the code cannot check is dropped",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw", 95, customersuggestion.SignalExactName, "tax_id"),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw"}, wantCheck: 1,
 		},
 		{
 			name: "a contact person that matches the stored contact holds",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw", 95, customersuggestion.SignalExactName, customersuggestion.SignalContactPerson),
 			}},
 			wantStatus: CustomerMatchExisting, wantID: "cust_nw", wantConf: 95, wantCands: []string{"cust_nw"},
 		},
 		{
 			name: "a contact person claim without a stored contact is dropped",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw_eu", 95, customersuggestion.SignalNameVariant, customersuggestion.SignalContactPerson),
 			}},
 			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "a tie at the top is no clear winner and stays possible",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_nw", 92, customersuggestion.SignalExactName),
 				candidate("cust_nw_eu", 92, customersuggestion.SignalNameVariant),
 			}},
@@ -162,14 +161,14 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 		},
 		{
 			name: "archived, unknown and weak candidates are dropped",
-			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+			result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 				candidate("cust_old", 99), candidate("cust_missing", 99), candidate("cust_nw_eu", 30),
 			}},
 			wantStatus: CustomerMatchNew, wantCands: []string{},
 		},
 		{
 			name:       "nothing found",
-			result:     &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}},
+			result:     &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{}},
 			wantStatus: CustomerMatchNew, wantCands: []string{},
 		},
 	}
@@ -204,7 +203,7 @@ func TestMatchCustomer_ExistingCarriesCustomerDetails(t *testing.T) {
 	seedCustomers(t, ctx, f.customers)
 	top := candidate("cust_nw", 96, customersuggestion.SignalExactName, customersuggestion.SignalEmailDomain, customersuggestion.SignalAddress)
 	top.Evidence.Model, top.Evidence.Steps = "m", 3
-	f.matcher.result = &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{top}}
+	f.matcher.result = &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{top}}
 	id := extractedContract(t, ctx, f)
 
 	require.NoError(t, f.svc.MatchCustomer(ctx, id))
@@ -233,7 +232,7 @@ func TestMatchCustomer_RetrySafe(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
 	seedCustomers(t, ctx, f.customers)
-	f.matcher.result = &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}
+	f.matcher.result = &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{}}
 	id := extractedContract(t, ctx, f)
 
 	require.NoError(t, f.svc.MatchCustomer(ctx, id))
@@ -272,7 +271,7 @@ func (s *failingCustomerService) GetCustomer(context.Context, string) (*dto.Cust
 func TestMatchCustomer_LookupFailureIsReturnedForRetry(t *testing.T) {
 	ctx := testutil.SetupContext()
 	f := newIngestFixture()
-	f.matcher.result = &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+	f.matcher.result = &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
 		candidate("cust_nw", 95, customersuggestion.SignalExactName),
 	}}
 	id := extractedContract(t, ctx, f)
@@ -302,7 +301,7 @@ func TestMatchCustomer_DisabledMarksUnavailableAtExtraction(t *testing.T) {
 		wantReason string
 	}{
 		{name: "turned off", configure: func(f *ingestFixture) { f.svc.config.CustomerMatch.Enabled = false }, wantReason: "Customer matching is turned off"},
-		{name: "not configured", configure: func(f *ingestFixture) { f.matcher.configured = false }, wantReason: "Customer matching is unavailable"},
+		{name: "no matcher", configure: func(f *ingestFixture) { f.svc.matcher = nil }, wantReason: "Customer matching is unavailable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -316,6 +315,38 @@ func TestMatchCustomer_DisabledMarksUnavailableAtExtraction(t *testing.T) {
 			require.Equal(t, tt.wantReason, match.Reason)
 			require.NoError(t, f.svc.MatchCustomer(ctx, id))
 			require.Empty(t, f.matcher.requests)
+		})
+	}
+}
+
+// Without the AI matching still runs, so a confirmed alias links the customer; finding none leaves the match
+// unavailable rather than claiming no customer matched.
+func TestMatchCustomer_WithoutAI(t *testing.T) {
+	alias := candidate("cust_nw", 100, customersuggestion.SignalAlias)
+	alias.Evidence.Source = types.SuggestionSourceRules
+	tests := []struct {
+		name       string
+		result     *types.CustomerSuggestion
+		wantStatus string
+		wantID     string
+	}{
+		{name: "alias", result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{alias}},
+			wantStatus: CustomerMatchExisting, wantID: "cust_nw"},
+		{name: "no alias", result: &types.CustomerSuggestion{}, wantStatus: CustomerMatchUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			seedCustomers(t, ctx, f.customers)
+			f.matcher.configured, f.matcher.result = false, tt.result
+			id := extractedContract(t, ctx, f)
+
+			require.NoError(t, f.svc.MatchCustomer(ctx, id))
+			require.Len(t, f.matcher.requests, 1)
+			match, _ := storedMatch(t, ctx, f, id)
+			require.Equal(t, tt.wantStatus, match.Status)
+			require.Equal(t, tt.wantID, match.CustomerID)
 		})
 	}
 }

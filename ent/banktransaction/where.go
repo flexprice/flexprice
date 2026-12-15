@@ -1456,6 +1456,16 @@ func ClassifiedAtNotNil() predicate.BankTransaction {
 	return predicate.BankTransaction(sql.FieldNotNull(FieldClassifiedAt))
 }
 
+// SuggestionsIsNil applies the IsNil predicate on the "suggestions" field.
+func SuggestionsIsNil() predicate.BankTransaction {
+	return predicate.BankTransaction(sql.FieldIsNull(FieldSuggestions))
+}
+
+// SuggestionsNotNil applies the NotNil predicate on the "suggestions" field.
+func SuggestionsNotNil() predicate.BankTransaction {
+	return predicate.BankTransaction(sql.FieldNotNull(FieldSuggestions))
+}
+
 // CustomerIDEQ applies the EQ predicate on the "customer_id" field.
 func CustomerIDEQ(v string) predicate.BankTransaction {
 	return predicate.BankTransaction(sql.FieldEQ(FieldCustomerID, v))

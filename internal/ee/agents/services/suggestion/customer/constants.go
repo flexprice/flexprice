@@ -13,8 +13,6 @@ const (
 	maxQueryLength     = 100
 	maxCandidates      = 5
 	maxConfidence      = 100
-	// minAIConfidence is the lowest score an agent's candidate is kept at; the prompt asks it not to list lower.
-	minAIConfidence = 50
 
 	// chunkSize is how many unresolved items one agent run matches.
 	chunkSize = 20

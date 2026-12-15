@@ -8405,6 +8405,8 @@ type BankTransactionMutation struct {
 	reconciliation_reason *string
 	classification        *types.MatchClassification
 	classified_at         *time.Time
+	suggestions           *types.Suggestions
+	appendsuggestions     types.Suggestions
 	customer_id           *string
 	split                 **types.BankTransactionSplit
 	confirmed_by          *string
@@ -9291,6 +9293,71 @@ func (m *BankTransactionMutation) ResetClassifiedAt() {
 	delete(m.clearedFields, banktransaction.FieldClassifiedAt)
 }
 
+// SetSuggestions sets the "suggestions" field.
+func (m *BankTransactionMutation) SetSuggestions(t types.Suggestions) {
+	m.suggestions = &t
+	m.appendsuggestions = nil
+}
+
+// Suggestions returns the value of the "suggestions" field in the mutation.
+func (m *BankTransactionMutation) Suggestions() (r types.Suggestions, exists bool) {
+	v := m.suggestions
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSuggestions returns the old "suggestions" field's value of the BankTransaction entity.
+// If the BankTransaction object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BankTransactionMutation) OldSuggestions(ctx context.Context) (v types.Suggestions, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSuggestions is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSuggestions requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSuggestions: %w", err)
+	}
+	return oldValue.Suggestions, nil
+}
+
+// AppendSuggestions adds t to the "suggestions" field.
+func (m *BankTransactionMutation) AppendSuggestions(t types.Suggestions) {
+	m.appendsuggestions = append(m.appendsuggestions, t...)
+}
+
+// AppendedSuggestions returns the list of values that were appended to the "suggestions" field in this mutation.
+func (m *BankTransactionMutation) AppendedSuggestions() (types.Suggestions, bool) {
+	if len(m.appendsuggestions) == 0 {
+		return nil, false
+	}
+	return m.appendsuggestions, true
+}
+
+// ClearSuggestions clears the value of the "suggestions" field.
+func (m *BankTransactionMutation) ClearSuggestions() {
+	m.suggestions = nil
+	m.appendsuggestions = nil
+	m.clearedFields[banktransaction.FieldSuggestions] = struct{}{}
+}
+
+// SuggestionsCleared returns if the "suggestions" field was cleared in this mutation.
+func (m *BankTransactionMutation) SuggestionsCleared() bool {
+	_, ok := m.clearedFields[banktransaction.FieldSuggestions]
+	return ok
+}
+
+// ResetSuggestions resets all changes to the "suggestions" field.
+func (m *BankTransactionMutation) ResetSuggestions() {
+	m.suggestions = nil
+	m.appendsuggestions = nil
+	delete(m.clearedFields, banktransaction.FieldSuggestions)
+}
+
 // SetCustomerID sets the "customer_id" field.
 func (m *BankTransactionMutation) SetCustomerID(s string) {
 	m.customer_id = &s
@@ -9508,7 +9575,7 @@ func (m *BankTransactionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BankTransactionMutation) Fields() []string {
-	fields := make([]string, 0, 24)
+	fields := make([]string, 0, 25)
 	if m.tenant_id != nil {
 		fields = append(fields, banktransaction.FieldTenantID)
 	}
@@ -9568,6 +9635,9 @@ func (m *BankTransactionMutation) Fields() []string {
 	}
 	if m.classified_at != nil {
 		fields = append(fields, banktransaction.FieldClassifiedAt)
+	}
+	if m.suggestions != nil {
+		fields = append(fields, banktransaction.FieldSuggestions)
 	}
 	if m.customer_id != nil {
 		fields = append(fields, banktransaction.FieldCustomerID)
@@ -9629,6 +9699,8 @@ func (m *BankTransactionMutation) Field(name string) (ent.Value, bool) {
 		return m.Classification()
 	case banktransaction.FieldClassifiedAt:
 		return m.ClassifiedAt()
+	case banktransaction.FieldSuggestions:
+		return m.Suggestions()
 	case banktransaction.FieldCustomerID:
 		return m.CustomerID()
 	case banktransaction.FieldSplit:
@@ -9686,6 +9758,8 @@ func (m *BankTransactionMutation) OldField(ctx context.Context, name string) (en
 		return m.OldClassification(ctx)
 	case banktransaction.FieldClassifiedAt:
 		return m.OldClassifiedAt(ctx)
+	case banktransaction.FieldSuggestions:
+		return m.OldSuggestions(ctx)
 	case banktransaction.FieldCustomerID:
 		return m.OldCustomerID(ctx)
 	case banktransaction.FieldSplit:
@@ -9843,6 +9917,13 @@ func (m *BankTransactionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetClassifiedAt(v)
 		return nil
+	case banktransaction.FieldSuggestions:
+		v, ok := value.(types.Suggestions)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSuggestions(v)
+		return nil
 	case banktransaction.FieldCustomerID:
 		v, ok := value.(string)
 		if !ok {
@@ -9913,6 +9994,9 @@ func (m *BankTransactionMutation) ClearedFields() []string {
 	if m.FieldCleared(banktransaction.FieldClassifiedAt) {
 		fields = append(fields, banktransaction.FieldClassifiedAt)
 	}
+	if m.FieldCleared(banktransaction.FieldSuggestions) {
+		fields = append(fields, banktransaction.FieldSuggestions)
+	}
 	if m.FieldCleared(banktransaction.FieldCustomerID) {
 		fields = append(fields, banktransaction.FieldCustomerID)
 	}
@@ -9947,6 +10031,9 @@ func (m *BankTransactionMutation) ClearField(name string) error {
 		return nil
 	case banktransaction.FieldClassifiedAt:
 		m.ClearClassifiedAt()
+		return nil
+	case banktransaction.FieldSuggestions:
+		m.ClearSuggestions()
 		return nil
 	case banktransaction.FieldCustomerID:
 		m.ClearCustomerID()
@@ -10024,6 +10111,9 @@ func (m *BankTransactionMutation) ResetField(name string) error {
 		return nil
 	case banktransaction.FieldClassifiedAt:
 		m.ResetClassifiedAt()
+		return nil
+	case banktransaction.FieldSuggestions:
+		m.ResetSuggestions()
 		return nil
 	case banktransaction.FieldCustomerID:
 		m.ResetCustomerID()

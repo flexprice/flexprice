@@ -145,7 +145,7 @@ func (s *InMemoryBankTransactionStore) Update(ctx context.Context, line *banktra
 	}
 	b.ReconciliationStatus = line.ReconciliationStatus
 	b.ReconciliationReason = line.ReconciliationReason
-	b.Classification, b.ClassifiedAt = line.Classification, line.ClassifiedAt
+	b.Classification, b.ClassifiedAt, b.Suggestions = line.Classification, line.ClassifiedAt, line.Suggestions
 	b.CustomerID, b.Split = line.CustomerID, line.Split
 	b.ConfirmedBy, b.ConfirmedAt = line.ConfirmedBy, line.ConfirmedAt
 	b.UpdatedAt, b.UpdatedBy = line.UpdatedAt, types.GetUserID(ctx)
@@ -200,7 +200,11 @@ func (s *InMemoryBankTransactionStore) Summary(ctx context.Context, filter *type
 		}
 	}
 
-	all := s.filtered(ctx, filter.WithoutCurrency())
+	// Without a currency filter the tallied rows already hold every currency.
+	all := rows
+	if filter.Currency != "" {
+		all = s.filtered(ctx, filter.WithoutCurrency())
+	}
 	summary.AvailableCurrencies = lo.Uniq(lo.Map(all, func(r gridRow, _ int) string { return r.currency }))
 	sort.Strings(summary.AvailableCurrencies)
 	return summary, nil

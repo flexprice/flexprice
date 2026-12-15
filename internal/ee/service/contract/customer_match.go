@@ -8,7 +8,6 @@ import (
 
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -98,15 +97,23 @@ func (c *contractIngestService) findCustomer(ctx context.Context, cust extractio
 		return nil, ierr.NewError("customer suggestion returned no answer").Mark(ierr.ErrInternal)
 	}
 
-	return c.verify(ctx, query, suggested[0].GetCustomer())
+	match, err := c.verify(ctx, query, suggested[0].GetCustomer())
+	if err != nil {
+		return nil, err
+	}
+	// Without the AI only an alias can match; finding none says nothing about the other customers.
+	if match.Status == CustomerMatchNew && !c.matcher.IsConfigured() {
+		return &extraction.CustomerMatch{Status: CustomerMatchUnavailable, Reason: "Customer matching is unavailable"}, nil
+	}
+	return match, nil
 }
 
 // verify re-reads every candidate and re-checks the signals that can be checked, lowering the score
 // of claims that do not hold, then decides the status from the thresholds. A candidate is linked
 // automatically only when every claim it makes holds.
-func (c *contractIngestService) verify(ctx context.Context, query *customersuggestion.CustomerQuery, suggested *suggestion.CustomerSuggestion) (*extraction.CustomerMatch, error) {
+func (c *contractIngestService) verify(ctx context.Context, query *customersuggestion.CustomerQuery, suggested *types.CustomerSuggestion) (*extraction.CustomerMatch, error) {
 	if suggested == nil {
-		suggested = &suggestion.CustomerSuggestion{}
+		suggested = &types.CustomerSuggestion{}
 	}
 	candidates := []extraction.MatchCandidate{}
 	unsupported := map[string]bool{}
@@ -247,8 +254,9 @@ func (c *contractIngestService) saveMatch(ctx context.Context, contract *domainC
 	return c.contracts.Update(ctx, domainContract.NewBuilder(contract).WithExtraction(raw).Build())
 }
 
+// matchingEnabled reports whether matching runs. It runs without the AI too: a confirmed alias still resolves.
 func (c *contractIngestService) matchingEnabled() bool {
-	return c.config != nil && c.config.CustomerMatch.Enabled && c.matcher != nil && c.matcher.IsConfigured()
+	return c.config != nil && c.config.CustomerMatch.Enabled && c.matcher != nil
 }
 
 func (c *contractIngestService) existingThreshold() int {
