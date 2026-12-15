@@ -169,7 +169,7 @@ func newIngestFixture() *ingestFixture {
 		FlexpriceS3Imports: config.FlexpriceS3ImportsConfig{KeyPrefix: "/imports/"},
 		CustomerMatch:      config.CustomerMatchConfig{Enabled: true},
 	}
-	svc := NewContractIngestService(f.contracts, nil, nil, NewContractService(f.contracts), nil, &memResolver{store: f.store}, f.extractor, f.matcher, testutil.NewInMemoryAliasStore(), testutil.NewStoreCustomerService(f.customers), f.products, nil, cfg, logger.NewNoopLogger()).(*contractIngestService)
+	svc := NewContractIngestService(f.contracts, nil, nil, NewContractService(f.contracts, cfg), nil, &memResolver{store: f.store}, f.extractor, f.matcher, testutil.NewInMemoryAliasStore(), testutil.NewStoreCustomerService(f.customers), f.products, nil, cfg, logger.NewNoopLogger()).(*contractIngestService)
 	svc.starter = f.starter
 	f.svc = svc
 	return f
@@ -472,7 +472,7 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 
 	aliases := testutil.NewInMemoryAliasStore()
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
-	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
+	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts, nil), pobService,
 		nil, nil, nil, aliases, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
 	return &completeFixture{svc: svc, aliases: aliases, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
 }

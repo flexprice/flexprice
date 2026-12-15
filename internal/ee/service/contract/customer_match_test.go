@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -359,4 +360,42 @@ func TestMatchCustomer_SkipsUntilExtractionCompletes(t *testing.T) {
 
 	require.NoError(t, f.svc.MatchCustomer(ctx, c.ID()))
 	require.Empty(t, f.matcher.requests)
+}
+
+// A candidate under the possible threshold is stored but not returned, and does not change the status.
+func TestMatchCustomer_StoresLowCandidatesButShowsOnlyPossible(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	seedCustomers(t, ctx, f.customers)
+	f.matcher.result = &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
+		candidate("cust_nw", 75), candidate("cust_nw_eu", 60),
+	}}
+	id := extractedContract(t, ctx, f)
+
+	require.NoError(t, f.svc.MatchCustomer(ctx, id))
+	stored, _ := storedMatch(t, ctx, f, id)
+	require.Equal(t, CustomerMatchPossible, stored.Status)
+	require.Equal(t, 75, stored.Confidence)
+	require.Equal(t, []string{"cust_nw", "cust_nw_eu"}, lo.Map(stored.Candidates, func(c extraction.MatchCandidate, _ int) string { return c.CustomerID }))
+
+	resp, err := f.svc.contractService.GetContract(ctx, id)
+	require.NoError(t, err)
+	var shown extraction.Extraction
+	require.NoError(t, json.Unmarshal(resp.Extraction, &shown))
+	require.Equal(t, []string{"cust_nw"}, lo.Map(shown.Result.CustomerMatch.Candidates, func(c extraction.MatchCandidate, _ int) string { return c.CustomerID }))
+	require.Equal(t, CustomerMatchPossible, shown.Result.CustomerMatch.Status)
+}
+
+// Only candidates under the possible threshold leave the match new, as before they were stored.
+func TestMatchCustomer_OnlyLowCandidatesStayNew(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newIngestFixture()
+	seedCustomers(t, ctx, f.customers)
+	f.matcher.result = &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{candidate("cust_nw_eu", 60)}}
+	id := extractedContract(t, ctx, f)
+
+	require.NoError(t, f.svc.MatchCustomer(ctx, id))
+	stored, _ := storedMatch(t, ctx, f, id)
+	require.Equal(t, CustomerMatchNew, stored.Status)
+	require.Len(t, stored.Candidates, 1)
 }

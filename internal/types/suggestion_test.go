@@ -38,3 +38,14 @@ func TestSuggestions_Upsert(t *testing.T) {
 	got := Suggestions{}.Upsert(customer).Upsert(invoice).Upsert(newer).Upsert(nil)
 	require.Equal(t, Suggestions{newer, invoice}, got)
 }
+
+// ShownCandidates keeps those at min or above, in order, and returns an empty list for none.
+func TestShownCandidates(t *testing.T) {
+	score := func(c *CustomerCandidate) int { return c.Evidence.Confidence }
+	low := &CustomerCandidate{CustomerID: "low", Evidence: &SuggestionEvidence{Confidence: 60}}
+	edge := &CustomerCandidate{CustomerID: "edge", Evidence: &SuggestionEvidence{Confidence: 70}}
+	high := &CustomerCandidate{CustomerID: "high", Evidence: &SuggestionEvidence{Confidence: 90}}
+
+	require.Equal(t, []*CustomerCandidate{high, edge}, ShownCandidates([]*CustomerCandidate{high, low, edge}, 70, score))
+	require.Empty(t, ShownCandidates([]*CustomerCandidate{low}, 70, score))
+}

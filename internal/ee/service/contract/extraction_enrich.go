@@ -20,6 +20,9 @@ const (
 const (
 	DefaultExistingThreshold = 85
 	DefaultPossibleThreshold = 70
+	// minStoredConfidence is the lowest candidate score kept in the stored match; responses show only those at
+	// the possible threshold or above.
+	minStoredConfidence = 50
 )
 
 const maxConfidence = 100

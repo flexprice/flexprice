@@ -83,7 +83,7 @@ func TestContractService(t *testing.T) {
 func (s *ContractServiceSuite) SetupTest() {
 	s.ctx = testutil.SetupContext()
 	s.contractRepo = testutil.NewInMemoryContractStore()
-	s.contractService = NewContractService(s.contractRepo)
+	s.contractService = NewContractService(s.contractRepo, nil)
 }
 
 func (s *ContractServiceSuite) newSubscription(status types.SubscriptionStatus) *subscription.Subscription {
