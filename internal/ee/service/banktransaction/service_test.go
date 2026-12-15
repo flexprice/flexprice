@@ -486,8 +486,8 @@ func (s *BankTransactionServiceSuite) TestListSearchesLinkedCustomersAndInvoices
 	}
 }
 
-// A rematch suggests the split again over the customer's open invoices for its classified pending lines: the one a
-// person chose the customer for and the one suggested for it. A voided invoice drops out; other lines stay.
+// A rematch suggests the split again over the customer's open invoices for the classified pending lines suggested for
+// it. A voided invoice drops out; other lines stay.
 func (s *BankTransactionServiceSuite) TestRematch() {
 	ctx := s.GetContext()
 	_, invoices := s.seed(100)
@@ -502,16 +502,15 @@ func (s *BankTransactionServiceSuite) TestRematch() {
 			{CustomerID: customerID, Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 95}},
 		}}}
 	}
-	line := func(id string, customerID *string, classifiedAt *time.Time, sugs ...*suggestion.Suggestion) *bankline.BankTransaction {
+	line := func(id string, classifiedAt *time.Time, sugs ...*suggestion.Suggestion) *bankline.BankTransaction {
 		return &bankline.BankTransaction{ID: id, IdempotencyKey: id, FileSHA256: "sha", Amount: decimal.NewFromInt(100), Currency: "usd",
-			CustomerID: customerID, Classification: types.MatchClassificationExactMatch, ClassifiedAt: classifiedAt, Suggestions: sugs,
+			Classification: types.MatchClassificationExactMatch, ClassifiedAt: classifiedAt, Suggestions: sugs,
 			Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusPending, BaseModel: base}
 	}
 	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, []*bankline.BankTransaction{
-		line("btxn_chosen", lo.ToPtr("cust_acme"), &classifiedAt, stale),
-		line("btxn_suggested", nil, &classifiedAt, suggests("cust_acme"), stale),
-		line("btxn_other", nil, &classifiedAt, suggests("cust_other"), stale),
-		line("btxn_unclassified", nil, nil, suggests("cust_acme")),
+		line("btxn_suggested", &classifiedAt, suggests("cust_acme"), stale),
+		line("btxn_other", &classifiedAt, suggests("cust_other"), stale),
+		line("btxn_unclassified", nil, suggests("cust_acme")),
 	}))
 
 	voided := invoices[0]
@@ -525,7 +524,7 @@ func (s *BankTransactionServiceSuite) TestRematch() {
 		sug := lo.FindOrElse(got.Suggestions, nil, func(x *suggestion.Suggestion) bool { return x.Type == types.SuggestionTypeInvoice })
 		return sug.GetInvoice(), got.Classification
 	}
-	for _, id := range []string{"btxn_chosen", "btxn_suggested"} {
+	for _, id := range []string{"btxn_suggested"} {
 		inv, classification := invoiceSuggestion(id)
 		s.Require().NotNil(inv, id)
 		s.Equal([]string{"inv_b"}, lo.Map(inv.Invoices, func(c *suggestion.InvoiceCandidate, _ int) string { return c.InvoiceID }), id)

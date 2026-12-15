@@ -468,11 +468,8 @@ func (r *bankTransactionRepository) predicates(filter *types.BankTransactionFilt
 			banktransaction.CustomerIDIsNil(),
 		))
 	}
-	if filter.LinkedCustomerID != "" {
-		predicates = append(predicates, banktransaction.Or(
-			banktransaction.CustomerID(filter.LinkedCustomerID),
-			banktransaction.And(banktransaction.CustomerIDIsNil(), suggestsCustomer(filter.LinkedCustomerID)),
-		))
+	if filter.SuggestedCustomerID != "" {
+		predicates = append(predicates, suggestsCustomer(filter.SuggestedCustomerID))
 	}
 	if filter.ReconciliationStatus != "" {
 		predicates = append(predicates, banktransaction.ReconciliationStatusEQ(filter.ReconciliationStatus))

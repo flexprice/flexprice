@@ -391,9 +391,8 @@ func TestBankTransactionCustomerOrUnresolvedFilter(t *testing.T) {
 	require.ElementsMatch(t, []string{"btxn_chosen_" + f.run, "btxn_unknown_" + f.run}, ids)
 }
 
-// LinkedCustomerID keeps the lines a person chose the customer for, and those with no customer chosen whose customer
-// suggestion names it.
-func TestBankTransactionLinkedCustomerFilter(t *testing.T) {
+// SuggestedCustomerID keeps the lines whose customer suggestion names the customer among its candidates.
+func TestBankTransactionSuggestedCustomerFilter(t *testing.T) {
 	f := pinnedFixture(t)
 	t.Cleanup(func() {
 		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
@@ -404,27 +403,28 @@ func TestBankTransactionLinkedCustomerFilter(t *testing.T) {
 	mine, other := "cust_mine_"+f.run, "cust_other_"+f.run
 	at := f.asOf.Add(-time.Hour)
 	for _, l := range []bankLineSpec{
-		{id: "btxn_chosen_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, customerID: lo.ToPtr(mine), createdAt: at},
 		{id: "btxn_suggested_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, createdAt: at},
-		{id: "btxn_chosen_other_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, customerID: lo.ToPtr(other), createdAt: at},
 		{id: "btxn_suggested_other_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, createdAt: at},
 		{id: "btxn_none_" + f.run, currency: "usd", state: types.BankTransactionStatusPending, createdAt: at},
 	} {
 		insertBankLine(t, f, f.ctx, l)
 	}
-	suggest := func(id, customerID string) {
-		sugs := `[{"type":"customer","customer":{"candidates":[{"customer_id":"` + customerID + `","name":"X","evidence":{"source":"rules","confidence":90}}]}},{"type":"invoice","invoice":{"invoices":[],"unapplied_amount":"0","evidence":null}}]`
+	suggest := func(id string, customerIDs ...string) {
+		candidates := make([]string, len(customerIDs))
+		for i, c := range customerIDs {
+			candidates[i] = `{"customer_id":"` + c + `","name":"X","evidence":{"source":"rules","confidence":90}}`
+		}
+		sugs := `[{"type":"customer","customer":{"candidates":[` + strings.Join(candidates, ",") + `]}},{"type":"invoice","invoice":{"invoices":[],"unapplied_amount":"0","evidence":null}}]`
 		_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, "UPDATE bank_transactions SET suggestions = $1::jsonb WHERE id = $2", sugs, id)
 		require.NoError(t, err)
 	}
-	suggest("btxn_suggested_"+f.run, mine)
-	suggest("btxn_chosen_other_"+f.run, mine)
+	suggest("btxn_suggested_"+f.run, other, mine)
 	suggest("btxn_suggested_other_"+f.run, other)
 
-	lines, total := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), LinkedCustomerID: mine})
+	lines, total := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), SuggestedCustomerID: mine})
 	ids := lo.Map(lines, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID })
-	require.ElementsMatch(t, []string{"btxn_chosen_" + f.run, "btxn_suggested_" + f.run}, ids, "a person's other choice wins over the suggestion")
-	require.Equal(t, 2, total)
+	require.Equal(t, []string{"btxn_suggested_" + f.run}, ids, "any candidate counts; a line suggesting only another customer or none does not")
+	require.Equal(t, 1, total)
 }
 
 // listAndCount lists the lines under filter and counts them.

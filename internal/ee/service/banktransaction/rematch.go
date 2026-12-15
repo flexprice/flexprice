@@ -11,10 +11,9 @@ import (
 	"github.com/samber/lo"
 )
 
-// Rematch runs the invoice step again, without the AI, for each pending line already classified with a customer of
-// invoiceIDs: the one a person chose, else the suggested one when it was picked. A finalized invoice can now be
-// suggested; a voided one drops out of the suggestions. Lines with no customer, and those not classified yet, are left
-// to classify.
+// Rematch runs the invoice step again, without the AI, for each pending line classified with a customer of invoiceIDs
+// as its picked suggestion. A finalized invoice can now be suggested; a voided one drops out of the suggestions. A
+// pending line has no chosen customer (that is set at confirm), and lines not classified yet are left to classify.
 func (s *bankTransactionService) Rematch(ctx context.Context, invoiceIDs []string) error {
 	if len(invoiceIDs) == 0 {
 		return nil
@@ -26,23 +25,21 @@ func (s *bankTransactionService) Rematch(ctx context.Context, invoiceIDs []strin
 		return err
 	}
 	for _, customerID := range lo.Uniq(lo.Map(invoices, func(inv *invoice.Invoice, _ int) string { return inv.CustomerID })) {
-		linked, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
+		suggestedFor, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
 			QueryFilter:            types.NewNoLimitQueryFilter(),
 			ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
-			LinkedCustomerID:       customerID,
+			SuggestedCustomerID:    customerID,
 		})
 		if err != nil {
 			return err
 		}
 		// The suggested customer counts only when classify picked it, as it then suggested a split over its invoices.
 		var lines []*bankline.BankTransaction
-		for _, l := range linked {
+		for _, l := range suggestedFor {
 			suggestedCustomer := lo.FindOrElse(l.Suggestions, nil, func(sug *suggestion.Suggestion) bool { return sug.Type == types.SuggestionTypeCustomer })
 			picked := suggestedCustomer.GetCustomer().GetBestCustomerID() == customerID &&
 				l.Classification != types.MatchClassificationUnknownCustomer && l.Classification != types.MatchClassificationCustomerUnclear
-			switch {
-			case l.ClassifiedAt == nil:
-			case l.CustomerID != nil && *l.CustomerID == customerID, l.CustomerID == nil && picked:
+			if l.ClassifiedAt != nil && picked {
 				lines = append(lines, l)
 			}
 		}
@@ -64,8 +61,7 @@ func (s *bankTransactionService) Rematch(ctx context.Context, invoiceIDs []strin
 				if err != nil {
 					return err
 				}
-				// A person may have chosen another customer meanwhile.
-				if !current.IsPending() || current.ClassifiedAt == nil || lo.FromPtr(current.CustomerID) != lo.FromPtr(line.CustomerID) {
+				if !current.IsPending() || current.ClassifiedAt == nil {
 					return nil
 				}
 				return s.BankTransactionRepo.Update(ctx, bankline.NewBuilder(current).Classify(r.classification, now, r.invoice).Build())
