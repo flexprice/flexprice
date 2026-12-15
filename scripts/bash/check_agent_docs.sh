@@ -17,7 +17,9 @@ agent_docs() {
 # Every tracked top-level directory, so a reference under any of them is
 # checked and a new directory needs no edit here.
 top_dirs=$(git ls-files | awk -F/ 'NF > 1 { print $1 }' | sort -u | sed 's/\./\\./g' | paste -sd '|' -)
-file_exts='go|md|mdc|sql|yaml|yml|json|sh|toml|mod|sum|local|example'
+# Every extension a tracked file has, so a bare `name.ext` of any kind the
+# repository uses is checked.
+file_exts=$(git ls-files | sed -nE 's/.*\.([A-Za-z0-9]+)$/\1/p' | grep -vE '^[0-9]+$' | sort -u | paste -sd '|' -)
 
 # expand_braces prints every combination of the {a,b} groups in a path, or the
 # path itself when it has none.
@@ -41,7 +43,7 @@ candidates() {
   { grep -oE '`('"$top_dirs"')/[A-Za-z0-9_.{},/*-]*`' "$doc" || true; } | tr -d '`' | sed 's/^/path\t/'
   { grep -oE '`\.?[A-Za-z0-9_-]+\.('"$file_exts"')`' "$doc" || true; } | tr -d '`' | sed 's/^/path\t/'
   # The character class has no colon, so http:// and https:// links never match.
-  { grep -oE '\]\([A-Za-z0-9_./#-]+\)' "$doc" || true; } | sed -E 's/^\]\(//; s/\)$//; s/#.*$//' | grep -v '^$' | sed 's/^/link\t/' || true
+  { grep -oE '\]\([A-Za-z0-9_./#-]+( "[^"]*")?\)' "$doc" || true; } | sed -E 's/^\]\(//; s/( "[^"]*")?\)$//; s/#.*$//' | grep -v '^$' | sed 's/^/link\t/' || true
 }
 
 # resolves is true when the reference names something in the tree. A link is
