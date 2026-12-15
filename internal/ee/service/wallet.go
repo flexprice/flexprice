@@ -2059,7 +2059,7 @@ func (s *walletService) UpdateWallet(ctx context.Context, id string, req *dto.Up
 	if req.AutoTopup != nil {
 		// Preserve existing fields so ent validator still gets required values
 		current := existing.AutoTopup
-		hadConfig := current != nil
+		wasEnabled := current != nil && lo.FromPtr(current.Enabled)
 		if current == nil {
 			current = &types.AutoTopup{}
 		}
@@ -2083,8 +2083,8 @@ func (s *walletService) UpdateWallet(ctx context.Context, id string, req *dto.Up
 			}
 		}
 		if current.Enabled != nil && *current.Enabled {
-			// Legacy configs without invoicing run direct.
-			if hadConfig && current.Invoicing == nil {
+			// Running legacy configs already run direct.
+			if wasEnabled && current.Invoicing == nil {
 				current.Invoicing = new(false)
 			}
 			if err := current.Validate(); err != nil {

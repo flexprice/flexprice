@@ -3304,13 +3304,22 @@ func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_EnableRequiresCompleteAuto
 		},
 		{
 			name:     "legacy config without invoicing defaults to direct",
+			existing: &types.AutoTopup{Enabled: new(true)},
+			autoTopup: &types.AutoTopup{
+				Threshold: new(decimal.NewFromInt(15)),
+				Amount:    new(decimal.NewFromInt(25)),
+			},
+			wantInvoicing: new(false),
+		},
+		{
+			name:     "disabled stub without invoicing requires invoicing on enable",
 			existing: &types.AutoTopup{Enabled: new(false)},
 			autoTopup: &types.AutoTopup{
 				Enabled:   new(true),
 				Threshold: new(decimal.NewFromInt(15)),
 				Amount:    new(decimal.NewFromInt(25)),
 			},
-			wantInvoicing: new(false),
+			wantErr: true,
 		},
 		{
 			name: "enabled with complete config",
