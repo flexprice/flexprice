@@ -318,7 +318,11 @@ func newPublisher(cfg *config.Configuration) (message.Publisher, error) {
 	}
 	saramaCfg.Producer.Return.Successes = true
 	saramaCfg.Producer.Return.Errors = true
-	saramaCfg.Producer.RequiredAcks = sarama.WaitForAll
+	acks, err := kafka.ParseRequiredAcks(cfg.Kafka.RequiredAcks)
+	if err != nil {
+		return nil, err
+	}
+	saramaCfg.Producer.RequiredAcks = acks
 	codec, err := kafka.ParseCompression(cfg.Kafka.Compression)
 	if err != nil {
 		return nil, err

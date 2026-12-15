@@ -64,6 +64,17 @@ func ParseCompression(s string) (sarama.CompressionCodec, error) {
 	return sarama.CompressionNone, fmt.Errorf("invalid kafka compression %q", s)
 }
 
+// ParseRequiredAcks maps an acks name to sarama.
+func ParseRequiredAcks(s string) (sarama.RequiredAcks, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "local", "1":
+		return sarama.WaitForLocal, nil
+	case "all", "-1":
+		return sarama.WaitForAll, nil
+	}
+	return sarama.WaitForLocal, fmt.Errorf("invalid kafka required_acks %q", s)
+}
+
 func newProducerForCluster(kafkaCfg *config.KafkaConfig, enableDebugLogs bool) (*Producer, error) {
 	// enableDebugLogs allows watermill DEBUG messages in debug mode.
 	// TRACE is never enabled — it logs every individual message sent/received, which is too noisy.
@@ -75,7 +86,11 @@ func newProducerForCluster(kafkaCfg *config.KafkaConfig, enableDebugLogs bool) (
 	// add producer configs
 	saramaConfig.Producer.Return.Successes = true
 	saramaConfig.Producer.Return.Errors = true
-	saramaConfig.Producer.RequiredAcks = sarama.WaitForAll
+	acks, err := ParseRequiredAcks(kafkaCfg.RequiredAcks)
+	if err != nil {
+		return nil, err
+	}
+	saramaConfig.Producer.RequiredAcks = acks
 	saramaConfig.Producer.Retry.Max = 10
 	saramaConfig.Producer.Retry.Backoff = 500 * time.Millisecond
 	saramaConfig.Metadata.Retry.Max = 5
