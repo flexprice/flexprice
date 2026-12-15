@@ -166,7 +166,7 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 - Most changes need no documentation; agents and people can read the code.
 - `docs/FLOWS/` explains how a flow works across layers. Update it when the flow changes; do not append a second account.
 - `docs/design/` holds dated design docs. Decisions and their reasons go there, not in code comments.
-- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every repository path it names in backticks (one that starts with a tracked top-level directory, such as `internal/` or `docs/`) or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. For any repository-local skill, its frontmatter must name the skill after its directory and say when to use it.
+- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every repository path it names in backticks (one that starts with a tracked top-level directory, such as `internal/` or `docs/`) or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. For any tracked file matching the glob `.agents/skills/*/SKILL.md`, the check also verifies that the frontmatter names the skill after its directory and describes when to use it.
 - Do not commit plans, research notes or agent scratch files. The merged PR is the record.
 
 ## Enforcement
@@ -179,7 +179,7 @@ Use `correct` when the same mistake appears in two independent PRs. Prefer a typ
 | `make lint-changed` | [Blocking codelint rules CL000–CL011](tools/lint/README.md#codelint-rules) and loglint | codelint on lines changed from the PR base, loglint on all of `internal/` |
 | `make lint-changed` (advisory) | CL012 flags competing expansion enums, CL013 missing Ent enum typing in mappers and CL014 literal enum defaults in `ent/schema`. | Changed lines only. Warnings do not block. |
 | `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed from the PR base, except on PRs into `main` |
-| `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or `SKILL.md` resolves; a skill's frontmatter names it after its directory and has a description | tracked agent instructions and repository-local skills, CI |
+| `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or `SKILL.md` resolves; a skill's frontmatter names it after its directory and has a description | tracked `AGENTS.md` files and matches for the `.agents/skills/*/SKILL.md` glob, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
 | Harness reviewer (`flexprice/harness`) | the six angles under [What review will check](#what-review-will-check) | pull requests it is pointed at, while piloted |
