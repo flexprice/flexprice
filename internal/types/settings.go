@@ -46,6 +46,7 @@ const (
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
 	SettingKeyTransactionsConfig          SettingKey = "transactions_config"
+	SettingKeyFeatureConfigs              SettingKey = "feature_configs"
 )
 
 func (s *SettingKey) Validate() error {
@@ -78,6 +79,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
 		SettingKeyTransactionsConfig,
+		SettingKeyFeatureConfigs,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -1470,12 +1472,9 @@ func FeatureFlagForSetting(key SettingKey) (FeatureFlag, bool) {
 	return "", false
 }
 
-type SettingSource string
-
-const (
-	SettingSourceDefault  SettingSource = "default"
-	SettingSourceOverride SettingSource = "override"
-)
+type FeatureConfig struct {
+	Enabled bool `json:"enabled" mapstructure:"enabled"`
+}
 
 func (f FeatureFlag) Validate() error {
 	if _, ok := featureFlagSettings[f]; !ok {

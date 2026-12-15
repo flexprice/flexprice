@@ -1430,11 +1430,7 @@ type BillingEntitiesConfig struct {
 	Enabled bool `mapstructure:"enabled" default:"false"`
 }
 
-type FeatureConfigs map[types.FeatureFlag]FeatureConfig
-
-type FeatureConfig struct {
-	Enabled bool `mapstructure:"enabled"`
-}
+type FeatureConfigs map[types.FeatureFlag]types.FeatureConfig
 
 func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
 	return c[flag].Enabled

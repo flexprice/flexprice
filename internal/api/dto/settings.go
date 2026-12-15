@@ -11,7 +11,6 @@ import (
 // SettingResponse represents a setting in API responses
 type SettingResponse struct {
 	*settings.Setting
-	Source types.SettingSource `json:"source"`
 }
 
 func NewSettingResponse(s *settings.Setting) *SettingResponse {

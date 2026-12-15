@@ -327,21 +327,22 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 		stored      map[string]interface{}
 		fetchFails  bool
 		wantEnabled bool
-		wantSource  types.SettingSource
 		wantErr     bool
 	}{
-		{name: "default off, no override", flag: types.FeatureFlagDunning, wantEnabled: false, wantSource: types.SettingSourceDefault},
-		{name: "default off, override on", flag: types.FeatureFlagDunning, stored: map[string]interface{}{"enabled": true}, wantEnabled: true, wantSource: types.SettingSourceOverride},
-		{name: "default on, no override", flag: types.FeatureFlagDunning, defaultOn: true, wantEnabled: true, wantSource: types.SettingSourceDefault},
-		{name: "default on, override off", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false, wantSource: types.SettingSourceOverride},
+		{name: "default off, no override", flag: types.FeatureFlagDunning, wantEnabled: false},
+		{name: "default off, override on", flag: types.FeatureFlagDunning, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
+		{name: "default on, no override", flag: types.FeatureFlagDunning, defaultOn: true, wantEnabled: true},
+		{name: "default on, override off", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "default on, override on", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
+		{name: "default off, override off", flag: types.FeatureFlagDunning, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
 		{name: "fetch fails", flag: types.FeatureFlagDunning, defaultOn: true, fetchFails: true, wantErr: true},
-		{name: "default on, stored row without enabled", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{}, wantEnabled: true, wantSource: types.SettingSourceDefault},
-		{name: "revrec default on, override off", flag: types.FeatureFlagRevRec, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false, wantSource: types.SettingSourceOverride},
-		{name: "revrec default on, no override", flag: types.FeatureFlagRevRec, defaultOn: true, wantEnabled: true, wantSource: types.SettingSourceDefault},
-		{name: "revrec default off, override on", flag: types.FeatureFlagRevRec, stored: map[string]interface{}{"enabled": true}, wantEnabled: true, wantSource: types.SettingSourceOverride},
-		{name: "transactions default off, no override", flag: types.FeatureFlagTransactions, wantEnabled: false, wantSource: types.SettingSourceDefault},
-		{name: "transactions default on, no override", flag: types.FeatureFlagTransactions, defaultOn: true, wantEnabled: true, wantSource: types.SettingSourceDefault},
-		{name: "transactions default on, override off", flag: types.FeatureFlagTransactions, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false, wantSource: types.SettingSourceOverride},
+		{name: "default on, stored row without enabled", flag: types.FeatureFlagDunning, defaultOn: true, stored: map[string]interface{}{}, wantEnabled: true},
+		{name: "revrec default on, override off", flag: types.FeatureFlagRevRec, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "revrec default on, no override", flag: types.FeatureFlagRevRec, defaultOn: true, wantEnabled: true},
+		{name: "revrec default off, override on", flag: types.FeatureFlagRevRec, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
+		{name: "transactions default off, no override", flag: types.FeatureFlagTransactions, wantEnabled: false},
+		{name: "transactions default on, no override", flag: types.FeatureFlagTransactions, defaultOn: true, wantEnabled: true},
+		{name: "transactions default on, override off", flag: types.FeatureFlagTransactions, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
 	}
 	for i, tc := range tests {
 		s.Run(tc.name, func() {
@@ -359,21 +360,51 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 			svc := NewSettingsService(ServiceParams{Logger: s.GetLogger(), Config: &cfg, DB: s.GetDB(), SettingsRepo: repo})
 
 			enabled, err := svc.IsFeatureEnabled(ctx, tc.flag)
-			resp, getErr := svc.GetSettingByKey(ctx, tc.flag.SettingKey())
 			if tc.wantErr {
 				s.Require().Error(err)
-				s.Require().Error(getErr)
 				return
 			}
 			s.Require().NoError(err)
 			s.Equal(tc.wantEnabled, enabled)
 
-			s.Require().NoError(getErr)
-			s.Equal(tc.wantEnabled, resp.Value["enabled"])
-			s.Equal(tc.wantSource, resp.Source)
-			s.Equal(tc.flag.SettingKey(), resp.Key)
+			resp, err := svc.GetSettingByKey(ctx, types.SettingKeyFeatureConfigs)
+			s.Require().NoError(err)
+			s.Equal(types.SettingKeyFeatureConfigs, resp.Key)
+			s.Equal(types.FeatureConfig{Enabled: tc.wantEnabled}, resp.Value[string(tc.flag)])
 		})
 	}
+}
+
+func (s *SettingsServiceSuite) TestFeatureConfigs_ListsEveryFeatureForTheEnvironment() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_feature_configs")
+	s.storeSetting(ctx, types.SettingKeyCollectionsConfig, map[string]interface{}{"enabled": false})
+	s.storeSetting(ctx, types.SettingKeyInvoiceConfig, map[string]interface{}{"enabled": true})
+	s.storeSetting(types.SetEnvironmentID(ctx, "env_feature_configs_other"), types.SettingKeyTransactionsConfig, map[string]interface{}{"enabled": true})
+
+	cfg := *s.GetConfig()
+	cfg.FeatureConfigs = config.FeatureConfigs{
+		types.FeatureFlagDunning: {Enabled: true},
+		types.FeatureFlagRevRec:  {Enabled: true},
+	}
+	svc := NewSettingsService(ServiceParams{Logger: s.GetLogger(), Config: &cfg, DB: s.GetDB(), SettingsRepo: s.GetStores().SettingsRepo})
+
+	resp, err := svc.GetSettingByKey(ctx, types.SettingKeyFeatureConfigs)
+	s.Require().NoError(err)
+	s.Equal(map[string]interface{}{
+		string(types.FeatureFlagDunning):      types.FeatureConfig{Enabled: false},
+		string(types.FeatureFlagRevRec):       types.FeatureConfig{Enabled: true},
+		string(types.FeatureFlagTransactions): types.FeatureConfig{Enabled: false},
+	}, resp.Value)
+}
+
+func (s *SettingsServiceSuite) TestFeatureConfigs_ReadOnly() {
+	_, err := s.update(s.service, s.GetContext(), types.SettingKeyFeatureConfigs, map[string]interface{}{"dunning": map[string]interface{}{"enabled": true}})
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+
+	err = s.service.DeleteSettingByKey(s.GetContext(), types.SettingKeyFeatureConfigs)
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }
 
 func (s *SettingsServiceSuite) TestFeatureFlags_Isolation() {
