@@ -13,6 +13,8 @@ const codeEntWrite = "CL004"
 // bulk write on one of them is invisible to the log hook.
 // Keep in step with internal/activity/entities.go; TestTrackedEntities checks it.
 var trackedEntities = map[string]bool{
+	"Alias":             true,
+	"BankTransaction":   true,
 	"BillingInstalment": true,
 	"BillingTerm":       true,
 	"CheckoutSession":   true,
