@@ -247,11 +247,9 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 	p.ConnectionID = connectionID
 
 	if err := s.PaymentRepo.Create(ctx, p); err != nil {
-		// Concurrent request already inserted with this key — return theirs.
-		// Gated on the idempotency-key conflict specifically: any other
-		// constraint violation is also ErrAlreadyExists, and re-fetching by a
-		// key that was never inserted would turn it into a misleading 404.
-		if payment.IsIdempotencyKeyConflict(err) {
+		// A concurrent request inserted this key: return theirs. Only on a key conflict (another violation re-fetched
+		// by key would be a misleading 404), and never for a bank line, whose caller applies the payment it gets back.
+		if payment.IsIdempotencyKeyConflict(err) && p.BankTransactionID == nil {
 			existing, fetchErr := s.PaymentRepo.GetByIdempotencyKey(ctx, p.IdempotencyKey)
 			if fetchErr != nil {
 				// The row is gone or unreadable — report the original conflict
@@ -581,6 +579,9 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 		// API would accept any status for any payment, including settling one
 		// without the gateway ever being involved.
 		target := types.PaymentStatus(*req.PaymentStatus)
+		if target != observedStatus && p.BankTransactionID != nil {
+			return nil, errBankLinePayment(p)
+		}
 		if err := p.PaymentStatus.ValidateTransitionTo(target); err != nil {
 			return nil, err
 		}
@@ -963,6 +964,9 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 	if err != nil {
 		return err // Repository already using ierr
 	}
+	if p.BankTransactionID != nil {
+		return errBankLinePayment(p)
+	}
 
 	// Payments that represent settled money movement must not be deletable:
 	// deleting one removes it from reconciliation views while the money it
@@ -982,6 +986,15 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 	// payment that becomes non-deletable between the read and the write is not
 	// deleted on the strength of a stale check.
 	return s.PaymentRepo.DeleteWithExpectedStatus(ctx, id, p.PaymentStatus) // Repository already using ierr
+}
+
+// errBankLinePayment refuses a status change or delete of a payment a confirmed bank line wrote: the line and the
+// invoice it paid would no longer agree.
+func errBankLinePayment(p *payment.Payment) error {
+	return ierr.NewError("this payment came from a bank line").
+		WithHint("This payment came from a confirmed bank line and cannot be changed or deleted here").
+		WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
+		Mark(ierr.ErrVersionConflict)
 }
 
 func (s *paymentService) publishSystemEvent(ctx context.Context, eventName types.WebhookEventName, paymentID string) {

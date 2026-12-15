@@ -1440,3 +1440,87 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 		})
 	}
 }
+
+// A bank line's payment is recorded succeeded as it is created and never processed; the list filters by its line.
+func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
+	bankLine := func(method types.PaymentMethodType, process bool) *dto.CreatePaymentRequest {
+		return &dto.CreatePaymentRequest{
+			IdempotencyKey: types.GenerateUUID(), DestinationType: types.PaymentDestinationTypeInvoice,
+			DestinationID: s.testData.invoice.ID, PaymentMethodType: method,
+			Amount: decimal.NewFromInt(40), Currency: "usd", ProcessPayment: process, BankTransactionID: lo.ToPtr("btxn_test"),
+		}
+	}
+	tests := []struct {
+		name    string
+		req     *dto.CreatePaymentRequest
+		wantErr bool
+	}{
+		{"recorded offline", bankLine(types.PaymentMethodTypeOffline, false), false},
+		{"processed is refused", bankLine(types.PaymentMethodTypeOffline, true), true},
+		{"a card is refused", func() *dto.CreatePaymentRequest {
+			req := bankLine(types.PaymentMethodTypeCard, false)
+			req.PaymentMethodID = "pm_test"
+			return req
+		}(), true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			resp, err := s.service.CreatePayment(ctx, tt.req)
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err), "%v", err)
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(types.PaymentStatusSucceeded, resp.PaymentStatus)
+			s.Equal(resp.CreatedAt, lo.FromPtr(resp.SucceededAt))
+			stored, err := s.GetStores().PaymentRepo.Get(ctx, resp.ID)
+			s.Require().NoError(err)
+			s.Equal("btxn_test", lo.FromPtr(stored.BankTransactionID))
+		})
+	}
+
+	listed, err := s.service.ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr("btxn_test")})
+	s.Require().NoError(err)
+	s.Len(listed.Items, 1, "the payments list filters by bank transaction")
+}
+
+// A bank line's caller applies the payment it gets back, so a key conflict is an error, never an earlier payment.
+func (s *PaymentServiceSuite) TestCreatePayment_BankLineKeyConflictIsAnError() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
+	req := func() *dto.CreatePaymentRequest {
+		return &dto.CreatePaymentRequest{
+			IdempotencyKey: "btxn:conflict", DestinationType: types.PaymentDestinationTypeInvoice,
+			DestinationID: s.testData.invoice.ID, PaymentMethodType: types.PaymentMethodTypeOffline,
+			Amount: decimal.NewFromInt(40), Currency: "usd", BankTransactionID: lo.ToPtr("btxn_test"),
+		}
+	}
+	_, err := s.service.CreatePayment(ctx, req())
+	s.Require().NoError(err)
+
+	_, err = s.service.CreatePayment(ctx, req())
+	s.True(payment.IsIdempotencyKeyConflict(err), "%v", err)
+}
+
+// The payments API cannot change the status of, or delete, a payment a bank line wrote; other edits still apply.
+func (s *PaymentServiceSuite) TestBankLinePaymentCannotBeVoidedOrDeleted() {
+	ctx := s.GetContext()
+	p := &payment.Payment{
+		ID: "pay_bank_line", IdempotencyKey: "bank-line", DestinationType: types.PaymentDestinationTypeInvoice,
+		DestinationID: s.testData.invoice.ID, PaymentMethodType: types.PaymentMethodTypeOffline,
+		PaymentStatus: types.PaymentStatusSucceeded, Amount: decimal.NewFromInt(40), Currency: "usd",
+		BankTransactionID: lo.ToPtr("btxn_test"), BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, p))
+
+	_, err := s.service.UpdatePayment(ctx, p.ID, dto.UpdatePaymentRequest{PaymentStatus: lo.ToPtr(string(types.PaymentStatusVoided))})
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+	s.True(ierr.IsVersionConflict(s.service.DeletePayment(ctx, p.ID)))
+
+	_, err = s.service.UpdatePayment(ctx, p.ID, dto.UpdatePaymentRequest{Metadata: &types.Metadata{"note": "seen"}})
+	s.Require().NoError(err)
+	stored, err := s.GetStores().PaymentRepo.Get(ctx, p.ID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusSucceeded, stored.PaymentStatus)
+	s.Equal("seen", stored.Metadata["note"])
+}
