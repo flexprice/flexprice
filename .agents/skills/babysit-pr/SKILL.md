@@ -24,7 +24,7 @@ Say which mode you are in on your first line, before you poll or read anything:
 3. For every bot or human finding, open the code it points at and read the whole function, not the diff hunk. Decide **fix**, **dismiss** or **ask**. Dismiss only with a concrete disproof: the invariant and the line that enforces it, or a test you ran on the PR head. A finding about security, billing or data integrity that you cannot disprove is **ask**, never dismiss.
 4. Only the diff's own CI failures get a commit. A flake earns one fresh run; a second failure is yours to read.
 5. Fix the real findings in one commit per round. A fix must not widen the PR: anything that is not this PR's problem becomes a follow-up ticket, listed in the PR body.
-6. Run the checks under Verifying in the root `AGENTS.md` and push. Only then reply to every thread, so each reply cites a commit that exists. A **fix** or **dismiss** reply resolves its thread; an **ask** reply states the question and leaves the thread open for the maintainer. Then watch again.
+6. Run the checks under Verifying in the root `AGENTS.md` and push. Only then reply to every thread, so each reply cites a commit that exists. A **fix** or **dismiss** reply resolves its thread; an **ask** reply states the question and leaves the thread open for the maintainer. In drive, watch again; in threads-only, stop here.
 7. Stop when checks and bots are green on the latest commit and every thread is fixed, dismissed with its disproof, or open as a question to the maintainer. Say so in one line, naming the open questions.
 
 ## Replies
