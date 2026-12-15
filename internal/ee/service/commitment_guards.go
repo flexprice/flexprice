@@ -362,42 +362,45 @@ func (s *commitmentService) sameOverage(ctx context.Context, a, b *commitment.Co
 	return sameOveragePrice(pa, pb), nil
 }
 
-// createPriceSyncLine inserts a price-sync usage line item in the same transaction as the commitment attach
-// check, under the subscription's commitments lock. A violation is logged and the line skipped, so one
-// subscription never fails the whole sync; it reports whether the line was created.
-// A non-nil contractPrice is created in that transaction and the line item bills it instead of p.
+// createPriceSyncLine inserts a price-sync usage line item under the commitments lock, after re-reading the
+// locked subscription so a markup changed mid-sync prices the line (a marked-up copy of p). A validation
+// failure is logged and the line skipped, so one subscription never fails the whole sync; it reports whether
+// the line was created.
 func createPriceSyncLine(
 	ctx context.Context,
 	params ServiceParams,
 	sub *subscription.Subscription,
 	p *price.Price,
 	li *subscription.SubscriptionLineItem,
-	contractPrice *dto.CreatePriceRequest,
 ) (bool, error) {
 	svc := newCommitmentService(params)
 	var commitmentID string
-	var checkErr error
 	err := params.DB.WithTx(ctx, func(txCtx context.Context) error {
-		commitmentID, checkErr = svc.checkPriceAttach(txCtx, sub, p, li.StartDate, lineEnd(li))
-		if checkErr != nil {
-			return checkErr
+		locked, err := params.SubRepo.GetForUpdate(txCtx, sub.ID)
+		if err != nil {
+			return err
 		}
 
-		if contractPrice != nil {
-			created, err := NewPriceService(params).CreatePrice(txCtx, *contractPrice)
+		commitmentID, err = svc.checkPriceAttach(txCtx, sub, p, li.StartDate, lineEnd(li))
+		if err != nil {
+			return err
+		}
+
+		if locked.MarkupPercent != nil {
+			markedUpID, err := createMarkupPrice(txCtx, params, &dto.PriceResponse{Price: p}, *locked.MarkupPercent, locked.ID)
 			if err != nil {
 				return err
 			}
 
-			li.PriceID = created.ID
+			li.PriceID = markedUpID
 		}
 
 		return params.SubscriptionLineItemRepo.Create(txCtx, li)
 	})
-	if checkErr != nil && ierr.IsValidation(checkErr) {
+	if err != nil && ierr.IsValidation(err) {
 		params.Logger.Info(ctx, "commitment.sync_price_skipped",
 			"operation", "commitment.sync_price_skipped",
-			"subscription_id", sub.ID, "price_id", p.ID, "commitment_id", commitmentID, "reason", checkErr.Error())
+			"subscription_id", sub.ID, "price_id", p.ID, "commitment_id", commitmentID, "reason", err.Error())
 		return false, nil
 	}
 

@@ -544,7 +544,7 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 			// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
 			// A subscription with a markup also goes through it, so the line bills a marked-up copy.
 			if (commitmentCount > 0 || sub.MarkupPercent != nil) && price.Type == types.PRICE_TYPE_USAGE {
-				created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem, nil)
+				created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 				if err != nil {
 					return nil, err
 				}
@@ -750,15 +750,7 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 				// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
 				// A subscription with a markup also goes through it, so the line bills a marked-up copy.
 				if (commitmentCount > 0 || sub.MarkupPercent != nil) && price.Type == types.PRICE_TYPE_USAGE {
-					var contractPrice *dto.CreatePriceRequest
-					if sub.MarkupPercent != nil {
-						contractPrice, err = buildMarkupPriceRequest(&dto.PriceResponse{Price: price}, *sub.MarkupPercent, sub.ID)
-						if err != nil {
-							return nil, err
-						}
-					}
-
-					created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem, contractPrice)
+					created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 					if err != nil {
 						return nil, err
 					}
