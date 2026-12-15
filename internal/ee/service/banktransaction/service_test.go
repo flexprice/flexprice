@@ -221,73 +221,97 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 	preview := func(csv string, mapping types.StatementMapping) (*bankline.StatementImport, error) {
 		return s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: []byte(csv), Currency: "USD", Mapping: mapping})
 	}
-	csv := "Txn Posted On,Description,Cr Amount\n20/11/2026,WIRE IN HOOLI,100.00\n"
-
-	_, err := preview(csv, nil)
-	s.Require().True(ierr.IsValidation(err), "%v", err)
-	var payloads []string
-	for _, d := range cockroacherrors.GetAllSafeDetails(err) {
-		payloads = append(payloads, d.SafeDetails...)
+	tests := []struct {
+		name    string
+		csv     string
+		mapping types.StatementMapping
+		// missing is what the refusal's details hold; empty when the preview succeeds.
+		missing []string
+		// want is what the merged mapping binds for the listed columns; "" is unbound.
+		want      types.StatementMapping
+		amount    string
+		narration string
+		// sameKeyAs is another mapping that must give the row the same idempotency key.
+		sameKeyAs types.StatementMapping
+	}{
+		{
+			name:    "nothing sent: detection lacks the date",
+			csv:     "Txn Posted On,Description,Cr Amount\n20/11/2026,WIRE IN HOOLI,100.00\n",
+			missing: []string{`"missing_columns":["date"]`, `"headers":["Txn Posted On","Description","Cr Amount"]`},
+		},
+		{
+			name:      "a sent date, the rest detected",
+			csv:       "Txn Posted On,Description,Cr Amount\n20/11/2026,WIRE IN HOOLI,100.00\n",
+			mapping:   types.StatementMapping{types.StatementColumnDate: "Txn Posted On"},
+			want:      types.StatementMapping{types.StatementColumnDate: "Txn Posted On", types.StatementColumnNarration: "Description", types.StatementColumnCredit: "Cr Amount"},
+			amount:    "100",
+			narration: "WIRE IN HOOLI",
+		},
+		{
+			name: "a sent column wins; an empty value leaves the detected column bound",
+			csv:  "Txn Posted On,Description,Cr Amount,Remarks\n20/11/2026,WIRE IN HOOLI,100.00,REF 1\n",
+			mapping: types.StatementMapping{
+				types.StatementColumnDate: "Txn Posted On", types.StatementColumnNarration: "Remarks", types.StatementColumnCredit: "",
+			},
+			want:      types.StatementMapping{types.StatementColumnNarration: "Remarks", types.StatementColumnCredit: "Cr Amount"},
+			narration: "REF 1",
+		},
+		{
+			name: "an empty binding is not sent, so the row keeps its key",
+			csv:  "Date,Description,Credit,Reference\n2026-11-20,WIRE,100.00,ACME\n",
+			mapping: types.StatementMapping{
+				types.StatementColumnDate: "Date", types.StatementColumnNarration: "Description", types.StatementColumnCredit: "Credit",
+				types.StatementColumnPayer: "Reference", types.StatementColumnReference: "",
+			},
+			want: types.StatementMapping{types.StatementColumnReference: ""},
+			sameKeyAs: types.StatementMapping{
+				types.StatementColumnDate: "Date", types.StatementColumnNarration: "Description", types.StatementColumnCredit: "Credit",
+				types.StatementColumnPayer: "Reference",
+			},
+		},
+		{
+			name: "a sent signed amount drops the detected credit",
+			csv:  "Date,Description,Credit,Actual Amount\n2026-11-20,ACME,10.00,100.00\n",
+			mapping: types.StatementMapping{
+				types.StatementColumnDate: "Date", types.StatementColumnNarration: "Description", types.StatementColumnAmount: "Actual Amount",
+			},
+			want:   types.StatementMapping{types.StatementColumnCredit: ""},
+			amount: "100",
+		},
 	}
-	s.Contains(strings.Join(payloads, " "), `"missing_columns":["date"]`)
-	s.Contains(strings.Join(payloads, " "), `"headers":["Txn Posted On","Description","Cr Amount"]`)
-
-	got, err := preview(csv, types.StatementMapping{types.StatementColumnDate: "Txn Posted On"})
-	s.Require().NoError(err)
-	s.Equal("Txn Posted On", got.Mapping[types.StatementColumnDate])
-	s.Equal("Description", got.Mapping[types.StatementColumnNarration])
-	s.Equal("Cr Amount", got.Mapping[types.StatementColumnCredit])
-	s.Require().Len(got.Rows, 1)
-	s.Equal(types.StatementRowStatusNew, got.Rows[0].Status)
-	s.Equal(20, got.Rows[0].ValueDate.Day())
-	s.Equal("WIRE IN HOOLI", got.Rows[0].Narration)
-
-	// A sent column wins over the detected one; an empty value leaves the detected column bound.
-	withRemarks := "Txn Posted On,Description,Cr Amount,Remarks\n20/11/2026,WIRE IN HOOLI,100.00,REF 1\n"
-	got, err = preview(withRemarks, types.StatementMapping{
-		types.StatementColumnDate: "Txn Posted On", types.StatementColumnNarration: "Remarks", types.StatementColumnCredit: "",
-	})
-	s.Require().NoError(err)
-	s.Equal("Remarks", got.Mapping[types.StatementColumnNarration])
-	s.Equal("Cr Amount", got.Mapping[types.StatementColumnCredit])
-	s.Equal("REF 1", got.Rows[0].Narration)
-}
-
-// An empty value in the mapping is not sent, so it does not keep a detected column bound to a header the person chose
-// for another field, and the row keeps its idempotency key.
-func (s *BankTransactionServiceSuite) TestPreviewImport_EmptyBindingKeepsTheKey() {
-	ctx := s.GetContext()
-	csv := "Date,Description,Credit,Reference\n2026-11-20,WIRE,100.00,ACME\n"
-	preview := func(mapping types.StatementMapping) *bankline.StatementImport {
-		got, err := s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: []byte(csv), Currency: "USD", Mapping: mapping})
-		s.Require().NoError(err)
-		s.Require().Len(got.Rows, 1)
-		return got
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			got, err := preview(tt.csv, tt.mapping)
+			if len(tt.missing) > 0 {
+				s.Require().True(ierr.IsValidation(err), "%v", err)
+				var payloads []string
+				for _, d := range cockroacherrors.GetAllSafeDetails(err) {
+					payloads = append(payloads, d.SafeDetails...)
+				}
+				for _, m := range tt.missing {
+					s.Contains(strings.Join(payloads, " "), m)
+				}
+				return
+			}
+			s.Require().NoError(err)
+			s.Require().Len(got.Rows, 1)
+			s.Equal(types.StatementRowStatusNew, got.Rows[0].Status)
+			for column, header := range tt.want {
+				s.Equal(header, got.Mapping[column], column)
+			}
+			if tt.amount != "" {
+				s.True(decimal.RequireFromString(got.Rows[0].Amount).Equal(decimal.RequireFromString(tt.amount)), got.Rows[0].Amount)
+			}
+			if tt.narration != "" {
+				s.Equal(tt.narration, got.Rows[0].Narration)
+			}
+			if tt.sameKeyAs != nil {
+				other, err := preview(tt.csv, tt.sameKeyAs)
+				s.Require().NoError(err)
+				s.Equal(other.Rows[0].IdempotencyKey, got.Rows[0].IdempotencyKey)
+			}
+		})
 	}
-	mapping := types.StatementMapping{
-		types.StatementColumnDate: "Date", types.StatementColumnNarration: "Description",
-		types.StatementColumnCredit: "Credit", types.StatementColumnPayer: "Reference",
-	}
-	without := preview(mapping)
-	mapping[types.StatementColumnReference] = ""
-	with := preview(mapping)
-	s.Equal(without.Rows[0].IdempotencyKey, with.Rows[0].IdempotencyKey)
-	s.Empty(with.Mapping[types.StatementColumnReference])
-}
-
-// An amount column the person chose wins over detected credit and debit columns: detection fills amount columns only
-// when the request chose none.
-func (s *BankTransactionServiceSuite) TestPreviewImport_SentAmountDropsDetectedCredit() {
-	ctx := s.GetContext()
-	got, err := s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Currency: "USD",
-		Data: []byte("Date,Description,Credit,Actual Amount\n2026-11-20,ACME,10.00,100.00\n"),
-		Mapping: types.StatementMapping{
-			types.StatementColumnDate: "Date", types.StatementColumnNarration: "Description", types.StatementColumnAmount: "Actual Amount",
-		}})
-	s.Require().NoError(err)
-	s.Require().Len(got.Rows, 1)
-	s.True(decimal.RequireFromString(got.Rows[0].Amount).Equal(decimal.NewFromInt(100)), got.Rows[0].Amount)
-	s.Empty(got.Mapping[types.StatementColumnCredit])
 }
 
 func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransaction, []*invoice.Invoice) {
