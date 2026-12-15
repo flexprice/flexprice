@@ -63,6 +63,14 @@ func (s *Service) shadowGuard(ctx context.Context) {
 	run(ctx)
 }
 
+func (s *Service) shadowedNil(ctx context.Context) {
+	nil := context.WithoutCancel(ctx)
+	if ctx == nil {
+		ctx = context.Background() // want `CL010: context.Background\(\) inside a function that has .ctx.`
+	}
+	run(ctx)
+}
+
 func (s *Service) blankCtx(_ context.Context) {
 	run(context.Background())
 }

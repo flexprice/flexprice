@@ -88,7 +88,7 @@ func (c *checker) isNilGuard(stack []ast.Node, param *ast.Ident) bool {
 	if !ok || cond.Op != token.EQL {
 		return false
 	}
-	return c.sameObject(cond.X, param) && isNil(cond.Y) || isNil(cond.X) && c.sameObject(cond.Y, param)
+	return c.sameObject(cond.X, param) && c.isNil(cond.Y) || c.isNil(cond.X) && c.sameObject(cond.Y, param)
 }
 
 // sameObject reports whether expr is an identifier resolving to the same
@@ -102,9 +102,10 @@ func (c *checker) sameObject(expr ast.Expr, param *ast.Ident) bool {
 	return obj != nil && obj == c.pass.TypesInfo.ObjectOf(param)
 }
 
-func isNil(expr ast.Expr) bool {
+// isNil reports the predeclared nil, not a local that happens to be named nil.
+func (c *checker) isNil(expr ast.Expr) bool {
 	ident, ok := expr.(*ast.Ident)
-	return ok && ident.Name == "nil"
+	return ok && c.pass.TypesInfo.ObjectOf(ident) == types.Universe.Lookup("nil")
 }
 
 // contextConstructor names the context package function a call invokes when it
