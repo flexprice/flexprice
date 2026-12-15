@@ -566,6 +566,15 @@ func (s *BankTransactionServiceSuite) TestListSearchesLinkedCustomersAndInvoices
 		s.Require().NoError(err)
 		s.Equal(want, summary.Counts[types.PaymentViewAll], q)
 	}
+
+	// An archived customer stays searchable; a deleted invoice does not.
+	s.Require().NoError(s.GetStores().CustomerRepo.UpdateStatus(ctx, "cust_other", types.StatusArchived))
+	s.Require().NoError(s.GetStores().InvoiceRepo.Delete(ctx, "inv_other"))
+	for q, want := range map[string]int{"Othe": 1, "inv-oth": 0} {
+		_, total, err := s.svc.List(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), Q: q})
+		s.Require().NoError(err)
+		s.Equal(want, total, q)
+	}
 }
 
 func (s *BankTransactionServiceSuite) TestClassifyFile() {

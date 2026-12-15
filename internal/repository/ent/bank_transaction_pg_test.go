@@ -314,6 +314,14 @@ func TestTransactionSearch(t *testing.T) {
 	insertBankLine(t, f, f.ctx, bankLineSpec{id: foreignLine, currency: "inr", state: types.BankTransactionStatusPending,
 		customerID: lo.ToPtr(foreignID), createdAt: f.asOf})
 
+	// An archived customer, which is how a deleted one is stored, keeps its confirmed history searchable.
+	archivedID, archivedLine := "cust_srch_archived_"+f.run, "btxn_srch_archived_"+f.run
+	f.insertCustomer(t, f.ctx, customerSpec{id: archivedID, name: "Bygone Labs", email: "b@example.com"})
+	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE customers SET status = 'archived' WHERE id = $1`, archivedID)
+	require.NoError(t, err)
+	insertBankLine(t, f, f.ctx, bankLineSpec{id: archivedLine, currency: "inr", state: types.BankTransactionStatusPending,
+		customerID: lo.ToPtr(archivedID), createdAt: f.asOf})
+
 	paiseLine := "btxn_srch_paise_" + f.run
 	for name, tc := range map[string]struct {
 		q    string
@@ -334,6 +342,7 @@ func TestTransactionSearch(t *testing.T) {
 		"suppressed customer name":   {q: "Hidden Works", want: []string{}},
 		"customer external id":       {q: "ext_" + customerID, want: []string{lineID}},
 		"another tenant's customer":  {q: "foreign corp", want: []string{}},
+		"archived customer name":     {q: "bygone", want: []string{archivedLine}},
 		"narration, any case":        {q: "neft cr", want: []string{lineID, hiddenLine}},
 		"line id":                    {q: lineID, want: []string{lineID}},
 		"like wildcards are literal": {q: "NEFT%", want: []string{}},
