@@ -8409,7 +8409,7 @@ type BankTransactionMutation struct {
 	suggestions           *suggestion.Suggestions
 	appendsuggestions     suggestion.Suggestions
 	customer_id           *string
-	split                 **types.BankTransactionSplit
+	split                 **schema.Split
 	confirmed_by          *string
 	confirmed_at          *time.Time
 	clearedFields         map[string]struct{}
@@ -9409,12 +9409,12 @@ func (m *BankTransactionMutation) ResetCustomerID() {
 }
 
 // SetSplit sets the "split" field.
-func (m *BankTransactionMutation) SetSplit(tts *types.BankTransactionSplit) {
-	m.split = &tts
+func (m *BankTransactionMutation) SetSplit(s *schema.Split) {
+	m.split = &s
 }
 
 // Split returns the value of the "split" field in the mutation.
-func (m *BankTransactionMutation) Split() (r *types.BankTransactionSplit, exists bool) {
+func (m *BankTransactionMutation) Split() (r *schema.Split, exists bool) {
 	v := m.split
 	if v == nil {
 		return
@@ -9425,7 +9425,7 @@ func (m *BankTransactionMutation) Split() (r *types.BankTransactionSplit, exists
 // OldSplit returns the old "split" field's value of the BankTransaction entity.
 // If the BankTransaction object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BankTransactionMutation) OldSplit(ctx context.Context) (v *types.BankTransactionSplit, err error) {
+func (m *BankTransactionMutation) OldSplit(ctx context.Context) (v *schema.Split, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldSplit is only allowed on UpdateOne operations")
 	}
@@ -9933,7 +9933,7 @@ func (m *BankTransactionMutation) SetField(name string, value ent.Value) error {
 		m.SetCustomerID(v)
 		return nil
 	case banktransaction.FieldSplit:
-		v, ok := value.(*types.BankTransactionSplit)
+		v, ok := value.(*schema.Split)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

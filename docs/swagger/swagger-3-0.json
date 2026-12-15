@@ -23111,6 +23111,24 @@
           }
         }
       },
+      "banktransaction.Line": {
+        "required": [
+          "invoice_id"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string",
+            "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored."
+          }
+        }
+      },
       "banktransaction.MatchTally": {
         "type": "object",
         "properties": {
@@ -23119,6 +23137,24 @@
           },
           "count": {
             "type": "integer"
+          }
+        }
+      },
+      "banktransaction.Split": {
+        "type": "object",
+        "properties": {
+          "customer_name": {
+            "type": "string",
+            "description": "CustomerName is the confirmed customer's name when the line was confirmed."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/schema.Line"
+            }
+          },
+          "unapplied_amount": {
+            "type": "string"
           }
         }
       },
@@ -24844,7 +24880,7 @@
             "$ref": "#/components/schemas/types.BankTransactionSource"
           },
           "split": {
-            "$ref": "#/components/schemas/types.BankTransactionSplit"
+            "$ref": "#/components/schemas/banktransaction.Split"
           },
           "status": {
             "$ref": "#/components/schemas/types.Status"
@@ -26236,7 +26272,7 @@
             "minItems": 1,
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/types.BankTransactionSplitLine"
+              "$ref": "#/components/schemas/banktransaction.Line"
             }
           }
         }
@@ -47423,6 +47459,24 @@
           }
         }
       },
+      "schema.Line": {
+        "required": [
+          "invoice_id"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string",
+            "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored."
+          }
+        }
+      },
       "subscription.SubscriptionLineItem": {
         "type": "object",
         "properties": {
@@ -47847,44 +47901,6 @@
           "BankTransactionSourceStatementUpload"
         ],
         "x-speakeasy-name-override": "BankTransactionSource"
-      },
-      "types.BankTransactionSplit": {
-        "type": "object",
-        "properties": {
-          "customer_name": {
-            "type": "string",
-            "description": "CustomerName is the confirmed customer's name when the line was confirmed."
-          },
-          "lines": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/types.BankTransactionSplitLine"
-            }
-          },
-          "unapplied_amount": {
-            "type": "string"
-          }
-        },
-        "x-speakeasy-name-override": "BankTransactionSplit"
-      },
-      "types.BankTransactionSplitLine": {
-        "required": [
-          "invoice_id"
-        ],
-        "type": "object",
-        "properties": {
-          "amount": {
-            "type": "string"
-          },
-          "invoice_id": {
-            "type": "string"
-          },
-          "invoice_number": {
-            "type": "string",
-            "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored."
-          }
-        },
-        "x-speakeasy-name-override": "BankTransactionSplitLine"
       },
       "types.BankTransactionStatus": {
         "type": "string",

@@ -879,3 +879,15 @@ func (s *InMemoryInvoiceStore) Clear() {
 		s.lineItemStore.Clear()
 	}
 }
+
+// searchedIDs mirrors the ent repository's search subquery: this tenant and environment's published invoices whose
+// number contains q.
+func (s *InMemoryInvoiceStore) searchedIDs(ctx context.Context, q string) []string {
+	q = strings.ToLower(q)
+	matches := func(ctx context.Context, inv *invoice.Invoice, _ interface{}) bool {
+		return inv.TenantID == types.GetTenantID(ctx) && inv.EnvironmentID == types.GetEnvironmentID(ctx) &&
+			inv.Status == types.StatusPublished && inv.InvoiceNumber != nil && strings.Contains(strings.ToLower(*inv.InvoiceNumber), q)
+	}
+	invoices, _ := s.InMemoryStore.List(ctx, nil, matches, nil)
+	return lo.Map(invoices, func(inv *invoice.Invoice, _ int) string { return inv.ID })
+}

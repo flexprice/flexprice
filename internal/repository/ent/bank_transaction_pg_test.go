@@ -5,7 +5,6 @@ package ent_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/ent/banktransaction"
-	"github.com/flexprice/flexprice/internal/cache"
 	domainBankTransaction "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -99,9 +97,9 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	require.Zero(t, count(), "a duplicate in the last batch rolls back the earlier batches")
 
 	classifiedAt := f.asOf.Truncate(time.Microsecond)
-	split := &types.BankTransactionSplit{Lines: []types.BankTransactionSplitLine{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, UnappliedAmount: decimal.Zero}
+	placed := domainBankTransaction.NewSplit([]domainBankTransaction.Line{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, decimal.Zero)
 	lines[1].Source, lines[1].Classification, lines[1].ClassifiedAt = "", types.MatchClassificationExactMatch, &classifiedAt
-	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), split, "reopened"
+	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), placed, "reopened"
 	suggestions := suggestion.Suggestions{{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
 		{CustomerID: "cust_1", Name: "Acme", Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Reason: "The name matches one customer exactly"}},
 	}}}}
@@ -280,7 +278,7 @@ func TestBankTransactionSummaryMatchedLeavesOutUnapplied(t *testing.T) {
 }
 
 // Search matches a line by its customer's name, an invoice number in its split and its amount written with a symbol and
-// grouping commas; a suppressed customer's name finds nothing.
+// grouping commas; a suppressed customer's name, or another tenant's, finds nothing.
 func TestTransactionSearch(t *testing.T) {
 	f := pinnedFixture(t)
 	t.Cleanup(func() {
@@ -289,8 +287,6 @@ func TestTransactionSearch(t *testing.T) {
 		require.NoError(t, err)
 	})
 	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
-	customerRepo := entrepo.NewCustomerRepository(f.client, logger.NewNoopLogger(), cache.NewRedisCache())
-	invoiceRepo := entrepo.NewInvoiceRepository(f.client, logger.NewNoopLogger())
 	customerID, hiddenID := "cust_srch_"+f.run, "cust_srch_hidden_"+f.run
 	f.insertCustomer(t, f.ctx, customerSpec{id: customerID, name: "Squirrelly Tech", email: "s@example.com"})
 	f.insertCustomer(t, f.ctx, customerSpec{id: hiddenID, name: "Hidden Works", email: "h@example.com"})
@@ -298,19 +294,6 @@ func TestTransactionSearch(t *testing.T) {
 	require.NoError(t, err)
 	f.insertInvoice(t, f.ctx, invSpec{id: "inv_srch_" + f.run, customer: customerID, currency: "inr", invoiceStatus: "FINALIZED",
 		paymentStatus: string(types.PaymentStatusPending), number: "TEST-SQ-" + f.run, total: 5000000, remaining: 5000000})
-	// The fixture leaves the invoice's other amounts NULL; the invoice repository reads them as numbers.
-	var numeric []string
-	rows, err := f.client.Writer(f.ctx).QueryContext(f.ctx, `SELECT column_name FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = 'invoices' AND data_type = 'numeric' AND is_nullable = 'YES'`)
-	require.NoError(t, err)
-	for rows.Next() {
-		var column string
-		require.NoError(t, rows.Scan(&column))
-		numeric = append(numeric, column+" = COALESCE("+column+", 0)")
-	}
-	require.NoError(t, rows.Close())
-	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, "UPDATE invoices SET "+strings.Join(numeric, ", ")+" WHERE id = $1", "inv_srch_"+f.run)
-	require.NoError(t, err)
 
 	lineID, hiddenLine := "btxn_srch_"+f.run, "btxn_srch_hidden_"+f.run
 	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at,
@@ -324,6 +307,20 @@ func TestTransactionSearch(t *testing.T) {
 		hiddenLine, "key_"+hiddenLine, hiddenID, "btxn_srch_paise_"+f.run, "key_btxn_srch_paise_"+f.run,
 		"btxn_srch_writeoff_"+f.run, "key_btxn_srch_writeoff_"+f.run)
 	require.NoError(t, err)
+
+	// A line pointing at a customer of another tenant does not match that customer's name.
+	foreignID, foreignLine := "cust_srch_foreign_"+f.run, "btxn_srch_foreign_"+f.run
+	f.insertCustomer(t, f.other, customerSpec{id: foreignID, name: "Foreign Corp", email: "f@example.com"})
+	insertBankLine(t, f, f.ctx, bankLineSpec{id: foreignLine, currency: "inr", state: types.BankTransactionStatusPending,
+		customerID: lo.ToPtr(foreignID), createdAt: f.asOf})
+
+	// An archived customer, which is how a deleted one is stored, keeps its confirmed history searchable.
+	archivedID, archivedLine := "cust_srch_archived_"+f.run, "btxn_srch_archived_"+f.run
+	f.insertCustomer(t, f.ctx, customerSpec{id: archivedID, name: "Bygone Labs", email: "b@example.com"})
+	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE customers SET status = 'archived' WHERE id = $1`, archivedID)
+	require.NoError(t, err)
+	insertBankLine(t, f, f.ctx, bankLineSpec{id: archivedLine, currency: "inr", state: types.BankTransactionStatusPending,
+		customerID: lo.ToPtr(archivedID), createdAt: f.asOf})
 
 	paiseLine := "btxn_srch_paise_" + f.run
 	for name, tc := range map[string]struct {
@@ -343,22 +340,14 @@ func TestTransactionSearch(t *testing.T) {
 		"other paise":                {q: "50685.61", want: []string{}},
 		"next whole rupee":           {q: "50686", want: []string{}},
 		"suppressed customer name":   {q: "Hidden Works", want: []string{}},
+		"customer external id":       {q: "ext_" + customerID, want: []string{lineID}},
+		"another tenant's customer":  {q: "foreign corp", want: []string{}},
+		"archived customer name":     {q: "bygone", want: []string{archivedLine}},
 		"narration, any case":        {q: "neft cr", want: []string{lineID, hiddenLine}},
 		"line id":                    {q: lineID, want: []string{lineID}},
 		"like wildcards are literal": {q: "NEFT%", want: []string{}},
 	} {
-		// The service resolves the customers and invoices named like q through their own repositories.
-		customers, err := customerRepo.List(f.ctx, &types.CustomerFilter{QueryFilter: types.NewDefaultQueryFilter(), Filters: containsFilter("name", tc.q)})
-		require.NoError(t, err, name)
-		invoices, err := invoiceRepo.List(f.ctx, &types.InvoiceFilter{QueryFilter: types.NewDefaultQueryFilter(), Filters: containsFilter("invoice_number", tc.q), SkipLineItems: true})
-		require.NoError(t, err, name)
 		filter := &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q}
-		for _, c := range customers {
-			filter.SearchCustomerIDs = append(filter.SearchCustomerIDs, c.ID)
-		}
-		for _, inv := range invoices {
-			filter.SearchInvoiceIDs = append(filter.SearchInvoiceIDs, inv.ID)
-		}
 		lines, total := listAndCount(t, repo, f.ctx, filter)
 		require.ElementsMatch(t, tc.want, lo.Map(lines, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID }), name)
 		require.Equal(t, len(tc.want), total, name)
@@ -399,14 +388,4 @@ func listAndCount(t *testing.T, repo domainBankTransaction.Repository, ctx conte
 	total, err := repo.Count(ctx, filter)
 	require.NoError(t, err)
 	return lines, total
-}
-
-// containsFilter is the generic filter for a field containing value, ignoring case.
-func containsFilter(field, value string) []*types.FilterCondition {
-	return []*types.FilterCondition{{
-		Field:    lo.ToPtr(field),
-		Operator: lo.ToPtr(types.CONTAINS),
-		DataType: lo.ToPtr(types.DataTypeString),
-		Value:    &types.Value{String: lo.ToPtr(value)},
-	}}
 }

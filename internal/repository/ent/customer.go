@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -966,4 +968,16 @@ func (r *customerRepository) AssignDefaultBillingEntities(ctx context.Context, l
 
 	SetSpanSuccess(span)
 	return count, nil
+}
+
+// searchedCustomerIDs selects the ids of this tenant and environment's published or archived customers whose name or
+// external id contains search; archived is how a deleted customer is stored. Other tables filter by it as a subquery.
+func searchedCustomerIDs(ctx context.Context, search string) *entsql.Selector {
+	t := entsql.Table(customer.Table)
+	return entsql.Select(t.C(customer.FieldID)).From(t).Where(entsql.And(
+		entsql.EQ(t.C(customer.FieldTenantID), types.GetTenantID(ctx)),
+		entsql.EQ(t.C(customer.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+		entsql.In(t.C(customer.FieldStatus), lo.ToAnySlice(types.ReadableCustomerStatuses())...),
+		entsql.Or(entsql.ContainsFold(t.C(customer.FieldName), search), entsql.ContainsFold(t.C(customer.FieldExternalID), search)),
+	))
 }

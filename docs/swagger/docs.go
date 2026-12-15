@@ -20990,6 +20990,24 @@ const docTemplate = `{
                 }
             }
         },
+        "banktransaction.Line": {
+            "type": "object",
+            "required": [
+                "invoice_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
+                    "type": "string"
+                }
+            }
+        },
         "banktransaction.MatchTally": {
             "type": "object",
             "properties": {
@@ -20998,6 +21016,24 @@ const docTemplate = `{
                 },
                 "count": {
                     "type": "integer"
+                }
+            }
+        },
+        "banktransaction.Split": {
+            "type": "object",
+            "properties": {
+                "customer_name": {
+                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.Line"
+                    }
+                },
+                "unapplied_amount": {
+                    "type": "string"
                 }
             }
         },
@@ -22714,7 +22750,7 @@ const docTemplate = `{
                     ]
                 },
                 "split": {
-                    "$ref": "#/definitions/types.BankTransactionSplit"
+                    "$ref": "#/definitions/banktransaction.Split"
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
@@ -24238,7 +24274,7 @@ const docTemplate = `{
                     "maxItems": 100,
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/types.BankTransactionSplitLine"
+                        "$ref": "#/definitions/banktransaction.Line"
                     }
                 }
             }
@@ -46002,6 +46038,24 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.Line": {
+            "type": "object",
+            "required": [
+                "invoice_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
+                    "type": "string"
+                }
+            }
+        },
         "subscription.SubscriptionLineItem": {
             "type": "object",
             "properties": {
@@ -46423,42 +46477,6 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "BankTransactionSourceStatementUpload"
             ]
-        },
-        "types.BankTransactionSplit": {
-            "type": "object",
-            "properties": {
-                "customer_name": {
-                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
-                    "type": "string"
-                },
-                "lines": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/types.BankTransactionSplitLine"
-                    }
-                },
-                "unapplied_amount": {
-                    "type": "string"
-                }
-            }
-        },
-        "types.BankTransactionSplitLine": {
-            "type": "object",
-            "required": [
-                "invoice_id"
-            ],
-            "properties": {
-                "amount": {
-                    "type": "string"
-                },
-                "invoice_id": {
-                    "type": "string"
-                },
-                "invoice_number": {
-                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
-                    "type": "string"
-                }
-            }
         },
         "types.BankTransactionStatus": {
             "type": "string",
