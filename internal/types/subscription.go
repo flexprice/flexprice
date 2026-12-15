@@ -118,7 +118,7 @@ func AllSubscriptionStatuses() []SubscriptionStatus {
 	}
 }
 
-// BillableSubscriptionStatuses are the statuses ensure_subscription counts; others are ignored.
+// BillableSubscriptionStatuses are the statuses change_plan counts; others are ignored.
 func BillableSubscriptionStatuses() []SubscriptionStatus {
 	return []SubscriptionStatus{
 		SubscriptionStatusActive,

@@ -7,7 +7,7 @@ import (
 	"github.com/samber/lo"
 )
 
-// OutcomeKind is what ensure_subscription does with the customer's subscriptions.
+// OutcomeKind is what change_plan does with the customer's subscriptions.
 type OutcomeKind string
 
 const (
@@ -18,7 +18,7 @@ const (
 	OutcomeFail      OutcomeKind = "fail"
 )
 
-// SubscriptionFacts is what ensure_subscription decides from.
+// SubscriptionFacts is what change_plan decides from.
 type SubscriptionFacts struct {
 	CustomerID    string
 	Subscriptions []SubscriptionFact
@@ -38,7 +38,7 @@ type SubscriptionFact struct {
 	PendingPlanChangeTo string
 }
 
-// SubscriptionOutcome is the decision of ensure_subscription.
+// SubscriptionOutcome is the decision of change_plan.
 type SubscriptionOutcome struct {
 	Kind           OutcomeKind
 	SubscriptionID string
@@ -47,7 +47,7 @@ type SubscriptionOutcome struct {
 	Err       *StepError
 }
 
-// DecideSubscription decides what ensure_subscription does; a retry decides again from the current subscriptions.
+// DecideSubscription decides what change_plan does; a retry decides again from the current subscriptions.
 func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
 	var subs []SubscriptionFact
 	for _, sub := range f.Subscriptions {
