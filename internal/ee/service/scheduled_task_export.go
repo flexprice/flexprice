@@ -44,9 +44,7 @@ func (s *scheduledTaskService) managedJobConfig(ctx context.Context, conn *conne
 		}
 
 		jobConfig = &types.S3JobConfig{
-			Provider:             types.SecretProviderGCS,
-			Bucket:               s.config.FlexpriceGCSExports.Bucket,
-			KeyPrefix:            conn.SyncConfig.Storage.KeyPrefix,
+			ExportStorage:        types.ExportStorage{Provider: types.SecretProviderGCS, Bucket: s.config.FlexpriceGCSExports.Bucket, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix},
 			Compression:          req.JobConfig.Compression,
 			ExportMetadataFields: req.JobConfig.ExportMetadataFields,
 		}
@@ -81,11 +79,8 @@ func (s *scheduledTaskService) managedJobConfig(ctx context.Context, conn *conne
 		}
 
 		jobConfig = &types.S3JobConfig{
-			Bucket:               s.config.FlexpriceS3Exports.Bucket,
-			Region:               s.config.FlexpriceS3Exports.Region,
-			KeyPrefix:            conn.SyncConfig.Storage.KeyPrefix,
+			ExportStorage:        types.ExportStorage{Bucket: s.config.FlexpriceS3Exports.Bucket, Region: s.config.FlexpriceS3Exports.Region, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix, Encryption: req.JobConfig.Encryption},
 			Compression:          req.JobConfig.Compression,
-			Encryption:           req.JobConfig.Encryption,
 			ExportMetadataFields: req.JobConfig.ExportMetadataFields,
 		}
 
@@ -173,7 +168,7 @@ func (s *scheduledTaskService) flexpriceJobConfig(ctx context.Context, entityTyp
 	}
 
 	jobConfig := &types.S3JobConfig{
-		KeyPrefix: storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx)) + taskID,
+		ExportStorage: types.ExportStorage{KeyPrefix: storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx)) + taskID},
 	}
 	if file != nil {
 		jobConfig.Compression = file.Compression

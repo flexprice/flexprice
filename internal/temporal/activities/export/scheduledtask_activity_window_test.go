@@ -150,14 +150,14 @@ func TestDetails_NilEmailConfigHasNoRecipients(t *testing.T) {
 }
 
 func TestGetScheduledTaskDetails_Destinations(t *testing.T) {
-	list := []types.ExportDestination{{ConnectionID: "c1", Bucket: "b"}, {ConnectionID: "c2", Bucket: "b"}}
+	list := []types.ExportDestination{{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b"}}, {ConnectionID: "c2", ExportStorage: types.ExportStorage{Bucket: "b"}}}
 	tests := []struct {
 		name         string
 		row          *scheduledtask.ScheduledTask
 		wantDests    int
 		wantOrphaned bool
 	}{
-		{"legacy row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "c1", Interval: types.ScheduledTaskIntervalManual, JobConfig: &types.S3JobConfig{Bucket: "b", Region: "us-east-1"}}, 1, false},
+		{"legacy row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "c1", Interval: types.ScheduledTaskIntervalManual, JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "us-east-1"}}}, 1, false},
 		{"list row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "c1", Destinations: list, Interval: types.ScheduledTaskIntervalManual}, 2, false},
 		{"flexprice hosted", &scheduledtask.ScheduledTask{ID: "st1", Interval: types.ScheduledTaskIntervalManual}, 0, false},
 		{"orphaned row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "gone", Destinations: []types.ExportDestination{}, Interval: types.ScheduledTaskIntervalManual}, 0, true},
@@ -178,10 +178,10 @@ func TestDetails_MultiDestinationIgnoresInvalidMirror(t *testing.T) {
 		ID:           "st1",
 		ConnectionID: "c1",
 		Interval:     types.ScheduledTaskIntervalManual,
-		JobConfig:    &types.S3JobConfig{Bucket: "b1", Region: "us-east-1", EndpointURL: "http://bad"},
+		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b1", Region: "us-east-1", EndpointURL: "http://bad"}},
 		Destinations: []types.ExportDestination{
-			{ConnectionID: "c1", Bucket: "b1", Region: "us-east-1"},
-			{ConnectionID: "c2", Bucket: "b2", Region: "us-east-1"},
+			{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b1", Region: "us-east-1"}},
+			{ConnectionID: "c2", ExportStorage: types.ExportStorage{Bucket: "b2", Region: "us-east-1"}},
 		},
 	}
 	a := newDetailsActivity(t, row)

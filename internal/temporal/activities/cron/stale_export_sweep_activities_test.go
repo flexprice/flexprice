@@ -45,7 +45,7 @@ func TestSweepStaleExportRuns(t *testing.T) {
 	s3.CreatedAt = clock.Now().Add(-3 * time.Hour)
 	require.NoError(t, store.Create(context.Background(), s3))
 
-	exports := fakeScheduledTasks{rows: map[string]*scheduledtask.ScheduledTask{"st_s3": {ID: "st_s3", ConnectionID: "conn_1", JobConfig: &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/"}}}}
+	exports := fakeScheduledTasks{rows: map[string]*scheduledtask.ScheduledTask{"st_s3": {ID: "st_s3", ConnectionID: "conn_1", JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}}}}}
 	a := NewStaleExportSweepActivities(store, exports, logger.NewNoopLogger())
 	a.batchSize = 1
 	n, err := a.SweepStaleExportRunsActivity(context.Background())
@@ -149,7 +149,7 @@ func TestSweepStaleExportRuns_DeliveryErrorKeepsRowRetryable(t *testing.T) {
 	require.Equal(t, types.TaskStatusProcessing, got.TaskStatus)
 	require.NotContains(t, got.Metadata, "deliveries")
 
-	a.scheduledTaskRepo = fakeScheduledTasks{rows: map[string]*scheduledtask.ScheduledTask{"st_s3": {ID: "st_s3", ConnectionID: "conn_1", JobConfig: &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/"}}}}
+	a.scheduledTaskRepo = fakeScheduledTasks{rows: map[string]*scheduledtask.ScheduledTask{"st_s3": {ID: "st_s3", ConnectionID: "conn_1", JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}}}}}
 	n, err = a.SweepStaleExportRunsActivity(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, 1, n)

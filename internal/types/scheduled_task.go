@@ -372,14 +372,19 @@ func (s *StorageExportConfig) ValidateForProvider(providerType SecretProvider) e
 // S3JobConfig represents the configuration for an S3 export job
 // This is stored in the job_config JSON field of scheduled_tasks table
 type S3JobConfig struct {
-	Bucket               string               `json:"bucket,omitempty"`                 // S3 bucket name
-	Region               string               `json:"region,omitempty"`                 // AWS region (e.g., "us-west-2")
-	KeyPrefix            string               `json:"key_prefix,omitempty"`             // Optional prefix for S3 keys (e.g., "flexprice-exports/")
+	ExportStorage
 	Compression          S3CompressionType    `json:"compression,omitempty"`            // Compression type: "gzip", "none" (default: "none")
-	Encryption           S3EncryptionType     `json:"encryption,omitempty"`             // Encryption type: "AES256", "aws:kms", "aws:kms:dsse" (default: "AES256")
-	EndpointURL          string               `json:"endpoint_url,omitempty"`           // Custom S3-compatible endpoint URL; must be https on a publicly routable host
-	UsePathStyle         bool                 `json:"use_path_style,omitempty"`         // Use path-style addressing (required for MinIO)
 	ExportMetadataFields ExportMetadataFields `json:"export_metadata_fields,omitempty"` // Optional user-selected metadata columns
+}
+
+// ExportStorage is the bucket a job config or destination writes to.
+type ExportStorage struct {
+	Bucket       string           `json:"bucket,omitempty"`
+	Region       string           `json:"region,omitempty"`
+	KeyPrefix    string           `json:"key_prefix,omitempty"`
+	Encryption   S3EncryptionType `json:"encryption,omitempty"`
+	EndpointURL  string           `json:"endpoint_url,omitempty"`
+	UsePathStyle bool             `json:"use_path_style,omitempty"`
 	// Empty means S3 for back-compat.
 	Provider SecretProvider `json:"provider,omitempty"`
 }
@@ -673,27 +678,13 @@ const MaxExportDestinations = 10
 
 // ExportDestination is one storage target.
 type ExportDestination struct {
-	ConnectionID string           `json:"connection_id"`
-	Bucket       string           `json:"bucket"`
-	Region       string           `json:"region,omitempty"`
-	KeyPrefix    string           `json:"key_prefix,omitempty"`
-	Encryption   S3EncryptionType `json:"encryption,omitempty"`
-	EndpointURL  string           `json:"endpoint_url,omitempty"`
-	UsePathStyle bool             `json:"use_path_style,omitempty"`
-	Provider     SecretProvider   `json:"provider,omitempty"`
+	ConnectionID string `json:"connection_id"`
+	ExportStorage
 }
 
 // JobConfig builds the destination's storage config.
 func (d ExportDestination) JobConfig(file *S3JobConfig) *S3JobConfig {
-	cfg := &S3JobConfig{
-		Bucket:       d.Bucket,
-		Region:       d.Region,
-		KeyPrefix:    d.KeyPrefix,
-		Encryption:   d.Encryption,
-		EndpointURL:  d.EndpointURL,
-		UsePathStyle: d.UsePathStyle,
-		Provider:     d.Provider,
-	}
+	cfg := &S3JobConfig{ExportStorage: d.ExportStorage}
 	if file == nil {
 		return cfg
 	}
@@ -705,20 +696,11 @@ func (d ExportDestination) JobConfig(file *S3JobConfig) *S3JobConfig {
 
 // DestinationFromJobConfig maps a legacy job config.
 func DestinationFromJobConfig(connectionID string, cfg *S3JobConfig, provider SecretProvider) ExportDestination {
-	dest := ExportDestination{
-		ConnectionID: connectionID,
-		Provider:     provider,
+	dest := ExportDestination{ConnectionID: connectionID}
+	if cfg != nil {
+		dest.ExportStorage = cfg.ExportStorage
 	}
-	if cfg == nil {
-		return dest
-	}
-
-	dest.Bucket = cfg.Bucket
-	dest.Region = cfg.Region
-	dest.KeyPrefix = cfg.KeyPrefix
-	dest.Encryption = cfg.Encryption
-	dest.EndpointURL = cfg.EndpointURL
-	dest.UsePathStyle = cfg.UsePathStyle
+	dest.Provider = provider
 	return dest
 }
 

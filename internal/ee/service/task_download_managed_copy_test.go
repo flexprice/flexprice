@@ -134,7 +134,7 @@ func (s *TaskServiceSuite) newDownloadFixture(st *scheduledtask.ScheduledTask, t
 func managedScheduledTask(bucket string) *scheduledtask.ScheduledTask {
 	return &scheduledtask.ScheduledTask{
 		ID:        "sched_1",
-		JobConfig: &types.S3JobConfig{Bucket: bucket, Region: "us-east-1"},
+		JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: bucket, Region: "us-east-1"}},
 	}
 }
 
@@ -216,7 +216,7 @@ func (s *TaskServiceSuite) TestDownload_ConnectionPathUnchanged() {
 	st := &scheduledtask.ScheduledTask{
 		ID:           "sched_1",
 		ConnectionID: "conn_1",
-		JobConfig:    &types.S3JobConfig{Bucket: "cust-bkt", Region: "us-east-1"},
+		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "cust-bkt", Region: "us-east-1"}},
 	}
 	f := s.newDownloadFixture(st, exportTask("t1", "s3://cust-bkt/some/run.csv"))
 
@@ -314,7 +314,7 @@ func (s *TaskServiceSuite) TestDownload_ConnectionMissingObjectExpired() {
 	st := &scheduledtask.ScheduledTask{
 		ID:           "sched_1",
 		ConnectionID: "conn_1",
-		JobConfig:    &types.S3JobConfig{Bucket: "cust-bkt", Region: "us-east-1"},
+		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "cust-bkt", Region: "us-east-1"}},
 	}
 	f := s.newDownloadFixture(st, exportTask("t1", "s3://cust-bkt/some/run.csv"))
 	f.resolver.conn.(*downloadStore).missing = true
@@ -325,7 +325,7 @@ func (s *TaskServiceSuite) TestDownload_ConnectionExistsErrorPresigns() {
 	st := &scheduledtask.ScheduledTask{
 		ID:           "sched_1",
 		ConnectionID: "conn_1",
-		JobConfig:    &types.S3JobConfig{Bucket: "cust-bkt", Region: "us-east-1"},
+		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "cust-bkt", Region: "us-east-1"}},
 	}
 	f := s.newDownloadFixture(st, exportTask("t1", "s3://cust-bkt/some/run.csv"))
 	f.resolver.conn.(*downloadStore).existsErr = errors.New("403")
@@ -345,11 +345,8 @@ func (s *TaskServiceSuite) TestDownload_ExistsErrorPropagates() {
 
 func snapshotDelivery(connID, key, status, region string) types.ExportDelivery {
 	return types.NewDestinationDelivery(types.ExportDestination{
-		ConnectionID: connID,
-		Provider:     types.SecretProviderS3,
-		Bucket:       "bkt-" + connID,
-		Region:       region,
-		EndpointURL:  "https://r2.example",
+		ConnectionID:  connID,
+		ExportStorage: types.ExportStorage{Provider: types.SecretProviderS3, Bucket: "bkt-" + connID, Region: region, EndpointURL: "https://r2.example"},
 	}, key, status, "", time.Now())
 }
 
@@ -357,7 +354,7 @@ func (s *TaskServiceSuite) snapshotFixture(id string, gone map[string]bool, deli
 	st := &scheduledtask.ScheduledTask{
 		ID:           "sched_1",
 		ConnectionID: "conn_current",
-		JobConfig:    &types.S3JobConfig{Bucket: "current-bkt", Region: "us-east-1"},
+		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "current-bkt", Region: "us-east-1"}},
 	}
 	tk := exportTask(id, "s3://bkt-conn_1/a/run.csv")
 	tk.Metadata = map[string]interface{}{"deliveries": deliveries}
@@ -427,7 +424,7 @@ func (s *TaskServiceSuite) TestDownload_HostedRunAfterSwitchToCustomerConnection
 	st := &scheduledtask.ScheduledTask{
 		ID:           "sched_1",
 		ConnectionID: "conn_1",
-		JobConfig:    &types.S3JobConfig{Bucket: "cust-bkt", Region: "us-east-1"},
+		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "cust-bkt", Region: "us-east-1"}},
 	}
 	f := s.newDownloadFixture(st, exportTask("t5", ""))
 	f.resolver.platformBkt = "platform-bkt"
@@ -458,7 +455,7 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_ManagedSnapshotContainment() 
 				key = prefix + "sched_1/run.csv"
 			}
 			d := types.NewDestinationDelivery(types.ExportDestination{
-				ConnectionID: "conn_1", Provider: types.SecretProviderS3, Bucket: tc.bucket, KeyPrefix: path.Dir(key),
+				ConnectionID: "conn_1", ExportStorage: types.ExportStorage{Provider: types.SecretProviderS3, Bucket: tc.bucket, KeyPrefix: path.Dir(key)},
 			}, key, types.ExportDeliveryStatusDelivered, "", time.Now())
 			tk := exportTask(id, "s3://"+tc.bucket+"/"+key)
 			tk.Metadata = map[string]interface{}{"deliveries": []types.ExportDelivery{d}}

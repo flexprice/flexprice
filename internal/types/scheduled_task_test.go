@@ -1,6 +1,7 @@
 package types
 
 import (
+	"encoding/json"
 	"net"
 	"strconv"
 	"strings"
@@ -94,10 +95,7 @@ func TestS3JobConfig_Validate_VirtualHostedBucketHost(t *testing.T) {
 
 	newConfig := func(bucket string, usePathStyle bool) *S3JobConfig {
 		return &S3JobConfig{
-			Bucket:       bucket,
-			Region:       "us-east-1",
-			EndpointURL:  "https://nip.io",
-			UsePathStyle: usePathStyle,
+			ExportStorage: ExportStorage{Bucket: bucket, Region: "us-east-1", EndpointURL: "https://nip.io", UsePathStyle: usePathStyle},
 		}
 	}
 
@@ -142,46 +140,46 @@ func TestValidateDestinations(t *testing.T) {
 		{
 			name: "ok_two_buckets",
 			dests: []ExportDestination{
-				{ConnectionID: "conn_1", Bucket: "bucket-a", Region: "us-west-2"},
-				{ConnectionID: "conn_2", Bucket: "bucket-b", Region: "us-east-1"},
+				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "bucket-a", Region: "us-west-2"}},
+				{ConnectionID: "conn_2", ExportStorage: ExportStorage{Bucket: "bucket-b", Region: "us-east-1"}},
 			},
 		},
 		{
 			name: "missing_bucket",
 			dests: []ExportDestination{
-				{ConnectionID: "conn_1", Region: "us-west-2"},
+				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Region: "us-west-2"}},
 			},
 			wantErrMsg: "bucket is required",
 		},
 		{
 			name: "duplicate_across_connections",
 			dests: []ExportDestination{
-				{ConnectionID: "conn_1", Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"},
-				{ConnectionID: "conn_2", Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"},
+				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"}},
+				{ConnectionID: "conn_2", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/"}},
 			},
 			wantErrMsg: "duplicate",
 		},
 		{
 			name: "duplicate_after_slash_trim",
 			dests: []ExportDestination{
-				{ConnectionID: "conn_1", Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports"},
-				{ConnectionID: "conn_2", Bucket: "shared", Region: "us-west-2", KeyPrefix: "/exports/"},
+				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports"}},
+				{ConnectionID: "conn_2", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "/exports/"}},
 			},
 			wantErrMsg: "duplicate",
 		},
 		{
 			name: "duplicate_after_endpoint_trim",
 			dests: []ExportDestination{
-				{ConnectionID: "conn_1", Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/", EndpointURL: "https://93.184.216.34:9000"},
-				{ConnectionID: "conn_2", Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/", EndpointURL: " https://93.184.216.34:9000 "},
+				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/", EndpointURL: "https://93.184.216.34:9000"}},
+				{ConnectionID: "conn_2", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "exports/", EndpointURL: " https://93.184.216.34:9000 "}},
 			},
 			wantErrMsg: "duplicate",
 		},
 		{
 			name: "same_conn_diff_prefix",
 			dests: []ExportDestination{
-				{ConnectionID: "conn_1", Bucket: "shared", Region: "us-west-2", KeyPrefix: "a/"},
-				{ConnectionID: "conn_1", Bucket: "shared", Region: "us-west-2", KeyPrefix: "b/"},
+				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "a/"}},
+				{ConnectionID: "conn_1", ExportStorage: ExportStorage{Bucket: "shared", Region: "us-west-2", KeyPrefix: "b/"}},
 			},
 		},
 		{
@@ -209,9 +207,8 @@ func makeDestinations(n int) []ExportDestination {
 	dests := make([]ExportDestination, 0, n)
 	for i := 0; i < n; i++ {
 		dests = append(dests, ExportDestination{
-			ConnectionID: "conn_" + strconv.Itoa(i),
-			Bucket:       "bucket-" + strconv.Itoa(i),
-			Region:       "us-west-2",
+			ConnectionID:  "conn_" + strconv.Itoa(i),
+			ExportStorage: ExportStorage{Bucket: "bucket-" + strconv.Itoa(i), Region: "us-west-2"},
 		})
 	}
 	return dests
@@ -219,10 +216,8 @@ func makeDestinations(n int) []ExportDestination {
 
 func TestDestinationJobConfigRoundTrip(t *testing.T) {
 	cfg := &S3JobConfig{
-		Bucket:      "b",
-		Region:      "r",
-		KeyPrefix:   "p",
-		Compression: S3CompressionTypeGzip,
+		ExportStorage: ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"},
+		Compression:   S3CompressionTypeGzip,
 	}
 
 	dest := DestinationFromJobConfig("conn_1", cfg, SecretProviderS3)
@@ -231,4 +226,56 @@ func TestDestinationJobConfigRoundTrip(t *testing.T) {
 	want := *cfg
 	want.Provider = SecretProviderS3
 	assert.Equal(t, &want, got)
+}
+
+func TestExportStorage_WireShape(t *testing.T) {
+	const storageJSON = `"bucket":"b","region":"r","key_prefix":"p/","encryption":"AES256","endpoint_url":"https://s3.example.com","use_path_style":true,"provider":"s3"`
+	tests := []struct {
+		name string
+		raw  string
+		into any
+		want any
+	}{
+		{
+			name: "stored job config",
+			raw:  `{` + storageJSON + `,"compression":"gzip","export_metadata_fields":[{"entity_type":"customer","field_key":"k","column_name":"c"}]}`,
+			into: &S3JobConfig{},
+			want: &S3JobConfig{
+				ExportStorage: ExportStorage{
+					Bucket: "b", Region: "r", KeyPrefix: "p/", Encryption: S3EncryptionTypeAES256,
+					EndpointURL: "https://s3.example.com", UsePathStyle: true, Provider: SecretProviderS3,
+				},
+				Compression:          S3CompressionTypeGzip,
+				ExportMetadataFields: ExportMetadataFields{{EntityType: ExportMetadataEntityTypeCustomer, FieldKey: "k", ColumnName: "c"}},
+			},
+		},
+		{
+			name: "legacy job config",
+			raw:  `{"bucket":"b","region":"r"}`,
+			into: &S3JobConfig{},
+			want: &S3JobConfig{ExportStorage: ExportStorage{Bucket: "b", Region: "r"}},
+		},
+		{
+			name: "destination",
+			raw:  `{"connection_id":"c1",` + storageJSON + `}`,
+			into: &ExportDestination{},
+			want: &ExportDestination{
+				ConnectionID: "c1",
+				ExportStorage: ExportStorage{
+					Bucket: "b", Region: "r", KeyPrefix: "p/", Encryption: S3EncryptionTypeAES256,
+					EndpointURL: "https://s3.example.com", UsePathStyle: true, Provider: SecretProviderS3,
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, json.Unmarshal([]byte(tt.raw), tt.into))
+			assert.Equal(t, tt.want, tt.into)
+
+			encoded, err := json.Marshal(tt.into)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.raw, string(encoded))
+		})
+	}
 }

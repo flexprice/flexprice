@@ -668,9 +668,7 @@ func TestFactory_GetStorageProviderExport_BYOB_UsesJobConfigDestination(t *testi
 	conn := seedS3Connection(ctx, t, connRepo, encSvc) // sync_config bucket=test-bucket region=us-east-1
 
 	got, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket:     "run-bucket",
-		Region:     "ap-south-1",
-		Encryption: types.S3EncryptionTypeAES256,
+		ExportStorage: types.ExportStorage{Bucket: "run-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256},
 	})
 	require.NoError(t, err)
 	require.NotNil(t, got)
@@ -714,9 +712,7 @@ func TestFactory_GetStorageProviderExport_KeysOnly_UsesJobConfigDestination(t *t
 	conn := seedS3ConnectionKeysOnly(ctx, t, connRepo, encSvc)
 
 	got, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket:     "run-bucket",
-		Region:     "ap-south-1",
-		Encryption: types.S3EncryptionTypeAES256,
+		ExportStorage: types.ExportStorage{Bucket: "run-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256},
 	})
 	require.NoError(t, err)
 	require.Contains(t, got.FileURL("k.csv"), "run-bucket")
@@ -747,9 +743,7 @@ func TestFactory_GetStorageProviderExport_NoStorageNoKeys_ReturnsValidationError
 	require.NoError(t, connRepo.Create(ctx, conn))
 
 	_, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket:     "run-bucket",
-		Region:     "ap-south-1",
-		Encryption: types.S3EncryptionTypeAES256,
+		ExportStorage: types.ExportStorage{Bucket: "run-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256},
 	})
 	require.Error(t, err)
 	require.True(t, ierr.IsValidation(err))
@@ -775,7 +769,7 @@ func TestFactory_GetStorageProviderExport_ManagedGCS_EmptyRegion_Succeeds(t *tes
 	conn := seedFlexpriceManagedGCSConnection(ctx, t, connRepo)
 
 	got, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket: "flexprice-managed-bucket",
+		ExportStorage: types.ExportStorage{Bucket: "flexprice-managed-bucket"},
 	})
 	require.NoError(t, err)
 	require.NotNil(t, got)
@@ -790,8 +784,7 @@ func TestFactory_GetStorageProviderExport_BYOB_EmptyDestination_ReturnsValidatio
 	conn := seedS3Connection(ctx, t, connRepo, encSvc)
 
 	_, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket:     "run-bucket",
-		Encryption: types.S3EncryptionTypeAES256,
+		ExportStorage: types.ExportStorage{Bucket: "run-bucket", Encryption: types.S3EncryptionTypeAES256},
 	})
 	require.Error(t, err)
 	require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
@@ -818,9 +811,7 @@ func TestFactory_GetStorageProviderExport_Managed_IgnoresJobConfigDestination(t 
 	conn := seedFlexpriceManagedS3Connection(ctx, t, connRepo) // no recorded bucket
 
 	got, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket:     "attacker-bucket",
-		Region:     "eu-west-1",
-		Encryption: types.S3EncryptionTypeAES256,
+		ExportStorage: types.ExportStorage{Bucket: "attacker-bucket", Region: "eu-west-1", Encryption: types.S3EncryptionTypeAES256},
 	})
 	require.NoError(t, err)
 	require.NotNil(t, got)
@@ -833,7 +824,7 @@ func TestFactory_GetStorageProviderExport_MissingConnectionID_ReturnsValidationE
 	ctx := buildFactoryTestContext()
 	factory, _ := buildStorageTestFactory(testutil.NewInMemoryConnectionStore())
 
-	_, err := factory.GetStorageProviderExport(ctx, "", &types.S3JobConfig{Bucket: "b", Region: "r", Encryption: types.S3EncryptionTypeAES256})
+	_, err := factory.GetStorageProviderExport(ctx, "", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", Encryption: types.S3EncryptionTypeAES256}})
 	require.Error(t, err)
 	require.True(t, ierr.IsValidation(err), "expected validation error, got: %v", err)
 }
@@ -845,11 +836,7 @@ func TestFactory_GetStorageProviderExport_BYOB_UsesJobConfigEndpoint(t *testing.
 	conn := seedS3ConnectionKeysOnly(ctx, t, connRepo, encSvc)
 
 	got, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket:       "krutrim-metering-billing",
-		Region:       "us-east-1",
-		Encryption:   types.S3EncryptionTypeAES256,
-		EndpointURL:  "https://blr1.kos.olakrutrimsvc.com",
-		UsePathStyle: true,
+		ExportStorage: types.ExportStorage{Bucket: "krutrim-metering-billing", Region: "us-east-1", Encryption: types.S3EncryptionTypeAES256, EndpointURL: "https://blr1.kos.olakrutrimsvc.com", UsePathStyle: true},
 	})
 	require.NoError(t, err)
 
@@ -880,10 +867,7 @@ func TestFactory_GetStorageProviderExport_Managed_IgnoresJobConfigEndpoint(t *te
 	conn := seedFlexpriceManagedS3Connection(ctx, t, connRepo)
 
 	got, err := factory.GetStorageProviderExport(ctx, conn.ID, &types.S3JobConfig{
-		Bucket:       "attacker-bucket",
-		Region:       "us-east-1",
-		EndpointURL:  "https://blr1.kos.olakrutrimsvc.com",
-		UsePathStyle: true,
+		ExportStorage: types.ExportStorage{Bucket: "attacker-bucket", Region: "us-east-1", EndpointURL: "https://blr1.kos.olakrutrimsvc.com", UsePathStyle: true},
 	})
 	require.NoError(t, err)
 	require.Contains(t, got.FileURL("k.csv"), "platform-config-bucket")

@@ -751,7 +751,7 @@ func customConn(provider types.SecretProvider) *connection.Connection {
 func TestCreateStorage_ConnectionID(t *testing.T) {
 	badMetadata := types.ExportMetadataFields{{EntityType: types.ExportMetadataEntityTypeCustomer, FieldKey: "k"}}
 	customJob := func() *types.S3JobConfig {
-		return &types.S3JobConfig{Bucket: "b", Region: "r", KeyPrefix: "p"}
+		return &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"}}
 	}
 	var written []string
 
@@ -778,10 +778,10 @@ func TestCreateStorage_ConnectionID(t *testing.T) {
 		{name: "managed gcs bad metadata", conn: gcsConn(), job: &types.S3JobConfig{ExportMetadataFields: badMetadata}, wantErr: ierr.IsValidation},
 		{
 			name: "managed gcs ok", conn: gcsConn(), job: &types.S3JobConfig{Compression: types.S3CompressionTypeGzip},
-			want: &types.S3JobConfig{Provider: types.SecretProviderGCS, Bucket: "fp-gcs", KeyPrefix: "exports/t1/e1/conn", Compression: types.S3CompressionTypeGzip},
+			want: &types.S3JobConfig{ExportStorage: types.ExportStorage{Provider: types.SecretProviderGCS, Bucket: "fp-gcs", KeyPrefix: "exports/t1/e1/conn"}, Compression: types.S3CompressionTypeGzip},
 		},
 		{name: "managed s3 without job config", conn: managedS3Conn(), wantErr: ierr.IsValidation},
-		{name: "managed s3 insecure endpoint", conn: managedS3Conn(), job: &types.S3JobConfig{EndpointURL: "http://example.com"}, wantErr: ierr.IsValidation},
+		{name: "managed s3 insecure endpoint", conn: managedS3Conn(), job: &types.S3JobConfig{ExportStorage: types.ExportStorage{EndpointURL: "http://example.com"}}, wantErr: ierr.IsValidation},
 		{
 			name: "managed s3 bucket unset", conn: managedS3Conn(), job: &types.S3JobConfig{},
 			cfg:     func(c *config.Configuration) { c.FlexpriceS3Exports.Bucket = "" },
@@ -791,16 +791,16 @@ func TestCreateStorage_ConnectionID(t *testing.T) {
 		{
 			name: "managed s3 ok", conn: managedS3Conn(), job: &types.S3JobConfig{},
 			want: &types.S3JobConfig{
-				Bucket: "fp-bucket", Region: "us-west-2", KeyPrefix: "exports/t1/e1/conn",
-				Compression: types.S3CompressionTypeNone, Encryption: types.S3EncryptionTypeAES256,
+				ExportStorage: types.ExportStorage{Bucket: "fp-bucket", Region: "us-west-2", KeyPrefix: "exports/t1/e1/conn", Encryption: types.S3EncryptionTypeAES256},
+				Compression:   types.S3CompressionTypeNone,
 			},
 		},
 		{name: "custom gcs unsupported", conn: customConn(types.SecretProviderGCS), job: customJob(), wantErr: ierr.IsValidation},
 		{name: "custom s3 without job config", conn: customConn(types.SecretProviderS3), wantErr: ierr.IsValidation},
-		{name: "custom s3 bucket missing", conn: customConn(types.SecretProviderS3), job: &types.S3JobConfig{Region: "r"}, wantErr: ierr.IsValidation},
+		{name: "custom s3 bucket missing", conn: customConn(types.SecretProviderS3), job: &types.S3JobConfig{ExportStorage: types.ExportStorage{Region: "r"}}, wantErr: ierr.IsValidation},
 		{
 			name: "custom s3 bad metadata", conn: customConn(types.SecretProviderS3),
-			job:     &types.S3JobConfig{Bucket: "b", Region: "r", ExportMetadataFields: badMetadata},
+			job:     &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r"}, ExportMetadataFields: badMetadata},
 			wantErr: ierr.IsValidation,
 		},
 		{
@@ -820,8 +820,8 @@ func TestCreateStorage_ConnectionID(t *testing.T) {
 			resolver: exportResolverFake{exportStore: exportStorageFake{writtenKeys: &written}},
 			want:     &types.S3JobConfig{Compression: types.S3CompressionTypeNone},
 			wantDest: []types.ExportDestination{{
-				ConnectionID: "conn_1", Provider: types.SecretProviderS3, Bucket: "b", Region: "r", KeyPrefix: "p",
-				Encryption: types.S3EncryptionTypeAES256,
+				ConnectionID:  "conn_1",
+				ExportStorage: types.ExportStorage{Provider: types.SecretProviderS3, Bucket: "b", Region: "r", KeyPrefix: "p", Encryption: types.S3EncryptionTypeAES256},
 			}},
 		},
 	}
@@ -1335,7 +1335,7 @@ func destService(repo *exportRepoFake, probed *[]string) *scheduledTaskService {
 }
 
 func dest(connectionID, bucket string) types.ExportDestination {
-	return types.ExportDestination{ConnectionID: connectionID, Bucket: bucket, Region: "us-east-1"}
+	return types.ExportDestination{ConnectionID: connectionID, ExportStorage: types.ExportStorage{Bucket: bucket, Region: "us-east-1"}}
 }
 
 func tooManyDests() []types.ExportDestination {
@@ -1347,7 +1347,7 @@ func tooManyDests() []types.ExportDestination {
 }
 
 func TestCreate_Destinations(t *testing.T) {
-	legacyJob := &types.S3JobConfig{Bucket: "b", Region: "r", KeyPrefix: "p"}
+	legacyJob := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"}}
 	tests := []struct {
 		name         string
 		flagOff      bool
@@ -1366,7 +1366,7 @@ func TestCreate_Destinations(t *testing.T) {
 		},
 		{
 			name:      "prefix probes entity segment",
-			req:       dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{{ConnectionID: "c1", Bucket: "b1", Region: "us-east-1", KeyPrefix: "p"}}},
+			req:       dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b1", Region: "us-east-1", KeyPrefix: "p"}}}},
 			wantDests: 1, wantConn: "c1",
 			wantProbed: []string{"c1:p/invoice/flexprice-write-check.txt"},
 		},
@@ -1465,13 +1465,13 @@ func TestCreate_Destinations(t *testing.T) {
 		repo := &exportRepoFake{}
 		s := destService(repo, nil)
 		_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
-			ConnectionID: "c1", JobConfig: &types.S3JobConfig{Bucket: "b", Region: "r", KeyPrefix: "p"},
+			ConnectionID: "c1", JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"}},
 			EntityType: types.ScheduledTaskEntityTypeInvoice, Interval: types.ScheduledTaskIntervalManual,
 		})
 		require.NoError(t, err)
 		want := types.ExportDestination{
-			ConnectionID: "c1", Bucket: "b", Region: "r", KeyPrefix: "p",
-			Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3,
+			ConnectionID:  "c1",
+			ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p", Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3},
 		}
 		require.Equal(t, []types.ExportDestination{want}, repo.created.Destinations)
 	})
@@ -1479,8 +1479,8 @@ func TestCreate_Destinations(t *testing.T) {
 
 func TestUpdate_Destinations(t *testing.T) {
 	existing := types.ExportDestination{
-		ConnectionID: "c1", Bucket: "b1", Region: "us-east-1",
-		Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3,
+		ConnectionID:  "c1",
+		ExportStorage: types.ExportStorage{Bucket: "b1", Region: "us-east-1", Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3},
 	}
 	row := func(orphaned bool) *scheduledtask.ScheduledTask {
 		task := scheduledRow(nil)
@@ -1542,7 +1542,7 @@ func TestUpdate_Destinations(t *testing.T) {
 func TestResponse_LegacyRowHasOneDestination(t *testing.T) {
 	task := scheduledRow(nil)
 	task.ConnectionID = "c1"
-	task.JobConfig = &types.S3JobConfig{Bucket: "b", Region: "r", Provider: types.SecretProviderS3}
+	task.JobConfig = &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", Provider: types.SecretProviderS3}}
 
 	resp := dto.ToScheduledTaskResponse(task)
 	require.Len(t, resp.Destinations, 1)

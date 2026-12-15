@@ -245,7 +245,7 @@ func (r *deliveryRun) run() {
 func TestExecuteExportWorkflow_SuccessEmailsAndRecordsOnce(t *testing.T) {
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Name: "rev", Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1",
-		JobConfig:       &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/"},
+		JobConfig:       &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}},
 		EmailRecipients: []string{"a@x.com", "b@x.com"},
 	}, nil, nil)
 	r.run()
@@ -265,7 +265,7 @@ func TestExecuteExportWorkflow_SuccessEmailsAndRecordsOnce(t *testing.T) {
 func TestExecuteExportWorkflow_GCSConnectionDeliveryType(t *testing.T) {
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1",
-		JobConfig: &types.S3JobConfig{Bucket: "b", Provider: types.SecretProviderGCS},
+		JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Provider: types.SecretProviderGCS}},
 	}, nil, nil)
 	r.run()
 
@@ -474,7 +474,7 @@ func TestExecuteExportWorkflow_FailedStatusWriteIsRetried(t *testing.T) {
 }
 
 func s3Dest(conn, bucket string) types.ExportDestination {
-	return types.ExportDestination{ConnectionID: conn, Bucket: bucket, KeyPrefix: "p/", Provider: types.SecretProviderS3}
+	return types.ExportDestination{ConnectionID: conn, ExportStorage: types.ExportStorage{Bucket: bucket, KeyPrefix: "p/", Provider: types.SecretProviderS3}}
 }
 
 func TestWorkflow_MultiDestination_Partial(t *testing.T) {
@@ -534,7 +534,7 @@ func TestWorkflow_MultiDestination_AllFail(t *testing.T) {
 }
 
 func TestWorkflow_SingleDestinationUsesExportData(t *testing.T) {
-	cfg := &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}
+	cfg := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}}
 	dest := types.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
@@ -555,7 +555,7 @@ func TestWorkflow_SingleDestinationUsesExportData(t *testing.T) {
 }
 
 func TestWorkflow_SnapshotFailureFailsRun(t *testing.T) {
-	cfg := &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}
+	cfg := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}}
 	dest := types.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
@@ -634,7 +634,7 @@ func TestWorkflow_HeavyTimeoutScales(t *testing.T) {
 func TestWorkflow_PreChangeVersionUsesExportData(t *testing.T) {
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1",
-		JobConfig: &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/"},
+		JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}},
 	}, nil, nil)
 	r.env.OnGetVersion("export-multi-destination", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
 	r.run()

@@ -331,7 +331,7 @@ func (f *fakeConnStorageProvider) GetStorageProviderExport(ctx context.Context, 
 func TestResolver_ForConnectionExport(t *testing.T) {
 	t.Run("nil connSvc fails loud", func(t *testing.T) {
 		r := newTestResolver(t, ProviderS3, testConfig()) // connSvc left nil
-		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{Bucket: "bucket", Region: "us-east-1"})
+		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "bucket", Region: "us-east-1"}})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "connection storage is not configured")
 	})
@@ -343,7 +343,7 @@ func TestResolver_ForConnectionExport(t *testing.T) {
 			called = true
 			return nil, nil
 		}}
-		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{Region: "us-east-1"})
+		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{ExportStorage: types.ExportStorage{Region: "us-east-1"}})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "missing bucket")
 		assert.False(t, called, "must not delegate when bucket empty")
@@ -358,7 +358,7 @@ func TestResolver_ForConnectionExport(t *testing.T) {
 			assert.Empty(t, dest.Region)
 			return nil, nil
 		}}
-		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{Bucket: "gcs-bucket"})
+		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "gcs-bucket"}})
 		require.NoError(t, err)
 		assert.True(t, called)
 	})
@@ -372,12 +372,8 @@ func TestResolver_ForConnectionExport(t *testing.T) {
 			return nil, nil
 		}}
 		dest := &types.S3JobConfig{
-			Bucket:       "byob-bucket",
-			Region:       "ap-south-1",
-			Encryption:   types.S3EncryptionTypeAES256,
-			Compression:  types.S3CompressionTypeGzip,
-			EndpointURL:  "https://blr1.kos.olakrutrimsvc.com",
-			UsePathStyle: true,
+			ExportStorage: types.ExportStorage{Bucket: "byob-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256, EndpointURL: "https://blr1.kos.olakrutrimsvc.com", UsePathStyle: true},
+			Compression:   types.S3CompressionTypeGzip,
 		}
 		_, err := r.ForConnectionExport(context.Background(), "conn_9", dest)
 		require.NoError(t, err)

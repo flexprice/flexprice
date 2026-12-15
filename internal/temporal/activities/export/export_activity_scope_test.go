@@ -65,7 +65,7 @@ func TestExportDataToDestinations_ScopesEachConnection(t *testing.T) {
 			EnvironmentID:   "e1",
 			BaseModel:       types.BaseModel{TenantID: "t1", Status: types.StatusPublished},
 		}))
-		dests = append(dests, types.ExportDestination{ConnectionID: id, Bucket: "b", Region: "us-east-1", KeyPrefix: id})
+		dests = append(dests, types.ExportDestination{ConnectionID: id, ExportStorage: types.ExportStorage{Bucket: "b", Region: "us-east-1", KeyPrefix: id}})
 	}
 
 	seenOwner := map[string]string{}

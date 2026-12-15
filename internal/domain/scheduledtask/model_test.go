@@ -27,7 +27,7 @@ func TestIsManagedCopy(t *testing.T) {
 }
 
 func TestSetDestinations(t *testing.T) {
-	file := &types.S3JobConfig{Compression: types.S3CompressionTypeGzip, Bucket: "old"}
+	file := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "old"}, Compression: types.S3CompressionTypeGzip}
 	tests := []struct {
 		name       string
 		dests      []types.ExportDestination
@@ -37,8 +37,8 @@ func TestSetDestinations(t *testing.T) {
 		{
 			name: "two_dests",
 			dests: []types.ExportDestination{
-				{ConnectionID: "c1", Bucket: "b1", Region: "r1"},
-				{ConnectionID: "c2", Bucket: "b2"},
+				{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b1", Region: "r1"}},
+				{ConnectionID: "c2", ExportStorage: types.ExportStorage{Bucket: "b2"}},
 			},
 			wantConn:   "c1",
 			wantBucket: "b1",
@@ -57,8 +57,8 @@ func TestSetDestinations(t *testing.T) {
 }
 
 func TestSetDestinations_EmptyGoesFlexprice(t *testing.T) {
-	flexprice := &types.S3JobConfig{Bucket: "managed"}
-	task := &ScheduledTask{ConnectionID: "c1", JobConfig: &types.S3JobConfig{Bucket: "b1"}}
+	flexprice := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "managed"}}
+	task := &ScheduledTask{ConnectionID: "c1", JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b1"}}}
 
 	task.SetDestinations([]types.ExportDestination{}, flexprice)
 
@@ -70,7 +70,7 @@ func TestSetDestinations_EmptyGoesFlexprice(t *testing.T) {
 }
 
 func TestResolvedDestinations(t *testing.T) {
-	list := []types.ExportDestination{{ConnectionID: "c1", Bucket: "b1"}}
+	list := []types.ExportDestination{{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b1"}}}
 	tests := []struct {
 		name string
 		task *ScheduledTask
@@ -80,9 +80,9 @@ func TestResolvedDestinations(t *testing.T) {
 			name: "nil_with_connection",
 			task: &ScheduledTask{
 				ConnectionID: "c9",
-				JobConfig:    &types.S3JobConfig{Bucket: "legacy", Region: "r"},
+				JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "legacy", Region: "r"}},
 			},
-			want: []types.ExportDestination{{ConnectionID: "c9", Bucket: "legacy", Region: "r"}},
+			want: []types.ExportDestination{{ConnectionID: "c9", ExportStorage: types.ExportStorage{Bucket: "legacy", Region: "r"}}},
 		},
 		{name: "nil_no_connection", task: &ScheduledTask{}, want: nil},
 		{name: "list", task: &ScheduledTask{Destinations: list}, want: list},
@@ -101,7 +101,7 @@ func TestResolvedDestinations(t *testing.T) {
 
 func TestOrphan(t *testing.T) {
 	task := &ScheduledTask{ConnectionID: "c1", Enabled: true}
-	task.SetDestinations([]types.ExportDestination{{ConnectionID: "c1", Bucket: "b"}}, nil)
+	task.SetDestinations([]types.ExportDestination{{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b"}}}, nil)
 	require.False(t, task.IsOrphaned())
 
 	task.Orphan()
