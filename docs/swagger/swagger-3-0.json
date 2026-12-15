@@ -43295,7 +43295,7 @@
         "properties": {
           "bucket": {
             "type": "string",
-            "description": "S3 bucket name"
+            "description": "Bucket name."
           },
           "compression": {
             "$ref": "#/components/schemas/types.S3CompressionType"
@@ -43305,7 +43305,7 @@
           },
           "endpoint_url": {
             "type": "string",
-            "description": "Custom S3-compatible endpoint URL; must be https on a publicly routable host"
+            "description": "Public https S3-compatible endpoint."
           },
           "export_metadata_fields": {
             "type": "array",
@@ -43316,18 +43316,18 @@
           },
           "key_prefix": {
             "type": "string",
-            "description": "Optional prefix for S3 keys (e.g., \"flexprice-exports/\")"
+            "description": "Optional object key prefix."
           },
           "provider": {
             "$ref": "#/components/schemas/types.SecretProvider"
           },
           "region": {
             "type": "string",
-            "description": "AWS region (e.g., \"us-west-2\")"
+            "description": "Cloud region, e.g. us-west-2."
           },
           "use_path_style": {
             "type": "boolean",
-            "description": "Use path-style addressing (required for MinIO)"
+            "description": "Path-style addressing, needed for MinIO."
           }
         },
         "x-speakeasy-name-override": "S3JobConfig"
@@ -46433,7 +46433,8 @@
         "type": "object",
         "properties": {
           "bucket": {
-            "type": "string"
+            "type": "string",
+            "description": "Bucket name."
           },
           "connection_id": {
             "type": "string"
@@ -46442,19 +46443,23 @@
             "$ref": "#/components/schemas/types.S3EncryptionType"
           },
           "endpoint_url": {
-            "type": "string"
+            "type": "string",
+            "description": "Public https S3-compatible endpoint."
           },
           "key_prefix": {
-            "type": "string"
+            "type": "string",
+            "description": "Optional object key prefix."
           },
           "provider": {
             "$ref": "#/components/schemas/types.SecretProvider"
           },
           "region": {
-            "type": "string"
+            "type": "string",
+            "description": "Cloud region, e.g. us-west-2."
           },
           "use_path_style": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Path-style addressing, needed for MinIO."
           }
         },
         "x-speakeasy-name-override": "ExportDestination"

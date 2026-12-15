@@ -42065,7 +42065,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "bucket": {
-                    "description": "S3 bucket name",
+                    "description": "Bucket name.",
                     "type": "string"
                 },
                 "compression": {
@@ -42077,15 +42077,10 @@ const docTemplate = `{
                     ]
                 },
                 "encryption": {
-                    "description": "Encryption type: \"AES256\", \"aws:kms\", \"aws:kms:dsse\" (default: \"AES256\")",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.S3EncryptionType"
-                        }
-                    ]
+                    "$ref": "#/definitions/types.S3EncryptionType"
                 },
                 "endpoint_url": {
-                    "description": "Custom S3-compatible endpoint URL; must be https on a publicly routable host",
+                    "description": "Public https S3-compatible endpoint.",
                     "type": "string"
                 },
                 "export_metadata_fields": {
@@ -42096,7 +42091,7 @@ const docTemplate = `{
                     }
                 },
                 "key_prefix": {
-                    "description": "Optional prefix for S3 keys (e.g., \"flexprice-exports/\")",
+                    "description": "Optional object key prefix.",
                     "type": "string"
                 },
                 "provider": {
@@ -42108,11 +42103,11 @@ const docTemplate = `{
                     ]
                 },
                 "region": {
-                    "description": "AWS region (e.g., \"us-west-2\")",
+                    "description": "Cloud region, e.g. us-west-2.",
                     "type": "string"
                 },
                 "use_path_style": {
-                    "description": "Use path-style addressing (required for MinIO)",
+                    "description": "Path-style addressing, needed for MinIO.",
                     "type": "boolean"
                 }
             }
@@ -45192,6 +45187,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "bucket": {
+                    "description": "Bucket name.",
                     "type": "string"
                 },
                 "connection_id": {
@@ -45201,18 +45197,27 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.S3EncryptionType"
                 },
                 "endpoint_url": {
+                    "description": "Public https S3-compatible endpoint.",
                     "type": "string"
                 },
                 "key_prefix": {
+                    "description": "Optional object key prefix.",
                     "type": "string"
                 },
                 "provider": {
-                    "$ref": "#/definitions/types.SecretProvider"
+                    "description": "Empty means S3 for back-compat.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.SecretProvider"
+                        }
+                    ]
                 },
                 "region": {
+                    "description": "Cloud region, e.g. us-west-2.",
                     "type": "string"
                 },
                 "use_path_style": {
+                    "description": "Path-style addressing, needed for MinIO.",
                     "type": "boolean"
                 }
             }
