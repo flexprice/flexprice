@@ -1004,9 +1004,6 @@ func (m *mockSubscriptionService) ListSubscriptions(ctx context.Context, filter 
 func (m *mockSubscriptionService) GetSubscriptionsForCustomer(ctx context.Context, externalCustomerID string, expand types.Expand) (*apidto.ListSubscriptionsResponse, error) {
 	return nil, nil
 }
-func (m *mockSubscriptionService) GetUsageBySubscription(ctx context.Context, req *apidto.GetUsageBySubscriptionRequest) (*apidto.GetUsageBySubscriptionResponse, error) {
-	return nil, nil
-}
 func (m *mockSubscriptionService) UpdateBillingPeriods(ctx context.Context) (*apidto.SubscriptionUpdatePeriodResponse, error) {
 	return nil, nil
 }
@@ -1085,9 +1082,6 @@ func (m *mockSubscriptionService) ProcessSubscriptionRenewalDueAlert(ctx context
 	return nil
 }
 func (m *mockSubscriptionService) ProcessAutoInvoiceThresholdBilling(ctx context.Context) (*apidto.AutoInvoiceThresholdBillingResult, error) {
-	return nil, nil
-}
-func (m *mockSubscriptionService) GetFeatureUsageBySubscription(ctx context.Context, req *apidto.GetUsageBySubscriptionRequest) (*apidto.GetUsageBySubscriptionResponse, error) {
 	return nil, nil
 }
 func (m *mockSubscriptionService) GetMeterUsageBySubscription(ctx context.Context, req *apidto.GetUsageBySubscriptionRequest) (*apidto.GetUsageBySubscriptionResponse, error) {

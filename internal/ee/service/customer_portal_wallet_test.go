@@ -85,6 +85,7 @@ func (s *PortalWalletSuite) buildParams() ServiceParams {
 		PriceRepo:                    stores.PriceRepo,
 		PriceUnitRepo:                stores.PriceUnitRepo,
 		EventRepo:                    stores.EventRepo,
+		MeterUsageRepo:               stores.MeterUsageRepo,
 		MeterRepo:                    stores.MeterRepo,
 		CustomerRepo:                 stores.CustomerRepo,
 		InvoiceRepo:                  stores.InvoiceRepo,

@@ -25606,8 +25606,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when building usage reports or dashboards across events. Supports
-        filters and grouping; defaults to last 7 days if no range provided.
+      deprecated: true
+      description: |-
+        Deprecated: use POST /meter-usage/query or POST /events/analytics instead.
+        Use when building usage reports or dashboards across events. Supports filters and grouping; defaults to last 7 days if no range provided.
       operationId: getUsageStatistics
       parameters:
       - description: Request body
@@ -25641,9 +25643,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Use when showing usage for a specific meter (e.g. dashboard or
-        overage check). Supports time range, filters, and grouping by customer or
-        subscription.
+      deprecated: true
+      description: |-
+        Deprecated: use POST /meter-usage/query or POST /events/analytics instead.
+        Use when showing usage for a specific meter (e.g. dashboard or overage check). Supports time range, filters, and grouping by customer or subscription.
       operationId: getUsageByMeter
       parameters:
       - description: Request body

@@ -59,7 +59,6 @@ func (s *EventServiceSuite) SetupTest() {
 		s.publisher,
 		s.logger,
 		s.config,
-		nil, // tracing disabled in unit tests
 		nil, // no deletion window: these tests run no deletion
 	)
 }
@@ -85,7 +84,7 @@ func (s *EventServiceSuite) deletingCustomerWindow() deletionWindowFor {
 }
 
 func (s *EventServiceSuite) serviceWithDeletionWindow() EventService {
-	return NewEventService(s.eventRepo, nil, s.publisher, s.logger, s.config, nil, s.deletingCustomerWindow())
+	return NewEventService(s.eventRepo, nil, s.publisher, s.logger, s.config, s.deletingCustomerWindow())
 }
 
 func (s *EventServiceSuite) ingest(eventID, externalCustomerID string, ts time.Time) error {
@@ -214,7 +213,7 @@ func (s *EventServiceSuite) TestCreateEvent() {
 		s.Run(tc.name, func() {
 			svc := s.service
 			if tc.publishErr != nil {
-				svc = NewEventService(s.eventRepo, nil, failingPublisher{tc.publishErr}, s.logger, s.config, nil, nil)
+				svc = NewEventService(s.eventRepo, nil, failingPublisher{tc.publishErr}, s.logger, s.config, nil)
 			}
 			err := svc.CreateEvent(s.ctx, tc.input)
 
@@ -454,7 +453,6 @@ func (s *EventServiceSuite) TestGetUsageByMeter() {
 		s.publisher,
 		s.logger,
 		s.config,
-		nil, // tracing disabled in unit tests
 		nil, // no deletion window: these tests run no deletion
 	)
 
@@ -792,14 +790,14 @@ func (s *EventServiceSuite) TestBulkCreateEvents_PublishFailures() {
 		cfg.Event.BulkPublishEnabled = bulkEnabled
 
 		s.Run(fmt.Sprintf("batched_%v_unavailable", bulkEnabled), func() {
-			svc := NewEventService(s.eventRepo, nil, failingPublisher{unavailable}, s.logger, &cfg, nil, nil)
+			svc := NewEventService(s.eventRepo, nil, failingPublisher{unavailable}, s.logger, &cfg, nil)
 			err := svc.BulkCreateEvents(s.ctx, &dto.BulkIngestEventRequest{Events: []*dto.IngestEventRequest{publishFailureRequest("a")}})
 			s.Require().Error(err)
 			s.True(ierr.IsServiceUnavailable(err))
 		})
 
 		s.Run(fmt.Sprintf("batched_%v_oversized", bulkEnabled), func() {
-			svc := NewEventService(s.eventRepo, nil, failingPublisher{tooLarge}, s.logger, &cfg, nil, nil)
+			svc := NewEventService(s.eventRepo, nil, failingPublisher{tooLarge}, s.logger, &cfg, nil)
 			err := svc.BulkCreateEvents(s.ctx, &dto.BulkIngestEventRequest{Events: []*dto.IngestEventRequest{publishFailureRequest("a")}})
 			s.Require().Error(err)
 			s.True(ierr.IsValidation(err))
@@ -816,7 +814,7 @@ func (s *EventServiceSuite) TestBulkCreateEvents_PublishFailures() {
 
 	s.Run("per_event_continues_after_failure", func() {
 		pub := &failOnIDPublisher{failIDs: map[string]error{"bad": unavailable}}
-		svc := NewEventService(s.eventRepo, nil, pub, s.logger, &cfg, nil, nil)
+		svc := NewEventService(s.eventRepo, nil, pub, s.logger, &cfg, nil)
 		err := svc.BulkCreateEvents(s.ctx, reqs())
 		s.Require().Error(err)
 		s.True(ierr.IsServiceUnavailable(err))
@@ -825,7 +823,7 @@ func (s *EventServiceSuite) TestBulkCreateEvents_PublishFailures() {
 
 	s.Run("per_event_all_oversized_is_validation", func() {
 		pub := &failOnIDPublisher{failIDs: map[string]error{"bad": tooLarge}}
-		svc := NewEventService(s.eventRepo, nil, pub, s.logger, &cfg, nil, nil)
+		svc := NewEventService(s.eventRepo, nil, pub, s.logger, &cfg, nil)
 		err := svc.BulkCreateEvents(s.ctx, reqs())
 		s.Require().Error(err)
 		s.True(ierr.IsValidation(err))

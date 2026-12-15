@@ -276,6 +276,9 @@ type MeterUsageRepository interface {
 	// for the given customer(s) and time range. Used to skip meters with zero usage.
 	GetDistinctMeterIDs(ctx context.Context, params *MeterUsageQueryParams) ([]string, error)
 
+	// GetDistinctExternalCustomerIDs returns distinct external_customer_ids with usage in [startTime, endTime).
+	GetDistinctExternalCustomerIDs(ctx context.Context, startTime, endTime time.Time) ([]string, error)
+
 	// GetEarliestUsageTimestamp returns the earliest event timestamp matching the
 	// params' filters within [StartTime, EndTime), or nil when no events match.
 	// Used to anchor entitlement grant windows at the first uncovered usage.

@@ -120,7 +120,6 @@ func (s *taskService) chunkProcessorFor(entityType types.EntityType) (ChunkProce
 			s.EventPublisher,
 			s.Logger,
 			s.Config,
-			s.TracingSvc,
 			deletionWindow,
 		)
 		return &EventsChunkProcessor{eventService: eventSvc, logger: s.Logger}, nil

@@ -45,7 +45,7 @@ func (m *inMemoryUsageAnalyticsGetter) GetDetailedUsageAnalytics(_ context.Conte
 type usageAnalyticsTestEnv struct {
 	exporter        *UsageAnalyticsExporter
 	customerStore   *testutil.InMemoryCustomerStore
-	eventRepo       *testutil.InMemoryEventStore
+	meterUsageRepo  *testutil.InMemoryMeterUsageStore
 	lineItemStore   *testutil.InMemorySubscriptionLineItemStore
 	analyticsGetter *inMemoryUsageAnalyticsGetter
 	req             *dto.ExportRequest
@@ -67,12 +67,12 @@ func newUsageAnalyticsTestEnv(t *testing.T) *usageAnalyticsTestEnv {
 	ctx = types.SetEnvironmentID(ctx, envID)
 
 	customerStore := testutil.NewInMemoryCustomerStore()
-	eventRepo := testutil.NewInMemoryEventStore()
+	meterUsageRepo := testutil.NewInMemoryMeterUsageStore()
 	lineItemStore := testutil.NewInMemorySubscriptionLineItemStore()
 	analyticsGetter := newInMemoryUsageAnalyticsGetter()
 	log := logger.NewNoopLogger()
 
-	exporter := NewUsageAnalyticsExporter(customerStore, eventRepo, lineItemStore, analyticsGetter, log)
+	exporter := NewUsageAnalyticsExporter(customerStore, meterUsageRepo, lineItemStore, analyticsGetter, log)
 
 	now := time.Now().UTC()
 	req := &dto.ExportRequest{
@@ -87,7 +87,7 @@ func newUsageAnalyticsTestEnv(t *testing.T) *usageAnalyticsTestEnv {
 	return &usageAnalyticsTestEnv{
 		exporter:        exporter,
 		customerStore:   customerStore,
-		eventRepo:       eventRepo,
+		meterUsageRepo:  meterUsageRepo,
 		lineItemStore:   lineItemStore,
 		analyticsGetter: analyticsGetter,
 		req:             req,
@@ -121,17 +121,21 @@ func (e *usageAnalyticsTestEnv) setAnalytics(externalID string, items []dto.Usag
 func (e *usageAnalyticsTestEnv) addEvent(t *testing.T, externalCustomerID string, ts time.Time) {
 	t.Helper()
 	e.eventSeq++
-	event := &events.Event{
-		ID:                 fmt.Sprintf("evt-%s-%d", externalCustomerID, e.eventSeq),
-		TenantID:           e.tenantID,
-		EnvironmentID:      e.envID,
-		ExternalCustomerID: externalCustomerID,
-		EventName:          "usage_analytics_seed",
-		Timestamp:          ts.UTC(),
-		Properties:         map[string]any{},
+	record := &events.MeterUsage{
+		Event: events.Event{
+			ID:                 fmt.Sprintf("evt-%s-%d", externalCustomerID, e.eventSeq),
+			TenantID:           e.tenantID,
+			EnvironmentID:      e.envID,
+			ExternalCustomerID: externalCustomerID,
+			EventName:          "usage_analytics_seed",
+			Timestamp:          ts.UTC(),
+			Properties:         map[string]any{},
+		},
+		MeterID:  "meter-ua-seed",
+		QtyTotal: decimal.NewFromInt(1),
 	}
-	if err := e.eventRepo.InsertEvent(e.ctx, event); err != nil {
-		t.Fatalf("insert event for external customer %s: %v", externalCustomerID, err)
+	if err := e.meterUsageRepo.BulkInsertMeterUsage(e.ctx, []*events.MeterUsage{record}); err != nil {
+		t.Fatalf("insert meter_usage for external customer %s: %v", externalCustomerID, err)
 	}
 }
 

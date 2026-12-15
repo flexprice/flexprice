@@ -20,7 +20,7 @@ func instalmentBillAt(referencePoint types.InvoiceReferencePoint, periodStart, p
 	switch referencePoint {
 	case types.ReferencePointPeriodStart:
 		return periodStart, true
-	case types.ReferencePointPeriodEnd, types.ReferencePointPreview, types.ReferencePointInternalPreview:
+	case types.ReferencePointPeriodEnd, types.ReferencePointPreview:
 		return periodEnd, true
 	default:
 		return time.Time{}, false

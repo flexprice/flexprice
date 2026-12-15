@@ -293,15 +293,9 @@ func (s *BillingServiceSuite) meterUsage(sub *subscription.Subscription) *dto.Ge
 	return usage
 }
 
-// rawUsage returns the raw-events usage of the whole period.
-func (s *BillingServiceSuite) rawUsage(sub *subscription.Subscription) *dto.GetUsageBySubscriptionResponse {
-	usage, err := s.subscriptionSvc().GetUsageBySubscription(s.GetContext(), &dto.GetUsageBySubscriptionRequest{
-		SubscriptionID: sub.ID,
-		StartTime:      sub.CurrentPeriodStart,
-		EndTime:        sub.CurrentPeriodEnd,
-	})
-	s.Require().NoError(err)
-	return usage
+// publicMeterUsage returns the meter_usage-backed usage of the whole period, including the commitment breakdown.
+func (s *BillingServiceSuite) publicMeterUsage(sub *subscription.Subscription) *dto.GetUsageBySubscriptionResponse {
+	return s.meterUsageWindow(sub, sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
 }
 
 func (s *BillingServiceSuite) TestCommitmentLoader_AmountTrueUp() {
@@ -1384,7 +1378,7 @@ func (s *BillingServiceSuite) TestCommitmentLoader_PartialWithinIsCappedAtTheFlo
 		{from: split, to: sub.CurrentPeriodEnd, withinQty: "20", within: "16", total: "16"},
 		{from: sub.CurrentPeriodStart, to: sub.CurrentPeriodEnd, withinQty: "40", within: "35", total: "46"},
 	} {
-		lines, total, err := usageLinesWithTotal(ctx, s.loaderFor(sub, s.rawUsageWindow(sub, tt.from, tt.to), tt.from, tt.to))
+		lines, total, err := usageLinesWithTotal(ctx, s.loaderFor(sub, s.meterUsageWindow(sub, tt.from, tt.to), tt.from, tt.to))
 		s.Require().NoError(err)
 		within := s.loaderLine(lines, types.CommitmentLineUtilized, c.ID)
 		s.True(within.Quantity.Equal(dec(tt.withinQty)), "within quantity %s for %s-%s", within.Quantity, tt.from, tt.to)
@@ -1655,23 +1649,15 @@ func (s *BillingServiceSuite) TestCommitmentLoader_FailsClosedOnDifferentOverage
 	}
 }
 
-// wiredCharges prices the subscription's usage through both billing paths for its current period.
-func (s *BillingServiceSuite) wiredCharges() (raw *dto.CalculateUsageChargesResult, meterLines []dto.CreateInvoiceLineItemRequest, meterTotal decimal.Decimal) {
+// wiredCharges prices the subscription's usage through CalculateMeterUsageCharges for its current period.
+func (s *BillingServiceSuite) wiredCharges() ([]dto.CreateInvoiceLineItemRequest, decimal.Decimal) {
 	sub := s.testData.subscription
 	from, to := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
-	raw, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
-		Subscription: sub,
-		Usage:        s.rawUsage(sub),
-		PeriodStart:  from,
-		PeriodEnd:    to,
-	})
-	s.Require().NoError(err)
-
-	meterLines, meterTotal, err = s.service.CalculateMeterUsageCharges(
+	meterLines, meterTotal, err := s.service.CalculateMeterUsageCharges(
 		s.GetContext(), sub, s.meterUsage(sub), from, to, types.UsageSourceInvoiceCreation, nil,
 	)
 	s.Require().NoError(err)
-	return raw, meterLines, meterTotal
+	return meterLines, meterTotal
 }
 
 func (s *BillingServiceSuite) requireSameBytes(want, got interface{}) {
@@ -1682,7 +1668,7 @@ func (s *BillingServiceSuite) requireSameBytes(want, got interface{}) {
 	s.True(bytes.Equal(wantJSON, gotJSON), "want %s\ngot  %s", wantJSON, gotJSON)
 }
 
-// Commitments not yet started or already terminated leave both paths unchanged.
+// Commitments not yet started or already terminated leave usage billing unchanged.
 func (s *BillingServiceSuite) TestCommitmentWiring_InertCommitmentsLeaveInvoiceUnchanged() {
 	tests := []struct {
 		name  string
@@ -1710,11 +1696,10 @@ func (s *BillingServiceSuite) TestCommitmentWiring_InertCommitmentsLeaveInvoiceU
 		s.Run(tt.name, func() {
 			s.setupTestData()
 			sub := s.testData.subscription
-			beforeRaw, beforeLines, beforeTotal := s.wiredCharges()
+			beforeLines, beforeTotal := s.wiredCharges()
 
 			tt.setup(sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-			afterRaw, afterLines, afterTotal := s.wiredCharges()
-			s.requireSameBytes(beforeRaw, afterRaw)
+			afterLines, afterTotal := s.wiredCharges()
 			s.requireSameBytes(beforeLines, afterLines)
 			s.True(beforeTotal.Equal(afterTotal))
 		})
@@ -1740,7 +1725,7 @@ func (s *BillingServiceSuite) TestCommitmentWiring_MeterUsagePathAppliesCommitme
 	s.True(total.Equal(dec("100")), "total %s", total)
 }
 
-func (s *BillingServiceSuite) TestCommitmentWiring_BillingTermsCoverUsageOnBothPaths() {
+func (s *BillingServiceSuite) TestCommitmentWiring_BillingTermsCoverUsage() {
 	s.setupTestData()
 	sub := s.testData.subscription
 	periodStart, periodEnd := sub.CurrentPeriodStart, sub.CurrentPeriodEnd
@@ -1753,37 +1738,22 @@ func (s *BillingServiceSuite) TestCommitmentWiring_BillingTermsCoverUsageOnBothP
 
 	// 12000 calls cost $110 on the slab tiers: $100 is covered by the commitment, $10 is overage.
 	usage := s.usageResponse(s.testData.prices.apiCalls, "12000")
-	raw, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
-		Subscription: sub,
-		Usage:        usage,
-		PeriodStart:  periodStart,
-		PeriodEnd:    periodEnd,
-	})
-	s.Require().NoError(err)
-
 	meterLines, meterTotal, err := s.service.CalculateMeterUsageCharges(
 		s.GetContext(), sub, usage, periodStart, periodEnd, types.UsageSourceInvoiceCreation, nil,
 	)
 	s.Require().NoError(err)
 
-	for path, charged := range map[string]struct {
-		lines []dto.CreateInvoiceLineItemRequest
-		total decimal.Decimal
-	}{
-		"raw usage":   {commitmentLinesOf(raw.LineItems), raw.TotalAmount},
-		"meter usage": {commitmentLinesOf(meterLines), meterTotal},
-	} {
-		s.Require().Len(charged.lines, 2, path)
-		utilized := s.loaderLine(charged.lines, types.CommitmentLineUtilized, c.ID)
-		s.True(utilized.Amount.IsZero(), "%s utilized %s", path, utilized.Amount)
-		s.True(utilized.Quantity.IsPositive(), "%s utilized quantity %s", path, utilized.Quantity)
-		s.Equal(c.InvoiceLabel+" (covered by commitment)", lo.FromPtr(utilized.DisplayName), path)
-		s.Empty(loaderLinesOfKind(charged.lines, types.CommitmentLineTrueUp), path)
-		overage := loaderLinesOfKind(charged.lines, types.CommitmentLineOverage)
-		s.Require().Len(overage, 1, path)
-		s.True(overage[0].Amount.Equal(dec("10")), "%s overage %s", path, overage[0].Amount)
-		s.True(charged.total.Equal(dec("10")), "%s total %s", path, charged.total)
-	}
+	lines := commitmentLinesOf(meterLines)
+	s.Require().Len(lines, 2)
+	utilized := s.loaderLine(lines, types.CommitmentLineUtilized, c.ID)
+	s.True(utilized.Amount.IsZero(), "utilized %s", utilized.Amount)
+	s.True(utilized.Quantity.IsPositive(), "utilized quantity %s", utilized.Quantity)
+	s.Equal(c.InvoiceLabel+" (covered by commitment)", lo.FromPtr(utilized.DisplayName))
+	s.Empty(loaderLinesOfKind(lines, types.CommitmentLineTrueUp))
+	overage := loaderLinesOfKind(lines, types.CommitmentLineOverage)
+	s.Require().Len(overage, 1)
+	s.True(overage[0].Amount.Equal(dec("10")), "overage %s", overage[0].Amount)
+	s.True(meterTotal.Equal(dec("10")), "total %s", meterTotal)
 }
 
 // A line with a legacy line-item commitment that a new commitment also scopes is billed only by the new one.
@@ -1842,24 +1812,12 @@ func (s *BillingServiceSuite) TestCommitmentWiring_LegacyAndNewCommitmentsOnDiff
 		}}
 	}
 
-	type charged struct {
-		lines []dto.CreateInvoiceLineItemRequest
-		total decimal.Decimal
-	}
-	charge := func() map[string]charged {
-		raw, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
-			Subscription: sub,
-			Usage:        usage(),
-			PeriodStart:  sub.CurrentPeriodStart,
-			PeriodEnd:    sub.CurrentPeriodEnd,
-		})
-		s.Require().NoError(err)
-
+	charge := func() ([]dto.CreateInvoiceLineItemRequest, decimal.Decimal) {
 		lines, total, err := s.service.CalculateMeterUsageCharges(
 			s.GetContext(), sub, usage(), sub.CurrentPeriodStart, sub.CurrentPeriodEnd, types.UsageSourceInvoiceCreation, nil,
 		)
 		s.Require().NoError(err)
-		return map[string]charged{"raw usage": {raw.LineItems, raw.TotalAmount}, "meter usage": {lines, total}}
+		return lines, total
 	}
 	linesOf := func(lines []dto.CreateInvoiceLineItemRequest, lineID string) []dto.CreateInvoiceLineItemRequest {
 		return lo.Filter(lines, func(l dto.CreateInvoiceLineItemRequest, _ int) bool {
@@ -1867,28 +1825,26 @@ func (s *BillingServiceSuite) TestCommitmentWiring_LegacyAndNewCommitmentsOnDiff
 		})
 	}
 
-	before := charge()
+	beforeLines, _ := charge()
 
 	c := s.newTestCommitment(
 		"cmt_side_by_side", sub, types.COMMITMENT_TYPE_AMOUNT, "100", coveredPrice.ID, sub.CurrentPeriodStart, sub.CurrentPeriodEnd,
 	)
 	s.storeCommitment(c)
-	after := charge()
+	afterLines, afterTotal := charge()
 
-	for path, got := range after {
-		// The legacy commitment trues the line's 20 up to 50, exactly as without the new commitment.
-		legacyLines := linesOf(got.lines, legacy.ID)
-		s.requireSameBytes(linesOf(before[path].lines, legacy.ID), legacyLines)
-		s.Require().Len(legacyLines, 1, path)
-		s.NotNil(legacyLines[0].CommitmentInfo, path)
-		s.True(legacyLines[0].Amount.Equal(dec("50")), "%s legacy line %s", path, legacyLines[0].Amount)
+	// The legacy commitment trues the line's 20 up to 50, exactly as without the new commitment.
+	legacyLines := linesOf(afterLines, legacy.ID)
+	s.requireSameBytes(linesOf(beforeLines, legacy.ID), legacyLines)
+	s.Require().Len(legacyLines, 1)
+	s.NotNil(legacyLines[0].CommitmentInfo)
+	s.True(legacyLines[0].Amount.Equal(dec("50")), "legacy line %s", legacyLines[0].Amount)
 
-		// The new commitment bills the covered line's 30 and trues it up to 100.
-		s.True(s.loaderLine(got.lines, types.CommitmentLineUtilized, c.ID).Amount.Equal(dec("30")), path)
-		s.True(s.loaderLine(got.lines, types.CommitmentLineTrueUp, c.ID).Amount.Equal(dec("70")), path)
-		s.Len(got.lines, 3, path)
-		s.True(got.total.Equal(dec("150")), "%s total %s", path, got.total)
-	}
+	// The new commitment bills the covered line's 30 and trues it up to 100.
+	s.True(s.loaderLine(afterLines, types.CommitmentLineUtilized, c.ID).Amount.Equal(dec("30")))
+	s.True(s.loaderLine(afterLines, types.CommitmentLineTrueUp, c.ID).Amount.Equal(dec("70")))
+	s.Len(afterLines, 3)
+	s.True(afterTotal.Equal(dec("150")), "total %s", afterTotal)
 }
 
 // A commitment whose scoped lines bill on another cadence group contributes nothing to this call.
@@ -1928,20 +1884,8 @@ func (s *BillingServiceSuite) TestCommitmentWiring_OtherCadenceGroupContributesN
 	s.Require().NoError(err)
 	s.Empty(loaderLines)
 
-	raw, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
-		Subscription: &callSub,
-		Usage:        usage,
-		PeriodStart:  sub.CurrentPeriodStart,
-		PeriodEnd:    sub.CurrentPeriodEnd,
-	})
-	s.Require().NoError(err)
-	s.Require().Len(raw.LineItems, 1)
-	s.Empty(raw.LineItems[0].Metadata[types.MetadataKeyCommitmentLineKind])
-	s.True(raw.TotalAmount.Equal(dec("20")), "total %s", raw.TotalAmount)
-
-	metered := &dto.GetUsageBySubscriptionResponse{Currency: "usd", Charges: usage.Charges}
 	lines, total, err := s.service.CalculateMeterUsageCharges(
-		s.GetContext(), &callSub, metered, sub.CurrentPeriodStart, sub.CurrentPeriodEnd, types.UsageSourceInvoiceCreation, nil,
+		s.GetContext(), &callSub, usage, sub.CurrentPeriodStart, sub.CurrentPeriodEnd, types.UsageSourceInvoiceCreation, nil,
 	)
 	s.Require().NoError(err)
 	s.Require().Len(lines, 1)
@@ -1949,8 +1893,8 @@ func (s *BillingServiceSuite) TestCommitmentWiring_OtherCadenceGroupContributesN
 	s.True(total.Equal(dec("20")), "total %s", total)
 }
 
-// The raw-events path shares the meter-usage path's line intersection and containment guard.
-func (s *BillingServiceSuite) TestCommitmentWiring_RawPathScopeGuards() {
+// CalculateMeterUsageCharges respects the line intersection and commitment-period containment guards.
+func (s *BillingServiceSuite) TestCommitmentWiring_MeterUsageScopeGuards() {
 	s.Run("lines outside the call", func() {
 		s.setupTestData()
 		periodStart, periodEnd := s.testData.subscription.CurrentPeriodStart, s.testData.subscription.CurrentPeriodEnd
@@ -1961,15 +1905,13 @@ func (s *BillingServiceSuite) TestCommitmentWiring_RawPathScopeGuards() {
 		callSub.LineItems = lo.Filter(s.testData.subscription.LineItems, func(li *subscription.SubscriptionLineItem, _ int) bool {
 			return li.PriceID != s.testData.prices.apiCalls.ID
 		})
-		res, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
-			Subscription: &callSub,
-			Usage:        s.usageResponse(s.testData.prices.apiCalls, "7000"),
-			PeriodStart:  periodStart,
-			PeriodEnd:    periodEnd,
-		})
+		lines, total, err := s.service.CalculateMeterUsageCharges(
+			s.GetContext(), &callSub, s.usageResponse(s.testData.prices.apiCalls, "7000"),
+			periodStart, periodEnd, types.UsageSourceInvoiceCreation, nil,
+		)
 		s.Require().NoError(err)
-		s.Empty(res.LineItems)
-		s.True(res.TotalAmount.IsZero(), "total %s", res.TotalAmount)
+		s.Empty(lines)
+		s.True(total.IsZero(), "total %s", total)
 	})
 
 	s.Run("window across commitment periods", func() {
@@ -1986,20 +1928,21 @@ func (s *BillingServiceSuite) TestCommitmentWiring_RawPathScopeGuards() {
 			"cmt_span", sub, types.COMMITMENT_TYPE_AMOUNT, "100", p.ID, sub.CurrentPeriodStart, sub.CurrentPeriodStart.AddDate(0, 3, 0),
 		))
 		usage := &dto.GetUsageBySubscriptionResponse{Currency: "usd", Charges: []*dto.SubscriptionUsageByMetersResponse{{
-			Price:    p,
-			Quantity: 20,
-			Amount:   20,
+			SubscriptionLineItemID: li.ID,
+			Price:                  p,
+			Quantity:               20,
+			Amount:                 20,
 		}}}
-		res, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
-			Subscription: sub,
-			Usage:        usage,
-			PeriodStart:  time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC),
-			PeriodEnd:    time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC),
-		})
+		lines, total, err := s.service.CalculateMeterUsageCharges(
+			s.GetContext(), sub, usage,
+			time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC),
+			time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC),
+			types.UsageSourceInvoiceCreation, nil,
+		)
 		s.Require().NoError(err)
-		s.Require().Len(res.LineItems, 1)
-		s.Empty(res.LineItems[0].Metadata[types.MetadataKeyCommitmentLineKind])
-		s.True(res.TotalAmount.Equal(dec("20")), "total %s", res.TotalAmount)
+		s.Require().Len(lines, 1)
+		s.Empty(lines[0].Metadata[types.MetadataKeyCommitmentLineKind])
+		s.True(total.Equal(dec("20")), "total %s", total)
 	})
 }
 
@@ -2009,7 +1952,7 @@ func commitmentLinesOf(lines []dto.CreateInvoiceLineItemRequest) []dto.CreateInv
 	})
 }
 
-// The raw-events preview and the meter-usage invoice bill the same commitment lines.
+// Preview and period-end invoices bill the same commitment lines.
 func (s *BillingServiceSuite) TestCommitmentWiring_PreviewMatchesInvoice() {
 	tests := []struct {
 		name  string
@@ -2042,10 +1985,26 @@ func (s *BillingServiceSuite) TestCommitmentWiring_PreviewMatchesInvoice() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.setupTestData()
-			tt.setup(s.testData.subscription.CurrentPeriodStart)
+			sub := s.testData.subscription
+			tt.setup(sub.CurrentPeriodStart)
 
-			raw, lines, total := s.wiredCharges()
-			preview, invoice := commitmentLinesOf(raw.LineItems), commitmentLinesOf(lines)
+			previewReq, err := s.service.PrepareSubscriptionInvoiceRequest(s.GetContext(), &dto.PrepareSubscriptionInvoiceRequestParams{
+				Subscription:   sub,
+				PeriodStart:    sub.CurrentPeriodStart,
+				PeriodEnd:      sub.CurrentPeriodEnd,
+				ReferencePoint: types.ReferencePointPreview,
+			})
+			s.Require().NoError(err)
+
+			periodEndReq, err := s.service.PrepareSubscriptionInvoiceRequest(s.GetContext(), &dto.PrepareSubscriptionInvoiceRequestParams{
+				Subscription:   sub,
+				PeriodStart:    sub.CurrentPeriodStart,
+				PeriodEnd:      sub.CurrentPeriodEnd,
+				ReferencePoint: types.ReferencePointPeriodEnd,
+			})
+			s.Require().NoError(err)
+
+			preview, invoice := commitmentLinesOf(previewReq.LineItems), commitmentLinesOf(periodEndReq.LineItems)
 			s.Require().Len(preview, len(tt.kinds))
 			s.Require().Len(invoice, len(preview))
 			for i := range preview {
@@ -2056,9 +2015,6 @@ func (s *BillingServiceSuite) TestCommitmentWiring_PreviewMatchesInvoice() {
 				s.True(invoice[i].Quantity.Equal(preview[i].Quantity), "quantity %s vs %s", invoice[i].Quantity, preview[i].Quantity)
 				s.True(invoice[i].Amount.Equal(preview[i].Amount), "amount %s vs %s", invoice[i].Amount, preview[i].Amount)
 			}
-
-			s.Len(raw.LineItems, len(preview), "in-scope usage is billed only through commitment lines")
-			s.True(raw.TotalAmount.Equal(total), "total %s vs %s", raw.TotalAmount, total)
 		})
 	}
 }
@@ -2214,9 +2170,9 @@ func (s *EntitlementQuantityTestSuite) TestCommitmentWiring_RecalculateDraft_Sta
 	s.requireStableRecalculation(inv, 3, "10")
 }
 
-// rawUsageWindow returns the raw-events usage of [from, to), with the commitment breakdown for that window.
-func (s *BillingServiceSuite) rawUsageWindow(sub *subscription.Subscription, from, to time.Time) *dto.GetUsageBySubscriptionResponse {
-	usage, err := s.subscriptionSvc().GetUsageBySubscription(s.GetContext(), &dto.GetUsageBySubscriptionRequest{
+// meterUsageWindow returns the meter_usage-backed usage of [from, to), with the commitment breakdown for that window.
+func (s *BillingServiceSuite) meterUsageWindow(sub *subscription.Subscription, from, to time.Time) *dto.GetUsageBySubscriptionResponse {
+	usage, err := s.subscriptionSvc().GetMeterUsageBySubscription(s.GetContext(), &dto.GetUsageBySubscriptionRequest{
 		SubscriptionID: sub.ID,
 		StartTime:      from,
 		EndTime:        to,
@@ -2234,7 +2190,7 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_AmountCommitment() {
 		types.COMMITMENT_TYPE_AMOUNT, "100", s.testData.prices.apiCalls.ID, periodStart, periodStart.AddDate(1, 0, 0),
 	)
 
-	usage := s.rawUsage(sub)
+	usage := s.publicMeterUsage(sub)
 	s.Require().Len(usage.Commitments, 1)
 	b := usage.Commitments[0]
 	s.Equal(c.ID, b.CommitmentID)
@@ -2257,7 +2213,7 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_AmountCommitment() {
 
 	// A window ending inside the open period projects to its end: the breakdown reports the
 	// period invoice's capacity and floor, not a preview clipped at the query time.
-	partial := s.rawUsageWindow(sub, periodStart, time.Now().UTC())
+	partial := s.meterUsageWindow(sub, periodStart, time.Now().UTC())
 	s.Require().Len(partial.Commitments, 1)
 	s.True(partial.Commitments[0].Used.Amount.Equal(b.Used.Amount))
 	s.True(partial.Commitments[0].Unused.Amount.Equal(b.Unused.Amount))
@@ -2278,7 +2234,7 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_BillingTermsBillNothi
 	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
 	s.storeCommitment(c)
 
-	usage := s.rawUsage(sub)
+	usage := s.publicMeterUsage(sub)
 	s.Require().Len(usage.Commitments, 1)
 	b := usage.Commitments[0]
 	s.True(b.Used.Amount.Equal(dec("10")), "value within %s", b.Used.Amount)
@@ -2305,8 +2261,8 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_OpenEndedAppliesToThe
 	s.storeCommitment(c)
 
 	for _, usage := range []*dto.GetUsageBySubscriptionResponse{
-		s.rawUsage(sub),
-		s.rawUsageWindow(sub, periodStart, time.Now().UTC()),
+		s.publicMeterUsage(sub),
+		s.meterUsageWindow(sub, periodStart, time.Now().UTC()),
 	} {
 		s.Require().Len(usage.Commitments, 1)
 		b := usage.Commitments[0]
@@ -2358,7 +2314,7 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_UsageOverCapacity() {
 		types.COMMITMENT_TYPE_AMOUNT, "5", s.testData.prices.apiCalls.ID, sub.CurrentPeriodStart, sub.CurrentPeriodStart.AddDate(1, 0, 0),
 	)
 
-	usage := s.rawUsage(sub)
+	usage := s.publicMeterUsage(sub)
 	s.Require().Len(usage.Commitments, 1)
 	b := usage.Commitments[0]
 	s.Equal(c.ID, b.CommitmentID)
@@ -2379,7 +2335,7 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_QuantityCommitmentSta
 	c.CommittedPriceID = lo.ToPtr(committed.ID)
 	s.storeCommitment(c)
 
-	usage := s.rawUsage(sub)
+	usage := s.publicMeterUsage(sub)
 	s.Require().Len(usage.Commitments, 1)
 	b := usage.Commitments[0]
 	s.True(b.Committed.Amount.Equal(dec("3")), "period amount %s", b.Committed.Amount)
@@ -2415,7 +2371,7 @@ func (s *BillingServiceSuite) TestCommitmentUsageBreakdown_NilWithoutApplicableC
 			s.setupTestData()
 			sub := s.testData.subscription
 			tt.setup(sub.CurrentPeriodStart, sub.CurrentPeriodEnd)
-			s.Nil(s.rawUsage(sub).Commitments)
+			s.Nil(s.publicMeterUsage(sub).Commitments)
 		})
 	}
 }

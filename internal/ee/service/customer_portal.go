@@ -340,7 +340,7 @@ func (s *customerPortalService) GetWallet(ctx context.Context, walletID string) 
 		return nil, err
 	}
 
-	return NewWalletService(s.ServiceParams).GetWalletBalance(ctx, walletID)
+	return NewWalletService(s.ServiceParams).GetWalletBalanceV2(ctx, walletID)
 }
 
 // GetAnalytics returns usage analytics for the portal customer

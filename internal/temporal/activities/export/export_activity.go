@@ -43,7 +43,6 @@ type ExportActivity struct {
 	config                   *config.Configuration
 	logger                   *logger.Logger
 	usageAnalyticsGetter     syncExport.UsageAnalyticsGetter
-	eventRepo                events.Repository
 	subscriptionLineItemRepo subscription.LineItemRepository
 	revenueFactRepo          revenuefact.Repository
 	reportRunner             syncExport.ReportRunner
@@ -63,7 +62,6 @@ func NewExportActivity(
 	cfg *config.Configuration,
 	logger *logger.Logger,
 	usageAnalyticsGetter syncExport.UsageAnalyticsGetter,
-	eventRepo events.Repository,
 	subscriptionLineItemRepo subscription.LineItemRepository,
 	revenueFactRepo revenuefact.Repository,
 	reportRunner syncExport.ReportRunner,
@@ -81,7 +79,6 @@ func NewExportActivity(
 		config:                   cfg,
 		logger:                   logger,
 		usageAnalyticsGetter:     usageAnalyticsGetter,
-		eventRepo:                eventRepo,
 		subscriptionLineItemRepo: subscriptionLineItemRepo,
 		revenueFactRepo:          revenueFactRepo,
 		reportRunner:             reportRunner,
@@ -189,7 +186,7 @@ func (a *ExportActivity) ExportData(ctx context.Context, input ExportDataInput) 
 	}
 
 	// Use the ExportService which handles routing to the correct exporter
-	exportService := syncExport.NewExportServiceWithWallet(a.meterUsageRepo, a.priceRepo, a.invoiceRepo, a.walletRepo, a.walletBalanceGetter, a.customerRepo, a.connectionRepo, a.integrationFactory, a.storageResolver, a.config, a.logger, a.usageAnalyticsGetter, a.eventRepo, a.subscriptionLineItemRepo, a.revenueFactRepo, a.reportRunner)
+	exportService := syncExport.NewExportServiceWithWallet(a.meterUsageRepo, a.priceRepo, a.invoiceRepo, a.walletRepo, a.walletBalanceGetter, a.customerRepo, a.connectionRepo, a.integrationFactory, a.storageResolver, a.config, a.logger, a.usageAnalyticsGetter, a.subscriptionLineItemRepo, a.revenueFactRepo, a.reportRunner)
 	stopHeartbeat := startHeartbeat(ctx, heartbeatInterval)
 	defer stopHeartbeat()
 

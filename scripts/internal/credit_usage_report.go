@@ -117,7 +117,7 @@ func GenerateCreditUsageReport() error {
 
 		for _, w := range wallets {
 			// Get wallet balance
-			balanceResp, err := script.walletService.GetWalletBalance(ctx, w.ID)
+			balanceResp, err := script.walletService.GetWalletBalanceV2(ctx, w.ID)
 			if err != nil {
 				log.Printf("Warning: Failed to get wallet balance for wallet %s: %v\n", w.ID, err)
 				continue
@@ -240,7 +240,7 @@ func newCreditUsageReportScript() (*creditUsageReportScript, error) {
 	addonAssociationRepo := entRepo.NewAddonAssociationRepository(client, log, redisCache)
 	invoiceRepo := entRepo.NewInvoiceRepository(client, log)
 	eventRepo := chRepo.NewEventRepository(chStore, log)
-	processedEventRepo := chRepo.NewProcessedEventRepository(chStore, log)
+	meterUsageRepo := chRepo.NewMeterUsageRepository(chStore, log)
 
 	// Create service params (required for wallet service which needs subscription and billing services)
 	serviceParams := service.ServiceParams{
@@ -261,7 +261,7 @@ func newCreditUsageReportScript() (*creditUsageReportScript, error) {
 		AddonAssociationRepo:     addonAssociationRepo,
 		InvoiceRepo:              invoiceRepo,
 		EventRepo:                eventRepo,
-		ProcessedEventRepo:       processedEventRepo,
+		MeterUsageRepo:           meterUsageRepo,
 	}
 
 	// Create services

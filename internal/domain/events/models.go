@@ -128,34 +128,3 @@ func (p UsageAnalyticPoint) Billed() decimal.Decimal {
 
 	return p.Usage
 }
-
-// MaxBucketFeatureInfo describes a feature aggregated as MAX over bucketed windows.
-type MaxBucketFeatureInfo struct {
-	FeatureID    string
-	MeterID      string
-	BucketSize   types.WindowSize
-	EventName    string
-	PropertyName string
-	GroupBy      []string
-}
-
-// SumBucketFeatureInfo describes a feature aggregated as SUM over bucketed windows.
-type SumBucketFeatureInfo struct {
-	FeatureID    string
-	MeterID      string
-	BucketSize   types.WindowSize
-	EventName    string
-	PropertyName string
-}
-
-type UsageByCostSheetResult struct {
-	CostSheetID      string
-	FeatureID        string
-	MeterID          string
-	PriceID          string
-	SumTotal         decimal.Decimal
-	MaxTotal         decimal.Decimal
-	CountDistinctIDs uint64
-	CountUniqueQty   uint64
-	LatestQty        decimal.Decimal
-}

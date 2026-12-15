@@ -99,12 +99,7 @@ API: `POST /v1/commitments` ([router.go:730](../../internal/api/router.go#L730))
 
 ### 6.1 Where it hooks in
 
-Both usage billing paths build a loader for the invoice period and hand it the lines it owns:
-
-| Path | Loader built | Lines billed |
-|---|---|---|
-| Raw events | `CalculateUsageCharges` [billing.go:884](../../internal/ee/service/billing.go#L884) | [billing.go:1396](../../internal/ee/service/billing.go#L1396) |
-| `meter_usage` | `CalculateMeterUsageCharges` [billing_meter_usage.go:193](../../internal/ee/service/billing_meter_usage.go#L193) | [billing_meter_usage.go:450](../../internal/ee/service/billing_meter_usage.go#L450) |
+Usage billing reads `meter_usage` in `CalculateMeterUsageCharges`, builds a loader for the invoice period ([billing_meter_usage.go:201](../../internal/ee/service/billing_meter_usage.go#L201)), and hands it the lines it owns ([billing_meter_usage.go:462](../../internal/ee/service/billing_meter_usage.go#L462)).
 
 `HandledLineIDs()` lists the usage lines commitments price. Normal (and legacy v1) pricing skips them. `BillingLines()`
 then returns the commitment's lines, which are appended to the usage charges.
@@ -391,8 +386,7 @@ will carry them.
 ## 11. Legacy (v1) commitments and coexistence
 
 v1 commitments are fields on a subscription line item, billed by `commitmentCalculator` in `billing_commitment.go`.
-It is called per line from `CalculateUsageCharges` ([billing.go:1246](../../internal/ee/service/billing.go#L1246)) and
-`applyMeterUsageCommitment` ([billing_meter_usage.go:659](../../internal/ee/service/billing_meter_usage.go#L659)). Both
+It is called per line from `applyMeterUsageCommitment` ([billing_meter_usage.go:755](../../internal/ee/service/billing_meter_usage.go#L755)). Both
 kinds can live on one subscription on different lines:
 - v2 lines are in `HandledLineIDs`, so v1 never sees them.
 - `validateTermLines` and `checkLegacyLineFields` keep a line from carrying both.

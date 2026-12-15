@@ -167,7 +167,6 @@ func main() {
 
 			// Repositories
 			repository.NewEventRepository,
-			repository.NewProcessedEventRepository,
 			repository.NewMeterUsageRepository,
 			repository.NewUsageAnalyticsRepository,
 			repository.NewActivityRepository,

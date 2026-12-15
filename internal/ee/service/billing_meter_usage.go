@@ -680,6 +680,78 @@ func (s *billingService) sumWindowedOverage(points []events.MeterUsageResult, li
 	return total
 }
 
+// usageForResetPeriod reads current usage from meter_usage for entitlement reset periods
+// that do not match the subscription billing period (daily, monthly, or never).
+func (s *billingService) usageForResetPeriod(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	m *meter.Meter,
+	resetPeriod types.EntitlementUsageResetPeriod,
+	extCustomerIDs []string,
+) (decimal.Decimal, error) {
+	base := &events.MeterUsageQueryParams{
+		TenantID:            types.GetTenantID(ctx),
+		EnvironmentID:       types.GetEnvironmentID(ctx),
+		ExternalCustomerIDs: extCustomerIDs,
+		MeterID:             m.ID,
+		AggregationType:     m.Aggregation.Type,
+		Timezone:            sub.Timezone,
+	}
+
+	switch resetPeriod {
+	case types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY:
+		base.StartTime = sub.CurrentPeriodStart
+		base.EndTime = sub.CurrentPeriodEnd
+		base.WindowSize = types.WindowSizeDay
+		result, err := s.MeterUsageRepo.GetUsage(ctx, base)
+		if err != nil {
+			return decimal.Zero, err
+		}
+		loc := types.LoadTimezone(sub.Timezone)
+		today := clock.Now().In(loc)
+		todayStart := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, loc)
+		todayEnd := todayStart.AddDate(0, 0, 1)
+		for _, pt := range result.Points {
+			if !pt.WindowStart.Before(todayStart) && pt.WindowStart.Before(todayEnd) {
+				return pt.Value, nil
+			}
+		}
+		return decimal.Zero, nil
+
+	case types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY:
+		base.StartTime = sub.CurrentPeriodStart
+		base.EndTime = sub.CurrentPeriodEnd
+		base.WindowSize = types.WindowSizeMonth
+		base.BillingAnchor = &sub.BillingAnchor
+		result, err := s.MeterUsageRepo.GetUsage(ctx, base)
+		if err != nil {
+			return decimal.Zero, err
+		}
+		loc := types.LoadTimezone(sub.Timezone)
+		now := clock.Now().In(loc)
+		for _, pt := range result.Points {
+			windowStart := pt.WindowStart.In(loc)
+			windowEnd := windowStart.AddDate(0, 1, 0)
+			if !now.Before(windowStart) && now.Before(windowEnd) {
+				return pt.Value, nil
+			}
+		}
+		return decimal.Zero, nil
+
+	case types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER:
+		base.StartTime = sub.StartDate
+		base.EndTime = sub.CurrentPeriodEnd
+		result, err := s.MeterUsageRepo.GetUsage(ctx, base)
+		if err != nil {
+			return decimal.Zero, err
+		}
+		return result.TotalValue, nil
+
+	default:
+		return decimal.Zero, nil
+	}
+}
+
 // applyMeterUsageCommitment handles line-item commitment (windowed or flat).
 // Returns the adjusted line item amount and commitment info.
 func (s *billingService) applyMeterUsageCommitment(

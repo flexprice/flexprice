@@ -3,7 +3,6 @@ package testutil
 import (
 	"context"
 	"fmt"
-	"log"
 	"sort"
 	"strconv"
 	"sync"
@@ -50,36 +49,6 @@ func (s *InMemoryEventStore) BulkInsertEvents(ctx context.Context, events []*eve
 		s.versions = append(s.versions, event)
 	}
 	return nil
-}
-
-func (s *InMemoryEventStore) GetEventByID(ctx context.Context, eventID string) (*events.Event, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	event, exists := s.events[eventID]
-	if !exists {
-		return nil, ierr.NewError("event not found").
-			WithHint("Event with the specified ID does not exist").
-			Mark(ierr.ErrNotFound)
-	}
-
-	// Check tenant ID and environment ID from context
-	tenantID := types.GetTenantID(ctx)
-	environmentID := types.GetEnvironmentID(ctx)
-
-	if event.TenantID != tenantID {
-		return nil, ierr.NewError("event not found").
-			WithHint("Event with the specified ID does not exist for this tenant").
-			Mark(ierr.ErrNotFound)
-	}
-
-	if event.EnvironmentID != environmentID {
-		return nil, ierr.NewError("event not found").
-			WithHint("Event with the specified ID does not exist for this environment").
-			Mark(ierr.ErrNotFound)
-	}
-
-	return event, nil
 }
 
 func (s *InMemoryEventStore) ListEventsByID(ctx context.Context, externalCustomerID, eventID string, window events.TimeRange, limit int) ([]*events.Event, error) {
@@ -578,129 +547,6 @@ func (s *InMemoryEventStore) GetEvents(ctx context.Context, params *events.GetEv
 	return filteredEvents, totalCount, nil
 }
 
-func (s *InMemoryEventStore) GetDistinctEventNames(ctx context.Context, externalCustomerIDs []string, startTime, endTime time.Time) ([]string, error) {
-	if len(externalCustomerIDs) == 0 {
-		return nil, nil
-	}
-
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	idSet := make(map[string]struct{}, len(externalCustomerIDs))
-	for _, id := range externalCustomerIDs {
-		idSet[id] = struct{}{}
-	}
-
-	var eventNames []string
-	for _, event := range s.events {
-		if _, ok := idSet[event.ExternalCustomerID]; !ok {
-			continue
-		}
-		// Use inclusive comparison: event.Timestamp >= startTime && event.Timestamp < endTime
-		if (event.Timestamp.Equal(startTime) || event.Timestamp.After(startTime)) &&
-			event.Timestamp.Before(endTime) {
-			eventNames = append(eventNames, event.EventName)
-		}
-	}
-
-	eventNames = lo.Uniq(eventNames)
-	sort.Strings(eventNames)
-
-	return eventNames, nil
-}
-
-func (s *InMemoryEventStore) GetDistinctExternalCustomerIDs(ctx context.Context, startTime, endTime time.Time) ([]string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	tenantID := types.GetTenantID(ctx)
-	environmentID := types.GetEnvironmentID(ctx)
-
-	var externalIDs []string
-	for _, event := range s.events {
-		if tenantID != "" && event.TenantID != tenantID {
-			continue
-		}
-		if environmentID != "" && event.EnvironmentID != environmentID {
-			continue
-		}
-
-		// Mirror ClickHouse repo semantics: startTime is >=, endTime is <= when provided.
-		if !startTime.IsZero() && event.Timestamp.Before(startTime) {
-			continue
-		}
-		if !endTime.IsZero() && event.Timestamp.After(endTime) {
-			continue
-		}
-		if !event.Timestamp.IsZero() {
-			if event.ExternalCustomerID != "" {
-				externalIDs = append(externalIDs, event.ExternalCustomerID)
-			}
-		}
-	}
-
-	externalIDs = lo.Uniq(externalIDs)
-	sort.Strings(externalIDs)
-	if externalIDs == nil {
-		return []string{}, nil
-	}
-	return externalIDs, nil
-}
-
-func (s *InMemoryEventStore) matchesBaseFilters(ctx context.Context, event *events.Event, params *events.UsageParams) bool {
-	// check tenant ID
-	tenantID := types.GetTenantID(ctx)
-	if event.TenantID != tenantID {
-		return false
-	}
-
-	// Check customer ID — union of ExternalCustomerIDs and ExternalCustomerID
-	allCustomerIDs := lo.Uniq(lo.Without(append(params.ExternalCustomerIDs, params.ExternalCustomerID), ""))
-	if len(allCustomerIDs) > 0 && !lo.Contains(allCustomerIDs, event.ExternalCustomerID) {
-		return false
-	}
-
-	// Check event name
-	if event.EventName != params.EventName {
-		return false
-	}
-
-	// Check time range
-	if !event.Timestamp.IsZero() {
-		if !params.StartTime.IsZero() && event.Timestamp.Before(params.StartTime) {
-			return false
-		}
-		if !params.EndTime.IsZero() && event.Timestamp.After(params.EndTime) {
-			return false
-		}
-	}
-
-	// Check base filters
-	if params.Filters != nil {
-		for key, values := range params.Filters {
-			if propValue, ok := event.Properties[key]; !ok {
-				log.Printf("Event %s missing property %s", event.ID, key)
-				return false
-			} else {
-				found := false
-				for _, value := range values {
-					if fmt.Sprintf("%v", propValue) == value {
-						found = true
-						break
-					}
-				}
-				if !found {
-					log.Printf("Event %s property %s=%v not in values %v",
-						event.ID, key, propValue, values)
-					return false
-				}
-			}
-		}
-	}
-
-	return true
-}
-
 func (s *InMemoryEventStore) HasEvent(id string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -713,12 +559,6 @@ func (s *InMemoryEventStore) Clear() {
 	defer s.mu.Unlock()
 	s.events = make(map[string]*events.Event)
 	s.versions = nil
-}
-
-func (s *InMemoryEventStore) FindUnprocessedEvents(ctx context.Context, params *events.FindUnprocessedEventsParams) ([]*events.Event, error) {
-	return nil, ierr.NewError("not implemented").
-		WithHint("not implemented").
-		Mark(ierr.ErrSystem)
 }
 
 // GetTotalEventCount returns the total count of events in the given time range with optional windowed time-series data

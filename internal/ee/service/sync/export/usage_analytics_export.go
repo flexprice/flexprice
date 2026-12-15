@@ -27,7 +27,7 @@ type UsageAnalyticsGetter interface {
 // UsageAnalyticsExporter handles customer usage analytics export
 type UsageAnalyticsExporter struct {
 	customerRepo         customer.Repository
-	eventRepo            events.Repository
+	meterUsageRepo       events.MeterUsageRepository
 	lineItemRepo         subscription.LineItemRepository
 	usageAnalyticsGetter UsageAnalyticsGetter
 	logger               *logger.Logger
@@ -37,14 +37,14 @@ type UsageAnalyticsExporter struct {
 // NewUsageAnalyticsExporter creates a new usage analytics exporter
 func NewUsageAnalyticsExporter(
 	customerRepo customer.Repository,
-	eventRepo events.Repository,
+	meterUsageRepo events.MeterUsageRepository,
 	lineItemRepo subscription.LineItemRepository,
 	usageAnalyticsGetter UsageAnalyticsGetter,
 	logger *logger.Logger,
 ) *UsageAnalyticsExporter {
 	return &UsageAnalyticsExporter{
 		customerRepo:         customerRepo,
-		eventRepo:            eventRepo,
+		meterUsageRepo:       meterUsageRepo,
 		lineItemRepo:         lineItemRepo,
 		usageAnalyticsGetter: usageAnalyticsGetter,
 		logger:               logger,
@@ -280,7 +280,7 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, sta
 		newFilter = func() *types.CustomerFilter { return statusFilter(scope) }
 	}
 
-	externalCustomerIDs, err := e.eventRepo.GetDistinctExternalCustomerIDs(ctx, startTime, endTime)
+	externalCustomerIDs, err := e.meterUsageRepo.GetDistinctExternalCustomerIDs(ctx, startTime, endTime)
 	if err != nil {
 		return nil, err
 	}

@@ -153,7 +153,6 @@ func SetupDummyBillingCustomer() error {
 	userRepo := entRepo.NewUserRepository(client, appLogger, redisCache)
 
 	eventRepo := chRepo.NewEventRepository(chStore, appLogger)
-	processedEventRepo := chRepo.NewProcessedEventRepository(chStore, appLogger)
 	rawEventRepo := chRepo.NewRawEventRepository(chStore, appLogger)
 
 	kafkaProducer, err := kafka.NewProducer(cfg)
@@ -209,7 +208,6 @@ func SetupDummyBillingCustomer() error {
 		AuthRepo:                     authRepo,
 		UserRepo:                     userRepo,
 		EventRepo:                    eventRepo,
-		ProcessedEventRepo:           processedEventRepo,
 		RawEventRepo:                 rawEventRepo,
 		MeterRepo:                    meterRepo,
 		PriceRepo:                    priceRepo,
@@ -261,7 +259,7 @@ func SetupDummyBillingCustomer() error {
 	customerSvc := service.NewCustomerService(params)
 	subscriptionSvc := service.NewSubscriptionService(params)
 	walletSvc := service.NewWalletService(params)
-	eventSvc := service.NewEventService(eventRepo, meterRepo, eventPublisher, appLogger, cfg, nil, nil)
+	eventSvc := service.NewEventService(eventRepo, meterRepo, eventPublisher, appLogger, cfg, nil)
 
 	ctx := context.Background()
 	ctx = types.SetTenantID(ctx, tenantID)

@@ -680,7 +680,6 @@ func (s *BillingServiceSuite) TestPrepareSubscriptionInvoiceRequest_DoesNotGener
 		types.ReferencePointPeriodStart,
 		types.ReferencePointPeriodEnd,
 		types.ReferencePointPreview,
-		types.ReferencePointInternalPreview,
 		types.ReferencePointRevenueFacts,
 		types.ReferencePointCancel,
 	} {
@@ -2437,7 +2436,7 @@ func (s *BillingServiceSuite) TestClassifyLineItems() {
 	s.True(classification.HasUsageCharges, "Should have usage charges")
 }
 
-func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
+func (s *BillingServiceSuite) TestCalculateMeterUsageChargesWithEntitlements() {
 	// Initialize test data
 	s.setupTestData()
 
@@ -2754,11 +2753,12 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 				Currency:  s.testData.subscription.Currency,
 				Charges: []*dto.SubscriptionUsageByMetersResponse{
 					{
-						Price:     s.testData.prices.apiCalls,
-						Quantity:  500, // 500 units of usage
-						Amount:    10,  // $10 without entitlement adjustment (500 * 0.02)
-						IsOverage: false,
-						MeterID:   s.testData.meters.apiCalls.ID,
+						SubscriptionLineItemID: apiCallsLineItem.ID,
+						Price:                  s.testData.prices.apiCalls,
+						Quantity:               500, // 500 units of usage
+						Amount:                 10,  // $10 without entitlement adjustment (500 * 0.02)
+						IsOverage:              false,
+						MeterID:                s.testData.meters.apiCalls.ID,
 					},
 				},
 			}
@@ -2769,13 +2769,16 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			s.Equal(float64(500), usage.Charges[0].Quantity, "Should have 500 units of usage")
 			s.Equal(float64(10), usage.Charges[0].Amount, "Should have $10 of charges")
 
-			// Calculate charges
-			usageRes, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
-				Subscription: s.testData.subscription,
-				Usage:        usage,
-				PeriodStart:  s.testData.subscription.CurrentPeriodStart,
-				PeriodEnd:    s.testData.subscription.CurrentPeriodEnd,
-			})
+			// Calculate charges via meter_usage billing path
+			lineItems, totalAmount, err := s.service.CalculateMeterUsageCharges(
+				s.GetContext(),
+				s.testData.subscription,
+				usage,
+				s.testData.subscription.CurrentPeriodStart,
+				s.testData.subscription.CurrentPeriodEnd,
+				types.UsageSourceInvoiceCreation,
+				nil,
+			)
 
 			if tt.wantErr {
 				s.Error(err)
@@ -2783,7 +2786,6 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			}
 
 			s.NoError(err)
-			lineItems, totalAmount := usageRes.LineItems, usageRes.TotalAmount
 			s.Len(lineItems, tt.expectedLineItems, "Expected %d line items, got %d", tt.expectedLineItems, len(lineItems))
 			s.True(tt.expectedTotalAmount.Equal(totalAmount),
 				"Expected total amount %s, got %s for test case %s", tt.expectedTotalAmount, totalAmount, tt.name)
@@ -2798,26 +2800,21 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 	}
 }
 
-func (s *BillingServiceSuite) TestCalculateUsageChargesWithDailyReset() {
-	// Setup test data for daily usage calculation
+func (s *BillingServiceSuite) TestCalculateMeterUsageChargesWithDailyReset() {
 	ctx := s.GetContext()
-
-	// Clear the event store to start with a clean slate
+	s.GetStores().MeterUsageRepo.(*testutil.InMemoryMeterUsageStore).Clear()
 	s.eventRepo.Clear()
 
-	// Create test feature with daily reset
 	testFeature := &feature.Feature{
-		ID:          "feat_daily_123",
-		Name:        "Daily API Calls",
-		Description: "API calls with daily reset",
-		Type:        types.FeatureTypeMetered,
-		MeterID:     s.testData.meters.apiCalls.ID,
-		BaseModel:   types.GetDefaultBaseModel(ctx),
+		ID:        "feat_daily_123",
+		Name:      "Daily API Calls",
+		Type:      types.FeatureTypeMetered,
+		MeterID:   s.testData.meters.apiCalls.ID,
+		BaseModel: types.GetDefaultBaseModel(ctx),
 	}
 	s.NoError(s.GetStores().FeatureRepo.Create(ctx, testFeature))
 
-	// Create entitlement with daily reset
-	entitlement := &entitlement.Entitlement{
+	ent := &entitlement.Entitlement{
 		ID:               "ent_daily_123",
 		EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
 		EntityID:         s.testData.plan.ID,
@@ -2826,94 +2823,84 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithDailyReset() {
 		IsEnabled:        true,
 		UsageLimit:       lo.ToPtr(int64(10)), // 10 requests per day
 		UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY,
-		IsSoftLimit:      false,
 		BaseModel:        types.GetDefaultBaseModel(ctx),
 	}
-	_, err := s.GetStores().EntitlementRepo.Create(ctx, entitlement)
+	_, err := s.GetStores().EntitlementRepo.Create(ctx, ent)
 	s.NoError(err)
 
-	// Create test events for different days within the subscription period
-	// We need to use different calendar days for daily reset to work properly
-	// Day 1: 15 requests (5 over limit) - 2 days ago
-	// Day 2: 3 requests (0 over limit) - yesterday
-	// Day 3: 12 requests (2 over limit) - today
-	eventDates := []time.Time{
-		s.testData.now.Add(-48 * time.Hour), // Day 1 - 2 days ago
-		s.testData.now.Add(-24 * time.Hour), // Day 2 - yesterday
-		s.testData.now,                      // Day 3 - today
+	// Day 1: 15 (5 over), Day 2: 3 (0 over), Day 3: 12 (2 over) -> 7 billable units.
+	dailyCounts := []struct {
+		ts    time.Time
+		count int
+	}{
+		{s.testData.now.Add(-48 * time.Hour), 15},
+		{s.testData.now.Add(-24 * time.Hour), 3},
+		{s.testData.now, 12},
 	}
-
-	for i, eventDate := range eventDates {
-		var eventCount int
-		switch i {
-		case 0:
-			eventCount = 15 // Day 1: 15 requests
-		case 1:
-			eventCount = 3 // Day 2: 3 requests
-		case 2:
-			eventCount = 12 // Day 3: 12 requests
-		}
-
-		for j := 0; j < eventCount; j++ {
-			event := &events.Event{
-				ID:                 s.GetUUID(),
-				TenantID:           s.testData.subscription.TenantID,
-				EventName:          s.testData.meters.apiCalls.EventName,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				Timestamp:          eventDate,
-				Properties:         map[string]interface{}{},
-			}
-			s.NoError(s.GetStores().EventRepo.InsertEvent(ctx, event))
+	records := make([]*events.MeterUsage, 0, 30)
+	for _, day := range dailyCounts {
+		for j := 0; j < day.count; j++ {
+			id := s.GetUUID()
+			records = append(records, &events.MeterUsage{
+				Event: events.Event{
+					ID:                 id,
+					TenantID:           s.testData.subscription.TenantID,
+					EnvironmentID:      s.testData.subscription.EnvironmentID,
+					EventName:          s.testData.meters.apiCalls.EventName,
+					ExternalCustomerID: s.testData.customer.ExternalID,
+					CustomerID:         s.testData.customer.ID,
+					Timestamp:          day.ts,
+					IngestedAt:         day.ts,
+				},
+				MeterID:    s.testData.meters.apiCalls.ID,
+				QtyTotal:   decimal.NewFromInt(1),
+				UniqueHash: fmt.Sprintf("%s:%s", s.testData.meters.apiCalls.EventName, id),
+			})
 		}
 	}
+	s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, records))
 
-	// Create usage data that would normally come from GetUsageBySubscription
+	var apiLI *subscription.SubscriptionLineItem
+	for _, item := range s.testData.subscription.LineItems {
+		if item.PriceID == s.testData.prices.apiCalls.ID {
+			apiLI = item
+			break
+		}
+	}
+	s.Require().NotNil(apiLI)
+
 	usage := &dto.GetUsageBySubscriptionResponse{
 		StartTime: s.testData.subscription.CurrentPeriodStart,
 		EndTime:   s.testData.subscription.CurrentPeriodEnd,
 		Currency:  s.testData.subscription.Currency,
 		Charges: []*dto.SubscriptionUsageByMetersResponse{
 			{
-				Price:     s.testData.prices.apiCalls,
-				Quantity:  30,  // Total usage across all days (15+3+12)
-				Amount:    0.6, // $0.6 without entitlement adjustment (30 * 0.02)
-				IsOverage: false,
-				MeterID:   s.testData.meters.apiCalls.ID,
+				SubscriptionLineItemID: apiLI.ID,
+				Price:                  s.testData.prices.apiCalls,
+				Quantity:               30,
+				Amount:                 0.6,
+				MeterID:                s.testData.meters.apiCalls.ID,
 			},
 		},
 	}
 
-	// Calculate charges
-	result, err := s.service.CalculateUsageCharges(ctx, &dto.CalculateUsageChargesParams{
-		Subscription: s.testData.subscription,
-		Usage:        usage,
-		PeriodStart:  s.testData.subscription.CurrentPeriodStart,
-		PeriodEnd:    s.testData.subscription.CurrentPeriodEnd,
-	})
-	lineItems, totalAmount := result.LineItems, result.TotalAmount
-
-	s.NoError(err)
-	s.Len(lineItems, 1, "Should have one line item for daily usage")
-
-	// Expected calculation:
-	// Day 1: 15 - 10 = 5 overage
-	// Day 2: 3 - 10 = 0 overage (max(0, -7) = 0)
-	// Day 3: 12 - 10 = 2 overage
-	// Total overage: 5 + 0 + 2 = 7 requests
-	// Total cost: 7 * $0.02 = $0.14 (using tiered pricing)
-	expectedQuantity := decimal.NewFromInt(7)
-
-	s.True(expectedQuantity.Equal(lineItems[0].Quantity),
-		"Expected quantity %s, got %s", expectedQuantity, lineItems[0].Quantity)
-
-	// Check that the amount is calculated correctly
-	s.Equal(decimal.NewFromFloat(0.14), totalAmount, "Should have correct total amount for daily overage")
-
-	// Check metadata indicates daily reset
+	lineItems, totalAmount, err := s.service.CalculateMeterUsageCharges(
+		ctx,
+		s.testData.subscription,
+		usage,
+		s.testData.subscription.CurrentPeriodStart,
+		s.testData.subscription.CurrentPeriodEnd,
+		types.UsageSourceInvoiceCreation,
+		nil,
+	)
+	s.Require().NoError(err)
+	s.Require().Len(lineItems, 1)
+	s.True(decimal.NewFromInt(7).Equal(lineItems[0].Quantity), "got %s", lineItems[0].Quantity)
+	s.True(decimal.NewFromFloat(0.14).Equal(totalAmount), "got %s", totalAmount)
 	s.Equal("daily", lineItems[0].Metadata["usage_reset_period"])
 }
 
-func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregation() {
+func (s *BillingServiceSuite) TestCalculateMeterUsageChargesWithBucketedMaxAggregation() {
 	ctx := s.GetContext()
 
 	tests := []struct {
@@ -3061,7 +3048,7 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 				Aggregation: meter.Aggregation{
 					Type:       types.AggregationMax,
 					Field:      "value",
-					BucketSize: "minute", // Minute-level buckets
+					BucketSize: types.WindowSizeMinute,
 				},
 				BaseModel: types.GetDefaultBaseModel(ctx),
 			}
@@ -3097,24 +3084,35 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 			s.testData.subscription.LineItems = append(s.testData.subscription.LineItems, lineItem)
 			s.NoError(s.GetStores().SubscriptionRepo.Update(ctx, s.testData.subscription))
 
-			// Insert events into the event store so GetUsageByMeter returns bucketed results.
-			// Each bucket value gets events in a separate minute bucket.
+			// Seed meter_usage rows in separate minute buckets so CalculateMeterUsageCharges
+			// reads bucketed peaks from MeterUsageRepo.
 			baseTime := s.testData.subscription.CurrentPeriodStart.Add(time.Hour)
+			muRecords := make([]*events.MeterUsage, 0, len(tt.bucketValues))
 			for i, bucketMax := range tt.bucketValues {
-				s.NoError(s.GetStores().EventRepo.InsertEvent(ctx, &events.Event{
-					ID:                 fmt.Sprintf("evt_bucketed_%s_%d", tt.name, i),
-					TenantID:           types.GetTenantID(ctx),
-					EnvironmentID:      types.GetEnvironmentID(ctx),
-					EventName:          "bucketed_event",
-					ExternalCustomerID: s.testData.customer.ExternalID,
-					Timestamp:          baseTime.Add(time.Duration(i) * time.Minute),
-					Properties: map[string]interface{}{
-						"value": bucketMax.InexactFloat64(),
+				ts := baseTime.Add(time.Duration(i) * time.Minute)
+				id := fmt.Sprintf("evt_bucketed_%s_%d", tt.name, i)
+				muRecords = append(muRecords, &events.MeterUsage{
+					Event: events.Event{
+						ID:                 id,
+						TenantID:           types.GetTenantID(ctx),
+						EnvironmentID:      types.GetEnvironmentID(ctx),
+						EventName:          "bucketed_event",
+						ExternalCustomerID: s.testData.customer.ExternalID,
+						CustomerID:         s.testData.customer.ID,
+						Timestamp:          ts,
+						IngestedAt:         ts,
+						Properties: map[string]interface{}{
+							"value": bucketMax.InexactFloat64(),
+						},
 					},
-				}))
+					MeterID:    bucketedMaxMeter.ID,
+					QtyTotal:   bucketMax,
+					UniqueHash: fmt.Sprintf("bucketed_event:%s", id),
+				})
 			}
+			s.NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, muRecords))
 
-			// Create a copy of the subscription with the updated line items for CalculateUsageCharges
+			// Create a copy of the subscription with the updated line items
 			subscriptionWithLineItems := *s.testData.subscription
 			subscriptionWithLineItems.LineItems = make([]*subscription.SubscriptionLineItem, len(s.testData.subscription.LineItems))
 			copy(subscriptionWithLineItems.LineItems, s.testData.subscription.LineItems)
@@ -3126,23 +3124,26 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 				Currency:  s.testData.subscription.Currency,
 				Charges: []*dto.SubscriptionUsageByMetersResponse{
 					{
-						Price:     testPrice,
-						Quantity:  tt.expectedQuantity.InexactFloat64(), // Sum of bucket values
-						Amount:    tt.expectedAmount.InexactFloat64(),   // Will be recalculated
-						IsOverage: false,
-						MeterID:   bucketedMaxMeter.ID,
+						SubscriptionLineItemID: lineItem.ID,
+						Price:                  testPrice,
+						Quantity:               tt.expectedQuantity.InexactFloat64(), // Sum of bucket values
+						Amount:                 tt.expectedAmount.InexactFloat64(),   // Will be recalculated
+						IsOverage:              false,
+						MeterID:                bucketedMaxMeter.ID,
 					},
 				},
 			}
 
-			// Calculate charges
-			result, err := s.service.CalculateUsageCharges(ctx, &dto.CalculateUsageChargesParams{
-				Subscription: &subscriptionWithLineItems,
-				Usage:        usage,
-				PeriodStart:  subscriptionWithLineItems.CurrentPeriodStart,
-				PeriodEnd:    subscriptionWithLineItems.CurrentPeriodEnd,
-			})
-			lineItems, totalAmount := result.LineItems, result.TotalAmount
+			// Calculate charges via meter_usage billing path
+			lineItems, totalAmount, err := s.service.CalculateMeterUsageCharges(
+				ctx,
+				&subscriptionWithLineItems,
+				usage,
+				subscriptionWithLineItems.CurrentPeriodStart,
+				subscriptionWithLineItems.CurrentPeriodEnd,
+				types.UsageSourceInvoiceCreation,
+				nil,
+			)
 
 			s.NoError(err, "Should not error for %s", tt.name)
 			s.Len(lineItems, 1, "Should have one line item for %s", tt.name)
@@ -3986,276 +3987,115 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_CumulativeCommitmen
 	}
 }
 
-func (s *BillingServiceSuite) TestCalculateNeverResetUsage() {
+func (s *BillingServiceSuite) TestGetCustomerUsageSummary_ReadsMeterUsage() {
 	ctx := s.GetContext()
 
-	// Test scenario from user discussion:
-	// Subscription start: 1/1/2025
-	// L1: start = 1/1/2025, end = 15/2/2025
-	// L2: start = 15/2/2025, end = nil
-	// Period start: 1/2/2025, Period end: 1/3/2025
-	// Usage allowed: 100
-
 	tests := []struct {
-		name              string
-		description       string
-		subscriptionStart time.Time
-		lineItemStart     time.Time
-		lineItemEnd       *time.Time
-		periodStart       time.Time
-		periodEnd         time.Time
-		usageAllowed      decimal.Decimal
-		totalUsageEvents  []struct {
-			timestamp time.Time
-			value     decimal.Decimal
-		}
-		expectedBillableQuantity decimal.Decimal
-		shouldSkip               bool
+		name        string
+		resetPeriod types.EntitlementUsageResetPeriod
+		usageLimit  int64
+		seed        func(now time.Time) []*events.MeterUsage
+		wantUsage   decimal.Decimal
 	}{
 		{
-			name:              "L1: Line item active during billing period",
-			description:       "Line item L1 from 1/1 to 15/2, billing period 1/2 to 1/3",
-			subscriptionStart: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemStart:     time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemEnd:       lo.ToPtr(time.Date(2025, 2, 15, 0, 0, 0, 0, time.UTC)),
-			periodStart:       time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-			periodEnd:         time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
-			usageAllowed:      decimal.NewFromInt(100),
-			totalUsageEvents: []struct {
-				timestamp time.Time
-				value     decimal.Decimal
-			}{
-				{time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(50)}, // Before period start
-				{time.Date(2025, 2, 5, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(75)},  // During period
-				{time.Date(2025, 2, 10, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(25)}, // During period
+			name:        "monthly reset reads meter_usage for current period",
+			resetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+			usageLimit:  100,
+			seed: func(now time.Time) []*events.MeterUsage {
+				ts := now.Add(-2 * time.Hour)
+				return []*events.MeterUsage{
+					s.meterUsageRow(s.testData.meters.apiCalls, ts, decimal.NewFromInt(1)),
+					s.meterUsageRow(s.testData.meters.apiCalls, ts, decimal.NewFromInt(1)),
+					s.meterUsageRow(s.testData.meters.apiCalls, ts, decimal.NewFromInt(1)),
+				}
 			},
-			expectedBillableQuantity: decimal.NewFromInt(0), // totalUsage(150) - previousPeriodUsage(50) - usageAllowed(100) = max(0, 100-100) = 0
-			shouldSkip:               false,
+			wantUsage: decimal.NewFromInt(3),
 		},
 		{
-			name:              "L2: Line item starts during billing period",
-			description:       "Line item L2 from 15/2 to nil, billing period 1/2 to 1/3",
-			subscriptionStart: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemStart:     time.Date(2025, 2, 15, 0, 0, 0, 0, time.UTC),
-			lineItemEnd:       nil,
-			periodStart:       time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-			periodEnd:         time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
-			usageAllowed:      decimal.NewFromInt(100),
-			totalUsageEvents: []struct {
-				timestamp time.Time
-				value     decimal.Decimal
-			}{
-				{time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(50)}, // Before line item start
-				{time.Date(2025, 2, 20, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(75)}, // During line item period
-				{time.Date(2025, 2, 25, 0, 0, 0, 0, time.UTC), decimal.NewFromInt(25)}, // During line item period
+			name:        "daily reset sums only current day from meter_usage",
+			resetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY,
+			usageLimit:  10,
+			seed: func(now time.Time) []*events.MeterUsage {
+				today := time.Date(now.Year(), now.Month(), now.Day(), 1, 0, 0, 0, time.UTC)
+				yesterday := today.AddDate(0, 0, -1)
+				return []*events.MeterUsage{
+					s.meterUsageRow(s.testData.meters.apiCalls, yesterday, decimal.NewFromInt(1)),
+					s.meterUsageRow(s.testData.meters.apiCalls, today, decimal.NewFromInt(1)),
+					s.meterUsageRow(s.testData.meters.apiCalls, today, decimal.NewFromInt(1)),
+				}
 			},
-			expectedBillableQuantity: decimal.NewFromInt(0), // totalUsage(100) - previousPeriodUsage(100) - usageAllowed(100) = max(0, 0-100) = 0
-			shouldSkip:               false,
+			wantUsage: decimal.NewFromInt(2),
 		},
 		{
-			name:              "Line item not active during billing period",
-			description:       "Line item ends before billing period starts",
-			subscriptionStart: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemStart:     time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemEnd:       lo.ToPtr(time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC)),
-			periodStart:       time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-			periodEnd:         time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
-			usageAllowed:      decimal.NewFromInt(100),
-			totalUsageEvents: []struct {
-				timestamp time.Time
-				value     decimal.Decimal
-			}{},
-			expectedBillableQuantity: decimal.Zero,
-			shouldSkip:               true, // Should be skipped as line item is not active
-		},
-		{
-			name:              "Zero usage scenario",
-			description:       "No usage events during the period",
-			subscriptionStart: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemStart:     time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-			lineItemEnd:       nil,
-			periodStart:       time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-			periodEnd:         time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
-			usageAllowed:      decimal.NewFromInt(100),
-			totalUsageEvents: []struct {
-				timestamp time.Time
-				value     decimal.Decimal
-			}{},
-			expectedBillableQuantity: decimal.Zero, // totalUsage(0) - previousPeriodUsage(0) - usageAllowed(100) = max(0, 0-0-100) = 0
-			shouldSkip:               false,
+			name:        "never reset accumulates across periods from meter_usage",
+			resetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER,
+			usageLimit:  50,
+			seed: func(now time.Time) []*events.MeterUsage {
+				earlier := s.testData.subscription.StartDate.Add(time.Hour)
+				recent := now.Add(-1 * time.Hour)
+				return []*events.MeterUsage{
+					s.meterUsageRow(s.testData.meters.apiCalls, earlier, decimal.NewFromInt(1)),
+					s.meterUsageRow(s.testData.meters.apiCalls, recent, decimal.NewFromInt(1)),
+				}
+			},
+			wantUsage: decimal.NewFromInt(2),
 		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			// Clear stores for clean test
 			s.BaseServiceTestSuite.ClearStores()
 			s.setupTestData()
+			s.eventRepo.Clear()
+			s.GetStores().MeterUsageRepo.(*testutil.InMemoryMeterUsageStore).Clear()
 
-			// Create test meter
-			testMeter := &meter.Meter{
-				ID:        "meter_never_reset_test",
-				Name:      "Never Reset Test Meter",
-				EventName: "never_reset_event",
-				Aggregation: meter.Aggregation{
-					Type:  types.AggregationSum,
-					Field: "value",
-				},
+			feat := &feature.Feature{
+				ID:        "feat_summary_" + string(tt.resetPeriod),
+				Name:      "API Calls",
+				Type:      types.FeatureTypeMetered,
+				MeterID:   s.testData.meters.apiCalls.ID,
 				BaseModel: types.GetDefaultBaseModel(ctx),
 			}
-			s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, testMeter))
+			s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, feat))
 
-			// Create test price
-			testPrice := &price.Price{
-				ID:        "price_never_reset_test",
-				MeterID:   testMeter.ID,
-				Type:      types.PRICE_TYPE_USAGE,
-				BaseModel: types.GetDefaultBaseModel(ctx),
-			}
-			s.NoError(s.GetStores().PriceRepo.Create(ctx, testPrice))
-
-			// Create subscription with specific start date
-			testSubscription := &subscription.Subscription{
-				ID:                 "sub_never_reset_test",
-				CustomerID:         s.testData.customer.ID,
-				PlanID:             s.testData.plan.ID,
-				SubscriptionStatus: types.SubscriptionStatusActive,
-				Currency:           "usd",
-				BillingAnchor:      tt.subscriptionStart,
-				BillingCycle:       types.BillingCycleAnniversary,
-				StartDate:          tt.subscriptionStart,
-				CurrentPeriodStart: tt.periodStart,
-				CurrentPeriodEnd:   tt.periodEnd,
-				BillingCadence:     types.BILLING_CADENCE_RECURRING,
-				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
-				BillingPeriodCount: 1,
-				Version:            1,
-				BaseModel:          types.GetDefaultBaseModel(ctx),
-			}
-			s.NoError(s.GetStores().SubscriptionRepo.Create(ctx, testSubscription))
-
-			// Create line item with specific dates
-			lineItem := &subscription.SubscriptionLineItem{
-				ID:               "line_item_never_reset_test",
-				SubscriptionID:   testSubscription.ID,
-				CustomerID:       s.testData.customer.ID,
+			_, err := s.GetStores().EntitlementRepo.Create(ctx, &entitlement.Entitlement{
+				ID:               "ent_summary_" + string(tt.resetPeriod),
+				EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
 				EntityID:         s.testData.plan.ID,
-				EntityType:       types.SubscriptionLineItemEntityTypePlan,
-				PlanDisplayName:  s.testData.plan.Name,
-				PriceID:          testPrice.ID,
-				PriceType:        testPrice.Type,
-				MeterID:          testMeter.ID,
-				MeterDisplayName: testMeter.Name,
-				DisplayName:      "Never Reset Test Line Item",
-				Quantity:         decimal.Zero,
-				Currency:         testSubscription.Currency,
-				BillingPeriod:    testSubscription.BillingPeriod,
-				InvoiceCadence:   types.InvoiceCadenceArrear,
-				StartDate:        tt.lineItemStart,
+				FeatureID:        feat.ID,
+				FeatureType:      types.FeatureTypeMetered,
+				IsEnabled:        true,
+				UsageLimit:       lo.ToPtr(tt.usageLimit),
+				UsageResetPeriod: tt.resetPeriod,
 				BaseModel:        types.GetDefaultBaseModel(ctx),
-			}
+			})
+			s.Require().NoError(err)
+			s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(ctx, tt.seed(s.testData.now)))
 
-			if tt.lineItemEnd != nil {
-				lineItem.EndDate = *tt.lineItemEnd
-			}
-
-			// Calculate expected usage periods for logging
-			lineItemPeriodStart := lineItem.GetPeriodStart(tt.periodStart)
-			lineItemPeriodEnd := lineItem.GetPeriodEnd(tt.periodEnd)
-
-			// Calculate expected totals for verification
-			totalUsage := decimal.Zero
-			for _, event := range tt.totalUsageEvents {
-				if (event.timestamp.After(tt.subscriptionStart) || event.timestamp.Equal(tt.subscriptionStart)) &&
-					(event.timestamp.Before(lineItemPeriodEnd) || event.timestamp.Equal(lineItemPeriodEnd)) {
-					totalUsage = totalUsage.Add(event.value)
-				}
-			}
-
-			previousUsage := decimal.Zero
-			for _, event := range tt.totalUsageEvents {
-				if (event.timestamp.After(tt.subscriptionStart) || event.timestamp.Equal(tt.subscriptionStart)) &&
-					(event.timestamp.Before(lineItemPeriodStart) || event.timestamp.Equal(lineItemPeriodStart)) {
-					previousUsage = previousUsage.Add(event.value)
-				}
-			}
-
-			// Call the function under test using the real event service
-			eventService := NewEventService(s.GetStores().EventRepo, s.GetStores().MeterRepo, s.GetPublisher(), s.GetLogger(), s.GetConfig(), nil, nil)
-
-			// Create mock events in the event store for our test data
-			for _, event := range tt.totalUsageEvents {
-				testEvent := &events.Event{
-					ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT),
-					TenantID:           types.GetTenantID(ctx),
-					EnvironmentID:      types.GetEnvironmentID(ctx),
-					ExternalCustomerID: s.testData.customer.ExternalID,
-					EventName:          testMeter.EventName,
-					Timestamp:          event.timestamp,
-					Properties: map[string]interface{}{
-						"value": event.value.InexactFloat64(),
-					},
-				}
-				s.NoError(s.GetStores().EventRepo.InsertEvent(ctx, testEvent))
-			}
-
-			s.T().Logf("DEBUG: Inserted %d events for meter %s, customer %s", len(tt.totalUsageEvents), testMeter.ID, s.testData.customer.ExternalID)
-
-			// Debug: Test the event service directly to see what it returns
-			totalUsageRequest := &dto.GetUsageByMeterRequest{
-				MeterID:            testMeter.ID,
-				PriceID:            testPrice.ID,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				StartTime:          tt.subscriptionStart,
-				EndTime:            lineItemPeriodEnd,
-			}
-			s.T().Logf("DEBUG: Total usage request - MeterID: %s, PriceID: %s, Customer: %s, Start: %s, End: %s",
-				totalUsageRequest.MeterID, totalUsageRequest.PriceID, totalUsageRequest.ExternalCustomerID,
-				totalUsageRequest.StartTime, totalUsageRequest.EndTime)
-			totalUsageResponse, err := eventService.GetUsageByMeter(ctx, totalUsageRequest)
-			s.NoError(err)
-
-			actualTotalUsage := decimal.Zero
-			for _, result := range totalUsageResponse.Results {
-				actualTotalUsage = actualTotalUsage.Add(result.Value)
-			}
-
-			previousUsageRequest := &dto.GetUsageByMeterRequest{
-				MeterID:            testMeter.ID,
-				PriceID:            testPrice.ID,
-				ExternalCustomerID: s.testData.customer.ExternalID,
-				StartTime:          tt.subscriptionStart,
-				EndTime:            lineItemPeriodStart,
-			}
-			previousUsageResponse, err := eventService.GetUsageByMeter(ctx, previousUsageRequest)
-			s.NoError(err)
-
-			actualPreviousUsage := decimal.Zero
-			for _, result := range previousUsageResponse.Results {
-				actualPreviousUsage = actualPreviousUsage.Add(result.Value)
-			}
-
-			s.T().Logf("DEBUG: Event service returned - Total: %s, Previous: %s", actualTotalUsage, actualPreviousUsage)
-
-			var result decimal.Decimal
-
-			if tt.shouldSkip {
-				s.NoError(err)
-				s.True(result.Equal(decimal.Zero), "Should return zero for skipped line item")
-				s.T().Logf("✅ %s: Correctly skipped inactive line item", tt.name)
-				return
-			}
-
-			s.NoError(err, "Should not error for %s", tt.name)
-			s.True(tt.expectedBillableQuantity.Equal(result),
-				"Expected billable quantity %s, got %s for %s", tt.expectedBillableQuantity, result, tt.name)
-
-			s.T().Logf("✅ %s: %s", tt.name, tt.description)
-			s.T().Logf("   Subscription start: %s", tt.subscriptionStart.Format("2006-01-02"))
-			s.T().Logf("   Line item period: %s to %s", lineItemPeriodStart.Format("2006-01-02"), lineItemPeriodEnd.Format("2006-01-02"))
-			s.T().Logf("   Total usage: %s, Previous usage: %s", totalUsage, previousUsage)
-			s.T().Logf("   Usage allowed: %s, Billable quantity: %s", tt.usageAllowed, result)
+			summary, err := s.service.GetCustomerUsageSummary(ctx, s.testData.customer.ID, &dto.GetCustomerUsageSummaryRequest{})
+			s.Require().NoError(err)
+			s.Require().Len(summary.Features, 1)
+			s.True(tt.wantUsage.Equal(summary.Features[0].CurrentUsage), "want %s, got %s", tt.wantUsage, summary.Features[0].CurrentUsage)
 		})
+	}
+}
+
+func (s *BillingServiceSuite) meterUsageRow(m *meter.Meter, ts time.Time, qty decimal.Decimal) *events.MeterUsage {
+	id := s.GetUUID()
+	return &events.MeterUsage{
+		Event: events.Event{
+			ID:                 id,
+			TenantID:           s.testData.subscription.TenantID,
+			EnvironmentID:      s.testData.subscription.EnvironmentID,
+			EventName:          m.EventName,
+			ExternalCustomerID: s.testData.customer.ExternalID,
+			CustomerID:         s.testData.customer.ID,
+			Timestamp:          ts,
+			IngestedAt:         ts,
+		},
+		MeterID:    m.ID,
+		QtyTotal:   qty,
+		UniqueHash: fmt.Sprintf("%s:%s", m.EventName, id),
 	}
 }
 

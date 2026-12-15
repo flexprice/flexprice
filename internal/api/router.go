@@ -557,7 +557,6 @@ func NewRouter(
 			invoices.POST("/:id/compute", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.ComputeInvoice)
 			invoices.POST("/:id/void", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.VoidInvoice)
 			invoices.POST("/preview", observe(types.EntityInvoice), handlers.Invoice.GetPreviewInvoice)
-			invoices.POST("/internal/preview", observe(types.EntityInvoice), handlers.Invoice.GetInternalPreviewInvoice)
 			invoices.PUT("/:id/payment", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.UpdatePaymentStatus)
 			invoices.POST("/:id/payment/attempt", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.AttemptPayment)
 			invoices.GET("/:id/pdf", observe(types.EntityInvoice), handlers.Invoice.GetInvoicePDF)

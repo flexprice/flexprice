@@ -6,14 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
-
-	"github.com/flexprice/flexprice/internal/clock"
-
-	"github.com/samber/lo"
-	"github.com/shopspring/decimal"
-	"github.com/sourcegraph/conc/pool"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
@@ -24,8 +17,9 @@ import (
 	"github.com/flexprice/flexprice/internal/kafka"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/publisher"
-	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 )
 
 type EventService interface {
@@ -33,9 +27,6 @@ type EventService interface {
 	BulkCreateEvents(ctx context.Context, createEventRequest *dto.BulkIngestEventRequest) error
 	GetUsage(ctx context.Context, getUsageRequest *dto.GetUsageRequest) (*events.AggregationResult, error)
 	GetUsageByMeter(ctx context.Context, getUsageByMeterRequest *dto.GetUsageByMeterRequest) (*events.AggregationResult, error)
-	BulkGetUsageByMeter(ctx context.Context, req []*dto.GetUsageByMeterRequest) (map[string]*events.AggregationResult, error)
-	// BulkGetUsageByMeterSync fetches each meter sequentially; any failure returns (nil, err) with no partial map.
-	BulkGetUsageByMeterSync(ctx context.Context, req []*dto.GetUsageByMeterRequest) (map[string]*events.AggregationResult, error)
 	GetEvents(ctx context.Context, req *dto.GetEventsRequest) (*dto.GetEventsResponse, error)
 	GetMonitoringData(ctx context.Context, req *dto.GetMonitoringDataRequest) (*dto.GetMonitoringDataResponse, error)
 }
@@ -46,7 +37,6 @@ type eventService struct {
 	publisher      publisher.EventPublisher
 	logger         *logger.Logger
 	config         *config.Configuration
-	tracingSvc     *tracing.Service
 	deletionWindow EventDeletionWindowService
 }
 
@@ -56,7 +46,6 @@ func NewEventService(
 	publisher publisher.EventPublisher,
 	logger *logger.Logger,
 	config *config.Configuration,
-	tracingSvc *tracing.Service,
 	deletionWindow EventDeletionWindowService,
 ) EventService {
 	return &eventService{
@@ -65,7 +54,6 @@ func NewEventService(
 		publisher:      publisher,
 		logger:         logger,
 		config:         config,
-		tracingSvc:     tracingSvc,
 		deletionWindow: deletionWindow,
 	}
 }
@@ -280,277 +268,6 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 		return s.combineResults(historicUsage, usage, m), nil
 	}
 	return usage, nil
-}
-
-// BulkGetUsageByMeter gets usage for multiple meters in parallel using the conc library
-func (s *eventService) BulkGetUsageByMeter(ctx context.Context, req []*dto.GetUsageByMeterRequest) (map[string]*events.AggregationResult, error) {
-	if len(req) == 0 {
-		return make(map[string]*events.AggregationResult), nil
-	}
-	sentrySvc := s.tracingSvc
-
-	// Get configuration values or use defaults
-	// Reduced max workers and batch size to reduce ClickHouse CPU load
-	maxWorkers := 3
-	batchSize := 10
-	timeoutDuration := 10000 * time.Millisecond // Increased from 3s to 10s per meter
-	sleepBetweenBatches := 5 * time.Millisecond // 5ms sleep between batches
-
-	// Log the configuration being used
-	s.logger.With(
-		"max_workers", maxWorkers,
-		"batch_size", batchSize,
-		"per_meter_timeout_ms", timeoutDuration.Milliseconds(),
-		"sleep_between_batches_ms", sleepBetweenBatches.Milliseconds(),
-		"request_count", len(req),
-	).Info("starting parallel meter usage processing")
-
-	// Create result map with mutex for safe concurrent access
-	results := make(map[string]*events.AggregationResult)
-	var resultsMu sync.Mutex
-
-	// Track which meters succeeded and which failed
-	successCount := 0
-	failureCount := 0
-	var countMu sync.Mutex
-
-	// Process requests in batches with sleep between batches to reduce ClickHouse load
-	for batchStart := 0; batchStart < len(req); batchStart += batchSize {
-		batchEnd := batchStart + batchSize
-		if batchEnd > len(req) {
-			batchEnd = len(req)
-		}
-		batch := req[batchStart:batchEnd]
-
-		s.logger.With(
-			"batch_start", batchStart,
-			"batch_end", batchEnd,
-			"batch_size", len(batch),
-		).Debug("processing meter batch")
-
-		// Create a pool with maximum concurrency and error handling for this batch
-		p := pool.New().
-			WithContext(ctx).
-			WithMaxGoroutines(maxWorkers)
-
-		// Process each meter request in this batch in parallel
-		for i, r := range batch {
-			r := r // Capture for goroutine
-			meterIdx := batchStart + i
-			meterID := r.MeterID
-
-			p.Go(func(ctx context.Context) error {
-				// For Sentry, follow concurrency best practices
-				// 1. Clone the hub for this goroutine
-				// 2. Create a transaction specifically for this meter
-
-				// Create a new transaction for this specific meter
-				var meterSpanFinisher *tracing.SpanFinisher
-
-				// Create a description for this operation that includes meter details
-				operationName := "BulkGetUsageByMeter"
-				params := map[string]interface{}{
-					"meter_id":    meterID,
-					"meter_index": meterIdx,
-				}
-
-				// Start a repository span for this meter operation
-				span, spanCtx := sentrySvc.StartRepositorySpan(ctx, "clickhouse", "GetUsageByMeter", operationName, params)
-				if span != nil {
-					ctx = spanCtx
-					meterSpanFinisher = &tracing.SpanFinisher{Span: span}
-					defer meterSpanFinisher.Finish()
-				}
-
-				// Check if context is already canceled before making the request
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-
-				// Record the start time for this meter
-				processingStart := clock.Mono()
-
-				// Create a timeout context for this specific request
-				reqCtx, reqCancel := context.WithTimeout(ctx, timeoutDuration)
-				defer reqCancel()
-
-				s.logger.With(
-					"meter_id", meterID,
-					"price_id", r.PriceID,
-					"meter_index", meterIdx,
-				).Debug("starting meter usage request")
-
-				result, err := s.GetUsageByMeter(reqCtx, r)
-
-				// Record processing time
-				processingDuration := time.Since(processingStart)
-
-				if err != nil {
-					// Track failure count
-					countMu.Lock()
-					failureCount++
-					countMu.Unlock()
-
-					s.logger.Info(ctx, "failed to get meter usage",
-						"meter_id", meterID,
-						"price_id", r.PriceID,
-						"meter_index", meterIdx,
-						"error", err,
-						"processing_time_ms", processingDuration.Milliseconds(),
-					)
-
-					// Record the exception (SigNoz Exceptions tab) if observability is enabled
-					if sentrySvc != nil && sentrySvc.IsEnabled() {
-						sentrySvc.CaptureException(ctx, err)
-
-						// Add breadcrumb about the failure
-						sentrySvc.AddBreadcrumb(ctx, "meter_error", fmt.Sprintf("Failed to get usage for meter %s", meterID), map[string]interface{}{
-							"meter_id": meterID,
-							"price_id": r.PriceID,
-							"error":    err.Error(),
-						})
-					}
-
-					return err
-				}
-
-				// Safely store result in map
-				resultsMu.Lock()
-				results[r.PriceID] = result
-				resultsMu.Unlock()
-
-				countMu.Lock()
-				successCount++
-				countMu.Unlock()
-
-				s.logger.With(
-					"meter_id", meterID,
-					"price_id", result.PriceID,
-					"meter_index", meterIdx,
-					"processing_time_ms", processingDuration.Milliseconds(),
-				).Debug("completed meter usage request")
-
-				return nil
-			})
-		}
-
-		// Wait for this batch to complete
-		err := p.Wait()
-		if err != nil {
-			s.logger.Info(ctx, "batch processing failed",
-				"batch_start", batchStart,
-				"batch_end", batchEnd,
-				"error", err,
-			)
-			// Continue to process remaining batches even if one fails
-		}
-
-		// Add sleep between batches to reduce ClickHouse CPU load (except after last batch)
-		if batchEnd < len(req) {
-			s.logger.With(
-				"sleep_ms", sleepBetweenBatches.Milliseconds(),
-			).Debug("sleeping between batches")
-			time.Sleep(sleepBetweenBatches)
-		}
-	}
-
-	// Log statistics about the operation
-	s.logger.With(
-		"success_count", successCount,
-		"failure_count", failureCount,
-		"total_meters", len(req),
-	).Debug("completed parallel meter usage processing")
-
-	// If any meters failed, return error
-	if failureCount > 0 {
-		return results, fmt.Errorf("one or more meter usage requests failed: %d out of %d meters failed", failureCount, len(req))
-	}
-
-	return results, nil
-}
-
-// BulkGetUsageByMeterSync fetches usage for each meter in order, one at a time.
-// On any error (including context cancellation or per-meter timeout), it returns (nil, err) with no partial results.
-func (s *eventService) BulkGetUsageByMeterSync(ctx context.Context, req []*dto.GetUsageByMeterRequest) (map[string]*events.AggregationResult, error) {
-	if len(req) == 0 {
-		return make(map[string]*events.AggregationResult), nil
-	}
-
-	sentrySvc := s.tracingSvc
-	timeoutDuration := 10 * time.Second
-
-	s.logger.With(
-		"per_meter_timeout_ms", timeoutDuration.Milliseconds(),
-		"request_count", len(req),
-	).Info("starting sequential meter usage processing")
-
-	results := make(map[string]*events.AggregationResult, len(req))
-
-	for i, r := range req {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-
-		meterID := r.MeterID
-		params := map[string]interface{}{
-			"meter_id":    meterID,
-			"meter_index": i,
-		}
-
-		span, spanCtx := sentrySvc.StartRepositorySpan(ctx, "clickhouse", "GetUsageByMeter", "BulkGetUsageByMeterSync", params)
-		callCtx := ctx
-		var spanFinisher *tracing.SpanFinisher
-		if span != nil {
-			callCtx = spanCtx
-			spanFinisher = &tracing.SpanFinisher{Span: span}
-		}
-
-		processingStart := clock.Mono()
-		reqCtx, reqCancel := context.WithTimeout(callCtx, timeoutDuration)
-		result, err := s.GetUsageByMeter(reqCtx, r)
-		reqCancel()
-		processingDuration := time.Since(processingStart)
-
-		if spanFinisher != nil {
-			spanFinisher.Finish()
-		}
-
-		if err != nil {
-			s.logger.Info(ctx, "failed to get meter usage",
-				"meter_id", meterID,
-				"price_id", r.PriceID,
-				"meter_index", i,
-				"error", err,
-				"processing_time_ms", processingDuration.Milliseconds(),
-			)
-
-			if sentrySvc != nil && sentrySvc.IsEnabled() {
-				sentrySvc.CaptureException(ctx, err)
-				sentrySvc.AddBreadcrumb(ctx, "meter_error", fmt.Sprintf("Failed to get usage for meter %s", meterID), map[string]interface{}{
-					"meter_id": meterID,
-					"price_id": r.PriceID,
-					"error":    err.Error(),
-				})
-			}
-
-			return nil, fmt.Errorf("get usage by meter index %d price_id %s meter_id %s: %w", i, r.PriceID, r.MeterID, err)
-		}
-
-		results[r.PriceID] = result
-
-		s.logger.With(
-			"meter_id", meterID,
-			"price_id", result.PriceID,
-			"meter_index", i,
-			"processing_time_ms", processingDuration.Milliseconds(),
-		).Debug("completed meter usage request")
-	}
-
-	s.logger.With(
-		"total_meters", len(req),
-	).Debug("completed sequential meter usage processing")
-
-	return results, nil
 }
 
 func (s *eventService) combineResults(historicUsage, currentUsage *events.AggregationResult, m *meter.Meter) *events.AggregationResult {

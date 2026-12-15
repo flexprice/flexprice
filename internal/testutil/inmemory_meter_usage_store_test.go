@@ -322,3 +322,63 @@ func TestGroupedMultiMeterUsesRequestedAggregation(t *testing.T) {
 		})
 	}
 }
+
+func TestInMemoryMeterUsageStore_GetDistinctExternalCustomerIDs(t *testing.T) {
+	start := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 5, 2, 0, 0, 0, 0, time.UTC)
+
+	store := NewInMemoryMeterUsageStore()
+	require.NoError(t, store.BulkInsertMeterUsage(context.Background(), []*events.MeterUsage{
+		{Event: events.Event{ID: "1", TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "cust_a", Timestamp: start}},
+		{Event: events.Event{ID: "2", TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "cust_a", Timestamp: start.Add(time.Hour)}},
+		{Event: events.Event{ID: "3", TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "cust_b", Timestamp: end.Add(-time.Second)}},
+		{Event: events.Event{ID: "4", TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "cust_at_end", Timestamp: end}},
+		{Event: events.Event{ID: "5", TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "cust_before", Timestamp: start.Add(-time.Second)}},
+		{Event: events.Event{ID: "6", TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "", Timestamp: start.Add(time.Minute)}},
+		{Event: events.Event{ID: "7", TenantID: "t2", EnvironmentID: "e1", ExternalCustomerID: "cust_other_tenant", Timestamp: start.Add(time.Minute)}},
+		{Event: events.Event{ID: "8", TenantID: "t1", EnvironmentID: "e2", ExternalCustomerID: "cust_other_env", Timestamp: start.Add(time.Minute)}},
+	}))
+
+	tests := []struct {
+		name  string
+		tID   string
+		envID string
+		from  time.Time
+		to    time.Time
+		want  []string
+	}{
+		{
+			name:  "tenant and env scoped half-open window deduplicates and omits empty",
+			tID:   "t1",
+			envID: "e1",
+			from:  start,
+			to:    end,
+			want:  []string{"cust_a", "cust_b"},
+		},
+		{
+			name:  "other tenant sees only its own customer",
+			tID:   "t2",
+			envID: "e1",
+			from:  start,
+			to:    end,
+			want:  []string{"cust_other_tenant"},
+		},
+		{
+			name:  "other environment sees only its own customer",
+			tID:   "t1",
+			envID: "e2",
+			from:  start,
+			to:    end,
+			want:  []string{"cust_other_env"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tt.tID), tt.envID)
+			got, err := store.GetDistinctExternalCustomerIDs(ctx, tt.from, tt.to)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

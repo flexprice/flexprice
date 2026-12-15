@@ -108,7 +108,6 @@ type ServiceParams struct {
 	AuthRepo                     auth.Repository
 	UserRepo                     user.Repository
 	EventRepo                    events.Repository
-	ProcessedEventRepo           events.ProcessedEventRepository
 	RawEventRepo                 events.RawEventRepository
 	MeterUsageRepo               events.MeterUsageRepository
 	UsageAnalyticsRepo           usageanalytics.Repository
@@ -242,7 +241,6 @@ func NewServiceParams(
 	authRepo auth.Repository,
 	userRepo user.Repository,
 	eventRepo events.Repository,
-	processedEventRepo events.ProcessedEventRepository,
 	rawEventRepo events.RawEventRepository,
 	meterUsageRepo events.MeterUsageRepository,
 	usageAnalyticsRepo usageanalytics.Repository,
@@ -346,7 +344,6 @@ func NewServiceParams(
 		AuthRepo:                     authRepo,
 		UserRepo:                     userRepo,
 		EventRepo:                    eventRepo,
-		ProcessedEventRepo:           processedEventRepo,
 		RawEventRepo:                 rawEventRepo,
 		MeterUsageRepo:               meterUsageRepo,
 		UsageAnalyticsRepo:           usageAnalyticsRepo,
