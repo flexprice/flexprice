@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/domain/payment"
 	"math"
 	"sort"
 	"strconv"
@@ -20,6 +19,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/payment"
 	pdf "github.com/flexprice/flexprice/internal/domain/pdf"
 	domainPrice "github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -699,8 +699,9 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 	}
 
 	// check if the sub is of type inherited and if so, skip computation
+	var sub *subscription.Subscription
 	if inv.SubscriptionID != nil {
-		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
+		sub, err = s.SubRepo.Get(ctx, *inv.SubscriptionID)
 		if err != nil {
 			return nil, false, err
 		}
@@ -712,23 +713,19 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 
 	// 2. Compute the request OUTSIDE the lock (expensive for subscription invoices).
 	computationStartedAt := clock.Now()
-	var applyReq *dto.InvoiceComputeRequest
+	applyReq := req
 	var periodLineItems []*subscription.SubscriptionLineItem
 
-	if inv.InvoiceType == types.InvoiceTypeSubscription && inv.SubscriptionID != nil && !renewalComputationClosed(inv) {
-		// Subscription: compute line items from billing service
-		if inv.PeriodStart == nil || inv.PeriodEnd == nil {
-			return nil, false, ierr.NewError("subscription invoice missing period dates").
-				WithHint("PeriodStart and PeriodEnd are required for subscription invoices").
-				WithReportableDetails(map[string]interface{}{
-					"invoice_id": inv.ID,
-				}).
-				Mark(ierr.ErrValidation)
-		}
-		sub, err := s.SubRepo.Get(ctx, *inv.SubscriptionID)
-		if err != nil {
-			return nil, false, err
-		}
+	computeSubscription := inv.InvoiceType == types.InvoiceTypeSubscription && sub != nil && !renewalComputationClosed(inv)
+	if computeSubscription && (inv.PeriodStart == nil || inv.PeriodEnd == nil) {
+		return nil, false, ierr.NewError("subscription invoice missing period dates").
+			WithHint("PeriodStart and PeriodEnd are required for subscription invoices").
+			WithReportableDetails(map[string]interface{}{
+				"invoice_id": inv.ID,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+	if computeSubscription {
 		refPoint := subscriptionReferencePoint(types.InvoiceBillingReason(inv.BillingReason))
 		if req != nil && req.ProrationBehavior != nil {
 			sub.ProrationBehavior = *req.ProrationBehavior
@@ -749,9 +746,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		}
 
 		if req != nil {
-			if req.OpeningInvoiceAdjustmentAmount != nil {
-				params.OpeningInvoiceAdjustmentAmount = req.OpeningInvoiceAdjustmentAmount
-			}
+			params.OpeningInvoiceAdjustmentAmount = req.OpeningInvoiceAdjustmentAmount
 		}
 		subInvReq, err := billingService.PrepareSubscriptionInvoiceRequest(ctx, params)
 		if err != nil {
@@ -769,9 +764,6 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		computeReq := subInvReq.ToComputeRequest()
 		applyReq = &computeReq
 		applyReq.OpeningInvoiceAdjustmentAmount = params.OpeningInvoiceAdjustmentAmount
-	} else if req != nil {
-		// One-off or credit: line items and amounts come from the caller's request
-		applyReq = req
 	}
 
 	// 3. Take the lock — only for DB writes (line items, credits, coupons, taxes, status update).

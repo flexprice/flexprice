@@ -6032,8 +6032,7 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 		return nil
 	}
 
-	isCycle := reason == types.InvoiceBillingReasonSubscriptionCycle
-	isRecurring := isCycle || reason == types.InvoiceBillingReasonSubscriptionRenewal
+	isRecurring := reason == types.InvoiceBillingReasonSubscriptionCycle || reason == types.InvoiceBillingReasonSubscriptionRenewal
 	if isRecurring {
 		ctx = types.WithForceWriter(ctx)
 	}
@@ -6043,33 +6042,32 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 	}
 
 	// Renewals only gate payment-gated subscriptions; the grants cron applies everyone else's.
-	if isRecurring {
-		if !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
-			return nil
+	if isRecurring && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
+		return nil
+	}
+	now := clock.Now()
+	switch reason {
+	case types.InvoiceBillingReasonSubscriptionCycle:
+		covered, err := s.cycleHasRenewal(ctx, sub, inv)
+		if err != nil || covered {
+			return err
 		}
-		now := clock.Now()
-		if isCycle {
-			covered, err := s.cycleHasRenewal(ctx, sub, inv)
-			if err != nil || covered {
-				return err
-			}
-		} else if inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart) ||
+	case types.InvoiceBillingReasonSubscriptionRenewal:
+		if inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart) ||
 			(inv.PeriodStart.Before(sub.CurrentPeriodStart) && (inv.DueDate == nil || inv.DueDate.After(now))) {
 			return nil
 		}
-		if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete {
+	case types.InvoiceBillingReasonSubscriptionTrialEnd:
+		return s.completeTrialConversionToActive(ctx, sub)
+	}
+
+	if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete {
+		if isRecurring {
 			blocked, err := s.hasRenewalPastGrace(ctx, sub, now)
 			if err != nil || blocked {
 				return err
 			}
 		}
-	}
-
-	if reason == types.InvoiceBillingReasonSubscriptionTrialEnd {
-		return s.completeTrialConversionToActive(ctx, sub)
-	}
-
-	if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete {
 		return s.activateIncompleteSubscription(ctx, sub)
 	}
 

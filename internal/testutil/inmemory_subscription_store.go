@@ -753,7 +753,7 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 		}
 		if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) &&
 			inv.PeriodStart != nil && inv.LastComputedAt != nil &&
-			lo.Contains([]types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusFinalized, types.InvoiceStatusVoided}, inv.InvoiceStatus) {
+			inv.InvoiceStatus != types.InvoiceStatusSkipped {
 			computedRenewals[*inv.SubscriptionID] = append(computedRenewals[*inv.SubscriptionID], *inv.PeriodStart)
 		}
 		if inv.DueDate == nil ||
@@ -780,15 +780,21 @@ func (s *InMemorySubscriptionStore) MarkOverdueGatedSubscriptionsIncomplete(ctx 
 			continue
 		}
 		windowStart := asOf.AddDate(0, 0, -s.graceDays(ctx, sub, graceDays))
-		if !lo.ContainsBy(dueInvoices[sub.ID], func(inv *invoice.Invoice) bool {
+		overdue := false
+		for _, inv := range dueInvoices[sub.ID] {
 			if inv.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) {
-				return inv.PeriodStart != nil && !inv.PeriodStart.After(sub.CurrentPeriodStart) &&
+				overdue = inv.PeriodStart != nil && !inv.PeriodStart.After(sub.CurrentPeriodStart) &&
 					inv.DueDate.Before(windowStart)
+			} else {
+				overdue = inv.DueDate.After(windowStart) && !lo.ContainsBy(computedRenewals[sub.ID], func(start time.Time) bool {
+					return start.Equal(sub.CurrentPeriodStart) || (inv.PeriodEnd != nil && start.Equal(*inv.PeriodEnd))
+				})
 			}
-			return inv.DueDate.After(windowStart) && !lo.ContainsBy(computedRenewals[sub.ID], func(start time.Time) bool {
-				return start.Equal(sub.CurrentPeriodStart) || (inv.PeriodEnd != nil && start.Equal(*inv.PeriodEnd))
-			})
-		}) {
+			if overdue {
+				break
+			}
+		}
+		if !overdue {
 			continue
 		}
 		updated := *sub
