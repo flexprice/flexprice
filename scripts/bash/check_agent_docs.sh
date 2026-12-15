@@ -14,7 +14,9 @@ agent_docs() {
   git ls-files '*AGENTS.md' 'AGENTS.md' '.agents/skills/*/SKILL.md'
 }
 
-top_dirs='cmd|internal|ent|docs|tools|scripts|api|migrations|\.github|\.agents|\.claude|\.cursor|integration-testing-suite'
+# Every tracked top-level directory, so a reference under any of them is
+# checked and a new directory needs no edit here.
+top_dirs=$(git ls-files | awk -F/ 'NF > 1 { print $1 }' | sort -u | sed 's/\./\\./g' | paste -sd '|' -)
 file_exts='go|md|mdc|sql|yaml|yml|json|sh|toml|mod|sum|local|example'
 
 # expand_braces prints every combination of the {a,b} groups in a path, or the
