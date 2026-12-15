@@ -2,10 +2,11 @@ package service
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/clock"
 	"reflect"
 	"slices"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
