@@ -448,7 +448,7 @@ func (s *SubscriptionChangeV2Suite) TestExecute_MarkupCarriesToTargetPlan() {
 	billed, err := s.GetStores().PriceRepo.Get(ctx, usage.PriceID)
 	s.Require().NoError(err)
 	s.Equal(types.PRICE_ENTITY_TYPE_SUBSCRIPTION, billed.EntityType)
-	s.Equal(target.ID, billed.MarkupSourcePriceID)
+	s.Equal(target.ID, billed.OverriddenPriceID)
 	s.Equal("1.25", billed.Amount.String())
 	s.Equal("25", s.currentSub().MarkupPercent.String())
 }
