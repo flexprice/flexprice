@@ -158,7 +158,9 @@ func TestUpdateTenantStatus_EnvCreationRaceTreatedAsDone(t *testing.T) {
 }
 
 func TestUpdateTenantStatus_BoundCredentialStillProvisionsProduction(t *testing.T) {
-	s, d := newTestService(newFakeClient())
+	fc := newFakeClient()
+	fc.subs["us:t1"] = activeSub
+	s, d := newTestService(fc)
 	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
 	tn, err := d.tenants.GetByID(context.Background(), "t1")
 	require.NoError(t, err)
