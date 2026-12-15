@@ -29654,6 +29654,9 @@
             "type": "string",
             "description": "-> services.report's metricName (always \"{service_name}/usage_fee\")"
           },
+          "metric_value_type": {
+            "$ref": "#/components/schemas/types.GCPMetricValueType"
+          },
           "service_name": {
             "type": "string",
             "description": "-> services.report URL's service_name; identifies the product"
@@ -41170,14 +41173,14 @@
           }
         },
         "enum": [
-          "7200000000000",
+          "604800000000000",
           "3600000000000",
-          "604800000000000"
+          "7200000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
+          "CollectionsPaidWindow",
           "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -46943,6 +46946,18 @@
           }
         },
         "x-speakeasy-name-override": "ExportSourceConfig"
+      },
+      "types.GCPMetricValueType": {
+        "type": "string",
+        "enum": [
+          "INT64",
+          "DOUBLE"
+        ],
+        "x-enum-varnames": [
+          "GCPMetricValueTypeInt64",
+          "GCPMetricValueTypeDouble"
+        ],
+        "x-speakeasy-name-override": "GCPMetricValueType"
       },
       "types.InstrumentDetails": {
         "type": "object",

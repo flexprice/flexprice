@@ -5888,6 +5888,12 @@ definitions:
       metric_name:
         description: -> services.report's metricName (always "{service_name}/usage_fee")
         type: string
+      metric_value_type:
+        allOf:
+        - $ref: '#/definitions/types.GCPMetricValueType'
+        description: |-
+          MetricValueType must match the metric's value type in the product's service configuration.
+          Omitted means INT64. Stored on the plan mapping, so only the plan's first agreement sets it.
       service_name:
         description: -> services.report URL's service_name; identifies the product
         type: string
@@ -14505,9 +14511,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14515,9 +14521,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -18810,6 +18816,14 @@ definitions:
       view_id:
         type: string
     type: object
+  types.GCPMetricValueType:
+    enum:
+    - INT64
+    - DOUBLE
+    type: string
+    x-enum-varnames:
+    - GCPMetricValueTypeInt64
+    - GCPMetricValueTypeDouble
   types.InstrumentDetails:
     properties:
       bank:
