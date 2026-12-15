@@ -108,3 +108,9 @@ The daemon uses `fuse-overlayfs` with the containerd snapshotter off (`/etc/dock
 ## Knowledge graph
 
 When `graphify-out/graph.json` exists, `graphify query "<question>"`, `graphify path "<A>" "<B>"` and `graphify explain "<concept>"` answer codebase questions faster than browsing; `graphify update .` refreshes it after structural changes. Orientation docs: [REPO_MAP.md](../REPO_MAP.md), [ARCHITECTURE.md](../ARCHITECTURE.md), [FLOWS/](../FLOWS/).
+
+## Agent workflows
+
+The optional [Harness](https://github.com/flexprice/harness) backend profile provides architecture discovery, local setup, API testing, contract generation, verification and PR review. Run `./tools/install-skills.py --profile backend` from a Harness checkout and start a new session. The commands in this guide work independently.
+
+For context maintenance, run `python3 .context/sync/sync.py --check` with PyYAML installed. Use `--sync` only when updating the manifest. Inspect each scoped diff, correct stale instructions, and use `--advance --file <path>` only for reviewed files. Finish with `make check-agent-docs`.
