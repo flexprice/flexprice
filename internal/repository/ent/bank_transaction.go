@@ -519,13 +519,15 @@ func amountPredicate(amount domainBankTransaction.SearchAmount) predicate.BankTr
 	return banktransaction.And(banktransaction.AmountGTE(amount.From), banktransaction.AmountLT(*amount.To))
 }
 
-// paysInvoiceIn matches a line whose split pays one of invoiceIDs. A split stored with "lines": null pays none.
+// searchesCustomer matches a line whose customer's name or external id contains search.
 func searchesCustomer(ctx context.Context, search string) predicate.BankTransaction {
 	return func(s *entsql.Selector) {
 		s.Where(entsql.In(s.C(banktransaction.FieldCustomerID), searchedCustomerIDs(ctx, search)))
 	}
 }
 
+// paysSearchedInvoice matches a line whose split pays an invoice whose number contains search. A split stored with
+// "lines": null pays none.
 func paysSearchedInvoice(ctx context.Context, search string) predicate.BankTransaction {
 	return func(s *entsql.Selector) {
 		invoices := searchedInvoiceIDs(ctx, search)
