@@ -3294,6 +3294,16 @@ func (s *WalletAutoTopupDirectSuite) TestUpdateWallet_EnableRequiresCompleteAuto
 			autoTopup: &types.AutoTopup{Enabled: new(false)},
 		},
 		{
+			name: "zero amount",
+			autoTopup: &types.AutoTopup{
+				Enabled:   new(true),
+				Threshold: new(decimal.NewFromInt(15)),
+				Amount:    new(decimal.Zero),
+				Invoicing: new(false),
+			},
+			wantErr: true,
+		},
+		{
 			name: "new config without invoicing",
 			autoTopup: &types.AutoTopup{
 				Enabled:   new(true),
