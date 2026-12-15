@@ -3897,7 +3897,14 @@ func (s *walletService) EvaluateAlertsForWallet(ctx context.Context, w *wallet.W
 		}
 	}
 
-	if autoTopupEnabled {
+	// Nested top-ups skip the locked re-read.
+	nestedOnCache := balance.IsCachedFallback && ctx.Value(autoTopupLockHeld{}) == w.ID
+	if nestedOnCache {
+		s.Logger.Info(ctx, "nested auto top-up balance fell back to cache, skipping",
+			"wallet_id", w.ID,
+		)
+	}
+	if autoTopupEnabled && !nestedOnCache {
 		autoTopupKey := ""
 		if autoTopupIdempotencySeed != "" {
 			autoTopupKey = autoTopupIdempotencySeed + "-topup-" + w.ID

@@ -3347,12 +3347,13 @@ func (s *WalletAutoTopupDirectSuite) TestDirect_Lock() {
 
 func (s *WalletAutoTopupDirectSuite) TestDirect_StaleBalanceRecheckedUnderLock() {
 	ctx := s.GetContext()
+	stale := *s.wallet
 	s.NoError(s.GetStores().WalletRepo.UpdateWalletBalance(ctx, s.wallet.ID, decimal.NewFromInt(80), decimal.NewFromInt(80)))
 
 	svc := *s.svc()
 	svc.Locker = s.GetLocker()
 
-	s.NoError(svc.triggerAutoTopup(ctx, s.wallet, decimal.NewFromInt(5), ""))
+	s.NoError(svc.triggerAutoTopup(ctx, &stale, decimal.NewFromInt(5), ""))
 	s.Equal(0, s.countCompletedAutoTopupTxns())
 }
 

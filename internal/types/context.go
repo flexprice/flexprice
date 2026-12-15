@@ -327,6 +327,8 @@ func WithoutDBTransaction(ctx context.Context) context.Context {
 	if ctx.Value(CtxDBTransaction) == nil {
 		return ctx
 	}
+	// Its activity collector may already be flushed.
+	ctx = context.WithValue(ctx, CtxTxStore, nil)
 	return context.WithValue(ctx, CtxDBTransaction, nil)
 }
 
