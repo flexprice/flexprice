@@ -54,17 +54,9 @@ usage within it is shown at $0 and no true-up is billed.
 | `internal/domain/billingterm` | Term and instalment models, `Expand` (terms → instalments), `NumberLabels` |
 | `internal/api/v1/commitment.go`, `internal/api/dto/commitment.go`, `internal/api/dto/billing_term.go` | HTTP handlers and request / response types |
 
-## 4. Environment setting and legacy commitments
+## 4. Legacy commitments
 
-First-class commitments default to enabled when the environment has no `commitments_v2` setting.
-Any stored `{"enabled":false}` disables preview and creation, including inline commitments. Check for
-old overrides before rollout. Upgrade all API, admin, consumer and worker instances before opting out.
-
-For environments without commitments, a super admin can send `PUT /v1/settings/commitments_v2` with
-`{"value":{"enabled":false}}`. Set `enabled` to `true` or delete the override to re-enable commitments.
-Other processes can cache the previous value for two minutes. Existing commitments continue to bill.
-
-Legacy (v1) commitment fields
+Commitments are on in every environment; the former `commitments_v2` setting is gone. Legacy (v1) commitment fields
 (`commitment_amount`, `commitment_duration`, `overage_factor` and `enable_true_up` on a subscription,
 `line_item_commitments`, and a line item's `commitment_*` fields) are deprecated but still accepted, so older clients
 keep working. They bill through the legacy path, next to v2 commitments on other lines. The two never price the same
@@ -291,12 +283,7 @@ Other flows call these inside their own transaction:
 | `checkLineAttach` | A usage line joining a scope with legacy commitment fields (`checkLegacyLineFields`) or a price that breaks the scope rules (`CheckPriceAttach`) | line add / update (`subscription_line_item.go`), quantity change, line-item modification, addon attach |
 | `CheckPriceAttach` | A price whose meter, bucket size or overage disagrees with the commitments it joins (`checkPriceFits`, `checkCoveringCommitmentsAgree`) | the above, and line create in `subscription_line_item.go` |
 | `checkLineDetach` | Ending a line when an active binding commitment would be left with a gap in coverage (`coverageGap`) | line end / delete, line-item modification, addon detach |
-| `createPriceSyncLine` | Inserts the usage line under the commitments lock and logs and skips a violating price | `plan.go` (v1 and v2 sync), `addon.go` |
-
-Both plan sync versions read `commitments_v2` once before the sync loop. When disabled, they bulk-insert usage
-lines. Each batch checks for published commitments under a lock that blocks concurrent commitment creation.
-If any exist, including terminated commitments, the batch fails before writing. Re-enable commitments and
-retry after the settings cache expires.
+| `createPriceSyncLine` | Plan sync uses this for usage lines when the environment has published commitments at sync start. Otherwise it inserts in bulk. Addon sync always checks usage lines. A violating price is logged and skipped | `plan.go` (v1 and v2 sync), `addon.go` |
 
 ## 9. Billing terms and instalments
 

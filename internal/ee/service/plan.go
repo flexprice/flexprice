@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	domainCreditGrant "github.com/flexprice/flexprice/internal/domain/creditgrant"
 	domainEntitlement "github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/plan"
@@ -432,8 +433,7 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 		return nil, err
 	}
 
-	commitments := newCommitmentService(s.ServiceParams)
-	commitmentsOn, err := commitments.isEnabled(ctx)
+	commitmentCount, err := s.CommitmentRepo.Count(types.WithForceWriter(ctx), commitment.NewNoLimitFilter())
 	if err != nil {
 		return nil, err
 	}
@@ -542,7 +542,7 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 			lineItem := createPlanLineItem(ctx, sub, price, plan)
 			// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
 			// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
-			if commitmentsOn && price.Type == types.PRICE_TYPE_USAGE {
+			if commitmentCount > 0 && price.Type == types.PRICE_TYPE_USAGE {
 				created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 				if err != nil {
 					return nil, err
@@ -566,7 +566,7 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 				}
 				batch := lineItemsToCreate[i:end]
 
-				err = commitments.createPlanSyncBatch(ctx, batch)
+				err = s.SubscriptionLineItemRepo.CreateBulk(ctx, batch)
 				if err != nil {
 					s.Logger.Error(ctx, "failed to create plan line items in bulk batch",
 						"plan_id", planID,
@@ -662,8 +662,7 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 		}, nil
 	}
 
-	commitments := newCommitmentService(s.ServiceParams)
-	commitmentsOn, err := commitments.isEnabled(ctx)
+	commitmentCount, err := s.CommitmentRepo.Count(types.WithForceWriter(ctx), commitment.NewNoLimitFilter())
 	if err != nil {
 		return nil, err
 	}
@@ -748,7 +747,7 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 				lineItem := createPlanLineItem(ctx, sub, price, plan)
 				// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
 				// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
-				if commitmentsOn && price.Type == types.PRICE_TYPE_USAGE {
+				if commitmentCount > 0 && price.Type == types.PRICE_TYPE_USAGE {
 					created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 					if err != nil {
 						return nil, err
@@ -769,7 +768,7 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 			for i := 0; i < len(lineItems); i += bulkInsertBatchSize {
 				end := min(i+bulkInsertBatchSize, len(lineItems))
 				batch := lineItems[i:end]
-				if cerr := commitments.createPlanSyncBatch(ctx, batch); cerr != nil {
+				if cerr := s.SubscriptionLineItemRepo.CreateBulk(ctx, batch); cerr != nil {
 					s.Logger.Error(ctx, "failed to create plan line items in bulk batch (v2)",
 						"plan_id", planID,
 						"page", pageIteration,

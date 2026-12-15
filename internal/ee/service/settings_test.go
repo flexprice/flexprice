@@ -208,11 +208,6 @@ func partialUpdateCases() []partialUpdateCase {
 			want: map[string]string{"enabled": "true", "provider": string(types.TaxProviderStripe)},
 		},
 		{
-			key:      types.SettingKeyCommitmentsV2,
-			requests: []map[string]interface{}{{"enabled": false}, {}},
-			want:     map[string]string{"enabled": "false"},
-		},
-		{
 			key:      types.SettingKeyRevenueRecognitionConfig,
 			requests: []map[string]interface{}{{"enabled": true}},
 			want:     map[string]string{"enabled": "true"},
@@ -314,20 +309,6 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_BillingEntityConfigRejecte
 	_, err := s.update(s.service, s.GetContext(), types.SettingKeyBillingEntityConfig, map[string]interface{}{"mode": "single"})
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
-}
-
-func (s *SettingsServiceSuite) TestCommitmentsV2_DefaultAndStoredOverride() {
-	ctx := s.GetContext()
-	key := types.SettingKeyCommitmentsV2
-
-	current, err := s.service.GetSettingByKey(ctx, key)
-	s.Require().NoError(err)
-	s.Equal(true, current.Value["enabled"])
-
-	s.storeSetting(ctx, key, map[string]any{"enabled": false})
-	current, err = s.service.GetSettingByKey(ctx, key)
-	s.Require().NoError(err)
-	s.Equal(false, current.Value["enabled"])
 }
 
 // Validation still applies to the merged value: an invalid field sent on its

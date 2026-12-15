@@ -67,35 +67,6 @@ func newCommitmentService(params ServiceParams) *commitmentService {
 	return &commitmentService{ServiceParams: params}
 }
 
-func commitmentCreationLock(ctx context.Context) postgres.LockRequest {
-	return postgres.LockRequest{Key: "commitments_v2:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx)}
-}
-
-func (s *commitmentService) isEnabled(ctx context.Context) (bool, error) {
-	settings := NewSettingsService(s.ServiceParams).(*settingsService)
-	cfg, err := GetSetting[types.CommitmentsV2Config](settings, ctx, types.SettingKeyCommitmentsV2)
-	return cfg.Enabled, err
-}
-
-// A cached setting can outlive an override. Check once per batch and exclude
-// concurrent commitment creation until the insert commits.
-func (s *commitmentService) createPlanSyncBatch(ctx context.Context, batch []*subscription.SubscriptionLineItem) error {
-	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.DB.LockWithWait(txCtx, commitmentCreationLock(txCtx)); err != nil {
-			return ierr.WithError(err).WithHint("Failed to lock commitment creation").Mark(ierr.ErrInternal)
-		}
-
-		count, err := s.CommitmentRepo.Count(txCtx, commitment.NewNoLimitFilter())
-		if err != nil {
-			return err
-		}
-		if count > 0 {
-			return ierr.Validation("this environment has commitments and requires commitment checks")
-		}
-		return s.SubscriptionLineItemRepo.CreateBulk(txCtx, batch)
-	})
-}
-
 func (s *commitmentService) Preview(
 	ctx context.Context,
 	req dto.CreateCommitmentRequest,
@@ -147,9 +118,6 @@ func (s *commitmentService) create(
 	var created *dto.CommitmentResponse
 	var cc *commitmentContext
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.DB.LockSharedWithWait(txCtx, commitmentCreationLock(txCtx)); err != nil {
-			return ierr.WithError(err).WithHint("Failed to lock commitment creation").Mark(ierr.ErrInternal)
-		}
 		if err := s.lockSubscriptionCommitments(txCtx, req.SubscriptionID); err != nil {
 			return err
 		}
@@ -307,16 +275,6 @@ func (s *commitmentService) prepare(
 	req *dto.CreateCommitmentRequest,
 	opts commitmentCreateOptions,
 ) (*dto.CommitmentResponse, *commitmentContext, error) {
-	enabled, err := s.isEnabled(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !enabled {
-		return nil, nil, ierr.NewError("commitments are disabled for this environment").
-			WithHint("Enable commitments_v2 before creating commitments").
-			Mark(ierr.ErrInvalidOperation)
-	}
-
 	cc, err := s.loadCommitmentContext(ctx, req.SubscriptionID)
 	if err != nil {
 		return nil, nil, err
