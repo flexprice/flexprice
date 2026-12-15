@@ -1284,7 +1284,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 		return s.presignDelivered(ctx, t, scheduledTask, snapshots)
 	}
 
-	if s.isManagedRunFile(scheduledTask, bucket) {
+	if s.isManagedRunFile(ctx, scheduledTask, bucket, key) {
 		return s.presignManagedCopy(ctx, t, scheduledTask, bucket, key)
 	}
 
@@ -1316,7 +1316,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 			WithHint("Cannot generate download URL without job_config").
 			Mark(ierr.ErrValidation)
 	}
-	_, store, err := syncExport.ResolveDestinationStorage(ctx, s.StorageResolver, s.Config, conn, jobCfg)
+	ctx, store, err := syncExport.ResolveDestinationStorage(ctx, s.StorageResolver, s.Config, conn, jobCfg)
 	if err != nil {
 		if ierr.IsValidation(err) {
 			return "", err
@@ -1392,7 +1392,7 @@ func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *sc
 			return "", err
 		}
 
-		_, store, err := syncExport.ResolveDestinationStorage(ctx, s.StorageResolver, s.Config, conn, d.Destination.JobConfig(jobCfg))
+		destCtx, store, err := syncExport.ResolveDestinationStorage(ctx, s.StorageResolver, s.Config, conn, d.Destination.JobConfig(jobCfg))
 		if err != nil {
 			if ierr.IsValidation(err) {
 				return "", err
@@ -1403,11 +1403,11 @@ func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *sc
 				Mark(ierr.ErrInternal)
 		}
 
-		if err := s.requireObject(ctx, store, d.ObjectKey, t.ID, false); err != nil {
+		if err := s.requireObject(destCtx, store, d.ObjectKey, t.ID, false); err != nil {
 			return "", err
 		}
 
-		url, err := store.PresignGet(ctx, d.ObjectKey, 30*time.Minute)
+		url, err := store.PresignGet(destCtx, d.ObjectKey, 30*time.Minute)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to generate presigned URL", "error", err, "task_id", t.ID)
 			return "", ierr.WithError(err).
@@ -1422,13 +1422,17 @@ func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *sc
 		Mark(ierr.ErrNotFound)
 }
 
-// isManagedRunFile routes by file URL.
-func (s *taskService) isManagedRunFile(st *scheduledtask.ScheduledTask, bucket string) bool {
+// isManagedRunFile routes hosted-format keys in the platform bucket to the hosted copy.
+func (s *taskService) isManagedRunFile(ctx context.Context, st *scheduledtask.ScheduledTask, bucket, key string) bool {
 	if st.IsManagedCopy() {
 		return true
 	}
 	platform, err := s.StorageResolver.BucketConfigFor(storage.PurposeExport)
-	return err == nil && platform.Bucket != "" && bucket == platform.Bucket
+	if err != nil || platform.Bucket == "" || bucket != platform.Bucket {
+		return false
+	}
+	prefix := storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
+	return strings.HasPrefix(key, prefix)
 }
 
 // Presigns a Flexprice-bucket run file.

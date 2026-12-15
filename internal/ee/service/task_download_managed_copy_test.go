@@ -225,6 +225,36 @@ func (s *TaskServiceSuite) TestDownload_ConnectionPathUnchanged() {
 	require.Equal(t, "https://cust-bkt.store.test/some/run.csv", url)
 }
 
+func (s *TaskServiceSuite) TestDownload_ConnectionTaskPlatformBucketRouting() {
+	cases := []struct {
+		name         string
+		key          func(prefix string) string
+		wantPlatform int
+		wantConn     int
+	}{
+		{name: "legacy managed key stays on connection", key: func(string) string { return "tenant/env/run.csv" }, wantConn: 1},
+		{name: "hosted run key after switching connection", key: func(p string) string { return p + "sched_1/run.csv" }, wantPlatform: 1},
+	}
+	for _, tt := range cases {
+		s.Run(tt.name, func() {
+			id := "t_" + strings.ReplaceAll(tt.name, " ", "_")
+			st := &scheduledtask.ScheduledTask{
+				ID:           "sched_1",
+				ConnectionID: "conn_1",
+				JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "cust-bkt", Region: "us-east-1"}},
+			}
+			f := s.newDownloadFixture(st, exportTask(id, ""))
+			f.resolver.platformBkt = "platform-bkt"
+			s.setFileURL(f, id, "s3://platform-bkt/"+tt.key(f.prefix))
+
+			_, err := f.svc.GenerateDownloadURL(f.ctx, id)
+			s.Require().NoError(err)
+			s.Require().Equal(tt.wantPlatform, f.resolver.platformCall)
+			s.Require().Equal(tt.wantConn, f.resolver.connCall)
+		})
+	}
+}
+
 func (s *TaskServiceSuite) TestDownload_ManagedCopyRejectsNonExportAndMissingJobConfig() {
 	cases := map[string]func(*scheduledtask.ScheduledTask, *task.Task){
 		"import task":   func(_ *scheduledtask.ScheduledTask, tk *task.Task) { tk.TaskType = types.TaskTypeImport },
