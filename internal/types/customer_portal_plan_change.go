@@ -16,39 +16,42 @@ const (
 	PlanChangeTimingNotAllowed    PlanChangeTiming = "not_allowed"
 )
 
-func planChangeUpgradeTimings() []PlanChangeTiming {
-	return []PlanChangeTiming{
-		PlanChangeTimingNowProrated,
-		PlanChangeTimingNow,
-		PlanChangeTimingAtRenewal,
-		PlanChangeTimingNotAllowed,
-	}
-}
-
-func planChangeDowngradeTimings() []PlanChangeTiming {
-	return []PlanChangeTiming{
-		PlanChangeTimingNowWithCredit,
-		PlanChangeTimingAtRenewal,
-		PlanChangeTimingNotAllowed,
-	}
-}
-
-func planChangeSwitchTimings() []PlanChangeTiming {
-	return []PlanChangeTiming{
-		PlanChangeTimingNowProrated,
-		PlanChangeTimingAtRenewal,
-		PlanChangeTimingNotAllowed,
-	}
-}
-
-func planChangeExceptionTimings() []PlanChangeTiming {
-	return []PlanChangeTiming{
-		PlanChangeTimingNowProrated,
+func (t PlanChangeTiming) Validate() error {
+	switch t {
+	case PlanChangeTimingNowProrated,
 		PlanChangeTimingNow,
 		PlanChangeTimingNowWithCredit,
 		PlanChangeTimingAtRenewal,
-		PlanChangeTimingNotAllowed,
+		PlanChangeTimingNotAllowed:
+		return nil
 	}
+	return ierr.NewErrorf("invalid plan change timing %q", t).
+		WithHint("Timing must be one of now_prorated, now, now_with_credit, at_renewal or not_allowed").
+		Mark(ierr.ErrValidation)
+}
+
+func (t PlanChangeTiming) IsUpgradeTiming() bool {
+	switch t {
+	case PlanChangeTimingNowProrated, PlanChangeTimingNow, PlanChangeTimingAtRenewal, PlanChangeTimingNotAllowed:
+		return true
+	}
+	return false
+}
+
+func (t PlanChangeTiming) IsDowngradeTiming() bool {
+	switch t {
+	case PlanChangeTimingNowWithCredit, PlanChangeTimingAtRenewal, PlanChangeTimingNotAllowed:
+		return true
+	}
+	return false
+}
+
+func (t PlanChangeTiming) IsSwitchTiming() bool {
+	switch t {
+	case PlanChangeTimingNowProrated, PlanChangeTimingAtRenewal, PlanChangeTimingNotAllowed:
+		return true
+	}
+	return false
 }
 
 type ScheduledPlanChangePolicy string
@@ -80,7 +83,7 @@ func (p PlanSwitchAddonPolicy) Validate() error {
 }
 
 type CustomerPortalPlanChange struct {
-	Enabled              bool                                `json:"enabled"`
+	Enabled              *bool                               `json:"enabled" validate:"required"`
 	Plans                []CustomerPortalPlanOffer           `json:"plans" validate:"omitempty,dive"`
 	Upgrade              PlanChangeTiming                    `json:"upgrade" validate:"required"`
 	Downgrade            PlanChangeTiming                    `json:"downgrade" validate:"required"`
@@ -104,7 +107,7 @@ type CustomerPortalPlanChangeException struct {
 
 func DefaultCustomerPortalPlanChange() CustomerPortalPlanChange {
 	return CustomerPortalPlanChange{
-		Enabled:              false,
+		Enabled:              lo.ToPtr(false),
 		Plans:                []CustomerPortalPlanOffer{},
 		Upgrade:              PlanChangeTimingNowProrated,
 		Downgrade:            PlanChangeTimingAtRenewal,
@@ -125,15 +128,26 @@ func (c CustomerPortalPlanChange) Validate() error {
 		return err
 	}
 
-	if err := validateEnum("upgrade", c.Upgrade, planChangeUpgradeTimings()); err != nil {
-		return err
+	directionTimings := []struct {
+		field   string
+		timing  PlanChangeTiming
+		allowed bool
+	}{
+		{field: "upgrade", timing: c.Upgrade, allowed: c.Upgrade.IsUpgradeTiming()},
+		{field: "downgrade", timing: c.Downgrade, allowed: c.Downgrade.IsDowngradeTiming()},
+		{field: "switch", timing: c.Switch, allowed: c.Switch.IsSwitchTiming()},
 	}
-	if err := validateEnum("downgrade", c.Downgrade, planChangeDowngradeTimings()); err != nil {
-		return err
+	for _, d := range directionTimings {
+		if err := d.timing.Validate(); err != nil {
+			return err
+		}
+		if !d.allowed {
+			return ierr.NewErrorf("%s cannot be %q", d.field, d.timing).
+				WithHintf("Choose a timing that %s supports", d.field).
+				Mark(ierr.ErrValidation)
+		}
 	}
-	if err := validateEnum("switch", c.Switch, planChangeSwitchTimings()); err != nil {
-		return err
-	}
+
 	if err := c.OnScheduledChange.Validate(); err != nil {
 		return err
 	}
@@ -150,7 +164,7 @@ func (c CustomerPortalPlanChange) Validate() error {
 	}
 
 	for _, exception := range c.Exceptions {
-		if err := validateEnum("exceptions.rule", exception.Rule, planChangeExceptionTimings()); err != nil {
+		if err := exception.Rule.Validate(); err != nil {
 			return err
 		}
 		if !lo.Contains(planIDs, exception.FromPlanID) || !lo.Contains(planIDs, exception.ToPlanID) {

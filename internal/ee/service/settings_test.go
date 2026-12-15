@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -488,7 +489,7 @@ func (s *SettingsServiceSuite) TestCustomerPortalConfig_PlanChangeOffersOnlyExis
 			s.Require().NoError(err)
 			cfg, err := utils.ToStruct[types.CustomerPortalConfig](stored.Value)
 			s.Require().NoError(err)
-			s.True(cfg.PlanChange.Enabled)
+			s.True(lo.FromPtr(cfg.PlanChange.Enabled))
 			s.Equal(tt.planIDs, cfg.PlanChange.PlanIDs())
 		})
 	}

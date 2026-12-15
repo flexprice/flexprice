@@ -10,7 +10,7 @@ import (
 func TestCustomerPortalPlanChange_Validate(t *testing.T) {
 	withPlans := func(mutate func(c *CustomerPortalPlanChange)) CustomerPortalPlanChange {
 		c := DefaultCustomerPortalPlanChange()
-		c.Enabled = true
+		c.Enabled = lo.ToPtr(true)
 		c.Plans = []CustomerPortalPlanOffer{
 			{PlanID: "plan_starter", Tier: lo.ToPtr(1)},
 			{PlanID: "plan_pro", Tier: lo.ToPtr(2)},
@@ -52,6 +52,7 @@ func TestCustomerPortalPlanChange_Validate(t *testing.T) {
 		{name: "downgrade now prorated", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Downgrade = PlanChangeTimingNowProrated })},
 		{name: "switch now without proration", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Switch = PlanChangeTimingNow })},
 		{name: "missing upgrade", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Upgrade = "" })},
+		{name: "missing enabled", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Enabled = nil })},
 		{name: "missing allow cancel scheduled", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.AllowCancelScheduled = nil })},
 		{name: "unknown scheduled change policy", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.OnScheduledChange = "merge" })},
 		{name: "unknown addons policy", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.AddonsOnSwitch = "swap" })},
