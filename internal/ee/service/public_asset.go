@@ -63,6 +63,10 @@ func (s *publicAssetService) Get(ctx context.Context, req dto.PublicAssetRequest
 	if !ok {
 		return nil, ierr.NewError("asset not found").WithHint("Asset not found").Mark(ierr.ErrNotFound)
 	}
+	// Without an images bucket no asset can exist; a 404 keeps anonymous requests from raising server errors.
+	if _, err := s.StorageResolver.BucketConfigFor(storage.PurposePublicAsset); err != nil {
+		return nil, ierr.WithError(err).WithHint("Asset not found").Mark(ierr.ErrNotFound)
+	}
 
 	asset := &dto.PublicAsset{ContentType: "image/png", ETag: `"` + hash + `"`}
 	if ext == "jpg" {

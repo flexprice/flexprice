@@ -13,6 +13,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/auth"
+	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -642,10 +643,17 @@ func (s *customerPortalService) GetBranding(ctx context.Context) (*dto.PortalBra
 		return nil, err
 	}
 
-	brand, err := s.customerIssuerBranding(ctx, cust)
+	ctx = types.SetEnvironmentID(ctx, cust.EnvironmentID)
+	name, entity, err := s.customerIssuer(ctx, cust)
 	if err != nil {
-		s.Logger.Error(ctx, "branding lookup failed, rendering portal without it", "error", err, "customer_id", cust.ID)
-		return &dto.PortalBrandingResponse{Name: brand.Name()}, nil
+		s.Logger.Error(ctx, "issuer lookup failed, rendering portal without branding", "error", err, "customer_id", cust.ID)
+		return &dto.PortalBrandingResponse{}, nil
+	}
+
+	brand, err := issuerBranding(ctx, s.ServiceParams, name, entity, cust.EnvironmentID)
+	if err != nil {
+		s.Logger.Error(ctx, "branding lookup failed, rendering portal with the issuer name only", "error", err, "customer_id", cust.ID)
+		return &dto.PortalBrandingResponse{Name: name}, nil
 	}
 
 	return &dto.PortalBrandingResponse{
@@ -655,16 +663,19 @@ func (s *customerPortalService) GetBranding(ctx context.Context) (*dto.PortalBra
 	}, nil
 }
 
-// customerIssuerBranding is the name and image keys of the issuer that bills the customer.
-func (s *customerPortalService) customerIssuerBranding(ctx context.Context, cust *customer.Customer) (*issuerBrand, error) {
-	ctx = types.SetEnvironmentID(ctx, cust.EnvironmentID)
-
+// customerIssuer is the name of the issuer that bills the customer, and its billing entity when it has one.
+func (s *customerPortalService) customerIssuer(ctx context.Context, cust *customer.Customer) (string, *billingentity.BillingEntity, error) {
 	entity, err := NewBillingEntityService(s.ServiceParams).EffectiveEntity(ctx, cust)
 	if err != nil && !ierr.IsNotFound(err) {
-		return nil, err
+		return "", nil, err
 	}
-	if entity == nil {
-		return tenantIssuerBranding(ctx, s.ServiceParams, cust.EnvironmentID)
+	if entity != nil {
+		return entity.Name, entity, nil
 	}
-	return issuerBranding(ctx, s.ServiceParams, entity.Name, entity, cust.EnvironmentID)
+
+	t, err := s.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
+	if err != nil {
+		return "", nil, err
+	}
+	return t.Name, nil, nil
 }

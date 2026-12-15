@@ -53,11 +53,10 @@ func tenantIssuerBranding(ctx context.Context, params ServiceParams, environment
 }
 
 // issuerBranding is the issuer's name with the entity's own pair when it has any asset, else its environment's.
-// When the image keys cannot be read it returns the name alone with the error, so a page can still show it.
 func issuerBranding(ctx context.Context, params ServiceParams, name string, entity *billingentity.BillingEntity, environmentID string) (*issuerBrand, error) {
 	cfg, err := environmentBranding(ctx, params.SettingsRepo, environmentID)
 	if err != nil {
-		return &issuerBrand{name: name}, err
+		return nil, err
 	}
 	logoKey, iconKey := selectBrandingKeys(entity, cfg)
 	return &issuerBrand{name: name, logoKey: logoKey, iconKey: iconKey}, nil

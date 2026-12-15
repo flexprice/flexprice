@@ -54,7 +54,8 @@ func (f *fakeAssetStore) Upload(_ context.Context, req *storage.UploadRequest) (
 
 type fakeAssetResolver struct {
 	storage.Resolver
-	store *fakeAssetStore
+	store    *fakeAssetStore
+	noBucket bool
 }
 
 func (r *fakeAssetResolver) ForPlatform(context.Context, storage.Purpose) (storage.Storage, error) {
@@ -62,7 +63,10 @@ func (r *fakeAssetResolver) ForPlatform(context.Context, storage.Purpose) (stora
 }
 
 func (r *fakeAssetResolver) BucketConfigFor(storage.Purpose) (config.BucketConfig, error) {
-	return config.BucketConfig{}, nil
+	if r.noBucket {
+		return config.BucketConfig{}, ierr.NewError("no public_asset bucket configured").Mark(ierr.ErrSystem)
+	}
+	return config.BucketConfig{Bucket: "assets"}, nil
 }
 
 func assetParams(store *fakeAssetStore) ServiceParams {
@@ -79,6 +83,7 @@ func TestPublicAssetGet(t *testing.T) {
 		file            string
 		ifNoneMatch     string
 		readErr         error
+		noBucket        bool
 		wantNotFound    bool
 		wantErr         bool
 		wantNotModified bool
@@ -89,6 +94,7 @@ func TestPublicAssetGet(t *testing.T) {
 		{name: "matching etag on a stored image is not modified", file: hash + ".png", ifNoneMatch: etag, wantNotModified: true, wantStorage: true},
 		{name: "matching etag on a missing image is not found", file: strings.Repeat("cd", 32) + ".png", ifNoneMatch: `"` + strings.Repeat("cd", 32) + `"`, wantNotFound: true, wantStorage: true},
 		{name: "missing image is not found", file: strings.Repeat("cd", 32) + ".png", wantNotFound: true, wantStorage: true},
+		{name: "no images bucket configured is not found without a storage call", file: hash + ".png", noBucket: true, wantNotFound: true},
 		{name: "storage failure is returned, not a 404", file: hash + ".png", readErr: ierr.NewError("timeout").Mark(ierr.ErrHTTPClient), wantErr: true, wantStorage: true},
 	}
 	for _, tt := range tests {
@@ -97,7 +103,9 @@ func TestPublicAssetGet(t *testing.T) {
 			store.objects[stored] = []byte("png-bytes")
 			store.readErr = tt.readErr
 
-			asset, err := NewPublicAssetService(assetParams(store)).Get(context.Background(), dto.PublicAssetRequest{
+			params := assetParams(store)
+			params.StorageResolver.(*fakeAssetResolver).noBucket = tt.noBucket
+			asset, err := NewPublicAssetService(params).Get(context.Background(), dto.PublicAssetRequest{
 				TenantID: "tenant_1", File: tt.file, IfNoneMatch: tt.ifNoneMatch,
 			})
 

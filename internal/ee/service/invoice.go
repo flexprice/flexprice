@@ -4044,7 +4044,6 @@ func (s *invoiceService) providerInvoicePDFURL(ctx context.Context, provider typ
 	}
 }
 
-// GetInvoicePDF implements InvoiceService.
 // GetInvoicePDF renders the PDF without storing it, so a failed branding read only costs this
 // copy its logo.
 func (s *invoiceService) GetInvoicePDF(ctx context.Context, req dto.InvoicePDFRequest) ([]byte, error) {
@@ -4190,6 +4189,7 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 		PaymentStatus:              string(inv.PaymentStatus),
 		InvoiceType:                string(inv.InvoiceType),
 	}
+
 	// Convert dates
 	if inv.DueDate != nil {
 		data.DueDate = pdf.CustomTime{Time: *inv.DueDate}
