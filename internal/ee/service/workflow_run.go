@@ -14,7 +14,7 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
-	workflowdef "github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflowdef"
 	"github.com/samber/lo"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"

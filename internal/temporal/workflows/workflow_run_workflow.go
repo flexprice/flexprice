@@ -6,7 +6,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
-	workflowdef "github.com/flexprice/flexprice/internal/workflowdef"
+	"github.com/flexprice/flexprice/internal/workflowdef"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )

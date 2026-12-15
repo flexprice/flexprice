@@ -17,8 +17,6 @@ import (
 	"github.com/lib/pq"
 )
 
-var openWorkflowRunStatuses = []types.WorkflowRunStatus{types.WorkflowRunStatusQueued, types.WorkflowRunStatusRunning}
-
 type workflowRunRepository struct {
 	client    postgres.IClient
 	queryOpts WorkflowRunQueryOptions
@@ -264,7 +262,7 @@ func (r *workflowRunRepository) MarkCompleted(ctx context.Context, id string, ou
 
 	moved, err := r.client.Writer(ctx).WorkflowRun.Update().
 		Where(r.scope(ctx, id)...).
-		Where(workflowrun.RunStatusIn(openWorkflowRunStatuses...)).
+		Where(workflowrun.RunStatusIn(types.WorkflowRunOpenStatuses...)).
 		SetRunStatus(types.WorkflowRunStatusCompleted).
 		SetOutput(output).
 		SetCompletedAt(at).
@@ -289,7 +287,7 @@ func (r *workflowRunRepository) MarkFailed(ctx context.Context, id string, outpu
 
 	moved, err := r.client.Writer(ctx).WorkflowRun.Update().
 		Where(r.scope(ctx, id)...).
-		Where(workflowrun.RunStatusIn(openWorkflowRunStatuses...)).
+		Where(workflowrun.RunStatusIn(types.WorkflowRunOpenStatuses...)).
 		SetRunStatus(types.WorkflowRunStatusFailed).
 		SetOutput(output).
 		SetNillableFailedStepID(types.ToNillableString(failure.StepID)).

@@ -21,6 +21,9 @@ var WorkflowRunStatusValues = []WorkflowRunStatus{
 	WorkflowRunStatusFailed,
 }
 
+// WorkflowRunOpenStatuses are the statuses of a run that hasn't finished.
+var WorkflowRunOpenStatuses = []WorkflowRunStatus{WorkflowRunStatusQueued, WorkflowRunStatusRunning}
+
 func (s WorkflowRunStatus) Validate() error {
 	if !lo.Contains(WorkflowRunStatusValues, s) {
 		return ierr.NewError("invalid workflow run status").
