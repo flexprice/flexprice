@@ -301,7 +301,7 @@ func TestMatchCustomer_DisabledMarksUnavailableAtExtraction(t *testing.T) {
 		wantReason string
 	}{
 		{name: "turned off", configure: func(f *ingestFixture) { f.svc.config.CustomerMatch.Enabled = false }, wantReason: "Customer matching is turned off"},
-		{name: "not configured", configure: func(f *ingestFixture) { f.matcher.configured = false }, wantReason: "Customer matching is unavailable"},
+		{name: "no matcher", configure: func(f *ingestFixture) { f.svc.matcher = nil }, wantReason: "Customer matching is unavailable"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -315,6 +315,38 @@ func TestMatchCustomer_DisabledMarksUnavailableAtExtraction(t *testing.T) {
 			require.Equal(t, tt.wantReason, match.Reason)
 			require.NoError(t, f.svc.MatchCustomer(ctx, id))
 			require.Empty(t, f.matcher.requests)
+		})
+	}
+}
+
+// Without the AI matching still runs, so a confirmed alias links the customer; finding none leaves the match
+// unavailable rather than claiming no customer matched.
+func TestMatchCustomer_WithoutAI(t *testing.T) {
+	alias := candidate("cust_nw", 100, customersuggestion.SignalAlias)
+	alias.Evidence.Source = types.SuggestionSourceRules
+	tests := []struct {
+		name       string
+		result     *types.CustomerSuggestion
+		wantStatus string
+		wantID     string
+	}{
+		{name: "alias", result: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{alias}},
+			wantStatus: CustomerMatchExisting, wantID: "cust_nw"},
+		{name: "no alias", result: &types.CustomerSuggestion{}, wantStatus: CustomerMatchUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := testutil.SetupContext()
+			f := newIngestFixture()
+			seedCustomers(t, ctx, f.customers)
+			f.matcher.configured, f.matcher.result = false, tt.result
+			id := extractedContract(t, ctx, f)
+
+			require.NoError(t, f.svc.MatchCustomer(ctx, id))
+			require.Len(t, f.matcher.requests, 1)
+			match, _ := storedMatch(t, ctx, f, id)
+			require.Equal(t, tt.wantStatus, match.Status)
+			require.Equal(t, tt.wantID, match.CustomerID)
 		})
 	}
 }
