@@ -2,6 +2,7 @@ package types
 
 import (
 	"strings"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -9,34 +10,34 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
-// BankTransactionSource is how a bank line reached flexprice. STATEMENT_UPLOAD covers uploaded statements and lines
+// BankTransactionSource is how a bank line reached flexprice. statement_upload covers uploaded statements and lines
 // typed in the upload; bank feeds (plaid) and gateway payouts (stripe, razorpay) would be later values.
 type BankTransactionSource string
 
-const BankTransactionSourceStatementUpload BankTransactionSource = "STATEMENT_UPLOAD"
+const BankTransactionSourceStatementUpload BankTransactionSource = "statement_upload"
 
 func (s BankTransactionSource) Validate() error {
 	if s == "" {
-		return ierr.NewError("bank transaction source is required").WithHint("source is STATEMENT_UPLOAD").Mark(ierr.ErrValidation)
+		return ierr.NewError("bank transaction source is required").WithHint("source is statement_upload").Mark(ierr.ErrValidation)
 	}
 	return validateEnum("source", s, []BankTransactionSource{BankTransactionSourceStatementUpload})
 }
 
-// BankTransactionStatus is where a bank statement line stands: waiting for a person (PENDING), placed into payments
-// on invoices (CONFIRMED) or set aside (IGNORED).
+// BankTransactionStatus is where a bank statement line stands: waiting for a person (pending), placed into payments
+// on invoices (confirmed) or set aside (ignored).
 type BankTransactionStatus string
 
 const (
-	BankTransactionStatusPending   BankTransactionStatus = "PENDING"
-	BankTransactionStatusConfirmed BankTransactionStatus = "CONFIRMED"
-	BankTransactionStatusIgnored   BankTransactionStatus = "IGNORED"
+	BankTransactionStatusPending   BankTransactionStatus = "pending"
+	BankTransactionStatusConfirmed BankTransactionStatus = "confirmed"
+	BankTransactionStatusIgnored   BankTransactionStatus = "ignored"
 )
 
 func (s BankTransactionStatus) Validate() error {
 	allowed := []BankTransactionStatus{BankTransactionStatusPending, BankTransactionStatusConfirmed, BankTransactionStatusIgnored}
 	if !lo.Contains(allowed, s) {
 		return ierr.NewErrorf("unknown reconciliation status %q", s).
-			WithHint("reconciliation_status is one of PENDING, CONFIRMED, IGNORED").
+			WithHint("reconciliation_status is one of pending, confirmed, ignored").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -99,19 +100,67 @@ func (s BankTransactionSplit) Validate(amount decimal.Decimal, currency string) 
 	return nil
 }
 
-// BankTransactionFilter lists bank transactions; the internal fields narrow service reads.
+// BankTransactionFilter lists bank transactions: the transactions grid's query (GET /transactions, expand=summary
+// adds the summary) and the services' reads, which also use the fields hidden from the query.
 type BankTransactionFilter struct {
 	*QueryFilter
+	View                 PaymentView           `form:"view" json:"view,omitempty"`
+	ReconciliationStatus BankTransactionStatus `form:"reconciliation_status" json:"reconciliation_status,omitempty" validate:"omitempty,oneof=pending confirmed ignored"`
+	CustomerID           string                `form:"customer_id" json:"customer_id,omitempty" validate:"omitempty,max=50"`
+	Currency             string                `form:"currency" json:"currency,omitempty" validate:"omitempty,max=10"`
+	Q                    string                `form:"q" json:"q,omitempty" validate:"omitempty,max=200"`
+	ReceivedFrom         *time.Time            `form:"received_from" json:"received_from,omitempty"`
+	ReceivedTo           *time.Time            `form:"received_to" json:"received_to,omitempty"`
+	FileSHA256           []string              `form:"file_sha256" json:"file_sha256,omitempty" validate:"omitempty,dive,max=64"`
+	Classifications      []MatchClassification `form:"classification" json:"classification,omitempty"`
+
 	IDs                    []string                `form:"-" json:"-"`
 	ReconciliationStatuses []BankTransactionStatus `form:"-" json:"-"`
-	FileSHA256             *string                 `form:"-" json:"-"`
 	IdempotencyKeys        []string                `form:"-" json:"-"`
-	Currency               string                  `form:"-" json:"-"`
 	Unclassified           bool                    `form:"-" json:"-"`
 	// CustomerOrUnresolved keeps lines whose customer is this one, or that have none yet.
 	CustomerOrUnresolved string `form:"-" json:"-"`
+	// ProcessingFiles are statement files still being classified; their unclassified lines stay out of needs review.
+	ProcessingFiles []string `form:"-" json:"-"`
+	// SearchCustomerIDs and SearchInvoiceIDs are the customers and invoices named like Q.
+	SearchCustomerIDs []string `form:"-" json:"-"`
+	SearchInvoiceIDs  []string `form:"-" json:"-"`
 }
 
 func NewNoLimitBankTransactionFilter() *BankTransactionFilter {
 	return &BankTransactionFilter{QueryFilter: NewNoLimitQueryFilter()}
+}
+
+// SplitLists splits comma-separated classification and file_sha256 values, so both query encodings filter the same.
+func (f *BankTransactionFilter) SplitLists() {
+	values := make([]string, 0, len(f.Classifications))
+	for _, c := range f.Classifications {
+		values = append(values, string(c))
+	}
+
+	var classifications []MatchClassification
+	for _, value := range splitComma(values) {
+		classifications = append(classifications, MatchClassification(value))
+	}
+	f.Classifications = classifications
+	f.FileSHA256 = splitComma(f.FileSHA256)
+}
+
+func splitComma(values []string) []string {
+	var split []string
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				split = append(split, part)
+			}
+		}
+	}
+	return split
+}
+
+// WithoutCurrency is the filter with its currency dropped, for listing the currencies the other filters leave.
+func (f *BankTransactionFilter) WithoutCurrency() *BankTransactionFilter {
+	copied := *f
+	copied.Currency = ""
+	return &copied
 }

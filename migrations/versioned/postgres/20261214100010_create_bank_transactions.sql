@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS "bank_transactions" (
   "value_date" timestamptz NOT NULL,
   "narration" text NOT NULL DEFAULT '',
   "payer_name" varchar(255) NOT NULL DEFAULT '',
-  "reconciliation_status" varchar(20) NOT NULL DEFAULT 'PENDING',
+  "reconciliation_status" varchar(20) NOT NULL DEFAULT 'pending',
   "reconciliation_reason" text NOT NULL DEFAULT '',
   "classification" varchar(30) NOT NULL DEFAULT '',
   "classified_at" timestamptz NULL,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS "bank_transactions" (
   "split" jsonb NULL,
   "confirmed_by" varchar(50) NOT NULL DEFAULT '',
   "confirmed_at" timestamptz NULL,
-  "source" varchar(30) NOT NULL DEFAULT 'STATEMENT_UPLOAD',
+  "source" varchar(30) NOT NULL DEFAULT 'statement_upload',
   CONSTRAINT "bank_transactions_pkey" PRIMARY KEY ("id")
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "idx_bank_transaction_tenant_env_idempotency_key" ON "bank_transactions" ("tenant_id", "environment_id", "idempotency_key") WHERE ((status)::text = 'published'::text);

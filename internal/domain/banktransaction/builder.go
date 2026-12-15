@@ -38,7 +38,7 @@ func (bb *Builder) Confirm(customerID string, split *types.BankTransactionSplit,
 	return bb
 }
 
-// Reopen returns an ignored line to PENDING for reason.
+// Reopen returns an ignored line to pending for reason.
 func (bb *Builder) Reopen(reason string, at time.Time) *Builder {
 	bb.b.ReconciliationStatus = types.BankTransactionStatusPending
 	bb.b.ReconciliationReason = reason

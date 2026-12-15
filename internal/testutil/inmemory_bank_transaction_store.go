@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -64,10 +63,15 @@ func (s *InMemoryBankTransactionStore) CreateBulk(ctx context.Context, lines []*
 		}
 	}
 	for _, line := range lines {
-		if ids[line.ID] || keys[line.IdempotencyKey] {
+		// The unique index on the idempotency key covers published rows only.
+		published := line.Status == types.StatusPublished
+		if ids[line.ID] || (published && keys[line.IdempotencyKey]) {
 			return ierr.NewError("bank transaction already exists").WithHint("This statement line was imported before").Mark(ierr.ErrAlreadyExists)
 		}
-		ids[line.ID], keys[line.IdempotencyKey] = true, true
+		ids[line.ID] = true
+		if published {
+			keys[line.IdempotencyKey] = true
+		}
 	}
 	for _, line := range lines {
 		row := copyOf(line)
@@ -93,39 +97,43 @@ func (s *InMemoryBankTransactionStore) GetForUpdate(ctx context.Context, id stri
 	return s.Get(ctx, id)
 }
 
+// List pages the lines Count counts, sorted like the SQL: amount by amount, any other sort by value date, the id
+// breaking ties, newest first unless asc.
 func (s *InMemoryBankTransactionStore) List(ctx context.Context, filter *types.BankTransactionFilter) ([]*banktransaction.BankTransaction, error) {
-	if filter == nil {
-		filter = types.NewNoLimitBankTransactionFilter()
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var result []*banktransaction.BankTransaction
-	for _, b := range s.rows {
-		// A NULL column matches no equality or IN filter, as in SQL.
-		switch {
-		case !s.visible(ctx, b),
-			len(filter.IDs) > 0 && !lo.Contains(filter.IDs, b.ID),
-			len(filter.ReconciliationStatuses) > 0 && !lo.Contains(filter.ReconciliationStatuses, b.ReconciliationStatus),
-			filter.FileSHA256 != nil && b.FileSHA256 != *filter.FileSHA256,
-			len(filter.IdempotencyKeys) > 0 && !lo.Contains(filter.IdempotencyKeys, b.IdempotencyKey),
-			filter.Currency != "" && !strings.EqualFold(filter.Currency, b.Currency),
-			filter.Unclassified && b.ClassifiedAt != nil,
-			filter.CustomerOrUnresolved != "" && b.CustomerID != nil && *b.CustomerID != filter.CustomerOrUnresolved:
-			continue
+	filter = withNoLimit(filter)
+	rows := lo.Filter(s.filtered(ctx, filter), func(r gridRow, _ int) bool { return inView(r, filter.View) })
+	asc := filter.GetOrder() == "asc"
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if filter.GetSort() == "amount" && !a.line.Amount.Equal(b.line.Amount) {
+			return a.line.Amount.LessThan(b.line.Amount) == asc
 		}
-		result = append(result, copyOf(b))
-	}
-	sort.Slice(result, func(i, j int) bool {
-		if !result[i].ValueDate.Equal(result[j].ValueDate) {
-			return result[i].ValueDate.Before(result[j].ValueDate)
+		if filter.GetSort() != "amount" && !a.line.ValueDate.Equal(b.line.ValueDate) {
+			return a.line.ValueDate.Before(b.line.ValueDate) == asc
 		}
-		return result[i].ID < result[j].ID
+		return (a.line.ID < b.line.ID) == asc
 	})
-	if filter.QueryFilter != nil && !filter.IsUnlimited() {
-		start := min(filter.GetOffset(), len(result))
-		result = result[start:min(start+filter.GetLimit(), len(result))]
+	if !filter.IsUnlimited() {
+		rows = lo.Subset(rows, filter.GetOffset(), uint(filter.GetLimit()))
 	}
-	return result, nil
+	return lo.Map(rows, func(r gridRow, _ int) *banktransaction.BankTransaction { return r.line }), nil
+}
+
+func (s *InMemoryBankTransactionStore) Count(ctx context.Context, filter *types.BankTransactionFilter) (int, error) {
+	filter = withNoLimit(filter)
+	return lo.CountBy(s.filtered(ctx, filter), func(r gridRow) bool { return inView(r, filter.View) }), nil
+}
+
+func withNoLimit(filter *types.BankTransactionFilter) *types.BankTransactionFilter {
+	if filter == nil {
+		return types.NewNoLimitBankTransactionFilter()
+	}
+	if filter.QueryFilter == nil {
+		copied := *filter
+		copied.QueryFilter = types.NewNoLimitQueryFilter()
+		return &copied
+	}
+	return filter
 }
 
 func (s *InMemoryBankTransactionStore) Update(ctx context.Context, line *banktransaction.BankTransaction) error {
@@ -145,68 +153,22 @@ func (s *InMemoryBankTransactionStore) Update(ctx context.Context, line *banktra
 	return nil
 }
 
-// gridRow is one line as the grid's SQL reads it.
+// gridRow is a copy of one line the filter keeps, with what the SQL reads from it and the tabs it belongs to.
 type gridRow struct {
-	id             string
-	amount         decimal.Decimal
-	unapplied      decimal.Decimal
-	currency       string
-	receivedAt     time.Time
-	state          types.BankTransactionStatus
-	classification types.MatchClassification
-	classified     bool
-	fileSHA256     string
-	customerID     string
-	invoiceIDs     []string
-	text           []string
-	views          map[types.PaymentView]bool
+	line       *banktransaction.BankTransaction
+	unapplied  decimal.Decimal
+	currency   string
+	invoiceIDs []string
+	views      map[types.PaymentView]bool
 }
 
-func (s *InMemoryBankTransactionStore) ListPage(ctx context.Context, filter *types.TransactionFilter) ([]*banktransaction.BankTransaction, int, error) {
-	rows, err := s.gridRows(ctx, filter)
-	if err != nil {
-		return nil, 0, err
-	}
-	matching := lo.Filter(rows, func(r gridRow, _ int) bool {
-		return filter.View == "" || filter.View == types.PaymentViewAll || r.views[filter.View]
-	})
-	// Like the SQL: amount sorts by amount, any other sort by received date, newest first unless asc.
-	asc := filter.QueryFilter != nil && filter.GetOrder() == "asc"
-	sort.SliceStable(matching, func(i, j int) bool {
-		a, b := matching[i], matching[j]
-		// Like the SQL: amount then id; the other sorts by received date then id.
-		if filter.QueryFilter != nil && lo.FromPtr(filter.Sort) == "amount" {
-			if !a.amount.Equal(b.amount) {
-				return a.amount.LessThan(b.amount) == asc
-			}
-			return (a.id < b.id) == asc
-		}
-		if !a.receivedAt.Equal(b.receivedAt) {
-			return a.receivedAt.Before(b.receivedAt) == asc
-		}
-		return (a.id < b.id) == asc
-	})
-
-	start, end := 0, len(matching)
-	if filter.QueryFilter != nil && !filter.IsUnlimited() {
-		start, end = filter.GetOffset(), filter.GetOffset()+filter.GetLimit()
-	}
-	var lines []*banktransaction.BankTransaction
-	for i := start; i < end && i < len(matching); i++ {
-		line, err := s.Get(ctx, matching[i].id)
-		if err != nil {
-			return nil, 0, err
-		}
-		lines = append(lines, line)
-	}
-	return lines, len(matching), nil
+func inView(r gridRow, view types.PaymentView) bool {
+	return view == "" || view == types.PaymentViewAll || r.views[view]
 }
 
-func (s *InMemoryBankTransactionStore) Summary(ctx context.Context, filter *types.TransactionFilter) (*banktransaction.Summary, error) {
-	rows, err := s.gridRows(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
+func (s *InMemoryBankTransactionStore) Summary(ctx context.Context, filter *types.BankTransactionFilter) (*banktransaction.Summary, error) {
+	filter = withNoLimit(filter)
+	rows := s.filtered(ctx, filter)
 	summary := &banktransaction.Summary{
 		Counts:            map[types.PaymentView]int{},
 		NeedsReviewAmount: map[string]decimal.Decimal{},
@@ -228,20 +190,17 @@ func (s *InMemoryBankTransactionStore) Summary(ctx context.Context, filter *type
 			}
 		}
 		if r.views[types.PaymentViewNeedsReview] {
-			summary.NeedsReviewAmount[r.currency] = summary.NeedsReviewAmount[r.currency].Add(r.amount)
+			summary.NeedsReviewAmount[r.currency] = summary.NeedsReviewAmount[r.currency].Add(r.line.Amount)
 		}
-		if r.state == types.BankTransactionStatusPending {
-			summary.UnmatchedCash[r.currency] = summary.UnmatchedCash[r.currency].Add(r.amount)
+		if r.line.ReconciliationStatus == types.BankTransactionStatusPending {
+			summary.UnmatchedCash[r.currency] = summary.UnmatchedCash[r.currency].Add(r.line.Amount)
 		}
 		if r.views[types.PaymentViewMatched] {
-			summary.MatchedInRange[r.currency] = summary.MatchedInRange[r.currency].Add(r.amount.Sub(r.unapplied))
+			summary.MatchedInRange[r.currency] = summary.MatchedInRange[r.currency].Add(r.line.Amount.Sub(r.unapplied))
 		}
 	}
 
-	all, err := s.gridRows(ctx, filter.WithoutCurrency())
-	if err != nil {
-		return nil, err
-	}
+	all := s.filtered(ctx, filter.WithoutCurrency())
 	summary.AvailableCurrencies = lo.Uniq(lo.Map(all, func(r gridRow, _ int) string { return r.currency }))
 	sort.Strings(summary.AvailableCurrencies)
 	return summary, nil
@@ -255,45 +214,47 @@ func tallyAutoMatch(summary *banktransaction.Summary, r gridRow) {
 		auto = &banktransaction.AutoMatch{}
 		summary.AutoMatch[r.currency] = auto
 	}
-	excluded := r.state == types.BankTransactionStatusIgnored
-	if excluded || r.classification == types.MatchClassificationNotCustomerPayment {
+	excluded := r.line.ReconciliationStatus == types.BankTransactionStatusIgnored
+	if excluded || r.line.Classification == types.MatchClassificationNotCustomerPayment {
 		return
 	}
-	auto.CustomerPayments.Add(r.amount)
+	auto.CustomerPayments.Add(r.line.Amount)
 	switch {
-	case r.state == types.BankTransactionStatusConfirmed:
-		auto.Confirmed.Add(r.amount)
-	case r.state == types.BankTransactionStatusPending:
-		auto.Pending.Add(r.amount)
+	case r.line.ReconciliationStatus == types.BankTransactionStatusConfirmed:
+		auto.Confirmed.Add(r.line.Amount)
+	case r.line.ReconciliationStatus == types.BankTransactionStatusPending:
+		auto.Pending.Add(r.line.Amount)
 	}
 }
 
-// gridRows are the visible lines the filter keeps, each with the tabs it belongs to.
-func (s *InMemoryBankTransactionStore) gridRows(ctx context.Context, filter *types.TransactionFilter) ([]gridRow, error) {
-	lines, err := s.List(ctx, types.NewNoLimitBankTransactionFilter())
-	if err != nil {
-		return nil, err
-	}
+// filtered copies the lines of the scope and status the filter keeps, each with the tabs it belongs to; the view is left
+// to the caller.
+func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *types.BankTransactionFilter) []gridRow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status := lo.CoalesceOrEmpty(types.Status(filter.GetStatus()), types.StatusPublished)
 	var rows []gridRow
-	for _, l := range lines {
-		r := s.gridRow(l)
-		if !gridMatches(r, filter) {
+	for _, b := range s.rows {
+		if b.TenantID != types.GetTenantID(ctx) || b.EnvironmentID != types.GetEnvironmentID(ctx) || b.Status != status {
 			continue
 		}
-		pending := r.state == types.BankTransactionStatusPending
-		processing := pending && !r.classified && lo.Contains(filter.ProcessingFiles, r.fileSHA256)
+		r := newGridRow(copyOf(b))
+		if !matches(r, filter) {
+			continue
+		}
+		pending := r.line.IsPending()
+		processing := pending && r.line.ClassifiedAt == nil && lo.Contains(filter.ProcessingFiles, r.line.FileSHA256)
 		r.views = map[types.PaymentView]bool{
 			types.PaymentViewNeedsReview: pending && !processing,
-			types.PaymentViewMatched:     r.state == types.BankTransactionStatusConfirmed,
-			types.PaymentViewExcluded:    r.state == types.BankTransactionStatusIgnored,
+			types.PaymentViewMatched:     r.line.ReconciliationStatus == types.BankTransactionStatusConfirmed,
+			types.PaymentViewExcluded:    r.line.ReconciliationStatus == types.BankTransactionStatusIgnored,
 		}
 		rows = append(rows, r)
 	}
-	return rows, nil
+	return rows
 }
 
-func (s *InMemoryBankTransactionStore) gridRow(l *banktransaction.BankTransaction) gridRow {
-	text := []string{l.PayerName, l.Narration}
+func newGridRow(l *banktransaction.BankTransaction) gridRow {
 	var invoiceIDs []string
 	unapplied := decimal.Zero
 	if l.Split != nil {
@@ -302,39 +263,48 @@ func (s *InMemoryBankTransactionStore) gridRow(l *banktransaction.BankTransactio
 			invoiceIDs = append(invoiceIDs, line.InvoiceID)
 		}
 	}
-	return gridRow{
-		id: l.ID, amount: l.Amount, unapplied: unapplied, currency: strings.ToLower(l.Currency), receivedAt: l.ValueDate,
-		state: l.ReconciliationStatus, classification: l.Classification, classified: l.ClassifiedAt != nil, fileSHA256: l.FileSHA256,
-		customerID: lo.FromPtr(l.CustomerID), invoiceIDs: invoiceIDs, text: text,
-	}
+	return gridRow{line: l, unapplied: unapplied, currency: strings.ToLower(l.Currency), invoiceIDs: invoiceIDs}
 }
 
-func gridMatches(r gridRow, filter *types.TransactionFilter) bool {
+// matches applies the filter's conditions as the SQL does; a NULL column matches no equality or IN filter.
+func matches(r gridRow, filter *types.BankTransactionFilter) bool {
+	l := r.line
+	customerID := lo.FromPtr(l.CustomerID)
 	switch {
-	case filter.ReconciliationStatus != "" && r.state != filter.ReconciliationStatus,
-		filter.CustomerID != "" && r.customerID != filter.CustomerID,
+	case len(filter.IDs) > 0 && !lo.Contains(filter.IDs, l.ID),
+		len(filter.ReconciliationStatuses) > 0 && !lo.Contains(filter.ReconciliationStatuses, l.ReconciliationStatus),
+		len(filter.IdempotencyKeys) > 0 && !lo.Contains(filter.IdempotencyKeys, l.IdempotencyKey),
+		filter.Unclassified && l.ClassifiedAt != nil,
+		filter.CustomerOrUnresolved != "" && l.CustomerID != nil && *l.CustomerID != filter.CustomerOrUnresolved,
+		filter.ReconciliationStatus != "" && l.ReconciliationStatus != filter.ReconciliationStatus,
+		filter.CustomerID != "" && customerID != filter.CustomerID,
 		filter.Currency != "" && r.currency != strings.ToLower(filter.Currency),
-		len(filter.FileSHA256) > 0 && !lo.Contains(filter.FileSHA256, r.fileSHA256),
-		len(filter.Classifications) > 0 && !lo.Contains(filter.Classifications, r.classification),
-		filter.ReceivedFrom != nil && r.receivedAt.Before(*filter.ReceivedFrom),
-		filter.ReceivedTo != nil && !r.receivedAt.Before(*filter.ReceivedTo):
+		len(filter.FileSHA256) > 0 && !lo.Contains(filter.FileSHA256, l.FileSHA256),
+		len(filter.Classifications) > 0 && !lo.Contains(filter.Classifications, l.Classification),
+		filter.ReceivedFrom != nil && l.ValueDate.Before(*filter.ReceivedFrom),
+		filter.ReceivedTo != nil && !l.ValueDate.Before(*filter.ReceivedTo):
 		return false
 	}
 	q := strings.TrimSpace(filter.Q)
-	if q == "" {
+	if q == "" || l.ID == q {
 		return true
 	}
-	if r.id == q {
+	if (customerID != "" && lo.Contains(filter.SearchCustomerIDs, customerID)) || lo.Some(filter.SearchInvoiceIDs, r.invoiceIDs) {
 		return true
 	}
-	if (r.customerID != "" && lo.Contains(filter.SearchCustomerIDs, r.customerID)) || lo.Some(filter.SearchInvoiceIDs, r.invoiceIDs) {
-		return true
-	}
-	if amount, ok := types.ParseSearchAmount(q); ok && amount.Matches(r.amount) {
+	if amount, ok := types.ParseSearchAmount(q); ok && amount.Matches(l.Amount) {
 		return true
 	}
 	lower := strings.ToLower(q)
-	return lo.SomeBy(r.text, func(t string) bool { return t != "" && strings.Contains(strings.ToLower(t), lower) })
+	return lo.SomeBy([]string{l.PayerName, l.Narration}, func(t string) bool { return t != "" && strings.Contains(strings.ToLower(t), lower) })
+}
+
+// firstImport reports whether l was imported before the line first, as the SQL orders: created_at, then id.
+func firstImport(l, first *banktransaction.BankTransaction) bool {
+	if !l.CreatedAt.Equal(first.CreatedAt) {
+		return l.CreatedAt.Before(first.CreatedAt)
+	}
+	return l.ID < first.ID
 }
 
 // ListImports groups the visible lines by statement file, newest first import first, as the SQL does.
@@ -347,19 +317,21 @@ func (s *InMemoryBankTransactionStore) ListImports(ctx context.Context, filter *
 		return nil, 0, err
 	}
 	byFile := map[string]*banktransaction.StatementFile{}
+	firsts := map[string]*banktransaction.BankTransaction{}
 	for _, l := range lines {
 		sha := l.FileSHA256
 		file, ok := byFile[sha]
 		if !ok {
-			file = &banktransaction.StatementFile{ContentSHA256: sha, FileName: l.FileName, FirstImportedAt: l.CreatedAt}
+			file = &banktransaction.StatementFile{ContentSHA256: sha}
 			byFile[sha] = file
+		}
+		if first, ok := firsts[sha]; !ok || firstImport(l, first) {
+			firsts[sha] = l
+			file.FirstImportedAt, file.FileName = l.CreatedAt, l.FileName
 		}
 		file.Lines++
 		if l.IsPending() {
 			file.Pending++
-		}
-		if l.CreatedAt.Before(file.FirstImportedAt) {
-			file.FirstImportedAt, file.FileName = l.CreatedAt, l.FileName
 		}
 		if currency := strings.ToLower(l.Currency); !lo.Contains(file.Currencies, currency) {
 			file.Currencies = append(file.Currencies, currency)
@@ -386,15 +358,17 @@ func (s *InMemoryBankTransactionStore) ListImports(ctx context.Context, filter *
 // ImportProgress counts how far one statement file's lines got, as the SQL does.
 func (s *InMemoryBankTransactionStore) ImportProgress(ctx context.Context, fileSHA256 string) (*banktransaction.ImportProgress, error) {
 	filter := types.NewNoLimitBankTransactionFilter()
-	filter.FileSHA256 = &fileSHA256
+	filter.FileSHA256 = []string{fileSHA256}
 	lines, err := s.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
 	progress := &banktransaction.ImportProgress{FileSHA256: fileSHA256, Classifications: map[types.MatchClassification]int{}}
+	var first *banktransaction.BankTransaction
 	for _, l := range lines {
 		progress.Total++
-		if progress.CreatedAt.IsZero() || l.CreatedAt.Before(progress.CreatedAt) {
+		if first == nil || firstImport(l, first) {
+			first = l
 			progress.CreatedAt, progress.FileName = l.CreatedAt, l.FileName
 		}
 		if !l.IsPending() {

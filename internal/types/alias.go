@@ -7,12 +7,12 @@ import (
 type AliasEntityType string
 
 const (
-	AliasEntityTypeCustomer AliasEntityType = "CUSTOMER"
+	AliasEntityTypeCustomer AliasEntityType = "customer"
 )
 
 func (t AliasEntityType) Validate() error {
 	if t == "" {
-		return ierr.NewError("alias entity type is required").WithHint("entity_type is CUSTOMER").Mark(ierr.ErrValidation)
+		return ierr.NewError("alias entity type is required").WithHint("entity_type is customer").Mark(ierr.ErrValidation)
 	}
 	return validateEnum("entity_type", t, []AliasEntityType{AliasEntityTypeCustomer})
 }
@@ -20,12 +20,12 @@ func (t AliasEntityType) Validate() error {
 type AliasSource string
 
 const (
-	AliasSourceBankTransaction AliasSource = "BANK_TRANSACTION"
+	AliasSourceBankTransaction AliasSource = "bank_transaction"
 )
 
 func (s AliasSource) Validate() error {
 	if s == "" {
-		return ierr.NewError("alias source type is required").WithHint("source_type is BANK_TRANSACTION").Mark(ierr.ErrValidation)
+		return ierr.NewError("alias source type is required").WithHint("source_type is bank_transaction").Mark(ierr.ErrValidation)
 	}
 	return validateEnum("source_type", s, []AliasSource{AliasSourceBankTransaction})
 }

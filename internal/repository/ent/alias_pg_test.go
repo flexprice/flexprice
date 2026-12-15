@@ -70,7 +70,7 @@ func TestAliasCreateConflictInCallerTransaction(t *testing.T) {
 	defer func() { _ = other.Rollback() }()
 	_, err = other.ExecContext(f.ctx, `INSERT INTO aliases (id, tenant_id, environment_id, status, created_at, updated_at,
 		entity_id, entity_type, value_normalized, source_type, source_id)
-		VALUES ($1,$2,$3,'published',now(),now(),$4,'CUSTOMER',$5,'BANK_TRANSACTION','btxn_first')`,
+		VALUES ($1,$2,$3,'published',now(),now(),$4,'customer',$5,'bank_transaction','btxn_first')`,
 		"alias_first_"+f.run, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "cust_first_"+f.run, value)
 	require.NoError(t, err)
 

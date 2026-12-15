@@ -14,6 +14,7 @@ import (
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/internal/cache"
 	domainBankTransaction "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -66,7 +67,8 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 		require.NoError(t, err)
 	})
 	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
-	lines := make([]*domainBankTransaction.BankTransaction, 2500)
+	// 3,000 lines of 25 columns bind 75,000 parameters, more than one insert can.
+	lines := make([]*domainBankTransaction.BankTransaction, 3000)
 	for i := range lines {
 		lines[i] = &domainBankTransaction.BankTransaction{
 			ID:                   fmt.Sprintf("btxn_bulk_%s_%d", f.run, i),
@@ -84,7 +86,7 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 		lines[i].TenantID = "tenant_from_the_row"
 	}
 	count := func() int {
-		_, total, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: types.NewDefaultQueryFilter()})
+		total, err := repo.Count(f.ctx, types.NewNoLimitBankTransactionFilter())
 		require.NoError(t, err)
 		return total
 	}
@@ -110,6 +112,9 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	require.Equal(t, "reopened", saved.ReconciliationReason)
 	require.Len(t, saved.Split.Lines, 1)
 	require.Equal(t, "inv_1", saved.Split.Lines[0].InvoiceID)
+	nullSplits, err := f.client.Reader(f.ctx).BankTransaction.Query().Where(banktransaction.ID(lines[2].ID), banktransaction.SplitIsNil()).Count(f.ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, nullSplits, "an unset split is SQL NULL, not JSON null")
 
 	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE bank_transactions SET status = 'archived' WHERE id = $1`, lines[0].ID)
 	require.NoError(t, err)
@@ -166,18 +171,16 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 		files []string
 		want  int
 	}{"one file": {[]string{fileA}, 3}, "two files": {[]string{fileA, fileB}, 5}} {
-		lines, total, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: tc.files})
-		require.NoError(t, err, name)
+		lines, total := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: tc.files})
 		require.Equal(t, tc.want, total, name)
 		require.Len(t, lines, tc.want, name)
-		// The fixture writes no source column, as rows written before it existed: they read back as STATEMENT_UPLOAD.
+		// The fixture writes no source column, as rows written before it existed: they read back as statement_upload.
 		require.Equal(t, types.BankTransactionSourceStatementUpload, lines[0].Source, name)
 	}
 
 	// A line of a file still being classified, with no classification yet, waits outside needs review.
-	processing := &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewNeedsReview, ProcessingFiles: []string{fileB}}
-	review, total, err := repo.ListPage(f.ctx, processing)
-	require.NoError(t, err)
+	processing := &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewNeedsReview, ProcessingFiles: []string{fileB}}
+	review, total := listAndCount(t, repo, f.ctx, processing)
 	require.Equal(t, 2, total, "file A's two pending lines; file B's unclassified lines are still processing")
 	require.ElementsMatch(t, []string{"btxn_a2_" + f.run, "btxn_a3_" + f.run}, lo.Map(review, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID }))
 	processingSummary, err := repo.Summary(f.ctx, processing)
@@ -185,25 +188,23 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 	require.Equal(t, 2, processingSummary.Counts[types.PaymentViewNeedsReview], "the summary agrees with the list")
 	require.Equal(t, 5, processingSummary.Counts[types.PaymentViewAll], "the view is not applied to the summary")
 
-	chosen, total, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), CustomerID: "cust_chosen"})
-	require.NoError(t, err)
+	chosen, total := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), CustomerID: "cust_chosen"})
 	require.Equal(t, 1, total)
 	require.Equal(t, "btxn_a3_"+f.run, chosen[0].ID)
 
-	oldest, _, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(1), Sort: lo.ToPtr("received_at"), Order: lo.ToPtr("asc")}})
-	require.NoError(t, err)
+	oldest, total := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(1), Sort: lo.ToPtr("received_at"), Order: lo.ToPtr("asc")}})
+	require.Equal(t, 5, total, "the count ignores the page")
 	require.Equal(t, "btxn_a1_"+f.run, oldest[0].ID, "sorted oldest first, the id breaking ties")
-	newest, _, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(1), Sort: lo.ToPtr("created_at")}})
-	require.NoError(t, err)
+	newest, _ := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(1), Sort: lo.ToPtr("created_at")}})
 	require.Equal(t, "btxn_b2_"+f.run, newest[0].ID, "any other sort is newest received first, the id breaking ties")
 
 	for file, want := range map[string]int{fileA: 0, fileB: 2} {
-		unclassified, err := repo.List(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: lo.ToPtr(file), Unclassified: true})
+		unclassified, err := repo.List(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: []string{file}, Unclassified: true})
 		require.NoError(t, err)
 		require.Len(t, unclassified, want, "unclassified lines of %s", file)
 	}
 
-	summary, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: []string{fileA}})
+	summary, err := repo.Summary(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: []string{fileA}})
 	require.NoError(t, err)
 	require.Equal(t, 3, summary.Counts[types.PaymentViewAll])
 	require.Equal(t, 2, summary.Counts[types.PaymentViewNeedsReview])
@@ -217,11 +218,11 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 	require.Equal(t, []string{"usd"}, summary.AvailableCurrencies, "the file filter still applies; only currency is dropped")
 	require.True(t, summary.UnmatchedCash["usd"].Equal(decimal.NewFromInt(20)), "the two pending usd lines of file A")
 	require.True(t, summary.MatchedInRange["usd"].Equal(decimal.NewFromInt(10)))
-	all, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Currency: "EUR"})
+	all, err := repo.Summary(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Currency: "EUR"})
 	require.NoError(t, err)
 	require.Equal(t, 1, all.Counts[types.PaymentViewAll])
 	require.Equal(t, []string{"eur", "usd"}, all.AvailableCurrencies, "a currency filter still lists every currency")
-	unfiltered, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	unfiltered, err := repo.Summary(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
 	require.NoError(t, err)
 	require.Equal(t, []string{"eur", "usd"}, unfiltered.AvailableCurrencies, "without one, the groups are the currencies")
 
@@ -248,14 +249,14 @@ func TestBankTransactionSummaryMatchedLeavesOutUnapplied(t *testing.T) {
 	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
 	_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, `INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at,
 		idempotency_key, file_sha256, file_name, amount, currency, value_date, reconciliation_status, split)
-		VALUES ($1,$2,$3,'published',now(),now(),$4,'over','over.csv',1100,'inr',now(),'CONFIRMED',$5::jsonb),
-		       ($6,$2,$3,'published',now(),now(),$7,'over','over.csv',500,'inr',now(),'CONFIRMED',NULL)`,
+		VALUES ($1,$2,$3,'published',now(),now(),$4,'over','over.csv',1100,'inr',now(),'confirmed',$5::jsonb),
+		       ($6,$2,$3,'published',now(),now(),$7,'over','over.csv',500,'inr',now(),'confirmed',NULL)`,
 		"btxn_over_"+f.run, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "key_over_"+f.run,
 		`{"lines":[{"invoice_id":"inv_over","amount":"1000"}],"unapplied_amount":"100"}`,
 		"btxn_nosplit_"+f.run, "key_nosplit_"+f.run)
 	require.NoError(t, err)
 
-	summary, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	summary, err := repo.Summary(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
 	require.NoError(t, err)
 	require.Equal(t, "1500", summary.MatchedInRange["inr"].String(), "1,000 of the 1,100 line and the whole 500 line with no split")
 }
@@ -296,52 +297,53 @@ func TestTransactionSearch(t *testing.T) {
 	lineID, hiddenLine := "btxn_srch_"+f.run, "btxn_srch_hidden_"+f.run
 	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at,
 		idempotency_key, file_sha256, file_name, amount, currency, value_date, reconciliation_status, narration, customer_id, split)
-		VALUES ($1,$2,$3,'published',now(),now(),$4,'srch','srch.csv',5000000,'inr',now(),'PENDING','NEFT CR',$5,$6::jsonb),
-		       ($7,$2,$3,'published',now(),now(),$8,'srch','srch.csv',123,'inr',now(),'PENDING','NEFT CR',$9,NULL),
-		       ($10,$2,$3,'published',now(),now(),$11,'srch','srch.csv',50685.60,'inr',now(),'PENDING','IMPS CR',NULL,NULL),
-		       ($12,$2,$3,'published',now(),now(),$13,'srch','srch.csv',7,'inr',now(),'CONFIRMED','RTGS CR',NULL,'{"lines":null,"unapplied_amount":"7"}'::jsonb)`,
+		VALUES ($1,$2,$3,'published',now(),now(),$4,'srch','srch.csv',5000000,'inr',now(),'pending','NEFT CR',$5,$6::jsonb),
+		       ($7,$2,$3,'published',now(),now(),$8,'srch','srch.csv',123,'inr',now(),'pending','NEFT CR',$9,NULL),
+		       ($10,$2,$3,'published',now(),now(),$11,'srch','srch.csv',50685.60,'inr',now(),'pending','IMPS CR',NULL,NULL),
+		       ($12,$2,$3,'published',now(),now(),$13,'srch','srch.csv',7,'inr',now(),'confirmed','RTGS CR',NULL,'{"lines":null,"unapplied_amount":"7"}'::jsonb)`,
 		lineID, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "key_"+lineID, customerID,
 		`{"lines":[{"invoice_id":"inv_srch_`+f.run+`","amount":"5000000"}],"unapplied_amount":"0"}`,
 		hiddenLine, "key_"+hiddenLine, hiddenID, "btxn_srch_paise_"+f.run, "key_btxn_srch_paise_"+f.run,
 		"btxn_srch_writeoff_"+f.run, "key_btxn_srch_writeoff_"+f.run)
 	require.NoError(t, err)
 
+	paiseLine := "btxn_srch_paise_" + f.run
 	for name, tc := range map[string]struct {
 		q    string
-		want int
+		want []string
 	}{
-		"customer name":              {q: "squirrelly", want: 1},
-		"split invoice number":       {q: "test-sq-" + f.run, want: 1}, // past an unapplied split stored with "lines": null
-		"amount, Indian grouping":    {q: "₹50,00,000", want: 1},
-		"amount with a code":         {q: "INR 5000000.00", want: 1},
-		"amount, no grouping":        {q: "50,00,000", want: 1},
-		"whole rupees find paise":    {q: "50685", want: 1},
-		"whole rupees with symbol":   {q: "₹50,685", want: 1},
-		"whole rupees with a code":   {q: "INR 50685", want: 1},
-		"exact paise":                {q: "50685.60", want: 1},
-		"exact paise, one digit":     {q: "50685.6", want: 1},
-		"other paise":                {q: "50685.61", want: 0},
-		"next whole rupee":           {q: "50686", want: 0},
-		"suppressed customer name":   {q: "Hidden Works", want: 0},
-		"narration, any case":        {q: "neft cr", want: 2},
-		"line id":                    {q: lineID, want: 1},
-		"like wildcards are literal": {q: "NEFT%", want: 0},
+		"customer name":              {q: "squirrelly", want: []string{lineID}},
+		"split invoice number":       {q: "test-sq-" + f.run, want: []string{lineID}}, // past an unapplied split stored with "lines": null
+		"amount, Indian grouping":    {q: "₹50,00,000", want: []string{lineID}},
+		"amount with a code":         {q: "INR 5000000.00", want: []string{lineID}},
+		"amount, no grouping":        {q: "50,00,000", want: []string{lineID}},
+		"whole rupees find paise":    {q: "50685", want: []string{paiseLine}},
+		"whole rupees with symbol":   {q: "₹50,685", want: []string{paiseLine}},
+		"whole rupees with a code":   {q: "INR 50685", want: []string{paiseLine}},
+		"exact paise":                {q: "50685.60", want: []string{paiseLine}},
+		"exact paise, one digit":     {q: "50685.6", want: []string{paiseLine}},
+		"other paise":                {q: "50685.61", want: []string{}},
+		"next whole rupee":           {q: "50686", want: []string{}},
+		"suppressed customer name":   {q: "Hidden Works", want: []string{}},
+		"narration, any case":        {q: "neft cr", want: []string{lineID, hiddenLine}},
+		"line id":                    {q: lineID, want: []string{lineID}},
+		"like wildcards are literal": {q: "NEFT%", want: []string{}},
 	} {
 		// The service resolves the customers and invoices named like q through their own repositories.
 		customers, err := customerRepo.List(f.ctx, &types.CustomerFilter{QueryFilter: types.NewDefaultQueryFilter(), Filters: containsFilter("name", tc.q)})
 		require.NoError(t, err, name)
 		invoices, err := invoiceRepo.List(f.ctx, &types.InvoiceFilter{QueryFilter: types.NewDefaultQueryFilter(), Filters: containsFilter("invoice_number", tc.q), SkipLineItems: true})
 		require.NoError(t, err, name)
-		filter := &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q}
+		filter := &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: tc.q}
 		for _, c := range customers {
 			filter.SearchCustomerIDs = append(filter.SearchCustomerIDs, c.ID)
 		}
 		for _, inv := range invoices {
 			filter.SearchInvoiceIDs = append(filter.SearchInvoiceIDs, inv.ID)
 		}
-		_, total, err := repo.ListPage(f.ctx, filter)
-		require.NoError(t, err, name)
-		require.Equal(t, tc.want, total, name)
+		lines, total := listAndCount(t, repo, f.ctx, filter)
+		require.ElementsMatch(t, tc.want, lo.Map(lines, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID }), name)
+		require.Equal(t, len(tc.want), total, name)
 	}
 }
 
@@ -369,6 +371,16 @@ func TestBankTransactionCustomerOrUnresolvedFilter(t *testing.T) {
 	require.NoError(t, err)
 	ids := lo.Map(lines, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID })
 	require.ElementsMatch(t, []string{"btxn_chosen_" + f.run, "btxn_unknown_" + f.run}, ids)
+}
+
+// listAndCount lists the lines under filter and counts them.
+func listAndCount(t *testing.T, repo domainBankTransaction.Repository, ctx context.Context, filter *types.BankTransactionFilter) ([]*domainBankTransaction.BankTransaction, int) {
+	t.Helper()
+	lines, err := repo.List(ctx, filter)
+	require.NoError(t, err)
+	total, err := repo.Count(ctx, filter)
+	require.NoError(t, err)
+	return lines, total
 }
 
 // containsFilter is the generic filter for a field containing value, ignoring case.

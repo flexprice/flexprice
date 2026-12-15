@@ -3,7 +3,6 @@ package types
 import (
 	"regexp"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/shopspring/decimal"
@@ -12,18 +11,18 @@ import (
 type MatchClassification string
 
 const (
-	MatchClassificationExactMatch         MatchClassification = "EXACT_MATCH"
-	MatchClassificationPartialPayment     MatchClassification = "PARTIAL_PAYMENT"
-	MatchClassificationMultipleInvoices   MatchClassification = "MULTIPLE_INVOICES"
-	MatchClassificationOverpayment        MatchClassification = "OVERPAYMENT"
-	MatchClassificationLikelyMatch        MatchClassification = "LIKELY_MATCH"
-	MatchClassificationAmbiguousMatch     MatchClassification = "AMBIGUOUS_MATCH"
-	MatchClassificationUnknownCustomer    MatchClassification = "UNKNOWN_CUSTOMER"
-	MatchClassificationCustomerUnclear    MatchClassification = "CUSTOMER_UNCLEAR"
-	MatchClassificationNoMatchingInvoice  MatchClassification = "NO_MATCHING_INVOICE"
-	MatchClassificationDoublePayment      MatchClassification = "DOUBLE_PAYMENT"
-	MatchClassificationCurrencyMismatch   MatchClassification = "CURRENCY_MISMATCH"
-	MatchClassificationNotCustomerPayment MatchClassification = "NOT_CUSTOMER_PAYMENT"
+	MatchClassificationExactMatch         MatchClassification = "exact_match"
+	MatchClassificationPartialPayment     MatchClassification = "partial_payment"
+	MatchClassificationMultipleInvoices   MatchClassification = "multiple_invoices"
+	MatchClassificationOverpayment        MatchClassification = "overpayment"
+	MatchClassificationLikelyMatch        MatchClassification = "likely_match"
+	MatchClassificationAmbiguousMatch     MatchClassification = "ambiguous_match"
+	MatchClassificationUnknownCustomer    MatchClassification = "unknown_customer"
+	MatchClassificationCustomerUnclear    MatchClassification = "customer_unclear"
+	MatchClassificationNoMatchingInvoice  MatchClassification = "no_matching_invoice"
+	MatchClassificationDoublePayment      MatchClassification = "double_payment"
+	MatchClassificationCurrencyMismatch   MatchClassification = "currency_mismatch"
+	MatchClassificationNotCustomerPayment MatchClassification = "not_customer_payment"
 )
 
 // Validate accepts a known classification; empty means the line is not classified yet.
@@ -49,67 +48,6 @@ const (
 // Validate accepts a known view; empty means all.
 func (v PaymentView) Validate() error {
 	return validateEnum("view", v, []PaymentView{PaymentViewAll, PaymentViewNeedsReview, PaymentViewMatched, PaymentViewExcluded})
-}
-
-// TransactionListInclude names optional parts of the transactions list.
-type TransactionListInclude string
-
-const TransactionListIncludeSummary TransactionListInclude = "summary"
-
-func (i TransactionListInclude) Validate() error {
-	return validateEnum("include", i, []TransactionListInclude{TransactionListIncludeSummary})
-}
-
-// TransactionFilter is GET /transactions: bank statement lines in any status.
-type TransactionFilter struct {
-	*QueryFilter
-	View                 PaymentView            `form:"view" json:"view,omitempty"`
-	ReconciliationStatus BankTransactionStatus  `form:"reconciliation_status" json:"reconciliation_status,omitempty" validate:"omitempty,oneof=PENDING CONFIRMED IGNORED"`
-	CustomerID           string                 `form:"customer_id" json:"customer_id,omitempty" validate:"omitempty,max=50"`
-	Currency             string                 `form:"currency" json:"currency,omitempty" validate:"omitempty,max=10"`
-	Q                    string                 `form:"q" json:"q,omitempty" validate:"omitempty,max=200"`
-	ReceivedFrom         *time.Time             `form:"received_from" json:"received_from,omitempty"`
-	ReceivedTo           *time.Time             `form:"received_to" json:"received_to,omitempty"`
-	FileSHA256           []string               `form:"file_sha256" json:"file_sha256,omitempty" validate:"omitempty,dive,max=64"`
-	Classifications      []MatchClassification  `form:"classification" json:"classification,omitempty"`
-	Include              TransactionListInclude `form:"include" json:"include,omitempty" validate:"omitempty,oneof=summary"`
-	ProcessingFiles      []string               `form:"-" json:"-"`
-	SearchCustomerIDs    []string               `form:"-" json:"-"`
-	SearchInvoiceIDs     []string               `form:"-" json:"-"`
-}
-
-// SplitLists splits comma-separated classification and file_sha256 values, so both query encodings filter the same.
-func (f *TransactionFilter) SplitLists() {
-	values := make([]string, 0, len(f.Classifications))
-	for _, c := range f.Classifications {
-		values = append(values, string(c))
-	}
-
-	var classifications []MatchClassification
-	for _, value := range splitComma(values) {
-		classifications = append(classifications, MatchClassification(value))
-	}
-	f.Classifications = classifications
-	f.FileSHA256 = splitComma(f.FileSHA256)
-}
-
-func splitComma(values []string) []string {
-	var split []string
-	for _, value := range values {
-		for _, part := range strings.Split(value, ",") {
-			if part = strings.TrimSpace(part); part != "" {
-				split = append(split, part)
-			}
-		}
-	}
-	return split
-}
-
-// WithoutCurrency is the filter with its currency dropped, for listing the currencies the other filters leave.
-func (f *TransactionFilter) WithoutCurrency() *TransactionFilter {
-	copied := *f
-	copied.Currency = ""
-	return &copied
 }
 
 // SearchAmount is an amount typed into the transactions search. A whole number matches every amount with that whole

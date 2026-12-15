@@ -53,6 +53,8 @@ func TestBankTransactionEnumsValidate(t *testing.T) {
 		{"known classification", MatchClassificationExactMatch.Validate(), false},
 		{"no classification yet", MatchClassification("").Validate(), false},
 		{"unknown classification", MatchClassification("MAYBE").Validate(), true},
+		{"uppercase classification", MatchClassification("EXACT_MATCH").Validate(), true},
+		{"uppercase status", BankTransactionStatus("PENDING").Validate(), true},
 		{"known alias entity type", AliasEntityTypeCustomer.Validate(), false},
 		{"empty alias entity type", AliasEntityType("").Validate(), true},
 		{"unknown alias entity type", AliasEntityType("invoice").Validate(), true},
@@ -65,9 +67,6 @@ func TestBankTransactionEnumsValidate(t *testing.T) {
 		{"known view", PaymentViewMatched.Validate(), false},
 		{"no view means all", PaymentView("").Validate(), false},
 		{"unknown view", PaymentView("archived").Validate(), true},
-		{"known include", TransactionListIncludeSummary.Validate(), false},
-		{"no include", TransactionListInclude("").Validate(), false},
-		{"unknown include", TransactionListInclude("totals").Validate(), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 )
 
 // BankTransaction is one bank statement line, staged until a person confirms where its money goes: the line as read,
-// its classification and the person's customer and split (editable while PENDING).
+// its classification and the person's customer and split (editable while pending).
 type BankTransaction struct {
 	ID string `json:"id"`
 	// IdempotencyKey dedupes a line: the bank's transaction id within its account when the statement has one, else the row's content.

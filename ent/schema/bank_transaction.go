@@ -94,7 +94,7 @@ func (BankTransaction) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		// The person's choice of customer and split: editable while PENDING, frozen once CONFIRMED.
+		// The person's choice of customer and split: editable while pending, frozen once confirmed.
 		field.String("customer_id").
 			SchemaType(varchar("50")).
 			Optional().
