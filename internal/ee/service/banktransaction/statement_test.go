@@ -893,58 +893,21 @@ func TestStatementParser_LegacyAndDisguisedFormats(t *testing.T) {
 		return table, book.format
 	}
 
-	t.Run("a legacy binary .xls is a 400 asking for .xlsx or CSV", func(t *testing.T) {
+	t.Run("only CSV and .xlsx are read; the console converts the rest", func(t *testing.T) {
+		html := `<html><body><table><tr><th>Txn Date</th><th>Narration</th><th>Deposit Amt.</th></tr>
+<tr><td>20/11/2026</td><td>WIRE IN HOOLI INC</td><td>2,000.00</td></tr></table></body></html>`
+		xmlss := `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet">
+<Worksheet ss:Name="Transactions"><Table><Row><Cell><Data ss:Type="String">Value Date</Data></Cell></Row></Table></Worksheet></Workbook>`
 		corrupt := append(append([]byte{}, ole2Magic...), bytes.Repeat([]byte{0xFF}, 2048)...)
-		for _, data := range [][]byte{ole2Magic, corrupt} {
-			require.Equal(t, statementFormatXLS, p.format(data))
+		for name, data := range map[string][]byte{
+			"html table": []byte(html), "html after a BOM and blank lines": []byte("\xef\xbb\xbf\r\n  " + html),
+			"xml spreadsheet": []byte(xmlss), "legacy binary .xls": ole2Magic, "corrupt legacy .xls": corrupt,
+		} {
 			_, err := p.workbook(data)
-			require.True(t, ierr.IsValidation(err), "%v", err)
-			require.Equal(t, "This is an old Excel (.xls) file. Open it in Excel, save it as .xlsx or CSV, and upload that.", cerrors.FlattenHints(err))
+			require.True(t, ierr.IsValidation(err), "%s: %v", name, err)
+			require.Equal(t, "This file isn't CSV or .xlsx. Upload it from the console, which converts it, or save it as .xlsx or CSV.",
+				cerrors.FlattenHints(err), name)
 		}
-	})
-
-	t.Run("HTML table saved as .xls", func(t *testing.T) {
-		html := `<html><body><table><tr><td>HDFC BANK Ltd.</td></tr><tr><td>Account No :50100123456789</td></tr></table>
-<table border="1"><tr><th>Txn Date</th><th>Narration</th><th>Deposit Amt.</th></tr>
-<tr><td>20/11/2026</td><td>WIRE IN HOOLI <b>INC</b></td><td>2,000.00</td></tr></table></body></html>`
-		table, format := read("statement.xls", []byte(html))
-		require.Equal(t, statementFormatHTML, format)
-		require.Equal(t, []string{"Txn Date", "Narration", "Deposit Amt."}, table.headers)
-		require.Equal(t, [][]string{{"20/11/2026", "WIRE IN HOOLI INC", "2,000.00"}}, table.rows)
-		require.Equal(t, "XXXX6789", p.detectBankAccount(table, p.detect(table.headers), "statement.xls").AccountNumberMasked)
-	})
-
-	t.Run("XML Spreadsheet 2003 saved as .xls", func(t *testing.T) {
-		xml := `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-<Worksheet ss:Name="Summary"><Table><Row><Cell><Data ss:Type="String">Totals only</Data></Cell></Row></Table></Worksheet>
-<Worksheet ss:Name="Transactions"><Table>
-<Row><Cell><Data ss:Type="String">Value Date</Data></Cell><Cell><Data ss:Type="String">Description</Data></Cell><Cell ss:Index="4"><Data ss:Type="String">Credit</Data></Cell></Row>
-<Row><Cell><Data ss:Type="DateTime">2026-11-20T00:00:00.000</Data></Cell><Cell><Data ss:Type="String">WIRE IN HOOLI INC</Data></Cell><Cell ss:Index="4"><Data ss:Type="Number">2000.5</Data></Cell></Row>
-</Table></Worksheet></Workbook>`
-		table, format := read("statement.xls", []byte(xml))
-		require.Equal(t, statementFormatXMLSS, format)
-		require.Equal(t, "Transactions", table.sheet, "the worksheet holding the table, after a summary sheet")
-		require.Equal(t, []string{"Value Date", "Description", "", "Credit"}, table.headers)
-		require.Equal(t, [][]string{{"2026-11-20", "WIRE IN HOOLI INC", "", "2000.5"}}, table.rows)
-	})
-
-	t.Run("XML Spreadsheet with a cell merged across columns", func(t *testing.T) {
-		xml := `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-<Worksheet ss:Name="Transactions"><Table>
-<Row><Cell><Data ss:Type="String">Value Date</Data></Cell><Cell ss:MergeAcross="1"><Data ss:Type="String">Description</Data></Cell><Cell><Data ss:Type="String">Credit</Data></Cell><Cell><Data ss:Type="String">Balance</Data></Cell></Row>
-<Row><Cell><Data ss:Type="DateTime">2026-11-20T00:00:00.000</Data></Cell><Cell ss:MergeAcross="1"><Data ss:Type="String">WIRE IN HOOLI INC</Data></Cell><Cell><Data ss:Type="Number">25</Data></Cell><Cell><Data ss:Type="Number">125</Data></Cell></Row>
-</Table></Worksheet></Workbook>`
-		table, _ := read("statement.xls", []byte(xml))
-		require.Equal(t, []string{"Value Date", "Description", "", "Credit", "Balance"}, table.headers)
-		require.Equal(t, [][]string{{"2026-11-20", "WIRE IN HOOLI INC", "", "25", "125"}}, table.rows)
-	})
-
-	t.Run("XML Spreadsheet whose gaps spread over too many cells", func(t *testing.T) {
-		row := `<Row><Cell ss:Index="256"><Data ss:Type="String">x</Data></Cell></Row>`
-		xml := `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">` +
-			`<Worksheet ss:Name="A"><Table>` + strings.Repeat(row, statementMaxRows*xmlSpreadsheetCellsPerRow/256+1) + `</Table></Worksheet></Workbook>`
-		_, err := p.readXMLSpreadsheet([]byte(xml))
-		require.True(t, ierr.IsValidation(err), "%v", err)
 	})
 
 	t.Run("XLSX saved as .xls", func(t *testing.T) {

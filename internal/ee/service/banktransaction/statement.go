@@ -148,35 +148,28 @@ var statementMaxAmount = decimal.New(1, 12)
 // amountExponentPattern is a number written with an exponent, which no bank statement uses.
 var amountExponentPattern = regexp.MustCompile(`\d\s*E\s*[+-]?\d`)
 
-// statementWorkbook is every sheet of an uploaded file as raw cell text (a CSV or HTML file has one unnamed sheet).
+// statementWorkbook is every sheet of an uploaded file as raw cell text (a CSV file has one unnamed sheet).
 type statementWorkbook struct {
 	format statementFormat
 	sheets []bankline.StatementSheet
 }
 
-// workbook parses a statement whatever its name says: CSV, XLSX, or an HTML table or XML spreadsheet saved as .xls.
-// A legacy binary .xls (Excel 97-2003) is refused; the console converts it to .xlsx in the browser before upload.
+// workbook parses a CSV or .xlsx statement whatever its name says. Any other file is refused: the console converts
+// a legacy .xls, an HTML table or an XML spreadsheet to .xlsx in the browser before upload.
 func (p *statementParser) workbook(data []byte) (*statementWorkbook, error) {
 	book := &statementWorkbook{format: p.format(data)}
 	var err error
 	switch book.format {
 	case statementFormatXLSX:
 		book.sheets, err = p.readXLSX(data)
-	case statementFormatXLS:
-		return nil, ierr.NewError("legacy Excel files are not supported").
-			WithHint("This is an old Excel (.xls) file. Open it in Excel, save it as .xlsx or CSV, and upload that.").
-			Mark(ierr.ErrValidation)
-	case statementFormatXMLSS:
-		book.sheets, err = p.readXMLSpreadsheet(data)
-	default:
+	case statementFormatCSV:
 		var records [][]string
-		switch book.format {
-		case statementFormatHTML:
-			records, err = p.readHTML(data)
-		default:
-			records, err = p.readCSV(data)
-		}
+		records, err = p.readCSV(data)
 		book.sheets = []bankline.StatementSheet{{Records: records}}
+	default:
+		return nil, ierr.NewErrorf("%s statements are not read", book.format).
+			WithHint("This file isn't CSV or .xlsx. Upload it from the console, which converts it, or save it as .xlsx or CSV.").
+			Mark(ierr.ErrValidation)
 	}
 	if err != nil {
 		return nil, err
