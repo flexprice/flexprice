@@ -16,16 +16,17 @@ const (
 	CtxUserID        ContextKey = "ctx_user_id"
 	CtxJWT           ContextKey = "ctx_jwt"
 	CtxEnvironmentID ContextKey = "ctx_environment_id"
+	CtxDBTransaction ContextKey = "ctx_db_transaction"
+	CtxForceWriter   ContextKey = "ctx_force_writer" // Force DB operations to use writer connection
+	CtxWriterPin     ContextKey = "ctx_writer_pin"   // Mutable read-your-writes pin, installed per unit of work
+	CtxPostCommit    ContextKey = "ctx_post_commit"  // Mutable post-commit hook list, installed per transaction
+	CtxRoles         ContextKey = "ctx_roles"        // RBAC roles array for permission checks
+	CtxActor         ContextKey = "ctx_actor"        // Who is making changes, with the entry point
+	CtxRequestMeta   ContextKey = "ctx_request_meta" // Client IP and user agent of the request
+	CtxTxStore       ContextKey = "ctx_tx_store"     // Per-transaction key/value store, installed per transaction
+
 	// Environment the credential is pinned to.
 	CtxBoundEnvironmentID ContextKey = "ctx_bound_environment_id"
-	CtxDBTransaction      ContextKey = "ctx_db_transaction"
-	CtxForceWriter        ContextKey = "ctx_force_writer" // Force DB operations to use writer connection
-	CtxWriterPin          ContextKey = "ctx_writer_pin"   // Mutable read-your-writes pin, installed per unit of work
-	CtxPostCommit         ContextKey = "ctx_post_commit"  // Mutable post-commit hook list, installed per transaction
-	CtxRoles              ContextKey = "ctx_roles"        // RBAC roles array for permission checks
-	CtxActor              ContextKey = "ctx_actor"        // Who is making changes, with the entry point
-	CtxRequestMeta        ContextKey = "ctx_request_meta" // Client IP and user agent of the request
-	CtxTxStore            ContextKey = "ctx_tx_store"     // Per-transaction key/value store, installed per transaction
 
 	// Default values
 	DefaultTenantID = "00000000-0000-0000-0000-000000000000"
