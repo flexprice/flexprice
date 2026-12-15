@@ -113,4 +113,6 @@ When `graphify-out/graph.json` exists, `graphify query "<question>"`, `graphify 
 
 The optional [Harness](https://github.com/flexprice/harness) backend profile provides architecture discovery, local setup, API testing, contract generation, verification and PR review. Run `./tools/install-skills.py --profile backend` from a Harness checkout and start a new session. The commands in this guide work independently.
 
-For context maintenance, run `python3 .context/sync/sync.py --check` with PyYAML installed. Use `--sync` only when updating the manifest. Inspect each scoped diff, correct stale instructions, and use `--advance --file <path>` only for reviewed files. Finish with `make check-agent-docs`.
+For context maintenance, run `python3 .context/sync/sync.py --check` with PyYAML installed. The check compares each recorded `synced_sha` with `HEAD` and sees only committed changes. Commit changes first or review staged, unstaged and untracked files separately.
+
+Use `--sync` only when updating the manifest. Inspect each scoped diff, correct stale instructions, and use `--advance --file <path>` only for reviewed files. Finish with `make check-agent-docs`.
