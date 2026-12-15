@@ -130,26 +130,28 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 
 ## What review will check
 
-Every PR is reviewed by CodeRabbit (`.coderabbit.yaml`) and Devin, then by a maintainer. The harness reviewer (`flexprice/harness`, skills `pr-review` and `review-{security,infra,product,billing,practices}`) is being piloted and runs only on PRs it is pointed at. The bots judge changed lines against the rules in this file; a maintainer should only have to think about the design. Clear these before you open the PR, using the `self-review` skill:
+Every PR is reviewed by CodeRabbit (`.coderabbit.yaml`) and Devin, then by a maintainer. The harness reviewer (`flexprice/harness`, skills `pr-review` and `review-{security,infra,product,billing,practices}`) is being piloted and runs only on PRs it is pointed at. The bots judge changed lines against the rules in this file; a maintainer should only have to think about the design. Clearing these is the author's job, not the bots': run the `self-review` skill before you open the PR and before every push to it, and say in the PR body that you did. Reviewers may send back a PR that skipped it.
 
-- **Security.** Both tenant filters on every query, raw SQL and ClickHouse included. An id from the request is loaded inside the caller's tenant before use. New routes carry auth middleware and the right `@x-scope`. Secrets and personal data never reach logs, errors, responses or the activity snapshot.
+- **Security.** Both tenant filters on every query, raw SQL and ClickHouse included. An id from the request is loaded inside the caller's tenant before use. New routes carry auth middleware and the right `@x-scope`. Secrets and personal data never reach logs, errors, responses or the activity snapshot. Webhook signatures are compared in constant time and never skipped on error. A URL that came from a user is fetched only through an allow-list, never as given.
 - **Infra.** Migrations follow `ent/schema/AGENTS.md`: additive, guarded, `CONCURRENTLY` for indexes, a real `-- migrate:down`. Old and new code run side by side during a deploy, so a column the running version reads is never dropped or renamed in one step. New config keys have defaults in `internal/config/config.yaml`. New services are provided in `cmd/server/main.go` for the deployment modes that need them.
 - **Product.** API changes are additive and optional; the spec is regenerated; existing rows created before the change still read, render and bill the same; a changed default is opt-in or has a migration plan.
 - **Billing.** `decimal.Decimal` end to end, rounding once at the documented step, no currency mixing. Periods are half-open `[start, end)`. Every path that finalizes or pays an invoice goes through the same checks. Changed money logic has table-driven tests for the edges.
 - **Practices.** Reuse `types.GetDefaultBaseModel`, `types.GenerateUUIDWithPrefix`, `types.NewDefaultQueryFilter`, the entity's `QueryOptions`, `FromEnt`/`FromEntList` and the existing service methods instead of reimplementing them. No abstraction with one caller, no flag argument that makes one function two, no query inside a loop where a bulk method exists, no interface change without its in-memory store.
+- **Correctness.** Every write path: what must succeed together runs in one transaction and side effects (Kafka, Temporal, webhooks, gateway calls) run after commit; guards are read on the locked row, in the lock order every other path to that row uses; a retry, redelivery or double click cannot apply twice, and the unique index, status guard or idempotency key that prevents it is named; nothing kept in process memory is work a second pod or a restart would repeat or lose.
 
 Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wrong money or an outage; `high` is a real bug on a plausible path or a deploy that breaks running traffic; `medium` is an edge-path bug or missing test for changed business logic; `low` and `nitpick` are the rest.
 
 ## Verifying
 
 - While iterating: `go test ./internal/<pkg> -run <Suite or Test>`.
-- Before you push: `make check-changed` (on a fork, `LINT_BASE=flexprice/develop`; what it runs is in the operations doc), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
+- Before you push: the `self-review` skill, then `make check-changed` (on a fork, `LINT_BASE=flexprice/develop`; what it runs is in the operations doc), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
 - Behaviour that spans services, Kafka or Temporal gets one pass on the local stack (`make run-local`, see the operations doc) or on staging. Say what you ran and what you saw.
 - CI runs the full suite, loglint and the agent-docs check on every pull request, and codelint on changed lines on pull requests into `develop`.
 
 ## Pull requests
 
 - Never open a PR unless the developer asks. Feature branches go to `flexprice/flexprice:develop`; `main` is releases only.
+- Self-review is mandatory. Run the `self-review` skill before opening the PR and before every push to it, fix what it finds, and put what it found under Verification in the body. The skill walks the six angles under [What review will check](#what-review-will-check) against the rules in this file.
 - One problem per PR. Title in conventional-commit form, plain language: `fix(wallet): compute balance changes from the locked row`. Body: Problem, Change, Verification, and the follow-ups you accepted but are not fixing here.
 - Review replies name the commit and the proof: `Fixed in 3afe93e: reused afterCommit, dropped the ent hook.` or `Not changing: <reason, with the invariant or data that supports it>.` A valid finding you defer gets a ticket and a line in the PR body, not a promise in a thread.
 - Verify each bot finding against the source before acting on it. Fix the real ones; dismiss the rest with a written reason. Stop when the bots are green on the latest commit. Use the `babysit-pr` skill.
@@ -175,6 +177,6 @@ Prose above says what a rule is for; these make it stick.
 | `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or `SKILL.md` resolves; a skill's frontmatter names it after its directory and has a description | all `AGENTS.md` and `.agents/skills/*/SKILL.md`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
-| Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests it is pointed at, while piloted |
+| Harness reviewer (`flexprice/harness`) | the six angles under [What review will check](#what-review-will-check) | pull requests it is pointed at, while piloted |
 
 The struct and builder conventions in [Code shape](#code-shape) are review-enforced today.
