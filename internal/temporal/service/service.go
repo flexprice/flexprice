@@ -749,6 +749,15 @@ func (s *temporalService) buildWorkflowInput(ctx context.Context, workflowType t
 		return s.buildTabsInvoiceSyncInput(ctx, tenantID, environmentID, params)
 	case types.TemporalContractExtractionWorkflow:
 		return s.buildContractExtractionInput(ctx, tenantID, environmentID, userID, params)
+	case types.TemporalBankStatementClassificationWorkflow:
+		input, ok := params.(models.BankStatementClassificationWorkflowInput)
+		if !ok {
+			return nil, errors.NewError("invalid input for bank statement classification workflow").
+				WithHint("Provide BankStatementClassificationWorkflowInput with file_sha256").
+				Mark(errors.ErrValidation)
+		}
+		input.TenantID, input.EnvironmentID, input.UserID = tenantID, environmentID, userID
+		return input, input.Validate()
 	case types.TemporalStripeCustomerSyncWorkflow:
 		return s.buildStripeCustomerSyncInput(ctx, tenantID, environmentID, params)
 	case types.TemporalRazorpayCustomerSyncWorkflow:

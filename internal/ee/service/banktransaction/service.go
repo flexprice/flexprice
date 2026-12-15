@@ -8,6 +8,8 @@ import (
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/temporal/models"
+	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -60,11 +62,16 @@ func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 st
 	}
 }
 
-// startClassification classifies the file's new lines after the import commits. A failure leaves them unclassified
-// for a retry; the import stands.
+// startClassification has the file's new lines classified in the background, after the import commits. A failure to
+// start leaves them unclassified for a retry; the import stands. Calling ClassifyFile here instead runs it inline.
 func (s *bankTransactionService) startClassification(ctx context.Context, fileSHA256 string) {
-	if err := s.ClassifyFile(ctx, fileSHA256); err != nil {
-		s.Logger.Error(ctx, "failed to classify statement lines", "error", err, "file_sha256", fileSHA256)
+	err := ierr.NewError("temporal service not available").Mark(ierr.ErrServiceUnavailable)
+	if temporal := temporalservice.GetGlobalTemporalService(); temporal != nil {
+		input := models.BankStatementClassificationWorkflowInput{FileSHA256: fileSHA256}
+		_, err = temporal.ExecuteWorkflow(ctx, types.TemporalBankStatementClassificationWorkflow, input)
+	}
+	if err != nil {
+		s.Logger.Error(ctx, "failed to start statement classification", "error", err, "file_sha256", fileSHA256)
 	}
 }
 
