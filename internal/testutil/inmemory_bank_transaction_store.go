@@ -296,7 +296,7 @@ func matches(r gridRow, filter *types.BankTransactionFilter) bool {
 	if (customerID != "" && lo.Contains(filter.SearchCustomerIDs, customerID)) || lo.Some(filter.SearchInvoiceIDs, r.invoiceIDs) {
 		return true
 	}
-	if amount, ok := types.ParseSearchAmount(q); ok && amount.Matches(l.Amount) {
+	if amount, ok := banktransaction.ParseSearchAmount(q); ok && amount.Matches(l.Amount) {
 		return true
 	}
 	lower := strings.ToLower(q)
