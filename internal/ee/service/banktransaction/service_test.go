@@ -253,6 +253,28 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 	s.Equal("REF 1", got.Rows[0].Narration)
 }
 
+// An empty value in the mapping is not sent, so it does not keep a detected column bound to a header the person chose
+// for another field, and the row keeps its idempotency key.
+func (s *BankTransactionServiceSuite) TestPreviewImport_EmptyBindingKeepsTheKey() {
+	ctx := s.GetContext()
+	csv := "Date,Description,Credit,Reference\n2026-11-20,WIRE,100.00,ACME\n"
+	preview := func(mapping types.StatementMapping) *bankline.StatementImport {
+		got, err := s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: []byte(csv), Currency: "USD", Mapping: mapping})
+		s.Require().NoError(err)
+		s.Require().Len(got.Rows, 1)
+		return got
+	}
+	mapping := types.StatementMapping{
+		types.StatementColumnDate: "Date", types.StatementColumnNarration: "Description",
+		types.StatementColumnCredit: "Credit", types.StatementColumnPayer: "Reference",
+	}
+	without := preview(mapping)
+	mapping[types.StatementColumnReference] = ""
+	with := preview(mapping)
+	s.Equal(without.Rows[0].IdempotencyKey, with.Rows[0].IdempotencyKey)
+	s.Empty(with.Mapping[types.StatementColumnReference])
+}
+
 func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransaction, []*invoice.Invoice) {
 	ctx := s.GetContext()
 	base := types.GetDefaultBaseModel(ctx)
