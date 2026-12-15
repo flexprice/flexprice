@@ -35067,7 +35067,7 @@ paths:
       consumes:
       - application/json
       description: Fired when a workflow run completes; every step succeeded. Step
-        results come from GET /workflow-runs/{id}. Doc-only for parsing.
+        results come from GET /workflows/runs/{id}. Doc-only for parsing.
       produces:
       - application/json
       responses:
@@ -35094,7 +35094,7 @@ paths:
       summary: workflow_run.failed
       tags:
       - Workflow Runs
-  /workflow-actions:
+  /workflows/actions:
     get:
       description: 'Use when building the workflow editor palette: every action a
         workflow can use, with its kind, category and version.'
@@ -35119,7 +35119,7 @@ paths:
       summary: List workflow actions
       tags:
       - Workflow Actions
-  /workflow-actions/{name}:
+  /workflows/actions/{name}:
     get:
       description: 'Use when rendering a step''s form: the action''s input and output
         JSON Schemas. x-entity marks a field filled from an entity list and x-format
@@ -35163,7 +35163,7 @@ paths:
       summary: Get workflow action
       tags:
       - Workflow Actions
-  /workflow-definitions:
+  /workflows/definitions:
     get:
       description: Use when listing the environment's workflows, each with its current
         version number. Definitions are not included; get a workflow by id for its
@@ -35244,9 +35244,9 @@ paths:
       consumes:
       - application/json
       description: 'Use when saving a new workflow: a named sequence of actions, such
-        as ensuring a customer and moving it to a plan, that later runs through POST
-        /workflow-runs. The definition is validated step by step and saved as version
-        1. A 400 lists every invalid field in details.errors.'
+        as finding or creating a customer and changing its plan, that later runs through
+        POST /workflows/runs. The definition is validated step by step and saved as
+        version 1. A 400 lists every invalid field in details.errors.'
       operationId: createWorkflowDefinition
       parameters:
       - description: Workflow
@@ -35283,7 +35283,7 @@ paths:
       summary: Create workflow definition
       tags:
       - Workflow
-  /workflow-definitions/{id}:
+  /workflows/definitions/{id}:
     delete:
       description: 'Use when retiring a workflow. The workflow is archived: new runs
         are refused, runs in flight finish, and its lookup key can be used by a new
@@ -35404,7 +35404,7 @@ paths:
       summary: Update workflow definition
       tags:
       - Workflow
-  /workflow-definitions/{id}/versions/{version}:
+  /workflows/definitions/{id}/versions/{version}:
     get:
       description: Use when you need the definition of one saved version of a workflow,
         for example the version a run executed.
@@ -35448,7 +35448,7 @@ paths:
       summary: Get workflow definition version
       tags:
       - Workflow
-  /workflow-definitions/lookup/{lookup_key}:
+  /workflows/definitions/lookup/{lookup_key}:
     get:
       description: Use when you know a workflow's lookup key (for example migrate-to-pro)
         and need the workflow and its current definition. Archived workflows are not
@@ -35484,7 +35484,7 @@ paths:
       summary: Get workflow definition by lookup key
       tags:
       - Workflow
-  /workflow-runs:
+  /workflows/runs:
     get:
       description: Use when listing runs, newest first, filtered by workflow, status
         or creation time.
@@ -35560,7 +35560,7 @@ paths:
       - application/json
       description: 'Use when starting a workflow, by workflow_definition_lookup_key
         or workflow_definition_id, with its input. The run executes the workflow''s
-        current version in the background: 202 returns it queued, and GET /workflow-runs/{id}
+        current version in the background: 202 returns it queued, and GET /workflows/runs/{id}
         or the workflow_run.completed and workflow_run.failed webhooks give the outcome.
         Sending the same idempotency_key and request again returns the same run with
         200.'
@@ -35609,7 +35609,7 @@ paths:
       summary: Trigger workflow run
       tags:
       - Workflow Runs
-  /workflow-runs/{id}:
+  /workflows/runs/{id}:
     get:
       description: 'Use when checking a run''s outcome: its status, input, the version
         it executed, each step''s result and, when it failed, the error with the failed

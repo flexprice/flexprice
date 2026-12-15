@@ -22,7 +22,7 @@ func NewWorkflowRunHandler(service service.WorkflowRunService, log *logger.Logge
 
 // @Summary Trigger workflow run
 // @ID createWorkflowRun
-// @Description Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflow-runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.
+// @Description Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflows/runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.
 // @Tags Workflow Runs
 // @Accept json
 // @Produce json
@@ -35,7 +35,7 @@ func NewWorkflowRunHandler(service service.WorkflowRunService, log *logger.Logge
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 409 {object} ierr.ErrorResponse "details.reason is idempotency_key_reused: the same idempotency_key was sent with a different request"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-runs [post]
+// @Router /workflows/runs [post]
 func (h *WorkflowRunHandler) CreateWorkflowRun(c *gin.Context) {
 	var req dto.CreateWorkflowRunRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -69,7 +69,7 @@ func (h *WorkflowRunHandler) CreateWorkflowRun(c *gin.Context) {
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-runs [get]
+// @Router /workflows/runs [get]
 func (h *WorkflowRunHandler) ListWorkflowRuns(c *gin.Context) {
 	filter := types.NewWorkflowRunFilter()
 	if err := c.ShouldBindQuery(filter); err != nil {
@@ -99,7 +99,7 @@ func (h *WorkflowRunHandler) ListWorkflowRuns(c *gin.Context) {
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow run not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-runs/{id} [get]
+// @Router /workflows/runs/{id} [get]
 func (h *WorkflowRunHandler) GetWorkflowRun(c *gin.Context) {
 	resp, err := h.service.GetRun(c.Request.Context(), c.Param("id"))
 	if err != nil {

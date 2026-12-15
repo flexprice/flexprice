@@ -9,12 +9,12 @@ import (
 	"github.com/samber/lo"
 )
 
-// EnsureCustomer finds the customer by external id or creates it.
-func (s *workflowRunService) EnsureCustomer(ctx context.Context, runID, stepID string, in workflowdef.EnsureCustomerInput) (*workflowdef.EnsureCustomerOutput, error) {
+// FindOrCreateCustomer finds the customer by external id or creates it.
+func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, stepID string, in workflowdef.FindOrCreateCustomerInput) (*workflowdef.FindOrCreateCustomerOutput, error) {
 	customers := NewCustomerService(s.ServiceParams)
 	existing, err := customers.GetCustomerByLookupKey(ctx, in.ExternalID)
 	if err == nil {
-		return &workflowdef.EnsureCustomerOutput{CustomerID: existing.ID}, nil
+		return &workflowdef.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
 	}
 	if !ierr.IsNotFound(err) {
 		return nil, err
@@ -31,7 +31,7 @@ func (s *workflowRunService) EnsureCustomer(ctx context.Context, runID, stepID s
 		SkipOnboardingWorkflow: true,
 	})
 	if err == nil {
-		return &workflowdef.EnsureCustomerOutput{CustomerID: created.ID}, nil
+		return &workflowdef.FindOrCreateCustomerOutput{CustomerID: created.ID}, nil
 	}
 	if !ierr.IsAlreadyExists(err) {
 		return nil, err
@@ -42,5 +42,5 @@ func (s *workflowRunService) EnsureCustomer(ctx context.Context, runID, stepID s
 	if err != nil {
 		return nil, err
 	}
-	return &workflowdef.EnsureCustomerOutput{CustomerID: existing.ID}, nil
+	return &workflowdef.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
 }

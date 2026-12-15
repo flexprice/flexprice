@@ -456,7 +456,7 @@ func WebhookEventFeatureWalletBalanceAlert() {}
 
 // WebhookEventWorkflowRunCompleted godoc
 // @Summary workflow_run.completed
-// @Description Fired when a workflow run completes; every step succeeded. Step results come from GET /workflow-runs/{id}. Doc-only for parsing.
+// @Description Fired when a workflow run completes; every step succeeded. Step results come from GET /workflows/runs/{id}. Doc-only for parsing.
 // @Tags Workflow Runs
 // @Accept json
 // @Produce json

@@ -23803,7 +23803,7 @@
         ]
       }
     },
-    "/workflow-runs": {
+    "/workflows/runs": {
       "get": {
         "tags": [
           "Workflow Runs"
@@ -23947,7 +23947,7 @@
           "Workflow Runs"
         ],
         "summary": "Trigger workflow run",
-        "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflow-runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.",
+        "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflows/runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.",
         "operationId": "createWorkflowRun",
         "requestBody": {
           "description": "Workflow run",
@@ -24040,7 +24040,7 @@
         "x-codegen-request-body-name": "workflow_run"
       }
     },
-    "/workflow-runs/{id}": {
+    "/workflows/runs/{id}": {
       "get": {
         "tags": [
           "Workflow Runs"

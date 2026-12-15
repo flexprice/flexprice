@@ -41,7 +41,7 @@ func (s WorkflowRunStatus) IsFinal() bool {
 	return s == WorkflowRunStatusCompleted || s == WorkflowRunStatusFailed
 }
 
-// WorkflowRunConflictReason says why POST /workflow-runs returned 409.
+// WorkflowRunConflictReason says why POST /workflows/runs returned 409.
 type WorkflowRunConflictReason string
 
 const (

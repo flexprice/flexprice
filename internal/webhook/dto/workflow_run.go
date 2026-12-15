@@ -18,7 +18,7 @@ type WorkflowRunWebhookPayload struct {
 	WorkflowRun WorkflowRunSummary     `json:"workflow_run"`
 }
 
-// WorkflowRunSummary is a run's outcome; step results come from GET /workflow-runs/{id}.
+// WorkflowRunSummary is a run's outcome; step results come from GET /workflows/runs/{id}.
 type WorkflowRunSummary struct {
 	ID                          string                  `json:"id"`
 	WorkflowDefinitionID        string                  `json:"workflow_definition_id"`

@@ -20743,7 +20743,7 @@ const docTemplate = `{
         },
         "/webhook-events/workflow_run.completed": {
             "post": {
-                "description": "Fired when a workflow run completes; every step succeeded. Step results come from GET /workflow-runs/{id}. Doc-only for parsing.",
+                "description": "Fired when a workflow run completes; every step succeeded. Step results come from GET /workflows/runs/{id}. Doc-only for parsing.",
                 "consumes": [
                     "application/json"
                 ],
@@ -20787,7 +20787,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-actions": {
+        "/workflows/actions": {
             "get": {
                 "security": [
                     {
@@ -20825,7 +20825,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-actions/{name}": {
+        "/workflows/actions/{name}": {
             "get": {
                 "security": [
                     {
@@ -20890,7 +20890,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-definitions": {
+        "/workflows/definitions": {
             "get": {
                 "security": [
                     {
@@ -21009,7 +21009,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.",
+                "description": "Use when saving a new workflow: a named sequence of actions, such as finding or creating a customer and changing its plan, that later runs through POST /workflows/runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.",
                 "consumes": [
                     "application/json"
                 ],
@@ -21066,7 +21066,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-definitions/lookup/{lookup_key}": {
+        "/workflows/definitions/lookup/{lookup_key}": {
             "get": {
                 "security": [
                     {
@@ -21119,7 +21119,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-definitions/{id}": {
+        "/workflows/definitions/{id}": {
             "get": {
                 "security": [
                     {
@@ -21298,7 +21298,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-definitions/{id}/versions/{version}": {
+        "/workflows/definitions/{id}/versions/{version}": {
             "get": {
                 "security": [
                     {
@@ -21364,7 +21364,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-runs": {
+        "/workflows/runs": {
             "get": {
                 "security": [
                     {
@@ -21477,7 +21477,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflow-runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.",
+                "description": "Use when starting a workflow, by workflow_definition_lookup_key or workflow_definition_id, with its input. The run executes the workflow's current version in the background: 202 returns it queued, and GET /workflows/runs/{id} or the workflow_run.completed and workflow_run.failed webhooks give the outcome. Sending the same idempotency_key and request again returns the same run with 200.",
                 "consumes": [
                     "application/json"
                 ],
@@ -21546,7 +21546,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-runs/{id}": {
+        "/workflows/runs/{id}": {
             "get": {
                 "security": [
                     {

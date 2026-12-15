@@ -42,8 +42,8 @@ func (a *WorkflowRunActivities) FinishWorkflowRunActivity(ctx context.Context, i
 	return a.runService.FinishRun(ctx, in.WorkflowRunID, in.Output, in.Error)
 }
 
-func (a *WorkflowRunActivities) EnsureCustomerActivity(ctx context.Context, in models.WorkflowActionInput) (*workflowdef.EnsureCustomerOutput, error) {
-	var input workflowdef.EnsureCustomerInput
+func (a *WorkflowRunActivities) FindOrCreateCustomerActivity(ctx context.Context, in models.WorkflowActionInput) (*workflowdef.FindOrCreateCustomerOutput, error) {
+	var input workflowdef.FindOrCreateCustomerInput
 	if err := decodeInputs(in, &input); err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (a *WorkflowRunActivities) EnsureCustomerActivity(ctx context.Context, in m
 	}
 
 	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
-	return a.runService.EnsureCustomer(ctx, in.WorkflowRunID, in.StepID, input)
+	return a.runService.FindOrCreateCustomer(ctx, in.WorkflowRunID, in.StepID, input)
 }
 
 // decodeInputs decodes a step's resolved inputs into its action's input struct.
