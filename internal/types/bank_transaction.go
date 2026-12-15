@@ -133,33 +133,6 @@ func NewNoLimitBankTransactionFilter() *BankTransactionFilter {
 	return &BankTransactionFilter{QueryFilter: NewNoLimitQueryFilter()}
 }
 
-// SplitLists splits comma-separated classification and file_sha256 values, so both query encodings filter the same.
-func (f *BankTransactionFilter) SplitLists() {
-	values := make([]string, 0, len(f.Classifications))
-	for _, c := range f.Classifications {
-		values = append(values, string(c))
-	}
-
-	var classifications []MatchClassification
-	for _, value := range splitComma(values) {
-		classifications = append(classifications, MatchClassification(value))
-	}
-	f.Classifications = classifications
-	f.FileSHA256 = splitComma(f.FileSHA256)
-}
-
-func splitComma(values []string) []string {
-	var split []string
-	for _, value := range values {
-		for _, part := range strings.Split(value, ",") {
-			if part = strings.TrimSpace(part); part != "" {
-				split = append(split, part)
-			}
-		}
-	}
-	return split
-}
-
 // WithoutCurrency is the filter with its currency dropped, for listing the currencies the other filters leave.
 func (f *BankTransactionFilter) WithoutCurrency() *BankTransactionFilter {
 	copied := *f

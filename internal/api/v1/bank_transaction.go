@@ -29,7 +29,7 @@ func NewBankTransactionHandler(service banktransaction.BankTransactionService) *
 
 // @Summary List transactions
 // @ID listTransactions
-// @Description Use to list bank statement lines, newest money first. view picks a tab: needs_review is every pending line, matched is confirmed lines, excluded is ignored lines. q searches the payer, narration and amount; file_sha256 (repeated or comma-separated, from GET /transactions/imports) keeps only those files' lines. expand=summary adds tab counts and per-currency totals, never summed across currencies.
+// @Description Use to list bank statement lines, newest money first. view picks a tab: needs_review is every pending line, matched is confirmed lines, excluded is ignored lines. q searches the payer, narration and amount; file_sha256 (repeated, from GET /transactions/imports) keeps only those files' lines. expand=summary adds tab counts and per-currency totals, never summed across currencies.
 // @Tags Transactions
 // @Produce json
 // @Security ApiKeyAuth

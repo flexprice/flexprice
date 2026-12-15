@@ -21,7 +21,6 @@ func (s *bankTransactionService) Get(ctx context.Context, id string) (*bankline.
 }
 
 func (s *bankTransactionService) List(ctx context.Context, filter *types.BankTransactionFilter) ([]*bankline.BankTransaction, int, error) {
-	filter.SplitLists()
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, 0, err
 	}
@@ -40,7 +39,6 @@ func (s *bankTransactionService) List(ctx context.Context, filter *types.BankTra
 }
 
 func (s *bankTransactionService) Summary(ctx context.Context, filter *types.BankTransactionFilter) (*bankline.Summary, error) {
-	filter.SplitLists()
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, err
 	}
