@@ -5,6 +5,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
 	cerrors "github.com/cockroachdb/errors"
@@ -53,6 +55,44 @@ func TestImportStatementUploadRefusals(t *testing.T) {
 			err := c.Errors[0].Err
 			require.True(t, ierr.IsValidation(err), "%v", err)
 			require.Equal(t, tt.wantHint, cerrors.GetAllHints(err)[0])
+		})
+	}
+}
+
+// A confirm, ignore or reopen body over the cap, and a confirm with no lines or more than 100, are refused before the
+// service is called.
+func TestBankTransactionActionRefusals(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	confirm := func(lines int) string {
+		items := make([]string, lines)
+		for i := range items {
+			items[i] = `{"invoice_id":"inv_` + strconv.Itoa(i) + `","amount":"1"}`
+		}
+		return `{"customer_id":"cust_1","lines":[` + strings.Join(items, ",") + `]}`
+	}
+	h := &BankTransactionHandler{}
+	tests := []struct {
+		name    string
+		handler gin.HandlerFunc
+		body    string
+	}{
+		{"confirm with no lines", h.ConfirmBankTransaction, confirm(0)},
+		{"confirm with 101 lines", h.ConfirmBankTransaction, confirm(101)},
+		{"confirm over the body cap", h.ConfirmBankTransaction, confirm(1) + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
+		{"ignore over the body cap", h.IgnoreBankTransaction, `{"reason":"payout"}` + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
+		{"reopen over the body cap", h.ReopenBankTransaction, `{"reason":"mistake"}` + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/bank-transactions/btxn_1/confirm", strings.NewReader(tt.body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			middleware.BodyLimitMiddleware(middleware.MaxBankTransactionActionBodyBytes)(c)
+
+			tt.handler(c) // a nil service: reaching it panics
+			require.Len(t, c.Errors, 1)
+			require.True(t, ierr.IsValidation(c.Errors[0].Err), "%v", c.Errors[0].Err)
 		})
 	}
 }

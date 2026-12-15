@@ -635,14 +635,15 @@ func NewRouter(
 		v1Private.GET("/transactions", observe(types.EntityPayment), handlers.BankTransaction.ListTransactions)
 		bankTransactions := v1Private.Group("/bank-transactions")
 		{
+			actionBodyLimit := middleware.BodyLimitMiddleware(middleware.MaxBankTransactionActionBodyBytes)
 			bankTransactions.POST("/imports/preview", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.PreviewImport)
 			bankTransactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.CommitImport)
 			bankTransactions.GET("/imports", observe(types.EntityPayment), handlers.BankTransaction.ListImports)
 			bankTransactions.GET("/imports/:file_sha256/progress", observe(types.EntityPayment), handlers.BankTransaction.GetImportProgress)
 			bankTransactions.GET("/:id", observe(types.EntityPayment), handlers.BankTransaction.GetBankTransaction)
-			bankTransactions.POST("/:id/confirm", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBankTransaction)
-			bankTransactions.POST("/:id/ignore", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.IgnoreBankTransaction)
-			bankTransactions.POST("/:id/reopen", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ReopenBankTransaction)
+			bankTransactions.POST("/:id/confirm", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBankTransaction)
+			bankTransactions.POST("/:id/ignore", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.IgnoreBankTransaction)
+			bankTransactions.POST("/:id/reopen", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ReopenBankTransaction)
 		}
 
 		payments := v1Private.Group("/payments")

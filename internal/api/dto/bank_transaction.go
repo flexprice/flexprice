@@ -22,7 +22,7 @@ type ListBankTransactionsResponse struct {
 // stays on the bank line as unapplied.
 type ConfirmBankTransactionRequest struct {
 	CustomerID string                           `json:"customer_id"`
-	Lines      []types.BankTransactionSplitLine `json:"lines"`
+	Lines      []types.BankTransactionSplitLine `json:"lines" validate:"required,min=1,max=100,dive"`
 }
 
 // BankTransactionReasonRequest is why a person ignored or reopened a line.

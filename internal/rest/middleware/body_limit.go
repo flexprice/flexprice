@@ -20,6 +20,10 @@ const MaxEventIngestionBodyBytes = 32 << 20 // 32 MiB
 // MaxStatementImportBodyBytes caps a bank statement upload: a 10 MiB file plus its multipart envelope.
 const MaxStatementImportBodyBytes = types.MaxBankStatementBytes + 64<<10
 
+// MaxBankTransactionActionBodyBytes caps a confirm, ignore or reopen body: a customer, at most 100 invoice lines or a
+// reason.
+const MaxBankTransactionActionBodyBytes = 64 << 10
+
 // BodyLimitMiddleware caps the request body at limitBytes.
 //
 // MaxBytesReader enforces the limit while the body is read rather than

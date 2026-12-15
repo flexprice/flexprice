@@ -24225,12 +24225,17 @@ const docTemplate = `{
         },
         "ConfirmBankTransactionRequest": {
             "type": "object",
+            "required": [
+                "lines"
+            ],
             "properties": {
                 "customer_id": {
                     "type": "string"
                 },
                 "lines": {
                     "type": "array",
+                    "maxItems": 100,
+                    "minItems": 1,
                     "items": {
                         "$ref": "#/definitions/types.BankTransactionSplitLine"
                     }

@@ -10,6 +10,7 @@ import (
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
 	"github.com/gin-gonic/gin"
@@ -103,8 +104,12 @@ func (h *BankTransactionHandler) GetBankTransaction(c *gin.Context) {
 // @Router /bank-transactions/{id}/confirm [post]
 func (h *BankTransactionHandler) ConfirmBankTransaction(c *gin.Context) {
 	var req dto.ConfirmBankTransactionRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
 		c.Error(ierr.WithError(err).WithHint("Invalid request body").Mark(ierr.ErrValidation))
+		return
+	}
+	if err := validator.ValidateRequest(&req); err != nil {
+		c.Error(err)
 		return
 	}
 	line, err := h.service.Confirm(c.Request.Context(), c.Param("id"), req.CustomerID, req.Lines)
@@ -130,7 +135,7 @@ func (h *BankTransactionHandler) ConfirmBankTransaction(c *gin.Context) {
 // @Router /bank-transactions/{id}/ignore [post]
 func (h *BankTransactionHandler) IgnoreBankTransaction(c *gin.Context) {
 	var req dto.BankTransactionReasonRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
 		c.Error(ierr.WithError(err).WithHint("Invalid request body").Mark(ierr.ErrValidation))
 		return
 	}
@@ -161,7 +166,7 @@ func (h *BankTransactionHandler) IgnoreBankTransaction(c *gin.Context) {
 // @Router /bank-transactions/{id}/reopen [post]
 func (h *BankTransactionHandler) ReopenBankTransaction(c *gin.Context) {
 	var req dto.BankTransactionReasonRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
 		c.Error(ierr.WithError(err).WithHint("Invalid request body").Mark(ierr.ErrValidation))
 		return
 	}

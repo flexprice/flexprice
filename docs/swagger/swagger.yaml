@@ -2679,7 +2679,11 @@ definitions:
       lines:
         items:
           $ref: '#/definitions/types.BankTransactionSplitLine'
+        maxItems: 100
+        minItems: 1
         type: array
+    required:
+    - lines
     type: object
   ContractAssociationResponse:
     properties:

@@ -26222,12 +26222,17 @@
         }
       },
       "ConfirmBankTransactionRequest": {
+        "required": [
+          "lines"
+        ],
         "type": "object",
         "properties": {
           "customer_id": {
             "type": "string"
           },
           "lines": {
+            "maxItems": 100,
+            "minItems": 1,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/types.BankTransactionSplitLine"
