@@ -15,9 +15,10 @@ const MaxBankStatementCellRunes = 1000
 type StatementRowStatus string
 
 const (
-	StatementRowStatusNew          StatementRowStatus = "new"
-	StatementRowStatusDebitIgnored StatementRowStatus = "debit_ignored"
-	StatementRowStatusUnparseable  StatementRowStatus = "unparseable"
+	StatementRowStatusNew             StatementRowStatus = "new"
+	StatementRowStatusAlreadyImported StatementRowStatus = "already_imported"
+	StatementRowStatusDebitIgnored    StatementRowStatus = "debit_ignored"
+	StatementRowStatusUnparseable     StatementRowStatus = "unparseable"
 )
 
 // StatementDateOrder says how a bank account's numeric dates read: 04/05/2026 is 4 May (day first) or April 5.

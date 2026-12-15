@@ -1,0 +1,344 @@
+package banktransaction
+
+import (
+	"testing"
+
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/payment"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
+	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/suite"
+)
+
+type BankTransactionServiceSuite struct {
+	testutil.BaseServiceTestSuite
+	svc BankTransactionService
+}
+
+func TestBankTransactionServiceSuite(t *testing.T) {
+	suite.Run(t, new(BankTransactionServiceSuite))
+}
+
+func (s *BankTransactionServiceSuite) SetupTest() {
+	s.BaseServiceTestSuite.SetupTest()
+	st := s.GetStores()
+	params := service.ServiceParams{
+		Logger: s.GetLogger(), Config: s.GetConfig(), DB: s.GetDB(),
+		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, PaymentRepo: st.PaymentRepo,
+		BankTransactionRepo: st.BankTransactionRepo, AliasRepo: st.AliasRepo, SubRepo: st.SubscriptionRepo,
+		PlanRepo: st.PlanRepo, PriceRepo: st.PriceRepo, EventRepo: st.EventRepo, MeterRepo: st.MeterRepo,
+		EntitlementRepo: st.EntitlementRepo, EnvironmentRepo: st.EnvironmentRepo, SettingsRepo: st.SettingsRepo,
+		FeatureRepo: st.FeatureRepo, TenantRepo: st.TenantRepo, UserRepo: st.UserRepo, AuthRepo: st.AuthRepo,
+		WalletRepo: st.WalletRepo, ConnectionRepo: st.ConnectionRepo, CheckoutSessionRepo: st.CheckoutSessionRepo,
+		EntityIntegrationMappingRepo: st.EntityIntegrationMappingRepo,
+		EventPublisher:               s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(),
+	}
+	customers := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, s.GetConfig(), s.GetLogger())
+	s.svc = NewBankTransactionService(params, customers, invoicesuggestion.NewInvoiceSuggestionService())
+}
+
+func (s *BankTransactionServiceSuite) upload(name string, data []byte) *bankline.StatementImportRequest {
+	return &bankline.StatementImportRequest{FileName: name, Data: data}
+}
+
+// Importing writes each credit once: a file read again, or another file repeating its rows, adds only what is new.
+func (s *BankTransactionServiceSuite) TestImportStatement() {
+	ctx := s.GetContext()
+	nov1 := readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")
+	nov2 := readStatementFixture(s.T(), "acme-sandbox-statement-nov-2-overlap.csv")
+
+	preview, err := s.svc.PreviewImport(ctx, s.upload("nov-1.csv", nov1))
+	s.Require().NoError(err)
+	s.Empty(preview.LineIDs)
+	lines, err := s.GetStores().BankTransactionRepo.Count(ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Zero(lines, "a preview writes nothing")
+
+	first, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", nov1))
+	s.Require().NoError(err)
+	s.Equal(preview.Counts, first.Counts)
+	s.Len(first.LineIDs, first.Counts[types.StatementRowStatusNew])
+	s.NotZero(first.Counts[types.StatementRowStatusNew])
+	line, err := s.GetStores().BankTransactionRepo.Get(ctx, first.LineIDs[0])
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusPending, line.ReconciliationStatus)
+	s.Equal(types.BankTransactionSourceStatementUpload, line.Source)
+	s.Equal(first.FileSHA256, line.FileSHA256)
+	s.Equal("nov-1.csv", line.FileName)
+
+	again, err := s.svc.ImportStatement(ctx, s.upload("nov-1-again.csv", nov1))
+	s.Require().NoError(err)
+	s.Empty(again.LineIDs)
+	s.Equal(first.Counts[types.StatementRowStatusNew], again.Counts[types.StatementRowStatusAlreadyImported])
+
+	overlap, err := s.svc.ImportStatement(ctx, s.upload("nov-2.csv", nov2))
+	s.Require().NoError(err)
+	s.Equal(4, overlap.Counts[types.StatementRowStatusAlreadyImported], "nov-2 repeats four rows of nov-1")
+	s.Len(overlap.LineIDs, overlap.Counts[types.StatementRowStatusNew])
+
+	total, err := s.GetStores().BankTransactionRepo.Count(ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Equal(len(first.LineIDs)+len(overlap.LineIDs), total)
+}
+
+// A line is known by its account's full number and, when the bank gives one, its transaction id.
+func (s *BankTransactionServiceSuite) TestImportStatement_LineIdentity() {
+	ctx := s.GetContext()
+	statement := func(account, rows string) []byte {
+		return []byte("Account Number: " + account + "\nCurrency: USD\nDate,Description,Transaction ID,Credit,Balance\n" + rows)
+	}
+	statuses := func(imp *bankline.StatementImport) []types.StatementRowStatus {
+		return lo.Map(imp.Rows, func(r bankline.StatementRow, _ int) types.StatementRowStatus { return r.Status })
+	}
+	tests := []struct {
+		name         string
+		first, again []byte
+		want         []types.StatementRowStatus
+	}{
+		{"another account with the same last four digits is new",
+			statement("1234567890", "2026-11-20,WIRE IN HOOLI,,100.00,100.00\n"),
+			statement("2234567890", "2026-11-20,WIRE IN HOOLI,,100.00,100.00\n"),
+			[]types.StatementRowStatus{types.StatementRowStatusNew}},
+		{"a re-sent row with a corrected narration and balance is already imported",
+			statement("3234567890", "2026-11-20,WIRE IN HOOLI,TX-1,100.00,100.00\n"),
+			statement("3234567890", "2026-11-20,WIRE IN HOOLI INC CORRECTED,TX-1,100.00,250.00\n"),
+			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported}},
+		{"two rows with one transaction id in a file stay two lines",
+			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n"),
+			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n"),
+			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported, types.StatementRowStatusNew}},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			first, err := s.svc.ImportStatement(ctx, s.upload(tt.name+"-1.csv", tt.first))
+			s.Require().NoError(err)
+			s.Equal([]types.StatementRowStatus{types.StatementRowStatusNew}, statuses(first))
+			again, err := s.svc.ImportStatement(ctx, s.upload(tt.name+"-2.csv", tt.again))
+			s.Require().NoError(err)
+			s.Equal(tt.want, statuses(again))
+		})
+	}
+}
+
+func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {
+	ctx := s.GetContext()
+	nov1 := readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")
+	for name, req := range map[string]*bankline.StatementImportRequest{
+		"empty file":         {FileName: "a.csv"},
+		"no file name":       {Data: nov1},
+		"unknown date order": {FileName: "a.csv", Data: nov1, DateOrder: "year_first"},
+		"unknown currency":   {FileName: "a.csv", Data: nov1, Currency: "zzz"},
+		"unknown column":     {FileName: "a.csv", Data: nov1, Mapping: types.StatementMapping{types.StatementColumnDate: "When"}},
+	} {
+		_, err := s.svc.ImportStatement(ctx, req)
+		s.True(ierr.IsValidation(err), "%s: %v", name, err)
+	}
+}
+
+// A request's choices replace what was detected.
+func (s *BankTransactionServiceSuite) TestPreviewImport_RequestChoices() {
+	ctx := s.GetContext()
+	csv := []byte("Date,Description,Credit\n04/05/2026,ACH CREDIT NIMBUS LOGISTICS,100.00\n")
+	got, err := s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{
+		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderMonthFirst, Currency: "EUR",
+	})
+	s.Require().NoError(err)
+	s.Equal(types.StatementDateOrderMonthFirst, got.DateOrder)
+	s.Empty(got.DetectedCurrency)
+	s.Require().Len(got.Rows, 1)
+	s.Equal("eur", got.Rows[0].Currency)
+	s.Equal(4, int(got.Rows[0].ValueDate.Month()))
+
+	// The title block's currency wins over the request's; a row's own symbol wins over both.
+	titled := []byte("Currency: INR\nDate,Description,Credit\n04/05/2026,ACH CREDIT NIMBUS,100.00\n05/05/2026,WIRE HOOLI,$20.00\n")
+	got, err = s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "b.csv", Data: titled, Currency: "EUR"})
+	s.Require().NoError(err)
+	s.Equal("inr", got.DetectedCurrency)
+	s.Equal([]string{"inr", "usd"}, lo.Map(got.Rows, func(r bankline.StatementRow, _ int) string { return r.Currency }))
+}
+
+func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransaction, []*invoice.Invoice) {
+	ctx := s.GetContext()
+	base := types.GetDefaultBaseModel(ctx)
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{ID: "cust_acme", Name: "Acme", ExternalID: "acme", BaseModel: base}))
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{ID: "cust_other", Name: "Other", ExternalID: "other", BaseModel: base}))
+	var invoices []*invoice.Invoice
+	for _, inv := range []struct {
+		id, customerID, currency string
+		status                   types.InvoiceStatus
+	}{
+		{"inv_a", "cust_acme", "usd", types.InvoiceStatusFinalized},
+		{"inv_b", "cust_acme", "usd", types.InvoiceStatusFinalized},
+		{"inv_eur", "cust_acme", "eur", types.InvoiceStatusFinalized},
+		{"inv_draft", "cust_acme", "usd", types.InvoiceStatusDraft},
+		{"inv_other", "cust_other", "usd", types.InvoiceStatusFinalized},
+	} {
+		i := &invoice.Invoice{ID: inv.id, CustomerID: inv.customerID, Currency: inv.currency, InvoiceType: types.InvoiceTypeOneOff,
+			InvoiceStatus: inv.status, PaymentStatus: types.PaymentStatusPending, AmountDue: decimal.NewFromInt(100),
+			AmountRemaining: decimal.NewFromInt(100), BaseModel: base}
+		s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, i))
+		invoices = append(invoices, i)
+	}
+	line := &bankline.BankTransaction{ID: "btxn_1", IdempotencyKey: "key_1", FileSHA256: "sha", FileName: "a.csv",
+		Amount: decimal.NewFromInt(amount), Currency: "usd", PayerName: "ACME CORP LTD",
+		Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusPending, BaseModel: base}
+	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, []*bankline.BankTransaction{line}))
+	return line, invoices
+}
+
+// Confirming pays each invoice through a succeeded, processed payment that names the line, keeps the rest on the
+// line, and learns the payer.
+func (s *BankTransactionServiceSuite) TestConfirm() {
+	ctx := s.GetContext()
+	line, _ := s.seed(250)
+	split := []types.BankTransactionSplitLine{
+		{InvoiceID: "inv_b", Amount: decimal.NewFromInt(100)},
+		{InvoiceID: "inv_a", Amount: decimal.NewFromInt(60)},
+	}
+
+	got, err := s.svc.Confirm(ctx, line.ID, "cust_acme", split)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusConfirmed, got.ReconciliationStatus)
+	s.Equal("cust_acme", lo.FromPtr(got.CustomerID))
+	s.True(decimal.NewFromInt(90).Equal(got.Split.UnappliedAmount), got.Split.UnappliedAmount.String())
+	s.NotNil(got.ConfirmedAt)
+
+	payments, err := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})
+	s.Require().NoError(err)
+	s.Len(payments, 2)
+	for _, p := range payments {
+		s.Equal(types.PaymentStatusSucceeded, p.PaymentStatus)
+		s.Equal(types.PaymentMethodTypeOffline, p.PaymentMethodType)
+	}
+	a, err := s.GetStores().InvoiceRepo.Get(ctx, "inv_a")
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(40).Equal(a.AmountRemaining), a.AmountRemaining.String())
+
+	learned, err := s.GetStores().AliasRepo.Find(ctx, types.AliasEntityTypeCustomer,
+		[]string{customersuggestion.AliasKey("ACME CORP LTD", types.SuggestionSubjectBankPayment)})
+	s.Require().NoError(err)
+	s.Equal([]string{"cust_acme"}, lo.Values(learned))
+
+	// The same choice again returns the line; another choice is refused.
+	again, err := s.svc.Confirm(ctx, line.ID, "cust_acme", []types.BankTransactionSplitLine{split[1], split[0]})
+	s.Require().NoError(err)
+	s.Equal(got.ConfirmedAt, again.ConfirmedAt)
+	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", split[:1])
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []types.BankTransactionSplitLine{split[1], split[1]})
+	s.True(ierr.IsVersionConflict(err), "naming a stored invoice twice is another choice: %v", err)
+	payments, err = s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})
+	s.Require().NoError(err)
+	s.Len(payments, 2, "a repeated confirm pays nothing more")
+}
+
+func (s *BankTransactionServiceSuite) TestConfirm_Refuses() {
+	ctx := s.GetContext()
+	line, _ := s.seed(150)
+	pay := func(invoiceID string, amount int64) []types.BankTransactionSplitLine {
+		return []types.BankTransactionSplitLine{{InvoiceID: invoiceID, Amount: decimal.NewFromInt(amount)}}
+	}
+	tests := []struct {
+		name     string
+		customer string
+		split    []types.BankTransactionSplitLine
+	}{
+		{"no invoice", "cust_acme", nil},
+		{"no customer", "", pay("inv_a", 10)},
+		{"more than the line", "cust_acme", append(pay("inv_a", 100), pay("inv_b", 100)...)},
+		{"more than the invoice owes", "cust_acme", pay("inv_a", 120)},
+		{"another customer's invoice", "cust_acme", pay("inv_other", 10)},
+		{"another currency", "cust_acme", pay("inv_eur", 10)},
+		{"a draft invoice", "cust_acme", pay("inv_draft", 10)},
+		{"an invoice twice", "cust_acme", append(pay("inv_a", 10), pay("inv_a", 10)...)},
+		// The first invoice is fine; the confirm is refused before it is paid.
+		{"a later invoice is a draft", "cust_acme", append(pay("inv_a", 10), pay("inv_draft", 10)...)},
+		{"a later invoice owes less", "cust_acme", append(pay("inv_a", 10), pay("inv_b", 120)...)},
+	}
+	for _, tt := range tests {
+		_, err := s.svc.Confirm(ctx, line.ID, tt.customer, tt.split)
+		s.True(ierr.IsValidation(err), "%s: %v", tt.name, err)
+	}
+	payments, err := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})
+	s.Require().NoError(err)
+	s.Empty(payments, "a refused confirm records no payment")
+	got, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusPending, got.ReconciliationStatus)
+}
+
+// A payment the processor records as succeeded but fails to apply to the invoice fails the confirm.
+func (s *BankTransactionServiceSuite) TestConfirm_PaymentNotApplied() {
+	ctx := s.GetContext()
+	line, _ := s.seed(100)
+	// Another succeeded payment on the invoice in another currency makes the processor's application step fail.
+	s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, &payment.Payment{
+		ID: "pay_eur", IdempotencyKey: "pay_eur", DestinationType: types.PaymentDestinationTypeInvoice, DestinationID: "inv_a",
+		PaymentMethodType: types.PaymentMethodTypeOffline, Amount: decimal.NewFromInt(1), Currency: "eur",
+		PaymentStatus: types.PaymentStatusSucceeded, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+
+	_, err := s.svc.Confirm(ctx, line.ID, "cust_acme", []types.BankTransactionSplitLine{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(10)}})
+	s.Require().Error(err)
+	got, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusPending, got.ReconciliationStatus)
+}
+
+// Ignore and reopen move a line between pending and ignored; a confirmed line stays put.
+func (s *BankTransactionServiceSuite) TestIgnoreAndReopen() {
+	ctx := s.GetContext()
+	line, _ := s.seed(100)
+
+	ignored, err := s.svc.Ignore(ctx, line.ID, "  bank fee  ")
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusIgnored, ignored.ReconciliationStatus)
+	s.Equal("bank fee", ignored.ReconciliationReason)
+	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []types.BankTransactionSplitLine{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
+	s.True(ierr.IsVersionConflict(err), "an ignored line cannot be confirmed: %v", err)
+
+	reopened, err := s.svc.Reopen(ctx, line.ID, "it was a customer")
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusPending, reopened.ReconciliationStatus)
+	s.Equal("it was a customer", reopened.ReconciliationReason)
+	again, err := s.svc.Reopen(ctx, line.ID, "")
+	s.Require().NoError(err)
+	s.Equal("it was a customer", again.ReconciliationReason, "reopening a pending line changes nothing")
+
+	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []types.BankTransactionSplitLine{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
+	s.Require().NoError(err)
+	_, err = s.svc.Ignore(ctx, line.ID, "")
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+	_, err = s.svc.Reopen(ctx, line.ID, "")
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+
+	// A status neither knows is refused, not overwritten.
+	odd := &bankline.BankTransaction{ID: "btxn_odd", IdempotencyKey: "key_odd", FileSHA256: "sha", FileName: "a.csv",
+		Amount: decimal.NewFromInt(1), Currency: "usd", Source: types.BankTransactionSourceStatementUpload,
+		ReconciliationStatus: types.BankTransactionStatus("archived"), BaseModel: types.GetDefaultBaseModel(ctx)}
+	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, []*bankline.BankTransaction{odd}))
+	_, err = s.svc.Ignore(ctx, odd.ID, "")
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+	_, err = s.svc.Reopen(ctx, odd.ID, "")
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+}
+
+// ClassifyFile classifies every pending line of the file, across batches.
+func (s *BankTransactionServiceSuite) TestClassifyFile() {
+	ctx := s.GetContext()
+	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	s.Require().NoError(s.svc.ClassifyFile(ctx, imp.FileSHA256))
+	progress, err := s.GetStores().BankTransactionRepo.ImportProgress(ctx, imp.FileSHA256)
+	s.Require().NoError(err)
+	s.Equal(len(imp.LineIDs), progress.Total)
+	s.Equal(progress.Total, progress.Classified)
+}
