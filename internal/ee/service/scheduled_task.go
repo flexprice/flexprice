@@ -556,13 +556,14 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 
 	// Update enabled status
 	task.Enabled = newEnabled
-	task.UpdatedAt = clock.Now()
 	task.UpdatedBy = types.GetUserID(ctx)
 
-	// Save updated task
-	err = s.repo.Update(ctx, task)
+	err = s.repo.UpdateSettings(ctx, task)
 	if err != nil {
 		s.logger.Error(ctx, "failed to update scheduled task", "id", id, "error", err)
+		if ierr.IsVersionConflict(err) {
+			return nil, err
+		}
 		return nil, ierr.WithError(err).
 			WithHint("Failed to update scheduled task").
 			Mark(ierr.ErrDatabase)
@@ -726,8 +727,15 @@ func (s *scheduledTaskService) removeConnectionFromTask(ctx context.Context, tas
 		return err
 	}
 
-	// Pause only after the save commits.
 	if s.scheduler != nil && task.UsesTemporal() {
+		// Pause only if still orphaned.
+		current, err := s.repo.Get(types.WithForceWriter(ctx), task.ID)
+		if err != nil {
+			return err
+		}
+		if !current.IsOrphaned() || current.Enabled {
+			return nil
+		}
 		if err := s.scheduler.Pause(ctx, task); err != nil {
 			s.logger.Error(ctx, "failed to pause orphaned export", "task_id", task.ID, "error", err)
 			return ierr.WithError(err).
@@ -759,7 +767,7 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID strin
 // rollbackEnabled restores enabled after a Temporal failure.
 func (s *scheduledTaskService) rollbackEnabled(ctx context.Context, task *scheduledtask.ScheduledTask, wasEnabled bool) {
 	task.Enabled = wasEnabled
-	if err := s.repo.Update(ctx, task); err != nil {
+	if err := s.repo.UpdateSettings(ctx, task); err != nil {
 		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
 	}
 }

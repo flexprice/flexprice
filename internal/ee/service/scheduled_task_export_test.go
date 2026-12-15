@@ -38,12 +38,15 @@ type exportRepoFake struct {
 	settingsErr error
 	byConn      []*scheduledtask.ScheduledTask
 	// Committed by a concurrent writer on conflict.
-	winner    *scheduledtask.ScheduledTask
+	winner *scheduledtask.ScheduledTask
+	// Committed right after the next settings save.
+	afterSave *scheduledtask.ScheduledTask
 	createErr error
 	updateErr error
 	getErr    error
 	listErr   error
 	updates   []scheduledtask.ScheduledTask
+	saves     []scheduledtask.ScheduledTask
 	deleted   []string
 	listed    *scheduledtask.ListFilters
 }
@@ -96,6 +99,10 @@ func (r *exportRepoFake) UpdateSettings(_ context.Context, t *scheduledtask.Sche
 	t.UpdatedAt = settingsStamp
 	cp := *t
 	r.settings = &cp
+	r.saves = append(r.saves, cp)
+	if r.afterSave != nil {
+		r.task = r.afterSave
+	}
 	return r.settingsErr
 }
 
@@ -980,47 +987,52 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 		repoErr      error
 		wantErr      func(error) bool
 		wantCalls    []string
+		wantSaves    int
 		wantUpdates  int
 		wantEnabled  bool
 		wantSchedule string
 	}{
 		{
 			name: "resume records schedule id", toggleTo: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"resume"}, wantUpdates: 2, wantEnabled: true, wantSchedule: "st_1",
+			wantCalls: []string{"resume"}, wantSaves: 1, wantUpdates: 1, wantEnabled: true, wantSchedule: "st_1",
 		},
 		{
 			name: "resume keeps existing schedule id", scheduleID: "st_old", toggleTo: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"resume"}, wantUpdates: 1, wantEnabled: true, wantSchedule: "st_old",
+			wantCalls: []string{"resume"}, wantSaves: 1, wantEnabled: true, wantSchedule: "st_old",
 		},
 		{
 			name: "resume failure restores row", toggleTo: true, sched: &exportSchedulerFake{resumeErr: errBoom},
-			wantErr: ierr.IsInternal, wantCalls: []string{"resume", "pause"}, wantUpdates: 2, wantEnabled: false,
+			wantErr: ierr.IsInternal, wantCalls: []string{"resume", "pause"}, wantSaves: 2, wantEnabled: false,
 		},
 		{
 			name: "pause", enabledRow: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"pause"}, wantUpdates: 1, wantEnabled: false,
+			wantCalls: []string{"pause"}, wantSaves: 1, wantEnabled: false,
 		},
 		{
 			name: "pause failure restores row", enabledRow: true, sched: &exportSchedulerFake{pauseErr: errBoom},
-			wantErr: ierr.IsInternal, wantCalls: []string{"pause"}, wantUpdates: 2, wantEnabled: true,
+			wantErr: ierr.IsInternal, wantCalls: []string{"pause"}, wantSaves: 2, wantEnabled: true,
 		},
 		{
 			name: "database failure skips scheduler", toggleTo: true, sched: &exportSchedulerFake{}, repoErr: errBoom,
-			wantErr: ierr.IsDatabase, wantUpdates: 1,
+			wantErr: ierr.IsDatabase, wantSaves: 1,
 		},
 		{
-			name: "no scheduler configured", toggleTo: true, wantUpdates: 1, wantEnabled: true,
+			name: "concurrent change skips scheduler", toggleTo: true, sched: &exportSchedulerFake{}, repoErr: ierr.NewError("changed").Mark(ierr.ErrVersionConflict),
+			wantErr: ierr.IsVersionConflict, wantSaves: 1,
+		},
+		{
+			name: "no scheduler configured", toggleTo: true, wantSaves: 1, wantEnabled: true,
 		},
 		{
 			name: "unchanged state", enabledRow: true, toggleTo: true, sched: &exportSchedulerFake{}, wantEnabled: true,
 		},
 		{
 			name: "manual resume skips scheduler", interval: types.ScheduledTaskIntervalManual, toggleTo: true, sched: &exportSchedulerFake{},
-			wantUpdates: 1, wantEnabled: true,
+			wantSaves: 1, wantEnabled: true,
 		},
 		{
 			name: "manual pause skips scheduler", interval: types.ScheduledTaskIntervalManual, enabledRow: true, sched: &exportSchedulerFake{},
-			wantUpdates: 1, wantEnabled: false,
+			wantSaves: 1, wantEnabled: false,
 		},
 	}
 	for _, tt := range tests {
@@ -1031,7 +1043,7 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			}
 			row.Enabled = tt.enabledRow
 			row.TemporalScheduleID = tt.scheduleID
-			repo := &exportRepoFake{task: row, updateErr: tt.repoErr}
+			repo := &exportRepoFake{task: row, settingsErr: tt.repoErr}
 			s := newExportService(repo, &exportTemporalFake{})
 			s.scheduler = nil
 			if tt.sched != nil {
@@ -1042,17 +1054,18 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			if tt.sched != nil {
 				require.Equal(t, tt.wantCalls, tt.sched.calls)
 			}
+			require.Len(t, repo.saves, tt.wantSaves)
 			require.Len(t, repo.updates, tt.wantUpdates)
 			if tt.wantErr != nil {
 				require.True(t, tt.wantErr(err), "got %v", err)
-				if len(repo.updates) > 1 {
-					require.Equal(t, tt.wantEnabled, repo.updates[len(repo.updates)-1].Enabled)
+				if len(repo.saves) > 1 {
+					require.Equal(t, tt.wantEnabled, repo.saves[len(repo.saves)-1].Enabled)
 				}
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.wantEnabled, resp.Enabled)
-			if tt.wantSchedule != "" {
+			if tt.wantUpdates > 0 {
 				require.Equal(t, tt.wantSchedule, repo.updates[len(repo.updates)-1].TemporalScheduleID)
 			}
 		})

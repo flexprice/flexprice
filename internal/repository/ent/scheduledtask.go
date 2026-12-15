@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
+	"github.com/flexprice/flexprice/internal/clock"
 	domainst "github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -115,6 +116,7 @@ func (r *ScheduledTaskRepository) Get(ctx context.Context, id string) (*domainst
 // Update writes state fields only.
 func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.ScheduledTask) error {
 	client := r.client.Writer(ctx)
+	now := clock.Now()
 	update := client.ScheduledTask.
 		Update().
 		Where(
@@ -126,6 +128,7 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 		SetInterval(task.Interval).
 		SetEnabled(task.Enabled).
 		SetStatus(string(task.Status)).
+		SetUpdatedAt(now).
 		SetUpdatedBy(task.UpdatedBy)
 
 	if task.TemporalScheduleID != "" {
@@ -160,10 +163,11 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 			Mark(ierr.ErrNotFound)
 	}
 
+	task.UpdatedAt = now
 	return nil
 }
 
-// UpdateSettings compare-and-sets name, schedule and email config.
+// UpdateSettings compare-and-sets user-editable fields.
 func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *domainst.ScheduledTask) error {
 	scope := []predicate.ScheduledTask{
 		scheduledtask.TenantID(types.GetTenantID(ctx)),

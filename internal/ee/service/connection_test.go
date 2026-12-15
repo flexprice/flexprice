@@ -796,6 +796,12 @@ func removeConnectionRow(destinations []types.ExportDestination) *scheduledtask.
 	return row
 }
 
+func reenabledRow(dest types.ExportDestination) *scheduledtask.ScheduledTask {
+	row := removeConnectionRow([]types.ExportDestination{dest})
+	row.Enabled = true
+	return row
+}
+
 func TestDeleteConnection_RemoveConnection(t *testing.T) {
 	c1 := types.ExportDestination{ConnectionID: "c1"}
 	c2 := types.ExportDestination{ConnectionID: "c2"}
@@ -813,10 +819,12 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 		wantConn      string
 		wantOrphaned  bool
 		wantPaused    bool
+		afterSave     *scheduledtask.ScheduledTask
 	}{
 		{name: "keeps other destinations", row: removeConnectionRow([]types.ExportDestination{c1, c2}), wantDests: []types.ExportDestination{c2}, wantConn: "c2"},
 		{name: "last destination orphans", row: removeConnectionRow([]types.ExportDestination{c1}), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
 		{name: "legacy export orphans", row: removeConnectionRow(nil), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
+		{name: "newer enable is not paused", row: removeConnectionRow([]types.ExportDestination{c1}), afterSave: reenabledRow(c2), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
 		{name: "manual export skips scheduler", row: manual, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
 		{name: "already detached is left alone", row: removeConnectionRow([]types.ExportDestination{c2}), wantUntouched: true},
 		{name: "pause failure after save", row: removeConnectionRow([]types.ExportDestination{c1}), pauseErr: errBoom, wantErr: true, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
@@ -824,7 +832,7 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			repo := &exportRepoFake{task: tt.row, byConn: []*scheduledtask.ScheduledTask{tt.row}, settingsErr: tt.settingsErr}
+			repo := &exportRepoFake{task: tt.row, byConn: []*scheduledtask.ScheduledTask{tt.row}, settingsErr: tt.settingsErr, afterSave: tt.afterSave}
 			handle := &exportHandleFake{pauseErr: tt.pauseErr}
 			s := newExportService(repo, &exportTemporalFake{handle: handle})
 
