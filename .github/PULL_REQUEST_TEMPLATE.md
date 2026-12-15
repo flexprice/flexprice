@@ -13,8 +13,13 @@ One problem per PR. Read AGENTS.md "Pull requests" before opening.
 
 ## Verification
 
-<!-- What you ran and what you saw for the changed behaviour: the focused tests, `make lint-ci`,
-a local-stack walk-through, a staging run. "Tests pass" alone is not verification. State what you could not check. -->
+<!-- What you ran and what you saw for the changed behaviour: the focused tests, `make check-changed`,
+a local-stack walk-through, a staging run. Mark each claim measured (you observed it) or inferred
+(you reasoned to it). "Tests pass" alone is not verification. State what you could not check. -->
+
+## Tradeoffs
+
+<!-- Only the alternatives you rejected that a reviewer would otherwise ask about, one line each. Delete the section if none. -->
 
 ## Follow-ups
 
