@@ -41,7 +41,6 @@ func (s *environmentService) CreateEnvironment(ctx context.Context, req dto.Crea
 		return nil, err
 	}
 
-	// A credential pinned to one environment may not bring new ones into being.
 	if types.GetBoundEnvironmentID(ctx) != "" {
 		return nil, ierr.NewError("environment-scoped credentials cannot create environments").
 			WithHint("Use a credential that is not bound to a single environment").
@@ -109,12 +108,7 @@ func (s *environmentService) CheckCloneAllowed(ctx context.Context, environmentI
 	return nil
 }
 
-// authorizeEnvironment checks that the caller may act on the environment named
-// by id. The id comes from the request (path or body), not from the caller's
-// resolved environment, so it must be checked here: a credential bound to one
-// environment is refused every other, and users are held to their env mapping.
-// The bound check runs before any lookup so a refusal does not reveal whether
-// the environment exists.
+// Refuse before lookup: no existence oracle.
 func (s *environmentService) authorizeEnvironment(ctx context.Context, id string) error {
 	if bound := types.GetBoundEnvironmentID(ctx); bound != "" && bound != id {
 		return ierr.NewErrorf("access denied to environment %s", id).
@@ -152,8 +146,7 @@ func (s *environmentService) GetEnvironments(ctx context.Context, filter types.F
 	// explicitly set status to published
 	filter.Status = types.StatusPublished
 
-	// A pinned credential sees exactly its own environment. Look it up directly:
-	// filtering a paginated List would drop it whenever it falls off the page.
+	// Direct lookup; paging could drop it.
 	if bound := types.GetBoundEnvironmentID(ctx); bound != "" {
 		response := &dto.ListEnvironmentsResponse{
 			Environments: []dto.EnvironmentResponse{},

@@ -709,8 +709,6 @@ func TestAuthenticateMiddleware_ConfigAPIKeyIsSuperAdmin(t *testing.T) {
 	assert.Equal(t, []string{types.RoleSuperAdmin.String()}, capturedRoles)
 }
 
-// Environment routes take their target from the path, so they rely on knowing
-// whether the credential is pinned; only a bound credential may carry the mark.
 func TestSetContextValues_MarksBoundEnvironment(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

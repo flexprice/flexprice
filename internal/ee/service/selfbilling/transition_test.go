@@ -157,6 +157,18 @@ func TestUpdateTenantStatus_EnvCreationRaceTreatedAsDone(t *testing.T) {
 	assert.Equal(t, types.TenantInternalStatusActive, got.InternalStatus)
 }
 
+func TestUpdateTenantStatus_BoundCredentialStillProvisionsProduction(t *testing.T) {
+	s, d := newTestService(newFakeClient())
+	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
+	tn, err := d.tenants.GetByID(context.Background(), "t1")
+	require.NoError(t, err)
+
+	ctx := types.SetBoundEnvironmentID(tenantCtx("t1"), "env_dev")
+	_, err = s.updateTenantStatus(ctx, tn, activeSub)
+	require.NoError(t, err)
+	assert.Equal(t, 1, productionEnvs(t, d, "t1"))
+}
+
 func TestUpdateTenantStatus_NotActiveLeavesProductionLocked(t *testing.T) {
 	s, d := newTestService(newFakeClient())
 	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)

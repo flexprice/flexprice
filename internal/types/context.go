@@ -16,8 +16,7 @@ const (
 	CtxUserID        ContextKey = "ctx_user_id"
 	CtxJWT           ContextKey = "ctx_jwt"
 	CtxEnvironmentID ContextKey = "ctx_environment_id"
-	// CtxBoundEnvironmentID is the environment the credential itself is pinned
-	// to (database-backed API keys). Empty for callers that select one per request.
+	// Environment the credential is pinned to.
 	CtxBoundEnvironmentID ContextKey = "ctx_bound_environment_id"
 	CtxDBTransaction      ContextKey = "ctx_db_transaction"
 	CtxForceWriter        ContextKey = "ctx_force_writer" // Force DB operations to use writer connection
@@ -172,13 +171,11 @@ func SetCustomerID(ctx context.Context, customerID string) context.Context {
 	return context.WithValue(ctx, CtxCustomerID, customerID)
 }
 
-// SetBoundEnvironmentID records the environment the authenticated credential is pinned to.
 func SetBoundEnvironmentID(ctx context.Context, environmentID string) context.Context {
 	return context.WithValue(ctx, CtxBoundEnvironmentID, environmentID)
 }
 
-// GetBoundEnvironmentID returns the environment the authenticated credential is
-// pinned to, or "" when the caller may select environments per request.
+// Empty when caller selects per request.
 func GetBoundEnvironmentID(ctx context.Context) string {
 	if id, ok := ctx.Value(CtxBoundEnvironmentID).(string); ok {
 		return id

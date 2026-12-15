@@ -193,9 +193,7 @@ func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Reposito
 		ctx = context.WithValue(ctx, types.CtxUserType, userType)
 	}
 
-	// Routes that take an environment ID as a parameter (rather than from
-	// context) need to know the credential is pinned, so they can refuse any
-	// other environment.
+	// Path-supplied env IDs check this.
 	if environmentID != "" {
 		ctx = types.SetBoundEnvironmentID(ctx, environmentID)
 	}

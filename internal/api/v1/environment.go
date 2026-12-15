@@ -133,8 +133,7 @@ func (h *EnvironmentHandler) CloneEnvironment(c *gin.Context) {
 		return
 	}
 
-	// Authorise the target before inspecting it, so a caller cannot learn
-	// anything about an environment it may not reach.
+	// Authorise target before inspecting it.
 	cloneEnvIDs := []string{sourceEnvID}
 	if req.TargetEnvironmentID != "" {
 		if req.TargetEnvironmentID == sourceEnvID {

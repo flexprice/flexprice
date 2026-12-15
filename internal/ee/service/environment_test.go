@@ -165,10 +165,6 @@ func (s *EnvironmentServiceSuite) TestUpdateEnvironmentDeniesUnauthorisedTarget(
 	s.Equal("Production", unchanged.Name)
 }
 
-// Regression: a database-backed API key is bound to the environment it was
-// created in. Environment routes take the target from the path or body, so the
-// service must refuse any other environment for such a key — reading,
-// renaming, listing or creating — otherwise a development key reaches production.
 func (s *EnvironmentServiceSuite) TestEnvironmentBoundCredentialIsConfinedToItsEnvironment() {
 	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env_home", Name: "Home", Type: types.EnvironmentDevelopment, BaseModel: types.BaseModel{Status: types.StatusPublished}})
 	_ = s.environmentRepo.Create(s.ctx, &environment.Environment{ID: "env_other", Name: "Other", Type: types.EnvironmentProduction, BaseModel: types.BaseModel{Status: types.StatusPublished}})
@@ -202,13 +198,16 @@ func (s *EnvironmentServiceSuite) TestEnvironmentBoundCredentialIsConfinedToItsE
 	s.Len(list.Environments, 1)
 	s.Equal("env_home", list.Environments[0].ID)
 
-	// The key's own environment is returned even when other environments
-	// would fill the requested page.
+	// Own env survives a full page.
 	list, err = s.environmentService.GetEnvironments(ctx, types.Filter{Limit: 1})
 	s.NoError(err)
 	s.Len(list.Environments, 1)
 	s.Equal("env_home", list.Environments[0].ID)
 	s.Equal(1, list.Total)
+
+	list, err = s.environmentService.GetEnvironments(ctx, types.Filter{Limit: 10, Offset: 1})
+	s.NoError(err)
+	s.Empty(list.Environments)
 
 	_, err = s.environmentService.CreateEnvironment(ctx, dto.CreateEnvironmentRequest{Name: "Spawned", Type: string(types.EnvironmentDevelopment)})
 	s.True(ierr.IsPermissionDenied(err))
