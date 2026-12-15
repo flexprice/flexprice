@@ -169,6 +169,12 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 
 // SetTemporalScheduleID writes the schedule id and nothing else.
 func (r *ScheduledTaskRepository) SetTemporalScheduleID(ctx context.Context, id, scheduleID string) error {
+	span := StartRepositorySpan(ctx, "scheduled_task", "set_temporal_schedule_id", map[string]interface{}{
+		"scheduled_task_id": id,
+		"schedule_id":       scheduleID,
+	})
+	defer FinishSpan(span)
+
 	_, err := r.client.Writer(ctx).ScheduledTask.
 		UpdateOneID(id).
 		Where(
@@ -178,15 +184,18 @@ func (r *ScheduledTaskRepository) SetTemporalScheduleID(ctx context.Context, id,
 		SetTemporalScheduleID(scheduleID).
 		Save(ctx)
 	if ent.IsNotFound(err) {
+		SetSpanError(span, err)
 		return ierr.NewError("scheduled task not found").
 			WithHint("No rows matched ID + tenant + environment").
 			Mark(ierr.ErrNotFound)
 	}
 	if err != nil {
+		SetSpanError(span, err)
 		return ierr.WithError(err).
 			WithHint("Failed to record schedule id").
 			Mark(ierr.ErrDatabase)
 	}
+	SetSpanSuccess(span)
 	return nil
 }
 
