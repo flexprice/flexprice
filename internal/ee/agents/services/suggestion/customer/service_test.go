@@ -362,12 +362,6 @@ func TestMatch_TheAgentsBestPickStaysOnTop(t *testing.T) {
 	got = answer(nil, &matchCandidate{CustomerID: "cust_supp", Confidence: 80}, &matchCandidate{CustomerID: "cust_supp_us", Confidence: 70})
 	require.Equal(t, map[string]int{"cust_supp": 80, "cust_supp_us": 70}, scores(got), "without a best pick the scores stand")
 	require.Equal(t, "cust_supp", best(got))
-
-	got = answer(strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 30}, &matchCandidate{CustomerID: "cust_supp_us", Confidence: 60})
-	require.Equal(t, map[string]int{"cust_supp_us": 60}, scores(got), "a candidate under 50 is dropped, the agent's best too")
-
-	got = answer(strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 50}, &matchCandidate{CustomerID: "cust_supp_us", Confidence: 50})
-	require.Equal(t, map[string]int{"cust_supp": 50}, scores(got), "a candidate held below a best at 50 falls under the floor")
 }
 
 func TestMatch_DropsIDsTheToolsNeverReturned(t *testing.T) {

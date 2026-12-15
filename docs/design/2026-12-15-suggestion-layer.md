@@ -26,15 +26,15 @@ flowchart TD
     E -- no --> G{"AI configured?"}
     G -- no --> R3["empty candidates: no pick"]
     G -- yes --> H["agent run per chunk of 20 items<br/>search / get tools, then submit_match"]
-    H --> I["cleanCandidates<br/>only customers the tools returned, confidence clamped, keep 50 or more, known signals"]
-    I --> J["rankCandidates<br/>others held below the agent's best, sort, keep 50 or more, at most 5"]
+    H --> I["cleanCandidates<br/>only customers the tools returned, confidence clamped to 0-100, known signals"]
+    I --> J["rankCandidates<br/>others held below the agent's best, sort, at most 5"]
     J --> R4["ai candidates with model and steps"]
 ```
 
 | Threshold | Value | Where it applies |
 |---|---|---|
-| Stored | 50 or more | the agent's floor (`minAIConfidence`); contract match storage (`minStoredConfidence`) |
-| Shown | 70 or more | `possible_threshold`; responses filter with `types.ShownCandidates` |
+| Listed by the agent | 40 or more | the prompt asks it not to list lower; no code-side floor |
+| Possible | 40 or more | `possible_threshold`: contract verify keeps candidates from here |
 | Auto-pick | 85 or more | `existing_threshold`: contract auto-link; an AI pick on a bank line |
 
 ## 2. Invoice suggestion
@@ -126,16 +126,15 @@ flowchart TD
     A["completed extraction, match pending"] --> B{"name or email?"}
     B -- no --> N["new"]
     B -- yes --> C["customer Suggest, subject contract:<br/>alias, then AI; no exact-name rule"]
-    C --> D["verify: re-read each candidate, re-check signals,<br/>minus 15 per claim that fails; store 50 or more"]
-    D --> E{"candidates at 70 or more"}
+    C --> D["verify: re-read each candidate, re-check signals,<br/>minus 15 per claim that fails; keep 40 or more"]
+    D --> E{"candidates kept"}
     E -- none --> F{"AI configured?"}
     F -- no --> U["unavailable"]
     F -- yes --> N
     E -- some --> G{"top at 85 or more, ahead by 10,<br/>the best pick, claims hold?"}
     G -- yes --> X["existing: auto-linked"]
     G -- no --> P["possible: a person picks"]
-    X & P & N --> R["GET contract returns only candidates at 70 or more"]
-    R -.-> L["completion: learnCustomer writes the alias<br/>AliasKey(legal name, contract), source contract"]
+    X & P & N -.-> L["completion: learnCustomer writes the alias<br/>AliasKey(legal name, contract), source contract"]
 ```
 
 ## 5. Aliases

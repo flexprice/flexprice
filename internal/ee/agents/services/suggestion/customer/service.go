@@ -351,7 +351,7 @@ func (s *CustomerSuggestionService) toItemMatch(run *matchRun, r *itemSubmission
 	return &itemMatch{Candidates: s.rankCandidates(byID, best)}
 }
 
-// cleanCandidates keeps the candidates the tools returned, scored from 50 to 100, with known signals; for a customer
+// cleanCandidates keeps the candidates the tools returned, scores clamped to 0-100, with known signals; for a customer
 // listed twice the higher score wins.
 func (s *CustomerSuggestionService) cleanCandidates(run *matchRun, candidates []*matchCandidate) map[string]*matchCandidate {
 	byID := map[string]*matchCandidate{}
@@ -365,9 +365,6 @@ func (s *CustomerSuggestionService) cleanCandidates(run *matchRun, candidates []
 		}
 		c.CustomerID = id
 		c.Confidence = max(0, min(maxConfidence, c.Confidence))
-		if c.Confidence < minAIConfidence {
-			continue
-		}
 		c.Signals = lo.Uniq(lo.Filter(c.Signals, func(e string, _ int) bool { return lo.Contains(customerSignals, e) }))
 		c.Reason = strings.TrimSpace(c.Reason)
 		if prev, ok := byID[id]; !ok || c.Confidence > prev.Confidence {
@@ -377,8 +374,7 @@ func (s *CustomerSuggestionService) cleanCandidates(run *matchRun, candidates []
 	return byID
 }
 
-// rankCandidates holds every other candidate below the agent's best, sorts best first and keeps the top few. A
-// candidate held below a best scored at the floor drops out.
+// rankCandidates holds every other candidate below the agent's best, sorts best first and keeps the top few.
 func (s *CustomerSuggestionService) rankCandidates(byID map[string]*matchCandidate, best *matchCandidate) []*matchCandidate {
 	for _, c := range byID {
 		if best != nil && c != best && c.Confidence >= best.Confidence {
@@ -392,7 +388,6 @@ func (s *CustomerSuggestionService) rankCandidates(byID map[string]*matchCandida
 		}
 		return candidates[i].CustomerID < candidates[j].CustomerID
 	})
-	candidates = lo.Filter(candidates, func(c *matchCandidate, _ int) bool { return c.Confidence >= minAIConfidence })
 	if len(candidates) > maxCandidates {
 		candidates = candidates[:maxCandidates]
 	}
