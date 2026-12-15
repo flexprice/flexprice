@@ -587,6 +587,41 @@ func (s *PaymentServiceSuite) TestCreatePayment_CreditsRejectWalletOfAnotherCust
 	s.True(decimal.NewFromInt(100).Equal(got.Balance))
 }
 
+func (s *PaymentServiceSuite) TestCreatePayment_CreditsAcceptOwnWallet() {
+	ctx := s.GetContext()
+	ownWallet := &wallet.Wallet{
+		ID:             "wallet_own_customer",
+		CustomerID:     s.testData.customer.ID,
+		Currency:       "usd",
+		Balance:        decimal.NewFromInt(100),
+		CreditBalance:  decimal.NewFromInt(100),
+		ConversionRate: decimal.NewFromInt(1),
+		WalletStatus:   types.WalletStatusActive,
+		WalletType:     types.WalletTypePostPaid,
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, ownWallet))
+
+	destinations := map[types.PaymentDestinationType]string{
+		types.PaymentDestinationTypeInvoice:  s.testData.invoice.ID,
+		types.PaymentDestinationTypeCustomer: s.testData.customer.ID,
+	}
+	for destinationType, destinationID := range destinations {
+		s.Run(string(destinationType), func() {
+			resp, err := s.service.CreatePayment(ctx, &dto.CreatePaymentRequest{
+				DestinationType:   destinationType,
+				DestinationID:     destinationID,
+				PaymentMethodType: types.PaymentMethodTypeCredits,
+				PaymentMethodID:   ownWallet.ID,
+				Amount:            decimal.NewFromInt(40),
+				Currency:          "usd",
+			})
+			s.Require().NoError(err)
+			s.Equal(ownWallet.ID, resp.PaymentMethodID)
+		})
+	}
+}
+
 // A pending credits payment recorded with another customer's wallet is refused when processed.
 func (s *PaymentServiceSuite) TestProcessPayment_CreditsRejectWalletOfAnotherCustomer() {
 	ctx := s.GetContext()
