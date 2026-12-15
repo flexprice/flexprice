@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	cerrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -214,6 +215,7 @@ func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_RejectsDuplicateUsag
 	_, err = s.service.RegisterAgreement(ctx, s.gcpRequest("sub_gcp_8", "cust_gcp_8", "plan_gcp_8"))
 
 	assert.ErrorContains(s.T(), err, "agreement identifier already registered")
+	assert.Contains(s.T(), cerrors.FlattenHints(err), "sub_gcp_7")
 }
 
 func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_RejectsResubmitWithDifferentAgreementID() {

@@ -520,6 +520,7 @@ func (s *BillingActivities) CheckCancellationActivity(
 		}
 
 		subscriptionService.PublishCancellationEvents(ctx, sub)
+		subscriptionService.StartMarketplaceFlushOnCancellation(ctx, sub)
 		service.NotifySubscriptionChanged(ctx, s.serviceParams, sub.ID)
 		for _, child := range cancelledGroupedChildren {
 			subscriptionService.PublishCancellationEvents(ctx, child)

@@ -144,7 +144,10 @@ func (s *marketplaceService) RegisterAgreement(ctx context.Context, req dto.Regi
 			"existing_subscription_id", existingByAgreementID[0].EntityID,
 			"error", "agreement identifier already registered to a different subscription", "stage", "validate_agreement_id_uniqueness")
 		return nil, ierr.NewError("agreement identifier already registered").
-			WithHintf("This marketplace agreement identifier is already registered to a different subscription").
+			WithHintf("This marketplace agreement identifier is registered to subscription %s. Delink it from that subscription to move the agreement", existingByAgreementID[0].EntityID).
+			WithReportableDetails(map[string]any{
+				"existing_subscription_id": existingByAgreementID[0].EntityID,
+			}).
 			Mark(ierr.ErrAlreadyExists)
 	}
 
