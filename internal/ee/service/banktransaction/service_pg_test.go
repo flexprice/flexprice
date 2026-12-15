@@ -33,6 +33,8 @@ type pgFixture struct {
 	ctx    context.Context
 	params service.ServiceParams
 	svc    BankTransactionService
+	// run makes ids unique across processes sharing the database; ids are global, not per tenant.
+	run string
 }
 
 func newPGFixture(t *testing.T) *pgFixture {
@@ -74,7 +76,7 @@ func newPGFixture(t *testing.T) *pgFixture {
 		EventPublisher:               testutil.NewInMemoryEventPublisher(testutil.NewInMemoryEventStore()),
 		WebhookPublisher:             testutil.NewInMemoryWebhookPublisher(),
 	}
-	return &pgFixture{ctx: ctx, params: params, svc: NewBankTransactionService(params, nil, nil)}
+	return &pgFixture{ctx: ctx, params: params, svc: NewBankTransactionService(params, nil, nil), run: run}
 }
 
 func (f *pgFixture) line(t *testing.T, id string, amount int64) *bankline.BankTransaction {
@@ -161,16 +163,17 @@ func TestImportStatementPG_AlreadyImportedAcrossBatches(t *testing.T) {
 func TestListPG_SearchFindsEveryMatchingInvoice(t *testing.T) {
 	f := newPGFixture(t)
 	base := types.GetDefaultBaseModel(f.ctx)
-	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{ID: "cust_bulk", Name: "Bulk", ExternalID: "bulk",
+	customerID := "cust_bulk_" + f.run
+	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{ID: customerID, Name: "Bulk", ExternalID: "bulk",
 		TaxTreatment: types.TaxTreatmentTaxable, BaseModel: base}))
 	const matching = 101
 	for i := range matching {
-		id := fmt.Sprintf("inv_bulk_%03d", i)
-		require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{ID: id, CustomerID: "cust_bulk", Currency: "usd",
+		id := fmt.Sprintf("inv_bulk_%s_%03d", f.run, i)
+		require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{ID: id, CustomerID: customerID, Currency: "usd",
 			InvoiceNumber: lo.ToPtr(fmt.Sprintf("BULK-%03d", i)), IdempotencyKey: lo.ToPtr(id), InvoiceType: types.InvoiceTypeOneOff,
 			InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
 			AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
-		l := &bankline.BankTransaction{ID: fmt.Sprintf("btxn_bulk_%03d", i), IdempotencyKey: fmt.Sprintf("key_bulk_%03d", i),
+		l := &bankline.BankTransaction{ID: fmt.Sprintf("btxn_bulk_%s_%03d", f.run, i), IdempotencyKey: fmt.Sprintf("key_bulk_%03d", i),
 			FileSHA256: "sha", FileName: "a.csv", Amount: decimal.NewFromInt(100), Currency: "usd",
 			Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusConfirmed,
 			Split:     bankline.NewSplit([]bankline.Line{{InvoiceID: id, Amount: decimal.NewFromInt(100)}}, decimal.Zero),
