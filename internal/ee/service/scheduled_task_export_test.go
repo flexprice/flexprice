@@ -240,6 +240,7 @@ type exportHandleFake struct {
 	paused    bool
 	updates   []client.ScheduleSpec
 	pauses    int
+	unpauses  int
 	updateErr error
 	pauseErr  error
 }
@@ -250,6 +251,16 @@ func (h *exportHandleFake) Pause(context.Context, client.SchedulePauseOptions) e
 	}
 	h.paused = true
 	h.pauses++
+	return nil
+}
+
+func (h *exportHandleFake) Describe(context.Context) (*client.ScheduleDescription, error) {
+	return &client.ScheduleDescription{Schedule: client.Schedule{State: &client.ScheduleState{Paused: h.paused}}}, nil
+}
+
+func (h *exportHandleFake) Unpause(context.Context, client.ScheduleUnpauseOptions) error {
+	h.paused = false
+	h.unpauses++
 	return nil
 }
 
@@ -1052,7 +1063,15 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			name: "no scheduler configured", toggleTo: true, wantSaves: 1, wantEnabled: true,
 		},
 		{
-			name: "unchanged state", enabledRow: true, toggleTo: true, sched: &exportSchedulerFake{}, wantEnabled: true,
+			name: "enabling an enabled export resumes schedule", enabledRow: true, toggleTo: true, sched: &exportSchedulerFake{},
+			wantCalls: []string{"resume"}, wantEnabled: true, wantScheduleIDs: []string{"st_1"},
+		},
+		{
+			name: "enabling an enabled export surfaces resume failure", enabledRow: true, toggleTo: true, sched: &exportSchedulerFake{resumeErr: errBoom},
+			wantErr: ierr.IsInternal, wantCalls: []string{"resume"},
+		},
+		{
+			name: "disabling a disabled export is a no-op", toggleTo: false, sched: &exportSchedulerFake{}, wantEnabled: false,
 		},
 		{
 			name: "manual resume skips scheduler", interval: types.ScheduledTaskIntervalManual, toggleTo: true, sched: &exportSchedulerFake{},

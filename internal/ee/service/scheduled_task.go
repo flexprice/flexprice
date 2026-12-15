@@ -546,9 +546,11 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 	wasEnabled := task.Enabled
 	newEnabled := *req.Enabled
 
-	// Check if there's actually a change
 	if wasEnabled == newEnabled {
 		s.logger.Info(ctx, "no change in enabled status", "id", id, "enabled", newEnabled)
+		if newEnabled {
+			return s.ensureResumed(ctx, task)
+		}
 		return dto.ToScheduledTaskResponse(task), nil
 	}
 
@@ -763,12 +765,38 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID strin
 
 // ===== PRIVATE HELPER METHODS =====
 
+// ensureResumed unpauses the schedule of an already enabled export.
+func (s *scheduledTaskService) ensureResumed(ctx context.Context, task *scheduledtask.ScheduledTask) (*dto.ScheduledTaskResponse, error) {
+	if s.scheduler != nil && task.UsesTemporal() {
+		if err := s.resumeSchedule(ctx, task); err != nil {
+			s.logger.Error(ctx, "failed to resume temporal schedule", "task_id", task.ID, "error", err)
+			return nil, ierr.WithError(err).
+				WithHint("Failed to resume schedule in Temporal").
+				Mark(ierr.ErrInternal)
+		}
+	}
+	return dto.ToScheduledTaskResponse(task), nil
+}
+
 // rollbackEnabled restores enabled after a Temporal failure.
 func (s *scheduledTaskService) rollbackEnabled(ctx context.Context, task *scheduledtask.ScheduledTask, wasEnabled bool) {
 	task.Enabled = wasEnabled
-	if err := s.repo.UpdateSettings(ctx, task); err != nil {
-		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
+	err := s.repo.UpdateSettings(ctx, task)
+	if err == nil {
+		return
 	}
+	if !ierr.IsVersionConflict(err) {
+		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
+		return
+	}
+
+	current, getErr := s.repo.Get(types.WithForceWriter(ctx), task.ID)
+	if getErr != nil {
+		s.logger.Error(ctx, "rollback conflicted and reload failed", "task_id", task.ID, "error", getErr)
+		return
+	}
+	s.logger.Error(ctx, "rollback conflicted with a newer write",
+		"task_id", task.ID, "enabled", current.Enabled, "error", err)
 }
 
 // resumeSchedule also records the schedule ID.
