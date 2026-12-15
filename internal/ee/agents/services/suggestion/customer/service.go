@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/alias"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -21,6 +22,7 @@ import (
 type CustomerSuggestionService struct {
 	client       openrouter.OpenRouterClient
 	directory    *directory
+	aliases      alias.Repository
 	logger       *logger.Logger
 	model        string
 	maxSteps     int
@@ -28,11 +30,13 @@ type CustomerSuggestionService struct {
 	timeout      time.Duration
 }
 
-// NewCustomerSuggestionService matches against the published customers of the tenant and environment in ctx.
-func NewCustomerSuggestionService(client openrouter.OpenRouterClient, customers interfaces.CustomerService, cfg *config.Configuration, logger *logger.Logger) suggestion.SuggestionService[*CustomerRequest] {
+// NewCustomerSuggestionService matches against the published customers of the tenant and environment in ctx, and
+// the aliases people confirmed for them.
+func NewCustomerSuggestionService(client openrouter.OpenRouterClient, customers interfaces.CustomerService, aliases alias.Repository, cfg *config.Configuration, logger *logger.Logger) suggestion.SuggestionService[*CustomerRequest] {
 	s := &CustomerSuggestionService{
 		client:       client,
 		directory:    &directory{customers: customers},
+		aliases:      aliases,
 		logger:       logger,
 		maxSteps:     defaultMaxSteps,
 		maxToolCalls: defaultMaxToolCalls,
@@ -63,45 +67,37 @@ func (s *CustomerSuggestionService) IsConfigured() bool {
 	return s.client != nil && s.client.IsConfigured() && s.modelName() != ""
 }
 
-// Suggest returns exactly one suggestion per item, in item order. Names that match exactly one customer are
-// resolved by rule; the rest go to the matching agent in chunks, and an item it does not answer gets no pick.
+// Suggest returns exactly one suggestion per item, in item order. A name a person confirmed for a published customer
+// resolves by its alias; for a bank payment, a name that matches exactly one customer resolves by rule too. The rest
+// go to the matching agent in chunks, and an item it does not answer gets no pick.
 func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) ([]*suggestion.Suggestion, error) {
 	if err := s.validateRequest(req); err != nil {
 		return nil, err
 	}
 
-	names, seen := []string{}, map[string]bool{}
-	for _, q := range req.Items {
-		if name := s.normalizeName(req.Subject, q.Name); name != "" && !seen[name] {
-			seen[name] = true
-			names = append(names, name)
-		}
+	learned, err := s.learned(ctx, req)
+	if err != nil {
+		return nil, err
 	}
 	resolved := map[string]*CustomerRecord{}
-	if len(names) > 0 {
-		var err error
-		if resolved, err = s.directory.resolve(ctx, names); err != nil {
-			return nil, ierr.WithError(err).
-				WithHint("Customer lookup failed").
-				Mark(ierr.ErrDatabase)
+	if req.Subject == types.SuggestionSubjectBankPayment {
+		if resolved, err = s.exactNames(ctx, req, learned); err != nil {
+			return nil, err
 		}
 	}
 
 	out := make([]*suggestion.Suggestion, len(req.Items))
 	pending := []int{}
 	for i, q := range req.Items {
-		record := resolved[s.normalizeName(req.Subject, q.Name)]
-		if record == nil {
-			pending = append(pending, i)
+		if record := learned[i]; record != nil {
+			out[i] = s.ruleSuggestion(record, SignalAlias, "A person confirmed this name for the customer")
 			continue
 		}
-		out[i] = s.customerSuggestion(&suggestion.CustomerCandidate{CustomerID: record.ID, Name: record.Name, Email: record.Email,
-			Evidence: &suggestion.SuggestionEvidence{
-				Source:     types.SuggestionSourceRules,
-				Confidence: maxConfidence,
-				Signals:    []string{SignalExactName},
-				Reason:     "The name matches one customer exactly",
-			}})
+		if record := resolved[s.normalizeName(req.Subject, q.Name)]; record != nil {
+			out[i] = s.ruleSuggestion(record, SignalExactName, "The name matches one customer exactly")
+			continue
+		}
+		pending = append(pending, i)
 	}
 
 	if len(pending) > 0 && !s.IsConfigured() {
@@ -119,6 +115,75 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 		}
 	}
 	return out, nil
+}
+
+// learned returns, by item index, the published customer each item's name is an alias of.
+func (s *CustomerSuggestionService) learned(ctx context.Context, req *CustomerRequest) (map[int]*CustomerRecord, error) {
+	keys, seen := []string{}, map[string]bool{}
+	for _, q := range req.Items {
+		if key := AliasKey(q.Name, req.Subject); key != "" && !seen[key] {
+			seen[key] = true
+			keys = append(keys, key)
+		}
+	}
+	out := map[int]*CustomerRecord{}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	ids, err := s.aliases.Find(ctx, types.AliasEntityTypeCustomer, keys)
+	if err != nil {
+		return nil, err
+	}
+	records := map[string]*CustomerRecord{}
+	for i, q := range req.Items {
+		id, ok := ids[AliasKey(q.Name, req.Subject)]
+		if !ok {
+			continue
+		}
+		if _, read := records[id]; !read {
+			record, err := s.directory.get(ctx, id)
+			if err != nil && !ierr.IsNotFound(err) {
+				return nil, ierr.WithError(err).WithHint("Customer lookup failed").Mark(ierr.ErrDatabase)
+			}
+			// An alias of a customer that is no longer published resolves nothing.
+			records[id] = record
+		}
+		if records[id] != nil {
+			out[i] = records[id]
+		}
+	}
+	return out, nil
+}
+
+// exactNames resolves the names, of items no alias resolved, that exactly one customer has.
+func (s *CustomerSuggestionService) exactNames(ctx context.Context, req *CustomerRequest, learned map[int]*CustomerRecord) (map[string]*CustomerRecord, error) {
+	names, seen := []string{}, map[string]bool{}
+	for i, q := range req.Items {
+		if name := s.normalizeName(req.Subject, q.Name); name != "" && learned[i] == nil && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return map[string]*CustomerRecord{}, nil
+	}
+	resolved, err := s.directory.resolve(ctx, names)
+	if err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Customer lookup failed").
+			Mark(ierr.ErrDatabase)
+	}
+	return resolved, nil
+}
+
+func (s *CustomerSuggestionService) ruleSuggestion(record *CustomerRecord, signal, reason string) *suggestion.Suggestion {
+	return s.customerSuggestion(&suggestion.CustomerCandidate{CustomerID: record.ID, Name: record.Name, Email: record.Email,
+		Evidence: &suggestion.SuggestionEvidence{
+			Source:     types.SuggestionSourceRules,
+			Confidence: maxConfidence,
+			Signals:    []string{signal},
+			Reason:     reason,
+		}})
 }
 
 func (s *CustomerSuggestionService) customerSuggestion(candidates ...*suggestion.CustomerCandidate) *suggestion.Suggestion {
@@ -256,7 +321,7 @@ func (s *CustomerSuggestionService) applySubmission(run *matchRun, arguments str
 	return nil
 }
 
-// toItemMatch keeps the known candidates, best first. The agent's best_customer_id stays the single highest
+// toItemMatch keeps the known candidates scored 50 or more, best first. The agent's best_customer_id stays the single highest
 // confidence: every other candidate is held below it. With no best, the top is held level with the runner-up, so
 // no candidate stands out as the pick.
 func (s *CustomerSuggestionService) toItemMatch(run *matchRun, r *itemSubmission) *itemMatch {
@@ -271,6 +336,9 @@ func (s *CustomerSuggestionService) toItemMatch(run *matchRun, r *itemSubmission
 		}
 		c.CustomerID = id
 		c.Confidence = max(0, min(maxConfidence, c.Confidence))
+		if c.Confidence < minAIConfidence {
+			continue
+		}
 		c.Signals = lo.Uniq(lo.Filter(c.Signals, func(e string, _ int) bool { return lo.Contains(customerSignals, e) }))
 		c.Reason = strings.TrimSpace(c.Reason)
 		if prev, ok := byID[id]; !ok || c.Confidence > prev.Confidence {
@@ -279,10 +347,6 @@ func (s *CustomerSuggestionService) toItemMatch(run *matchRun, r *itemSubmission
 	}
 
 	best := byID[strings.TrimSpace(lo.FromPtr(r.BestCustomerID))]
-	if best != nil && best.Confidence == 0 {
-		// A best scored 0 cannot be held above the rest.
-		best = nil
-	}
 	for _, c := range byID {
 		if best != nil && c != best && c.Confidence >= best.Confidence {
 			c.Confidence = max(0, best.Confidence-1)
@@ -298,6 +362,8 @@ func (s *CustomerSuggestionService) toItemMatch(run *matchRun, r *itemSubmission
 	if best == nil && len(candidates) > 1 {
 		candidates[0].Confidence = candidates[1].Confidence
 	}
+	// A candidate held below a best scored at the floor falls under it too.
+	candidates = lo.Filter(candidates, func(c *matchCandidate, _ int) bool { return c.Confidence >= minAIConfidence })
 	if len(candidates) > maxCandidates {
 		candidates = candidates[:maxCandidates]
 	}
@@ -316,7 +382,7 @@ func (s *CustomerSuggestionService) finish(ctx context.Context, run *matchRun) *
 }
 
 func (s *CustomerSuggestionService) validateRequest(req *CustomerRequest) error {
-	if req == nil || s.directory.customers == nil {
+	if req == nil || s.directory.customers == nil || s.aliases == nil {
 		return ierr.NewError("customer directory is required").
 			WithHint("Customer matching is not set up").
 			Mark(ierr.ErrInternal)

@@ -13,8 +13,8 @@ Stop searching for an item once you are confident, or after a few searches find 
 Score each candidate from 0 to 100:
 - 90-100: the name matches after normalising AND another signal agrees (email, domain, address or contact).
 - 70-89: the name matches after normalising and nothing conflicts.
-- 40-69: plausible but uncertain, for example a partial name match or only a shared email domain.
-- below 40: do not list it.
+- 50-69: plausible but uncertain, for example a partial name match or only a shared email domain.
+- below 50: do not list it.
 Score lower and say why when it may be a parent company, a subsidiary, or the same name in another country.
 If several customers fit an item equally well, list them all with the same score and set its best_customer_id to null.
 List as signals only those that hold: exact_name, name_variant, email_exact, email_domain, address, contact_person.
@@ -46,7 +46,7 @@ free text, and amount is what was paid.
 - The name may be truncated, abbreviated or upper-cased, and may carry bank prefixes and reference numbers
   (NEFT, IMPS, UPI, RTGS, account or UTR numbers). Search for its distinctive words, not the whole string.
 - The narration may name the payer. Use it when the name is missing, cut off or unclear.
-- An abbreviation or initials may stand for a longer customer name; score it 40-69 unless another signal agrees.
+- An abbreviation or initials may stand for a longer customer name; score it 50-69 unless another signal agrees.
 - The amount is never evidence for a customer. Do not use it to search, pick or score.
 
 When nothing fits, a person will pick the customer.`,

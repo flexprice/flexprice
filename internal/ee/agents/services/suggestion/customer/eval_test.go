@@ -80,7 +80,7 @@ func TestEval(t *testing.T) {
 	log := logger.NewNoopLogger()
 	client := &evalClient{OpenRouterClient: openrouter.NewClient(cfg, log)}
 	ctx := testutil.SetupContext()
-	svc := NewCustomerSuggestionService(client, evalCustomers(t, ctx, set.Customers), cfg, log)
+	svc := NewCustomerSuggestionService(client, evalCustomers(t, ctx, set.Customers), testutil.NewInMemoryAliasStore(), cfg, log)
 
 	only := lo.Filter(strings.Split(os.Getenv("CUSTOMER_MATCH_EVAL_CASES"), ","), func(s string, _ int) bool { return s != "" })
 	pause, _ := time.ParseDuration(os.Getenv("CUSTOMER_MATCH_EVAL_PAUSE"))

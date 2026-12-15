@@ -199,6 +199,16 @@ func NormalizeName(name string) string {
 	return strings.Join(words, " ")
 }
 
+// AliasKey is the key a name is learned and looked up under as an alias: its normalized form, without leading
+// payment-rail prefixes on a bank payment.
+func AliasKey(name string, subject types.SuggestionSubject) string {
+	words := strings.Fields(NormalizeName(name))
+	for subject == types.SuggestionSubjectBankPayment && len(words) > 1 && lo.Contains(bankPrefixes, strings.ToUpper(words[0])) {
+		words = words[1:]
+	}
+	return strings.Join(words, " ")
+}
+
 // CompanyDomain is an email's domain, or "" for a free mail provider.
 func CompanyDomain(email string) string {
 	_, domain, ok := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")

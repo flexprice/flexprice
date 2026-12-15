@@ -13,6 +13,8 @@ const (
 	maxQueryLength     = 100
 	maxCandidates      = 5
 	maxConfidence      = 100
+	// minAIConfidence is the lowest score an agent's candidate is kept at; the prompt asks it not to list lower.
+	minAIConfidence = 50
 
 	// chunkSize is how many unresolved items one agent run matches.
 	chunkSize = 20
@@ -35,6 +37,8 @@ const (
 	SignalEmailDomain   = "email_domain"
 	SignalAddress       = "address"
 	SignalContactPerson = "contact_person"
+	// SignalAlias is a name a person confirmed for the customer before; only the rules set it.
+	SignalAlias = "alias"
 )
 
 // bankPrefixes are payment rails banks put before the payer's name in a narration.

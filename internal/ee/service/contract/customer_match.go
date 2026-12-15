@@ -20,7 +20,7 @@ const (
 	runnerUpMargin          = 10
 )
 
-var identitySignals = []string{customersuggestion.SignalExactName, customersuggestion.SignalEmailExact, customersuggestion.SignalEmailDomain}
+var identitySignals = []string{customersuggestion.SignalAlias, customersuggestion.SignalExactName, customersuggestion.SignalEmailExact, customersuggestion.SignalEmailDomain}
 
 // MatchCustomer runs the matching agent for a completed extraction and stores its verified answer.
 // It does nothing once the match has left the pending state, so retries are safe.
@@ -188,6 +188,9 @@ func (c *contractIngestService) signalHolds(query *customersuggestion.CustomerQu
 		want := customersuggestion.NormalizeName(stored)
 		return want != "" && strings.Contains(" "+customersuggestion.NormalizeName(text)+" ", " "+want+" ")
 	case customersuggestion.SignalNameVariant:
+		return true
+	case customersuggestion.SignalAlias:
+		// Only the rules set it, from an alias a person confirmed for this customer.
 		return true
 	default:
 		return false

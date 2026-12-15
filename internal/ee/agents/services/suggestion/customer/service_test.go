@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/alias"
 	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
@@ -53,8 +54,17 @@ func (f *fakeLLM) IsConfigured() bool   { return f.configured }
 // fail every list.
 type fakeCustomers struct {
 	*testutil.StoreCustomerService
+	aliases   *testutil.InMemoryAliasStore
 	nameCalls []string
 	err       error
+}
+
+// learn records name as an alias of customerID, as a confirmation would.
+func (f *fakeCustomers) learn(t *testing.T, name string, subject types.SuggestionSubject, customerID string) {
+	ctx := testutil.SetupContext()
+	require.NoError(t, f.aliases.Create(ctx, &alias.Alias{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS), EntityID: customerID,
+		EntityType: types.AliasEntityTypeCustomer, ValueNormalized: AliasKey(name, subject), SourceType: types.AliasSourceContract,
+		SourceID: "contract_1", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 }
 
 func (f *fakeCustomers) GetCustomers(ctx context.Context, filter *types.CustomerFilter) (*dto.ListCustomersResponse, error) {
@@ -76,12 +86,13 @@ func customers(t *testing.T) *fakeCustomers {
 		{ID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", AddressCountry: "DE"},
 		{ID: "cust_supp_us", Name: "Suppmayer USA Inc", Email: "ap@suppmayer.com", AddressCountry: "US"},
 		{ID: "cust_other", Name: "Northwind Traders"},
+		{ID: "cust_old", Name: "Oldco", BaseModel: types.BaseModel{Status: types.StatusArchived}},
 	} {
-		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.StatusPublished
+		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), lo.CoalesceOrEmpty(c.Status, types.StatusPublished)
 		c.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Duration(i) * time.Minute)
 		require.NoError(t, store.Create(ctx, c))
 	}
-	return &fakeCustomers{StoreCustomerService: testutil.NewStoreCustomerService(store)}
+	return &fakeCustomers{StoreCustomerService: testutil.NewStoreCustomerService(store), aliases: testutil.NewInMemoryAliasStore()}
 }
 
 func call(id, name string, args any) openrouter.ToolCall {
@@ -104,8 +115,13 @@ func result(item int, best *string, candidates ...*matchCandidate) *itemSubmissi
 
 func strPtr(s string) *string { return &s }
 
-func newService(llm *fakeLLM, customers interfaces.CustomerService, cfg config.CustomerMatchConfig) *CustomerSuggestionService {
-	return NewCustomerSuggestionService(llm, customers, &config.Configuration{CustomerMatch: cfg}, logger.NewNoopLogger()).(*CustomerSuggestionService)
+func newService(llm *fakeLLM, f *fakeCustomers, cfg config.CustomerMatchConfig) *CustomerSuggestionService {
+	var customers interfaces.CustomerService
+	var aliases alias.Repository
+	if f != nil {
+		customers, aliases = f, f.aliases
+	}
+	return NewCustomerSuggestionService(llm, customers, aliases, &config.Configuration{CustomerMatch: cfg}, logger.NewNoopLogger()).(*CustomerSuggestionService)
 }
 
 func items() []*CustomerQuery {
@@ -117,7 +133,7 @@ func TestMatch_SearchesThenSubmits(t *testing.T) {
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(call("c2", toolGetCustomer, getCustomerArgs{CustomerID: "cust_supp"})),
 		toolReply(submit(result(0, strPtr("cust_supp"),
-			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Signals: []string{SignalNameVariant}, Reason: "Same name, US entity"},
+			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 55, Signals: []string{SignalNameVariant}, Reason: "Same name, US entity"},
 			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Signals: []string{SignalNameVariant, SignalEmailDomain}, Reason: "Name and domain match"},
 		))),
 	}}
@@ -154,7 +170,7 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(submit(result(0, strPtr("cust_supp"),
 			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"},
-			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Signals: []string{SignalNameVariant}, Reason: "US entity"},
+			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 55, Signals: []string{SignalNameVariant}, Reason: "US entity"},
 		))),
 	}}
 	req := &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: items()}
@@ -166,7 +182,7 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 			{CustomerID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Evidence: &suggestion.SuggestionEvidence{
 				Source: types.SuggestionSourceAI, Model: "test/model", Steps: 2, Confidence: 93, Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"}},
 			{CustomerID: "cust_supp_us", Name: "Suppmayer USA Inc", Email: "ap@suppmayer.com", Evidence: &suggestion.SuggestionEvidence{
-				Source: types.SuggestionSourceAI, Model: "test/model", Steps: 2, Confidence: 45, Signals: []string{SignalNameVariant}, Reason: "US entity"}},
+				Source: types.SuggestionSourceAI, Model: "test/model", Steps: 2, Confidence: 55, Signals: []string{SignalNameVariant}, Reason: "US entity"}},
 		},
 	}}}, got)
 	require.Equal(t, "cust_supp", got[0].Customer.GetBestCustomerID())
@@ -248,7 +264,7 @@ func TestSuggest_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var svc interfaces.CustomerService = customers(t)
+			svc := customers(t)
 			if tt.noCustomers {
 				svc = nil
 			}
@@ -334,8 +350,11 @@ func TestMatch_TheAgentsBestPickStaysOnTop(t *testing.T) {
 	require.Equal(t, map[string]int{"cust_supp": 70, "cust_supp_us": 70}, scores(got))
 	require.Empty(t, best(got), "no best pick from the agent is no pick")
 
-	got = answer(strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 0}, &matchCandidate{CustomerID: "cust_supp_us", Confidence: 40})
-	require.Empty(t, best(got), "a best pick scored 0 is no pick")
+	got = answer(strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 30}, &matchCandidate{CustomerID: "cust_supp_us", Confidence: 60})
+	require.Equal(t, map[string]int{"cust_supp_us": 60}, scores(got), "a candidate under 50 is dropped, the agent's best too")
+
+	got = answer(strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 50}, &matchCandidate{CustomerID: "cust_supp_us", Confidence: 50})
+	require.Equal(t, map[string]int{"cust_supp": 50}, scores(got), "a candidate held below a best at 50 falls under the floor")
 }
 
 func TestMatch_DropsIDsTheToolsNeverReturned(t *testing.T) {
@@ -507,4 +526,57 @@ func TestTools_SchemasAreStrict(t *testing.T) {
 		require.Len(t, schema["required"], len(schema["properties"].(map[string]any)), tool.Function.Name)
 		require.True(t, tool.Function.Strict)
 	}
+}
+
+// A name a person confirmed resolves by its alias without the agent, for a contract and for a bank payment; a bank
+// payment's rail prefix does not change its key.
+func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
+	for _, tt := range []struct {
+		subject types.SuggestionSubject
+		learned string
+		asked   string
+		want    string
+	}{
+		{subject: types.SuggestionSubjectContract, learned: "Suppmayer GmbH", asked: "SUPPMAYER G.m.b.H", want: "cust_supp_us"},
+		{subject: types.SuggestionSubjectBankPayment, learned: "NORTHWIND TRAD", asked: "NEFT/Northwind Trad", want: "cust_other"},
+	} {
+		t.Run(string(tt.subject), func(t *testing.T) {
+			llm := &fakeLLM{configured: true}
+			f := customers(t)
+			f.learn(t, tt.learned, tt.subject, tt.want)
+
+			got, err := newService(llm, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
+				&CustomerRequest{Subject: tt.subject, Items: []*CustomerQuery{{Name: tt.asked}}})
+			require.NoError(t, err)
+			require.Empty(t, llm.requests)
+			c := got[0].Customer
+			require.Equal(t, tt.want, c.GetBestCustomerID())
+			require.Equal(t, &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Signals: []string{SignalAlias},
+				Reason: "A person confirmed this name for the customer"}, c.Candidates[0].Evidence)
+		})
+	}
+}
+
+// A contract's name never resolves by the exact-name rule: it goes to the agent even when one customer has it.
+func TestSuggest_ContractNamesSkipTheExactNameRule(t *testing.T) {
+	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit())}}
+
+	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
+		&CustomerRequest{Subject: types.SuggestionSubjectContract, Items: []*CustomerQuery{{Name: "Northwind Traders"}}})
+	require.NoError(t, err)
+	require.Len(t, llm.requests, 1)
+	require.Empty(t, got[0].Customer.GetBestCustomerID())
+}
+
+// An alias of a customer that is no longer published resolves nothing: the item goes on to the agent.
+func TestSuggest_AliasOfAnUnpublishedCustomerFallsBack(t *testing.T) {
+	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit())}}
+	f := customers(t)
+	f.learn(t, "Oldco", types.SuggestionSubjectContract, "cust_old")
+
+	got, err := newService(llm, f, config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
+		&CustomerRequest{Subject: types.SuggestionSubjectContract, Items: []*CustomerQuery{{Name: "Oldco"}}})
+	require.NoError(t, err)
+	require.Len(t, llm.requests, 1)
+	require.Empty(t, got[0].Customer.Candidates)
 }

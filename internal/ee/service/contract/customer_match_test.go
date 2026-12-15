@@ -91,7 +91,7 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 			name: "confident match becomes existing",
 			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
 				candidate("cust_nw", 93, customersuggestion.SignalExactName, customersuggestion.SignalEmailDomain),
-				candidate("cust_nw_eu", 50, customersuggestion.SignalNameVariant),
+				candidate("cust_nw_eu", 72, customersuggestion.SignalNameVariant),
 			}},
 			wantStatus: CustomerMatchExisting, wantID: "cust_nw", wantConf: 93, wantCands: []string{"cust_nw", "cust_nw_eu"},
 		},
@@ -106,9 +106,9 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 		{
 			name: "evidence that does not hold lowers the score",
 			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
-				candidate("cust_nw_eu", 95, customersuggestion.SignalExactName, customersuggestion.SignalEmailExact),
+				candidate("cust_nw_eu", 100, customersuggestion.SignalExactName, customersuggestion.SignalEmailExact),
 			}},
-			wantStatus: CustomerMatchPossible, wantConf: 65, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
+			wantStatus: CustomerMatchPossible, wantConf: 70, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
 			name: "a sole candidate whose every claim fails is not linked",
