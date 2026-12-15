@@ -9,7 +9,7 @@ Every PR gets this before it is opened and before every later push. The rules li
 
 ## Read before you judge
 
-1. Diff against the PR's base branch as the remote has it: `git diff <remote>/<base>...HEAD --stat`, then the full diff, where the base is `develop` for a feature PR and `main` for a release PR, and the remote is the one that tracks `flexprice/flexprice` (`flexprice/develop` on a fork, `origin/develop` on a clone). List the changed paths and what the PR claims to do.
+1. Diff the working tree against the PR's base branch as the remote has it: `git diff <remote>/<base> --stat`, then the full diff, so uncommitted work is included; the base is `develop` for a feature PR and `main` for a release PR, and the remote is the one that tracks `flexprice/flexprice` (`flexprice/develop` on a fork, `origin/develop` on a clone). List the changed paths and what the PR claims to do.
 2. For each hunk, read the whole function and every caller of a changed signature, response shape, table or column. A finding you cannot tie to a line and a concrete trigger is not a finding; fix it or drop it.
 3. Read the directory `AGENTS.md` for every changed path, and the root `AGENTS.md` sections named below.
 
@@ -17,7 +17,7 @@ Every PR gets this before it is opened and before every later push. The rules li
 
 Each line names the `AGENTS.md` section that holds the rule and the question to ask of the diff.
 
-- **Security** · Hard invariants › Multi-tenancy; What review will check › Security. Does every new or changed query, raw SQL and ClickHouse included, filter both tenant ids from ctx? Is an id from the request loaded inside the caller's tenant before use? Do new routes carry auth and the right `@x-scope`? Could a secret or personal field reach a log, a hint, a response or the activity snapshot?
+- **Security** · Hard invariants › Multi-tenancy; What review will check › Security. Does every new or changed query, raw SQL and ClickHouse included, filter both tenant ids from ctx? Is an id from the request loaded inside the caller's tenant before use? Do new routes carry auth and the right `@x-scope`? Could a secret or personal field reach a log, a hint, a response or the activity snapshot? Is a webhook signature compared in constant time and never skipped on error? Is a user-supplied URL fetched only through an allow-list?
 - **Infra** · What review will check › Infra; `ent/schema/AGENTS.md`. Is the migration additive and guarded, with `CONCURRENTLY` and a real down? Can the running version and this one serve traffic side by side? Does a new config key have a default and a new dependency its FX provider for the right deployment modes? Are consumers and activities idempotent?
 - **Product** · What we never compromise on › 3; What review will check › Product. Is every API change additive and optional, with `make swagger` run and the spec in the diff? Do rows created before the change still read, render and bill the same? Does the PR do what its title says, and is partial delivery stated?
 - **Billing** · What we never compromise on › 1; Hard invariants › Time precision, Event processing; What review will check › Billing. Is money `decimal.Decimal` end to end, rounded once at the documented step, never mixed across currencies? Are periods half-open? Does every path that finalizes or pays an invoice go through the gate you added? Do duplicates and retries count or charge once? Does changed money logic have table rows for zero, negative, nil, boundary and empty-aggregate inputs?
