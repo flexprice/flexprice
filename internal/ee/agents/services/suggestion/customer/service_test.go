@@ -14,7 +14,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alias"
 	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -177,11 +176,11 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 
 	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
 	require.NoError(t, err)
-	require.Equal(t, []*suggestion.Suggestion{{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{
-		Candidates: []*suggestion.CustomerCandidate{
-			{CustomerID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Evidence: &suggestion.SuggestionEvidence{
+	require.Equal(t, []*types.Suggestion{{Type: types.SuggestionTypeCustomer, Customer: &types.CustomerSuggestion{
+		Candidates: []*types.CustomerCandidate{
+			{CustomerID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Evidence: &types.SuggestionEvidence{
 				Source: types.SuggestionSourceAI, Model: "test/model", Steps: 2, Confidence: 93, Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"}},
-			{CustomerID: "cust_supp_us", Name: "Suppmayer USA Inc", Email: "ap@suppmayer.com", Evidence: &suggestion.SuggestionEvidence{
+			{CustomerID: "cust_supp_us", Name: "Suppmayer USA Inc", Email: "ap@suppmayer.com", Evidence: &types.SuggestionEvidence{
 				Source: types.SuggestionSourceAI, Model: "test/model", Steps: 2, Confidence: 55, Signals: []string{SignalNameVariant}, Reason: "US entity"}},
 		},
 	}}}, got)
@@ -206,16 +205,16 @@ func TestSuggest_ResolvesExactNamesWithoutTheAgent(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 4)
 
-	rules := &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Signals: []string{SignalExactName},
+	rules := &types.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Signals: []string{SignalExactName},
 		Reason: "The name matches one customer exactly"}
-	resolved := &suggestion.Suggestion{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{
-		Candidates: []*suggestion.CustomerCandidate{{CustomerID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Evidence: rules}},
+	resolved := &types.Suggestion{Type: types.SuggestionTypeCustomer, Customer: &types.CustomerSuggestion{
+		Candidates: []*types.CustomerCandidate{{CustomerID: "cust_supp", Name: "Suppmayer GmbH", Email: "billing@suppmayer.de", Evidence: rules}},
 	}}
 	require.Equal(t, resolved, got[0])
 	require.Equal(t, resolved, got[2])
 	require.Equal(t, "cust_other", got[1].GetCustomer().GetBestCustomerID())
 	require.Equal(t, types.SuggestionSourceAI, got[1].GetCustomer().Candidates[0].Evidence.Source)
-	require.Equal(t, &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}, got[3].GetCustomer())
+	require.Equal(t, &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{}}, got[3].GetCustomer())
 	require.Empty(t, got[3].GetCustomer().GetBestCustomerID())
 
 	require.Len(t, llm.requests, 2)
@@ -285,7 +284,7 @@ func TestSuggest_WithoutTheAgentOnlyRulesPick(t *testing.T) {
 	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
 	require.NoError(t, err)
 	require.Equal(t, "cust_other", got[0].GetCustomer().GetBestCustomerID())
-	require.Equal(t, &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}, got[1].GetCustomer())
+	require.Equal(t, &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{}}, got[1].GetCustomer())
 	require.Empty(t, llm.requests)
 }
 
@@ -348,8 +347,8 @@ func TestMatch_TheAgentsBestPickStaysOnTop(t *testing.T) {
 		return lo.SliceToMap(cs, func(c *matchCandidate) (string, int) { return c.CustomerID, c.Confidence })
 	}
 	best := func(cs []*matchCandidate) string {
-		return (&suggestion.CustomerSuggestion{Candidates: lo.Map(cs, func(c *matchCandidate, _ int) *suggestion.CustomerCandidate {
-			return &suggestion.CustomerCandidate{CustomerID: c.CustomerID, Evidence: &suggestion.SuggestionEvidence{Confidence: c.Confidence}}
+		return (&types.CustomerSuggestion{Candidates: lo.Map(cs, func(c *matchCandidate, _ int) *types.CustomerCandidate {
+			return &types.CustomerCandidate{CustomerID: c.CustomerID, Evidence: &types.SuggestionEvidence{Confidence: c.Confidence}}
 		})}).GetBestCustomerID()
 	}
 
@@ -565,7 +564,7 @@ func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
 			require.Empty(t, llm.requests)
 			c := got[0].GetCustomer()
 			require.Equal(t, tt.want, c.GetBestCustomerID())
-			require.Equal(t, &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Signals: []string{SignalAlias},
+			require.Equal(t, &types.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Signals: []string{SignalAlias},
 				Reason: "A person confirmed this name for the customer"}, c.Candidates[0].Evidence)
 		})
 	}

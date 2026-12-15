@@ -124,7 +124,7 @@ func (s *bankTransactionSuggestionService) suggestCustomers(ctx context.Context,
 		if c == nil {
 			continue
 		}
-		best := lo.FindOrElse(c.Candidates, nil, func(cand *suggestion.CustomerCandidate) bool { return cand.CustomerID == c.GetBestCustomerID() })
+		best := lo.FindOrElse(c.Candidates, nil, func(cand *types.CustomerCandidate) bool { return cand.CustomerID == c.GetBestCustomerID() })
 		switch {
 		case best != nil && best.Evidence != nil && (best.Evidence.Source == types.SuggestionSourceRules || best.Evidence.Confidence >= s.Config.CustomerMatch.ExistingThreshold):
 			r.customerID = lo.ToPtr(best.CustomerID)
@@ -177,7 +177,7 @@ func (s *bankTransactionSuggestionService) suggestInvoices(ctx context.Context, 
 }
 
 // classify names what the split does with the payment; a suggestion with no invoices saves no split.
-func (s *bankTransactionSuggestionService) classify(sug *suggestion.InvoiceSuggestion, invoices []*invoicesuggestion.InvoiceRecord) (types.MatchClassification, *types.BankTransactionSplit) {
+func (s *bankTransactionSuggestionService) classify(sug *types.InvoiceSuggestion, invoices []*invoicesuggestion.InvoiceRecord) (types.MatchClassification, *types.BankTransactionSplit) {
 	signals := sug.Evidence.Signals
 	if len(sug.Invoices) == 0 {
 		switch {
@@ -198,7 +198,7 @@ func (s *bankTransactionSuggestionService) classify(sug *suggestion.InvoiceSugge
 	switch {
 	case sug.UnappliedAmount.IsPositive():
 		return types.MatchClassificationOverpayment, split
-	case lo.SomeBy(sug.Invoices, func(c *suggestion.InvoiceCandidate) bool { return c.Amount.LessThan(remaining[c.InvoiceID]) }):
+	case lo.SomeBy(sug.Invoices, func(c *types.InvoiceCandidate) bool { return c.Amount.LessThan(remaining[c.InvoiceID]) }):
 		return types.MatchClassificationPartialPayment, split
 	case lo.Contains(signals, invoicesuggestion.SignalDigitsReference):
 		return types.MatchClassificationLikelyMatch, split

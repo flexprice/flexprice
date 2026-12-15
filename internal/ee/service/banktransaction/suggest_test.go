@@ -24,11 +24,11 @@ import (
 // what an AI answered.
 type scriptedCustomers struct {
 	suggestion.SuggestionService[*customersuggestion.CustomerRequest]
-	ai    map[string]*suggestion.CustomerSuggestion
+	ai    map[string]*types.CustomerSuggestion
 	calls int
 }
 
-func (f *scriptedCustomers) Suggest(ctx context.Context, req *customersuggestion.CustomerRequest) ([]*suggestion.Suggestion, error) {
+func (f *scriptedCustomers) Suggest(ctx context.Context, req *customersuggestion.CustomerRequest) ([]*types.Suggestion, error) {
 	f.calls++
 	out, err := f.SuggestionService.Suggest(ctx, req)
 	for i, s := range out {
@@ -62,7 +62,7 @@ func (s *SuggestSuite) SetupTest() {
 		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(),
 	}
 	rules := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, cfg, s.GetLogger())
-	s.customers = &scriptedCustomers{SuggestionService: rules, ai: map[string]*suggestion.CustomerSuggestion{}}
+	s.customers = &scriptedCustomers{SuggestionService: rules, ai: map[string]*types.CustomerSuggestion{}}
 	s.svc = NewBankTransactionSuggestionService(params, s.customers, invoicesuggestion.NewInvoiceSuggestionService())
 }
 
@@ -92,8 +92,8 @@ func (s *SuggestSuite) lines(lines ...*bankline.BankTransaction) []string {
 }
 
 func (s *SuggestSuite) aiPick(payerName, customerID string, confidence int) {
-	s.customers.ai[payerName] = &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
-		{CustomerID: customerID, Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: confidence}}}}
+	s.customers.ai[payerName] = &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
+		{CustomerID: customerID, Evidence: &types.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: confidence}}}}
 }
 
 // One row per classification: the customer comes from an alias, the exact name or a sure AI pick, and the split
