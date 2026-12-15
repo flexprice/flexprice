@@ -16,10 +16,10 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	"github.com/flexprice/flexprice/internal/domain/task"
+	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
@@ -1307,38 +1307,6 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 			Mark(ierr.ErrNotFound)
 	}
 
-	// Check if connection is Flexprice-managed
-	isFlexpriceManaged := conn.SyncConfig != nil && conn.SyncConfig.Storage != nil && conn.SyncConfig.Storage.IsFlexpriceManaged
-
-	// Recorded bucket survives platform rotation.
-	if isFlexpriceManaged {
-		expectedBucket := conn.SyncConfig.Storage.Bucket
-		if expectedBucket == "" {
-			expectedBucket = s.Config.FlexpriceS3Exports.Bucket
-			if conn.ProviderType == types.SecretProviderGCS {
-				expectedBucket = s.Config.FlexpriceGCSExports.Bucket
-			}
-		}
-		if bucket != expectedBucket {
-			s.Logger.Info(ctx, "bucket mismatch for Flexprice-managed export",
-				"expected_bucket", expectedBucket,
-				"actual_bucket", bucket,
-				"task_id", id)
-			return "", ierr.NewError("bucket mismatch").
-				WithHint("File URL bucket does not match Flexprice-managed configuration").
-				WithReportableDetails(map[string]interface{}{
-					"task_id":         id,
-					"expected_bucket": expectedBucket,
-					"actual_bucket":   bucket,
-				}).
-				Mark(ierr.ErrValidation)
-		}
-	}
-
-	s.Logger.Debug(ctx, "generating presigned URL",
-		"connection_id", scheduledTask.ConnectionID,
-		"is_flexprice_managed", isFlexpriceManaged)
-
 	jobCfg, err := scheduledTask.GetS3JobConfig()
 	if err != nil {
 		return "", err
@@ -1348,8 +1316,11 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 			WithHint("Cannot generate download URL without job_config").
 			Mark(ierr.ErrValidation)
 	}
-	store, err := s.StorageResolver.ForConnectionExport(connection.WithOwner(ctx, conn), scheduledTask.ConnectionID, jobCfg)
+	_, store, err := syncExport.ResolveDestinationStorage(ctx, s.StorageResolver, s.Config, conn, jobCfg)
 	if err != nil {
+		if ierr.IsValidation(err) {
+			return "", err
+		}
 		s.Logger.Error(ctx, "failed to get storage provider", "error", err)
 		return "", ierr.WithError(err).
 			WithHint("Failed to initialize storage provider").
@@ -1383,19 +1354,9 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 
 	s.Logger.Info(ctx, "successfully generated presigned URL",
 		"task_id", id,
-		"connection_id", scheduledTask.ConnectionID,
-		"is_flexprice_managed", isFlexpriceManaged)
+		"connection_id", scheduledTask.ConnectionID)
 
 	return url, nil
-}
-
-// isManagedRunFile routes by file URL.
-func (s *taskService) isManagedRunFile(st *scheduledtask.ScheduledTask, bucket string) bool {
-	if st.IsManagedCopy() {
-		return true
-	}
-	platform, err := s.StorageResolver.BucketConfigFor(storage.PurposeExport)
-	return err == nil && platform.Bucket != "" && bucket == platform.Bucket
 }
 
 // deliverySnapshots returns deliveries with a destination.
@@ -1442,17 +1403,11 @@ func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *sc
 			return "", err
 		}
 
-		if err := s.checkManagedSnapshot(ctx, conn, d); err != nil {
-			return "", err
-		}
-
-		scopedCtx, err := NewBillingEntityService(s.ServiceParams).ScopeToConnection(ctx, conn.ID, conn.ProviderType)
+		_, store, err := syncExport.ResolveDestinationStorage(ctx, s.StorageResolver, s.Config, conn, d.Destination.JobConfig(jobCfg))
 		if err != nil {
-			return "", err
-		}
-
-		store, err := s.StorageResolver.ForConnectionExport(scopedCtx, d.ConnectionID, d.Destination.JobConfig(jobCfg))
-		if err != nil {
+			if ierr.IsValidation(err) {
+				return "", err
+			}
 			s.Logger.Error(ctx, "failed to get storage provider", "error", err, "task_id", t.ID)
 			return "", ierr.WithError(err).
 				WithHint("Failed to initialize storage provider").
@@ -1478,35 +1433,13 @@ func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *sc
 		Mark(ierr.ErrNotFound)
 }
 
-func (s *taskService) isManagedBucket(st *scheduledtask.ScheduledTask, bucket string) bool {
+// isManagedRunFile routes by file URL.
+func (s *taskService) isManagedRunFile(st *scheduledtask.ScheduledTask, bucket string) bool {
 	if st.IsManagedCopy() {
-		return st.JobConfig != nil && bucket == st.JobConfig.Bucket
+		return true
 	}
 	platform, err := s.StorageResolver.BucketConfigFor(storage.PurposeExport)
 	return err == nil && platform.Bucket != "" && bucket == platform.Bucket
-}
-
-// checkManagedSnapshot enforces tenant scope.
-func (s *taskService) checkManagedSnapshot(ctx context.Context, conn *connection.Connection, d types.ExportDelivery) error {
-	if conn.SyncConfig == nil || conn.SyncConfig.Storage == nil || !conn.SyncConfig.Storage.IsFlexpriceManaged {
-		return nil
-	}
-
-	expected := s.Config.FlexpriceS3Exports.Bucket
-	if conn.ProviderType == types.SecretProviderGCS {
-		expected = s.Config.FlexpriceGCSExports.Bucket
-	}
-	if conn.SyncConfig.Storage.Bucket != "" {
-		expected = conn.SyncConfig.Storage.Bucket
-	}
-
-	inScope := storage.InManagedScope(types.GetTenantID(ctx), types.GetEnvironmentID(ctx), d.ObjectKey)
-	if expected == "" || d.Destination.Bucket != expected || !inScope {
-		return ierr.NewError("managed export destination mismatch").
-			WithHint("File does not match the Flexprice export bucket or tenant prefix").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
 }
 
 // Presigns a Flexprice-bucket run file.
@@ -1514,7 +1447,7 @@ func (s *taskService) presignManagedCopy(ctx context.Context, t *task.Task, st *
 	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
 	prefix := storage.ManagedExportPrefix(tenantID, envID)
 	if tenantID == "" || envID == "" || t.TaskType != types.TaskTypeExport ||
-		!s.isManagedBucket(st, bucket) ||
+		(st.IsManagedCopy() && (st.JobConfig == nil || bucket != st.JobConfig.Bucket)) ||
 		!storage.IsCleanKey(key) || !strings.HasPrefix(key, prefix) {
 		s.Logger.Info(ctx, "managed export file check failed", "task_id", t.ID, "bucket", bucket)
 		return "", ierr.NewError("file does not belong to this export").

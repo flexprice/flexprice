@@ -739,10 +739,10 @@ func gcsConn() *connection.Connection {
 }
 
 func customConn(provider types.SecretProvider) *connection.Connection {
-	return &connection.Connection{ID: "conn_1", ProviderType: provider}
+	return &connection.Connection{ID: "conn_1", ProviderType: provider, BaseModel: types.BaseModel{Status: types.StatusPublished}}
 }
 
-func TestConnectionJobConfig(t *testing.T) {
+func TestCreateStorage_ConnectionID(t *testing.T) {
 	badMetadata := types.ExportMetadataFields{{EntityType: types.ExportMetadataEntityTypeCustomer, FieldKey: "k"}}
 	customJob := func() *types.S3JobConfig {
 		return &types.S3JobConfig{Bucket: "b", Region: "r", KeyPrefix: "p"}
@@ -759,6 +759,7 @@ func TestConnectionJobConfig(t *testing.T) {
 		wantErr  func(error) bool
 		wantIs   error
 		want     *types.S3JobConfig
+		wantDest []types.ExportDestination
 	}{
 		{name: "lookup fails", connErr: errBoom, job: &types.S3JobConfig{}, wantErr: ierr.IsNotFound},
 		{name: "managed gcs without job config", conn: gcsConn(), wantErr: ierr.IsValidation},
@@ -811,10 +812,11 @@ func TestConnectionJobConfig(t *testing.T) {
 		{
 			name: "custom s3 ok", conn: customConn(types.SecretProviderS3), job: customJob(),
 			resolver: exportResolverFake{exportStore: exportStorageFake{writtenKeys: &written}},
-			want: &types.S3JobConfig{
-				Provider: types.SecretProviderS3, Bucket: "b", Region: "r", KeyPrefix: "p",
-				Compression: types.S3CompressionTypeNone, Encryption: types.S3EncryptionTypeAES256,
-			},
+			want: &types.S3JobConfig{Compression: types.S3CompressionTypeNone},
+			wantDest: []types.ExportDestination{{
+				ConnectionID: "conn_1", Provider: types.SecretProviderS3, Bucket: "b", Region: "r", KeyPrefix: "p",
+				Encryption: types.S3EncryptionTypeAES256,
+			}},
 		},
 	}
 	for _, tt := range tests {
@@ -827,11 +829,11 @@ func TestConnectionJobConfig(t *testing.T) {
 				tt.cfg(s.config)
 			}
 
-			got, _, err := s.connectionJobConfig(exportCtx(), dto.CreateScheduledTaskRequest{
+			got, dests, err := s.createStorage(exportCtx(), dto.CreateScheduledTaskRequest{
 				ConnectionID: "conn_1",
 				EntityType:   types.ScheduledTaskEntityTypeInvoice,
 				JobConfig:    tt.job,
-			})
+			}, "st_1")
 			if tt.wantIs != nil {
 				require.ErrorIs(t, err, tt.wantIs)
 				require.Nil(t, got)
@@ -845,6 +847,7 @@ func TestConnectionJobConfig(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.wantDest, dests)
 		})
 	}
 

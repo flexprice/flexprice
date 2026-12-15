@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"path"
 	"strings"
 	"time"
 
@@ -457,7 +458,7 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_ManagedSnapshotContainment() 
 				key = prefix + "sched_1/run.csv"
 			}
 			d := types.NewDestinationDelivery(types.ExportDestination{
-				ConnectionID: "conn_1", Provider: types.SecretProviderS3, Bucket: tc.bucket,
+				ConnectionID: "conn_1", Provider: types.SecretProviderS3, Bucket: tc.bucket, KeyPrefix: path.Dir(key),
 			}, key, types.ExportDeliveryStatusDelivered, "", time.Now())
 			tk := exportTask(id, "s3://"+tc.bucket+"/"+key)
 			tk.Metadata = map[string]interface{}{"deliveries": []types.ExportDelivery{d}}
