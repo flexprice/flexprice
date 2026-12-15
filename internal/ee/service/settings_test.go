@@ -36,11 +36,10 @@ func (s *SettingsServiceSuite) newService(samlEnabled bool) SettingsService {
 	cfg := *s.GetConfig()
 	cfg.Auth.SAML.Enabled = samlEnabled
 	return NewSettingsService(ServiceParams{
-		Logger:         s.GetLogger(),
-		Config:         &cfg,
-		DB:             s.GetDB(),
-		SettingsRepo:   s.GetStores().SettingsRepo,
-		CommitmentRepo: s.GetStores().CommitmentRepo,
+		Logger:       s.GetLogger(),
+		Config:       &cfg,
+		DB:           s.GetDB(),
+		SettingsRepo: s.GetStores().SettingsRepo,
 	})
 }
 

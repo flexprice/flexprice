@@ -56,12 +56,13 @@ usage within it is shown at $0 and no true-up is billed.
 
 ## 4. Environment setting and legacy commitments
 
-First-class commitments default to enabled. Old `commitments_v2` rows do not opt an environment out.
-Upgrade all API, admin, consumer and worker instances before disabling commitments. Older instances can
-still create them. In an environment with no published commitments, a super admin can send
-`PUT /v1/settings/commitments_v2` with `{"value":{"enabled":false}}`. This disables preview and creation,
-including inline commitments. Set `enabled` to `true` or delete the override to re-enable them. Terminated
-commitments still count because they can cover part of a billing period.
+First-class commitments default to enabled when the environment has no `commitments_v2` setting.
+Any stored `{"enabled":false}` disables preview and creation, including inline commitments. Check for
+old overrides before rollout. Upgrade all API, admin, consumer and worker instances before opting out.
+
+For environments without commitments, a super admin can send `PUT /v1/settings/commitments_v2` with
+`{"value":{"enabled":false}}`. Set `enabled` to `true` or delete the override to re-enable commitments.
+Other processes can cache the previous value for two minutes. Existing commitments continue to bill.
 
 Legacy (v1) commitment fields
 (`commitment_amount`, `commitment_duration`, `overage_factor` and `enable_true_up` on a subscription,
@@ -293,8 +294,9 @@ Other flows call these inside their own transaction:
 | `createPriceSyncLine` | Inserts the usage line under the commitments lock and logs and skips a violating price | `plan.go` (v1 and v2 sync), `addon.go` |
 
 Both plan sync versions read `commitments_v2` once before the sync loop. When disabled, they bulk-insert usage
-lines. Each batch checks for commitments under the same environment lock that protects opt-out. If a commitment
-appeared after sync started, the batch fails before writing and a retry picks up the current setting.
+lines. Each batch checks for published commitments under a lock that blocks concurrent commitment creation.
+If any exist, including terminated commitments, the batch fails before writing. Re-enable commitments and
+retry after the settings cache expires.
 
 ## 9. Billing terms and instalments
 

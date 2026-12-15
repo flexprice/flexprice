@@ -1237,10 +1237,11 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		return config.Validate()
 
 	case SettingKeyCommitmentsV2:
-		if _, ok := value["enabled"].(bool); !ok {
-			return ierr.Validation("commitments_v2.enabled must be a boolean")
+		cfg, err := utils.ToStruct[CommitmentsV2Config](value)
+		if err != nil {
+			return err
 		}
-		return nil
+		return cfg.Validate()
 
 	case SettingKeyRevenueRecognitionConfig:
 		cfg, err := utils.ToStruct[RevenueRecognitionConfig](value)
@@ -1416,8 +1417,7 @@ func (c SAMLConfig) Validate() error { return nil }
 
 // CommitmentsV2Config controls new commitments and plan price sync checks in one environment.
 type CommitmentsV2Config struct {
-	Enabled        bool `json:"enabled"`
-	ExplicitOptOut bool `json:"explicit_opt_out,omitempty"`
+	Enabled bool `json:"enabled"`
 }
 
 func (c CommitmentsV2Config) Validate() error { return nil }

@@ -171,9 +171,6 @@ func mergePreservingImmutableFields(key types.SettingKey, stored, update map[str
 //   - Use this helper instead of calling repository methods directly
 //   - This ensures consistent handling of tenant-level vs environment-level settings
 func (s *settingsService) fetchSetting(ctx context.Context, key types.SettingKey) (*settings.Setting, error) {
-	if key == types.SettingKeyCommitmentsV2 {
-		return s.fetchCommitmentsSetting(ctx)
-	}
 	if key.IsTenantLevel() {
 		return s.SettingsRepo.GetTenantLevelSettingByKey(ctx, key)
 	}
@@ -495,7 +492,7 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 	case types.SettingKeyTaxConfig:
 		return s.updateBillingEntityGuardedSetting(ctx, key, req, updateSettingByKey[types.TaxConfig])
 	case types.SettingKeyCommitmentsV2:
-		return s.updateCommitmentsSetting(ctx, req)
+		return updateSettingByKey[types.CommitmentsV2Config](s, ctx, key, req)
 	case types.SettingKeyRevenueRecognitionConfig:
 		return updateSettingByKey[types.RevenueRecognitionConfig](s, ctx, key, req)
 	case types.SettingKeyEmailNotificationConfig:
