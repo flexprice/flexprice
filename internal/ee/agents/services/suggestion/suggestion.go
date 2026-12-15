@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 )
 
 // SuggestionService suggests one kind of answer for each item of a typed request, with AI, rules or both.
@@ -17,6 +18,7 @@ type SuggestionService[Req any] interface {
 type Suggestion struct {
 	Type     types.SuggestionType `json:"type"`
 	Customer *CustomerSuggestion  `json:"customer,omitempty"`
+	Invoice  *InvoiceSuggestion   `json:"invoice,omitempty"`
 }
 
 // SuggestionEvidence is how a suggestion was made and how sure it is. Signals are what it matched on; Model and
@@ -64,4 +66,18 @@ type CustomerCandidate struct {
 	Name       string              `json:"name"`
 	Email      string              `json:"email,omitempty"`
 	Evidence   *SuggestionEvidence `json:"evidence"`
+}
+
+// InvoiceSuggestion is how a payment splits over open invoices, empty when none is certain. UnappliedAmount is
+// what is left on the payment after them.
+type InvoiceSuggestion struct {
+	Invoices        []*InvoiceCandidate `json:"invoices"`
+	UnappliedAmount decimal.Decimal     `json:"unapplied_amount" swaggertype:"string"`
+	Evidence        *SuggestionEvidence `json:"evidence"`
+}
+
+type InvoiceCandidate struct {
+	InvoiceID     string          `json:"invoice_id"`
+	InvoiceNumber string          `json:"invoice_number,omitempty"`
+	Amount        decimal.Decimal `json:"amount" swaggertype:"string"`
 }

@@ -69,7 +69,8 @@ func (s *CustomerSuggestionService) IsConfigured() bool {
 
 // Suggest returns exactly one suggestion per item, in item order. A name a person confirmed for a published customer
 // resolves by its alias; for a bank payment, a name that matches exactly one customer resolves by rule too. The rest
-// go to the matching agent in chunks, and an item it does not answer gets no pick.
+// go to the matching agent in chunks, and an item it does not answer, or every one when it is not configured, gets
+// no pick.
 func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) ([]*suggestion.Suggestion, error) {
 	if err := s.validateRequest(req); err != nil {
 		return nil, err
@@ -93,17 +94,18 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 			out[i] = s.ruleSuggestion(record, SignalAlias, "A person confirmed this name for the customer")
 			continue
 		}
-		if record := resolved[s.normalizeName(req.Subject, q.Name)]; record != nil {
+		if record := resolved[s.resolveName(req.Subject, q.Name)]; record != nil {
 			out[i] = s.ruleSuggestion(record, SignalExactName, "The name matches one customer exactly")
 			continue
 		}
 		pending = append(pending, i)
 	}
 
-	if len(pending) > 0 && !s.IsConfigured() {
-		return nil, ierr.NewError("customer matching not configured").
-			WithHint("AI customer matching is not configured on this server").
-			Mark(ierr.ErrServiceUnavailable)
+	if !s.IsConfigured() {
+		for _, i := range pending {
+			out[i] = s.customerSuggestion()
+		}
+		pending = nil
 	}
 	for _, chunk := range lo.Chunk(pending, chunkSize) {
 		res, err := s.match(ctx, req.Subject, lo.Map(chunk, func(i int, _ int) *CustomerQuery { return req.Items[i] }))
@@ -159,7 +161,7 @@ func (s *CustomerSuggestionService) learned(ctx context.Context, req *CustomerRe
 func (s *CustomerSuggestionService) exactNames(ctx context.Context, req *CustomerRequest, learned map[int]*CustomerRecord) (map[string]*CustomerRecord, error) {
 	names, seen := []string{}, map[string]bool{}
 	for i, q := range req.Items {
-		if name := s.normalizeName(req.Subject, q.Name); name != "" && learned[i] == nil && !seen[name] {
+		if name := s.resolveName(req.Subject, q.Name); name != "" && learned[i] == nil && !seen[name] {
 			seen[name] = true
 			names = append(names, name)
 		}
@@ -187,6 +189,9 @@ func (s *CustomerSuggestionService) ruleSuggestion(record *CustomerRecord, signa
 }
 
 func (s *CustomerSuggestionService) customerSuggestion(candidates ...*suggestion.CustomerCandidate) *suggestion.Suggestion {
+	if candidates == nil {
+		candidates = []*suggestion.CustomerCandidate{}
+	}
 	return &suggestion.Suggestion{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: candidates}}
 }
 
@@ -415,19 +420,23 @@ func (s *CustomerSuggestionService) userPrompt(items []*CustomerQuery) string {
 	return string(b)
 }
 
-// normalizeName uppercases a name, turns punctuation into spaces and collapses spaces. For a bank payment it also
-// drops leading payment-rail prefixes such as NEFT or UPI; a contract's name keeps them.
-func (s *CustomerSuggestionService) normalizeName(subject types.SuggestionSubject, name string) string {
-	words := strings.Fields(strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return r
+// resolveName is the name the directory resolves: the name as given, less leading payment-rail prefixes such as NEFT
+// or UPI on a bank payment; a contract's name keeps them. The directory normalizes the name itself, so its
+// punctuation is kept: "A.B. Corp" must not become "A B CORP".
+func (s *CustomerSuggestionService) resolveName(subject types.SuggestionSubject, name string) string {
+	separator := func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }
+	name = strings.TrimLeftFunc(strings.TrimSpace(name), separator)
+	for subject == types.SuggestionSubjectBankPayment {
+		word := name
+		if end := strings.IndexFunc(name, separator); end >= 0 {
+			word = name[:end]
 		}
-		return ' '
-	}, strings.ToUpper(name)))
-	for subject == types.SuggestionSubjectBankPayment && len(words) > 0 && lo.Contains(bankPrefixes, words[0]) {
-		words = words[1:]
+		if word == "" || !lo.Contains(bankPrefixes, strings.ToUpper(word)) {
+			break
+		}
+		name = strings.TrimLeftFunc(strings.TrimPrefix(name, word), separator)
 	}
-	return strings.Join(words, " ")
+	return strings.TrimRightFunc(name, unicode.IsSpace)
 }
 
 func (s *CustomerSuggestionService) textMessage(role, text string) openrouter.Message {

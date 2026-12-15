@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	domainAlias "github.com/flexprice/flexprice/internal/domain/alias"
@@ -17,22 +18,38 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// Looking up more payer names than Postgres allows bind parameters (65,535) still works: the lookup is chunked.
+// aliasFixture pins reads to the writer and deletes the aliases the test commits for the fixture's tenants.
+func aliasFixture(t *testing.T) *reminderFixture {
+	f := pinnedFixture(t)
+	t.Cleanup(func() {
+		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM aliases WHERE tenant_id = ANY($1)", pq.Array([]string{types.GetTenantID(f.ctx), types.GetTenantID(f.other)}))
+		require.NoError(t, err)
+	})
+	return f
+}
+
+// Looking up more payer names than Postgres allows bind parameters (65,535) still works: the lookup is chunked, and a
+// name in the last chunk is found.
 func TestAliasFindBeyondTheBindParameterLimit(t *testing.T) {
-	f := newReminderFixture(t)
+	f := aliasFixture(t)
 	repo := entrepo.NewAliasRepository(f.client, logger.NewNoopLogger())
 	values := make([]string, 70000)
 	for i := range values {
 		values[i] = fmt.Sprintf("PAYER %d", i)
 	}
+	last := values[len(values)-1]
+	require.NoError(t, repo.Create(f.ctx, &domainAlias.Alias{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS),
+		EntityID: "cust_last_" + f.run, EntityType: types.AliasEntityTypeCustomer, ValueNormalized: last,
+		SourceType: types.AliasSourceBankTransaction, SourceID: "btxn_last", BaseModel: types.GetDefaultBaseModel(f.ctx)}))
 	found, err := repo.Find(f.ctx, types.AliasEntityTypeCustomer, values)
 	require.NoError(t, err)
-	require.Empty(t, found)
+	require.Equal(t, map[string]string{last: "cust_last_" + f.run}, found)
 }
 
 // The latest confirmation owns an alias: another customer's is turned off, the same customer's moves to the new line.
 func TestAliasCreateReplacesAndMoves(t *testing.T) {
-	f := newReminderFixture(t)
+	f := aliasFixture(t)
 	repo := entrepo.NewAliasRepository(f.client, logger.NewNoopLogger())
 	alias := func(customerID, lineID string) *domainAlias.Alias {
 		return &domainAlias.Alias{ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ALIAS), EntityID: customerID,
@@ -62,7 +79,7 @@ func TestAliasCreateReplacesAndMoves(t *testing.T) {
 // Inside a caller's transaction, losing the race for a payer to a concurrent confirmation fails Create, because the
 // violation aborted that transaction.
 func TestAliasCreateConflictInCallerTransaction(t *testing.T) {
-	f := pinnedFixture(t)
+	f := aliasFixture(t)
 	repo := entrepo.NewAliasRepository(f.client, logger.NewNoopLogger())
 	value := "RACE-" + f.run
 	other, err := f.client.Writer(f.ctx).Tx(f.ctx)
@@ -97,4 +114,24 @@ func TestAliasCreateConflictInCallerTransaction(t *testing.T) {
 
 	err = <-done
 	require.True(t, ierr.IsAlreadyExists(err), "err: %v", err)
+}
+
+// Reusing an alias id for another value is an id conflict, reported as already exists; the alias's customer stays
+// readable after the alias is replaced.
+func TestAliasCreateDuplicateIDAndLinkedCustomer(t *testing.T) {
+	f := aliasFixture(t)
+	repo := entrepo.NewAliasRepository(f.client, logger.NewNoopLogger())
+	alias := func(id, customerID, value string) *domainAlias.Alias {
+		return &domainAlias.Alias{ID: id, EntityID: customerID, EntityType: types.AliasEntityTypeCustomer, ValueNormalized: value,
+			SourceType: types.AliasSourceBankTransaction, SourceID: "btxn_1", BaseModel: types.GetDefaultBaseModel(f.ctx)}
+	}
+	first := "alias_dup_" + f.run
+	require.NoError(t, repo.Create(f.ctx, alias(first, "cust_a_"+f.run, "V1-"+f.run)))
+	err := repo.Create(f.ctx, alias(first, "cust_a_"+f.run, "V2-"+f.run))
+	require.True(t, ierr.IsAlreadyExists(err), "err: %v", err)
+
+	require.NoError(t, repo.Create(f.ctx, alias("alias_b_"+f.run, "cust_b_"+f.run, "V1-"+f.run)))
+	customerID, err := repo.GetLinkedCustomerID(f.ctx, first)
+	require.NoError(t, err)
+	require.Equal(t, "cust_a_"+f.run, customerID, "a replaced alias still names its customer")
 }

@@ -260,7 +260,6 @@ func TestSuggest_Errors(t *testing.T) {
 			Items: append(ok(), nil)}, mark: ierr.ErrValidation},
 		{name: "nothing to match", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract,
 			Items: []*CustomerQuery{{Address: "Berlin"}}}, mark: ierr.ErrValidation},
-		{name: "not configured", llm: &fakeLLM{}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: ok()}, mark: ierr.ErrServiceUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -273,6 +272,21 @@ func TestSuggest_Errors(t *testing.T) {
 			require.True(t, cerrors.Is(err, tt.mark), err.Error())
 		})
 	}
+}
+
+// Without the agent, exact names still resolve by rule and every other item gets no pick.
+func TestSuggest_WithoutTheAgentOnlyRulesPick(t *testing.T) {
+	llm := &fakeLLM{}
+	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{
+		{Name: "Northwind Traders"},
+		{Name: "NORTHWIND TRAD"},
+	}}
+
+	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
+	require.NoError(t, err)
+	require.Equal(t, "cust_other", got[0].Customer.GetBestCustomerID())
+	require.Equal(t, &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}, got[1].Customer)
+	require.Empty(t, llm.requests)
 }
 
 func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
@@ -288,16 +302,17 @@ func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
 func TestNormalizeName_BankPrefixes(t *testing.T) {
 	s := newService(&fakeLLM{}, customers(t), config.CustomerMatchConfig{})
 	for in, want := range map[string]string{
-		"NEFT/ACME-Corp.":       "ACME CORP",
-		"upi  imps Acme":        "ACME",
-		"Müller & Söhne":        "MÜLLER SÖHNE",
+		"NEFT/ACME-Corp.":       "ACME-Corp.",
+		"upi  imps Acme":        "Acme",
+		"A.B. Corp":             "A.B. Corp",
+		"Müller & Söhne":        "Müller & Söhne",
 		"RTGS":                  "",
-		"Acme UPI Payments Ltd": "ACME UPI PAYMENTS LTD",
+		"Acme UPI Payments Ltd": "Acme UPI Payments Ltd",
 	} {
-		require.Equal(t, want, s.normalizeName(types.SuggestionSubjectBankPayment, in), in)
+		require.Equal(t, want, s.resolveName(types.SuggestionSubjectBankPayment, in), in)
 	}
 	// A contract's name is the customer's own: a leading rail word is part of it.
-	require.Equal(t, "UPI ACME", s.normalizeName(types.SuggestionSubjectContract, "UPI Acme"))
+	require.Equal(t, "UPI Acme", s.resolveName(types.SuggestionSubjectContract, "UPI Acme"))
 }
 
 func TestMatch_KeepsOnlyItemsFromTheChunk(t *testing.T) {

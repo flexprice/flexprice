@@ -38,6 +38,14 @@ func (bb *Builder) Confirm(customerID string, split *types.BankTransactionSplit,
 	return bb
 }
 
+// Classify records what matching suggests for a pending line: its classification, customer and split.
+func (bb *Builder) Classify(classification types.MatchClassification, customerID *string, split *types.BankTransactionSplit, at time.Time) *Builder {
+	bb.b.Classification, bb.b.ClassifiedAt = classification, &at
+	bb.b.CustomerID, bb.b.Split = customerID, split
+	bb.b.UpdatedAt = at
+	return bb
+}
+
 // Reopen returns an ignored line to pending for reason.
 func (bb *Builder) Reopen(reason string, at time.Time) *Builder {
 	bb.b.ReconciliationStatus = types.BankTransactionStatusPending
