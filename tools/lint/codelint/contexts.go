@@ -2,6 +2,7 @@ package codelint
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"strings"
 )
@@ -14,17 +15,18 @@ const codeContext = "CL010"
 // legitimately hold a ctx or build plain errors and are not in the list.
 var businessLayers = []string{
 	"internal/ee/service",
-	"internal/api/",
-	"internal/repository/",
-	"internal/domain/",
-	"internal/temporal/",
-	"internal/webhook/",
-	"internal/integration/",
+	"internal/api",
+	"internal/repository",
+	"internal/domain",
+	"internal/temporal",
+	"internal/webhook",
+	"internal/integration",
 }
 
+// isBusinessLayer matches a layer's root package and everything under it.
 func isBusinessLayer(pkg string) bool {
 	for _, layer := range businessLayers {
-		if strings.HasPrefix(pkg, layer) {
+		if pkg == layer || strings.HasPrefix(pkg, layer+"/") {
 			return true
 		}
 	}
@@ -50,7 +52,7 @@ func (c *checker) checkContexts() {
 			return true
 		}
 		ctxName := c.enclosingContextParam(stack)
-		if ctxName == "" || assignsTo(stack, ctxName) {
+		if ctxName == "" || isNilGuard(stack, ctxName) {
 			return true
 		}
 		c.report(call.Pos(), codeContext, "context.%s() inside a function that has `%s`; pass %s on, or context.WithoutCancel(%s) for work that must outlive the request", constructor, ctxName, ctxName, ctxName)
@@ -61,11 +63,12 @@ func (c *checker) checkContexts() {
 	}
 }
 
-// assignsTo reports whether the call is the right-hand side of `ctx = ...`:
-// a nil guard such as `if ctx == nil { ctx = context.Background() }` keeps the
-// parameter in use and is not a dropped context.
-func assignsTo(stack []ast.Node, ctxName string) bool {
-	if len(stack) < 2 {
+// isNilGuard reports whether the call is `ctx = context.Background()` as the
+// only statement of `if ctx == nil { ... }`: a default for a missing context,
+// which keeps the parameter in use. An unguarded `ctx = context.Background()`
+// overwrites a live request context and is reported.
+func isNilGuard(stack []ast.Node, ctxName string) bool {
+	if len(stack) < 4 {
 		return false
 	}
 	assign, ok := stack[len(stack)-2].(*ast.AssignStmt)
@@ -73,7 +76,27 @@ func assignsTo(stack []ast.Node, ctxName string) bool {
 		return false
 	}
 	target, ok := assign.Lhs[0].(*ast.Ident)
-	return ok && target.Name == ctxName
+	if !ok || target.Name != ctxName {
+		return false
+	}
+	block, ok := stack[len(stack)-3].(*ast.BlockStmt)
+	if !ok || len(block.List) != 1 {
+		return false
+	}
+	ifStmt, ok := stack[len(stack)-4].(*ast.IfStmt)
+	if !ok || ifStmt.Body != block {
+		return false
+	}
+	cond, ok := ifStmt.Cond.(*ast.BinaryExpr)
+	if !ok || cond.Op != token.EQL {
+		return false
+	}
+	return isIdent(cond.X, ctxName) && isIdent(cond.Y, "nil") || isIdent(cond.X, "nil") && isIdent(cond.Y, ctxName)
+}
+
+func isIdent(expr ast.Expr, name string) bool {
+	ident, ok := expr.(*ast.Ident)
+	return ok && ident.Name == name
 }
 
 // contextConstructor names the context package function a call invokes when it

@@ -27,6 +27,19 @@ func (s *Service) nilGuard(ctx context.Context) {
 	run(ctx)
 }
 
+func (s *Service) overwrite(ctx context.Context) {
+	ctx = context.Background() // want `CL010: context.Background\(\) inside a function that has .ctx.`
+	run(ctx)
+}
+
+func (s *Service) guardedButMore(ctx context.Context) {
+	if ctx == nil {
+		run(nil)
+		ctx = context.Background() // want `CL010: context.Background\(\) inside a function that has .ctx.`
+	}
+	run(ctx)
+}
+
 func (s *Service) blankCtx(_ context.Context) {
 	run(context.Background())
 }
