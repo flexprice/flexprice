@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
@@ -158,31 +159,38 @@ func (s *ExportService) Export(ctx context.Context, request *dto.ExportRequest) 
 		"start_time", request.StartTime,
 		"end_time", request.EndTime)
 
+	ctx, exporter, err := s.prepareExport(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.executeExport(ctx, request, exporter)
+}
+
+// prepareExport scopes ctx and validates the request for every upload path.
+func (s *ExportService) prepareExport(ctx context.Context, request *dto.ExportRequest) (context.Context, Exporter, error) {
 	ctx = types.SetTenantID(ctx, request.TenantID)
 	ctx = types.SetEnvironmentID(ctx, request.EnvID)
 
 	if request.JobConfig == nil {
-		return nil, ierr.NewError("job configuration is required").
+		return ctx, nil, ierr.NewError("job configuration is required").
 			WithHint("job configuration must be provided for exports").
 			Mark(ierr.ErrValidation)
 	}
 
 	if len(request.JobConfig.GetExportMetadataFields()) > 0 {
 		if err := request.JobConfig.GetExportMetadataFields().ValidateAndDefault(request.EntityType); err != nil {
-			return nil, err
+			return ctx, nil, err
 		}
 	}
 
-	// Get the appropriate exporter for the entity type
 	exporter := s.getExporter(request.EntityType)
 	if exporter == nil {
-		return nil, ierr.NewError("unknown entity type").
+		return ctx, nil, ierr.NewError("unknown entity type").
 			WithHintf("entity type '%s' is not supported", request.EntityType).
 			Mark(ierr.ErrValidation)
 	}
-
-	// Execute the export workflow: PrepareData -> Upload to provider
-	return s.executeExport(ctx, request, exporter)
+	return ctx, exporter, nil
 }
 
 func (s *ExportService) executeExport(ctx context.Context, request *dto.ExportRequest, exporter Exporter) (*dto.ExportResponse, error) {
@@ -378,31 +386,8 @@ func (s *ExportService) resolveExportStore(ctx context.Context, request *dto.Exp
 		return s.resolvePlatformExportStore(ctx, request)
 	}
 
-	if err := s.checkManagedDestination(ctx, conn, request.JobConfig); err != nil {
-		return nil, err
-	}
-	return s.storageResolver.ForConnectionExport(ctx, request.ConnectionID, request.JobConfig)
-}
-
-// checkManagedDestination pins managed connections to the platform bucket.
-func (s *ExportService) checkManagedDestination(ctx context.Context, conn *connection.Connection, cfg *types.S3JobConfig) error {
-	if conn == nil || conn.SyncConfig == nil || conn.SyncConfig.Storage == nil || !conn.SyncConfig.Storage.IsFlexpriceManaged {
-		return nil
-	}
-	if s.config == nil {
-		return ierr.NewError("managed export destination unavailable").Mark(ierr.ErrValidation)
-	}
-	bucket := s.config.FlexpriceS3Exports.Bucket
-	if conn.ProviderType == types.SecretProviderGCS {
-		bucket = s.config.FlexpriceGCSExports.Bucket
-	}
-	inScope := storage.InManagedScope(types.GetTenantID(ctx), types.GetEnvironmentID(ctx), cfg.KeyPrefix)
-	if bucket == "" || cfg.Bucket != bucket || !inScope {
-		return ierr.NewError("managed export destination mismatch").
-			WithHint("job config does not match the Flexprice export bucket or tenant prefix").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
+	_, store, err := ResolveDestinationStorage(ctx, s.storageResolver, s.config, conn, request.JobConfig)
+	return store, err
 }
 
 // Platform store, validated against job config.
@@ -543,43 +528,17 @@ func jsonDigest(v any) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-// DestinationUpload is one destination's outcome.
-type DestinationUpload struct {
-	Destination types.ExportDestination
-	ObjectKey   string
-	FileURL     string
-	Status      string
-	Detail      string
-}
-
 // ExportToDestinations uploads one export everywhere.
-func (s *ExportService) ExportToDestinations(ctx context.Context, request *dto.ExportRequest, dests []types.ExportDestination, scope func(ctx context.Context, conn *connection.Connection) (context.Context, error)) (*dto.ExportResponse, []DestinationUpload, error) {
-	ctx = types.SetTenantID(ctx, request.TenantID)
-	ctx = types.SetEnvironmentID(ctx, request.EnvID)
-
-	if request.JobConfig == nil {
-		return nil, nil, ierr.NewError("job configuration is required").
-			WithHint("job configuration must be provided for exports").
-			Mark(ierr.ErrValidation)
+func (s *ExportService) ExportToDestinations(ctx context.Context, request *dto.ExportRequest, dests []types.ExportDestination) (*dto.ExportResponse, []types.ExportDelivery, error) {
+	ctx, exporter, err := s.prepareExport(ctx, request)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	if len(request.JobConfig.GetExportMetadataFields()) > 0 {
-		if err := request.JobConfig.GetExportMetadataFields().ValidateAndDefault(request.EntityType); err != nil {
-			return nil, nil, err
-		}
-	}
-
-	exporter := s.getExporter(request.EntityType)
-	if exporter == nil {
-		return nil, nil, ierr.NewError("unknown entity type").
-			WithHintf("entity type '%s' is not supported", request.EntityType).
-			Mark(ierr.ErrValidation)
-	}
-
-	return s.exportToDestinations(ctx, request, exporter, dests, scope)
+	return s.exportToDestinations(ctx, request, exporter, dests)
 }
 
-func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dests []types.ExportDestination, scope func(ctx context.Context, conn *connection.Connection) (context.Context, error)) (*dto.ExportResponse, []DestinationUpload, error) {
+func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dests []types.ExportDestination) (*dto.ExportResponse, []types.ExportDelivery, error) {
 	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
 
 	var (
@@ -624,72 +583,57 @@ func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.E
 		}
 	}
 
-	results := make([]DestinationUpload, 0, len(dests))
+	deliveries := make([]types.ExportDelivery, 0, len(dests))
 	var response *dto.ExportResponse
 
 	for _, dest := range dests {
-		result, upload := s.uploadToDestination(ctx, request, exporter, dest, scope, open(), csvSize, gzipped)
-		results = append(results, result)
+		delivery, upload := s.uploadToDestination(ctx, request, exporter, dest, open(), csvSize, gzipped)
+		deliveries = append(deliveries, delivery)
 		if upload != nil && response == nil {
 			response = s.exportResponse(ctx, request, exporter, recordCount, upload)
 		}
 	}
 
 	if response == nil {
-		return nil, results, ierr.WithError(ErrDestinationWrite).
+		return nil, deliveries, ierr.WithError(ErrDestinationWrite).
 			WithHint(DestinationWriteMessage).
 			Mark(ierr.ErrHTTPClient)
 	}
-	return response, results, nil
+	return response, deliveries, nil
 }
 
 // uploadToDestination uploads to one destination.
-func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dest types.ExportDestination, scope func(ctx context.Context, conn *connection.Connection) (context.Context, error), body io.ReadSeeker, csvSize int64, gzipped bool) (DestinationUpload, *storage.UploadResponse) {
-	result := DestinationUpload{Destination: dest, Status: types.ExportDeliveryStatusFailed}
+func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dest types.ExportDestination, body io.ReadSeeker, csvSize int64, gzipped bool) (types.ExportDelivery, *storage.UploadResponse) {
+	destRequest := *request
+	destRequest.JobConfig = dest.JobConfig(request.JobConfig)
+	objectKey := exportObjectKey(&destRequest, exporter)
+
+	failed := func(detail string) (types.ExportDelivery, *storage.UploadResponse) {
+		return types.NewDestinationDelivery(dest, objectKey, types.ExportDeliveryStatusFailed, detail, clock.Now()), nil
+	}
 
 	conn, err := s.connectionRepo.Get(ctx, dest.ConnectionID)
 	if err != nil {
 		if ierr.IsNotFound(err) {
-			result.Detail = "Connection no longer exists"
-			return result, nil
+			return failed("Connection no longer exists")
 		}
 		s.logger.Error(ctx, "failed to load export destination connection", "error", err, "connection_id", dest.ConnectionID)
-		result.Detail = DestinationWriteMessage
-		return result, nil
+		return failed(DestinationWriteMessage)
 	}
-
-	destCtx, err := scope(ctx, conn)
-	if err != nil {
-		s.logger.Error(ctx, "failed to scope export destination", "error", err, "connection_id", dest.ConnectionID)
-		result.Detail = DestinationWriteMessage
-		return result, nil
-	}
-
-	destRequest := *request
-	destRequest.JobConfig = dest.JobConfig(request.JobConfig)
-	result.ObjectKey = exportObjectKey(&destRequest, exporter)
 
 	if err := destRequest.JobConfig.Validate(); err != nil {
 		s.logger.Error(ctx, "invalid export destination config", "error", err, "connection_id", dest.ConnectionID)
-		result.Detail = DestinationWriteMessage
-		return result, nil
+		return failed(DestinationWriteMessage)
 	}
 
-	if err := s.checkManagedDestination(destCtx, conn, destRequest.JobConfig); err != nil {
-		s.logger.Error(ctx, "export destination outside managed scope", "error", err, "connection_id", dest.ConnectionID)
-		result.Detail = DestinationWriteMessage
-		return result, nil
-	}
-
-	store, err := s.storageResolver.ForConnectionExport(destCtx, conn.ID, destRequest.JobConfig)
+	destCtx, store, err := ResolveDestinationStorage(ctx, s.storageResolver, s.config, conn, destRequest.JobConfig)
 	if err != nil {
 		s.logger.Error(ctx, "failed to resolve export destination storage", "error", err, "connection_id", dest.ConnectionID)
-		result.Detail = DestinationWriteMessage
-		return result, nil
+		return failed(DestinationWriteMessage)
 	}
 
 	upload, err := store.UploadStream(destCtx, &storage.StreamUploadRequest{
-		Key:              result.ObjectKey,
+		Key:              objectKey,
 		Body:             body,
 		Format:           storage.UploadFormatCSV,
 		Gzipped:          gzipped,
@@ -697,11 +641,8 @@ func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.Ex
 	})
 	if err != nil {
 		s.logger.Error(ctx, "failed to upload export to destination", "error", err, "connection_id", dest.ConnectionID)
-		result.Detail = DestinationWriteMessage
-		return result, nil
+		return failed(DestinationWriteMessage)
 	}
 
-	result.Status = types.ExportDeliveryStatusDelivered
-	result.FileURL = upload.FileURL
-	return result, upload
+	return types.NewDestinationDelivery(dest, objectKey, types.ExportDeliveryStatusDelivered, "", clock.Now()), upload
 }

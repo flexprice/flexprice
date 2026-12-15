@@ -21,13 +21,11 @@ import (
 	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
-	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/types"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
-	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -49,7 +47,6 @@ type ExportActivity struct {
 	subscriptionLineItemRepo subscription.LineItemRepository
 	revenueFactRepo          revenuefact.Repository
 	reportRunner             syncExport.ReportRunner
-	billingEntityService     interfaces.BillingEntityScope
 }
 
 // NewExportActivity creates a new export activity
@@ -70,7 +67,6 @@ func NewExportActivity(
 	subscriptionLineItemRepo subscription.LineItemRepository,
 	revenueFactRepo revenuefact.Repository,
 	reportRunner syncExport.ReportRunner,
-	billingEntityService interfaces.BillingEntityScope,
 ) *ExportActivity {
 	return &ExportActivity{
 		meterUsageRepo:           meterUsageRepo,
@@ -89,7 +85,6 @@ func NewExportActivity(
 		subscriptionLineItemRepo: subscriptionLineItemRepo,
 		revenueFactRepo:          revenueFactRepo,
 		reportRunner:             reportRunner,
-		billingEntityService:     billingEntityService,
 	}
 }
 
@@ -212,18 +207,14 @@ type ExportDataToDestinationsInput struct {
 	Destinations []types.ExportDestination
 }
 
-// ExportDataToDestinationsOutput adds one result per destination.
+// ExportDataToDestinationsOutput adds one delivery per destination.
 type ExportDataToDestinationsOutput struct {
 	ExportDataOutput
-	Results []syncExport.DestinationUpload
+	Deliveries []types.ExportDelivery
 }
 
 // ExportDataToDestinations uploads to every destination.
 func (a *ExportActivity) ExportDataToDestinations(ctx context.Context, input ExportDataToDestinationsInput) (*ExportDataToDestinationsOutput, error) {
-	if len(input.Destinations) == 0 {
-		return a.exportManagedCopy(ctx, input)
-	}
-
 	trace.SpanFromContext(ctx).SetAttributes(
 		attribute.String("tenant_id", input.TenantID),
 		attribute.String("environment_id", input.EnvID),
@@ -236,14 +227,7 @@ func (a *ExportActivity) ExportDataToDestinations(ctx context.Context, input Exp
 	stopHeartbeat := startHeartbeat(ctx, heartbeatInterval)
 	defer stopHeartbeat()
 
-	scope := func(ctx context.Context, conn *connection.Connection) (context.Context, error) {
-		if activity.IsActivity(ctx) {
-			activity.RecordHeartbeat(ctx, conn.ID)
-		}
-		return a.billingEntityService.ScopeToConnection(ctx, conn.ID, conn.ProviderType)
-	}
-
-	response, results, err := exportService.ExportToDestinations(ctx, request, input.Destinations, scope)
+	response, deliveries, err := exportService.ExportToDestinations(ctx, request, input.Destinations)
 	if err != nil {
 		a.logger.Error(ctx, "multi-destination export failed", "error", err, "entity_type", input.EntityType)
 		return nil, exportFailure(err)
@@ -256,22 +240,7 @@ func (a *ExportActivity) ExportDataToDestinations(ctx context.Context, input Exp
 			FileSizeBytes: response.FileSizeBytes,
 			Metadata:      response.Metadata,
 		},
-		Results: results,
-	}, nil
-}
-
-func (a *ExportActivity) exportManagedCopy(ctx context.Context, input ExportDataToDestinationsInput) (*ExportDataToDestinationsOutput, error) {
-	out, err := a.ExportData(ctx, input.ExportDataInput)
-	if err != nil {
-		return nil, err
-	}
-
-	return &ExportDataToDestinationsOutput{
-		ExportDataOutput: *out,
-		Results: []syncExport.DestinationUpload{{
-			FileURL: out.FileURL,
-			Status:  types.ExportDeliveryStatusDelivered,
-		}},
+		Deliveries: deliveries,
 	}, nil
 }
 

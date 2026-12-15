@@ -86,14 +86,9 @@ type SendExportEmailsInput struct {
 	WindowEnd       time.Time
 	RecordCount     int
 	// FileDelivered is true when the file was written.
-	FileDelivered bool
-	Destinations  []DestinationOutcome
-}
-
-// DestinationOutcome is one file destination's result.
-type DestinationOutcome struct {
-	Target string
-	Status string
+	FileDelivered      bool
+	DestinationCount   int
+	FailedDestinations []string
 }
 
 // SendExportEmailsOutput holds one delivery per recipient.
@@ -236,7 +231,7 @@ func (a *DeliveryActivity) admit(ctx context.Context, in SendExportEmailsInput, 
 func (a *DeliveryActivity) compose(in SendExportEmailsInput) (render.Content, error) {
 	state := "failed"
 	switch {
-	case in.RunStatus == types.TaskStatusCompleted && len(failedTargets(in.Destinations)) > 0:
+	case in.RunStatus == types.TaskStatusCompleted && len(in.FailedDestinations) > 0:
 		state = "partial"
 	case in.RunStatus == types.TaskStatusCompleted:
 		state = "completed"
@@ -253,36 +248,26 @@ func (a *DeliveryActivity) compose(in SendExportEmailsInput) (render.Content, er
 		WindowStart: in.WindowStart,
 		WindowEnd:   in.WindowEnd,
 		Rows:        in.RecordCount,
-		Summary:     destinationSummary(in.Destinations),
+		Summary:     destinationSummary(in.DestinationCount, in.FailedDestinations),
 		ViewURL:     link,
 	})
 }
 
-func destinationSummary(outcomes []DestinationOutcome) string {
-	if len(outcomes) < 2 {
+func destinationSummary(count int, failedTargets []string) string {
+	if count < 2 {
 		return ""
 	}
 
-	failed := failedTargets(outcomes)
-	summary := fmt.Sprintf("Delivered to %d of %d destinations", len(outcomes)-len(failed), len(outcomes))
+	failed := make([]string, 0, len(failedTargets))
+	for _, target := range failedTargets {
+		failed = append(failed, sanitizeName(target))
+	}
+
+	summary := fmt.Sprintf("Delivered to %d of %d destinations", count-len(failed), count)
 	if len(failed) == 0 {
 		return summary
 	}
 	return summary + ". Failed: " + strings.Join(failed, ", ")
-}
-
-func failedTargets(outcomes []DestinationOutcome) []string {
-	if len(outcomes) < 2 {
-		return nil
-	}
-
-	var failed []string
-	for _, o := range outcomes {
-		if o.Status != types.ExportDeliveryStatusDelivered {
-			failed = append(failed, sanitizeName(o.Target))
-		}
-	}
-	return failed
 }
 
 func exportLabel(in SendExportEmailsInput) string {

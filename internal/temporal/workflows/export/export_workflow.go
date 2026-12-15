@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	"github.com/flexprice/flexprice/internal/email"
 	"github.com/flexprice/flexprice/internal/storage"
 	"github.com/flexprice/flexprice/internal/temporal/activities/export"
@@ -222,7 +221,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 	}
 
 	var exportOutput export.ExportDataOutput
-	var uploads []syncExport.DestinationUpload
+	var deliveries []types.ExportDelivery
 
 	multiDestination := workflow.GetVersion(ctx, "export-multi-destination", workflow.DefaultVersion, 1) == 1
 	destinations := taskDetails.Destinations
@@ -238,22 +237,18 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 			Destinations:    destinations,
 		}).Get(ctx, &out)
 		exportOutput = out.ExportDataOutput
-		uploads = out.Results
+		deliveries = out.Deliveries
 	default:
 		ctx = workflow.WithActivityOptions(ctx, heavyActivityOptions)
 		err = workflow.ExecuteActivity(ctx, exportActivity.ExportData, exportInput).Get(ctx, &exportOutput)
 	}
 
-	snapshotRequired := false
-	if err == nil {
-		snapshotRequired = workflow.GetVersion(ctx, "export-single-destination-snapshot", workflow.DefaultVersion, 1) == 1
-	}
 	snapshotFailed := false
-	if snapshotRequired {
-		if multiDestination && len(destinations) == 1 && !taskDetails.ManagedCopy && len(uploads) == 0 {
-			uploads = singleDestinationUpload(destinations[0], exportOutput.FileURL)
+	if err == nil && multiDestination {
+		if len(destinations) == 1 && !taskDetails.ManagedCopy && len(deliveries) == 0 {
+			deliveries = singleDestinationDelivery(ctx, destinations[0], exportOutput.FileURL)
 		}
-		err = recordFileDeliveries(ctx, &taskDetails, taskID, uploads)
+		err = recordFileDeliveries(ctx, &taskDetails, taskID, deliveries)
 		snapshotFailed = err != nil
 	}
 
@@ -278,7 +273,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		if snapshotFailed {
 			fileErr, recordCount = nil, exportOutput.RecordCount
 		}
-		deliverRun(ctx, &taskDetails, taskID, types.TaskStatusFailed, recordCount, fileErr, uploads)
+		deliverRun(ctx, &taskDetails, taskID, types.TaskStatusFailed, recordCount, fileErr, deliveries)
 
 		success = false
 	} else {
@@ -290,9 +285,6 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		// STEP 6: Complete Task
 		// ================================================================================
 		logger.Info("Step 6: Completing task")
-		if !snapshotRequired {
-			_ = recordFileDeliveries(ctx, &taskDetails, taskID, uploads)
-		}
 		ctx = workflow.WithActivityOptions(ctx, terminalActivityOptions)
 
 		completeInput := export.CompleteTaskInput{
@@ -324,7 +316,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 				alreadyCompleted := errors.As(statusErr, &appErr) && appErr.Type() == export.TaskAlreadyCompletedErrType
 				if !alreadyCompleted {
 					// File landed; only the status write failed.
-					deliverRun(ctx, &taskDetails, taskID, types.TaskStatusFailed, exportOutput.RecordCount, nil, uploads)
+					deliverRun(ctx, &taskDetails, taskID, types.TaskStatusFailed, exportOutput.RecordCount, nil, deliveries)
 					return &ExecuteExportWorkflowOutput{TaskID: taskID}, runErr
 				}
 				logger.Info("Task already completed; delivering as completed", "task_id", taskID)
@@ -333,7 +325,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 
 		success = true
 
-		deliverRun(ctx, &taskDetails, taskID, types.TaskStatusCompleted, exportOutput.RecordCount, nil, uploads)
+		deliverRun(ctx, &taskDetails, taskID, types.TaskStatusCompleted, exportOutput.RecordCount, nil, deliveries)
 
 		logger.Info("Export workflow completed successfully", "task_id", taskID)
 	}
@@ -355,7 +347,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 }
 
 // Never fails the run.
-func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, status types.TaskStatus, recordCount int, fileErr error, uploads []syncExport.DestinationUpload) {
+func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, status types.TaskStatus, recordCount int, fileErr error, fileResults []types.ExportDelivery) {
 	if workflow.GetVersion(ctx, "export-deliveries", workflow.DefaultVersion, 1) != 1 {
 		return
 	}
@@ -366,7 +358,7 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 	})
 	var delivery export.DeliveryActivity
 
-	deliveries := fileDeliveries(ctx, details, fileErr, uploads)
+	deliveries := fileDeliveries(ctx, details, fileErr, fileResults)
 	fileCount := len(deliveries)
 
 	emailAllowed := details.Interval != types.ScheduledTaskIntervalHourly
@@ -380,20 +372,21 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 			RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: export.EmailSendAttempts},
 		})
 		err := workflow.ExecuteActivity(emailCtx, delivery.SendExportEmails, export.SendExportEmailsInput{
-			TaskID:          taskID,
-			ScheduledTaskID: details.ScheduledTaskID,
-			TenantID:        details.TenantID,
-			EnvID:           details.EnvID,
-			ExportName:      details.Name,
-			EntityType:      details.EntityType,
-			Interval:        details.Interval,
-			Recipients:      details.EmailRecipients,
-			RunStatus:       status,
-			WindowStart:     details.StartTime,
-			WindowEnd:       details.EndTime,
-			RecordCount:     recordCount,
-			FileDelivered:   fileErr == nil,
-			Destinations:    destinationOutcomes(deliveries[:fileCount]),
+			TaskID:             taskID,
+			ScheduledTaskID:    details.ScheduledTaskID,
+			TenantID:           details.TenantID,
+			EnvID:              details.EnvID,
+			ExportName:         details.Name,
+			EntityType:         details.EntityType,
+			Interval:           details.Interval,
+			Recipients:         details.EmailRecipients,
+			RunStatus:          status,
+			WindowStart:        details.StartTime,
+			WindowEnd:          details.EndTime,
+			RecordCount:        recordCount,
+			FileDelivered:      fileErr == nil,
+			DestinationCount:   fileCount,
+			FailedDestinations: failedTargets(deliveries[:fileCount]),
 		}).Get(emailCtx, &out)
 		if err != nil {
 			logger.Error("Failed to send export emails", "error", err, "task_id", taskID)
@@ -423,8 +416,8 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 }
 
 // recordFileDeliveries saves snapshots before completion.
-func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, uploads []syncExport.DestinationUpload) error {
-	if len(uploads) == 0 {
+func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, deliveries []types.ExportDelivery) error {
+	if len(deliveries) == 0 {
 		return nil
 	}
 
@@ -441,7 +434,7 @@ func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDet
 		TaskID:     taskID,
 		TenantID:   details.TenantID,
 		EnvID:      details.EnvID,
-		Deliveries: fileDeliveries(ctx, details, nil, uploads),
+		Deliveries: deliveries,
 	}).Get(ctx, nil)
 	if err != nil {
 		workflow.GetLogger(ctx).Error("Failed to record file deliveries", "error", err, "task_id", taskID)
@@ -449,42 +442,36 @@ func recordFileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDet
 	return err
 }
 
-// singleDestinationUpload derives the written object from the file URL.
-func singleDestinationUpload(dest types.ExportDestination, fileURL string) []syncExport.DestinationUpload {
+// singleDestinationDelivery derives the written object from the file URL.
+func singleDestinationDelivery(ctx workflow.Context, dest types.ExportDestination, fileURL string) []types.ExportDelivery {
 	_, _, key, err := storage.ParseFileURL(fileURL)
 	if err != nil {
 		return nil
 	}
-	return []syncExport.DestinationUpload{{
-		Destination: dest,
-		ObjectKey:   key,
-		FileURL:     fileURL,
-		Status:      types.ExportDeliveryStatusDelivered,
-	}}
+	return []types.ExportDelivery{
+		types.NewDestinationDelivery(dest, key, types.ExportDeliveryStatusDelivered, "", workflow.Now(ctx)),
+	}
 }
 
-func fileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, runErr error, uploads []syncExport.DestinationUpload) []types.ExportDelivery {
-	if runErr != nil || len(uploads) == 0 {
+func fileDeliveries(ctx workflow.Context, details *export.ScheduledTaskDetails, runErr error, results []types.ExportDelivery) []types.ExportDelivery {
+	if runErr != nil || len(results) == 0 {
 		return []types.ExportDelivery{fileDelivery(ctx, details, runErr)}
 	}
-
-	deliveries := make([]types.ExportDelivery, 0, len(uploads))
-	for _, upload := range uploads {
-		if upload.Destination.ConnectionID == "" {
-			deliveries = append(deliveries, fileDelivery(ctx, details, nil))
-			continue
-		}
-		deliveries = append(deliveries, types.NewDestinationDelivery(upload.Destination, upload.ObjectKey, upload.Status, upload.Detail, workflow.Now(ctx)))
-	}
-	return deliveries
+	return results
 }
 
-func destinationOutcomes(deliveries []types.ExportDelivery) []export.DestinationOutcome {
-	outcomes := make([]export.DestinationOutcome, 0, len(deliveries))
-	for _, d := range deliveries {
-		outcomes = append(outcomes, export.DestinationOutcome{Target: d.Target, Status: d.Status})
+func failedTargets(deliveries []types.ExportDelivery) []string {
+	if len(deliveries) < 2 {
+		return nil
 	}
-	return outcomes
+
+	var failed []string
+	for _, d := range deliveries {
+		if d.Status != types.ExportDeliveryStatusDelivered {
+			failed = append(failed, d.Target)
+		}
+	}
+	return failed
 }
 
 // One attempt so the run's tail always fits the workflow timeout.

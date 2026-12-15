@@ -214,10 +214,7 @@ func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailE
 			}
 			out := &export.ExportDataToDestinationsOutput{ExportDataOutput: export.ExportDataOutput{FileURL: "f", RecordCount: 3}}
 			for _, d := range in.Destinations {
-				out.Results = append(out.Results, syncExport.DestinationUpload{Destination: d, ObjectKey: "k", FileURL: "f", Status: types.ExportDeliveryStatusDelivered})
-			}
-			if len(in.Destinations) == 0 {
-				out.Results = []syncExport.DestinationUpload{{FileURL: "f", Status: types.ExportDeliveryStatusDelivered}}
+				out.Deliveries = append(out.Deliveries, types.NewDestinationDelivery(d, "k", types.ExportDeliveryStatusDelivered, "", time.Now()))
 			}
 			return out, nil
 		})
@@ -489,9 +486,9 @@ func TestWorkflow_MultiDestination_Partial(t *testing.T) {
 	r.results = func(export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error) {
 		return &export.ExportDataToDestinationsOutput{
 			ExportDataOutput: export.ExportDataOutput{FileURL: "first", RecordCount: 3},
-			Results: []syncExport.DestinationUpload{
-				{Destination: a, ObjectKey: "p/k", FileURL: "first", Status: types.ExportDeliveryStatusDelivered},
-				{Destination: b, Status: types.ExportDeliveryStatusFailed, Detail: "denied"},
+			Deliveries: []types.ExportDelivery{
+				types.NewDestinationDelivery(a, "p/k", types.ExportDeliveryStatusDelivered, "", time.Now()),
+				types.NewDestinationDelivery(b, "", types.ExportDeliveryStatusFailed, "denied", time.Now()),
 			},
 		}, nil
 	}
@@ -515,10 +512,8 @@ func TestWorkflow_MultiDestination_Partial(t *testing.T) {
 	require.Equal(t, types.ExportDeliveryTypeEmail, ds[2].Type)
 
 	require.Len(t, r.emailIn, 1)
-	require.Equal(t, []export.DestinationOutcome{
-		{Target: "bkt-a/p/", Status: types.ExportDeliveryStatusDelivered},
-		{Target: "bkt-b/p/", Status: types.ExportDeliveryStatusFailed},
-	}, r.emailIn[0].Destinations)
+	require.Equal(t, 2, r.emailIn[0].DestinationCount)
+	require.Equal(t, []string{"bkt-b/p/"}, r.emailIn[0].FailedDestinations)
 
 	var out ExecuteExportWorkflowOutput
 	require.NoError(t, r.env.GetWorkflowResult(&out))
@@ -576,7 +571,8 @@ func TestWorkflow_SnapshotFailureFailsRun(t *testing.T) {
 	require.True(t, r.emailIn[0].FileDelivered)
 	require.Equal(t, types.TaskStatusFailed, r.emailIn[0].RunStatus)
 	require.Equal(t, 3, r.emailIn[0].RecordCount)
-	require.Equal(t, []export.DestinationOutcome{{Target: "b/p/", Status: types.ExportDeliveryStatusDelivered}}, r.emailIn[0].Destinations)
+	require.Equal(t, 1, r.emailIn[0].DestinationCount)
+	require.Empty(t, r.emailIn[0].FailedDestinations)
 }
 
 func TestWorkflow_ManagedCopyKeepsFileDelivery(t *testing.T) {

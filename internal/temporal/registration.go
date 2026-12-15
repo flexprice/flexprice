@@ -151,7 +151,6 @@ func RegisterWorkflowsAndActivities(
 		params.SubscriptionLineItemRepo,
 		params.RevenueFactRepo,
 		service.NewAnalyticsService(params),
-		entityScope,
 	)
 
 	deliveryActivity := exportActivities.NewDeliveryActivity(

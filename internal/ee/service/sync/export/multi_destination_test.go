@@ -94,11 +94,6 @@ func TestExportToDestinations(t *testing.T) {
 				logger:          logger.NewNoopLogger(),
 				config:          &config.Configuration{FlexpriceS3Exports: config.FlexpriceS3ExportsConfig{Bucket: "platform"}},
 			}
-			var scoped []string
-			scope := func(ctx context.Context, conn *connection.Connection) (context.Context, error) {
-				scoped = append(scoped, conn.ID)
-				return ctx, nil
-			}
 			exp := &countingStreamExporter{}
 			var exporter Exporter = exp
 			if tt.nonStreaming {
@@ -110,7 +105,7 @@ func TestExportToDestinations(t *testing.T) {
 			}
 			req := managedRequest(false, cfg)
 
-			resp, results, err := svc.exportToDestinations(context.Background(), req, exporter, dests, scope)
+			resp, results, err := svc.exportToDestinations(context.Background(), req, exporter, dests)
 
 			if tt.wantErr {
 				require.ErrorIs(t, err, ErrDestinationWrite)
@@ -138,7 +133,6 @@ func TestExportToDestinations(t *testing.T) {
 				require.Equal(t, "a,b\n1,2\n", string(body))
 				require.Contains(t, s1.keys[0], "p1/")
 				require.Contains(t, s2.keys[0], "p2/")
-				require.Equal(t, []string{"c1", "c2"}, scoped)
 			}
 			if tt.wantDetail != "" {
 				for _, r := range results {
@@ -147,12 +141,7 @@ func TestExportToDestinations(t *testing.T) {
 					}
 				}
 			}
-			for _, r := range results {
-				if r.Status == types.ExportDeliveryStatusDelivered {
-					require.Equal(t, r.FileURL, resp.FileURL)
-					break
-				}
-			}
+			require.NotEmpty(t, resp.FileURL)
 		})
 	}
 }

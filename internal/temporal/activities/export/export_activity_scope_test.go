@@ -6,7 +6,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
-	"github.com/flexprice/flexprice/internal/ee/service"
 	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/storage"
@@ -80,7 +79,6 @@ func TestExportDataToDestinations_ScopesEachConnection(t *testing.T) {
 		logger.NewNoopLogger(),
 		nil, nil, nil, nil,
 		stubReportRunner{},
-		service.NewBillingEntityService(service.ServiceParams{ConnectionRepo: connRepo}),
 	)
 	in := export.ExportDataToDestinationsInput{
 		ExportDataInput: export.ExportDataInput{
@@ -96,8 +94,8 @@ func TestExportDataToDestinations_ScopesEachConnection(t *testing.T) {
 	out, err := a.ExportDataToDestinations(ctx, in)
 
 	require.NoError(t, err)
-	require.Len(t, out.Results, 2)
-	for _, r := range out.Results {
+	require.Len(t, out.Deliveries, 2)
+	for _, r := range out.Deliveries {
 		require.Equal(t, types.ExportDeliveryStatusDelivered, r.Status)
 	}
 	require.Equal(t, owners, seenOwner)
@@ -106,5 +104,5 @@ func TestExportDataToDestinations_ScopesEachConnection(t *testing.T) {
 
 	out2, err := a.ExportDataToDestinations(ctx, in)
 	require.NoError(t, err)
-	require.Equal(t, out.Results[0].ObjectKey, out2.Results[0].ObjectKey)
+	require.Equal(t, out.Deliveries[0].ObjectKey, out2.Deliveries[0].ObjectKey)
 }
