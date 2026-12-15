@@ -172,13 +172,13 @@ func TestInMemoryUsageRecordStore_ListFilters(t *testing.T) {
 			},
 			SubscriptionID: "sub_1",
 			Filters: []*types.FilterCondition{
-				periodEndCondition(types.GREATER_THAN_EQUAL, ends[1]),
-				periodEndCondition(types.LESS_THAN, ends[4]),
+				periodEndCondition(types.AFTER, ends[0]),
+				periodEndCondition(types.BEFORE, ends[4]),
 			},
 		})
 		require.NoError(t, err)
 		require.Equal(t, []string{"ur_4h", "ur_3h", "ur_2h"}, recordIDs(got),
-			"lower bound inclusive, upper bound exclusive")
+			"both bounds exclusive")
 	})
 
 	t.Run("last computed point excludes the boundary row", func(t *testing.T) {
@@ -189,7 +189,7 @@ func TestInMemoryUsageRecordStore_ListFilters(t *testing.T) {
 				Limit: lo.ToPtr(1),
 			},
 			SubscriptionID: "sub_1",
-			Filters:        []*types.FilterCondition{periodEndCondition(types.LESS_THAN, ends[4])},
+			Filters:        []*types.FilterCondition{periodEndCondition(types.BEFORE, ends[4])},
 		})
 		require.NoError(t, err)
 		require.Len(t, got, 1)
@@ -272,7 +272,7 @@ func TestUsageRecordFlushRetryReusesTheSameRecord(t *testing.T) {
 				Sort: lo.ToPtr("period_end"), Order: lo.ToPtr(types.OrderDesc), Limit: lo.ToPtr(1),
 			},
 			SubscriptionID: "sub_1",
-			Filters:        []*types.FilterCondition{periodEndCondition(types.LESS_THAN, cancelAt)},
+			Filters:        []*types.FilterCondition{periodEndCondition(types.BEFORE, cancelAt)},
 		})
 		require.NoError(t, err)
 		require.Len(t, rows, 1)

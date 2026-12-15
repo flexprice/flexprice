@@ -285,15 +285,12 @@ func matchesUsageRecordDSLFilters(r *usagerecord.UsageRecord, conditions []*type
 		}
 		want := *c.Value.Date
 		switch *c.Operator {
-		case types.GREATER_THAN_EQUAL:
-			if field.Before(want) {
-				return false
-			}
-		case types.GREATER_THAN, types.AFTER:
+		// Mirrors dsl.predicateFromFilter, which drops any other operator on a date.
+		case types.AFTER:
 			if !field.After(want) {
 				return false
 			}
-		case types.LESS_THAN, types.BEFORE:
+		case types.BEFORE:
 			if !field.Before(want) {
 				return false
 			}
