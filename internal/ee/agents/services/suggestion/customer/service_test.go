@@ -285,19 +285,19 @@ func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
 	require.Empty(t, llm.requests)
 }
 
-func TestNormalizeName_BankPrefixes(t *testing.T) {
-	s := newService(&fakeLLM{}, customers(t), config.CustomerMatchConfig{})
+func TestAliasKey_BankPrefixes(t *testing.T) {
 	for in, want := range map[string]string{
-		"NEFT/ACME-Corp.":       "ACME CORP",
-		"upi  imps Acme":        "ACME",
-		"Müller & Söhne":        "MÜLLER SÖHNE",
-		"RTGS":                  "",
-		"Acme UPI Payments Ltd": "ACME UPI PAYMENTS LTD",
+		"NEFT/ACME-Corp.":       "acme",
+		"upi  imps Acme":        "acme",
+		"Müller & Söhne":        "müller söhne",
+		"RTGS":                  "rtgs",
+		"A.B. Corp":             "ab",
+		"Acme UPI Payments Ltd": "acme upi payments",
 	} {
-		require.Equal(t, want, s.normalizeName(types.SuggestionSubjectBankPayment, in), in)
+		require.Equal(t, want, AliasKey(in, types.SuggestionSubjectBankPayment), in)
 	}
 	// A contract's name is the customer's own: a leading rail word is part of it.
-	require.Equal(t, "UPI ACME", s.normalizeName(types.SuggestionSubjectContract, "UPI Acme"))
+	require.Equal(t, "upi acme", AliasKey("UPI Acme", types.SuggestionSubjectContract))
 }
 
 func TestMatch_KeepsOnlyItemsFromTheChunk(t *testing.T) {
