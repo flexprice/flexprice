@@ -6,6 +6,18 @@ function isMissing(value: unknown): boolean {
   return value === undefined || value === null || value === "";
 }
 
+function newEventId(): string {
+  const webCrypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (typeof webCrypto?.randomUUID === "function") {
+    return webCrypto.randomUUID();
+  }
+  // ponytail: Node 18 lacks global crypto; Math.random fallback.
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
 function fillEvent(event: unknown): boolean {
   if (typeof event !== "object" || event === null || Array.isArray(event)) {
     return false;
@@ -13,11 +25,11 @@ function fillEvent(event: unknown): boolean {
   const e = event as Event;
   let changed = false;
   if (isMissing(e["event_id"])) {
-    e["event_id"] = crypto.randomUUID();
+    e["event_id"] = newEventId();
     changed = true;
   }
   if (isMissing(e["timestamp"])) {
-    e["timestamp"] = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    e["timestamp"] = new Date().toISOString();
     changed = true;
   }
   return changed;

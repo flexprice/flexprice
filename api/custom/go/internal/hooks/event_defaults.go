@@ -41,7 +41,7 @@ func fillEvent(raw json.RawMessage) (json.RawMessage, bool) {
 		changed = true
 	}
 	if ts, ok := ev["timestamp"]; isMissing(ts, ok) {
-		b, _ := json.Marshal(time.Now().UTC().Format("2006-01-02T15:04:05Z"))
+		b, _ := json.Marshal(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
 		ev["timestamp"] = b
 		changed = true
 	}

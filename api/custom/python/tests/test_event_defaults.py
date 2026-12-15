@@ -1,8 +1,9 @@
 import json
+import re
 
 import httpx
 
-from flexprice._hooks.event_defaults import EventDefaultsHook
+from flexprice._hooks.event_defaults import EventDefaultsHook, _rewritten
 
 
 def run(url, body):
@@ -16,7 +17,8 @@ def run(url, body):
 def test_fills_and_reuses_across_attempts():
     req, first, second = run("https://api.test/v1/events?x=1", {"event_name": "a"})
     sent = json.loads(first.content)
-    assert sent["event_id"] and sent["timestamp"].endswith("Z")
+    assert sent["event_id"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", sent["timestamp"])
     assert first is second and first.content == second.content
     assert first.headers["content-length"] == str(len(first.content))
 
@@ -25,6 +27,7 @@ def test_caller_values_unchanged():
     body = {"event_id": "mine", "timestamp": "2020-01-01T00:00:00Z"}
     req, first, _ = run("https://api.test/v1/events", body)
     assert first is req
+    assert req not in _rewritten
 
 
 def test_bulk_fills_each_item():

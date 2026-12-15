@@ -37,7 +37,7 @@ test("missing event_id and timestamp are filled once and reused on retry", async
   assert.equal(requests.length, 3);
   const sent = JSON.parse(requests[0].body);
   assert.ok(sent.event_id);
-  assert.match(sent.timestamp, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+  assert.match(sent.timestamp, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   assert.equal(requests[1].body, requests[0].body);
   assert.equal(requests[2].body, requests[0].body);
 });

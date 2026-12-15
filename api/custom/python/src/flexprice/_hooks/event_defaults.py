@@ -20,7 +20,9 @@ def _fill_event(event) -> bool:
         event["event_id"] = str(uuid.uuid4())
         changed = True
     if event.get("timestamp") in (None, ""):
-        event["timestamp"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        event["timestamp"] = (
+            datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        )
         changed = True
     return changed
 
@@ -61,6 +63,10 @@ class EventDefaultsHook(BeforeRequestHook):
     def before_request(
         self, hook_ctx: BeforeRequestContext, request: httpx.Request
     ) -> Optional[httpx.Request]:
-        if request not in _rewritten:
-            _rewritten[request] = _rewrite(request)
-        return _rewritten[request]
+        rewritten = _rewritten.get(request)
+        if rewritten is not None:
+            return rewritten
+        rewritten = _rewrite(request)
+        if rewritten is not request:
+            _rewritten[request] = rewritten
+        return rewritten
