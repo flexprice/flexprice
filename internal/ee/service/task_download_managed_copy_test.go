@@ -357,7 +357,7 @@ func (s *TaskServiceSuite) snapshotFixture(id string, gone map[string]bool, deli
 		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "current-bkt", Region: "us-east-1"}},
 	}
 	tk := exportTask(id, "s3://bkt-conn_1/a/run.csv")
-	tk.Metadata = map[string]interface{}{"deliveries": deliveries}
+	tk.Metadata = map[string]interface{}{task.MetadataKeyDeliveries: deliveries}
 	f := s.newDownloadFixture(st, tk)
 	f.svc.(*taskService).ConnectionRepo = &stubConnectionRepo{gone: gone}
 	return f
@@ -458,7 +458,7 @@ func (s *TaskServiceSuite) TestGenerateDownloadURL_ManagedSnapshotContainment() 
 				ConnectionID: "conn_1", ExportStorage: types.ExportStorage{Provider: types.SecretProviderS3, Bucket: tc.bucket, KeyPrefix: path.Dir(key)},
 			}, key, types.ExportDeliveryStatusDelivered, "", time.Now())
 			tk := exportTask(id, "s3://"+tc.bucket+"/"+key)
-			tk.Metadata = map[string]interface{}{"deliveries": []types.ExportDelivery{d}}
+			tk.Metadata = map[string]interface{}{task.MetadataKeyDeliveries: []types.ExportDelivery{d}}
 			f := s.newDownloadFixture(st, tk)
 			f.svc.(*taskService).ConnectionRepo = &stubConnectionRepo{managed: map[string]bool{"conn_1": true}}
 

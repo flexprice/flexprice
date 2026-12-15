@@ -360,7 +360,7 @@ func TestRecordDeliveries_OnlyWritesDeliveriesKey(t *testing.T) {
 	ds := []types.ExportDelivery{{Type: "flexprice", Target: "Flexprice", Status: "delivered"}}
 
 	require.NoError(t, a.RecordDeliveries(context.Background(), RecordDeliveriesInput{TaskID: "t", TenantID: "t1", EnvID: "e1", Deliveries: ds}))
-	require.Equal(t, ds, repo.stored.Metadata["deliveries"])
+	require.Equal(t, ds, repo.stored.Metadata[task.MetadataKeyDeliveries])
 	require.Equal(t, "s", repo.stored.Metadata["start_time"])
 	require.Equal(t, types.TaskStatusCompleted, repo.stored.TaskStatus)
 }

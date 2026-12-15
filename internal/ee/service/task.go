@@ -1361,18 +1361,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 
 // deliverySnapshots returns deliveries with a destination.
 func deliverySnapshots(t *task.Task) []types.ExportDelivery {
-	raw, ok := t.Metadata["deliveries"]
-	if !ok || raw == nil {
-		return nil
-	}
-	encoded, err := json.Marshal(raw)
-	if err != nil {
-		return nil
-	}
-	var all []types.ExportDelivery
-	if err := json.Unmarshal(encoded, &all); err != nil {
-		return nil
-	}
+	all := t.Deliveries()
 
 	var snapshots []types.ExportDelivery
 	for _, d := range all {

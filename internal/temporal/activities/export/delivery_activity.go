@@ -320,7 +320,7 @@ func (a *DeliveryActivity) RecordDeliveries(ctx context.Context, in RecordDelive
 	}
 	ctx = types.SetUserID(ctx, userID)
 
-	if err := a.taskRepo.SetTaskMetadataKey(ctx, in.TaskID, "deliveries", in.Deliveries); err != nil {
+	if err := a.taskRepo.SetTaskMetadataKey(ctx, in.TaskID, task.MetadataKeyDeliveries, in.Deliveries); err != nil {
 		a.logger.Error(ctx, "failed to record deliveries", "error", err, "task_id", in.TaskID)
 		return ierr.WithError(err).WithHint("Failed to record deliveries").Mark(ierr.ErrDatabase)
 	}
