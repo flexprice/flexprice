@@ -1,12 +1,11 @@
-// Package split is where a bank transaction's money goes. It is a leaf package, so the ent schema can store it without
-// importing the bank transaction domain.
-package split
+package banktransaction
 
 import (
 	"strings"
 
 	"github.com/shopspring/decimal"
 
+	"github.com/flexprice/flexprice/ent/schema"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -14,18 +13,15 @@ import (
 // Split says where a bank transaction's money goes: amounts to invoices, and the rest unapplied, which
 // stays on the line. Together they add up to the transaction's amount.
 type Split struct {
-	Lines           []Line          `json:"lines"`
-	UnappliedAmount decimal.Decimal `json:"unapplied_amount" swaggertype:"string"`
-	// CustomerName is the confirmed customer's name when the line was confirmed.
-	CustomerName string `json:"customer_name,omitempty"`
+	schema.Split
 }
 
-// Line is an amount to one invoice.
-type Line struct {
-	InvoiceID string          `json:"invoice_id" validate:"required"`
-	Amount    decimal.Decimal `json:"amount" swaggertype:"string"`
-	// InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.
-	InvoiceNumber string `json:"invoice_number,omitempty"`
+// Line is an amount to one invoice in a split.
+type Line = schema.Line
+
+// NewSplit places lines on invoices and leaves unapplied on the bank transaction.
+func NewSplit(lines []Line, unapplied decimal.Decimal) *Split {
+	return &Split{Split: schema.Split{Lines: lines, UnappliedAmount: unapplied}}
 }
 
 // Total is what the split places: the invoice lines and the unapplied amount.
@@ -70,4 +66,21 @@ func (s Split) Validate(amount decimal.Decimal, currency string) error {
 			Mark(ierr.ErrValidation)
 	}
 	return nil
+}
+
+func splitFromEnt(e *schema.Split) *Split {
+	if e == nil {
+		return nil
+	}
+	return &Split{
+		Split: *e,
+	}
+}
+
+// ToEnt is the split as the ent schema stores it; nil when there is none.
+func (s *Split) ToEnt() *schema.Split {
+	if s == nil {
+		return nil
+	}
+	return &s.Split
 }

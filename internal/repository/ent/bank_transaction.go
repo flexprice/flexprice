@@ -91,7 +91,7 @@ func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*dom
 				SetNillableConfirmedAt(b.ConfirmedAt)
 			// Setting a nil split or suggestions would store JSON null, not SQL NULL.
 			if b.Split != nil {
-				create.SetSplit(b.Split)
+				create.SetSplit(b.Split.ToEnt())
 			}
 			if len(b.Suggestions) > 0 {
 				create.SetSuggestions(b.Suggestions)
@@ -258,7 +258,7 @@ func (r *bankTransactionRepository) Update(ctx context.Context, b *domainBankTra
 		SetReconciliationReason(b.ReconciliationReason).
 		SetClassification(b.Classification).
 		SetConfirmedBy(b.ConfirmedBy).
-		SetSplit(b.Split)
+		SetSplit(b.Split.ToEnt())
 	setOrClear(b.ClassifiedAt, func(v time.Time) { update.SetClassifiedAt(v) }, func() { update.ClearClassifiedAt() })
 	setOrClear(b.CustomerID, func(v string) { update.SetCustomerID(v) }, func() { update.ClearCustomerID() })
 	setOrClear(b.ConfirmedAt, func(v time.Time) { update.SetConfirmedAt(v) }, func() { update.ClearConfirmedAt() })

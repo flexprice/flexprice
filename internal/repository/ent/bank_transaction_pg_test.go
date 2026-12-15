@@ -15,7 +15,6 @@ import (
 
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	domainBankTransaction "github.com/flexprice/flexprice/internal/domain/banktransaction"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -98,7 +97,7 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	require.Zero(t, count(), "a duplicate in the last batch rolls back the earlier batches")
 
 	classifiedAt := f.asOf.Truncate(time.Microsecond)
-	placed := &split.Split{Lines: []split.Line{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, UnappliedAmount: decimal.Zero}
+	placed := domainBankTransaction.NewSplit([]domainBankTransaction.Line{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, decimal.Zero)
 	lines[1].Source, lines[1].Classification, lines[1].ClassifiedAt = "", types.MatchClassificationExactMatch, &classifiedAt
 	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), placed, "reopened"
 	suggestions := suggestion.Suggestions{{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{

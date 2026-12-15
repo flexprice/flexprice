@@ -6,7 +6,6 @@ import (
 
 	cockroacherrors "github.com/cockroachdb/errors"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
@@ -326,7 +325,7 @@ func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransact
 func (s *BankTransactionServiceSuite) TestConfirm() {
 	ctx := s.GetContext()
 	line, _ := s.seed(250)
-	chosen := []split.Line{
+	chosen := []bankline.Line{
 		{InvoiceID: "inv_b", Amount: decimal.NewFromInt(100)},
 		{InvoiceID: "inv_a", Amount: decimal.NewFromInt(60)},
 	}
@@ -337,7 +336,7 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 	s.Equal("cust_acme", lo.FromPtr(got.CustomerID))
 	s.True(decimal.NewFromInt(90).Equal(got.Split.UnappliedAmount), got.Split.UnappliedAmount.String())
 	s.Equal("Acme", got.Split.CustomerName)
-	s.Equal([]string{"INV-B", "INV-A"}, lo.Map(got.Split.Lines, func(l split.Line, _ int) string { return l.InvoiceNumber }))
+	s.Equal([]string{"INV-B", "INV-A"}, lo.Map(got.Split.Lines, func(l bankline.Line, _ int) string { return l.InvoiceNumber }))
 	s.Empty(chosen[0].InvoiceNumber, "the request's lines are left as sent")
 	stored, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
 	s.Require().NoError(err)
@@ -361,12 +360,12 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 	s.Equal([]string{"cust_acme"}, lo.Values(learned))
 
 	// The same choice again returns the line; another choice is refused.
-	again, err := s.svc.Confirm(ctx, line.ID, "cust_acme", []split.Line{chosen[1], chosen[0]})
+	again, err := s.svc.Confirm(ctx, line.ID, "cust_acme", []bankline.Line{chosen[1], chosen[0]})
 	s.Require().NoError(err)
 	s.Equal(got.ConfirmedAt, again.ConfirmedAt)
 	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", chosen[:1])
 	s.True(ierr.IsVersionConflict(err), "%v", err)
-	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []split.Line{chosen[1], chosen[1]})
+	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []bankline.Line{chosen[1], chosen[1]})
 	s.True(ierr.IsVersionConflict(err), "naming a stored invoice twice is another choice: %v", err)
 	payments, err = s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})
 	s.Require().NoError(err)
@@ -376,13 +375,13 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 func (s *BankTransactionServiceSuite) TestConfirm_Refuses() {
 	ctx := s.GetContext()
 	line, _ := s.seed(150)
-	pay := func(invoiceID string, amount int64) []split.Line {
-		return []split.Line{{InvoiceID: invoiceID, Amount: decimal.NewFromInt(amount)}}
+	pay := func(invoiceID string, amount int64) []bankline.Line {
+		return []bankline.Line{{InvoiceID: invoiceID, Amount: decimal.NewFromInt(amount)}}
 	}
 	tests := []struct {
 		name     string
 		customer string
-		split    []split.Line
+		split    []bankline.Line
 	}{
 		{"no invoice", "cust_acme", nil},
 		{"no customer", "", pay("inv_a", 10)},
@@ -419,7 +418,7 @@ func (s *BankTransactionServiceSuite) TestConfirm_PaymentNotApplied() {
 		PaymentStatus: types.PaymentStatusSucceeded, EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
 	}))
 
-	_, err := s.svc.Confirm(ctx, line.ID, "cust_acme", []split.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(10)}})
+	_, err := s.svc.Confirm(ctx, line.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(10)}})
 	s.Require().Error(err)
 	got, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
 	s.Require().NoError(err)
@@ -435,7 +434,7 @@ func (s *BankTransactionServiceSuite) TestIgnoreAndReopen() {
 	s.Require().NoError(err)
 	s.Equal(types.BankTransactionStatusIgnored, ignored.ReconciliationStatus)
 	s.Equal("bank fee", ignored.ReconciliationReason)
-	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []split.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
+	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
 	s.True(ierr.IsVersionConflict(err), "an ignored line cannot be confirmed: %v", err)
 
 	reopened, err := s.svc.Reopen(ctx, line.ID, "it was a customer")
@@ -446,7 +445,7 @@ func (s *BankTransactionServiceSuite) TestIgnoreAndReopen() {
 	s.Require().NoError(err)
 	s.Equal("it was a customer", again.ReconciliationReason, "reopening a pending line changes nothing")
 
-	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []split.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
+	_, err = s.svc.Confirm(ctx, line.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
 	s.Require().NoError(err)
 	_, err = s.svc.Ignore(ctx, line.ID, "")
 	s.True(ierr.IsVersionConflict(err), "%v", err)
@@ -506,7 +505,7 @@ func (s *BankTransactionServiceSuite) TestListAndImports() {
 func (s *BankTransactionServiceSuite) TestListSearchesLinkedCustomersAndInvoices() {
 	ctx := s.GetContext()
 	line, _ := s.seed(100)
-	_, err := s.svc.Confirm(ctx, line.ID, "cust_other", []split.Line{{InvoiceID: "inv_other", Amount: decimal.NewFromInt(100)}})
+	_, err := s.svc.Confirm(ctx, line.ID, "cust_other", []bankline.Line{{InvoiceID: "inv_other", Amount: decimal.NewFromInt(100)}})
 	s.Require().NoError(err)
 
 	for q, want := range map[string]int{"Othe": 1, "OTHER": 1, "inv-oth": 1, "hooli": 0} {

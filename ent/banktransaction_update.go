@@ -14,7 +14,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/predicate"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
+	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -272,7 +272,7 @@ func (_u *BankTransactionUpdate) ClearCustomerID() *BankTransactionUpdate {
 }
 
 // SetSplit sets the "split" field.
-func (_u *BankTransactionUpdate) SetSplit(v *split.Split) *BankTransactionUpdate {
+func (_u *BankTransactionUpdate) SetSplit(v *schema.Split) *BankTransactionUpdate {
 	_u.mutation.SetSplit(v)
 	return _u
 }
@@ -740,7 +740,7 @@ func (_u *BankTransactionUpdateOne) ClearCustomerID() *BankTransactionUpdateOne 
 }
 
 // SetSplit sets the "split" field.
-func (_u *BankTransactionUpdateOne) SetSplit(v *split.Split) *BankTransactionUpdateOne {
+func (_u *BankTransactionUpdateOne) SetSplit(v *schema.Split) *BankTransactionUpdateOne {
 	_u.mutation.SetSplit(v)
 	return _u
 }

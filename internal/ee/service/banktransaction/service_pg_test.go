@@ -17,7 +17,6 @@ import (
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -105,7 +104,7 @@ func TestConfirmPG_LocksTheInvoice(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = f.svc.Confirm(f.ctx, l.ID, "cust_acme", []split.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(80)}})
+			_, errs[i] = f.svc.Confirm(f.ctx, l.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(80)}})
 		}()
 	}
 	wg.Wait()
@@ -174,7 +173,7 @@ func TestListPG_SearchFindsEveryMatchingInvoice(t *testing.T) {
 		l := &bankline.BankTransaction{ID: fmt.Sprintf("btxn_bulk_%03d", i), IdempotencyKey: fmt.Sprintf("key_bulk_%03d", i),
 			FileSHA256: "sha", FileName: "a.csv", Amount: decimal.NewFromInt(100), Currency: "usd",
 			Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusConfirmed,
-			Split:     &split.Split{Lines: []split.Line{{InvoiceID: id, Amount: decimal.NewFromInt(100)}}},
+			Split:     bankline.NewSplit([]bankline.Line{{InvoiceID: id, Amount: decimal.NewFromInt(100)}}, decimal.Zero),
 			BaseModel: base}
 		require.NoError(t, f.params.BankTransactionRepo.CreateBulk(f.ctx, []*bankline.BankTransaction{l}))
 	}
@@ -201,7 +200,7 @@ func TestConfirmPG_RealLengthIDs(t *testing.T) {
 		AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
 	line := f.line(t, types.GenerateUUIDWithPrefix(types.UUID_PREFIX_BANK_TRANSACTION), 100)
 
-	got, err := f.svc.Confirm(f.ctx, line.ID, customerID, []split.Line{{InvoiceID: invoiceID, Amount: decimal.NewFromInt(100)}})
+	got, err := f.svc.Confirm(f.ctx, line.ID, customerID, []bankline.Line{{InvoiceID: invoiceID, Amount: decimal.NewFromInt(100)}})
 	require.NoError(t, err)
 	require.Equal(t, types.BankTransactionStatusConfirmed, got.ReconciliationStatus)
 	inv, err := f.params.InvoiceRepo.Get(f.ctx, invoiceID)

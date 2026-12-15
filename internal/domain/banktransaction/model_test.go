@@ -4,9 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
-
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -15,7 +13,7 @@ import (
 // Each transition sets its fields together on a copy and clears what the previous state left.
 func TestBankTransactionTransitions(t *testing.T) {
 	at := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
-	placed := &split.Split{}
+	placed := &Split{}
 
 	pending := &BankTransaction{ReconciliationStatus: types.BankTransactionStatusPending}
 	customer := &suggestion.Suggestion{Type: types.SuggestionTypeCustomer}

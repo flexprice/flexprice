@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -35,10 +34,10 @@ type BankTransaction struct {
 	// Suggestions is what matching suggests, one entry per type; CustomerID and Split hold only what a person chose.
 	Suggestions suggestion.Suggestions `json:"suggestions,omitempty" activity:"drop"`
 
-	CustomerID  *string      `json:"customer_id,omitempty"`
-	Split       *split.Split `json:"split,omitempty"`
-	ConfirmedBy string       `json:"confirmed_by"`
-	ConfirmedAt *time.Time   `json:"confirmed_at,omitempty"`
+	CustomerID  *string    `json:"customer_id,omitempty"`
+	Split       *Split     `json:"split,omitempty"`
+	ConfirmedBy string     `json:"confirmed_by"`
+	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
 
 	EnvironmentID string `json:"environment_id"`
 	types.BaseModel
@@ -70,7 +69,7 @@ func FromEnt(e *ent.BankTransaction) *BankTransaction {
 		ClassifiedAt:         e.ClassifiedAt,
 		Suggestions:          e.Suggestions,
 		CustomerID:           e.CustomerID,
-		Split:                e.Split,
+		Split:                splitFromEnt(e.Split),
 		ConfirmedBy:          e.ConfirmedBy,
 		ConfirmedAt:          e.ConfirmedAt,
 		EnvironmentID:        e.EnvironmentID,
