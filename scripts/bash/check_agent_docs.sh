@@ -86,10 +86,21 @@ frontmatter_of() {
 }
 
 # field_of prints the value of a top-level frontmatter key: the text inside
-# its double or single quotes when quoted, otherwise the plain scalar with any
-# trailing ` # comment` removed. Empty when the key is absent or has no value.
+# its double or single quotes when quoted, the indented lines that follow a
+# block indicator (`|`, `>-`) joined with spaces, otherwise the plain scalar
+# with any trailing ` # comment` removed. Empty when the key is absent or has
+# no value.
 field_of() {
   printf '%s\n' "$1" | awk -v key="$2" -v sq="'" -v dq='"' '
+    block {
+      if ($0 ~ /^[ \t]+[^ \t]/) {
+        sub(/^[ \t]+/, "")
+        sub(/[ \t]+$/, "")
+        value = value (value == "" ? "" : " ") $0
+        next
+      }
+      block = 0
+    }
     found || index($0, key ":") != 1 { next }
     {
       found = 1
@@ -100,12 +111,15 @@ field_of() {
         value = substr(value, 2)
         close_at = index(value, quote)
         if (close_at) value = substr(value, 1, close_at - 1)
+      } else if (value ~ /^[|>][-+0-9]*([ \t]+#.*)?$/) {
+        value = ""
+        block = 1
       } else {
         sub(/(^|[ \t]+)#.*$/, "", value)
       }
       sub(/[ \t]+$/, "", value)
-      print value
-    }'
+    }
+    END { if (found) print value }'
 }
 
 bad_skill_frontmatter() {
