@@ -67,7 +67,7 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 		require.NoError(t, err)
 	})
 	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
-	// 3,000 lines of 25 columns bind 75,000 parameters, more than one insert can.
+	// 3,000 lines of 26 columns bind 78,000 parameters, more than one insert can.
 	lines := make([]*domainBankTransaction.BankTransaction, 3000)
 	for i := range lines {
 		lines[i] = &domainBankTransaction.BankTransaction{
@@ -101,6 +101,10 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	split := &types.BankTransactionSplit{Lines: []types.BankTransactionSplitLine{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, UnappliedAmount: decimal.Zero}
 	lines[1].Source, lines[1].Classification, lines[1].ClassifiedAt = "", types.MatchClassificationExactMatch, &classifiedAt
 	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), split, "reopened"
+	suggestions := types.Suggestions{{Type: types.SuggestionTypeCustomer, Customer: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
+		{CustomerID: "cust_1", Name: "Acme", Evidence: &types.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Reason: "The name matches one customer exactly"}},
+	}}}}
+	lines[1].Suggestions = suggestions
 	require.NoError(t, repo.CreateBulk(f.ctx, lines))
 	require.Equal(t, len(lines), count())
 	saved, err := repo.Get(f.ctx, lines[1].ID)
@@ -115,6 +119,16 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	nullSplits, err := f.client.Reader(f.ctx).BankTransaction.Query().Where(banktransaction.ID(lines[2].ID), banktransaction.SplitIsNil()).Count(f.ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, nullSplits, "an unset split is SQL NULL, not JSON null")
+	require.Equal(t, suggestions, saved.Suggestions)
+	nullSuggestions := func(id string) int {
+		n, err := f.client.Reader(f.ctx).BankTransaction.Query().Where(banktransaction.ID(id), banktransaction.SuggestionsIsNil()).Count(f.ctx)
+		require.NoError(t, err)
+		return n
+	}
+	require.Equal(t, 1, nullSuggestions(lines[2].ID), "no suggestions is SQL NULL, not JSON null")
+	saved.Suggestions = nil
+	require.NoError(t, repo.Update(f.ctx, saved))
+	require.Equal(t, 1, nullSuggestions(saved.ID), "an update without suggestions clears them to SQL NULL")
 
 	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE bank_transactions SET status = 'archived' WHERE id = $1`, lines[0].ID)
 	require.NoError(t, err)

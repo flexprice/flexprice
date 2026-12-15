@@ -28,3 +28,13 @@ func TestCustomerSuggestion_GetBestCustomerID(t *testing.T) {
 		})
 	}
 }
+
+// Upsert keeps one suggestion per type: a new one replaces the old of its type and leaves the others.
+func TestSuggestions_Upsert(t *testing.T) {
+	customer := &Suggestion{Type: SuggestionTypeCustomer}
+	invoice := &Suggestion{Type: SuggestionTypeInvoice}
+	newer := &Suggestion{Type: SuggestionTypeCustomer, Customer: &CustomerSuggestion{}}
+
+	got := Suggestions{}.Upsert(customer).Upsert(invoice).Upsert(newer).Upsert(nil)
+	require.Equal(t, Suggestions{newer, invoice}, got)
+}

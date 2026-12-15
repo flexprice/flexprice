@@ -94,6 +94,11 @@ func (BankTransaction) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
+		// What matching suggests for the line: one entry per suggestion type, the latest run's.
+		field.JSON("suggestions", types.Suggestions{}).
+			SchemaType(jsonb).
+			Optional(),
+
 		// The person's choice of customer and split: editable while pending, frozen once confirmed.
 		field.String("customer_id").
 			SchemaType(varchar("50")).

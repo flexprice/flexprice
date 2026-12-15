@@ -54,6 +54,8 @@ const (
 	FieldClassification = "classification"
 	// FieldClassifiedAt holds the string denoting the classified_at field in the database.
 	FieldClassifiedAt = "classified_at"
+	// FieldSuggestions holds the string denoting the suggestions field in the database.
+	FieldSuggestions = "suggestions"
 	// FieldCustomerID holds the string denoting the customer_id field in the database.
 	FieldCustomerID = "customer_id"
 	// FieldSplit holds the string denoting the split field in the database.
@@ -89,6 +91,7 @@ var Columns = []string{
 	FieldReconciliationReason,
 	FieldClassification,
 	FieldClassifiedAt,
+	FieldSuggestions,
 	FieldCustomerID,
 	FieldSplit,
 	FieldConfirmedBy,

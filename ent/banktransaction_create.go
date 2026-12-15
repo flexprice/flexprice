@@ -246,6 +246,12 @@ func (_c *BankTransactionCreate) SetNillableClassifiedAt(v *time.Time) *BankTran
 	return _c
 }
 
+// SetSuggestions sets the "suggestions" field.
+func (_c *BankTransactionCreate) SetSuggestions(v types.Suggestions) *BankTransactionCreate {
+	_c.mutation.SetSuggestions(v)
+	return _c
+}
+
 // SetCustomerID sets the "customer_id" field.
 func (_c *BankTransactionCreate) SetCustomerID(v string) *BankTransactionCreate {
 	_c.mutation.SetCustomerID(v)
@@ -578,6 +584,10 @@ func (_c *BankTransactionCreate) createSpec() (*BankTransaction, *sqlgraph.Creat
 	if value, ok := _c.mutation.ClassifiedAt(); ok {
 		_spec.SetField(banktransaction.FieldClassifiedAt, field.TypeTime, value)
 		_node.ClassifiedAt = &value
+	}
+	if value, ok := _c.mutation.Suggestions(); ok {
+		_spec.SetField(banktransaction.FieldSuggestions, field.TypeJSON, value)
+		_node.Suggestions = value
 	}
 	if value, ok := _c.mutation.CustomerID(); ok {
 		_spec.SetField(banktransaction.FieldCustomerID, field.TypeString, value)

@@ -121,3 +121,20 @@ type InvoiceCandidate struct {
 	InvoiceNumber string          `json:"invoice_number,omitempty"`
 	Amount        decimal.Decimal `json:"amount" swaggertype:"string"`
 }
+
+// Suggestions holds at most one suggestion per type, the latest.
+type Suggestions []*Suggestion
+
+// Upsert puts s in place of the suggestion of its type, or adds it; the others stay.
+func (ss Suggestions) Upsert(s *Suggestion) Suggestions {
+	if s == nil {
+		return ss
+	}
+	for i, existing := range ss {
+		if existing != nil && existing.Type == s.Type {
+			ss[i] = s
+			return ss
+		}
+	}
+	return append(ss, s)
+}
