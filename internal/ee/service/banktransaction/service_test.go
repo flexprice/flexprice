@@ -401,6 +401,26 @@ func (s *BankTransactionServiceSuite) TestListAndImports() {
 	s.Equal(types.BankTransactionStatusIgnored, got.ReconciliationStatus)
 }
 
+// A search also finds the lines linked to a customer named like it, or paying an invoice numbered like it, and the
+// list, its total and the summary agree.
+func (s *BankTransactionServiceSuite) TestListSearchesLinkedCustomersAndInvoices() {
+	ctx := s.GetContext()
+	line, _ := s.seed(100)
+	_, err := s.svc.Confirm(ctx, line.ID, "cust_other", []types.BankTransactionSplitLine{{InvoiceID: "inv_other", Amount: decimal.NewFromInt(100)}})
+	s.Require().NoError(err)
+
+	for q, want := range map[string]int{"Othe": 1, "OTHER": 1, "inv-oth": 1, "hooli": 0} {
+		filter := &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), Q: q}
+		lines, total, err := s.svc.List(ctx, filter)
+		s.Require().NoError(err)
+		s.Equal(want, total, q)
+		s.Len(lines, want, q)
+		summary, err := s.svc.Summary(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter(), Q: q})
+		s.Require().NoError(err)
+		s.Equal(want, summary.Counts[types.PaymentViewAll], q)
+	}
+}
+
 func (s *BankTransactionServiceSuite) TestClassifyFile() {
 	ctx := s.GetContext()
 	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))

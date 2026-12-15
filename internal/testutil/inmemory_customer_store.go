@@ -318,7 +318,7 @@ func customerMatchesStatusFilter(c *customer.Customer, cond *types.FilterConditi
 	return true
 }
 
-// customerMatchesContainsFilter applies a CONTAINS condition on name or email case-insensitively, as the SQL's
+// customerMatchesContainsFilter applies a CONTAINS condition on name, email or external id case-insensitively, as the SQL's
 // ILIKE does.
 func customerMatchesContainsFilter(c *customer.Customer, cond *types.FilterCondition) bool {
 	if cond == nil || lo.FromPtr(cond.Operator) != types.CONTAINS || cond.Value == nil || cond.Value.String == nil {
@@ -330,6 +330,8 @@ func customerMatchesContainsFilter(c *customer.Customer, cond *types.FilterCondi
 		field = c.Name
 	case "email":
 		field = c.Email
+	case "external_id":
+		field = c.ExternalID
 	default:
 		return true
 	}
