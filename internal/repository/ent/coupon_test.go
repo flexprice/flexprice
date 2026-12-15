@@ -3,14 +3,19 @@ package ent
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/schema"
 	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/ent/migrate"
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	domainCoupon "github.com/flexprice/flexprice/internal/domain/coupon"
@@ -18,7 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
@@ -44,7 +49,7 @@ func (noopRedisCache) ForceCacheGet(_ context.Context, _ string) (interface{}, b
 func (noopRedisCache) ForceCacheSet(_ context.Context, _ string, _ interface{}, _ time.Duration) {
 }
 func (noopRedisCache) ForceCacheDelete(_ context.Context, _ string) {}
-func (noopRedisCache) DeleteBulk(_ context.Context, _ []string) {}
+func (noopRedisCache) DeleteBulk(_ context.Context, _ []string)     {}
 func (noopRedisCache) ForceCacheGetWithTTL(_ context.Context, _ string) (interface{}, time.Duration, bool) {
 	return nil, 0, false
 }
@@ -243,4 +248,89 @@ func (noopRedisCache) GetHashBulk(context.Context, []string) ([]map[string]strin
 }
 func (noopRedisCache) GetMaxBulk(context.Context, []string) ([]map[string]float64, error) {
 	return nil, nil
+}
+
+// FLEXPRICE_TEST_POSTGRES_DSN must be a PostgreSQL URL; each run uses an isolated schema.
+func newCouponCacheTestRepository(t *testing.T) (context.Context, postgres.IClient, domainCoupon.Repository) {
+	t.Helper()
+	dsn := os.Getenv("FLEXPRICE_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set FLEXPRICE_TEST_POSTGRES_DSN to run PostgreSQL repository tests")
+	}
+	u, err := url.Parse(dsn)
+	require.NoError(t, err)
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+
+	schemaName := strings.ToLower(types.GenerateUUIDWithPrefix("coupon_test"))
+	_, err = db.Exec("CREATE SCHEMA " + pq.QuoteIdentifier(schemaName))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := db.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schemaName) + " CASCADE")
+		require.NoError(t, err)
+	})
+
+	query := u.Query()
+	query.Set("search_path", schemaName)
+	u.RawQuery = query.Encode()
+	client, err := ent.Open("postgres", u.String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+
+	ctx := testCouponContext()
+	require.NoError(t, migrate.Create(ctx, client.Schema, []*schema.Table{migrate.CouponsTable}, migrate.WithForeignKeys(false)))
+
+	log := logger.NewNoopLogger()
+	database := postgres.NewClient(&postgres.EntClients{Writer: client, Reader: client}, log, nil)
+	return ctx, database, NewCouponRepository(database, log, newFakeRedisCache())
+}
+
+// A redemption counted inside a transaction must not reach the cache until that transaction commits.
+func TestIncrementRedemptions_CacheFollowsTransactionOutcome(t *testing.T) {
+	tests := []struct {
+		name            string
+		rollback        bool
+		wantRedemptions int
+	}{
+		{name: "rollback keeps the committed count", rollback: true, wantRedemptions: 0},
+		{name: "commit shows the new count", wantRedemptions: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, database, repo := newCouponCacheTestRepository(t)
+			maxRedemptions := 5
+			c := newTestCoupon("cache-tx-test", &maxRedemptions)
+			require.NoError(t, repo.Create(ctx, c))
+
+			cached, err := repo.Get(ctx, c.ID)
+			require.NoError(t, err)
+			require.Equal(t, 0, cached.TotalRedemptions)
+
+			errPaymentFailed := errors.New("payment failed")
+			err = database.WithTx(ctx, func(txCtx context.Context) error {
+				if err := repo.IncrementRedemptions(txCtx, c.ID, &maxRedemptions); err != nil {
+					return err
+				}
+				inTx, err := repo.Get(txCtx, c.ID)
+				if err != nil {
+					return err
+				}
+				require.Equal(t, 1, inTx.TotalRedemptions, "the transaction sees its own redemption")
+				if tt.rollback {
+					return errPaymentFailed
+				}
+				return nil
+			})
+			if tt.rollback {
+				require.ErrorIs(t, err, errPaymentFailed)
+			} else {
+				require.NoError(t, err)
+			}
+
+			got, err := repo.Get(ctx, c.ID)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantRedemptions, got.TotalRedemptions)
+		})
+	}
 }
