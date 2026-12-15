@@ -738,6 +738,13 @@ func TestUpdate_RenameExisting15MinExport(t *testing.T) {
 
 var errBoom = errors.New("boom")
 
+func recordedS3Conn() *connection.Connection {
+	conn := managedS3Conn()
+	conn.SyncConfig.Storage.Bucket = "rec-bucket"
+	conn.SyncConfig.Storage.Region = "eu-west-1"
+	return conn
+}
+
 func gcsConn() *connection.Connection {
 	conn := managedS3Conn()
 	conn.ProviderType = types.SecretProviderGCS
@@ -792,6 +799,13 @@ func TestCreateStorage_ConnectionID(t *testing.T) {
 			name: "managed s3 ok", conn: managedS3Conn(), job: &types.S3JobConfig{},
 			want: &types.S3JobConfig{
 				ExportStorage: types.ExportStorage{Bucket: "fp-bucket", Region: "us-west-2", KeyPrefix: "exports/t1/e1/conn", Encryption: types.S3EncryptionTypeAES256},
+				Compression:   types.S3CompressionTypeNone,
+			},
+		},
+		{
+			name: "managed s3 recorded bucket and region win", conn: recordedS3Conn(), job: &types.S3JobConfig{},
+			want: &types.S3JobConfig{
+				ExportStorage: types.ExportStorage{Bucket: "rec-bucket", Region: "eu-west-1", KeyPrefix: "exports/t1/e1/conn", Encryption: types.S3EncryptionTypeAES256},
 				Compression:   types.S3CompressionTypeNone,
 			},
 		},

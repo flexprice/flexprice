@@ -71,8 +71,13 @@ func (s *scheduledTaskService) managedGCSJobConfig(ctx context.Context, conn *co
 		return nil, err
 	}
 
+	bucket := conn.SyncConfig.Storage.Bucket
+	if bucket == "" {
+		bucket = s.config.FlexpriceGCSExports.Bucket
+	}
+
 	jobConfig := &types.S3JobConfig{
-		ExportStorage:        types.ExportStorage{Provider: types.SecretProviderGCS, Bucket: s.config.FlexpriceGCSExports.Bucket, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix},
+		ExportStorage:        types.ExportStorage{Provider: types.SecretProviderGCS, Bucket: bucket, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix},
 		Compression:          req.JobConfig.Compression,
 		ExportMetadataFields: req.JobConfig.ExportMetadataFields,
 	}
@@ -112,8 +117,17 @@ func (s *scheduledTaskService) managedS3JobConfig(ctx context.Context, conn *con
 		return nil, err
 	}
 
+	bucket := conn.SyncConfig.Storage.Bucket
+	if bucket == "" {
+		bucket = s.config.FlexpriceS3Exports.Bucket
+	}
+	region := conn.SyncConfig.Storage.Region
+	if region == "" {
+		region = s.config.FlexpriceS3Exports.Region
+	}
+
 	jobConfig := &types.S3JobConfig{
-		ExportStorage:        types.ExportStorage{Bucket: s.config.FlexpriceS3Exports.Bucket, Region: s.config.FlexpriceS3Exports.Region, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix, Encryption: req.JobConfig.Encryption},
+		ExportStorage:        types.ExportStorage{Bucket: bucket, Region: region, KeyPrefix: conn.SyncConfig.Storage.KeyPrefix, Encryption: req.JobConfig.Encryption},
 		Compression:          req.JobConfig.Compression,
 		ExportMetadataFields: req.JobConfig.ExportMetadataFields,
 	}
