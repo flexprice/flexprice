@@ -120,9 +120,12 @@ func (r *couponRepository) Get(ctx context.Context, id string) (*domainCoupon.Co
 	})
 	defer FinishSpan(span)
 
-	// Try to get from cache first
-	if cachedCoupon := r.GetCache(ctx, id); cachedCoupon != nil {
-		return cachedCoupon, nil
+	// A read inside a transaction can see uncommitted redemptions, so it neither reads nor fills the cache.
+	inTx := r.client.TxFromContext(ctx) != nil
+	if !inTx {
+		if cachedCoupon := r.GetCache(ctx, id); cachedCoupon != nil {
+			return cachedCoupon, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
@@ -154,7 +157,9 @@ func (r *couponRepository) Get(ctx context.Context, id string) (*domainCoupon.Co
 
 	SetSpanSuccess(span)
 	coupon := domainCoupon.FromEnt(c)
-	r.SetCache(ctx, coupon)
+	if !inTx {
+		r.SetCache(ctx, coupon)
+	}
 	return coupon, nil
 }
 
@@ -260,7 +265,7 @@ func (r *couponRepository) Update(ctx context.Context, c *domainCoupon.Coupon) e
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, c)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
 	return nil
 }
 
@@ -307,7 +312,7 @@ func (r *couponRepository) Delete(ctx context.Context, id string) error {
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, &domainCoupon.Coupon{ID: id})
+	afterCommit(ctx, func() { r.DeleteCache(ctx, &domainCoupon.Coupon{ID: id}) })
 	return nil
 }
 
@@ -412,7 +417,7 @@ func (r *couponRepository) IncrementRedemptions(ctx context.Context, id string, 
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, &domainCoupon.Coupon{ID: id})
+	afterCommit(ctx, func() { r.DeleteCache(ctx, &domainCoupon.Coupon{ID: id}) })
 	return nil
 }
 
