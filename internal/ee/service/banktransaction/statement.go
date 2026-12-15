@@ -797,11 +797,8 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 			Payer:         cols.cell(raw, types.StatementColumnPayer),
 			PayerAccount:  cols.cell(raw, types.StatementColumnPayerAccount),
 			TransactionID: cols.cell(raw, types.StatementColumnTxnID),
-			Currency:      strings.ToLower(strings.TrimSpace(in.defaultCurrency)),
-		}
-		// A currency column states each row's own currency; the statement's currency only fills rows it leaves blank.
-		if c := cols.cell(raw, types.StatementColumnCurrency); c != "" {
-			row.Currency = p.currencyCode(c)
+			// A row's own currency wins; the statement's currency only fills rows that state none.
+			Currency: lo.CoalesceOrEmpty(p.rowCurrency(cols, raw), strings.ToLower(strings.TrimSpace(in.defaultCurrency))),
 		}
 		// A payer cell with no letters is a number, not a name; one shaped like an account number fills the account.
 		if !p.isName(row.Payer) {

@@ -11,7 +11,6 @@ import (
 type DetectedBankAccount struct {
 	Label               string                  `json:"label"`
 	AccountNumberMasked string                  `json:"account_number_masked,omitempty"`
-	BankName            string                  `json:"bank_name,omitempty"`
 	Source              types.BankAccountSource `json:"source"`
 	Number              string                  `json:"-"`
 }

@@ -3,6 +3,7 @@ package banktransaction
 import (
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -21,9 +22,6 @@ var (
 	ibanPattern = regexp.MustCompile(`(?i)\biban\b\s*[:.\-]?\s*([A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30})`)
 	// maskedNumberPattern is an account number shown masked: "XXXXXX1234", "****1234", "••1234".
 	maskedNumberPattern = regexp.MustCompile(`(?i)(?:x{2,}|\*{2,}|•{2,})\s?(\d{4})\b`)
-	// ifscPattern and swiftPattern name the bank: "HDFC0001234", "SBIN0000123"; "CHASUS33".
-	ifscPattern  = regexp.MustCompile(`\b([A-Z]{4})0[A-Z0-9]{6}\b`)
-	swiftPattern = regexp.MustCompile(`(?i)\b(?:swift|bic)(?:\s*code)?\s*[:.\-]?\s*([A-Z]{4})[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b`)
 	// currencyHeaderPattern is a currency named in the title block: "Currency: INR", "Account currency - USD", "( INR )".
 	currencyHeaderPattern = regexp.MustCompile(`(?i)\bcurrency\b[^A-Za-z]{0,5}([A-Z]{3})\b|\(\s*([A-Z]{3})\s*\)`)
 	// isoAmountPattern is an ISO code written with an amount: "INR 1,234.00", "1,234.00 USD".
@@ -31,31 +29,6 @@ var (
 	// fileAccountPattern is an account number in a file name: "HDFC_50100123456789_Nov", "acct-1234".
 	fileAccountPattern = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:account|acct|acc|ac)[\s_\-#.:]*(?:no[\s_\-#.:]*)?(\d{4,})|(?:^|\D)(\d{9,})(?:\D|$)`)
 )
-
-// bankNames maps IFSC and SWIFT bank codes, and names seen in title blocks, to a bank's display name.
-var bankNames = []struct {
-	code, name string
-	words      []string
-}{
-	{"HDFC", "HDFC Bank", []string{"HDFC BANK", "HDFC"}},
-	{"ICIC", "ICICI Bank", []string{"ICICI BANK", "ICICI"}},
-	{"SBIN", "State Bank of India", []string{"STATE BANK OF INDIA", "SBI"}},
-	{"UTIB", "Axis Bank", []string{"AXIS BANK"}},
-	{"KKBK", "Kotak Mahindra Bank", []string{"KOTAK MAHINDRA", "KOTAK"}},
-	{"YESB", "Yes Bank", []string{"YES BANK"}},
-	{"INDB", "IndusInd Bank", []string{"INDUSIND"}},
-	{"IDFB", "IDFC First Bank", []string{"IDFC FIRST", "IDFC"}},
-	{"PUNB", "Punjab National Bank", []string{"PUNJAB NATIONAL BANK"}},
-	{"BARB", "Bank of Baroda", []string{"BANK OF BARODA"}},
-	{"CHAS", "JPMorgan Chase", []string{"JPMORGAN CHASE", "CHASE"}},
-	{"BOFA", "Bank of America", []string{"BANK OF AMERICA"}},
-	{"WFBI", "Wells Fargo", []string{"WELLS FARGO"}},
-	{"CITI", "Citibank", []string{"CITIBANK", "CITI BANK"}},
-	{"HSBC", "HSBC", []string{"HSBC"}},
-	{"BARC", "Barclays", []string{"BARCLAYS"}},
-	{"SVBK", "Silicon Valley Bank", []string{"SILICON VALLEY BANK"}},
-	{"DEUT", "Deutsche Bank", []string{"DEUTSCHE BANK"}},
-}
 
 // currencySymbols maps symbols seen in amounts to currencies.
 var currencySymbols = map[string]string{"₹": "INR", "€": "EUR", "£": "GBP", "¥": "JPY", "$": "USD"}
@@ -82,41 +55,33 @@ func (p *statementParser) nextIndex(s, sub string, after int) int {
 	return after + len(sub) + next
 }
 
-// detectBankAccount reads the account a statement belongs to: from its title block (a labelled account number, an
-// IBAN or a masked number, with the bank from a name, IFSC or SWIFT code), else from an account column, else from
-// an account number in the file name. The file name's words never name an account: with no number, Source is NONE.
+// detectBankAccount reads the account a statement belongs to: from its title block (an IBAN, a labelled account
+// number or a masked number), else from an account column, else from an account number in the file name. The file
+// name's words never name an account: with no number, Source is NONE.
 func (p *statementParser) detectBankAccount(table *statementTable, mapping types.StatementMapping, fileName string) bankline.DetectedBankAccount {
 	lines := lo.Map(table.preamble, func(row []string, _ int) string { return strings.Join(row, " ") })
-	bank := p.bankName(lines)
-
 	if number := p.accountNumber(lines); number != "" {
-		return p.account(number, bank, types.BankAccountSourceStatement)
+		return p.account(number, types.BankAccountSourceStatement)
 	}
 	if header := mapping[types.StatementColumnAccount]; header != "" {
 		cols := p.columns(table, mapping)
 		for _, raw := range table.rows {
 			if number := p.normalizeAccountNumber(cols.cell(raw, types.StatementColumnAccount)); number != "" {
-				return p.account(number, bank, types.BankAccountSourceColumn)
+				return p.account(number, types.BankAccountSourceColumn)
 			}
 		}
 	}
 
 	base := strings.TrimSuffix(path.Base(strings.ReplaceAll(fileName, `\`, "/")), path.Ext(fileName))
 	if number := p.fileAccountNumber(base); number != "" {
-		return p.account(number, lo.CoalesceOrEmpty(bank, p.bankName([]string{base})), types.BankAccountSourceFilename)
+		return p.account(number, types.BankAccountSourceFilename)
 	}
-	return bankline.DetectedBankAccount{BankName: bank, Source: types.BankAccountSourceNone}
+	return bankline.DetectedBankAccount{Source: types.BankAccountSourceNone}
 }
 
-func (p *statementParser) account(number, bank string, source types.BankAccountSource) bankline.DetectedBankAccount {
+func (p *statementParser) account(number string, source types.BankAccountSource) bankline.DetectedBankAccount {
 	masked := "XXXX" + number[len(number)-4:]
-	return bankline.DetectedBankAccount{
-		Label:               lo.CoalesceOrEmpty(bank, "Account") + " " + masked,
-		AccountNumberMasked: masked,
-		BankName:            bank,
-		Source:              source,
-		Number:              number,
-	}
+	return bankline.DetectedBankAccount{Label: "Account " + masked, AccountNumberMasked: masked, Source: source, Number: number}
 }
 
 // accountNumber finds the account number written in the title block, normalized.
@@ -190,49 +155,9 @@ func (p *statementParser) normalizeAccountNumber(text string) string {
 	return number
 }
 
-// bankName names the bank from an IFSC or SWIFT code in the title block, else from a bank name written in it.
-func (p *statementParser) bankName(lines []string) string {
-	byCode := lo.SliceToMap(bankNames, func(b struct {
-		code, name string
-		words      []string
-	}) (string, string) {
-		return b.code, b.name
-	})
-	for _, line := range lines {
-		if match := ifscPattern.FindStringSubmatch(line); match != nil && byCode[match[1]] != "" {
-			return byCode[match[1]]
-		}
-		if match := swiftPattern.FindStringSubmatch(line); match != nil && byCode[strings.ToUpper(match[1])] != "" {
-			return byCode[strings.ToUpper(match[1])]
-		}
-	}
-	text := " " + strings.ToUpper(strings.Join(lines, " ")) + " "
-	for _, bank := range bankNames {
-		for _, word := range bank.words {
-			if regexp.MustCompile(`[^A-Z]` + regexp.QuoteMeta(word) + `[^A-Z]`).MatchString(text) {
-				return bank.name
-			}
-		}
-	}
-	return ""
-}
-
-// detectCurrency reads the statement's currency: a currency column, else a currency in the title block, else a
-// symbol or ISO code written with the amounts. NONE leaves the fallback to the caller.
-func (p *statementParser) detectCurrency(table *statementTable, mapping types.StatementMapping) bankline.DetectedCurrency {
-	cols := p.columns(table, mapping)
-	if mapping[types.StatementColumnCurrency] != "" {
-		counts := map[string]int{}
-		for _, raw := range table.rows {
-			if c := p.currencyCode(cols.cell(raw, types.StatementColumnCurrency)); p.knownCurrency(c) {
-				counts[strings.ToUpper(c)]++
-			}
-		}
-		if len(counts) > 0 {
-			return bankline.DetectedCurrency{Value: strings.ToLower(p.mostCommon(counts)), Source: types.CurrencySourceColumn}
-		}
-	}
-
+// detectCurrency reads the currency written in the statement's title block ("Currency: INR"). A row with no currency of
+// its own takes it; NONE leaves the fallback to the caller.
+func (p *statementParser) detectCurrency(table *statementTable) bankline.DetectedCurrency {
 	for _, row := range table.preamble {
 		if match := currencyHeaderPattern.FindStringSubmatch(strings.Join(row, " ")); match != nil {
 			code := lo.CoalesceOrEmpty(match[1], match[2])
@@ -241,42 +166,31 @@ func (p *statementParser) detectCurrency(table *statementTable, mapping types.St
 			}
 		}
 	}
-
-	if counts := p.amountCurrencies(table, cols); len(counts) > 0 {
-		return bankline.DetectedCurrency{Value: strings.ToLower(p.mostCommon(counts)), Source: types.CurrencySourceSymbol}
-	}
 	return bankline.DetectedCurrency{Source: types.CurrencySourceNone}
 }
 
-// amountCurrencies counts the currencies written with the amounts, as a symbol or an ISO code.
-func (p *statementParser) amountCurrencies(table *statementTable, cols statementColumns) map[string]int {
-	counts := map[string]int{}
-	for _, raw := range table.rows {
-		for _, column := range []types.StatementColumn{types.StatementColumnCredit, types.StatementColumnDebit, types.StatementColumnAmount, types.StatementColumnBalance} {
-			cell := cols.cell(raw, column)
-			for symbol, code := range currencySymbols {
-				if p.hasCurrencySymbol(cell, symbol) {
-					counts[code]++
-				}
+// rowCurrency is the currency a row states itself: its currency cell, else a symbol or ISO code written in its own
+// credit, debit or amount cell ("$1,200", "INR 500"). "" leaves the row to the statement's currency.
+func (p *statementParser) rowCurrency(cols statementColumns, raw []string) string {
+	if cell := cols.cell(raw, types.StatementColumnCurrency); cell != "" {
+		return p.currencyCode(cell)
+	}
+	symbols := lo.Keys(currencySymbols)
+	sort.Strings(symbols)
+	for _, column := range []types.StatementColumn{types.StatementColumnCredit, types.StatementColumnDebit, types.StatementColumnAmount} {
+		cell := cols.cell(raw, column)
+		for _, symbol := range symbols {
+			if p.hasCurrencySymbol(cell, symbol) {
+				return strings.ToLower(currencySymbols[symbol])
 			}
-			if match := isoAmountPattern.FindStringSubmatch(cell); match != nil {
-				if code := lo.CoalesceOrEmpty(match[1], match[2]); p.knownCurrency(code) {
-					counts[code]++
-				}
+		}
+		if match := isoAmountPattern.FindStringSubmatch(cell); match != nil {
+			if code := lo.CoalesceOrEmpty(match[1], match[2]); p.knownCurrency(code) {
+				return strings.ToLower(code)
 			}
 		}
 	}
-	return counts
-}
-
-func (p *statementParser) mostCommon(counts map[string]int) string {
-	best := ""
-	for value, n := range counts {
-		if n > counts[best] || n == counts[best] && value < best {
-			best = value
-		}
-	}
-	return best
+	return ""
 }
 
 // currencyAliases are how statements write a currency other than its ISO code or symbol.

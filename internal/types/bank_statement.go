@@ -34,9 +34,7 @@ const (
 type CurrencySource string
 
 const (
-	CurrencySourceColumn CurrencySource = "column"
 	CurrencySourceHeader CurrencySource = "header"
-	CurrencySourceSymbol CurrencySource = "symbol"
 	CurrencySourceNone   CurrencySource = "none"
 )
 

@@ -779,7 +779,7 @@ func TestStatementParser_DetectsTheBankAccount(t *testing.T) {
 		{
 			name:     "HDFC title block",
 			preamble: [][]string{{"HDFC BANK Ltd."}, {"Account Branch : MUMBAI"}, {"Account No :50100123456789", "", "IFSC : HDFC0001234"}},
-			want:     bankline.DetectedBankAccount{Label: "HDFC Bank XXXX6789", AccountNumberMasked: "XXXX6789", BankName: "HDFC Bank", Source: types.BankAccountSourceStatement, Number: "50100123456789"},
+			want:     bankline.DetectedBankAccount{Label: "Account XXXX6789", AccountNumberMasked: "XXXX6789", Source: types.BankAccountSourceStatement, Number: "50100123456789"},
 		},
 		{
 			name:     "ICICI title block",
@@ -789,17 +789,17 @@ func TestStatementParser_DetectsTheBankAccount(t *testing.T) {
 		{
 			name:     "SBI title block",
 			preamble: [][]string{{"Account Name", ":", "ACME PVT LTD"}, {"Account Number", ":", "00000012345678901"}, {"IFS Code", ":", "SBIN0001234"}},
-			want:     bankline.DetectedBankAccount{Label: "State Bank of India XXXX8901", AccountNumberMasked: "XXXX8901", BankName: "State Bank of India", Source: types.BankAccountSourceStatement, Number: "00000012345678901"},
+			want:     bankline.DetectedBankAccount{Label: "Account XXXX8901", AccountNumberMasked: "XXXX8901", Source: types.BankAccountSourceStatement, Number: "00000012345678901"},
 		},
 		{
 			name:     "IBAN",
 			preamble: [][]string{{"Deutsche Bank AG"}, {"IBAN: DE89 3704 0044 0532 0130 00"}},
-			want:     bankline.DetectedBankAccount{Label: "Deutsche Bank XXXX3000", AccountNumberMasked: "XXXX3000", BankName: "Deutsche Bank", Source: types.BankAccountSourceStatement, Number: "DE89370400440532013000"},
+			want:     bankline.DetectedBankAccount{Label: "Account XXXX3000", AccountNumberMasked: "XXXX3000", Source: types.BankAccountSourceStatement, Number: "DE89370400440532013000"},
 		},
 		{
 			name:     "US bank, number ending",
 			preamble: [][]string{{"JPMorgan Chase Bank, N.A."}, {"Account Number ending 1234"}},
-			want:     bankline.DetectedBankAccount{Label: "JPMorgan Chase XXXX1234", AccountNumberMasked: "XXXX1234", BankName: "JPMorgan Chase", Source: types.BankAccountSourceStatement, Number: "1234"},
+			want:     bankline.DetectedBankAccount{Label: "Account XXXX1234", AccountNumberMasked: "XXXX1234", Source: types.BankAccountSourceStatement, Number: "1234"},
 		},
 		{
 			name:     "masked number",
@@ -809,7 +809,7 @@ func TestStatementParser_DetectsTheBankAccount(t *testing.T) {
 		{
 			name: "file name with the number",
 			file: "HDFC_50100123456789_Nov.xls",
-			want: bankline.DetectedBankAccount{Label: "HDFC Bank XXXX6789", AccountNumberMasked: "XXXX6789", BankName: "HDFC Bank", Source: types.BankAccountSourceFilename, Number: "50100123456789"},
+			want: bankline.DetectedBankAccount{Label: "Account XXXX6789", AccountNumberMasked: "XXXX6789", Source: types.BankAccountSourceFilename, Number: "50100123456789"},
 		},
 		{
 			name: "a dated file name has no account number",
@@ -860,26 +860,46 @@ func TestStatementParser_DetectsTheCurrency(t *testing.T) {
 	p := &statementParser{}
 	tests := []struct {
 		name     string
-		headers  []string
 		preamble [][]string
-		rows     [][]string
 		want     bankline.DetectedCurrency
 	}{
-		{"currency column", []string{"Date", "Narration", "Credit", "Currency"}, nil, [][]string{{"2026-11-20", "X", "1", "USD"}}, bankline.DetectedCurrency{Value: "usd", Source: types.CurrencySourceColumn}},
-		{"a currency column of other codes is not a currency", []string{"Date", "Narration", "Credit", "Currency"}, [][]string{{"Currency : INR"}}, [][]string{{"2026-11-20", "X", "1", "N/A"}, {"2026-11-21", "X", "1", "CHQ"}}, bankline.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
-		{"currency header", []string{"Date", "Narration", "Credit"}, [][]string{{"Currency : INR"}}, [][]string{{"2026-11-20", "X", "1"}}, bankline.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
-		{"ICICI account line", []string{"Date", "Narration", "Credit"}, [][]string{{"Account Number: 001234567890 ( INR ) - SAMPLE"}}, [][]string{{"2026-11-20", "X", "1"}}, bankline.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
-		{"rupee symbol", []string{"Date", "Narration", "Credit"}, nil, [][]string{{"2026-11-20", "X", "₹ 1,234.50"}}, bankline.DetectedCurrency{Value: "inr", Source: types.CurrencySourceSymbol}},
-		{"ISO code in amounts", []string{"Date", "Narration", "Amount"}, nil, [][]string{{"2026-11-20", "X", "EUR 1.234,50"}}, bankline.DetectedCurrency{Value: "eur", Source: types.CurrencySourceSymbol}},
-		{"dollar sign", []string{"Date", "Narration", "Credit"}, nil, [][]string{{"2026-11-20", "X", "$ 12.00"}, {"2026-11-21", "X", "US$12.00"}}, bankline.DetectedCurrency{Value: "usd", Source: types.CurrencySourceSymbol}},
-		{"another country's dollar is not usd", []string{"Date", "Narration", "Credit"}, nil, [][]string{{"2026-11-20", "X", "C$ 12.00"}}, bankline.DetectedCurrency{Source: types.CurrencySourceNone}},
-		{"nothing", []string{"Date", "Narration", "Credit"}, [][]string{{"Statement"}}, [][]string{{"2026-11-20", "X", "1.00"}}, bankline.DetectedCurrency{Source: types.CurrencySourceNone}},
+		{"currency header", [][]string{{"Currency : INR"}}, bankline.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
+		{"ICICI account line", [][]string{{"Account Number: 001234567890 ( INR ) - SAMPLE"}}, bankline.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
+		{"an unknown code is not a currency", [][]string{{"Currency : ZZZ"}}, bankline.DetectedCurrency{Source: types.CurrencySourceNone}},
+		{"nothing", [][]string{{"Statement"}}, bankline.DetectedCurrency{Source: types.CurrencySourceNone}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			table := &statementTable{headers: tt.headers, preamble: tt.preamble, rows: tt.rows}
-			require.Equal(t, tt.want, p.detectCurrency(table, p.detect(tt.headers)))
+			table := &statementTable{headers: []string{"Date", "Narration", "Credit"}, preamble: tt.preamble, rows: [][]string{{"2026-11-20", "X", "$1.00"}}}
+			require.Equal(t, tt.want, p.detectCurrency(table))
 		})
+	}
+}
+
+// Each row takes its own currency: its currency cell, else a symbol or code in its own amount, else the statement's
+// currency (the title block's, else the request's); a row with none of them is unparseable.
+func TestStatementParser_CurrencyPerRow(t *testing.T) {
+	p := &statementParser{}
+	read := func(headers []string, rows [][]string, statementCurrency string) []bankline.StatementRow {
+		table := &statementTable{headers: headers, rows: rows}
+		return p.rows(statementRowsInput{table: table, mapping: p.detect(headers), account: "acct", defaultCurrency: statementCurrency, dateOrder: types.StatementDateOrderDayFirst})
+	}
+	currencies := func(rows []bankline.StatementRow) []string {
+		return lo.Map(rows, func(r bankline.StatementRow, _ int) string { return r.Currency })
+	}
+
+	mixed := [][]string{{"20/11/2026", "WIRE A", "₹1,18,000"}, {"21/11/2026", "WIRE B", "$1,200"}, {"22/11/2026", "WIRE C", "₹50,000"}, {"23/11/2026", "WIRE D", "75.00"}}
+	rows := read([]string{"Date", "Narration", "Credit"}, mixed, "eur")
+	require.Equal(t, []string{"inr", "usd", "inr", "eur"}, currencies(rows))
+	require.Equal(t, []string{"118000", "1200", "50000", "75"}, lo.Map(rows, func(r bankline.StatementRow, _ int) string { return r.Amount }))
+
+	rows = read([]string{"Date", "Narration", "Credit", "Currency"}, [][]string{{"20/11/2026", "X", "$5", "GBP"}, {"21/11/2026", "X", "INR 7", ""}}, "")
+	require.Equal(t, []string{"gbp", "inr"}, currencies(rows), "a currency cell wins over a symbol; an ISO code in the amount counts")
+
+	rows = read([]string{"Date", "Narration", "Credit"}, [][]string{{"20/11/2026", "X", "C$ 12.00"}, {"21/11/2026", "X", "12.00"}}, "")
+	for _, row := range rows {
+		require.Equal(t, types.StatementRowStatusUnparseable, row.Status, "another country's dollar is not usd")
+		require.Equal(t, "no currency", row.Error)
 	}
 }
 
