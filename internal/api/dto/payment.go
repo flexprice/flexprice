@@ -31,6 +31,9 @@ type CreatePaymentRequest struct {
 	GatewayOptions         *PaymentGatewayOptions `json:"gateway_options,omitempty"`
 	// PaymentTrigger marks a payment Flexprice created itself; only internal callers can set it.
 	PaymentTrigger string `json:"-"`
+	// BankTransactionID marks a payment a confirmed bank line writes: OFFLINE, unprocessed and recorded SUCCEEDED as it
+	// is created, since the money is already in the bank. Only bank-line confirm sets it.
+	BankTransactionID *string `json:"-"`
 }
 
 // PaymentGatewayOptions holds typed, per-gateway payment options. Adding
@@ -413,6 +416,19 @@ func (r *CreatePaymentRequest) ToPayment(ctx context.Context) (*payment.Payment,
 				Mark(ierr.ErrValidation)
 		}
 		p.TrackAttempts = true
+	}
+
+	if r.BankTransactionID != nil {
+		if r.PaymentMethodType != types.PaymentMethodTypeOffline {
+			return nil, ierr.NewError("a bank-line payment is a recorded offline payment").
+				WithHint("Record a bank-line payment as OFFLINE").
+				WithReportableDetails(map[string]interface{}{
+					"payment_method_type": r.PaymentMethodType,
+					"process_payment":     r.ProcessPayment,
+				}).
+				Mark(ierr.ErrValidation)
+		}
+		p.BankTransactionID = r.BankTransactionID
 	}
 
 	return p, nil
