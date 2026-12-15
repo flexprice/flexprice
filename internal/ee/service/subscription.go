@@ -8933,12 +8933,9 @@ func (s *subscriptionService) HasMarketplaceMapping(ctx context.Context, subscri
 	return len(mappings) > 0, nil
 }
 
-// triggerMarketplaceSubscriptionFinalUsageFlushWorkflow starts the cancellation flush, which reports
-// the subscription's outstanding marketplace usage.
-//
-// cancelAt must be the marketplace's own cancellation instant, taken from the cancellation request,
-// not the time Flexprice processed it. The latter is always the later of the two, and reporting
-// against it would place the final usage after the cancellation the provider recorded.
+// triggerMarketplaceSubscriptionFinalUsageFlushWorkflow starts the cancellation flush. cancelAt must be
+// the marketplace's own cancellation instant, not the time Flexprice processed it: the later instant
+// would place the final usage after the cancellation the provider recorded.
 func (s *subscriptionService) triggerMarketplaceSubscriptionFinalUsageFlushWorkflow(ctx context.Context, subscriptionID string, cancelAt time.Time) {
 	temporalSvc := temporalservice.GetGlobalTemporalService()
 	if temporalSvc == nil {
@@ -9021,15 +9018,9 @@ func (s *subscriptionService) validateAddonAttachSubscriptionEntitlementGrant(ct
 	})
 }
 
-// StartMarketplaceFlushOnCancellation starts the final usage flush for a subscription that has just
-// become cancelled and is linked to a marketplace, whichever path cancelled it: an immediate request,
-// a scheduled cancellation firing, or the subscription reaching its end date.
-//
-// The flush window ends where the subscription ended: CancelAt when a cancellation was requested,
-// otherwise EndDate.
-//
-// Inside a transaction the flush starts only once it commits, and not at all if it rolls back: a plan
-// change cancels the old subscription inside its own transaction, and a rollback there must not report
+// StartMarketplaceFlushOnCancellation starts the final usage flush for a cancelled, marketplace-linked
+// subscription, ending at CancelAt or else EndDate. Inside a transaction it starts only after commit:
+// a plan change cancels the old subscription in its own transaction, and a rollback must not report
 // final usage for a subscription that stays active.
 func (s *subscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Context, sub *subscription.Subscription) {
 	if sub.SubscriptionStatus != types.SubscriptionStatusCancelled {

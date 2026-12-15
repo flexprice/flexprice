@@ -37,13 +37,9 @@ const reportTimestampSafetyMargin = 1 * time.Second
 // three take a report older than this, so there is no point fetching one.
 const backlogSubmissionWindow = 24 * time.Hour
 
-// FlushActivities computes and reports a cancelled subscription's final marketplace usage. It runs
-// once per cancellation rather than on a schedule because
-// AWS and GCP accept a final report for only about an hour after cancellation, far tighter than the
-// reporting crons' cadence.
-//
-// The per-provider mechanics live on the shared reporter, the same instance the reporting cron holds,
-// so the two report paths cannot drift apart.
+// FlushActivities computes and reports a cancelled subscription's final marketplace usage. It runs once
+// per cancellation, not on a schedule, because AWS and GCP accept a final report for only about an hour
+// after cancellation. It reports through the cron's shared reporter so the two paths cannot drift apart.
 type FlushActivities struct {
 	subscriptionService          service.SubscriptionService
 	billingService               service.BillingService
@@ -97,13 +93,9 @@ func (a *FlushActivities) mappingConnection(ctx context.Context, m *entityintegr
 	return a.connectionRepo.GetByProvider(ctx, types.SecretProvider(m.ProviderType))
 }
 
-// MarketplaceSubscriptionFinalUsageFlushActivity reports the subscription's outstanding usage in two
-// phases — first the backlog of unsynced records, then the final window up to the cancellation. The
-// phases are kept separate, and logged separately, so a run's logs say which one a line belongs to.
-//
-// The subscription's marketplace mappings are left published: a cancelled subscription is still the
-// one sold under that agreement, and the published mapping is what keeps its backlog visible to the
-// reporting cron and its invoices out of Stripe.
+// MarketplaceSubscriptionFinalUsageFlushActivity reports the backlog of unsynced records, then the final
+// window up to the cancellation. The mappings stay published: they keep the backlog visible to the
+// reporting cron and the subscription's invoices out of Stripe.
 func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	ctx context.Context,
 	input temporalModels.MarketplaceSubscriptionFinalUsageFlushActivityInput,
@@ -334,14 +326,9 @@ func (a *FlushActivities) logReported(ctx context.Context, rec *usagerecord.Usag
 	}
 }
 
-// lastComputedPeriodEnd returns the point this subscription's usage has already been computed up to,
-// which is where the final window starts: the latest period_end across every row, whatever its sync
-// state. Taking the latest unsynced row instead would re-report a span an already-synced row covers,
-// billing it twice. Rows ending after cancelAt count too: a cancellation backdated into a snapshot has
-// nothing left to compute.
-//
-// With no usage record yet, it falls back to the earliest marketplace mapping's creation time — the
-// point the subscription became reportable, before which nothing could have been owed.
+// lastComputedPeriodEnd returns where the final window starts: the latest period_end across every row,
+// synced or not, so no span is billed twice and a cancellation backdated into a snapshot computes
+// nothing. With no row yet it is the earliest mapping's creation, when the subscription became reportable.
 func (a *FlushActivities) lastComputedPeriodEnd(ctx context.Context, subscriptionID string, subMappings []*entityintegrationmapping.EntityIntegrationMapping) (time.Time, error) {
 	rows, err := a.usageRecordRepo.List(ctx, &types.UsageRecordFilter{
 		QueryFilter: &types.QueryFilter{
@@ -367,14 +354,9 @@ func (a *FlushActivities) lastComputedPeriodEnd(ctx context.Context, subscriptio
 	return earliest, nil
 }
 
-// finalUsageRecord returns the stored record ending at cancelAt, or computes and writes one covering
-// [windowStart, cancelAt). Returns nil when no record ends at cancelAt and cancelAt is at or before
-// windowStart, which is what a backdated cancellation looks like.
-//
-// A retry finds the record the earlier attempt wrote by its end alone, so a snapshot saved between
-// attempts cannot shift the window and produce a second, overlapping record. The record keeps one
-// identity across every attempt, which is what lets a provider recognise a resend as the same usage
-// rather than new usage.
+// finalUsageRecord returns the stored record ending at cancelAt, or writes one covering [windowStart,
+// cancelAt), or nil for a backdated cancellation. Matching on the end alone lets a retry find the earlier
+// attempt's record even if a snapshot landed in between, so a resend keeps one identity.
 func (a *FlushActivities) finalUsageRecord(ctx context.Context, subscriptionID string, windowStart, cancelAt time.Time, environmentID string) (*usagerecord.UsageRecord, error) {
 	tenantID := types.GetTenantID(ctx)
 
