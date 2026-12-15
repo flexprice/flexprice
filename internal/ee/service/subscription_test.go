@@ -11855,7 +11855,7 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_Markup() {
 		{name: "plan usage price is billed from a marked-up copy", source: prices.apiCalls, markedUp: true, wantTier: "0.025"},
 		{name: "fixed price stays on the plan price", source: prices.fixedMonthly, wantAmount: "10"},
 		{name: "override with a rate keeps the hand-typed rate", source: prices.storage, wantAmount: "0.5"},
-		{name: "override without a rate bills the marked-up plan rate", source: prices.storageArchive, wantAmount: "0.0375"},
+		{name: "override without a rate keeps the plan rate", source: prices.storageArchive, wantAmount: "0.03"},
 		{name: "plan usage price added as a line item is marked up", source: prices.storageArchiveAnnual, markedUp: true, wantAmount: "0.3125"},
 	}
 	for _, tt := range tests {
@@ -11964,7 +11964,8 @@ func TestBuildMarkupPriceRequest(t *testing.T) {
 	require.Equal(t, types.PRICE_ENTITY_TYPE_SUBSCRIPTION, req.EntityType)
 	require.Equal(t, "subs_1", req.EntityID)
 	require.Equal(t, "price_v1", req.ParentPriceID)
-	require.Equal(t, "price_v2", req.MarkupSourcePriceID)
+	require.Equal(t, "price_v2", req.OverriddenPriceID)
+	require.Equal(t, types.PriceOverrideTypeMarkup, req.OverrideType)
 	require.Equal(t, "0.015", req.Amount.String())
 	require.Equal(t, 100, req.TransformQuantity.DivideBy)
 	require.Equal(t, "meter_1", req.MeterID)

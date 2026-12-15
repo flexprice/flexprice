@@ -58,8 +58,9 @@ type CreatePriceRequest struct {
 	// ParentPriceID is the id of the parent price for this price
 	ParentPriceID string `json:"-"`
 
-	// MarkupSourcePriceID is the plan price a subscription's marked-up copy is made from
-	MarkupSourcePriceID string `json:"-"`
+	// OverriddenPriceID and OverrideType are set by the service on a subscription's marked-up copy.
+	OverriddenPriceID string                  `json:"-"`
+	OverrideType      types.PriceOverrideType `json:"-"`
 
 	// GroupID is the id of the group to add the price to
 	GroupID string `json:"group_id,omitempty"`
@@ -546,7 +547,8 @@ func (r *CreatePriceRequest) ToPrice(ctx context.Context) (*priceDomain.Price, e
 		GroupID:            r.GroupID,
 		ProductID:          r.ProductID,
 	}
-	price.MarkupSourcePriceID = r.MarkupSourcePriceID
+	price.OverriddenPriceID = r.OverriddenPriceID
+	price.OverrideType = r.OverrideType
 
 	// Set type-specific fields
 	if r.PriceUnitType == types.PRICE_UNIT_TYPE_CUSTOM {

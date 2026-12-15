@@ -137,7 +137,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 			      WHERE sp.tenant_id = $1 AND sp.environment_id = $2
 			        AND sp.status = '%s'
 			        AND sp.entity_type = '%s' AND sp.entity_id = s.id
-			        AND sp.markup_source_price_id IS NULL
+			        AND sp.override_type IS DISTINCT FROM '%s'
 			        AND ( sp.parent_price_id = p.id
 			           OR (NULLIF(p.parent_price_id, '') IS NOT NULL AND sp.parent_price_id = p.parent_price_id) )
 			  )
@@ -147,7 +147,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 			      WHERE mp.tenant_id = $1 AND mp.environment_id = $2
 			        AND mp.status = '%s'
 			        AND mp.entity_type = '%s' AND mp.entity_id = s.id
-			        AND mp.markup_source_price_id = p.id
+			        AND mp.override_type = '%s' AND mp.overridden_price_id = p.id
 			  )
 			  AND NOT EXISTS (
 			      SELECT 1 FROM subscription_line_items li
@@ -174,8 +174,10 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 		string(types.PRICE_TYPE_USAGE),
 		string(types.StatusPublished),
 		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
+		string(types.PriceOverrideTypeMarkup),
 		string(types.StatusPublished),
 		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
+		string(types.PriceOverrideTypeMarkup),
 		string(types.StatusPublished),
 		string(types.SubscriptionLineItemEntityTypePlan),
 	)
@@ -318,7 +320,8 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		  AND mp.status          = '%s'
 		  AND mp.entity_type     = '%s'
 		  AND mp.entity_id       = s.id
-		  AND mp.markup_source_price_id = p.id
+		  AND mp.override_type   = '%s'
+		  AND mp.overridden_price_id = p.id
 		  AND li.tenant_id       = $1
 		  AND li.environment_id  = $2
 		  AND li.status          = '%s'
@@ -330,6 +333,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		string(types.PRICE_ENTITY_TYPE_PLAN),
 		string(types.StatusPublished),
 		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
+		string(types.PriceOverrideTypeMarkup),
 		string(types.StatusPublished),
 		string(types.SubscriptionLineItemEntityTypePlan),
 	)

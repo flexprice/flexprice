@@ -87,9 +87,9 @@ func TestTerminatePlanPricesLineItemsV2(t *testing.T) {
 	}{{"copy", "price_new" + runID, nil}, {"boundedcopy", "price_new" + runID, &subEnd}, {"override", nil, nil}} {
 		exec(`INSERT INTO prices (id, tenant_id, environment_id, status, created_at, updated_at, amount, currency, type,
 		        billing_period, billing_period_count, billing_model, entity_type, entity_id, parent_price_id,
-		        markup_source_price_id, start_date, sequence)
-		      VALUES ($1, $2, $3, 'published', now(), now(), 1, 'usd', 'USAGE', 'MONTHLY', 1, 'FLAT_FEE', 'SUBSCRIPTION', $4, $5, $6, $7, 0)`,
-			"price_"+cp.id+runID, tenantID, envID, "subs_b"+runID, "price_new"+runID, cp.source, start)
+		        overridden_price_id, override_type, start_date, sequence)
+		      VALUES ($1, $2, $3, 'published', now(), now(), 1, 'usd', 'USAGE', 'MONTHLY', 1, 'FLAT_FEE', 'SUBSCRIPTION', $4, $5, $6, $7, $8, 0)`,
+			"price_"+cp.id+runID, tenantID, envID, "subs_b"+runID, "price_new"+runID, cp.source, overrideTypeOf(cp.source), start)
 		exec(`INSERT INTO subscription_line_items (id, tenant_id, environment_id, status, created_at, updated_at,
 		        customer_id, entity_id, entity_type, price_id, quantity, currency, billing_period, start_date, end_date,
 		        subscription_id)
@@ -129,4 +129,12 @@ func TestTerminatePlanPricesLineItemsV2(t *testing.T) {
 	require.Nil(t, ended("boverride"), "a hand-typed override's line is left alone")
 	require.Nil(t, ended("afixed"), "fixed prices stay on existing subs")
 	require.Nil(t, ended("bfixed"), "fixed prices stay on existing subs")
+}
+
+// overrideTypeOf is MARKUP for a marked-up copy (one with a source) and null for a hand-typed override.
+func overrideTypeOf(source any) any {
+	if source == nil {
+		return nil
+	}
+	return string(types.PriceOverrideTypeMarkup)
 }

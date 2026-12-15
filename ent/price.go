@@ -97,8 +97,10 @@ type Price struct {
 	EntityID string `json:"entity_id,omitempty"`
 	// ParentPriceID holds the value of the "parent_price_id" field.
 	ParentPriceID *string `json:"parent_price_id,omitempty"`
-	// MarkupSourcePriceID holds the value of the "markup_source_price_id" field.
-	MarkupSourcePriceID *string `json:"markup_source_price_id,omitempty"`
+	// OverriddenPriceID holds the value of the "overridden_price_id" field.
+	OverriddenPriceID *string `json:"overridden_price_id,omitempty"`
+	// OverrideType holds the value of the "override_type" field.
+	OverrideType *types.PriceOverrideType `json:"override_type,omitempty"`
 	// StartDate holds the value of the "start_date" field.
 	StartDate *time.Time `json:"start_date,omitempty"`
 	// EndDate holds the value of the "end_date" field.
@@ -159,7 +161,7 @@ func (*Price) scanValues(columns []string) ([]any, error) {
 			values[i] = new(decimal.Decimal)
 		case price.FieldBillingPeriodCount, price.FieldTrialPeriodDays, price.FieldSequence:
 			values[i] = new(sql.NullInt64)
-		case price.FieldID, price.FieldTenantID, price.FieldStatus, price.FieldCreatedBy, price.FieldUpdatedBy, price.FieldEnvironmentID, price.FieldDisplayName, price.FieldCurrency, price.FieldDisplayAmount, price.FieldPriceUnitType, price.FieldPriceUnitID, price.FieldPriceUnit, price.FieldDisplayPriceUnitAmount, price.FieldType, price.FieldBillingPeriod, price.FieldBillingModel, price.FieldBillingCadence, price.FieldInvoiceCadence, price.FieldMeterID, price.FieldTierMode, price.FieldBucketSize, price.FieldLookupKey, price.FieldDescription, price.FieldEntityType, price.FieldEntityID, price.FieldParentPriceID, price.FieldMarkupSourcePriceID, price.FieldGroupID, price.FieldProductID:
+		case price.FieldID, price.FieldTenantID, price.FieldStatus, price.FieldCreatedBy, price.FieldUpdatedBy, price.FieldEnvironmentID, price.FieldDisplayName, price.FieldCurrency, price.FieldDisplayAmount, price.FieldPriceUnitType, price.FieldPriceUnitID, price.FieldPriceUnit, price.FieldDisplayPriceUnitAmount, price.FieldType, price.FieldBillingPeriod, price.FieldBillingModel, price.FieldBillingCadence, price.FieldInvoiceCadence, price.FieldMeterID, price.FieldTierMode, price.FieldBucketSize, price.FieldLookupKey, price.FieldDescription, price.FieldEntityType, price.FieldEntityID, price.FieldParentPriceID, price.FieldOverriddenPriceID, price.FieldOverrideType, price.FieldGroupID, price.FieldProductID:
 			values[i] = new(sql.NullString)
 		case price.FieldCreatedAt, price.FieldUpdatedAt, price.FieldStartDate, price.FieldEndDate:
 			values[i] = new(sql.NullTime)
@@ -430,12 +432,19 @@ func (_m *Price) assignValues(columns []string, values []any) error {
 				_m.ParentPriceID = new(string)
 				*_m.ParentPriceID = value.String
 			}
-		case price.FieldMarkupSourcePriceID:
+		case price.FieldOverriddenPriceID:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field markup_source_price_id", values[i])
+				return fmt.Errorf("unexpected type %T for field overridden_price_id", values[i])
 			} else if value.Valid {
-				_m.MarkupSourcePriceID = new(string)
-				*_m.MarkupSourcePriceID = value.String
+				_m.OverriddenPriceID = new(string)
+				*_m.OverriddenPriceID = value.String
+			}
+		case price.FieldOverrideType:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field override_type", values[i])
+			} else if value.Valid {
+				_m.OverrideType = new(types.PriceOverrideType)
+				*_m.OverrideType = types.PriceOverrideType(value.String)
 			}
 		case price.FieldStartDate:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -647,9 +656,14 @@ func (_m *Price) String() string {
 		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")
-	if v := _m.MarkupSourcePriceID; v != nil {
-		builder.WriteString("markup_source_price_id=")
+	if v := _m.OverriddenPriceID; v != nil {
+		builder.WriteString("overridden_price_id=")
 		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.OverrideType; v != nil {
+		builder.WriteString("override_type=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")
 	if v := _m.StartDate; v != nil {

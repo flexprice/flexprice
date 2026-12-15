@@ -2868,7 +2868,7 @@ func init() {
 	// price.EntityIDValidator is a validator for the "entity_id" field. It is called by the builders before save.
 	price.EntityIDValidator = priceDescEntityID.Validators[0].(func(string) error)
 	// priceDescStartDate is the schema descriptor for start_date field.
-	priceDescStartDate := priceFields[33].Descriptor()
+	priceDescStartDate := priceFields[34].Descriptor()
 	// price.DefaultStartDate holds the default value on creation for the start_date field.
 	price.DefaultStartDate = priceDescStartDate.Default.(func() time.Time)
 	priceunitMixin := schema.PriceUnit{}.Mixin()

@@ -80548,7 +80548,8 @@ type PriceMutation struct {
 	entity_type               *types.PriceEntityType
 	entity_id                 *string
 	parent_price_id           *string
-	markup_source_price_id    *string
+	overridden_price_id       *string
+	override_type             *types.PriceOverrideType
 	start_date                *time.Time
 	end_date                  *time.Time
 	group_id                  *string
@@ -82409,53 +82410,102 @@ func (m *PriceMutation) ResetParentPriceID() {
 	delete(m.clearedFields, price.FieldParentPriceID)
 }
 
-// SetMarkupSourcePriceID sets the "markup_source_price_id" field.
-func (m *PriceMutation) SetMarkupSourcePriceID(s string) {
-	m.markup_source_price_id = &s
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (m *PriceMutation) SetOverriddenPriceID(s string) {
+	m.overridden_price_id = &s
 }
 
-// MarkupSourcePriceID returns the value of the "markup_source_price_id" field in the mutation.
-func (m *PriceMutation) MarkupSourcePriceID() (r string, exists bool) {
-	v := m.markup_source_price_id
+// OverriddenPriceID returns the value of the "overridden_price_id" field in the mutation.
+func (m *PriceMutation) OverriddenPriceID() (r string, exists bool) {
+	v := m.overridden_price_id
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldMarkupSourcePriceID returns the old "markup_source_price_id" field's value of the Price entity.
+// OldOverriddenPriceID returns the old "overridden_price_id" field's value of the Price entity.
 // If the Price object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *PriceMutation) OldMarkupSourcePriceID(ctx context.Context) (v *string, err error) {
+func (m *PriceMutation) OldOverriddenPriceID(ctx context.Context) (v *string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldMarkupSourcePriceID is only allowed on UpdateOne operations")
+		return v, errors.New("OldOverriddenPriceID is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldMarkupSourcePriceID requires an ID field in the mutation")
+		return v, errors.New("OldOverriddenPriceID requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldMarkupSourcePriceID: %w", err)
+		return v, fmt.Errorf("querying old value for OldOverriddenPriceID: %w", err)
 	}
-	return oldValue.MarkupSourcePriceID, nil
+	return oldValue.OverriddenPriceID, nil
 }
 
-// ClearMarkupSourcePriceID clears the value of the "markup_source_price_id" field.
-func (m *PriceMutation) ClearMarkupSourcePriceID() {
-	m.markup_source_price_id = nil
-	m.clearedFields[price.FieldMarkupSourcePriceID] = struct{}{}
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (m *PriceMutation) ClearOverriddenPriceID() {
+	m.overridden_price_id = nil
+	m.clearedFields[price.FieldOverriddenPriceID] = struct{}{}
 }
 
-// MarkupSourcePriceIDCleared returns if the "markup_source_price_id" field was cleared in this mutation.
-func (m *PriceMutation) MarkupSourcePriceIDCleared() bool {
-	_, ok := m.clearedFields[price.FieldMarkupSourcePriceID]
+// OverriddenPriceIDCleared returns if the "overridden_price_id" field was cleared in this mutation.
+func (m *PriceMutation) OverriddenPriceIDCleared() bool {
+	_, ok := m.clearedFields[price.FieldOverriddenPriceID]
 	return ok
 }
 
-// ResetMarkupSourcePriceID resets all changes to the "markup_source_price_id" field.
-func (m *PriceMutation) ResetMarkupSourcePriceID() {
-	m.markup_source_price_id = nil
-	delete(m.clearedFields, price.FieldMarkupSourcePriceID)
+// ResetOverriddenPriceID resets all changes to the "overridden_price_id" field.
+func (m *PriceMutation) ResetOverriddenPriceID() {
+	m.overridden_price_id = nil
+	delete(m.clearedFields, price.FieldOverriddenPriceID)
+}
+
+// SetOverrideType sets the "override_type" field.
+func (m *PriceMutation) SetOverrideType(tot types.PriceOverrideType) {
+	m.override_type = &tot
+}
+
+// OverrideType returns the value of the "override_type" field in the mutation.
+func (m *PriceMutation) OverrideType() (r types.PriceOverrideType, exists bool) {
+	v := m.override_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOverrideType returns the old "override_type" field's value of the Price entity.
+// If the Price object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PriceMutation) OldOverrideType(ctx context.Context) (v *types.PriceOverrideType, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOverrideType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOverrideType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOverrideType: %w", err)
+	}
+	return oldValue.OverrideType, nil
+}
+
+// ClearOverrideType clears the value of the "override_type" field.
+func (m *PriceMutation) ClearOverrideType() {
+	m.override_type = nil
+	m.clearedFields[price.FieldOverrideType] = struct{}{}
+}
+
+// OverrideTypeCleared returns if the "override_type" field was cleared in this mutation.
+func (m *PriceMutation) OverrideTypeCleared() bool {
+	_, ok := m.clearedFields[price.FieldOverrideType]
+	return ok
+}
+
+// ResetOverrideType resets all changes to the "override_type" field.
+func (m *PriceMutation) ResetOverrideType() {
+	m.override_type = nil
+	delete(m.clearedFields, price.FieldOverrideType)
 }
 
 // SetStartDate sets the "start_date" field.
@@ -82838,7 +82888,7 @@ func (m *PriceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PriceMutation) Fields() []string {
-	fields := make([]string, 0, 44)
+	fields := make([]string, 0, 45)
 	if m.tenant_id != nil {
 		fields = append(fields, price.FieldTenantID)
 	}
@@ -82953,8 +83003,11 @@ func (m *PriceMutation) Fields() []string {
 	if m.parent_price_id != nil {
 		fields = append(fields, price.FieldParentPriceID)
 	}
-	if m.markup_source_price_id != nil {
-		fields = append(fields, price.FieldMarkupSourcePriceID)
+	if m.overridden_price_id != nil {
+		fields = append(fields, price.FieldOverriddenPriceID)
+	}
+	if m.override_type != nil {
+		fields = append(fields, price.FieldOverrideType)
 	}
 	if m.start_date != nil {
 		fields = append(fields, price.FieldStartDate)
@@ -83055,8 +83108,10 @@ func (m *PriceMutation) Field(name string) (ent.Value, bool) {
 		return m.EntityID()
 	case price.FieldParentPriceID:
 		return m.ParentPriceID()
-	case price.FieldMarkupSourcePriceID:
-		return m.MarkupSourcePriceID()
+	case price.FieldOverriddenPriceID:
+		return m.OverriddenPriceID()
+	case price.FieldOverrideType:
+		return m.OverrideType()
 	case price.FieldStartDate:
 		return m.StartDate()
 	case price.FieldEndDate:
@@ -83152,8 +83207,10 @@ func (m *PriceMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldEntityID(ctx)
 	case price.FieldParentPriceID:
 		return m.OldParentPriceID(ctx)
-	case price.FieldMarkupSourcePriceID:
-		return m.OldMarkupSourcePriceID(ctx)
+	case price.FieldOverriddenPriceID:
+		return m.OldOverriddenPriceID(ctx)
+	case price.FieldOverrideType:
+		return m.OldOverrideType(ctx)
 	case price.FieldStartDate:
 		return m.OldStartDate(ctx)
 	case price.FieldEndDate:
@@ -83439,12 +83496,19 @@ func (m *PriceMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetParentPriceID(v)
 		return nil
-	case price.FieldMarkupSourcePriceID:
+	case price.FieldOverriddenPriceID:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetMarkupSourcePriceID(v)
+		m.SetOverriddenPriceID(v)
+		return nil
+	case price.FieldOverrideType:
+		v, ok := value.(types.PriceOverrideType)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOverrideType(v)
 		return nil
 	case price.FieldStartDate:
 		v, ok := value.(time.Time)
@@ -83619,8 +83683,11 @@ func (m *PriceMutation) ClearedFields() []string {
 	if m.FieldCleared(price.FieldParentPriceID) {
 		fields = append(fields, price.FieldParentPriceID)
 	}
-	if m.FieldCleared(price.FieldMarkupSourcePriceID) {
-		fields = append(fields, price.FieldMarkupSourcePriceID)
+	if m.FieldCleared(price.FieldOverriddenPriceID) {
+		fields = append(fields, price.FieldOverriddenPriceID)
+	}
+	if m.FieldCleared(price.FieldOverrideType) {
+		fields = append(fields, price.FieldOverrideType)
 	}
 	if m.FieldCleared(price.FieldStartDate) {
 		fields = append(fields, price.FieldStartDate)
@@ -83717,8 +83784,11 @@ func (m *PriceMutation) ClearField(name string) error {
 	case price.FieldParentPriceID:
 		m.ClearParentPriceID()
 		return nil
-	case price.FieldMarkupSourcePriceID:
-		m.ClearMarkupSourcePriceID()
+	case price.FieldOverriddenPriceID:
+		m.ClearOverriddenPriceID()
+		return nil
+	case price.FieldOverrideType:
+		m.ClearOverrideType()
 		return nil
 	case price.FieldStartDate:
 		m.ClearStartDate()
@@ -83854,8 +83924,11 @@ func (m *PriceMutation) ResetField(name string) error {
 	case price.FieldParentPriceID:
 		m.ResetParentPriceID()
 		return nil
-	case price.FieldMarkupSourcePriceID:
-		m.ResetMarkupSourcePriceID()
+	case price.FieldOverriddenPriceID:
+		m.ResetOverriddenPriceID()
+		return nil
+	case price.FieldOverrideType:
+		m.ResetOverrideType()
 		return nil
 	case price.FieldStartDate:
 		m.ResetStartDate()

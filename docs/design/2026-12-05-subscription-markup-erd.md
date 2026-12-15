@@ -17,7 +17,7 @@ Links: FLE-2501 · PRs #3653, #3654, #3655, #3656
 
 ## 3. Scope
 <!-- erd:pending -->
-<!-- note: decided 2026-12-05, all go to Out: fixed charges are not marked up; a charge with a hand-typed override keeps its rate and there is no option to replace overrides with the markup; commitment rates are not marked up; a markup cannot be used on a subscription with phases; negative values are not allowed; no option on a plan change request to set a different markup. From the PRD, also Out: a default markup on the customer, plan or tenant; a different markup per charge; scheduled or back-dated markup changes. -->
+<!-- note: decided 2026-12-05, all go to Out: fixed charges are not marked up; a charge with an override (with or without a typed rate, decided 2026-12-15) keeps its own pricing and there is no option to replace overrides with the markup; commitment rates are not marked up; a markup cannot be used on a subscription with phases; negative values are not allowed; no option on a plan change request to set a different markup. From the PRD, also Out: a default markup on the customer, plan or tenant; a switch to leave add-on usage at list price (extend later if a customer needs it); a different markup per charge; scheduled or back-dated markup changes. -->
 
 ## 4. Functional requirements
 <!-- erd:pending -->
@@ -46,70 +46,62 @@ erDiagram
     SUBSCRIPTION ||--o{ LINE_ITEM : has
     LINE_ITEM }o--|| PRICE : "bills (price_id)"
     SUBSCRIPTION ||--o{ PRICE : "owns its marked-up prices and overrides"
-    PRICE }o--o| PRICE : "parent_price_id: first version of the charge"
-    PRICE }o--o| PRICE : "markup_source_price_id: version it was built from"
+    PRICE }o--o| PRICE : "parent_price_id: the charge (first version)"
+    PRICE }o--o| PRICE : "overridden_price_id: version the amounts came from"
     SUBSCRIPTION {
         decimal markup_percent "new, nullable"
     }
     PRICE {
         string parent_price_id "existing"
-        string markup_source_price_id "new, nullable"
+        string overridden_price_id "new, nullable"
+        string override_type "new, nullable: MARKUP"
     }
 ```
 
 | Table | Column | Type | Null | Default | Why |
 |---|---|---|---|---|---|
-| `subscriptions` | `markup_percent` | `decimal(10,2)` | yes | none | The percentage added to the standard rate of the subscription's plan usage charges, at most 1000. A usage charge with a hand-typed override keeps its override rate, and fixed charges are not marked up. Null means the subscription has no markup. |
-| `prices` | `markup_source_price_id` | `varchar(50)` | yes | none | The plan or add-on price version a subscription's marked-up price was built from. Set only on marked-up prices; null on every other price. |
+| `subscriptions` | `markup_percent` | `decimal(10,2)` | yes | none | The percentage added to the plan's and add-ons' usage prices, at most 1000. Fixed charges and overridden charges (with or without a typed rate) are not marked up. Null means the subscription has no markup. |
+| `prices` | `overridden_price_id` | `varchar(50)` | yes | none | The exact plan or add-on price version this subscription price's amounts were computed from. Set exactly when `override_type` is set. |
+| `prices` | `override_type` | `varchar(50)`, enum `types.PriceOverrideType` | yes | none | How the amounts were computed from `overridden_price_id`. `MARKUP`: every amount × (1 + markup). Null on plan and add-on prices and on overrides set by hand, which have no computed amounts and so no version to point at. |
 
 Line items get no new column. A marked-up charge is a line item that points at a price owned by the subscription, the same shape an override has today.
 
-**Why `markup_source_price_id` is needed, and how it differs from `parent_price_id`**
+**How the columns differ**
 
-The two columns answer different questions:
-
-| Column | Question | Value |
+| Column | Question | Value on a marked-up price |
 |---|---|---|
-| `parent_price_id` (existing) | Which charge is this a price of? | Always the first version of the charge, on every later version and on every subscription price |
-| `markup_source_price_id` (new) | Which version was this marked-up price built from? | That exact version; present only on marked-up prices |
+| `parent_price_id` (existing) | Which charge is this a price of? | The first version of the charge, as on every version and every override |
+| `overridden_price_id` (new) | Which version were the amounts computed from? | That exact version |
+| `override_type` (new) | How were they computed? | `MARKUP` |
+
+A hand-typed override sets its own amounts, so it has nothing to point at: both new columns stay null on it, and it is found as today through `parent_price_id`. A later kind of computed price (for example a currency conversion) adds an enum value, not a column.
 
 Example: the SMS charge after one reprice, with two subscriptions on the plan. Subscription A has a 25% markup. Subscription B negotiated its own rate.
 
-| Price | Owner | Amount | `parent_price_id` | `markup_source_price_id` |
-|---|---|---|---|---|
-| v1 | Plan | $0.010, ended | none | none |
-| v2 | Plan | $0.012 | v1 | none |
-| P1 | Subscription A | $0.0125 | v1 | v1 |
-| P2 | Subscription A | $0.015 | v1 | v2 |
-| O1 | Subscription B | $0.011 | v1 | none |
+| Price | Owner | Amount | `parent_price_id` | `overridden_price_id` | `override_type` |
+|---|---|---|---|---|---|
+| v1 | Plan | $0.010, ended | none | none | none |
+| v2 | Plan | $0.012 | v1 | none | none |
+| P1 | Subscription A | $0.0125 | v1 | v1 | MARKUP |
+| P2 | Subscription A | $0.015 | v1 | v2 | MARKUP |
+| O1 | Subscription B | $0.011 | v1 | none | none |
 
 What reads each column:
 
 | Column | Reader | What it does with it |
 |---|---|---|
 | `parent_price_id` | Plan and add-on price sync | "B has its own SMS price, O1, so skip SMS for B" |
-| `parent_price_id` | Price version history | Lists v1 and v2 as versions of one charge |
-| `parent_price_id` | Stripe price mapping | Finds the Stripe item for P1, P2 or O1 through v1 |
-| `parent_price_id` | Tax code on Zoho invoices | Uses v1's tax code when the subscription price has none |
-| `parent_price_id` | Usage reporting | Works out which plan or add-on a subscription price belongs to |
-| `markup_source_price_id` | Price sync, finding work | "P1 has a source, so it is a marked-up price and not an override: do not skip A" |
-| `markup_source_price_id` | Price sync, ending the old line item | "v1 has ended and P1 was built from v1: end the line item on P1" |
-| `markup_source_price_id` | Price sync, on a re-run | "A price built from v2 exists, P2: write nothing" |
-| `markup_source_price_id` | Markup change | "Rebuild the rate from P2's source, v2, at the new percentage, not from P2" |
+| `parent_price_id` | Price version history, Stripe price mapping, Zoho tax code fallback, usage reporting | The charge a price belongs to |
+| `override_type` | Price sync, finding work | "P1 is a MARKUP price, not an override: do not skip A" (`override_type IS DISTINCT FROM 'MARKUP'` marks an override) |
+| `overridden_price_id` + `override_type` | Price sync, ending the old line item | "v1 has ended and P1 is a MARKUP of v1: end the line item on P1" |
+| `overridden_price_id` + `override_type` | Price sync, on a re-run | "A MARKUP of v2 exists, P2: write nothing" |
+| `overridden_price_id` | Markup change | "Rebuild the rate from v2 at the new percentage, not from P2" |
 
-Why both columns stay:
+Why `parent_price_id` cannot carry the version: from the second version of a charge onward the two values differ on the same row (v1 and v2 on P2), and `parent_price_id` must stay the charge, because Stripe products, version history and the override check read it that way. A type alone (without the version) cannot end the right line item, keep a re-run idempotent, or rebuild a line already on a scheduled later version.
 
-| With only | What breaks |
-|---|---|
-| `parent_price_id` | P1, P2 and O1 all point at v1. Price sync cannot tell A's two prices apart, or tell them from B's override, so A either stays on $0.0125 or gets a second line item. |
-| `markup_source_price_id` on marked-up prices, no `parent_price_id` | The existing readers lose marked-up prices: no Stripe item, no tax code fallback, no plan in usage reports. |
-| `parent_price_id` holding the version on marked-up prices | P2 would point at v2. Stripe product sync takes `parent_price_id` as the charge, so it would create a second Stripe product for SMS. The rule that every price of a charge points at the first version would stop holding for marked-up prices. A flag is still needed: P1, built from v1, looks the same as an override built from v1. So this adds a column too, and `parent_price_id` would mean two things. |
+Both new columns are written once, when a marked-up price is created, and never updated. A line item can be ended, replaced or copied any number of times and the link holds, because it lives on the price the line item points at.
 
-From the second version of a charge onward the two columns hold different values on the same row (v1 and v2 on P2), which is why one column cannot carry both.
-
-`markup_source_price_id` is written once, when a marked-up price is created, and never updated. A line item can be ended, replaced or copied any number of times and the link holds, because it lives on the price the line item points at.
-
-**Migration notes.** Both columns are nullable with no default, so existing rows need no backfill. A partial index on `prices` (tenant, environment, owning subscription, `markup_source_price_id`), limited to published subscription-owned rows that have a source, serves the price sync lookups and is built concurrently in its own migration.
+**Migration notes.** All three columns are nullable with no default, so existing rows need no backfill. No CHECK constraint ties the two price columns together (the repo has none and the ent sync gate does not model one); the service sets them together and only on marked-up prices, and neither is accepted from the API. A partial index on `prices` (tenant, environment, owning subscription, `overridden_price_id`), limited to published subscription-owned rows that have it set, serves the price sync lookups and is built concurrently in its own migration.
 
 ## 10. Cross-cutting concerns
 <!-- erd:pending -->

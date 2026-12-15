@@ -262,15 +262,24 @@ func (Price) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		// The exact price version a subscription's marked-up price was made from. Set only on marked-up
-		// prices, which is how price sync tells them from hand-typed overrides.
-		// parent_price_id cannot hold it: that always points at the first version of the charge, so every
-		// marked-up price of one charge would look the same. Sync needs the version to end the line item
-		// of the version that ended, and to see that the new version already has its marked-up price.
-		field.String("markup_source_price_id").
+		// The exact plan or add-on price version this subscription price's amounts were computed from.
+		// parent_price_id is the charge (its first version); this is the version. Set exactly when
+		// override_type is set: price sync ends the line item of a version that ended, sees that a new
+		// version already has its copy, and a markup change rebuilds the rate from this version.
+		field.String("overridden_price_id").
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
 			}).
+			Optional().
+			Nillable(),
+
+		// How the amounts were computed from overridden_price_id. Null on plan and add-on prices and on
+		// subscription prices set by hand.
+		field.String("override_type").
+			SchemaType(map[string]string{
+				"postgres": "varchar(50)",
+			}).
+			GoType(types.PriceOverrideType("")).
 			Optional().
 			Nillable(),
 
@@ -346,8 +355,8 @@ func (Price) Indexes() []ent.Index {
 		// Scoped to SUBSCRIPTION-scoped published rows to keep the index small.
 		index.Fields("tenant_id", "environment_id", "entity_id", "parent_price_id").
 			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text))")),
-		// Covers the markup-copy probes in the plan-price sync: by (entity_id = sub_id, markup_source_price_id = plan_price_id).
-		index.Fields("tenant_id", "environment_id", "entity_id", "markup_source_price_id").
-			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text) AND (markup_source_price_id IS NOT NULL))")),
+		// Covers the markup-copy probes in the plan-price sync: by (entity_id = sub_id, overridden_price_id = plan_price_id).
+		index.Fields("tenant_id", "environment_id", "entity_id", "overridden_price_id").
+			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text) AND (overridden_price_id IS NOT NULL))")),
 	}
 }

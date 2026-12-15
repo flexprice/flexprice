@@ -232,7 +232,10 @@ func (s *PlanPriceSyncV2Suite) TestSync_ReplacesMarkupCopies() {
 	contractPrice := func(id, subID, source string) {
 		p := *v1
 		p.ID, p.EntityType, p.EntityID = id, types.PRICE_ENTITY_TYPE_SUBSCRIPTION, subID
-		p.ParentPriceID, p.MarkupSourcePriceID, p.EndDate = "price_v1", source, nil
+		p.ParentPriceID, p.OverriddenPriceID, p.EndDate = "price_v1", source, nil
+		if source != "" {
+			p.OverrideType = types.PriceOverrideTypeMarkup
+		}
 		s.Require().NoError(prices.Create(ctx, &p))
 	}
 	contractPrice("copy_v1", "sub_markup", "price_v1")
@@ -258,7 +261,7 @@ func (s *PlanPriceSyncV2Suite) TestSync_ReplacesMarkupCopies() {
 			WithEntityType(types.PRICE_ENTITY_TYPE_SUBSCRIPTION).
 			WithEntityIDs([]string{"sub_markup"}))
 		s.Require().NoError(err)
-		return lo.Filter(all, func(p *price.Price, _ int) bool { return p.MarkupSourcePriceID == "price_v2" })
+		return lo.Filter(all, func(p *price.Price, _ int) bool { return p.OverriddenPriceID == "price_v2" })
 	}
 	copies := copiesOfV2()
 	s.Require().Len(copies, 1)

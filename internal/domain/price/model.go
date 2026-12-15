@@ -136,9 +136,13 @@ type Price struct {
 	// ParentPriceID references the root price (always set for price lineage tracking)
 	ParentPriceID string `db:"parent_price_id" json:"parent_price_id,omitempty"`
 
-	// MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.
-	// Empty on every other price.
-	MarkupSourcePriceID string `db:"markup_source_price_id" json:"markup_source_price_id,omitempty"`
+	// OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
+	// from. Set only when override_type is set.
+	OverriddenPriceID string `db:"overridden_price_id" json:"overridden_price_id,omitempty"`
+
+	// OverrideType is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on
+	// price plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.
+	OverrideType types.PriceOverrideType `db:"override_type" json:"override_type,omitempty"`
 
 	// GroupID references the group this price belongs to
 	GroupID string `db:"group_id" json:"group_id,omitempty"`
@@ -212,7 +216,8 @@ func (p *Price) CopyWith(ctx context.Context, overrides *PriceCloneOverrides) *P
 	} else {
 		out.ParentPriceID = "" // clear so cloned prices do not retain source lineage
 	}
-	out.MarkupSourcePriceID = ""
+	out.OverriddenPriceID = ""
+	out.OverrideType = ""
 	if overrides.GroupID != nil {
 		out.GroupID = lo.FromPtr(overrides.GroupID)
 	}
@@ -568,7 +573,8 @@ func FromEnt(e *ent.Price) *Price {
 		EntityType:             e.EntityType,
 		EntityID:               e.EntityID,
 		ParentPriceID:          lo.FromPtr(e.ParentPriceID),
-		MarkupSourcePriceID:    lo.FromPtr(e.MarkupSourcePriceID),
+		OverriddenPriceID:      lo.FromPtr(e.OverriddenPriceID),
+		OverrideType:           lo.FromPtr(e.OverrideType),
 		GroupID:                lo.FromPtr(e.GroupID),
 		ProductID:              lo.FromPtr(e.ProductID),
 		StartDate:              e.StartDate,
@@ -770,7 +776,7 @@ func (p *Price) HasParentPrice() bool {
 
 // IsMarkedUp reports whether this is a subscription's marked-up price, which price sync replaces.
 func (p *Price) IsMarkedUp() bool {
-	return p.MarkupSourcePriceID != ""
+	return p.OverrideType == types.PriceOverrideTypeMarkup
 }
 
 // GetRootPriceID returns the root price ID for this price
