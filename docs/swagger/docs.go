@@ -1694,7 +1694,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/bank-transactions/imports/{file_sha256}/progress": {

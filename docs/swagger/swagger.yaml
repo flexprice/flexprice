@@ -21806,6 +21806,7 @@ paths:
       summary: Preview a bank statement
       tags:
       - Transactions
+      x-scope: read
   /billing-entities:
     get:
       consumes:

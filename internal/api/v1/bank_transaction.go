@@ -189,6 +189,7 @@ func (h *BankTransactionHandler) ReopenBankTransaction(c *gin.Context) {
 // @Accept multipart/form-data
 // @Produce json
 // @Security ApiKeyAuth
+// @x-scope "read"
 // @Param file formData file true "Statement, CSV or .xlsx, up to 10 MB"
 // @Param mapping formData string false "Column per field, as a JSON object of field to header name"
 // @Param date_order formData string false "day_first or month_first"
