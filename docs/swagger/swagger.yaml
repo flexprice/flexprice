@@ -472,6 +472,10 @@ definitions:
         type: string
       error:
         type: string
+      existing_bank_transaction_id:
+        description: ExistingBankTransactionID is the line an already imported row
+          was imported as.
+        type: string
       idempotency_key:
         description: IdempotencyKey identifies the row's transaction, so the same
           transaction in two files gets the same key.
@@ -9719,6 +9723,12 @@ definitions:
         type: string
       file_sha256:
         type: string
+      headers:
+        description: Headers are the cells of the header row, the values a mapping
+          can name.
+        items:
+          type: string
+        type: array
       line_ids:
         items:
           type: string
@@ -18910,6 +18920,10 @@ definitions:
     - BankTransactionSourceStatementUpload
   types.BankTransactionSplit:
     properties:
+      customer_name:
+        description: CustomerName is the confirmed customer's name when the line was
+          confirmed.
+        type: string
       lines:
         items:
           $ref: '#/definitions/types.BankTransactionSplitLine'
@@ -18922,6 +18936,10 @@ definitions:
       amount:
         type: string
       invoice_id:
+        type: string
+      invoice_number:
+        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
+          a request's value is ignored.
         type: string
     required:
     - invoice_id

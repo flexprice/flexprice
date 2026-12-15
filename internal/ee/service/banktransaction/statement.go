@@ -634,7 +634,7 @@ func (p *statementParser) validate(headers []string, mapping types.StatementMapp
 	if missing := mapping.MissingColumns(); len(missing) > 0 {
 		return ierr.NewErrorf("mapping is missing %v", missing).
 			WithHint("Map the date, narration and credit (or signed amount) columns before importing").
-			WithReportableDetails(map[string]any{"missing_columns": missing}).
+			WithReportableDetails(map[string]any{"missing_columns": missing, "headers": headers}).
 			Mark(ierr.ErrValidation)
 	}
 	return nil

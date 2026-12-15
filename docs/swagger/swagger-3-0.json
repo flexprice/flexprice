@@ -23163,6 +23163,10 @@
           "error": {
             "type": "string"
           },
+          "existing_bank_transaction_id": {
+            "type": "string",
+            "description": "ExistingBankTransactionID is the line an already imported row was imported as."
+          },
           "idempotency_key": {
             "type": "string",
             "description": "IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key."
@@ -35517,6 +35521,13 @@
           "file_sha256": {
             "type": "string"
           },
+          "headers": {
+            "type": "array",
+            "description": "Headers are the cells of the header row, the values a mapping can name.",
+            "items": {
+              "type": "string"
+            }
+          },
           "line_ids": {
             "type": "array",
             "items": {
@@ -47831,6 +47842,10 @@
       "types.BankTransactionSplit": {
         "type": "object",
         "properties": {
+          "customer_name": {
+            "type": "string",
+            "description": "CustomerName is the confirmed customer's name when the line was confirmed."
+          },
           "lines": {
             "type": "array",
             "items": {
@@ -47854,6 +47869,10 @@
           },
           "invoice_id": {
             "type": "string"
+          },
+          "invoice_number": {
+            "type": "string",
+            "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored."
           }
         },
         "x-speakeasy-name-override": "BankTransactionSplitLine"

@@ -41,7 +41,9 @@ type StatementRow struct {
 	TransactionID string `json:"transaction_id,omitempty"`
 	// IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
-	Error          string `json:"error,omitempty"`
+	// ExistingBankTransactionID is the line an already imported row was imported as.
+	ExistingBankTransactionID string `json:"existing_bank_transaction_id,omitempty"`
+	Error                     string `json:"error,omitempty"`
 }
 
 // RawRow is one row of a sheet as text, with its zero-based position in the sheet (blank rows counted).
@@ -79,11 +81,13 @@ func (r *StatementImportRequest) Validate() error {
 
 // StatementImport is what reading a statement file found, and after an import the lines it wrote.
 type StatementImport struct {
-	FileName   string                   `json:"file_name"`
-	FileSHA256 string                   `json:"file_sha256"`
-	Mapping    types.StatementMapping   `json:"mapping"`
-	DateOrder  types.StatementDateOrder `json:"date_order"`
-	Account    DetectedBankAccount      `json:"account"`
+	FileName   string `json:"file_name"`
+	FileSHA256 string `json:"file_sha256"`
+	// Headers are the cells of the header row, the values a mapping can name.
+	Headers   []string                 `json:"headers"`
+	Mapping   types.StatementMapping   `json:"mapping"`
+	DateOrder types.StatementDateOrder `json:"date_order"`
+	Account   DetectedBankAccount      `json:"account"`
 	// DetectedCurrency is the currency the title block names ("Currency: INR"); rows with none of their own take it.
 	DetectedCurrency string                           `json:"detected_currency,omitempty"`
 	Rows             []StatementRow                   `json:"rows"`

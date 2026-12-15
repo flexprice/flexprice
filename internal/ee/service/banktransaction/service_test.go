@@ -1,8 +1,10 @@
 package banktransaction
 
 import (
+	"strings"
 	"testing"
 
+	cockroacherrors "github.com/cockroachdb/errors"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -77,6 +79,18 @@ func (s *BankTransactionServiceSuite) TestImportStatement() {
 	again, err := s.svc.ImportStatement(ctx, s.upload("nov-1-again.csv", nov1))
 	s.Require().NoError(err)
 	s.Empty(again.LineIDs)
+	// An already imported row names the line it was imported as.
+	byKey := lo.SliceToMap(first.Rows, func(r bankline.StatementRow) (string, int) { return r.IdempotencyKey, r.Index })
+	for _, r := range again.Rows {
+		if r.Status != types.StatementRowStatusAlreadyImported {
+			s.Empty(r.ExistingBankTransactionID)
+			continue
+		}
+		existing, err := s.GetStores().BankTransactionRepo.Get(ctx, r.ExistingBankTransactionID)
+		s.Require().NoError(err)
+		s.Equal(r.IdempotencyKey, existing.IdempotencyKey)
+		s.Contains(byKey, r.IdempotencyKey)
+	}
 	s.Equal(first.Counts[types.StatementRowStatusNew], again.Counts[types.StatementRowStatusAlreadyImported])
 
 	overlap, err := s.svc.ImportStatement(ctx, s.upload("nov-2.csv", nov2))
@@ -151,6 +165,7 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_RequestChoices() {
 		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderMonthFirst, Currency: "EUR",
 	})
 	s.Require().NoError(err)
+	s.Equal([]string{"Date", "Description", "Credit"}, got.Headers)
 	s.Equal(types.StatementDateOrderMonthFirst, got.DateOrder)
 	s.Empty(got.DetectedCurrency)
 	s.Require().Len(got.Rows, 1)
@@ -163,6 +178,17 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_RequestChoices() {
 	s.Require().NoError(err)
 	s.Equal("inr", got.DetectedCurrency)
 	s.Equal([]string{"inr", "usd"}, lo.Map(got.Rows, func(r bankline.StatementRow, _ int) string { return r.Currency }))
+}
+
+// A file whose columns cannot be mapped is refused with its header row, so the console can offer the mapping.
+func (s *BankTransactionServiceSuite) TestPreviewImport_MissingColumnsNamesHeaders() {
+	_, err := s.svc.PreviewImport(s.GetContext(), &bankline.StatementImportRequest{FileName: "a.csv", Data: []byte("Posted,Memo,In\n04/05/2026,WIRE HOOLI,100.00\n")})
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	var payloads []string
+	for _, d := range cockroacherrors.GetAllSafeDetails(err) {
+		payloads = append(payloads, d.SafeDetails...)
+	}
+	s.Contains(strings.Join(payloads, " "), `"headers":["Posted","Memo","In"]`)
 }
 
 func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransaction, []*invoice.Invoice) {
@@ -182,6 +208,7 @@ func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransact
 		{"inv_other", "cust_other", "usd", types.InvoiceStatusFinalized},
 	} {
 		i := &invoice.Invoice{ID: inv.id, CustomerID: inv.customerID, Currency: inv.currency, InvoiceType: types.InvoiceTypeOneOff,
+			InvoiceNumber: lo.ToPtr(strings.ToUpper(strings.ReplaceAll(inv.id, "_", "-"))),
 			InvoiceStatus: inv.status, PaymentStatus: types.PaymentStatusPending, AmountDue: decimal.NewFromInt(100),
 			AmountRemaining: decimal.NewFromInt(100), BaseModel: base}
 		s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, i))
@@ -209,6 +236,12 @@ func (s *BankTransactionServiceSuite) TestConfirm() {
 	s.Equal(types.BankTransactionStatusConfirmed, got.ReconciliationStatus)
 	s.Equal("cust_acme", lo.FromPtr(got.CustomerID))
 	s.True(decimal.NewFromInt(90).Equal(got.Split.UnappliedAmount), got.Split.UnappliedAmount.String())
+	s.Equal("Acme", got.Split.CustomerName)
+	s.Equal([]string{"INV-B", "INV-A"}, lo.Map(got.Split.Lines, func(l types.BankTransactionSplitLine, _ int) string { return l.InvoiceNumber }))
+	s.Empty(split[0].InvoiceNumber, "the request's lines are left as sent")
+	stored, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
+	s.Require().NoError(err)
+	s.Equal(got.Split, stored.Split)
 	s.NotNil(got.ConfirmedAt)
 
 	payments, err := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr(line.ID)})

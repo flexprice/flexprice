@@ -21041,6 +21041,10 @@ const docTemplate = `{
                 "error": {
                     "type": "string"
                 },
+                "existing_bank_transaction_id": {
+                    "description": "ExistingBankTransactionID is the line an already imported row was imported as.",
+                    "type": "string"
+                },
                 "idempotency_key": {
                     "description": "IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key.",
                     "type": "string"
@@ -33943,6 +33947,13 @@ const docTemplate = `{
                 "file_sha256": {
                     "type": "string"
                 },
+                "headers": {
+                    "description": "Headers are the cells of the header row, the values a mapping can name.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "line_ids": {
                     "type": "array",
                     "items": {
@@ -46402,6 +46413,10 @@ const docTemplate = `{
         "types.BankTransactionSplit": {
             "type": "object",
             "properties": {
+                "customer_name": {
+                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
+                    "type": "string"
+                },
                 "lines": {
                     "type": "array",
                     "items": {
@@ -46423,6 +46438,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
                     "type": "string"
                 }
             }

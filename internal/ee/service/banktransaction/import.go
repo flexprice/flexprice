@@ -78,6 +78,7 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 	imp := &bankline.StatementImport{
 		FileName:         req.FileName,
 		FileSHA256:       hex.EncodeToString(sum[:]),
+		Headers:          table.headers,
 		Mapping:          mapping,
 		DateOrder:        dateOrder,
 		Account:          s.parser.detectBankAccount(table, mapping, req.FileName),
@@ -92,7 +93,7 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 	newKeys := lo.FilterMap(imp.Rows, func(r bankline.StatementRow, _ int) (string, bool) {
 		return r.IdempotencyKey, r.Status == types.StatementRowStatusNew
 	})
-	imported := map[string]bool{}
+	imported := map[string]string{}
 	for _, keys := range lo.Chunk(newKeys, importLookupBatch) {
 		existing, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
 			QueryFilter: types.NewNoLimitQueryFilter(), IdempotencyKeys: keys,
@@ -101,12 +102,13 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 			return nil, err
 		}
 		for _, line := range existing {
-			imported[line.IdempotencyKey] = true
+			imported[line.IdempotencyKey] = line.ID
 		}
 	}
 	for i := range imp.Rows {
-		if imp.Rows[i].Status == types.StatementRowStatusNew && imported[imp.Rows[i].IdempotencyKey] {
+		if id, ok := imported[imp.Rows[i].IdempotencyKey]; ok && imp.Rows[i].Status == types.StatementRowStatusNew {
 			imp.Rows[i].Status = types.StatementRowStatusAlreadyImported
+			imp.Rows[i].ExistingBankTransactionID = id
 		}
 		imp.Counts[imp.Rows[i].Status]++
 	}

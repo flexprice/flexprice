@@ -48,12 +48,16 @@ func (s BankTransactionStatus) Validate() error {
 type BankTransactionSplit struct {
 	Lines           []BankTransactionSplitLine `json:"lines"`
 	UnappliedAmount decimal.Decimal            `json:"unapplied_amount" swaggertype:"string"`
+	// CustomerName is the confirmed customer's name when the line was confirmed.
+	CustomerName string `json:"customer_name,omitempty"`
 }
 
 // BankTransactionSplitLine is an amount to one invoice.
 type BankTransactionSplitLine struct {
 	InvoiceID string          `json:"invoice_id" validate:"required"`
 	Amount    decimal.Decimal `json:"amount" swaggertype:"string"`
+	// InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.
+	InvoiceNumber string `json:"invoice_number,omitempty"`
 }
 
 // Total is what the split places: the invoice lines and the unapplied amount.
