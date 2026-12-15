@@ -253,7 +253,11 @@ func (h *Handler) handlePaymentLifecycle(ctx context.Context, payment *moyasar.M
 			"moyasar_payment_id", payment.ID,
 			"error", err,
 		)
-		return nil
+		// A terminal payment cannot transition to SUCCEEDED on redelivery.
+		if ierr.IsValidation(err) {
+			return nil
+		}
+		return err
 	}
 
 	// Only the webhook that moved the payment to SUCCEEDED records the attempt.

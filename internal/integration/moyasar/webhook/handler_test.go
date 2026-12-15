@@ -103,6 +103,7 @@ type fakePaymentService struct {
 	interfaces.PaymentService
 	payment     *dto.PaymentResponse
 	updateCalls []dto.UpdatePaymentRequest
+	updateErr   error
 }
 
 func (s *fakePaymentService) GetPayment(_ context.Context, _ dto.GetPaymentRequest) (*dto.PaymentResponse, error) {
@@ -115,7 +116,7 @@ func (s *fakePaymentService) RecordAttempt(_ context.Context, _ string, _ dto.Re
 
 func (s *fakePaymentService) UpdatePayment(_ context.Context, _ string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
 	s.updateCalls = append(s.updateCalls, req)
-	return s.payment, nil
+	return s.payment, s.updateErr
 }
 
 type fakeInvoiceService struct {
@@ -158,6 +159,43 @@ func (c *fakeMoyasarClient) RefundPayment(_ context.Context, paymentID string, _
 		return nil, c.refundErr
 	}
 	return &moyasar.RefundPaymentResponse{}, nil
+}
+
+func TestHandlePaymentPaid_RetryAfterUpdateFailure(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_test"), "env_test")
+	paymentSvc := &fakePaymentService{payment: &dto.PaymentResponse{
+		ID:              "pay_flex_001",
+		Amount:          decimal.NewFromInt(1),
+		Currency:        "SAR",
+		PaymentStatus:   types.PaymentStatusPending,
+		DestinationType: types.PaymentDestinationTypeCustomer,
+	}}
+	client := &fakeMoyasarClient{}
+	lifecycle := payments.NewPaymentLifecycle(paymentSvc, nil, logger.NewNoopLogger())
+	h := NewHandler(client, nil, nil, nil, lifecycle, logger.NewNoopLogger())
+	payment := &moyasar.MoyasarPayment{
+		ID:       "moy_001",
+		Status:   "paid",
+		Amount:   100,
+		Currency: "SAR",
+		Metadata: map[string]string{"flexprice_payment_id": paymentSvc.payment.ID},
+	}
+	deliver := func() error {
+		return h.handlePaymentPaid(ctx, payment, "env_test", &ServiceDependencies{PaymentService: paymentSvc})
+	}
+
+	paymentSvc.updateErr = errors.New("lock timeout")
+	require.Error(t, deliver())
+	require.Empty(t, client.voided)
+	require.Empty(t, client.refunded)
+
+	paymentSvc.updateErr = nil
+	require.NoError(t, deliver())
+	require.Equal(t, []string{payment.ID}, client.voided)
+
+	paymentSvc.payment.PaymentStatus = types.PaymentStatusVoided
+	require.NoError(t, deliver())
+	require.Equal(t, []string{payment.ID}, client.voided)
 }
 
 func TestHandlePaymentPaid_AmountCheck(t *testing.T) {
