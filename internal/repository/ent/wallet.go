@@ -114,12 +114,8 @@ func (r *walletRepository) GetWalletByID(ctx context.Context, id string) (*walle
 	})
 	defer FinishSpan(span)
 
-	// Skip cache inside transactions.
-	inTx := r.client.TxFromContext(ctx) != nil
-	if !inTx {
-		if cachedWallet := r.GetCache(ctx, id); cachedWallet != nil {
-			return cachedWallet, nil
-		}
+	if cachedWallet := r.GetCache(ctx, id); cachedWallet != nil {
+		return cachedWallet, nil
 	}
 
 	client := r.client.Reader(ctx)
@@ -152,9 +148,7 @@ func (r *walletRepository) GetWalletByID(ctx context.Context, id string) (*walle
 	}
 
 	walletData := walletdomain.FromEnt(w)
-	if !inTx {
-		r.SetCache(ctx, walletData)
-	}
+	r.SetCache(ctx, walletData)
 	return walletData, nil
 }
 
@@ -532,7 +526,7 @@ func (r *walletRepository) UpdateWalletBalance(ctx context.Context, walletID str
 			}).
 			Mark(ierr.ErrDatabase)
 	}
-	afterCommit(ctx, func() { r.DeleteCache(ctx, walletID) })
+	r.DeleteCache(ctx, walletID)
 	return nil
 }
 
@@ -1137,6 +1131,9 @@ func (r *walletRepository) UpdateWallet(ctx context.Context, id string, w *walle
 }
 
 func (r *walletRepository) SetCache(ctx context.Context, wallet *walletdomain.Wallet) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "wallet", "set", map[string]interface{}{
 		"wallet_id": wallet.ID,
 	})
@@ -1147,6 +1144,9 @@ func (r *walletRepository) SetCache(ctx context.Context, wallet *walletdomain.Wa
 }
 
 func (r *walletRepository) GetCache(ctx context.Context, id string) *walletdomain.Wallet {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "wallet", "get", map[string]interface{}{
 		"wallet_id": id,
 	})
@@ -1165,13 +1165,15 @@ func (r *walletRepository) GetCache(ctx context.Context, id string) *walletdomai
 }
 
 func (r *walletRepository) DeleteCache(ctx context.Context, walletID string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "wallet", "delete", map[string]interface{}{
-		"wallet_id": walletID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixWallet, walletID)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "wallet", "delete", map[string]interface{}{
+			"wallet_id": walletID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }
 
 func (r *walletRepository) GetWalletsByFilter(ctx context.Context, filter *types.WalletFilter) ([]*walletdomain.Wallet, error) {

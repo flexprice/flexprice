@@ -741,6 +741,9 @@ func (o AddonAssociationQueryOptions) GetFieldResolver(st string) (string, error
 }
 
 func (r *addonAssociationRepository) SetCache(ctx context.Context, addonAssociation *domainAddonAssociation.AddonAssociation) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "addon_association", "set", map[string]interface{}{
 		"addon_association_id": addonAssociation.ID,
 	})
@@ -751,6 +754,9 @@ func (r *addonAssociationRepository) SetCache(ctx context.Context, addonAssociat
 }
 
 func (r *addonAssociationRepository) GetCache(ctx context.Context, id string) *domainAddonAssociation.AddonAssociation {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "addon_association", "get", map[string]interface{}{
 		"addon_association_id": id,
 	})
@@ -769,11 +775,13 @@ func (r *addonAssociationRepository) GetCache(ctx context.Context, id string) *d
 }
 
 func (r *addonAssociationRepository) DeleteCache(ctx context.Context, addonAssociationID string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "addon_association", "delete", map[string]interface{}{
-		"addon_association_id": addonAssociationID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixAddonAssociation, addonAssociationID)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "addon_association", "delete", map[string]interface{}{
+			"addon_association_id": addonAssociationID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

@@ -243,6 +243,9 @@ func (r *groupRepository) Delete(ctx context.Context, id string) error {
 }
 
 func (r *groupRepository) SetCache(ctx context.Context, grp *domainGroup.Group) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "group", "set", map[string]interface{}{
 		"group_id": grp.ID,
 	})
@@ -253,6 +256,9 @@ func (r *groupRepository) SetCache(ctx context.Context, grp *domainGroup.Group) 
 }
 
 func (r *groupRepository) GetCache(ctx context.Context, id string) *domainGroup.Group {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "group", "get", map[string]interface{}{
 		"group_id": id,
 	})
@@ -271,13 +277,15 @@ func (r *groupRepository) GetCache(ctx context.Context, id string) *domainGroup.
 }
 
 func (r *groupRepository) DeleteCache(ctx context.Context, id string) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "group", "delete", map[string]interface{}{
-		"group_id": id,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixGroup, id)
-	r.cache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "group", "delete", map[string]interface{}{
+			"group_id": id,
+		})
+		defer cache.FinishSpan(span)
+
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }
 
 func (r *groupRepository) toDomainGroup(entGroup *ent.Group) *domainGroup.Group {

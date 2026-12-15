@@ -307,7 +307,7 @@ func (r *entityIntegrationMappingRepository) Update(ctx context.Context, mapping
 			Mark(ierr.ErrInternal)
 	}
 
-	r.SetCache(ctx, mapping)
+	r.DeleteCache(ctx, mapping)
 	return nil
 }
 
@@ -495,6 +495,9 @@ func (o EntityIntegrationMappingQueryOptions) applyEntityQueryOptions(_ context.
 // Cache operations
 
 func (r *entityIntegrationMappingRepository) SetCache(ctx context.Context, mapping *domainEntityIntegrationMapping.EntityIntegrationMapping) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "entity_integration_mapping", "set", map[string]interface{}{
 		"mapping_id": mapping.ID,
 	})
@@ -505,6 +508,9 @@ func (r *entityIntegrationMappingRepository) SetCache(ctx context.Context, mappi
 }
 
 func (r *entityIntegrationMappingRepository) GetCache(ctx context.Context, id string) *domainEntityIntegrationMapping.EntityIntegrationMapping {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "entity_integration_mapping", "get", map[string]interface{}{
 		"key": id,
 	})
@@ -523,11 +529,14 @@ func (r *entityIntegrationMappingRepository) GetCache(ctx context.Context, id st
 }
 
 func (r *entityIntegrationMappingRepository) DeleteCache(ctx context.Context, mapping *domainEntityIntegrationMapping.EntityIntegrationMapping) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "entity_integration_mapping", "delete", map[string]interface{}{
-		"mapping_id": mapping.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := mapping.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixEntityIntegrationMapping, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "entity_integration_mapping", "delete", map[string]interface{}{
+			"mapping_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixEntityIntegrationMapping, mapping.ID)
-	r.redisCache.Delete(ctx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

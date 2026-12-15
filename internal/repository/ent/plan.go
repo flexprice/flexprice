@@ -560,6 +560,9 @@ func (o PlanQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.Pl
 }
 
 func (r *planRepository) SetCache(ctx context.Context, plan *domainPlan.Plan) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "plan", "set", map[string]interface{}{
 		"plan_id": plan.ID,
 	})
@@ -570,6 +573,9 @@ func (r *planRepository) SetCache(ctx context.Context, plan *domainPlan.Plan) {
 }
 
 func (r *planRepository) GetCache(ctx context.Context, id string) *domainPlan.Plan {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "plan", "get", map[string]interface{}{
 		"plan_id": id,
 	})
@@ -588,11 +594,14 @@ func (r *planRepository) GetCache(ctx context.Context, id string) *domainPlan.Pl
 }
 
 func (r *planRepository) DeleteCache(ctx context.Context, plan *domainPlan.Plan) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "plan", "delete", map[string]interface{}{
-		"plan_id": plan.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := plan.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixPlan, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "plan", "delete", map[string]interface{}{
+			"plan_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixPlan, plan.ID)
-	r.cache.Delete(ctx, cacheKey)
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }

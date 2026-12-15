@@ -258,7 +258,7 @@ func (r *userRepository) Delete(ctx context.Context, id string) error {
 	}
 
 	SetSpanSuccess(span)
-	afterCommit(ctx, func() { r.DeleteCache(ctx, id) })
+	r.DeleteCache(ctx, id)
 	return nil
 }
 
@@ -472,6 +472,9 @@ func (r *userRepository) ListByFilter(ctx context.Context, filter *types.UserFil
 // Users are scoped to a tenant (not to an environment), so the cache key is
 // keyed by tenant + user ID only, mirroring the GetByID query filter.
 func (r *userRepository) SetCache(ctx context.Context, user *domainUser.User) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "user", "set", map[string]interface{}{
 		"user_id": user.ID,
 	})
@@ -482,6 +485,9 @@ func (r *userRepository) SetCache(ctx context.Context, user *domainUser.User) {
 }
 
 func (r *userRepository) GetCache(ctx context.Context, id string) *domainUser.User {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "user", "get", map[string]interface{}{
 		"user_id": id,
 	})
@@ -500,11 +506,13 @@ func (r *userRepository) GetCache(ctx context.Context, id string) *domainUser.Us
 }
 
 func (r *userRepository) DeleteCache(ctx context.Context, id string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "user", "delete", map[string]interface{}{
-		"user_id": id,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(nil, cache.PrefixUser, types.GetTenantID(ctx), id)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "user", "delete", map[string]interface{}{
+			"user_id": id,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

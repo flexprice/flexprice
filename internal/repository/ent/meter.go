@@ -234,6 +234,10 @@ func (r *meterRepository) List(ctx context.Context, filter *types.MeterFilter) (
 // GetMatchingMetersByEventName fetches published meters for the event name using the in-memory cache first.
 func (r *meterRepository) GetMatchingMetersByEventName(ctx context.Context, eventName string) ([]*domainMeter.Meter, error) {
 	eventName = strings.TrimSpace(eventName)
+	if inTransaction(ctx, r.client) {
+		return r.listPublishedMetersByEventName(ctx, eventName)
+	}
+
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixMeter, "event_name", eventName)
 
 	if cached, found := r.cache.ForceCacheGet(ctx, cacheKey); found {
@@ -248,11 +252,7 @@ func (r *meterRepository) GetMatchingMetersByEventName(ctx context.Context, even
 		r.cache.ForceCacheDelete(ctx, cacheKey)
 	}
 
-	filter := types.NewNoLimitMeterFilter()
-	filter.EventName = eventName
-	filter.Status = lo.ToPtr(types.StatusPublished)
-
-	meters, err := r.List(ctx, filter)
+	meters, err := r.listPublishedMetersByEventName(ctx, eventName)
 	if err != nil {
 		return nil, err
 	}
@@ -260,6 +260,13 @@ func (r *meterRepository) GetMatchingMetersByEventName(ctx context.Context, even
 		r.cache.ForceCacheSet(ctx, cacheKey, meters, matchingMetersByEventNameCacheTTL)
 	}
 	return meters, nil
+}
+
+func (r *meterRepository) listPublishedMetersByEventName(ctx context.Context, eventName string) ([]*domainMeter.Meter, error) {
+	filter := types.NewNoLimitMeterFilter()
+	filter.EventName = eventName
+	filter.Status = lo.ToPtr(types.StatusPublished)
+	return r.List(ctx, filter)
 }
 
 func (r *meterRepository) ListAll(ctx context.Context, filter *types.MeterFilter) ([]*domainMeter.Meter, error) {
@@ -485,6 +492,9 @@ func (o MeterQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.M
 }
 
 func (r *meterRepository) SetCache(ctx context.Context, meter *domainMeter.Meter) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "meter", "set", map[string]interface{}{
 		"meter_id": meter.ID,
 	})
@@ -495,6 +505,9 @@ func (r *meterRepository) SetCache(ctx context.Context, meter *domainMeter.Meter
 }
 
 func (r *meterRepository) GetCache(ctx context.Context, id string) *domainMeter.Meter {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "meter", "get", map[string]interface{}{
 		"meter_id": id,
 	})
@@ -513,11 +526,13 @@ func (r *meterRepository) GetCache(ctx context.Context, id string) *domainMeter.
 }
 
 func (r *meterRepository) DeleteCache(ctx context.Context, meterID string) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "meter", "delete", map[string]interface{}{
-		"meter_id": meterID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixMeter, meterID)
-	r.cache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "meter", "delete", map[string]interface{}{
+			"meter_id": meterID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }

@@ -298,6 +298,9 @@ func (r *taxAssociationRepository) Count(ctx context.Context, filter *types.TaxA
 
 // Cache operations
 func (r *taxAssociationRepository) SetCache(ctx context.Context, t *domainTaxConfig.TaxAssociation) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "taxassociation", "set", map[string]interface{}{
 		"tax_association_id": t.ID,
 	})
@@ -308,6 +311,9 @@ func (r *taxAssociationRepository) SetCache(ctx context.Context, t *domainTaxCon
 }
 
 func (r *taxAssociationRepository) GetCache(ctx context.Context, id string) *domainTaxConfig.TaxAssociation {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "taxassociation", "get", map[string]interface{}{
 		"tax_association_id": id,
 	})
@@ -326,13 +332,16 @@ func (r *taxAssociationRepository) GetCache(ctx context.Context, id string) *dom
 }
 
 func (r *taxAssociationRepository) DeleteCache(ctx context.Context, t *domainTaxConfig.TaxAssociation) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "taxassociation", "delete", map[string]interface{}{
-		"tax_association_id": t.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := t.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixTaxAssociation, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "taxassociation", "delete", map[string]interface{}{
+			"tax_association_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTaxAssociation, t.ID)
-	r.redisCache.Delete(ctx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }
 
 type TaxAssociationQuery = *ent.TaxAssociationQuery

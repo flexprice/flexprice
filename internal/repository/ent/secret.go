@@ -374,11 +374,9 @@ func (r *secretRepository) RevokeByUserID(ctx context.Context, userID string) ([
 
 // invalidateCache evicts the secrets once the surrounding transaction commits.
 func (r *secretRepository) invalidateCache(ctx context.Context, secrets []*domainSecret.Secret) {
-	afterCommit(ctx, func() {
-		for _, s := range secrets {
-			r.DeleteCache(ctx, s.Value)
-		}
-	})
+	for _, s := range secrets {
+		r.DeleteCache(ctx, s.Value)
+	}
 }
 
 type SecretQuery = *ent.SecretQuery
@@ -486,6 +484,9 @@ func (o SecretQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.
 }
 
 func (r *secretRepository) SetCache(ctx context.Context, secret *domainSecret.Secret) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "secret", "set", map[string]interface{}{
 		"secret_id": secret.ID,
 	})
@@ -495,6 +496,9 @@ func (r *secretRepository) SetCache(ctx context.Context, secret *domainSecret.Se
 }
 
 func (r *secretRepository) GetCache(ctx context.Context, key string) *domainSecret.Secret {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "secret", "get", nil)
 	defer cache.FinishSpan(span)
 	cacheKey := secretCacheKey(key)
@@ -510,11 +514,13 @@ func (r *secretRepository) GetCache(ctx context.Context, key string) *domainSecr
 }
 
 func (r *secretRepository) DeleteCache(ctx context.Context, key string) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "secret", "delete", nil)
-	defer cache.FinishSpan(span)
-
 	cacheKey := secretCacheKey(key)
-	r.cache.ForceCacheDelete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "secret", "delete", nil)
+		defer cache.FinishSpan(span)
+
+		r.cache.ForceCacheDelete(spanCtx, cacheKey)
+	})
 }
 
 // Auth lookup runs without tenant.

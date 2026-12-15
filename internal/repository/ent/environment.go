@@ -260,6 +260,9 @@ func (r *environmentRepository) CountByType(ctx context.Context, envType types.E
 // Environments are scoped to a tenant (not to an environment), so the cache key
 // is keyed by tenant + environment ID only, mirroring the Get query filter.
 func (r *environmentRepository) SetCache(ctx context.Context, env *domainEnvironment.Environment) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "environment", "set", map[string]interface{}{
 		"environment_id": env.ID,
 	})
@@ -270,6 +273,9 @@ func (r *environmentRepository) SetCache(ctx context.Context, env *domainEnviron
 }
 
 func (r *environmentRepository) GetCache(ctx context.Context, id string) *domainEnvironment.Environment {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "environment", "get", map[string]interface{}{
 		"environment_id": id,
 	})
@@ -288,11 +294,13 @@ func (r *environmentRepository) GetCache(ctx context.Context, id string) *domain
 }
 
 func (r *environmentRepository) DeleteCache(ctx context.Context, id string) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "environment", "delete", map[string]interface{}{
-		"environment_id": id,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixEnvironment, types.GetTenantID(ctx), id)
-	r.cache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "environment", "delete", map[string]interface{}{
+			"environment_id": id,
+		})
+		defer cache.FinishSpan(span)
+
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }

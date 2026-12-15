@@ -494,6 +494,9 @@ func (r *couponAssociationRepository) Count(ctx context.Context, filter *types.C
 }
 
 func (r *couponAssociationRepository) SetCache(ctx context.Context, association *domainCouponAssociation.CouponAssociation) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon_association", "set", map[string]interface{}{
 		"association_id": association.ID,
 	})
@@ -504,6 +507,9 @@ func (r *couponAssociationRepository) SetCache(ctx context.Context, association 
 }
 
 func (r *couponAssociationRepository) GetCache(ctx context.Context, id string) *domainCouponAssociation.CouponAssociation {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon_association", "get", map[string]interface{}{
 		"association_id": id,
 	})
@@ -522,11 +528,13 @@ func (r *couponAssociationRepository) GetCache(ctx context.Context, id string) *
 }
 
 func (r *couponAssociationRepository) DeleteCache(ctx context.Context, associationID string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon_association", "delete", map[string]interface{}{
-		"association_id": associationID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixCouponAssociation, associationID)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "coupon_association", "delete", map[string]interface{}{
+			"association_id": associationID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

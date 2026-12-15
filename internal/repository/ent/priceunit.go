@@ -487,6 +487,9 @@ func (o PriceUnitQueryOptions) applyEntityQueryOptions(ctx context.Context, f *t
 }
 
 func (r *priceUnitRepository) SetCache(ctx context.Context, priceUnit *domainPriceUnit.PriceUnit) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "price_unit", "set", map[string]interface{}{
 		"price_unit_id": priceUnit.ID,
 	})
@@ -497,6 +500,9 @@ func (r *priceUnitRepository) SetCache(ctx context.Context, priceUnit *domainPri
 }
 
 func (r *priceUnitRepository) GetCache(ctx context.Context, id string) *domainPriceUnit.PriceUnit {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "price_unit", "get", map[string]interface{}{
 		"price_unit_id": id,
 	})
@@ -515,11 +521,14 @@ func (r *priceUnitRepository) GetCache(ctx context.Context, id string) *domainPr
 }
 
 func (r *priceUnitRepository) DeleteCache(ctx context.Context, priceUnit *domainPriceUnit.PriceUnit) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "price_unit", "delete", map[string]interface{}{
-		"price_unit_id": priceUnit.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := priceUnit.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixPriceUnit, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "price_unit", "delete", map[string]interface{}{
+			"price_unit_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixPriceUnit, priceUnit.ID)
-	r.cache.Delete(ctx, cacheKey)
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }

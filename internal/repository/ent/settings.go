@@ -411,6 +411,9 @@ func notFoundSettingErr(key types.SettingKey) error {
 }
 
 func (r *settingsRepository) SetCache(ctx context.Context, setting *domainSettings.Setting) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "settings", "set", map[string]interface{}{
 		"setting_id": setting.ID,
 		"key":        setting.Key,
@@ -422,6 +425,9 @@ func (r *settingsRepository) SetCache(ctx context.Context, setting *domainSettin
 }
 
 func (r *settingsRepository) GetCache(ctx context.Context, id string) *domainSettings.Setting {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "settings", "get", map[string]interface{}{
 		"key": id,
 	})
@@ -440,14 +446,18 @@ func (r *settingsRepository) GetCache(ctx context.Context, id string) *domainSet
 }
 
 func (r *settingsRepository) DeleteCache(ctx context.Context, setting *domainSettings.Setting) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "settings", "delete", map[string]interface{}{
-		"setting_id": setting.ID,
-		"key":        setting.Key,
-	})
-	defer cache.FinishSpan(span)
+	id := setting.ID
+	key := setting.Key
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixSettings, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "settings", "delete", map[string]interface{}{
+			"setting_id": id,
+			"key":        key,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixSettings, setting.ID)
-	r.cache.Delete(ctx, cacheKey)
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }
 
 // settingNotFoundSentinel marks a negative cache hit — the row is
@@ -468,6 +478,9 @@ func settingsByKeyCacheKey(tenantID, envID string, key types.SettingKey) string 
 // negative-hit sentinel was stored and the caller should short-circuit
 // with ErrNotFound. setting=nil && notFound=false is a plain cache miss.
 func (r *settingsRepository) GetCacheByKey(ctx context.Context, key types.SettingKey, envID string) (*domainSettings.Setting, bool) {
+	if inTransaction(ctx, r.client) {
+		return nil, false
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "settings", "get_by_key", map[string]interface{}{
 		"key": key,
 	})
@@ -489,6 +502,9 @@ func (r *settingsRepository) GetCacheByKey(ctx context.Context, key types.Settin
 }
 
 func (r *settingsRepository) SetCacheByKey(ctx context.Context, key types.SettingKey, envID string, setting *domainSettings.Setting) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "settings", "set_by_key", map[string]interface{}{
 		"key": key,
 	})
@@ -503,6 +519,9 @@ func (r *settingsRepository) SetCacheByKey(ctx context.Context, key types.Settin
 // without a DB round-trip until either the TTL expires or a Create /
 // Update / Delete invalidates via DeleteCacheByKey.
 func (r *settingsRepository) SetCacheByKeyNotFound(ctx context.Context, key types.SettingKey, envID string) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "settings", "set_by_key_not_found", map[string]interface{}{
 		"key": key,
 	})
@@ -513,13 +532,15 @@ func (r *settingsRepository) SetCacheByKeyNotFound(ctx context.Context, key type
 }
 
 func (r *settingsRepository) DeleteCacheByKey(ctx context.Context, key types.SettingKey, envID string) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "settings", "delete_by_key", map[string]interface{}{
-		"key": key,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := settingsByKeyCacheKey(types.GetTenantID(ctx), envID, key)
-	r.cache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "settings", "delete_by_key", map[string]interface{}{
+			"key": key,
+		})
+		defer cache.FinishSpan(span)
+
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }
 
 func (r *settingsRepository) ListByEnvironment(ctx context.Context) ([]*domainSettings.Setting, error) {

@@ -512,6 +512,9 @@ func (o TaxRateQueryOptions) applyEntityQueryOptions(_ context.Context, f *types
 
 // caching
 func (r *taxrateRepository) SetCache(ctx context.Context, taxrate *domainTaxRate.TaxRate) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "taxrate", "set", map[string]interface{}{
 		"taxrate_id": taxrate.ID,
 	})
@@ -522,6 +525,9 @@ func (r *taxrateRepository) SetCache(ctx context.Context, taxrate *domainTaxRate
 }
 
 func (r *taxrateRepository) GetCache(ctx context.Context, id string) *domainTaxRate.TaxRate {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "taxrate", "get", map[string]interface{}{
 		"taxrate_id": id,
 	})
@@ -540,11 +546,14 @@ func (r *taxrateRepository) GetCache(ctx context.Context, id string) *domainTaxR
 }
 
 func (r *taxrateRepository) DeleteCache(ctx context.Context, taxrate *domainTaxRate.TaxRate) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "taxrate", "delete", map[string]interface{}{
-		"taxrate_id": taxrate.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := taxrate.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixTaxRate, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "taxrate", "delete", map[string]interface{}{
+			"taxrate_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTaxRate, taxrate.ID)
-	r.redisCache.Delete(ctx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

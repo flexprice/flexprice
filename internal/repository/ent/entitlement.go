@@ -876,6 +876,9 @@ func (o EntitlementQueryOptions) applyEntityQueryOptions(_ context.Context, f *t
 }
 
 func (r *entitlementRepository) SetCache(ctx context.Context, entitlement *domainEntitlement.Entitlement) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "entitlement", "set", map[string]interface{}{
 		"entitlement_id": entitlement.ID,
 	})
@@ -886,6 +889,9 @@ func (r *entitlementRepository) SetCache(ctx context.Context, entitlement *domai
 }
 
 func (r *entitlementRepository) GetCache(ctx context.Context, id string) *domainEntitlement.Entitlement {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "entitlement", "get", map[string]interface{}{
 		"entitlement_id": id,
 	})
@@ -904,13 +910,15 @@ func (r *entitlementRepository) GetCache(ctx context.Context, id string) *domain
 }
 
 func (r *entitlementRepository) DeleteCache(ctx context.Context, entitlementID string) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "entitlement", "delete", map[string]interface{}{
-		"entitlement_id": entitlementID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixEntitlement, entitlementID)
-	r.cache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "entitlement", "delete", map[string]interface{}{
+			"entitlement_id": entitlementID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }
 
 func (r *entitlementRepository) entityCacheKey(ctx context.Context, entityType types.EntitlementEntityType, entityID string) string {
@@ -922,6 +930,9 @@ func (r *entitlementRepository) entityCacheKey(ctx context.Context, entityType t
 }
 
 func (r *entitlementRepository) setEntityCache(ctx context.Context, entityType types.EntitlementEntityType, entityID string, entitlements []*domainEntitlement.Entitlement) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	cacheKey := r.entityCacheKey(ctx, entityType, entityID)
 	if cacheKey == "" {
 		return
@@ -937,6 +948,9 @@ func (r *entitlementRepository) setEntityCache(ctx context.Context, entityType t
 }
 
 func (r *entitlementRepository) getEntityCache(ctx context.Context, entityType types.EntitlementEntityType, entityID string) []*domainEntitlement.Entitlement {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	cacheKey := r.entityCacheKey(ctx, entityType, entityID)
 	if cacheKey == "" {
 		return nil
@@ -990,11 +1004,13 @@ func (r *entitlementRepository) deleteEntityCache(ctx context.Context, entityTyp
 		return
 	}
 
-	span, spanCtx := cache.StartRedisCacheSpan(ctx, "entity_entitlements", "delete", map[string]interface{}{
-		"entity_type": entityType,
-		"entity_id":   entityID,
-	})
-	defer cache.FinishSpan(span)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "entity_entitlements", "delete", map[string]interface{}{
+			"entity_type": entityType,
+			"entity_id":   entityID,
+		})
+		defer cache.FinishSpan(span)
 
-	r.redisCache.Delete(spanCtx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

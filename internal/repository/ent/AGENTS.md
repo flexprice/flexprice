@@ -55,8 +55,8 @@ Only some entities are cached (41 of 87 repositories today). Do not add a cache 
 
 - Keys come from `cache.GenerateKey(ctx, cache.Prefix<Entity>, id)`; prefixes are declared in `internal/cache/cache.go` and carry a version (`"wallet:v1:"`), so a changed shape bumps the prefix instead of serving stale rows.
 - `SetCache` after a successful read, `DeleteCache` after every write path that touches the row, each wrapped in `cache.StartRedisCacheSpan` / `cache.FinishSpan`.
-- **Skip the cache inside a transaction.** `inTx := r.client.TxFromContext(ctx) != nil`; a read in a transaction must see the row it just locked or updated, not the cached copy.
-- A write inside a transaction invalidates after commit: `afterCommit(ctx, func() { r.DeleteCache(ctx, id) })` (`helper.go`). Deleting before commit lets a concurrent reader repopulate the cache with the old row.
+- **Skip the cache inside a transaction.** Guard `GetCache`, `SetCache`, and any direct cache read/write with `inTransaction(ctx, r.client)` (`helper.go`); a read in a transaction must see the row it just locked or updated, and uncommitted rows must never populate the shared cache.
+- **Invalidate after commit inside the delete helper.** `DeleteCache` (and any secondary cache-delete helper) computes the cache key eagerly and runs the delete inside `afterCommit(ctx, func() { ... })` (`helper.go`). Deleting before commit lets a concurrent reader repopulate the cache with the old row, and putting `afterCommit` in the helper guarantees every write path defers invalidation automatically.
 - Row locks (`ForUpdate`) always bypass the cache and go to the Writer.
 
 ## Do not

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+
 	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -802,6 +803,9 @@ func (o CustomerQueryOptions) applyEntityQueryOptions(_ context.Context, f *type
 }
 
 func (r *customerRepository) SetCache(ctx context.Context, customer *domainCustomer.Customer) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "customer", "set", map[string]interface{}{
 		"customer_id": customer.ID,
 	})
@@ -812,6 +816,9 @@ func (r *customerRepository) SetCache(ctx context.Context, customer *domainCusto
 }
 
 func (r *customerRepository) GetCache(ctx context.Context, id string) *domainCustomer.Customer {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "customer", "get", map[string]interface{}{
 		"customer_id": id,
 	})
@@ -830,13 +837,16 @@ func (r *customerRepository) GetCache(ctx context.Context, id string) *domainCus
 }
 
 func (r *customerRepository) DeleteCache(ctx context.Context, customer *domainCustomer.Customer) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "customer", "delete", map[string]interface{}{
-		"customer_id": customer.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := customer.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixCustomer, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "customer", "delete", map[string]interface{}{
+			"customer_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixCustomer, customer.ID)
-	r.redisCache.Delete(ctx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }
 
 func (r *customerRepository) GetUsageRollupEligible(ctx context.Context, id string) (*bool, error) {

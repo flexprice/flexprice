@@ -509,6 +509,9 @@ func (o CouponApplicationQueryOptions) applyEntityQueryOptions(_ context.Context
 
 // Cache methods
 func (r *couponApplicationRepository) SetCache(ctx context.Context, ca *domainCouponApplication.CouponApplication) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon_application", "set", map[string]interface{}{
 		"coupon_application_id": ca.ID,
 	})
@@ -519,6 +522,9 @@ func (r *couponApplicationRepository) SetCache(ctx context.Context, ca *domainCo
 }
 
 func (r *couponApplicationRepository) GetCache(ctx context.Context, key string) *domainCouponApplication.CouponApplication {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon_application", "get", map[string]interface{}{
 		"coupon_application_id": key,
 	})
@@ -537,11 +543,14 @@ func (r *couponApplicationRepository) GetCache(ctx context.Context, key string) 
 }
 
 func (r *couponApplicationRepository) DeleteCache(ctx context.Context, ca *domainCouponApplication.CouponApplication) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon_application", "delete", map[string]interface{}{
-		"coupon_application_id": ca.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := ca.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixCouponApplication, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "coupon_application", "delete", map[string]interface{}{
+			"coupon_application_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixCouponApplication, ca.ID)
-	r.redisCache.Delete(ctx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

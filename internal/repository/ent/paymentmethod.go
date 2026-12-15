@@ -425,6 +425,9 @@ func (o PaymentMethodQueryOptions) applyEntityFilters(_ context.Context, f *type
 }
 
 func (r *paymentMethodRepository) setCache(ctx context.Context, pm *domainPaymentMethod.PaymentMethod) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "payment_method", "set", map[string]interface{}{
 		"payment_method_id": pm.ID,
 	})
@@ -435,6 +438,9 @@ func (r *paymentMethodRepository) setCache(ctx context.Context, pm *domainPaymen
 }
 
 func (r *paymentMethodRepository) getCache(ctx context.Context, id string) *domainPaymentMethod.PaymentMethod {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "payment_method", "get", map[string]interface{}{
 		"payment_method_id": id,
 	})
@@ -453,11 +459,13 @@ func (r *paymentMethodRepository) getCache(ctx context.Context, id string) *doma
 }
 
 func (r *paymentMethodRepository) deleteCache(ctx context.Context, id string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "payment_method", "delete", map[string]interface{}{
-		"payment_method_id": id,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixPaymentMethod, id)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "payment_method", "delete", map[string]interface{}{
+			"payment_method_id": id,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

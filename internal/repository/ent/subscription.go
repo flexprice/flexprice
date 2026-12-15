@@ -1249,8 +1249,7 @@ func (r *subscriptionRepository) GetWithPauses(ctx context.Context, id string) (
 }
 
 func (r *subscriptionRepository) SetCache(ctx context.Context, sub *domainSub.Subscription) {
-	// Uncommitted rows must not become visible through the shared cache.
-	if r.client.TxFromContext(ctx) != nil {
+	if inTransaction(ctx, r.client) {
 		return
 	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "subscription", "set", map[string]interface{}{
@@ -1263,6 +1262,9 @@ func (r *subscriptionRepository) SetCache(ctx context.Context, sub *domainSub.Su
 }
 
 func (r *subscriptionRepository) GetCache(ctx context.Context, id string) *domainSub.Subscription {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "subscription", "get", map[string]interface{}{
 		"subscription_id": id,
 	})
@@ -1285,22 +1287,22 @@ func (r *subscriptionRepository) GetCache(ctx context.Context, id string) *domai
 }
 
 func (r *subscriptionRepository) DeleteCache(ctx context.Context, subID string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "subscription", "delete", map[string]interface{}{
-		"subscription_id": subID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixSubscription, subID)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "subscription", "delete", map[string]interface{}{
+			"subscription_id": subID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }
 
 // invalidateCache drops the cached rows once the surrounding transaction commits.
 func (r *subscriptionRepository) invalidateCache(ctx context.Context, ids ...string) {
-	afterCommit(ctx, func() {
-		for _, id := range ids {
-			r.DeleteCache(ctx, id)
-		}
-	})
+	for _, id := range ids {
+		r.DeleteCache(ctx, id)
+	}
 }
 
 // ListByCustomerID retrieves all active subscriptions for a customer and includes line items

@@ -525,6 +525,9 @@ func (o AddonQueryOptions) GetFieldResolver(st string) (string, error) {
 }
 
 func (r *addonRepository) SetCache(ctx context.Context, addon *domainAddon.Addon) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "addon", "set", map[string]interface{}{
 		"addon_id": addon.ID,
 	})
@@ -535,6 +538,9 @@ func (r *addonRepository) SetCache(ctx context.Context, addon *domainAddon.Addon
 }
 
 func (r *addonRepository) GetCache(ctx context.Context, id string) *domainAddon.Addon {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "addon", "get", map[string]interface{}{
 		"addon_id": id,
 	})
@@ -553,11 +559,13 @@ func (r *addonRepository) GetCache(ctx context.Context, id string) *domainAddon.
 }
 
 func (r *addonRepository) DeleteCache(ctx context.Context, addonID string) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "addon", "delete", map[string]interface{}{
-		"addon_id": addonID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixAddon, addonID)
-	r.cache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "addon", "delete", map[string]interface{}{
+			"addon_id": addonID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }

@@ -715,6 +715,9 @@ func (o PriceQueryOptions) GetFieldResolver(field string) (string, error) {
 }
 
 func (r *priceRepository) SetCache(ctx context.Context, price *domainPrice.Price) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "price", "set", map[string]interface{}{
 		"price_id": price.ID,
 	})
@@ -725,6 +728,9 @@ func (r *priceRepository) SetCache(ctx context.Context, price *domainPrice.Price
 }
 
 func (r *priceRepository) GetCache(ctx context.Context, id string) *domainPrice.Price {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "price", "get", map[string]interface{}{
 		"price_id": id,
 	})
@@ -743,13 +749,15 @@ func (r *priceRepository) GetCache(ctx context.Context, id string) *domainPrice.
 }
 
 func (r *priceRepository) DeleteCache(ctx context.Context, priceID string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "price", "delete", map[string]interface{}{
-		"price_id": priceID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixPrice, priceID)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "price", "delete", map[string]interface{}{
+			"price_id": priceID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }
 
 // Grouping cruds
@@ -790,41 +798,19 @@ func (r *priceRepository) ListByIDs(ctx context.Context, ids []string) ([]*domai
 	defer FinishSpan(span)
 
 	ids = lo.Uniq(lo.Filter(ids, func(id string, _ int) bool { return id != "" }))
-
-	keys := make([]string, len(ids))
-	idByKey := make(map[string]string, len(ids))
-	for i, id := range ids {
-		keys[i] = cache.GenerateKey(ctx, cache.PrefixPrice, id)
-		idByKey[keys[i]] = id
+	if len(ids) == 0 {
+		SetSpanSuccess(span)
+		return nil, nil
 	}
-
-	cacheSpan, ctx := cache.StartRedisCacheSpan(ctx, "price", "get_bulk", map[string]interface{}{
-		"price_ids_count": len(ids),
-	})
-	foundValues, missingKeys := r.redisCache.GetBulk(ctx, keys)
-	cache.FinishSpan(cacheSpan)
 
 	result := make([]*domainPrice.Price, 0, len(ids))
-	missingIDs := make([]string, 0, len(missingKeys))
-	for _, key := range keys {
-		value, ok := foundValues[key]
-		if !ok {
-			continue
+	missingIDs := ids
+	if !inTransaction(ctx, r.client) {
+		result, missingIDs = r.getCachedPricesByIDs(ctx, ids)
+		if len(missingIDs) == 0 {
+			SetSpanSuccess(span)
+			return result, nil
 		}
-		if p, ok := cache.UnmarshalCacheValue[domainPrice.Price](value); ok {
-			result = append(result, p)
-			continue
-		}
-		// A corrupt cache entry falls back to the database.
-		missingIDs = append(missingIDs, idByKey[key])
-	}
-	for _, key := range missingKeys {
-		missingIDs = append(missingIDs, idByKey[key])
-	}
-
-	if len(missingIDs) == 0 {
-		SetSpanSuccess(span)
-		return result, nil
 	}
 
 	fetched, err := r.client.Reader(ctx).Price.Query().
@@ -849,6 +835,39 @@ func (r *priceRepository) ListByIDs(ctx context.Context, ids []string) ([]*domai
 
 	SetSpanSuccess(span)
 	return result, nil
+}
+
+func (r *priceRepository) getCachedPricesByIDs(ctx context.Context, ids []string) ([]*domainPrice.Price, []string) {
+	keys := make([]string, len(ids))
+	idByKey := make(map[string]string, len(ids))
+	for i, id := range ids {
+		keys[i] = cache.GenerateKey(ctx, cache.PrefixPrice, id)
+		idByKey[keys[i]] = id
+	}
+
+	cacheSpan, spanCtx := cache.StartRedisCacheSpan(ctx, "price", "get_bulk", map[string]interface{}{
+		"price_ids_count": len(ids),
+	})
+	foundValues, missingKeys := r.redisCache.GetBulk(spanCtx, keys)
+	cache.FinishSpan(cacheSpan)
+
+	result := make([]*domainPrice.Price, 0, len(ids))
+	missingIDs := make([]string, 0, len(missingKeys))
+	for _, key := range keys {
+		value, ok := foundValues[key]
+		if !ok {
+			continue
+		}
+		if p, ok := cache.UnmarshalCacheValue[domainPrice.Price](value); ok {
+			result = append(result, p)
+			continue
+		}
+		missingIDs = append(missingIDs, idByKey[key])
+	}
+	for _, key := range missingKeys {
+		missingIDs = append(missingIDs, idByKey[key])
+	}
+	return result, missingIDs
 }
 
 func (r *priceRepository) ClearByGroupID(ctx context.Context, groupID string) error {

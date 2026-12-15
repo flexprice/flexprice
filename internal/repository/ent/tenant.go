@@ -85,22 +85,8 @@ func (r *tenantRepository) GetByID(ctx context.Context, id string) (*domainTenan
 	})
 	defer FinishSpan(span)
 
-	cacheKey := tenantCacheKey(id)
-
-	// L1: in-memory (always checked regardless of cache.enabled)
-	if value, found := r.inMemoryCache.ForceCacheGet(ctx, cacheKey); found {
-		if t, ok := cache.UnmarshalCacheValue[domainTenant.Tenant](value); ok {
-			return t, nil
-		}
-	}
-
-	// L2: Redis (respects cache.enabled)
-	if value, found := r.redisCache.Get(ctx, cacheKey); found {
-		if t, ok := cache.UnmarshalCacheValue[domainTenant.Tenant](value); ok {
-			// Back-fill L1 so the next request doesn't hit Redis
-			r.inMemoryCache.ForceCacheSet(ctx, cacheKey, t, cache.ExpiryDefaultInMemory)
-			return t, nil
-		}
+	if cached := r.getCachedTenant(ctx, id); cached != nil {
+		return cached, nil
 	}
 
 	client := r.client.Reader(ctx)
@@ -131,10 +117,32 @@ func (r *tenantRepository) GetByID(ctx context.Context, id string) (*domainTenan
 
 	SetSpanSuccess(span)
 	tenantData := domainTenant.FromEnt(tenant)
-	// Populate both layers
-	r.inMemoryCache.ForceCacheSet(ctx, cacheKey, tenantData, cache.ExpiryDefaultInMemory)
-	r.redisCache.Set(ctx, cacheKey, tenantData, cache.ExpiryDefaultRedis)
+	if !inTransaction(ctx, r.client) {
+		cacheKey := tenantCacheKey(id)
+		r.inMemoryCache.ForceCacheSet(ctx, cacheKey, tenantData, cache.ExpiryDefaultInMemory)
+		r.redisCache.Set(ctx, cacheKey, tenantData, cache.ExpiryDefaultRedis)
+	}
 	return tenantData, nil
+}
+
+func (r *tenantRepository) getCachedTenant(ctx context.Context, id string) *domainTenant.Tenant {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
+
+	cacheKey := tenantCacheKey(id)
+	if value, found := r.inMemoryCache.ForceCacheGet(ctx, cacheKey); found {
+		if t, ok := cache.UnmarshalCacheValue[domainTenant.Tenant](value); ok {
+			return t
+		}
+	}
+	if value, found := r.redisCache.Get(ctx, cacheKey); found {
+		if t, ok := cache.UnmarshalCacheValue[domainTenant.Tenant](value); ok {
+			r.inMemoryCache.ForceCacheSet(ctx, cacheKey, t, cache.ExpiryDefaultInMemory)
+			return t
+		}
+	}
+	return nil
 }
 
 // GetForUpdate row-locks the tenant and bypasses cache so read-decide-write callers see committed state.
@@ -268,11 +276,14 @@ func (r *tenantRepository) Update(ctx context.Context, tenant *domainTenant.Tena
 	}
 
 	SetSpanSuccess(span)
-	afterCommit(ctx, func() { r.DeleteCache(ctx, tenant.ID) })
+	r.DeleteCache(ctx, tenant.ID)
 	return nil
 }
 
 func (r *tenantRepository) SetCache(ctx context.Context, tenant *domainTenant.Tenant) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "tenant", "set", map[string]interface{}{
 		"tenant_id": tenant.ID,
 	})
@@ -283,6 +294,9 @@ func (r *tenantRepository) SetCache(ctx context.Context, tenant *domainTenant.Te
 }
 
 func (r *tenantRepository) GetCache(ctx context.Context, key string) *domainTenant.Tenant {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "tenant", "get", map[string]interface{}{
 		"tenant_id": key,
 	})
@@ -305,14 +319,16 @@ func (r *tenantRepository) GetCache(ctx context.Context, key string) *domainTena
 }
 
 func (r *tenantRepository) DeleteCache(ctx context.Context, key string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "tenant", "delete", map[string]interface{}{
-		"tenant_id": key,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := tenantCacheKey(key)
-	r.inMemoryCache.ForceCacheDelete(ctx, cacheKey)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "tenant", "delete", map[string]interface{}{
+			"tenant_id": key,
+		})
+		defer cache.FinishSpan(span)
+
+		r.inMemoryCache.ForceCacheDelete(spanCtx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }
 
 func tenantCacheKey(id string) string {

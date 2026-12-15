@@ -232,8 +232,7 @@ func (r *taxappliedRepository) Update(ctx context.Context, ta *domainTaxApplied.
 			Mark(ierr.ErrDatabase)
 	}
 
-	// Update cache
-	r.SetCache(ctx, ta)
+	r.DeleteCache(ctx, ta)
 	SetSpanSuccess(span)
 	return nil
 }
@@ -462,6 +461,9 @@ func (o TaxAppliedQueryOptions) applyEntityQueryOptions(_ context.Context, f *ty
 }
 
 func (r *taxappliedRepository) SetCache(ctx context.Context, taxapplied *domainTaxApplied.TaxApplied) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "taxapplied", "set", map[string]interface{}{
 		"taxapplied_id": taxapplied.ID,
 	})
@@ -475,6 +477,9 @@ func (r *taxappliedRepository) SetCache(ctx context.Context, taxapplied *domainT
 }
 
 func (r *taxappliedRepository) GetCache(ctx context.Context, key string) *domainTaxApplied.TaxApplied {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "taxapplied", "get", map[string]interface{}{
 		"taxapplied_id": key,
 	})
@@ -493,13 +498,15 @@ func (r *taxappliedRepository) GetCache(ctx context.Context, key string) *domain
 }
 
 func (r *taxappliedRepository) DeleteCache(ctx context.Context, taxapplied *domainTaxApplied.TaxApplied) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "taxapplied", "delete", map[string]interface{}{
-		"taxapplied_id": taxapplied.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := taxapplied.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixTaxApplied, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "taxapplied", "delete", map[string]interface{}{
+			"taxapplied_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	// Delete ID-based cache first
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTaxApplied, taxapplied.ID)
-	r.redisCache.Delete(ctx, cacheKey)
-	r.log.Debug(ctx, "cache deleted", "key", cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+		r.log.Debug(spanCtx, "cache deleted", "key", cacheKey)
+	})
 }

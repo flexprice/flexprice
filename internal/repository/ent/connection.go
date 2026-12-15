@@ -239,6 +239,10 @@ func (r *connectionRepository) ListPublishedByProvider(ctx context.Context, prov
 // all providers. Read-through/write-through cached as a single list entry, since callers use this
 // to check "is provider X connected" before dispatching work rather than to read one connection.
 func (r *connectionRepository) ListAllPublished(ctx context.Context) ([]*domainConnection.Connection, error) {
+	if inTransaction(ctx, r.client) {
+		return r.List(ctx, types.NewNoLimitConnectionFilter())
+	}
+
 	span, ctx := cache.StartRedisCacheSpan(ctx, "connection", "list_all_published", nil)
 	defer cache.FinishSpan(span)
 
@@ -601,7 +605,7 @@ func (r *connectionRepository) Update(ctx context.Context, c *domainConnection.C
 	*c = *domainConnection.FromEnt(connection)
 
 	// Invalidate cache to ensure fresh data on next read
-	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
+	r.DeleteCache(ctx, c)
 	r.deleteAllPublishedCache(ctx)
 
 	return nil
@@ -648,7 +652,7 @@ func (r *connectionRepository) UpdateBillingEntity(ctx context.Context, c *domai
 
 	SetSpanSuccess(span)
 	*c = *domainConnection.FromEnt(updated)
-	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
+	r.DeleteCache(ctx, c)
 	r.deleteAllPublishedCache(ctx)
 	return nil
 }
@@ -695,7 +699,7 @@ func (r *connectionRepository) Delete(ctx context.Context, c *domainConnection.C
 	}
 
 	SetSpanSuccess(span)
-	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
+	r.DeleteCache(ctx, c)
 	r.deleteAllPublishedCache(ctx)
 	return nil
 }
@@ -810,6 +814,9 @@ func (o ConnectionQueryOptions) applyEntityQueryOptions(_ context.Context, f *ty
 }
 
 func (r *connectionRepository) SetCache(ctx context.Context, connection *domainConnection.Connection) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "connection", "set", map[string]interface{}{
 		"connection_id": connection.ID,
 	})
@@ -820,6 +827,9 @@ func (r *connectionRepository) SetCache(ctx context.Context, connection *domainC
 }
 
 func (r *connectionRepository) GetCache(ctx context.Context, id string) *domainConnection.Connection {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "connection", "get", map[string]interface{}{
 		"connection_id": id,
 	})
@@ -838,20 +848,24 @@ func (r *connectionRepository) GetCache(ctx context.Context, id string) *domainC
 }
 
 func (r *connectionRepository) DeleteCache(ctx context.Context, connection *domainConnection.Connection) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "connection", "delete", map[string]interface{}{
-		"connection_id": connection.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := connection.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixConnection, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "connection", "delete", map[string]interface{}{
+			"connection_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixConnection, connection.ID)
-	r.redisCache.Delete(ctx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }
 
 // deleteAllPublishedCache invalidates the cached ListAllPublished result for the tenant/environment
 // in ctx. Called on any create/update/delete so a newly connected, updated, or disconnected
 // integration is reflected immediately instead of waiting out the cache TTL.
 func (r *connectionRepository) deleteAllPublishedCache(ctx context.Context) {
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixPublishedConnections)
 	afterCommit(ctx, func() {
-		r.redisCache.Delete(ctx, cache.GenerateKey(ctx, cache.PrefixPublishedConnections))
+		r.redisCache.Delete(ctx, cacheKey)
 	})
 }

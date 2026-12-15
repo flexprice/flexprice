@@ -665,6 +665,9 @@ func (o CreditNoteQueryOptions) applyEntityQueryOptions(_ context.Context, f *ty
 }
 
 func (r *creditnoteRepository) SetCache(ctx context.Context, cn *domainCreditNote.CreditNote) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "creditnote", "set", map[string]interface{}{
 		"creditnote_id": cn.ID,
 	})
@@ -677,6 +680,9 @@ func (r *creditnoteRepository) SetCache(ctx context.Context, cn *domainCreditNot
 }
 
 func (r *creditnoteRepository) GetCache(ctx context.Context, key string) *domainCreditNote.CreditNote {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "creditnote", "get", map[string]interface{}{
 		"creditnote_id": key,
 	})
@@ -695,11 +701,13 @@ func (r *creditnoteRepository) GetCache(ctx context.Context, key string) *domain
 }
 
 func (r *creditnoteRepository) DeleteCache(ctx context.Context, key string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "creditnote", "delete", map[string]interface{}{
-		"creditnote_id": key,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixCreditNote, key)
-	r.redisCache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "creditnote", "delete", map[string]interface{}{
+			"creditnote_id": key,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

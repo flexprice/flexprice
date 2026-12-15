@@ -3,6 +3,7 @@ package ent
 import (
 	"context"
 
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/tracing"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -48,6 +49,12 @@ func SetSpanError(span *tracing.Span, err error) {
 // SetSpanSuccess marks a span as successful.
 func SetSpanSuccess(span *tracing.Span) {
 	span.SetStatusOK()
+}
+
+// inTransaction reports whether ctx carries an active database transaction.
+// Cached repositories skip shared cache reads and writes inside a transaction.
+func inTransaction(ctx context.Context, client postgres.IClient) bool {
+	return client != nil && client.TxFromContext(ctx) != nil
 }
 
 // afterCommit runs fn once the surrounding transaction commits, or now when there is none.

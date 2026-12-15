@@ -120,12 +120,8 @@ func (r *couponRepository) Get(ctx context.Context, id string) (*domainCoupon.Co
 	})
 	defer FinishSpan(span)
 
-	// A read inside a transaction can see uncommitted redemptions, so it neither reads nor fills the cache.
-	inTx := r.client.TxFromContext(ctx) != nil
-	if !inTx {
-		if cachedCoupon := r.GetCache(ctx, id); cachedCoupon != nil {
-			return cachedCoupon, nil
-		}
+	if cachedCoupon := r.GetCache(ctx, id); cachedCoupon != nil {
+		return cachedCoupon, nil
 	}
 
 	client := r.client.Reader(ctx)
@@ -157,9 +153,7 @@ func (r *couponRepository) Get(ctx context.Context, id string) (*domainCoupon.Co
 
 	SetSpanSuccess(span)
 	coupon := domainCoupon.FromEnt(c)
-	if !inTx {
-		r.SetCache(ctx, coupon)
-	}
+	r.SetCache(ctx, coupon)
 	return coupon, nil
 }
 
@@ -265,7 +259,7 @@ func (r *couponRepository) Update(ctx context.Context, c *domainCoupon.Coupon) e
 	}
 
 	SetSpanSuccess(span)
-	afterCommit(ctx, func() { r.DeleteCache(ctx, c) })
+	r.DeleteCache(ctx, c)
 	return nil
 }
 
@@ -312,7 +306,7 @@ func (r *couponRepository) Delete(ctx context.Context, id string) error {
 	}
 
 	SetSpanSuccess(span)
-	afterCommit(ctx, func() { r.DeleteCache(ctx, &domainCoupon.Coupon{ID: id}) })
+	r.DeleteCache(ctx, &domainCoupon.Coupon{ID: id})
 	return nil
 }
 
@@ -417,7 +411,7 @@ func (r *couponRepository) IncrementRedemptions(ctx context.Context, id string, 
 	}
 
 	SetSpanSuccess(span)
-	afterCommit(ctx, func() { r.DeleteCache(ctx, &domainCoupon.Coupon{ID: id}) })
+	r.DeleteCache(ctx, &domainCoupon.Coupon{ID: id})
 	return nil
 }
 
@@ -592,6 +586,9 @@ func (o CouponQueryOptions) applyEntityQueryOptions(_ context.Context, f *types.
 }
 
 func (r *couponRepository) SetCache(ctx context.Context, coupon *domainCoupon.Coupon) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon", "set", map[string]interface{}{
 		"coupon_id": coupon.ID,
 	})
@@ -602,6 +599,9 @@ func (r *couponRepository) SetCache(ctx context.Context, coupon *domainCoupon.Co
 }
 
 func (r *couponRepository) GetCache(ctx context.Context, id string) *domainCoupon.Coupon {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon", "get", map[string]interface{}{
 		"coupon_id": id,
 	})
@@ -620,11 +620,14 @@ func (r *couponRepository) GetCache(ctx context.Context, id string) *domainCoupo
 }
 
 func (r *couponRepository) DeleteCache(ctx context.Context, coupon *domainCoupon.Coupon) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "coupon", "delete", map[string]interface{}{
-		"coupon_id": coupon.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := coupon.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixCoupon, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "coupon", "delete", map[string]interface{}{
+			"coupon_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixCoupon, coupon.ID)
-	r.redisCache.Delete(ctx, cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+	})
 }

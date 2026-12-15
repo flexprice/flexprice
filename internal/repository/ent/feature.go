@@ -717,6 +717,9 @@ func (o FeatureQueryOptions) GetFieldResolver(st string) (string, error) {
 }
 
 func (r *featureRepository) SetCache(ctx context.Context, feature *domainFeature.Feature) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "feature", "set", map[string]interface{}{
 		"feature_id": feature.ID,
 	})
@@ -727,6 +730,9 @@ func (r *featureRepository) SetCache(ctx context.Context, feature *domainFeature
 }
 
 func (r *featureRepository) GetCache(ctx context.Context, id string) *domainFeature.Feature {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartInMemoryCacheSpan(ctx, "feature", "get", map[string]interface{}{
 		"feature_id": id,
 	})
@@ -745,17 +751,19 @@ func (r *featureRepository) GetCache(ctx context.Context, id string) *domainFeat
 }
 
 func (r *featureRepository) DeleteCache(ctx context.Context, featureID string) {
-	span, ctx := cache.StartInMemoryCacheSpan(ctx, "feature", "delete", map[string]interface{}{
-		"feature_id": featureID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixFeature, featureID)
-	r.cache.Delete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartInMemoryCacheSpan(ctx, "feature", "delete", map[string]interface{}{
+			"feature_id": featureID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.cache.Delete(spanCtx, cacheKey)
+	})
 }
 
 func (r *featureRepository) setFeatureCacheByMeterID(ctx context.Context, feature *domainFeature.Feature) {
-	if feature.MeterID == "" {
+	if inTransaction(ctx, r.client) || feature.MeterID == "" {
 		return
 	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "feature", "set_by_meter_id", map[string]interface{}{
@@ -769,6 +777,9 @@ func (r *featureRepository) setFeatureCacheByMeterID(ctx context.Context, featur
 }
 
 func (r *featureRepository) getFeatureCacheByMeterID(ctx context.Context, meterID string) *domainFeature.Feature {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "feature", "get_by_meter_id", map[string]interface{}{
 		"meter_id": meterID,
 	})
@@ -790,11 +801,13 @@ func (r *featureRepository) deleteFeatureCacheByMeterID(ctx context.Context, met
 	if meterID == "" {
 		return
 	}
-	span, ctx := cache.StartRedisCacheSpan(ctx, "feature", "delete_by_meter_id", map[string]interface{}{
-		"meter_id": meterID,
-	})
-	defer cache.FinishSpan(span)
-
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixMeterFeature, meterID)
-	r.redisCache.ForceCacheDelete(ctx, cacheKey)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "feature", "delete_by_meter_id", map[string]interface{}{
+			"meter_id": meterID,
+		})
+		defer cache.FinishSpan(span)
+
+		r.redisCache.ForceCacheDelete(spanCtx, cacheKey)
+	})
 }

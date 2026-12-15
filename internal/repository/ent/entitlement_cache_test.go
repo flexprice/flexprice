@@ -53,6 +53,31 @@ func (f *fakeRedisCache) Delete(_ context.Context, key string) {
 	delete(f.store, key)
 }
 
+func (f *fakeRedisCache) ForceCacheSet(ctx context.Context, key string, value interface{}, ttl time.Duration) {
+	f.Set(ctx, key, value, ttl)
+}
+
+func (f *fakeRedisCache) ForceCacheGet(ctx context.Context, key string) (interface{}, bool) {
+	return f.Get(ctx, key)
+}
+
+func (f *fakeRedisCache) ForceCacheDelete(ctx context.Context, key string) {
+	f.Delete(ctx, key)
+}
+
+func (f *fakeRedisCache) GetBulk(_ context.Context, keys []string) (map[string]interface{}, []string) {
+	found := make(map[string]interface{}, len(keys))
+	missing := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if value, ok := f.store[key]; ok {
+			found[key] = value
+			continue
+		}
+		missing = append(missing, key)
+	}
+	return found, missing
+}
+
 func newEntitlementCacheTestRepo() (*entitlementRepository, *fakeRedisCache) {
 	redis := newFakeRedisCache()
 	return &entitlementRepository{redisCache: redis}, redis

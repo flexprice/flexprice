@@ -534,6 +534,9 @@ func (o CreditGrantApplicationQueryOptions) applyEntityQueryOptions(_ context.Co
 }
 
 func (r *creditGrantApplicationRepository) SetCache(ctx context.Context, application *domain.CreditGrantApplication) {
+	if inTransaction(ctx, r.client) {
+		return
+	}
 	span := StartRepositorySpan(ctx, "creditgrantapplication", "set", map[string]interface{}{
 		"application_id": application.ID,
 		"tenant_id":      types.GetTenantID(ctx),
@@ -548,6 +551,9 @@ func (r *creditGrantApplicationRepository) SetCache(ctx context.Context, applica
 }
 
 func (r *creditGrantApplicationRepository) GetCache(ctx context.Context, id string) *domain.CreditGrantApplication {
+	if inTransaction(ctx, r.client) {
+		return nil
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "creditgrantapplication", "get", map[string]interface{}{
 		"application_id": id,
 		"tenant_id":      types.GetTenantID(ctx),
@@ -568,12 +574,15 @@ func (r *creditGrantApplicationRepository) GetCache(ctx context.Context, id stri
 }
 
 func (r *creditGrantApplicationRepository) DeleteCache(ctx context.Context, application *domain.CreditGrantApplication) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "creditgrantapplication", "delete", map[string]interface{}{
-		"application_id": application.ID,
-	})
-	defer cache.FinishSpan(span)
+	id := application.ID
+	cacheKey := cache.GenerateKey(ctx, cache.PrefixCreditGrantApplication, id)
+	afterCommit(ctx, func() {
+		span, spanCtx := cache.StartRedisCacheSpan(ctx, "creditgrantapplication", "delete", map[string]interface{}{
+			"application_id": id,
+		})
+		defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixCreditGrantApplication, application.ID)
-	r.redisCache.Delete(ctx, cacheKey)
-	r.log.Debug(ctx, "cache deleted", "key", cacheKey)
+		r.redisCache.Delete(spanCtx, cacheKey)
+		r.log.Debug(spanCtx, "cache deleted", "key", cacheKey)
+	})
 }
