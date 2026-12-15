@@ -89,9 +89,23 @@ frontmatter_of() {
 # its double or single quotes when quoted, otherwise the plain scalar with any
 # trailing ` # comment` removed. Empty when the key is absent or has no value.
 field_of() {
-  printf '%s\n' "$1" \
-    | awk -v key="$2" '!found && index($0, key ":") == 1 { print substr($0, length(key) + 2); found = 1 }' \
-    | sed -E "s/^[[:space:]]*//; s/^\"([^\"]*)\".*$/\1/; s/^'([^']*)'.*$/\1/; s/^#.*$//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//"
+  printf '%s\n' "$1" | awk -v key="$2" -v sq="'" -v dq='"' '
+    found || index($0, key ":") != 1 { next }
+    {
+      found = 1
+      value = substr($0, length(key) + 2)
+      sub(/^[ \t]+/, "", value)
+      quote = substr(value, 1, 1)
+      if (quote == dq || quote == sq) {
+        value = substr(value, 2)
+        close_at = index(value, quote)
+        if (close_at) value = substr(value, 1, close_at - 1)
+      } else {
+        sub(/(^|[ \t]+)#.*$/, "", value)
+      }
+      sub(/[ \t]+$/, "", value)
+      print value
+    }'
 }
 
 bad_skill_frontmatter() {
