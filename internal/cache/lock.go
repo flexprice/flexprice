@@ -83,7 +83,7 @@ func NewRedisLocker(cache RedisCache, logger *logger.Logger) (Locker, error) {
 		logger.Info(context.Background(), "NewRedisLocker: Cache is nil, returning nil Locker")
 		return nil, nil
 	}
-	redisClient, ok := cache.(*redisCacheImpl)
+	redisClient, ok := cache.(*Redis)
 	if !ok {
 		return nil, fmt.Errorf("NewRedisLocker: unsupported RedisCache implementation %T", cache)
 	}

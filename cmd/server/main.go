@@ -128,7 +128,7 @@ func main() {
 
 			// Cache
 			cache.InitializeInMemoryCache,
-			cache.NewRedisCache,
+			fx.Annotate(cache.NewRedisCache, fx.As(new(cache.RedisCache))),
 			cache.NewRedisLocker,
 			cacheRepo.NewHourlyUsageRepository,
 
