@@ -129,6 +129,10 @@ func (s *BankTransactionServiceSuite) TestImportStatement_LineIdentity() {
 			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n"),
 			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n"),
 			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported, types.StatementRowStatusNew}},
+		{"two identical rows with one transaction id stay two lines",
+			statement("5234567890", "2026-11-20,WIRE IN HOOLI,TX-3,100.00,100.00\n"),
+			statement("5234567890", "2026-11-20,WIRE IN HOOLI,TX-3,100.00,100.00\n2026-11-20,WIRE IN HOOLI,TX-3,100.00,200.00\n"),
+			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported, types.StatementRowStatusNew}},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -140,6 +144,25 @@ func (s *BankTransactionServiceSuite) TestImportStatement_LineIdentity() {
 			s.Equal(tt.want, statuses(again))
 		})
 	}
+}
+
+// A row sharing its transaction id with another row of an imported file is the line with its own date and amount.
+func (s *BankTransactionServiceSuite) TestImportStatement_SharedTransactionIDNamesItsOwnLine() {
+	ctx := s.GetContext()
+	statement := func(rows string) []byte {
+		return []byte("Account Number: 6234567890\nCurrency: USD\nDate,Description,Transaction ID,Credit,Balance\n" + rows)
+	}
+	first, err := s.svc.ImportStatement(ctx, s.upload("a.csv", statement("2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n")))
+	s.Require().NoError(err)
+	s.Require().Len(first.LineIDs, 2)
+
+	again, err := s.svc.PreviewImport(ctx, s.upload("b.csv", statement("2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n")))
+	s.Require().NoError(err)
+	s.Require().Len(again.Rows, 1)
+	s.Equal(types.StatementRowStatusAlreadyImported, again.Rows[0].Status)
+	existing, err := s.GetStores().BankTransactionRepo.Get(ctx, again.Rows[0].ExistingBankTransactionID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromInt(50).Equal(existing.Amount), "names the $50 line, not the $100 one: %s", existing.Amount)
 }
 
 func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {

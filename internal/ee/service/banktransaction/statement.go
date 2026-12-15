@@ -826,14 +826,14 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 }
 
 // idempotencyKeyBase is what makes a row the same transaction when a statement is read again. A row with the bank's
-// transaction id is that id within the account, so a re-sent row with a corrected narration or balance is the same
-// transaction; any other row is its account, date, amount, currency, reference, narration and balance. account is
-// already an account key.
+// transaction id is that id within the account on its date for its amount, so a re-sent row with a corrected narration
+// or balance is the same transaction and two rows sharing an id are not; any other row is its account, date, amount,
+// currency, reference, narration and balance. account is already an account key.
 func (p *statementParser) idempotencyKeyBase(account string, row bankline.StatementRow) string {
 	fields := []string{account, row.ValueDate.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
 		p.normalizeText(row.Narration), row.Balance}
 	if id := strings.TrimSpace(row.TransactionID); id != "" {
-		fields = []string{account, "txn:" + id}
+		fields = []string{account, "txn:" + id, row.ValueDate.Format("2006-01-02"), row.Amount}
 	}
 	var base strings.Builder
 	for _, field := range fields {
