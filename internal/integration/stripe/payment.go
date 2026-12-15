@@ -1804,15 +1804,23 @@ func (s *PaymentService) completeHostedInvoicePayment(ctx context.Context, payme
 	filter.DestinationType = lo.ToPtr(string(types.PaymentDestinationTypeInvoice))
 	filter.DestinationID = lo.ToPtr(invoiceID)
 	filter.PaymentMethodType = lo.ToPtr(string(types.PaymentMethodTypePaymentLink))
-	filter.PaymentStatus = lo.ToPtr(string(types.PaymentStatusPending))
 	filter.PaymentGateway = lo.ToPtr(string(types.PaymentGatewayTypeStripe))
 	payments, err := paymentService.ListPayments(ctx, filter)
 	if err != nil {
 		return false, err
 	}
 
-	pending, found := lo.Find(payments.Items, func(p *dto.PaymentResponse) bool {
+	forInvoice := lo.Filter(payments.Items, func(p *dto.PaymentResponse, _ int) bool {
 		return p.GatewayMetadata[types.GatewayMetadataKeyStripeInvoiceID] == stripeInvoiceID
+	})
+	// A delivery arriving after the winning claim.
+	if lo.ContainsBy(forInvoice, func(p *dto.PaymentResponse) bool {
+		return p.PaymentStatus == types.PaymentStatusSucceeded && lo.FromPtr(p.GatewayPaymentID) == paymentIntent.ID
+	}) {
+		return false, errSettledByConcurrentDelivery
+	}
+	pending, found := lo.Find(forInvoice, func(p *dto.PaymentResponse) bool {
+		return p.PaymentStatus == types.PaymentStatusPending
 	})
 	if !found {
 		return false, nil

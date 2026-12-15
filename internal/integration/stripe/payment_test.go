@@ -408,6 +408,85 @@ func TestHandleFlexPriceCheckoutPayment_DiscountAppliedAfterSuccessfulClaim(t *t
 	require.True(t, decimal.NewFromInt(80).Equal(*paymentSvc.updatePaymentReq.Amount))
 }
 
+type hostedTestPaymentService struct {
+	checkoutTestPaymentService
+	listed      []*dto.PaymentResponse
+	updateCalls int
+}
+
+func (f *hostedTestPaymentService) ListPayments(context.Context, *types.PaymentFilter) (*dto.ListPaymentsResponse, error) {
+	return &dto.ListPaymentsResponse{Items: f.listed}, nil
+}
+
+func (f *hostedTestPaymentService) UpdatePayment(ctx context.Context, id string, req dto.UpdatePaymentRequest) (*dto.PaymentResponse, error) {
+	f.updateCalls++
+	return f.checkoutTestPaymentService.UpdatePayment(ctx, id, req)
+}
+
+func TestCompleteHostedInvoicePayment_SettlesOnce(t *testing.T) {
+	meta := map[string]string{types.GatewayMetadataKeyStripeInvoiceID: "in_1"}
+	conflict := ierr.NewError("payment status changed during update").Mark(ierr.ErrVersionConflict)
+	tests := []struct {
+		name        string
+		listed      *dto.PaymentResponse
+		current     *dto.PaymentResponse
+		updateErr   error
+		wantErr     error
+		wantDone    bool
+		wantUpdates int
+	}{
+		{
+			name:        "pending payment is claimed",
+			listed:      &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusPending, GatewayMetadata: meta},
+			wantDone:    true,
+			wantUpdates: 1,
+		},
+		{
+			name:        "claim lost to a concurrent delivery",
+			listed:      &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusPending, GatewayMetadata: meta},
+			current:     &dto.PaymentResponse{ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded},
+			updateErr:   conflict,
+			wantErr:     errSettledByConcurrentDelivery,
+			wantUpdates: 1,
+		},
+		{
+			name: "delivery after the winning claim",
+			listed: &dto.PaymentResponse{
+				ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded, GatewayPaymentID: lo.ToPtr("pi_1"), GatewayMetadata: meta,
+			},
+			wantErr: errSettledByConcurrentDelivery,
+		},
+		{
+			name: "payment settled by another intent is not this delivery",
+			listed: &dto.PaymentResponse{
+				ID: "pay_1", PaymentStatus: types.PaymentStatusSucceeded, GatewayPaymentID: lo.ToPtr("pi_other"), GatewayMetadata: meta,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &PaymentService{logger: logger.NewNoopLogger()}
+			paymentSvc := &hostedTestPaymentService{
+				checkoutTestPaymentService: checkoutTestPaymentService{currentPayment: tt.current, updatePaymentErr: tt.updateErr},
+				listed:                     []*dto.PaymentResponse{tt.listed},
+			}
+
+			done, err := s.completeHostedInvoicePayment(context.Background(), &stripe.PaymentIntent{ID: "pi_1"}, "inv_1", "in_1", paymentSvc)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tt.wantDone, done)
+			require.Equal(t, tt.wantUpdates, paymentSvc.updateCalls)
+			if tt.wantUpdates > 0 {
+				require.Equal(t, types.PaymentStatusPending, lo.FromPtr(paymentSvc.updatePaymentReq.ExpectedStatus))
+			}
+		})
+	}
+}
+
 type externalTestPaymentService struct {
 	interfaces.PaymentService
 	createReq *dto.CreatePaymentRequest
