@@ -88,6 +88,45 @@ func (s *BankTransactionServiceSuite) TestImportStatement() {
 	s.Equal(len(first.LineIDs)+len(overlap.LineIDs), total)
 }
 
+// A line is known by its account's full number and, when the bank gives one, its transaction id.
+func (s *BankTransactionServiceSuite) TestImportStatement_LineIdentity() {
+	ctx := s.GetContext()
+	statement := func(account, rows string) []byte {
+		return []byte("Account Number: " + account + "\nCurrency: USD\nDate,Description,Transaction ID,Credit,Balance\n" + rows)
+	}
+	statuses := func(imp *bankline.StatementImport) []types.StatementRowStatus {
+		return lo.Map(imp.Rows, func(r bankline.StatementRow, _ int) types.StatementRowStatus { return r.Status })
+	}
+	tests := []struct {
+		name         string
+		first, again []byte
+		want         []types.StatementRowStatus
+	}{
+		{"another account with the same last four digits is new",
+			statement("1234567890", "2026-11-20,WIRE IN HOOLI,,100.00,100.00\n"),
+			statement("2234567890", "2026-11-20,WIRE IN HOOLI,,100.00,100.00\n"),
+			[]types.StatementRowStatus{types.StatementRowStatusNew}},
+		{"a re-sent row with a corrected narration and balance is already imported",
+			statement("3234567890", "2026-11-20,WIRE IN HOOLI,TX-1,100.00,100.00\n"),
+			statement("3234567890", "2026-11-20,WIRE IN HOOLI INC CORRECTED,TX-1,100.00,250.00\n"),
+			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported}},
+		{"two rows with one transaction id in a file stay two lines",
+			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n"),
+			statement("4234567890", "2026-11-20,WIRE IN HOOLI,TX-2,100.00,100.00\n2026-11-21,WIRE IN HOOLI,TX-2,50.00,150.00\n"),
+			[]types.StatementRowStatus{types.StatementRowStatusAlreadyImported, types.StatementRowStatusNew}},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			first, err := s.svc.ImportStatement(ctx, s.upload(tt.name+"-1.csv", tt.first))
+			s.Require().NoError(err)
+			s.Equal([]types.StatementRowStatus{types.StatementRowStatusNew}, statuses(first))
+			again, err := s.svc.ImportStatement(ctx, s.upload(tt.name+"-2.csv", tt.again))
+			s.Require().NoError(err)
+			s.Equal(tt.want, statuses(again))
+		})
+	}
+}
+
 func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {
 	ctx := s.GetContext()
 	nov1 := readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")

@@ -731,17 +731,18 @@ func (p *statementParser) detectDateOrder(table *statementTable, mapping types.S
 
 // statementRowsInput is what turns a table into rows.
 type statementRowsInput struct {
-	table           *statementTable
-	mapping         types.StatementMapping
+	table   *statementTable
+	mapping types.StatementMapping
+	// account is the account's full number, never its masked label: two accounts can share the last four digits.
 	account         string
 	defaultCurrency string
 	dateOrder       types.StatementDateOrder
 }
 
 // rows turns a table into statement rows: credits, debits to ignore and rows it cannot read.
-// Each row gets an external id fingerprinting its canonical fields (account, value date, signed amount, currency, the
-// bank's transaction id else its reference, narration, running balance) and how many identical rows came before it,
-// so the same statement as CSV or XLSX dedupes.
+// Each row gets an external id: its account and the bank's transaction id when it has one, else its canonical fields
+// (account, value date, signed amount, currency, reference, narration, running balance); and how many identical rows
+// came before it, so the same statement as CSV or XLSX dedupes.
 func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 	cols := p.columns(in.table, in.mapping)
 	format := p.numberFormat(in.table, cols)
@@ -824,12 +825,18 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 	return result
 }
 
-// fingerprintBase is what makes a row the same transaction when a statement is read again: account, date, amount,
-// currency, the bank's identity for it, narration and balance. account is already an account key.
+// fingerprintBase is what makes a row the same transaction when a statement is read again. A row with the bank's
+// transaction id is that id within the account, so a re-sent row with a corrected narration or balance is the same
+// transaction; any other row is its account, date, amount, currency, reference, narration and balance. account is
+// already an account key.
 func (p *statementParser) fingerprintBase(account string, row bankline.StatementRow) string {
+	fields := []string{account, row.ValueDate.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
+		p.normalizeText(row.Narration), row.Balance}
+	if id := strings.TrimSpace(row.TransactionID); id != "" {
+		fields = []string{account, "txn:" + id}
+	}
 	var base strings.Builder
-	for _, field := range []string{account, row.ValueDate.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
-		p.normalizeText(row.Narration), row.Balance} {
+	for _, field := range fields {
 		// Each field is length-prefixed, so no field's text can shift into its neighbour ("a|b" + "c" vs "a" + "b|c").
 		base.WriteString(strconv.Itoa(len(field)) + ":" + field + "|")
 	}
@@ -843,11 +850,8 @@ func (p *statementParser) fingerprint(base string, occurrence int) string {
 	return "fp:" + hex.EncodeToString(sum[:])[:40]
 }
 
-// rowIdentity is what the bank says identifies a row: its transaction id, else its reference (a UTR).
+// rowIdentity is the reference (a UTR) a row with no transaction id carries.
 func (p *statementParser) rowIdentity(row bankline.StatementRow) string {
-	if id := strings.TrimSpace(row.TransactionID); id != "" {
-		return "txn:" + id
-	}
 	if reference := p.normalizeText(row.Reference); reference != "" {
 		return "ref:" + reference
 	}

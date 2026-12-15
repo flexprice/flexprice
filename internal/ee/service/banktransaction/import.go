@@ -86,7 +86,7 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 	}
 	// Rows with no currency of their own take the title block's, else the request's.
 	imp.Rows = s.parser.rows(statementRowsInput{
-		table: table, mapping: mapping, account: imp.Account.Label, defaultCurrency: lo.CoalesceOrEmpty(imp.DetectedCurrency, strings.ToLower(req.Currency)), dateOrder: dateOrder,
+		table: table, mapping: mapping, account: imp.Account.Number, defaultCurrency: lo.CoalesceOrEmpty(imp.DetectedCurrency, strings.ToLower(req.Currency)), dateOrder: dateOrder,
 	})
 
 	newKeys := lo.FilterMap(imp.Rows, func(r bankline.StatementRow, _ int) (string, bool) {
