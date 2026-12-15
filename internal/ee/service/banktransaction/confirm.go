@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/idempotency"
+
 	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -155,7 +157,9 @@ func (s *bankTransactionService) checkInvoice(ctx context.Context, line *banklin
 func (s *bankTransactionService) payInvoice(ctx context.Context, payments service.PaymentService, line *bankline.BankTransaction, inv *invoice.Invoice, l split.Line) error {
 	remaining := inv.AmountRemaining
 	p, err := payments.CreatePayment(ctx, &dto.CreatePaymentRequest{
-		IdempotencyKey:    "btxn:" + line.ID + ":" + inv.ID,
+		IdempotencyKey: idempotency.NewGenerator().GenerateKey(idempotency.ScopePayment, map[string]interface{}{
+			"bank_transaction_id": line.ID, "invoice_id": inv.ID,
+		}),
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypeOffline,
