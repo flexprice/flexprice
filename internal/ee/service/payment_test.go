@@ -1486,25 +1486,37 @@ func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 	s.Len(listed.Items, 2, "the payments list filters by bank transaction")
 }
 
-// The payments API cannot change the status of, or delete, a payment a bank line wrote; other edits still apply.
-func (s *PaymentServiceSuite) TestBankLinePaymentCannotBeVoidedOrDeleted() {
+// The payments API cannot void a payment a bank line wrote; it can move it forward or refund it, and the usual status
+// rule refuses deleting a succeeded one.
+func (s *PaymentServiceSuite) TestBankLinePaymentCannotBeVoided() {
 	ctx := s.GetContext()
-	p := &payment.Payment{
-		ID: "pay_bank_line", IdempotencyKey: "bank-line", DestinationType: types.PaymentDestinationTypeInvoice,
-		DestinationID: s.testData.invoice.ID, PaymentMethodType: types.PaymentMethodTypeOffline,
-		PaymentStatus: types.PaymentStatusSucceeded, Amount: decimal.NewFromInt(40), Currency: "usd",
-		BankTransactionID: lo.ToPtr("btxn_test"), BaseModel: types.GetDefaultBaseModel(ctx),
+	bankLine := func(id string, status types.PaymentStatus) *payment.Payment {
+		p := &payment.Payment{
+			ID: id, IdempotencyKey: id, DestinationType: types.PaymentDestinationTypeInvoice,
+			DestinationID: s.testData.invoice.ID, PaymentMethodType: types.PaymentMethodTypeOffline,
+			PaymentStatus: status, Amount: decimal.NewFromInt(40), Currency: "usd",
+			BankTransactionID: lo.ToPtr("btxn_test"), BaseModel: types.GetDefaultBaseModel(ctx),
+		}
+		s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, p))
+		return p
 	}
-	s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, p))
+	setStatus := func(id string, status types.PaymentStatus) error {
+		_, err := s.service.UpdatePayment(ctx, id, dto.UpdatePaymentRequest{PaymentStatus: lo.ToPtr(string(status))})
+		return err
+	}
 
-	_, err := s.service.UpdatePayment(ctx, p.ID, dto.UpdatePaymentRequest{PaymentStatus: lo.ToPtr(string(types.PaymentStatusVoided))})
+	pending := bankLine("pay_bank_line_pending", types.PaymentStatusPending)
+	err := setStatus(pending.ID, types.PaymentStatusVoided)
 	s.True(ierr.IsVersionConflict(err), "%v", err)
-	s.True(ierr.IsVersionConflict(s.service.DeletePayment(ctx, p.ID)))
+	s.Require().NoError(setStatus(pending.ID, types.PaymentStatusProcessing), "a forward move is allowed")
 
-	_, err = s.service.UpdatePayment(ctx, p.ID, dto.UpdatePaymentRequest{Metadata: &types.Metadata{"note": "seen"}})
+	succeeded := bankLine("pay_bank_line", types.PaymentStatusSucceeded)
+	err = setStatus(succeeded.ID, types.PaymentStatusVoided)
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+	err = s.service.DeletePayment(ctx, succeeded.ID)
+	s.True(ierr.IsValidation(err), "a succeeded payment is not deletable: %v", err)
+	s.Require().NoError(setStatus(succeeded.ID, types.PaymentStatusRefunded), "a refund is allowed")
+	stored, err := s.GetStores().PaymentRepo.Get(ctx, succeeded.ID)
 	s.Require().NoError(err)
-	stored, err := s.GetStores().PaymentRepo.Get(ctx, p.ID)
-	s.Require().NoError(err)
-	s.Equal(types.PaymentStatusSucceeded, stored.PaymentStatus)
-	s.Equal("seen", stored.Metadata["note"])
+	s.Equal(types.PaymentStatusRefunded, stored.PaymentStatus)
 }

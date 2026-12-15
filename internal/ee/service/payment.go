@@ -582,9 +582,9 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 		// without the gateway ever being involved.
 		target := types.PaymentStatus(*req.PaymentStatus)
 		// The line and the invoice it paid would no longer agree.
-		if target != observedStatus && p.BankTransactionID != nil {
+		if target == types.PaymentStatusVoided && p.BankTransactionID != nil {
 			return nil, ierr.NewError("this payment came from a bank line").
-				WithHint("This payment came from a confirmed bank line and its status cannot be changed here").
+				WithHint("This payment came from a confirmed bank line and cannot be voided here").
 				WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
 				Mark(ierr.ErrVersionConflict)
 		}
@@ -970,13 +970,6 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 	if err != nil {
 		return err // Repository already using ierr
 	}
-	if p.BankTransactionID != nil {
-		return ierr.NewError("this payment came from a bank line").
-			WithHint("This payment came from a confirmed bank line and cannot be deleted here").
-			WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
-			Mark(ierr.ErrVersionConflict)
-	}
-
 	// Payments that represent settled money movement must not be deletable:
 	// deleting one removes it from reconciliation views while the money it
 	// records still moved. Void or refund such a payment instead, which keeps
