@@ -542,43 +542,6 @@ func TestStatementParser_BoundsRows(t *testing.T) {
 	require.True(t, ierr.IsValidation(err), "%v", err)
 }
 
-func TestStatementParser_PayerLeavesOutInvoiceNumbers(t *testing.T) {
-	p := (&statementParser{}).withInvoicePrefixes([]string{"INV", "MOCK", "mock", "X"}, []string{"CH", "ND", "OD", "HD"})
-	tests := []struct {
-		narration string
-		want      string
-	}{
-		{"NEFT CR-HDFC0001234-EMBER FOODS-INV MOCK-ND-45", "EMBER FOODS"},
-		{"RTGS CR-GRANITE SYSTEMS INC-PART PAYMENT MOCK-ND-22", "GRANITE SYSTEMS INC"},
-		{"WIRE IN IRIS ENERGY LLC REF MOCK-OD-44-2 MOCK-OD-44-3", "IRIS ENERGY LLC"},
-		{"ACH CREDIT NIMBUS LOGISTICS PAYMENT OCT NOV", "NIMBUS LOGISTICS"},
-		{"NEFT CR-SBIN0004567-DELTA FOODS-MOCK-ND-44", "DELTA FOODS"},
-		{"IMPS CR JUNIPER ENERGY PVT LTD", "JUNIPER ENERGY PVT LTD"},
-		{"ACH CREDIT COBALT ANALYTICS MOCK-CH-3-2", "COBALT ANALYTICS"},
-		{"WIRE IN SUMMIT FOODS MOCK-FX-Z-INR_OD", "SUMMIT FOODS"},
-		{"CHEQUE DEP DELTA FREIGHT INV202611 00001", "DELTA FREIGHT"},
-		{"NEFT CR-YESB0000987-WILLOW MEDIA-MOCK-OD-33-1", "WILLOW MEDIA"},
-		{"UPI/CR/633012345678/ORCHID ANALYTICS/orchid@okhdfc/AUG INVOICES", "ORCHID ANALYTICS"},
-		{"NEFT CR-HDFC0007788-FJORD SYSTEMS-MOCK-ND-21", "FJORD SYSTEMS"},
-		{"WIRE IN EMBER SYSTEMS INC PARTIAL MOCK ND 20", "EMBER SYSTEMS INC"},
-		{"ACH CREDIT BIRCH FOODS MOCK-ND-42", "BIRCH FOODS"},
-		{"ACH CREDIT BIRCH FOODS mock-nd-42", "BIRCH FOODS"},
-		{"WIRE IN MOCKINGBIRD LABS", "MOCKINGBIRD LABS"},
-		{"ACH CREDIT LUMEN HEALTH CH-37-2 CH-37-3", "LUMEN HEALTH"},
-		{"WIRE IN BIRCH FOODS ND 42", "BIRCH FOODS"},
-		// A fragment is only an invoice number when digits follow it.
-		{"WIRE IN CH ROBINSON LLC", "CH ROBINSON LLC"},
-		{"ACH CREDIT ODYSSEY CHEMICALS", "ODYSSEY CHEMICALS"},
-		{"ACH CREDIT INVENTIVE CORP", "INVENTIVE CORP"},
-	}
-	for _, tt := range tests {
-		require.Equal(t, tt.want, p.payerFromNarration(tt.narration), tt.narration)
-	}
-
-	// Without known prefixes a trailing prefix word stays; that is what the prefixes are for.
-	require.Equal(t, "COBALT ANALYTICS MOCK", (&statementParser{}).payerFromNarration("ACH CREDIT COBALT ANALYTICS MOCK-CH-3-2"))
-}
-
 func TestStatementParser_HeaderVariants(t *testing.T) {
 	p := &statementParser{}
 	tests := []struct {

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -24,43 +23,7 @@ import (
 )
 
 // statementParser reads bank statement files (CSV or XLSX), detects their columns and turns rows into credits.
-type statementParser struct {
-	// invoiceReferences matches invoice numbers in a narration so they never end up in the payer's name.
-	invoiceReferences *regexp.Regexp
-}
-
-// withInvoicePrefixes returns a parser that strips invoice numbers from payer names: ones starting with a prefix
-// ("MOCK-CH-37-2"), and ones written from a later letter run that precedes digits in invoice numbers ("CH-37-2").
-func (p *statementParser) withInvoicePrefixes(prefixes, fragments []string) *statementParser {
-	leading, inner := p.quoteRuns(prefixes), p.quoteRuns(fragments)
-	var patterns []string
-	if len(leading) > 0 {
-		// A prefix then short codes up to a number ("MOCK ND 20", "INV202611"), or a prefix joined to a code ("MOCK-FX-Z-INR_OD").
-		patterns = append(patterns, `\b(?:`+strings.Join(leading, "|")+`)(?:[-_/ ]?(?:[A-Z]{1,4}[-_/ ]?)*\d[A-Z0-9_/-]*|[-_/][A-Z0-9_/-]+)`)
-	}
-	if len(inner) > 0 {
-		// A later letter run is only an invoice number when digits follow it ("CH-37-2", "CH 37 2").
-		patterns = append(patterns, `\b(?:`+strings.Join(inner, "|")+`)[-_/ ]?\d[0-9]*(?:[-_/ ]\d+)*\b`)
-	}
-	if len(patterns) == 0 {
-		return &statementParser{}
-	}
-	return &statementParser{invoiceReferences: regexp.MustCompile(`(?i)` + strings.Join(patterns, "|"))}
-}
-
-// quoteRuns upper-cases, dedupes and quotes letter runs of two or more letters, longest first.
-func (p *statementParser) quoteRuns(runs []string) []string {
-	var quoted []string
-	for _, run := range runs {
-		run = strings.ToUpper(strings.TrimSpace(run))
-		if len(run) >= 2 {
-			quoted = append(quoted, regexp.QuoteMeta(run))
-		}
-	}
-	quoted = lo.Uniq(quoted)
-	sort.Slice(quoted, func(i, j int) bool { return len(quoted[i]) > len(quoted[j]) })
-	return quoted
-}
+type statementParser struct{}
 
 // statementTable is a file's header row and its data rows as text, and the rows above the header (a bank's title
 // block, where the account and currency are often written).
@@ -658,26 +621,7 @@ func (p *statementParser) headerWords(header string) string {
 	}), " ")
 }
 
-// headerSignature identifies a header layout, so a saved mapping is only reused for the same columns.
-func (p *statementParser) headerSignature(headers []string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(strings.Join(headers, "|"))))
-	return hex.EncodeToString(sum[:])
-}
-
 // validate checks a mapping names a date, a narration and either a credit or a signed amount column, all present.
-// bindMapping points a saved mapping at this file's header names, which may differ in case; nil when one is missing.
-func (p *statementParser) bindMapping(saved types.StatementMapping, headers []string) types.StatementMapping {
-	bound := types.StatementMapping{}
-	for column, header := range saved {
-		current, ok := lo.Find(headers, func(h string) bool { return strings.EqualFold(strings.TrimSpace(h), strings.TrimSpace(header)) })
-		if !ok {
-			return nil
-		}
-		bound[column] = current
-	}
-	return bound
-}
-
 func (p *statementParser) validate(headers []string, mapping types.StatementMapping) error {
 	if err := p.checkHeaders(headers, mapping); err != nil {
 		return err
@@ -887,15 +831,6 @@ func (p *statementParser) rowIdentity(row bankline.StatementRow) string {
 		return "ref:" + reference
 	}
 	return ""
-}
-
-// transactionKey identifies a bank transaction id within an account; it spots a bank re-sending a changed row.
-func (p *statementParser) transactionKey(account, transactionID string) string {
-	if strings.TrimSpace(transactionID) == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(p.accountKey(account) + "|" + strings.TrimSpace(transactionID)))
-	return "txn:" + hex.EncodeToString(sum[:])[:40]
 }
 
 func (p *statementParser) accountKey(account string) string {
@@ -1140,9 +1075,6 @@ func (p *statementParser) parseDate(s string, order types.StatementDateOrder) (t
 // words, after the rail words, cut at the first word that starts the purpose, e.g.
 // "NEFT CR-HDFC0001234-EMBER FOODS-INV MOCK-ND-45" → "EMBER FOODS", "WIRE IN HOOLI INC" → "HOOLI INC".
 func (p *statementParser) payerFromNarration(narration string) string {
-	if p.invoiceReferences != nil {
-		narration = p.invoiceReferences.ReplaceAllString(narration, " | ")
-	}
 	narration = p.keepHyphenatedWords(strings.ToUpper(narration))
 	segments := strings.FieldsFunc(narration, func(r rune) bool { return r == '-' || r == '/' || r == '|' || r == ':' })
 	for _, segment := range segments {
