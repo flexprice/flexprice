@@ -102,10 +102,10 @@ func TestCatalogSchemas(t *testing.T) {
 		names = append(names, a.Name)
 		categories = append(categories, string(a.Category))
 	}
-	assert.Equal(t, []string{"ensure_customer", "ensure_subscription"}, names)
+	assert.Equal(t, []string{"find_or_create_customer", "change_plan"}, names)
 	assert.Equal(t, []string{"customer", "subscription"}, categories)
 
-	a, err := cat.Lookup("ensure_subscription")
+	a, err := cat.Lookup("change_plan")
 	require.NoError(t, err)
 	raw, err := json.Marshal(a.InputSchema())
 	require.NoError(t, err)
@@ -145,13 +145,13 @@ func TestCatalogSchemas(t *testing.T) {
 func TestCatalogLookup(t *testing.T) {
 	cat := NewCatalog()
 
-	for _, ref := range []string{"ensure_customer", "ensure_customer@1"} {
+	for _, ref := range []string{"find_or_create_customer", "find_or_create_customer@1"} {
 		a, err := cat.Lookup(ref)
 		require.NoError(t, err, ref)
-		assert.Equal(t, "ensure_customer", a.Name)
+		assert.Equal(t, "find_or_create_customer", a.Name)
 	}
 
-	for _, ref := range []string{"ensure_customer@2", "nope"} {
+	for _, ref := range []string{"find_or_create_customer@2", "nope"} {
 		_, err := cat.Lookup(ref)
 		require.Error(t, err, ref)
 	}
@@ -162,9 +162,9 @@ const exampleWorkflowDefinition = `{
   "trigger": {"type": "api"},
   "inputs": {"external_customer_id": {"type": "string", "required": true}},
   "steps": [
-    {"id": "customer", "kind": "action", "action": "ensure_customer",
+    {"id": "customer", "kind": "action", "action": "find_or_create_customer",
      "inputs": {"external_id": {"$ref": "input.external_customer_id"}}},
-    {"id": "plan", "kind": "action", "action": "ensure_subscription",
+    {"id": "plan", "kind": "action", "action": "change_plan",
      "inputs": {
        "customer_id": {"$ref": "steps.customer.output.customer_id"},
        "plan_id": "plan_pro",
@@ -184,7 +184,7 @@ func example(change, period string) string {
 func manyCustomers(n int) string {
 	steps := make([]string, n)
 	for i := range steps {
-		steps[i] = fmt.Sprintf(`{"id": "c%d", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}`, i)
+		steps[i] = fmt.Sprintf(`{"id": "c%d", "kind": "action", "action": "find_or_create_customer", "inputs": {"external_id": "x"}}`, i)
 	}
 	return `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [` + strings.Join(steps, ",") + `]}`
 }
@@ -229,7 +229,7 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:      "step id over 50 characters",
-			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "` + strings.Repeat("a", 51) + `", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}]}`,
+			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "` + strings.Repeat("a", 51) + `", "kind": "action", "action": "find_or_create_customer", "inputs": {"external_id": "x"}}]}`,
 			wantPaths: []string{"steps[0].id"},
 		},
 		{name: "ONETIME billing period", def: example(immediateChange, `"ONETIME"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
@@ -300,7 +300,7 @@ func fieldErrorPaths(t *testing.T, err error) []string {
 
 func TestParseDefinition(t *testing.T) {
 	step := func(id string) string {
-		return `{"id": "` + id + `", "kind": "action", "action": "ensure_customer", "inputs": {"external_id": "x"}}`
+		return `{"id": "` + id + `", "kind": "action", "action": "find_or_create_customer", "inputs": {"external_id": "x"}}`
 	}
 
 	tests := []struct {

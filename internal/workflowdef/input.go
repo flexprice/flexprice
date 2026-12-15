@@ -47,7 +47,7 @@ func tagReason(fe playground.FieldError) string {
 	}
 }
 
-// jsonPath turns a validator namespace such as EnsureSubscriptionInput.Create.BillingPeriod into create.billing_period.
+// jsonPath turns a validator namespace such as ChangePlanInput.Create.BillingPeriod into create.billing_period.
 func jsonPath(t reflect.Type, namespace string) string {
 	parts := strings.Split(namespace, ".")
 	names := make([]string, 0, len(parts))

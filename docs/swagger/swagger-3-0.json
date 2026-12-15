@@ -23054,7 +23054,7 @@
         ]
       }
     },
-    "/workflow-definitions": {
+    "/workflows/definitions": {
       "get": {
         "tags": [
           "Workflow"
@@ -23210,7 +23210,7 @@
           "Workflow"
         ],
         "summary": "Create workflow definition",
-        "description": "Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.",
+        "description": "Use when saving a new workflow: a named sequence of actions, such as finding or creating a customer and changing its plan, that later runs through POST /workflows/runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.",
         "operationId": "createWorkflowDefinition",
         "requestBody": {
           "description": "Workflow",
@@ -23283,7 +23283,7 @@
         "x-codegen-request-body-name": "workflow"
       }
     },
-    "/workflow-definitions/lookup/{lookup_key}": {
+    "/workflows/definitions/lookup/{lookup_key}": {
       "get": {
         "tags": [
           "Workflow"
@@ -23351,7 +23351,7 @@
         ]
       }
     },
-    "/workflow-definitions/{id}": {
+    "/workflows/definitions/{id}": {
       "get": {
         "tags": [
           "Workflow"
@@ -23583,7 +23583,7 @@
         ]
       }
     },
-    "/workflow-definitions/{id}/versions/{version}": {
+    "/workflows/definitions/{id}/versions/{version}": {
       "get": {
         "tags": [
           "Workflow"
@@ -23670,7 +23670,7 @@
         ]
       }
     },
-    "/workflow-actions": {
+    "/workflows/actions": {
       "get": {
         "tags": [
           "Workflow Actions"
@@ -23717,7 +23717,7 @@
         ]
       }
     },
-    "/workflow-actions/{name}": {
+    "/workflows/actions/{name}": {
       "get": {
         "tags": [
           "Workflow Actions"

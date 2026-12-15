@@ -470,7 +470,7 @@ func NewRouter(
 			group.DELETE("/:id", write(types.EntityGroup, types.ActionWrite), handlers.Group.DeleteGroup)
 		}
 
-		definitions := v1Private.Group("/workflow-definitions")
+		definitions := v1Private.Group("/workflows/definitions")
 		{
 			// Room for a 256 KB definition plus the request around it.
 			definitionBodyLimit := middleware.BodyLimitMiddleware(512 << 10)
@@ -484,7 +484,7 @@ func NewRouter(
 			definitions.GET("/:id/versions/:version", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowDefinitionVersion)
 		}
 
-		workflowActions := v1Private.Group("/workflow-actions")
+		workflowActions := v1Private.Group("/workflows/actions")
 		{
 			workflowActions.GET("", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.ListWorkflowActions)
 			workflowActions.GET("/:name", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowAction)

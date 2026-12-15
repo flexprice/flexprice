@@ -11,21 +11,21 @@ import (
 
 const ReplaceAny = "any"
 
-type EnsureCustomerInput struct {
+type FindOrCreateCustomerInput struct {
 	ExternalID string `json:"external_id" validate:"required" jsonschema:"title=External customer id"`
 	Name       string `json:"name,omitempty" jsonschema:"title=Name,description=Defaults to the external id"`
 	Email      string `json:"email,omitempty" validate:"omitempty,email" jsonschema:"title=Email,format=email"`
 }
 
-func (in *EnsureCustomerInput) Validate() error {
+func (in *FindOrCreateCustomerInput) Validate() error {
 	return validateStruct(in).Err()
 }
 
-type EnsureCustomerOutput struct {
+type FindOrCreateCustomerOutput struct {
 	CustomerID string `json:"customer_id" jsonschema:"title=Customer id"`
 }
 
-type EnsureSubscriptionInput struct {
+type ChangePlanInput struct {
 	CustomerID string              `json:"customer_id" validate:"required" jsonschema:"title=Customer" jsonschema_extras:"x-entity=customer"`
 	PlanID     string              `json:"plan_id" validate:"required" jsonschema:"title=Target plan" jsonschema_extras:"x-entity=plan"`
 	Replace    string              `json:"replace,omitempty" validate:"omitempty,oneof=any" jsonschema:"title=Subscription to replace,enum=any,default=any"`
@@ -53,7 +53,7 @@ type SubscriptionCreate struct {
 // subscriptionBillingPeriods leaves out ONETIME, which a subscription can't use.
 var subscriptionBillingPeriods = lo.Without(types.BillingPeriodValues, types.BILLING_PERIOD_ONETIME)
 
-func (in *EnsureSubscriptionInput) Validate() error {
+func (in *ChangePlanInput) Validate() error {
 	fieldErrors := validateStruct(in)
 
 	fieldErrors = checkEnum(fieldErrors, "change.change_at", in.Change.ChangeAt, types.ScheduleTypeValues)
@@ -98,7 +98,7 @@ func checkPaymentTerms(fieldErrors FieldErrors, c *SubscriptionCreate) FieldErro
 	return fieldErrors
 }
 
-func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {
+func (ChangePlanInput) JSONSchemaExtend(s *jsonschema.Schema) {
 	create, ok := s.Properties.Get("create")
 	if !ok {
 		return
@@ -109,6 +109,6 @@ func (EnsureSubscriptionInput) JSONSchemaExtend(s *jsonschema.Schema) {
 	}
 }
 
-type EnsureSubscriptionOutput struct {
+type ChangePlanOutput struct {
 	SubscriptionID string `json:"subscription_id" jsonschema:"title=Subscription id"`
 }

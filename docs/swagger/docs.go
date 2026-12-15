@@ -20741,7 +20741,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-actions": {
+        "/workflows/actions": {
             "get": {
                 "security": [
                     {
@@ -20779,7 +20779,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-actions/{name}": {
+        "/workflows/actions/{name}": {
             "get": {
                 "security": [
                     {
@@ -20844,7 +20844,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-definitions": {
+        "/workflows/definitions": {
             "get": {
                 "security": [
                     {
@@ -20963,7 +20963,7 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.",
+                "description": "Use when saving a new workflow: a named sequence of actions, such as finding or creating a customer and changing its plan, that later runs through POST /workflows/runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.",
                 "consumes": [
                     "application/json"
                 ],
@@ -21020,7 +21020,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-definitions/lookup/{lookup_key}": {
+        "/workflows/definitions/lookup/{lookup_key}": {
             "get": {
                 "security": [
                     {
@@ -21073,7 +21073,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-definitions/{id}": {
+        "/workflows/definitions/{id}": {
             "get": {
                 "security": [
                     {
@@ -21252,7 +21252,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/workflow-definitions/{id}/versions/{version}": {
+        "/workflows/definitions/{id}/versions/{version}": {
             "get": {
                 "security": [
                     {

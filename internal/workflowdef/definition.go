@@ -16,7 +16,7 @@ import (
 // SchemaVersion is the definition format this release reads.
 const SchemaVersion = 1
 
-// TriggerTypeAPI starts runs from POST /v1/workflow-runs.
+// TriggerTypeAPI starts runs from POST /v1/workflows/runs.
 const TriggerTypeAPI = "api"
 
 // InputType is the type of a run input.

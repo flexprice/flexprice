@@ -23,7 +23,7 @@ func NewWorkflowDefinitionHandler(service service.WorkflowDefinitionService, log
 
 // @Summary Create workflow definition
 // @ID createWorkflowDefinition
-// @Description Use when saving a new workflow: a named sequence of actions, such as ensuring a customer and moving it to a plan, that later runs through POST /workflow-runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.
+// @Description Use when saving a new workflow: a named sequence of actions, such as finding or creating a customer and changing its plan, that later runs through POST /workflows/runs. The definition is validated step by step and saved as version 1. A 400 lists every invalid field in details.errors.
 // @Tags Workflow
 // @Accept json
 // @Produce json
@@ -34,7 +34,7 @@ func NewWorkflowDefinitionHandler(service service.WorkflowDefinitionService, log
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 409 {object} ierr.ErrorResponse "A workflow with this lookup key already exists"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-definitions [post]
+// @Router /workflows/definitions [post]
 func (h *WorkflowDefinitionHandler) CreateWorkflowDefinition(c *gin.Context) {
 	var req dto.CreateWorkflowDefinitionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -64,7 +64,7 @@ func (h *WorkflowDefinitionHandler) CreateWorkflowDefinition(c *gin.Context) {
 // @Failure 400 {object} ierr.ErrorResponse "Invalid request"
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-definitions [get]
+// @Router /workflows/definitions [get]
 func (h *WorkflowDefinitionHandler) ListWorkflowDefinitions(c *gin.Context) {
 	filter := types.NewWorkflowDefinitionFilter()
 	if err := c.ShouldBindQuery(filter); err != nil {
@@ -94,7 +94,7 @@ func (h *WorkflowDefinitionHandler) ListWorkflowDefinitions(c *gin.Context) {
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-definitions/{id} [get]
+// @Router /workflows/definitions/{id} [get]
 func (h *WorkflowDefinitionHandler) GetWorkflowDefinition(c *gin.Context) {
 	resp, err := h.service.GetWorkflowDefinition(c.Request.Context(), c.Param("id"))
 	if err != nil {
@@ -116,7 +116,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinition(c *gin.Context) {
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-definitions/lookup/{lookup_key} [get]
+// @Router /workflows/definitions/lookup/{lookup_key} [get]
 func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionByLookupKey(c *gin.Context) {
 	resp, err := h.service.GetWorkflowDefinitionByLookupKey(c.Request.Context(), c.Param("lookup_key"))
 	if err != nil {
@@ -142,7 +142,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionByLookupKey(c *gin.Cont
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 409 {object} ierr.ErrorResponse "Another request saved this workflow at the same time"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-definitions/{id} [put]
+// @Router /workflows/definitions/{id} [put]
 func (h *WorkflowDefinitionHandler) UpdateWorkflowDefinition(c *gin.Context) {
 	var req dto.UpdateWorkflowDefinitionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -174,7 +174,7 @@ func (h *WorkflowDefinitionHandler) UpdateWorkflowDefinition(c *gin.Context) {
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow or version not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-definitions/{id}/versions/{version} [get]
+// @Router /workflows/definitions/{id}/versions/{version} [get]
 func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionVersion(c *gin.Context) {
 	version, err := strconv.Atoi(c.Param("version"))
 	if err != nil || version < 1 {
@@ -204,7 +204,7 @@ func (h *WorkflowDefinitionHandler) GetWorkflowDefinitionVersion(c *gin.Context)
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-definitions/{id} [delete]
+// @Router /workflows/definitions/{id} [delete]
 func (h *WorkflowDefinitionHandler) DeleteWorkflowDefinition(c *gin.Context) {
 	if err := h.service.ArchiveWorkflowDefinition(c.Request.Context(), c.Param("id")); err != nil {
 		c.Error(err)
@@ -223,7 +223,7 @@ func (h *WorkflowDefinitionHandler) DeleteWorkflowDefinition(c *gin.Context) {
 // @Success 200 {object} dto.ListWorkflowActionsResponse
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-actions [get]
+// @Router /workflows/actions [get]
 func (h *WorkflowDefinitionHandler) ListWorkflowActions(c *gin.Context) {
 	resp, err := h.service.ListActions(c.Request.Context())
 	if err != nil {
@@ -247,7 +247,7 @@ func (h *WorkflowDefinitionHandler) ListWorkflowActions(c *gin.Context) {
 // @Failure 403 {object} ierr.ErrorResponse "Workflows are not enabled for this environment"
 // @Failure 404 {object} ierr.ErrorResponse "Workflow action not found"
 // @Failure 500 {object} ierr.ErrorResponse "Server error"
-// @Router /workflow-actions/{name} [get]
+// @Router /workflows/actions/{name} [get]
 func (h *WorkflowDefinitionHandler) GetWorkflowAction(c *gin.Context) {
 	version := 0
 	if raw := c.Query("version"); raw != "" {
