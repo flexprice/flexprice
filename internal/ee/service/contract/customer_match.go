@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	unverifiedEvidencePenalty = 15
-	runnerUpMargin            = 10
+	unverifiedSignalPenalty = 15
+	runnerUpMargin          = 10
 )
 
-var identityEvidence = []string{customersuggestion.SignalExactName, customersuggestion.SignalEmailExact, customersuggestion.SignalEmailDomain}
+var identitySignals = []string{customersuggestion.SignalExactName, customersuggestion.SignalEmailExact, customersuggestion.SignalEmailDomain}
 
 // MatchCustomer runs the matching agent for a completed extraction and stores its verified answer.
 // It does nothing once the match has left the pending state, so retries are safe.
@@ -89,9 +89,8 @@ func (c *contractIngestService) findCustomer(ctx context.Context, cust extractio
 	}
 
 	suggested, err := c.matcher.Suggest(ctx, &customersuggestion.CustomerRequest{
-		Subject:   types.SuggestionSubjectContract,
-		Items:     []*customersuggestion.CustomerQuery{query},
-		Directory: c.directory,
+		Subject: types.SuggestionSubjectContract,
+		Items:   []*customersuggestion.CustomerQuery{query},
 	})
 	if err != nil {
 		return nil, err
@@ -100,7 +99,7 @@ func (c *contractIngestService) findCustomer(ctx context.Context, cust extractio
 	return c.verify(ctx, query, suggested[0].Customer)
 }
 
-// verify re-reads every candidate and re-checks the evidence that can be checked, lowering the score
+// verify re-reads every candidate and re-checks the signals that can be checked, lowering the score
 // of claims that do not hold, then decides the status from the thresholds. A candidate is linked
 // automatically only when every claim it makes holds.
 func (c *contractIngestService) verify(ctx context.Context, query *customersuggestion.CustomerQuery, suggested *suggestion.CustomerSuggestion) (*extraction.CustomerMatch, error) {
@@ -114,9 +113,9 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 		if err != nil {
 			return nil, err
 		}
-		evidence, dropped := c.checkEvidence(query, record, cand.Evidence.Signals)
-		unsupported[record.ID] = dropped > 0 || !lo.Some(evidence, identityEvidence)
-		confidence := max(0, cand.Evidence.Confidence-dropped*unverifiedEvidencePenalty)
+		signals, dropped := c.checkSignals(query, record, cand.Evidence.Signals)
+		unsupported[record.ID] = dropped > 0 || !lo.Some(signals, identitySignals)
+		confidence := max(0, cand.Evidence.Confidence-dropped*unverifiedSignalPenalty)
 		if confidence < c.possibleThreshold() {
 			continue
 		}
@@ -125,7 +124,7 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 			Name:       record.Name,
 			Email:      record.Email,
 			Confidence: confidence,
-			MatchedOn:  evidence,
+			MatchedOn:  signals,
 			Reason:     cand.Evidence.Reason,
 		})
 	}
@@ -154,12 +153,12 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 	return match, nil
 }
 
-// checkEvidence keeps the evidence that holds against the stored customer and counts the claims that do not.
-func (c *contractIngestService) checkEvidence(query *customersuggestion.CustomerQuery, record *customersuggestion.CustomerRecord, claimed []string) ([]string, int) {
+// checkSignals keeps the signals that hold against the stored customer and counts the claims that do not.
+func (c *contractIngestService) checkSignals(query *customersuggestion.CustomerQuery, record *customersuggestion.CustomerRecord, claimed []string) ([]string, int) {
 	kept := []string{}
 	dropped := 0
 	for _, e := range lo.Uniq(claimed) {
-		if c.evidenceHolds(query, record, e) {
+		if c.signalHolds(query, record, e) {
 			kept = append(kept, e)
 		} else {
 			dropped++
@@ -168,8 +167,8 @@ func (c *contractIngestService) checkEvidence(query *customersuggestion.Customer
 	return kept, dropped
 }
 
-func (c *contractIngestService) evidenceHolds(query *customersuggestion.CustomerQuery, record *customersuggestion.CustomerRecord, evidence string) bool {
-	switch evidence {
+func (c *contractIngestService) signalHolds(query *customersuggestion.CustomerQuery, record *customersuggestion.CustomerRecord, signal string) bool {
+	switch signal {
 	case customersuggestion.SignalExactName:
 		name := c.directory.normalizeName(query.Name)
 		return name != "" && name == c.directory.normalizeName(record.Name)
@@ -180,7 +179,7 @@ func (c *contractIngestService) evidenceHolds(query *customersuggestion.Customer
 		return domain != "" && domain == c.directory.companyDomain(record.Email)
 	case customersuggestion.SignalAddress, customersuggestion.SignalContactPerson:
 		text, stored := query.Address, record.City
-		if evidence == customersuggestion.SignalContactPerson {
+		if signal == customersuggestion.SignalContactPerson {
 			text, stored = query.Contact, record.Contact
 		}
 		want := c.directory.normalizeName(stored)

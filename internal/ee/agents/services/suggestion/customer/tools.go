@@ -56,7 +56,7 @@ func (s *CustomerSuggestionService) tools() []openrouter.Tool {
 							"items": s.object(map[string]any{
 								"customer_id": s.str("A customer id returned by a tool"),
 								"confidence":  map[string]any{"type": "integer", "description": "0-100"},
-								"evidence": map[string]any{
+								"signals": map[string]any{
 									"type":  "array",
 									"items": map[string]any{"type": "string", "enum": customerSignals},
 								},
@@ -100,8 +100,8 @@ func (s *CustomerSuggestionService) str(description string) map[string]any {
 // runTool executes one lookup tool and returns its JSON result. Bad arguments, refused searches and unknown
 // customers go back to the model so it can try again. A failed lookup aborts the run, so it is never
 // mistaken for "no customer matched".
-func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory, seen map[string]*CustomerRecord) (string, error) {
-	out, err := s.dispatch(ctx, call, directory)
+func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter.ToolCall, seen map[string]*CustomerRecord) (string, error) {
+	out, err := s.dispatch(ctx, call)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ierr.WithError(ctxErr).
 			WithHint("Customer matching took too long").
@@ -122,7 +122,7 @@ func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter
 	return string(b), nil
 }
 
-func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openrouter.ToolCall, directory CustomerDirectory) (toolOutput, error) {
+func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openrouter.ToolCall) (toolOutput, error) {
 	switch call.Function.Name {
 	case toolSearchByName:
 		var args nameSearchArgs
@@ -133,7 +133,7 @@ func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openroute
 		if len([]rune(query)) < minQueryLength || len([]rune(query)) > maxQueryLength {
 			return toolOutput{Error: "query must be 2 to 100 characters"}, nil
 		}
-		return s.listOutput(directory.SearchByName(ctx, query, s.limit(args.Limit)))
+		return s.listOutput(s.directory.SearchByName(ctx, query, s.limit(args.Limit)))
 	case toolSearchByEmail:
 		var args emailSearchArgs
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
@@ -143,13 +143,13 @@ func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openroute
 		if value == "" || len(value) > maxQueryLength {
 			return toolOutput{Error: "email_or_domain is required"}, nil
 		}
-		return s.listOutput(directory.SearchByEmail(ctx, value, maxSearchLimit))
+		return s.listOutput(s.directory.SearchByEmail(ctx, value, maxSearchLimit))
 	case toolGetCustomer:
 		var args getCustomerArgs
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil || strings.TrimSpace(args.CustomerID) == "" {
 			return toolOutput{Error: "customer_id is required"}, nil
 		}
-		record, err := directory.Get(ctx, strings.TrimSpace(args.CustomerID))
+		record, err := s.directory.Get(ctx, strings.TrimSpace(args.CustomerID))
 		if ierr.IsNotFound(err) || (err == nil && record == nil) {
 			return toolOutput{Error: "customer not found"}, nil
 		}

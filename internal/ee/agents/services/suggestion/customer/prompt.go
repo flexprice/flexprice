@@ -17,7 +17,7 @@ Score each candidate from 0 to 100:
 - below 40: do not list it.
 Score lower and say why when it may be a parent company, a subsidiary, or the same name in another country.
 If several customers fit an item equally well, list them all and set its best_customer_id to null.
-List as evidence only the signals that hold: exact_name, name_variant, email_exact, email_domain, address, contact_person.
+List as signals only those that hold: exact_name, name_variant, email_exact, email_domain, address, contact_person.
 
 Finish by calling submit_match exactly once, with one result per ref. No candidates and a null best_customer_id
 is a correct answer when nothing fits. An item you leave out gets no pick.

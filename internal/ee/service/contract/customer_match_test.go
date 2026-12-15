@@ -257,7 +257,6 @@ func TestMatchCustomer_ExistingCarriesCustomerDetails(t *testing.T) {
 			Ref: "customer", Name: "Northwind Health, Inc.", Email: "ap@northwindhealth.org",
 			Address: "1200 Harbor Boulevard, Seattle, WA 98101", Contact: "Dana Whitfield, Chief Financial Officer",
 		}},
-		Directory: f.svc.directory,
 	}, f.matcher.requests[0])
 }
 
@@ -437,6 +436,31 @@ func TestCustomerDirectory_ExactMatchesAreNotCrowdedOut(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{"EXAMPLE"}, lo.Keys(resolved), "a name many customers share is not resolved")
 	require.Equal(t, "cust_ap", resolved["EXAMPLE"].ID)
+}
+
+// Resolve counts every customer whose name normalizes the same, whatever its punctuation, and resolves nothing from a
+// scan cut short at its page limit.
+func TestCustomerDirectory_ResolveSeesEveryEquivalentName(t *testing.T) {
+	ctx := testutil.SetupContext()
+	store := testutil.NewInMemoryCustomerStore()
+	rows := []*customer.Customer{
+		{ID: "cust_quill", Name: "Quill Ink"},
+		{ID: "cust_quill_amp", Name: "Quill & Ink"},
+		{ID: "cust_acme", Name: "Acme"},
+	}
+	for i := range directoryPageSize * directoryMaxPages {
+		rows = append(rows, &customer.Customer{ID: fmt.Sprintf("cust_div%03d", i), Name: fmt.Sprintf("Acme Division %03d", i)})
+	}
+	for i, c := range rows {
+		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.StatusPublished
+		c.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(len(rows)-i) * time.Minute)
+		require.NoError(t, store.Create(ctx, c))
+	}
+	d := newCustomerDirectory(&storeCustomerService{store: store})
+
+	resolved, err := d.Resolve(ctx, []string{"QUILL INK", "ACME"})
+	require.NoError(t, err)
+	require.Empty(t, resolved, "two customers normalize to quill ink; acme's scan stops before its last page")
 }
 
 func recordIDs(records []*customersuggestion.CustomerRecord) []string {

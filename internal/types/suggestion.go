@@ -4,11 +4,11 @@ import ierr "github.com/flexprice/flexprice/internal/errors"
 
 type SuggestionType string
 
-const SuggestionTypeCustomer SuggestionType = "CUSTOMER"
+const SuggestionTypeCustomer SuggestionType = "customer"
 
 func (t SuggestionType) Validate() error {
 	if t == "" {
-		return ierr.NewError("suggestion type is required").WithHint("Suggestion type is CUSTOMER").Mark(ierr.ErrValidation)
+		return ierr.NewError("suggestion type is required").WithHint("Suggestion type is customer").Mark(ierr.ErrValidation)
 	}
 	return validateEnum("suggestion_type", t, []SuggestionType{SuggestionTypeCustomer})
 }
@@ -16,13 +16,13 @@ func (t SuggestionType) Validate() error {
 type SuggestionSource string
 
 const (
-	SuggestionSourceAI    SuggestionSource = "AI"
-	SuggestionSourceRules SuggestionSource = "RULES"
+	SuggestionSourceAI    SuggestionSource = "ai"
+	SuggestionSourceRules SuggestionSource = "rules"
 )
 
 func (s SuggestionSource) Validate() error {
 	if s == "" {
-		return ierr.NewError("suggestion source is required").WithHint("Suggestion source is AI or RULES").Mark(ierr.ErrValidation)
+		return ierr.NewError("suggestion source is required").WithHint("Suggestion source is ai or rules").Mark(ierr.ErrValidation)
 	}
 	return validateEnum("suggestion_source", s, []SuggestionSource{SuggestionSourceAI, SuggestionSourceRules})
 }
@@ -31,13 +31,13 @@ func (s SuggestionSource) Validate() error {
 type SuggestionSubject string
 
 const (
-	SuggestionSubjectContract    SuggestionSubject = "CONTRACT"
-	SuggestionSubjectBankPayment SuggestionSubject = "BANK_PAYMENT"
+	SuggestionSubjectContract    SuggestionSubject = "contract"
+	SuggestionSubjectBankPayment SuggestionSubject = "bank_payment"
 )
 
 func (s SuggestionSubject) Validate() error {
 	if s == "" {
-		return ierr.NewError("suggestion subject is required").WithHint("Subject is CONTRACT or BANK_PAYMENT").Mark(ierr.ErrValidation)
+		return ierr.NewError("suggestion subject is required").WithHint("Subject is contract or bank_payment").Mark(ierr.ErrValidation)
 	}
 	return validateEnum("subject", s, []SuggestionSubject{SuggestionSubjectContract, SuggestionSubjectBankPayment})
 }

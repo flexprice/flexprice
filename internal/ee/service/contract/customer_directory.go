@@ -65,7 +65,9 @@ func (d *customerDirectory) Get(ctx context.Context, id string) (*customersugges
 	return d.record(c), nil
 }
 
-// Resolve looks each name up by its normalized form and keeps the names exactly one customer has.
+// Resolve keeps the names exactly one customer has once normalized. The lookup searches the name's longest word, so
+// customers whose stored names differ only in punctuation ("Quill & Ink", "Quill Ink") are all counted; a scan cut
+// short at its page limit resolves nothing.
 func (d *customerDirectory) Resolve(ctx context.Context, names []string) (map[string]*customersuggestion.CustomerRecord, error) {
 	out := map[string]*customersuggestion.CustomerRecord{}
 	for _, name := range names {
@@ -73,11 +75,12 @@ func (d *customerDirectory) Resolve(ctx context.Context, names []string) (map[st
 		if want == "" {
 			continue
 		}
-		records, err := d.scan(ctx, d.contains("name", want), 2, func(c *customer.Customer) bool { return d.normalizeName(c.Name) == want })
+		longest := lo.MaxBy(strings.Fields(want), func(a, b string) bool { return len(a) > len(b) })
+		records, complete, err := d.scanPages(ctx, d.contains("name", longest), 2, func(c *customer.Customer) bool { return d.normalizeName(c.Name) == want })
 		if err != nil {
 			return nil, err
 		}
-		if len(records) == 1 {
+		if complete && len(records) == 1 {
 			out[name] = records[0]
 		}
 	}
@@ -101,6 +104,13 @@ func (d *customerDirectory) list(ctx context.Context, filter *types.CustomerFilt
 // scan pages through the substring matches and keeps those that pass the exact check, so rows
 // that fail it cannot use up the limit. It reads at most directoryMaxPages pages.
 func (d *customerDirectory) scan(ctx context.Context, cond *types.FilterCondition, limit int, keep func(*customer.Customer) bool) ([]*customersuggestion.CustomerRecord, error) {
+	out, _, err := d.scanPages(ctx, cond, limit, keep)
+	return out, err
+}
+
+// scanPages is scan that also reports whether it saw every match: false when it stopped at directoryMaxPages with
+// rows left to read.
+func (d *customerDirectory) scanPages(ctx context.Context, cond *types.FilterCondition, limit int, keep func(*customer.Customer) bool) ([]*customersuggestion.CustomerRecord, bool, error) {
 	out := []*customersuggestion.CustomerRecord{}
 	for page := 0; page < directoryMaxPages; page++ {
 		rows, err := d.list(ctx, &types.CustomerFilter{
@@ -108,7 +118,7 @@ func (d *customerDirectory) scan(ctx context.Context, cond *types.FilterConditio
 			Filters:     []*types.FilterCondition{cond},
 		})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, c := range rows {
 			if c == nil || !d.published(c) || !keep(c) {
@@ -116,14 +126,14 @@ func (d *customerDirectory) scan(ctx context.Context, cond *types.FilterConditio
 			}
 			out = append(out, d.record(c))
 			if len(out) == limit {
-				return out, nil
+				return out, true, nil
 			}
 		}
 		if len(rows) < directoryPageSize {
-			break
+			return out, true, nil
 		}
 	}
-	return out, nil
+	return out, false, nil
 }
 
 func (d *customerDirectory) record(c *customer.Customer) *customersuggestion.CustomerRecord {

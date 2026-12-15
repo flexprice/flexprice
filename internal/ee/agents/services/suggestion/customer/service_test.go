@@ -134,8 +134,8 @@ func result(ref string, best *string, candidates ...*matchCandidate) *refSubmiss
 
 func strPtr(s string) *string { return &s }
 
-func newService(llm *fakeLLM, cfg config.CustomerMatchConfig) *CustomerSuggestionService {
-	return NewCustomerSuggestionService(llm, &config.Configuration{CustomerMatch: cfg}, logger.NewNoopLogger()).(*CustomerSuggestionService)
+func newService(llm *fakeLLM, dir CustomerDirectory, cfg config.CustomerMatchConfig) *CustomerSuggestionService {
+	return NewCustomerSuggestionService(llm, dir, &config.Configuration{CustomerMatch: cfg}, logger.NewNoopLogger()).(*CustomerSuggestionService)
 }
 
 func items() []*CustomerQuery {
@@ -147,13 +147,13 @@ func TestMatch_SearchesThenSubmits(t *testing.T) {
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(call("c2", toolGetCustomer, getCustomerArgs{CustomerID: "cust_supp"})),
 		toolReply(submit(result("r1", strPtr("cust_supp"),
-			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{SignalNameVariant}, Reason: "Same name, US entity"},
-			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{SignalNameVariant, SignalEmailDomain}, Reason: "Name and domain match"},
+			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Signals: []string{SignalNameVariant}, Reason: "Same name, US entity"},
+			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Signals: []string{SignalNameVariant, SignalEmailDomain}, Reason: "Name and domain match"},
 		))),
 	}}
 	dir := directory()
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "match/model"}).match(context.Background(), types.SuggestionSubjectContract, items(), dir)
+	res, err := newService(llm, dir, config.CustomerMatchConfig{Model: "match/model"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	m := res.Matches["r1"]
 	require.Equal(t, "cust_supp", m.BestCustomerID)
@@ -183,13 +183,13 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(submit(result("r1", strPtr("cust_supp"),
-			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Evidence: []string{SignalEmailDomain}, Reason: "Name and domain match"},
-			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Evidence: []string{SignalNameVariant}, Reason: "US entity"},
+			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"},
+			&matchCandidate{CustomerID: "cust_supp_us", Confidence: 45, Signals: []string{SignalNameVariant}, Reason: "US entity"},
 		))),
 	}}
-	req := &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: items(), Directory: directory()}
+	req := &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: items()}
 
-	got, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
+	got, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
 	require.NoError(t, err)
 	require.Equal(t, []*suggestion.Suggestion{{Ref: "r1", Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{
 		CustomerID: "cust_supp",
@@ -212,14 +212,14 @@ func TestSuggest_ResolvesExactNamesWithoutTheAgent(t *testing.T) {
 		toolReply(submit(result("p2", strPtr("cust_other"), &matchCandidate{CustomerID: "cust_other", Confidence: 80, Reason: "Name variant"}))),
 	}}
 	dir := directory()
-	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Directory: dir, Items: []*CustomerQuery{
+	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{
 		{Ref: "p1", Name: "NEFT/SUPPMAYER GMBH"},
 		{Ref: "p2", Name: "NORTHWIND TRAD", Amount: decimal.NewFromInt(500)},
 		{Ref: "p3", Name: "Suppmayer GmbH."},
 		{Ref: "p4", Narration: "INV 42 PAYMENT"},
 	}}
 
-	got, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
+	got, err := newService(llm, dir, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
 	require.NoError(t, err)
 	require.Equal(t, [][]string{{"SUPPMAYER GMBH", "NORTHWIND TRAD"}}, dir.resolveCalls)
 
@@ -249,12 +249,12 @@ func TestSuggest_ResolvesExactNamesWithoutTheAgent(t *testing.T) {
 
 func TestSuggest_SendsUnresolvedItemsInChunks(t *testing.T) {
 	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit()), toolReply(submit())}}
-	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Directory: directory()}
+	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment}
 	for i := range chunkSize + 1 {
 		req.Items = append(req.Items, &CustomerQuery{Ref: fmt.Sprintf("p%d", i), Name: fmt.Sprintf("Payer %d", i)})
 	}
 
-	got, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
+	got, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
 	require.NoError(t, err)
 	require.Len(t, got, chunkSize+1)
 	require.Len(t, llm.requests, 2)
@@ -268,24 +268,29 @@ func TestSuggest_SendsUnresolvedItemsInChunks(t *testing.T) {
 func TestSuggest_Errors(t *testing.T) {
 	ok := func() []*CustomerQuery { return []*CustomerQuery{{Ref: "r1", Name: "Northwind"}} }
 	tests := []struct {
-		name string
-		llm  *fakeLLM
-		req  *CustomerRequest
-		mark error
+		name  string
+		llm   *fakeLLM
+		req   *CustomerRequest
+		mark  error
+		noDir bool
 	}{
 		{name: "nil request", llm: &fakeLLM{configured: true}, req: nil, mark: ierr.ErrInternal},
-		{name: "no directory", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: ok()}, mark: ierr.ErrInternal},
-		{name: "unknown subject", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: "INVOICE", Items: ok(), Directory: directory()}, mark: ierr.ErrValidation},
-		{name: "no items", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Directory: directory()}, mark: ierr.ErrValidation},
-		{name: "duplicate ref", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Directory: directory(),
+		{name: "no directory", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: ok()}, mark: ierr.ErrInternal, noDir: true},
+		{name: "unknown subject", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: "invoice", Items: ok()}, mark: ierr.ErrValidation},
+		{name: "no items", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract}, mark: ierr.ErrValidation},
+		{name: "duplicate ref", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract,
 			Items: append(ok(), ok()...)}, mark: ierr.ErrValidation},
-		{name: "nothing to match", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Directory: directory(),
+		{name: "nothing to match", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract,
 			Items: []*CustomerQuery{{Ref: "r1", Address: "Berlin"}}}, mark: ierr.ErrValidation},
-		{name: "not configured", llm: &fakeLLM{}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: ok(), Directory: directory()}, mark: ierr.ErrServiceUnavailable},
+		{name: "not configured", llm: &fakeLLM{}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: ok()}, mark: ierr.ErrServiceUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := newService(tt.llm, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), tt.req)
+			var dir CustomerDirectory = directory()
+			if tt.noDir {
+				dir = nil
+			}
+			_, err := newService(tt.llm, dir, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), tt.req)
 			require.Error(t, err)
 			require.True(t, cerrors.Is(err, tt.mark), err.Error())
 		})
@@ -294,16 +299,16 @@ func TestSuggest_Errors(t *testing.T) {
 
 func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
 	llm := &fakeLLM{}
-	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Directory: directory(), Items: []*CustomerQuery{{Ref: "p1", Name: "UPI-Northwind Traders"}}}
+	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{{Ref: "p1", Name: "UPI-Northwind Traders"}}}
 
-	got, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
+	got, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).Suggest(context.Background(), req)
 	require.NoError(t, err)
 	require.Equal(t, "cust_other", got[0].Customer.CustomerID)
 	require.Empty(t, llm.requests)
 }
 
 func TestNormalizeName(t *testing.T) {
-	s := newService(&fakeLLM{}, config.CustomerMatchConfig{})
+	s := newService(&fakeLLM{}, directory(), config.CustomerMatchConfig{})
 	for in, want := range map[string]string{
 		"NEFT/ACME-Corp.":       "ACME CORP",
 		"upi  imps Acme":        "ACME",
@@ -311,8 +316,32 @@ func TestNormalizeName(t *testing.T) {
 		"RTGS":                  "",
 		"Acme UPI Payments Ltd": "ACME UPI PAYMENTS LTD",
 	} {
-		require.Equal(t, want, s.normalizeName(in), in)
+		require.Equal(t, want, s.normalizeName(types.SuggestionSubjectBankPayment, in), in)
 	}
+	// A contract's name is the customer's own: a leading rail word is part of it.
+	require.Equal(t, "UPI ACME", s.normalizeName(types.SuggestionSubjectContract, "UPI Acme"))
+}
+
+func TestMatch_PaddedRefDoesNotTakeTheRealRefsAnswer(t *testing.T) {
+	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
+		toolReply(submit(
+			result(" r1 ", strPtr("cust_supp_us"), &matchCandidate{CustomerID: "cust_supp_us", Confidence: 60}),
+			result("r1", strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 90}),
+		)),
+	}}
+
+	res, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
+	require.NoError(t, err)
+	require.Equal(t, "cust_supp", res.Matches["r1"].BestCustomerID)
+
+	llm = &fakeLLM{configured: true, replies: []*openrouter.Response{
+		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
+		toolReply(submit(result(" r1 ", strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 90}))),
+	}}
+	res, err = newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
+	require.NoError(t, err)
+	require.Equal(t, "cust_supp", res.Matches["r1"].BestCustomerID, "a padded answer still fills the one ref it trims to")
 }
 
 func TestMatch_KeepsOnlyRefsFromTheChunk(t *testing.T) {
@@ -326,7 +355,7 @@ func TestMatch_KeepsOnlyRefsFromTheChunk(t *testing.T) {
 		)),
 	}}
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	res, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	require.Equal(t, []string{"r1"}, lo.Keys(res.Matches))
 	require.Equal(t, "cust_supp", res.Matches["r1"].BestCustomerID, "the first answer for a ref stands")
@@ -337,16 +366,16 @@ func TestMatch_DropsIDsTheToolsNeverReturned(t *testing.T) {
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Northwind"})),
 		toolReply(submit(result("r1", strPtr("cust_invented"),
 			&matchCandidate{CustomerID: "cust_invented", Confidence: 99},
-			&matchCandidate{CustomerID: "cust_other", Confidence: 150, Evidence: []string{"made_up", SignalExactName, SignalExactName}},
+			&matchCandidate{CustomerID: "cust_other", Confidence: 150, Signals: []string{"made_up", SignalExactName, SignalExactName}},
 		))),
 	}}
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	res, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	m := res.Matches["r1"]
 	require.Empty(t, m.BestCustomerID)
 	require.Len(t, m.Candidates, 1)
-	require.Equal(t, &matchCandidate{CustomerID: "cust_other", Confidence: 100, Evidence: []string{SignalExactName}}, m.Candidates[0])
+	require.Equal(t, &matchCandidate{CustomerID: "cust_other", Confidence: 100, Signals: []string{SignalExactName}}, m.Candidates[0])
 }
 
 func TestMatch_NoMatchIsAValidAnswer(t *testing.T) {
@@ -355,7 +384,7 @@ func TestMatch_NoMatchIsAValidAnswer(t *testing.T) {
 		toolReply(submit(result("r1", nil))),
 	}}
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	res, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	require.Empty(t, res.Matches["r1"].BestCustomerID)
 	require.Empty(t, res.Matches["r1"].Candidates)
@@ -367,7 +396,7 @@ func TestMatch_ForcesSubmitWhenToolBudgetIsSpent(t *testing.T) {
 		toolReply(submit()),
 	}}
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxToolCalls: 2}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	_, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m", MaxToolCalls: 2}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	require.Len(t, llm.requests, 2)
 	require.Equal(t, toolSubmitMatch, llm.requests[1].ToolChoice.Function)
@@ -376,7 +405,7 @@ func TestMatch_ForcesSubmitWhenToolBudgetIsSpent(t *testing.T) {
 func TestMatch_StopsAfterMaxStepsWithOneForcedSubmit(t *testing.T) {
 	llm := &fakeLLM{configured: true}
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxSteps: 3}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	_, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m", MaxSteps: 3}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.Error(t, err, "a run that never submits is not a no-match answer")
 	require.Len(t, llm.requests, 4)
 	require.Equal(t, toolSubmitMatch, llm.requests[3].ToolChoice.Function)
@@ -389,7 +418,7 @@ func TestMatch_ForcedSubmitAfterMaxStepsIsKept(t *testing.T) {
 		toolReply(submit()),
 	}}
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxSteps: 1}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	res, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m", MaxSteps: 1}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	require.Len(t, llm.requests, 2)
 	require.Empty(t, res.Matches)
@@ -400,7 +429,7 @@ func TestMatch_MalformedSubmissionIsAnError(t *testing.T) {
 		toolReply(openrouter.ToolCall{ID: "s", Function: openrouter.ToolCallFunction{Name: toolSubmitMatch, Arguments: "{not json"}}),
 	}}
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	_, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.Error(t, err)
 }
 
@@ -415,7 +444,7 @@ func TestMatch_ParallelCallsStayWithinTheLookupBudget(t *testing.T) {
 	}}
 	dir := directory()
 
-	res, err := newService(llm, config.CustomerMatchConfig{Model: "m", MaxToolCalls: 1}).match(context.Background(), types.SuggestionSubjectContract, items(), dir)
+	res, err := newService(llm, dir, config.CustomerMatchConfig{Model: "m", MaxToolCalls: 1}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	require.Equal(t, 1, res.ToolCalls)
 	require.Equal(t, []string{"Supp"}, dir.nameCalls)
@@ -441,7 +470,7 @@ func TestMatch_ToolProblemsGoBackToTheModel(t *testing.T) {
 		toolReply(submit()),
 	}}
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	_, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	msgs := llm.requests[1].Messages
 	results := map[string]string{}
@@ -464,7 +493,7 @@ func TestMatch_SearchFailureAbortsTheRun(t *testing.T) {
 	dir := directory()
 	dir.err = errors.New("db down")
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items(), dir)
+	_, err := newService(llm, dir, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.Error(t, err)
 	require.True(t, ierr.IsDatabase(err))
 	require.Len(t, llm.requests, 1, "a failed lookup is never sent to the model as an empty result")
@@ -480,7 +509,7 @@ func TestMatch_RefusedSearchGoesBackToTheModel(t *testing.T) {
 		WithHint("Search a company domain, not a free mail provider").
 		Mark(ierr.ErrValidation)
 
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items(), dir)
+	_, err := newService(llm, dir, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	msgs := llm.requests[1].Messages
 	require.Contains(t, msgs[len(msgs)-1].Content[0].Text, "free mail provider")
@@ -488,19 +517,19 @@ func TestMatch_RefusedSearchGoesBackToTheModel(t *testing.T) {
 
 func TestMatch_ProviderErrorIsReturned(t *testing.T) {
 	llm := &fakeLLM{configured: true, err: ierr.NewError("x").Mark(ierr.ErrTooManyRequests)}
-	_, err := newService(llm, config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	_, err := newService(llm, directory(), config.CustomerMatchConfig{Model: "m"}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.True(t, cerrors.Is(err, ierr.ErrTooManyRequests))
 }
 
 func TestMatch_FallsBackToClientDefaultModel(t *testing.T) {
 	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit())}}
-	_, err := newService(llm, config.CustomerMatchConfig{}).match(context.Background(), types.SuggestionSubjectContract, items(), directory())
+	_, err := newService(llm, directory(), config.CustomerMatchConfig{}).match(context.Background(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	require.Equal(t, "default/model", llm.requests[0].Model)
 }
 
 func TestTools_SchemasAreStrict(t *testing.T) {
-	s := newService(&fakeLLM{}, config.CustomerMatchConfig{})
+	s := newService(&fakeLLM{}, directory(), config.CustomerMatchConfig{})
 	for _, tool := range s.tools() {
 		var schema map[string]any
 		require.NoError(t, json.Unmarshal(tool.Function.Parameters, &schema))

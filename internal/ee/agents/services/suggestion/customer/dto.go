@@ -8,11 +8,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// CustomerRequest is a batch of customer details to match and the caller's read-only view of its customers.
+// CustomerRequest is a batch of customer details to match.
 type CustomerRequest struct {
-	Subject   types.SuggestionSubject `json:"subject"`
-	Items     []*CustomerQuery        `json:"items"`
-	Directory CustomerDirectory       `json:"-"`
+	Subject types.SuggestionSubject `json:"subject"`
+	Items   []*CustomerQuery        `json:"items"`
 }
 
 // CustomerQuery is one item to match. Ref is the caller's key; its suggestion carries it back.
@@ -42,7 +41,7 @@ type CustomerRecord struct {
 type matchCandidate struct {
 	CustomerID string   `json:"customer_id"`
 	Confidence int      `json:"confidence"`
-	Evidence   []string `json:"evidence"`
+	Signals    []string `json:"signals"`
 	Reason     string   `json:"reason"`
 }
 

@@ -129,8 +129,7 @@ func TestEval(t *testing.T) {
 	}
 	log := logger.NewNoopLogger()
 	client := &evalClient{OpenRouterClient: openrouter.NewClient(cfg, log)}
-	svc := NewCustomerSuggestionService(client, cfg, log)
-	dir := &evalDirectory{customers: set.Customers}
+	svc := NewCustomerSuggestionService(client, &evalDirectory{customers: set.Customers}, cfg, log)
 
 	only := lo.Filter(strings.Split(os.Getenv("CUSTOMER_MATCH_EVAL_CASES"), ","), func(s string, _ int) bool { return s != "" })
 	pause, _ := time.ParseDuration(os.Getenv("CUSTOMER_MATCH_EVAL_PAUSE"))
@@ -147,9 +146,8 @@ func TestEval(t *testing.T) {
 		item := tc.Item
 		item.Ref = "1"
 		got, err := svc.Suggest(context.Background(), &CustomerRequest{
-			Subject:   lo.Ternary(tc.Subject == "", types.SuggestionSubjectContract, tc.Subject),
-			Items:     []*CustomerQuery{&item},
-			Directory: dir,
+			Subject: lo.Ternary(tc.Subject == "", types.SuggestionSubjectContract, tc.Subject),
+			Items:   []*CustomerQuery{&item},
 		})
 		if err != nil {
 			t.Errorf("%-34s ERROR %v", tc.Name, err)

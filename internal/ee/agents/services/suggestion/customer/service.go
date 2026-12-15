@@ -19,6 +19,7 @@ import (
 
 type CustomerSuggestionService struct {
 	client       openrouter.OpenRouterClient
+	directory    CustomerDirectory
 	logger       *logger.Logger
 	model        string
 	maxSteps     int
@@ -26,9 +27,11 @@ type CustomerSuggestionService struct {
 	timeout      time.Duration
 }
 
-func NewCustomerSuggestionService(client openrouter.OpenRouterClient, cfg *config.Configuration, logger *logger.Logger) suggestion.SuggestionService[*CustomerRequest] {
+// NewCustomerSuggestionService matches against directory, the caller's read-only view of its customers.
+func NewCustomerSuggestionService(client openrouter.OpenRouterClient, directory CustomerDirectory, cfg *config.Configuration, logger *logger.Logger) suggestion.SuggestionService[*CustomerRequest] {
 	s := &CustomerSuggestionService{
 		client:       client,
+		directory:    directory,
 		logger:       logger,
 		maxSteps:     defaultMaxSteps,
 		maxToolCalls: defaultMaxToolCalls,
@@ -67,13 +70,13 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 	}
 
 	names := lo.Uniq(lo.FilterMap(req.Items, func(q *CustomerQuery, _ int) (string, bool) {
-		name := s.normalizeName(q.Name)
+		name := s.normalizeName(req.Subject, q.Name)
 		return name, name != ""
 	}))
 	resolved := map[string]*CustomerRecord{}
 	if len(names) > 0 {
 		var err error
-		if resolved, err = req.Directory.Resolve(ctx, names); err != nil {
+		if resolved, err = s.directory.Resolve(ctx, names); err != nil {
 			return nil, ierr.WithError(err).
 				WithHint("Customer lookup failed").
 				Mark(ierr.ErrDatabase)
@@ -83,7 +86,7 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 	byRef := map[string]*suggestion.Suggestion{}
 	pending := []*CustomerQuery{}
 	for _, q := range req.Items {
-		record := resolved[s.normalizeName(q.Name)]
+		record := resolved[s.normalizeName(req.Subject, q.Name)]
 		if record == nil {
 			pending = append(pending, q)
 			continue
@@ -107,7 +110,7 @@ func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRe
 			Mark(ierr.ErrServiceUnavailable)
 	}
 	for _, chunk := range lo.Chunk(pending, chunkSize) {
-		res, err := s.match(ctx, req.Subject, chunk, req.Directory)
+		res, err := s.match(ctx, req.Subject, chunk)
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +133,7 @@ func (s *CustomerSuggestionService) aiSuggestion(ref string, res *matchResult) *
 		return &suggestion.Suggestion{Ref: ref, Type: types.SuggestionTypeCustomer, Customer: customer}
 	}
 	for _, c := range m.Candidates {
-		evidence := &suggestion.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: c.Confidence, Signals: c.Evidence, Reason: c.Reason}
+		evidence := &suggestion.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: c.Confidence, Signals: c.Signals, Reason: c.Reason}
 		record := res.records[c.CustomerID]
 		customer.Candidates = append(customer.Candidates, &suggestion.CustomerCandidate{
 			CustomerID: c.CustomerID,
@@ -149,7 +152,7 @@ func (s *CustomerSuggestionService) aiSuggestion(ref string, res *matchResult) *
 }
 
 // match runs the agent over one chunk of items. The lookup budget is per item.
-func (s *CustomerSuggestionService) match(ctx context.Context, subject types.SuggestionSubject, items []*CustomerQuery, directory CustomerDirectory) (*matchResult, error) {
+func (s *CustomerSuggestionService) match(ctx context.Context, subject types.SuggestionSubject, items []*CustomerQuery) (*matchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
@@ -166,7 +169,7 @@ func (s *CustomerSuggestionService) match(ctx context.Context, subject types.Sug
 		if run.result.ToolCalls >= run.maxToolCalls {
 			choice = openrouter.ToolChoice{Function: toolSubmitMatch}
 		}
-		done, err := s.step(ctx, run, directory, choice)
+		done, err := s.step(ctx, run, choice)
 		if err != nil {
 			return nil, err
 		}
@@ -175,7 +178,7 @@ func (s *CustomerSuggestionService) match(ctx context.Context, subject types.Sug
 		}
 	}
 
-	done, err := s.step(ctx, run, directory, openrouter.ToolChoice{Function: toolSubmitMatch})
+	done, err := s.step(ctx, run, openrouter.ToolChoice{Function: toolSubmitMatch})
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +199,7 @@ type matchRun struct {
 }
 
 // step sends one turn to the model and runs the tools it calls. It reports done once submit_match is called.
-func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, directory CustomerDirectory, choice openrouter.ToolChoice) (bool, error) {
+func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, choice openrouter.ToolChoice) (bool, error) {
 	resp, err := s.client.Complete(ctx, &openrouter.Request{
 		Model:      s.modelName(),
 		Messages:   run.messages,
@@ -228,7 +231,7 @@ func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, dir
 		output := budgetSpentOutput
 		if run.result.ToolCalls < run.maxToolCalls {
 			run.result.ToolCalls++
-			if output, err = s.runTool(ctx, call, directory, run.seen); err != nil {
+			if output, err = s.runTool(ctx, call, run.seen); err != nil {
 				return false, err
 			}
 		}
@@ -251,17 +254,31 @@ func (s *CustomerSuggestionService) applySubmission(run *matchRun, arguments str
 			Mark(ierr.ErrHTTPClient)
 	}
 
-	for _, r := range sub.Results {
-		if r == nil {
-			continue
+	results := lo.Compact(sub.Results)
+	// Exact refs first, so an answer for a padded ref cannot take the place of the real ref's answer.
+	for _, exact := range []bool{true, false} {
+		for _, r := range results {
+			ref, ok := s.chunkRef(run.refs, r.Ref, exact)
+			if !ok || run.result.Matches[ref] != nil {
+				continue
+			}
+			run.result.Matches[ref] = s.toRefMatch(run, r)
 		}
-		ref := strings.TrimSpace(r.Ref)
-		if !lo.Contains(run.refs, ref) || run.result.Matches[ref] != nil {
-			continue
-		}
-		run.result.Matches[ref] = s.toRefMatch(run, r)
 	}
 	return nil
+}
+
+// chunkRef finds the chunk's ref an answer is for: the same ref, or when not exact the one ref equal to it once
+// trimmed.
+func (s *CustomerSuggestionService) chunkRef(refs []string, answered string, exact bool) (string, bool) {
+	if exact {
+		return answered, lo.Contains(refs, answered)
+	}
+	trimmed := lo.Filter(refs, func(ref string, _ int) bool { return strings.TrimSpace(ref) == strings.TrimSpace(answered) })
+	if len(trimmed) != 1 {
+		return "", false
+	}
+	return trimmed[0], true
 }
 
 func (s *CustomerSuggestionService) toRefMatch(run *matchRun, r *refSubmission) *refMatch {
@@ -276,7 +293,7 @@ func (s *CustomerSuggestionService) toRefMatch(run *matchRun, r *refSubmission) 
 		}
 		c.CustomerID = id
 		c.Confidence = max(0, min(maxConfidence, c.Confidence))
-		c.Evidence = lo.Uniq(lo.Filter(c.Evidence, func(e string, _ int) bool { return lo.Contains(customerSignals, e) }))
+		c.Signals = lo.Uniq(lo.Filter(c.Signals, func(e string, _ int) bool { return lo.Contains(customerSignals, e) }))
 		c.Reason = strings.TrimSpace(c.Reason)
 		if prev, ok := byID[id]; !ok || c.Confidence > prev.Confidence {
 			byID[id] = c
@@ -315,7 +332,7 @@ func (s *CustomerSuggestionService) finish(ctx context.Context, run *matchRun) *
 }
 
 func (s *CustomerSuggestionService) validateRequest(req *CustomerRequest) error {
-	if req == nil || req.Directory == nil {
+	if req == nil || s.directory == nil {
 		return ierr.NewError("customer directory is required").
 			WithHint("Customer matching is not set up").
 			Mark(ierr.ErrInternal)
@@ -350,16 +367,16 @@ func (s *CustomerSuggestionService) userPrompt(items []*CustomerQuery) string {
 	return string(b)
 }
 
-// normalizeName uppercases a name, turns punctuation into spaces, collapses spaces and drops leading
-// payment-rail prefixes such as NEFT or UPI.
-func (s *CustomerSuggestionService) normalizeName(name string) string {
+// normalizeName uppercases a name, turns punctuation into spaces and collapses spaces. For a bank payment it also
+// drops leading payment-rail prefixes such as NEFT or UPI; a contract's name keeps them.
+func (s *CustomerSuggestionService) normalizeName(subject types.SuggestionSubject, name string) string {
 	words := strings.Fields(strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return r
 		}
 		return ' '
 	}, strings.ToUpper(name)))
-	for len(words) > 0 && lo.Contains(bankPrefixes, words[0]) {
+	for subject == types.SuggestionSubjectBankPayment && len(words) > 0 && lo.Contains(bankPrefixes, words[0]) {
 		words = words[1:]
 	}
 	return strings.Join(words, " ")
