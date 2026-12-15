@@ -1,0 +1,64 @@
+package types
+
+import (
+	"testing"
+
+	"github.com/samber/lo"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestCustomerPortalPlanChange_Validate(t *testing.T) {
+	withPlans := func(mutate func(c *CustomerPortalPlanChange)) CustomerPortalPlanChange {
+		c := DefaultCustomerPortalPlanChange()
+		c.Enabled = true
+		c.Plans = []CustomerPortalPlanOffer{
+			{PlanID: "plan_starter", Tier: lo.ToPtr(1)},
+			{PlanID: "plan_pro", Tier: lo.ToPtr(2)},
+			{PlanID: "plan_pro_seats", Tier: lo.ToPtr(2)},
+			{PlanID: "plan_custom"},
+		}
+		if mutate != nil {
+			mutate(&c)
+		}
+		return c
+	}
+
+	tests := []struct {
+		name    string
+		cfg     CustomerPortalPlanChange
+		wantErr bool
+	}{
+		{name: "default is valid", cfg: DefaultCustomerPortalPlanChange()},
+		{name: "tied and missing tiers are valid", cfg: withPlans(nil)},
+		{name: "exception between offered plans", cfg: withPlans(func(c *CustomerPortalPlanChange) {
+			c.Exceptions = []CustomerPortalPlanChangeException{{FromPlanID: "plan_pro", ToPlanID: "plan_starter", Rule: PlanChangeTimingNotAllowed}}
+		})},
+		{name: "duplicate plan", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) {
+			c.Plans = append(c.Plans, CustomerPortalPlanOffer{PlanID: "plan_pro", Tier: lo.ToPtr(3)})
+		})},
+		{name: "empty plan id", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) {
+			c.Plans = append(c.Plans, CustomerPortalPlanOffer{})
+		})},
+		{name: "exception from a plan not on offer", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) {
+			c.Exceptions = []CustomerPortalPlanChangeException{{FromPlanID: "plan_enterprise", ToPlanID: "plan_starter", Rule: PlanChangeTimingNotAllowed}}
+		})},
+		{name: "exception to a plan not on offer", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) {
+			c.Exceptions = []CustomerPortalPlanChangeException{{FromPlanID: "plan_pro", ToPlanID: "plan_enterprise", Rule: PlanChangeTimingAtRenewal}}
+		})},
+		{name: "unknown exception rule", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) {
+			c.Exceptions = []CustomerPortalPlanChangeException{{FromPlanID: "plan_pro", ToPlanID: "plan_starter", Rule: "later"}}
+		})},
+		{name: "upgrade with credit", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Upgrade = PlanChangeTimingNowWithCredit })},
+		{name: "downgrade now prorated", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Downgrade = PlanChangeTimingNowProrated })},
+		{name: "switch now without proration", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Switch = PlanChangeTimingNow })},
+		{name: "missing upgrade", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Upgrade = "" })},
+		{name: "missing allow cancel scheduled", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.AllowCancelScheduled = nil })},
+		{name: "unknown scheduled change policy", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.OnScheduledChange = "merge" })},
+		{name: "unknown addons policy", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.AddonsOnSwitch = "swap" })},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantErr, tt.cfg.Validate() != nil)
+		})
+	}
+}

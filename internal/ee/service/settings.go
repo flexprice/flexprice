@@ -468,6 +468,9 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 	case types.SettingKeySubscriptionAlertConfig, types.SettingKeyEntitlementAlertConfig:
 		return updateSettingByKey[*types.AlertToggleConfig](s, ctx, key, req)
 	case types.SettingKeyCustomerPortalConfig:
+		if err := s.requirePortalPlansExist(ctx, req); err != nil {
+			return nil, err
+		}
 		return updateSettingByKey[types.CustomerPortalConfig](s, ctx, key, req)
 	case types.SettingKeyEventIngestionFilter:
 		return updateSettingByKey[types.EventIngestionFilterConfig](s, ctx, key, req)
@@ -685,6 +688,47 @@ func (s *settingsService) requireEmailsForCollections(ctx context.Context, req *
 		return errCollectionsNeedEmails()
 	}
 
+	return nil
+}
+
+func (s *settingsService) requirePortalPlansExist(ctx context.Context, req *dto.UpdateSettingRequest) error {
+	if _, ok := req.Value["plan_change"]; !ok {
+		return nil
+	}
+
+	cfg, err := utils.ToStruct[types.CustomerPortalConfig](req.Value)
+	if err != nil {
+		return err
+	}
+
+	planIDs := cfg.PlanChange.PlanIDs()
+	if len(planIDs) == 0 {
+		return nil
+	}
+
+	plans, err := s.PlanRepo.ListByIDs(ctx, planIDs)
+	if err != nil {
+		return err
+	}
+
+	foundPlanIDs := make(map[string]struct{}, len(plans))
+	for _, p := range plans {
+		foundPlanIDs[p.ID] = struct{}{}
+	}
+
+	missingPlanIDs := make([]string, 0)
+	for _, planID := range planIDs {
+		if _, found := foundPlanIDs[planID]; !found {
+			missingPlanIDs = append(missingPlanIDs, planID)
+		}
+	}
+
+	if len(missingPlanIDs) > 0 {
+		return ierr.NewError("plan_change offers plans that do not exist").
+			WithHint("Offer only published plans of this environment").
+			WithReportableDetails(map[string]any{"plan_ids": missingPlanIDs}).
+			Mark(ierr.ErrValidation)
+	}
 	return nil
 }
 

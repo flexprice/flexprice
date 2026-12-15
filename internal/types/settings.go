@@ -350,11 +350,16 @@ type CustomerPortalConfig struct {
 	Sections []CustomerPortalSection `json:"sections,omitempty" validate:"omitempty,dive"`
 
 	AnalyticsConfig *CustomerPortalAnalyticsConfig `json:"analytics_config,omitempty"`
+
+	PlanChange CustomerPortalPlanChange `json:"plan_change"`
 }
 
 // Validate implements SettingConfig interface
 func (c CustomerPortalConfig) Validate() error {
-	return validator.ValidateRequest(c)
+	if err := validator.ValidateRequest(c); err != nil {
+		return err
+	}
+	return c.PlanChange.Validate()
 }
 
 // CustomerPortalAnalyticsConfig holds analytics settings for the portal
@@ -818,6 +823,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 				},
 			},
 		},
+		PlanChange: DefaultCustomerPortalPlanChange(),
 	}
 	defaultCustomerPortalConfigMap, err := utils.ToMap(defaultCustomerPortalConfig)
 	if err != nil {
