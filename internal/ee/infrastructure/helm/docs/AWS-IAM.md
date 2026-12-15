@@ -153,8 +153,11 @@ The consumer needs:
 ### `flexprice-worker`
 
 The worker mainly needs to talk to Temporal Cloud (API-key auth, no AWS
-IAM) and read/write data. If your workflows include AWS side-effects
-(SQS publish, S3 file generation, etc.), add them here:
+IAM) and read/write data. It also renders invoice PDFs for invoice emails,
+so it reads tenant logos and icons from `s3.publicAsset.bucket`; without
+that, branded tenants' invoice emails go out without the PDF. If your
+workflows include AWS side-effects (SQS publish, S3 file generation, etc.),
+add them here:
 
 ```json
 {
@@ -165,6 +168,15 @@ IAM) and read/write data. If your workflows include AWS side-effects
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject"],
       "Resource": "arn:aws:s3:::flexprice-invoices/*"
+    },
+    {
+      "Sid": "PublicAssetBucketRead",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::flexprice-assets",
+        "arn:aws:s3:::flexprice-assets/*"
+      ]
     },
     {
       "Sid": "SESForInvoiceEmail",

@@ -3,8 +3,12 @@ package service
 import (
 	"context"
 	"fmt"
+	"path"
+	"strings"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
+	"github.com/flexprice/flexprice/internal/domain/pdf"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -49,13 +53,47 @@ func tenantIssuerBranding(ctx context.Context, params ServiceParams, environment
 }
 
 // issuerBranding is the issuer's name with the entity's own pair when it has any asset, else its environment's.
+// When the image keys cannot be read it returns the name alone with the error, so a page can still show it.
 func issuerBranding(ctx context.Context, params ServiceParams, name string, entity *billingentity.BillingEntity, environmentID string) (*issuerBrand, error) {
 	cfg, err := environmentBranding(ctx, params.SettingsRepo, environmentID)
 	if err != nil {
-		return nil, err
+		return &issuerBrand{name: name}, err
 	}
 	logoKey, iconKey := selectBrandingKeys(entity, cfg)
 	return &issuerBrand{name: name, logoKey: logoKey, iconKey: iconKey}, nil
+}
+
+// brandingPDFImageReadTimeout bounds the image read so a stalled bucket cannot use up the render's deadline.
+const brandingPDFImageReadTimeout = 10 * time.Second
+
+// pdfBrandingImages reads the brand's logo, else its icon, for a PDF. A missing image renders without
+// branding; any other read failure is returned.
+func pdfBrandingImages(ctx context.Context, params ServiceParams, brand *issuerBrand) (logo, icon *pdf.Image, err error) {
+	key := brand.LogoKey()
+	if key == nil {
+		key = brand.IconKey()
+	}
+	if key == nil {
+		return nil, nil, nil
+	}
+
+	readCtx, cancel := context.WithTimeout(ctx, brandingPDFImageReadTimeout)
+	defer cancel()
+
+	data, err := NewPublicAssetService(params).Read(readCtx, *key)
+	if ierr.IsNotFound(err) {
+		params.Logger.Info(ctx, "branding image missing, rendering invoice without it", "key", *key)
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+
+	image := &pdf.Image{Data: data, Ext: strings.TrimPrefix(path.Ext(*key), ".")}
+	if brand.LogoKey() != nil {
+		return image, nil, nil
+	}
+	return nil, image, nil
 }
 
 const (

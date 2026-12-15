@@ -130,7 +130,7 @@ Variation: the invoice's PDF comes from a connected billing provider or an exter
 | NFR-7 | Security | The public image endpoint rejects any key not in the stored-key format without calling storage. | e2e: a malformed key returns 404. Unit: no storage call is made. |
 | NFR-8 | Performance | Images are served with `Cache-Control: public, max-age=31536000, immutable` and an `ETag`; a matching `If-None-Match` returns 304. No server-side image cache in v1. | e2e: headers and 304 checked. |
 | NFR-9 | Availability | A stored image is never deleted; a URL handed out keeps serving after the asset is replaced or removed. | e2e: replace a logo; the old URL still returns 200 with the old image. |
-| NFR-10 | Availability | If an image cannot be read while rendering a PDF, the PDF still renders with the FR-15 fallback for a missing asset, and the failure is logged. That PDF is stored like any other; a forced regeneration (FR-16) restores the branding. | Unit: a failing image read produces a PDF with the fallback header and an error log. |
+| NFR-10 | Availability | A PDF whose image no longer exists renders with the FR-15 fallback. Any other read failure fails the render of a stored PDF, which is never re-rendered, so the next request retries; the direct download, which stores nothing, logs the failure and renders with the fallback. | Unit: a missing image gives no image, a failed read returns an error. |
 | NFR-11 | Compatibility | Upload, storage and serving work unchanged on S3 (AWS), GCS (GCP) and S3-compatible on-prem storage. | e2e on local Docker with S3-compatible storage; smoke test on staging (GCP). |
 | NFR-12 | Accessibility | Logo and icon images on the hosted invoice page and portal carry the issuer's name as alt text. | e2e: DOM check. |
 
@@ -388,8 +388,10 @@ sequenceDiagram
   else render
     PDF->>PDF: branding lookup
     PDF->>Store: download logo, else icon
-    alt read fails
-      PDF->>PDF: log error, render with the no-asset fallback (NFR-10)
+    alt image missing
+      PDF->>PDF: render with the no-asset fallback
+    else read fails
+      PDF-->>Caller: error, nothing stored; retried on the next request (NFR-10)
     end
     PDF->>R: invoice data + image file
     R-->>PDF: PDF

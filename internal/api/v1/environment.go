@@ -7,7 +7,6 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/flexprice/flexprice/internal/rest/middleware"
 	temporalmodels "github.com/flexprice/flexprice/internal/temporal/models"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
@@ -132,7 +131,7 @@ func (h *EnvironmentHandler) GetBranding(c *gin.Context) {
 // @Failure 500 {object} ierr.ErrorResponse
 // @Router /environments/{id}/branding/{asset} [put]
 func (h *EnvironmentHandler) UploadBrandingAsset(c *gin.Context) {
-	data, _, err := readUploadedFile(c, "file", "Upload the image in a form field named file", middleware.MaxBrandingUploadBodyBytes)
+	data, _, err := readUploadedFile(c, "file", "Upload the image in a form field named file", brandingTooLargeHint)
 	if err != nil {
 		c.Error(err)
 		return

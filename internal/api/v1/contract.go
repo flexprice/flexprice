@@ -40,7 +40,7 @@ func NewContractHandler(service contractsvc.ContractService, ingest contractsvc.
 func (h *ContractHandler) UploadContract(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxContractUploadBodyBytes)
 
-	data, filename, err := readUploadedFile(c, "file", "Attach the contract as the multipart field \"file\", up to 20 MB", maxContractUploadBodyBytes)
+	data, filename, err := readUploadedFile(c, "file", "Attach the contract as the multipart field \"file\", up to 20 MB", "The contract file must be 20 MB or smaller")
 	if err != nil {
 		c.Error(err)
 		return

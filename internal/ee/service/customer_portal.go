@@ -645,7 +645,7 @@ func (s *customerPortalService) GetBranding(ctx context.Context) (*dto.PortalBra
 	brand, err := s.customerIssuerBranding(ctx, cust)
 	if err != nil {
 		s.Logger.Error(ctx, "branding lookup failed, rendering portal without it", "error", err, "customer_id", cust.ID)
-		return &dto.PortalBrandingResponse{}, nil
+		return &dto.PortalBrandingResponse{Name: brand.Name()}, nil
 	}
 
 	return &dto.PortalBrandingResponse{

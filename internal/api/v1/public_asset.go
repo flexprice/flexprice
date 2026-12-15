@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/gin-gonic/gin"
 )
@@ -26,6 +27,10 @@ func (h *PublicAssetHandler) Get(c *gin.Context) {
 		IfNoneMatch: c.GetHeader("If-None-Match"),
 	})
 	if err != nil {
+		// A short cache lets the asset host absorb repeated misses; storage failures stay uncached.
+		if ierr.IsNotFound(err) {
+			c.Header("Cache-Control", "public, max-age=300")
+		}
 		c.Error(err)
 		return
 	}

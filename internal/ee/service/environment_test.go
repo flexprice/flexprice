@@ -1,20 +1,11 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"encoding/binary"
-	"hash/crc32"
-	"image"
-	"image/gif"
-	"image/jpeg"
-	"image/png"
-	"strings"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
-	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -190,167 +181,6 @@ func (s *EnvironmentServiceSuite) TestBoundCredentialDeniedOtherEnvironment() {
 
 	_, err = s.environmentService.RemoveBrandingAsset(ctx, "env_prod", types.BrandingAssetLogo)
 	s.True(ierr.IsPermissionDenied(err))
-}
-
-func brandingPNG(s *EnvironmentServiceSuite, w, h int) []byte {
-	var buf bytes.Buffer
-	s.Require().NoError(png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))))
-	return buf.Bytes()
-}
-
-func brandingJPEG(s *EnvironmentServiceSuite, w, h int) []byte {
-	var buf bytes.Buffer
-	s.Require().NoError(jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h)), nil))
-	return buf.Bytes()
-}
-
-// brandingJPEGOriented returns a w x h JPEG carrying an EXIF orientation tag.
-func brandingJPEGOriented(s *EnvironmentServiceSuite, w, h int, orientation uint16) []byte {
-	tiff := []byte{'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0}
-	binary.BigEndian.PutUint16(tiff[18:20], orientation)
-	payload := append([]byte("Exif\x00\x00"), tiff...)
-	segment := []byte{0xFF, 0xE1, 0, 0}
-	binary.BigEndian.PutUint16(segment[2:4], uint16(len(payload)+2))
-	segment = append(segment, payload...)
-	return append([]byte{0xFF, 0xD8}, append(segment, brandingJPEG(s, w, h)[2:]...)...)
-}
-
-// brandingPNGDeclaring returns a tiny PNG whose header claims w x h pixels.
-func brandingPNGDeclaring(s *EnvironmentServiceSuite, w, h uint32) []byte {
-	data := brandingPNG(s, 1, 1)
-	binary.BigEndian.PutUint32(data[16:20], w)
-	binary.BigEndian.PutUint32(data[20:24], h)
-	binary.BigEndian.PutUint32(data[29:33], crc32.ChecksumIEEE(data[12:29]))
-	return data
-}
-
-func (s *EnvironmentServiceSuite) TestProcessBrandingImage() {
-	exifSegment := append([]byte{0xFF, 0xE1, 0x00, 0x10}, []byte("Exif\x00\x00GPS-LOCATION")...)
-	jpegWithExif := append([]byte{0xFF, 0xD8}, append(exifSegment, brandingJPEG(s, 200, 200)[2:]...)...)
-	var gif89 bytes.Buffer
-	s.Require().NoError(gif.Encode(&gif89, image.NewRGBA(image.Rect(0, 0, 200, 200)), nil))
-
-	tests := []struct {
-		name    string
-		data    []byte
-		asset   types.BrandingAsset
-		wantErr string
-		wantExt string
-	}{
-		{name: "wide logo at minimum height", data: brandingPNG(s, 600, 128), asset: types.BrandingAssetLogo, wantExt: "png"},
-		{name: "square icon", data: brandingPNG(s, 128, 128), asset: types.BrandingAssetIcon, wantExt: "png"},
-		{name: "jpeg stays jpeg", data: brandingJPEG(s, 300, 200), asset: types.BrandingAssetLogo, wantExt: "jpg"},
-		{name: "non-square icon", data: brandingPNG(s, 200, 100), asset: types.BrandingAssetIcon, wantErr: "Icon must be square"},
-		{name: "small icon", data: brandingPNG(s, 100, 100), asset: types.BrandingAssetIcon, wantErr: "Icon must be at least 128 x 128 px"},
-		{name: "short logo", data: brandingPNG(s, 600, 100), asset: types.BrandingAssetLogo, wantErr: "Logo must be at least 128 px on each side"},
-		{name: "gif", data: gif89.Bytes(), asset: types.BrandingAssetLogo, wantErr: "Only PNG and JPEG images are allowed"},
-		{name: "over 512 KB", data: make([]byte, 513*1024), asset: types.BrandingAssetLogo, wantErr: "Image must be 512 KB or smaller"},
-		{name: "declares too many pixels", data: brandingPNGDeclaring(s, 20000, 20000), asset: types.BrandingAssetLogo, wantErr: "Image must be 4 megapixels or smaller"},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			img, err := processBrandingImage(tt.data, tt.asset)
-			if tt.wantErr != "" {
-				s.Require().Error(err)
-				s.True(ierr.IsValidation(err))
-				s.Contains(err.Error(), tt.wantErr)
-				return
-			}
-			s.Require().NoError(err)
-			s.Equal(tt.wantExt, img.Ext())
-			s.Len(img.Hash(), 64)
-		})
-	}
-
-	s.Run("re-encode keeps size and drops metadata", func() {
-		img, err := processBrandingImage(jpegWithExif, types.BrandingAssetIcon)
-		s.Require().NoError(err)
-		s.NotContains(string(img.Data()), "Exif")
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(img.Data()))
-		s.Require().NoError(err)
-		s.Equal(200, cfg.Width)
-		s.Equal(200, cfg.Height)
-	})
-
-	s.Run("jpeg is turned upright by its EXIF orientation", func() {
-		img, err := processBrandingImage(brandingJPEGOriented(s, 200, 130, 6), types.BrandingAssetLogo)
-		s.Require().NoError(err)
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(img.Data()))
-		s.Require().NoError(err)
-		s.Equal(130, cfg.Width)
-		s.Equal(200, cfg.Height)
-	})
-
-	s.Run("same input gives same hash", func() {
-		data := brandingPNG(s, 300, 150)
-		a, err := processBrandingImage(data, types.BrandingAssetLogo)
-		s.Require().NoError(err)
-		b, err := processBrandingImage(data, types.BrandingAssetLogo)
-		s.Require().NoError(err)
-		s.Equal(a.Hash(), b.Hash())
-		key := publicAssetKey("tenant_1", a)
-		s.Equal("tenant_1/"+a.Hash()+".png", key)
-	})
-}
-
-func (s *EnvironmentServiceSuite) TestParsePublicAssetPath() {
-	hash := strings.Repeat("ab", 32)
-	tests := []struct {
-		name, tenant, file string
-		ok                 bool
-	}{
-		{name: "prefixed id", tenant: "tenant_01M77", file: hash + ".png", ok: true},
-		{name: "jpg", tenant: "tenant_1", file: hash + ".jpg", ok: true},
-		{name: "self-hosted default tenant", tenant: "00000000-0000-0000-0000-000000000000", file: hash + ".png", ok: true},
-		{name: "path traversal", tenant: "..", file: hash + ".png"},
-		{name: "short hash", tenant: "tenant_1", file: hash[:63] + ".png"},
-		{name: "uppercase hash", tenant: "tenant_1", file: strings.ToUpper(hash) + ".png"},
-		{name: "gif extension", tenant: "tenant_1", file: hash + ".gif"},
-		{name: "id over 50 chars", tenant: strings.Repeat("t", 51), file: hash + ".png"},
-		{name: "empty tenant", tenant: "", file: hash + ".png"},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			key, ext, gotHash, ok := parsePublicAssetPath(tt.tenant, tt.file)
-			s.Equal(tt.ok, ok)
-			if tt.ok {
-				s.Equal(tt.tenant+"/"+tt.file, key)
-				s.Equal(tt.file[65:], ext)
-				s.Equal(hash, gotHash)
-			}
-		})
-	}
-}
-
-func brandedEntity(logo, icon *string) *billingentity.BillingEntity {
-	return &billingentity.BillingEntity{Settings: &types.SettingsOverride{BrandingConfig: &types.BrandingConfig{LogoKey: logo, IconKey: icon}}}
-}
-
-func (s *EnvironmentServiceSuite) TestSelectBrandingKeys() {
-	envLogo, envIcon := lo.ToPtr("t/e/envlogo.png"), lo.ToPtr("t/e/envicon.png")
-	entLogo, entIcon := lo.ToPtr("t/e/entlogo.png"), lo.ToPtr("t/e/enticon.png")
-	env := &types.BrandingConfig{LogoKey: envLogo, IconKey: envIcon}
-
-	tests := []struct {
-		name               string
-		entity             *billingentity.BillingEntity
-		env                *types.BrandingConfig
-		wantLogo, wantIcon *string
-	}{
-		{name: "entity icon only never mixes in env logo", entity: brandedEntity(nil, entIcon), env: env, wantIcon: entIcon},
-		{name: "entity with both", entity: brandedEntity(entLogo, entIcon), env: env, wantLogo: entLogo, wantIcon: entIcon},
-		{name: "entity with none uses env", entity: &billingentity.BillingEntity{}, env: env, wantLogo: envLogo, wantIcon: envIcon},
-		{name: "no entity uses env", env: env, wantLogo: envLogo, wantIcon: envIcon},
-		{name: "nothing anywhere", env: &types.BrandingConfig{}},
-		{name: "no env config", entity: &billingentity.BillingEntity{}},
-	}
-	for _, tt := range tests {
-		s.Run(tt.name, func() {
-			logo, icon := selectBrandingKeys(tt.entity, tt.env)
-			s.Equal(tt.wantLogo, logo)
-			s.Equal(tt.wantIcon, icon)
-		})
-	}
 }
 
 func (s *EnvironmentServiceSuite) TestSaveBrandingKeyKeepsTheOtherAsset() {

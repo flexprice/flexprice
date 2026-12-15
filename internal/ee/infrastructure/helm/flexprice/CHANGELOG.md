@@ -14,8 +14,9 @@ FlexPrice app release.
 ### Added
 - **`s3.publicAsset.bucket`** — private bucket for tenant logos and icons
   (`s3.public_asset.bucket`). Branding uploads return 500 until it is set; the
-  API role needs `s3:GetObject`, `s3:PutObject` and `s3:ListBucket` on it (see
-  `docs/AWS-IAM.md`).
+  API role needs `s3:GetObject`, `s3:PutObject` and `s3:ListBucket` on it, and
+  the worker role `s3:GetObject` and `s3:ListBucket`, since it renders invoice
+  PDFs for emails (see `docs/AWS-IAM.md`).
 - **`assets.baseUrl`** — public URL prefix for those images (`assets.base_url`),
   e.g. `https://<api host>/v1/assets`. Empty keeps hosted pages and the portal
   unbranded; PDFs stay branded.

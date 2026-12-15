@@ -1,21 +1,22 @@
 package v1
 
 import (
-	"fmt"
 	"io"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/gin-gonic/gin"
 )
 
-// readUploadedFile reads a multipart file field from a request whose body is capped at maxBodyBytes.
-// missingHint tells the caller how to attach the file when the field is absent or malformed.
-func readUploadedFile(c *gin.Context, field, missingHint string, maxBodyBytes int64) (data []byte, filename string, err error) {
+// brandingTooLargeHint matches the image limit, not the larger body cap that trips first for big files.
+const brandingTooLargeHint = "Image must be 512 KB or smaller"
+
+// readUploadedFile reads a multipart file field from a request whose body is capped upstream.
+// missingHint tells the caller how to attach the file; tooLargeHint is shown when the cap is hit.
+func readUploadedFile(c *gin.Context, field, missingHint, tooLargeHint string) (data []byte, filename string, err error) {
 	header, err := c.FormFile(field)
 	if err != nil {
 		if isRequestBodyTooLarge(err) {
-			msg := fmt.Sprintf("Request body must be %d MiB or smaller", maxBodyBytes>>20)
-			return nil, "", ierr.NewError(msg).WithHint(msg).Mark(ierr.ErrValidation)
+			return nil, "", ierr.WithError(err).WithHint(tooLargeHint).Mark(ierr.ErrValidation)
 		}
 		return nil, "", ierr.WithError(err).WithHint(missingHint).Mark(ierr.ErrValidation)
 	}
