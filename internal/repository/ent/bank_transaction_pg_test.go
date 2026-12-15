@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/internal/cache"
 	domainBankTransaction "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -67,7 +68,7 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 		require.NoError(t, err)
 	})
 	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
-	// 3,000 lines of 25 columns bind 75,000 parameters, more than one insert can.
+	// 3,000 lines of 26 columns bind 78,000 parameters, more than one insert can.
 	lines := make([]*domainBankTransaction.BankTransaction, 3000)
 	for i := range lines {
 		lines[i] = &domainBankTransaction.BankTransaction{
@@ -101,6 +102,10 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	split := &types.BankTransactionSplit{Lines: []types.BankTransactionSplitLine{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, UnappliedAmount: decimal.Zero}
 	lines[1].Source, lines[1].Classification, lines[1].ClassifiedAt = "", types.MatchClassificationExactMatch, &classifiedAt
 	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), split, "reopened"
+	suggestions := suggestion.Suggestions{{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+		{CustomerID: "cust_1", Name: "Acme", Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Reason: "The name matches one customer exactly"}},
+	}}}}
+	lines[1].Suggestions = suggestions
 	require.NoError(t, repo.CreateBulk(f.ctx, lines))
 	require.Equal(t, len(lines), count())
 	saved, err := repo.Get(f.ctx, lines[1].ID)
@@ -115,6 +120,16 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	nullSplits, err := f.client.Reader(f.ctx).BankTransaction.Query().Where(banktransaction.ID(lines[2].ID), banktransaction.SplitIsNil()).Count(f.ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, nullSplits, "an unset split is SQL NULL, not JSON null")
+	require.Equal(t, suggestions, saved.Suggestions)
+	nullSuggestions := func(id string) int {
+		n, err := f.client.Reader(f.ctx).BankTransaction.Query().Where(banktransaction.ID(id), banktransaction.SuggestionsIsNil()).Count(f.ctx)
+		require.NoError(t, err)
+		return n
+	}
+	require.Equal(t, 1, nullSuggestions(lines[2].ID), "no suggestions is SQL NULL, not JSON null")
+	saved.Suggestions = nil
+	require.NoError(t, repo.Update(f.ctx, saved))
+	require.Equal(t, 1, nullSuggestions(saved.ID), "an update without suggestions clears them to SQL NULL")
 
 	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE bank_transactions SET status = 'archived' WHERE id = $1`, lines[0].ID)
 	require.NoError(t, err)
@@ -178,15 +193,18 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 		require.Equal(t, types.BankTransactionSourceStatementUpload, lines[0].Source, name)
 	}
 
-	// A line of a file still being classified, with no classification yet, waits outside needs review.
-	processing := &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewNeedsReview, ProcessingFiles: []string{fileB}}
-	review, total := listAndCount(t, repo, f.ctx, processing)
-	require.Equal(t, 2, total, "file A's two pending lines; file B's unclassified lines are still processing")
-	require.ElementsMatch(t, []string{"btxn_a2_" + f.run, "btxn_a3_" + f.run}, lo.Map(review, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID }))
-	processingSummary, err := repo.Summary(f.ctx, processing)
+	// Needs review is every pending line, an unclassified one too: the console shows it as still matching.
+	needsReview := &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), View: types.PaymentViewNeedsReview}
+	review, total := listAndCount(t, repo, f.ctx, needsReview)
+	every, _ := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	pending := lo.FilterMap(every, func(l *domainBankTransaction.BankTransaction, _ int) (string, bool) { return l.ID, l.IsPending() })
+	require.Equal(t, len(pending), total)
+	require.ElementsMatch(t, pending, lo.Map(review, func(l *domainBankTransaction.BankTransaction, _ int) string { return l.ID }))
+	require.True(t, lo.SomeBy(review, func(l *domainBankTransaction.BankTransaction) bool { return l.ClassifiedAt == nil }), "an unclassified pending line is in needs review")
+	reviewSummary, err := repo.Summary(f.ctx, needsReview)
 	require.NoError(t, err)
-	require.Equal(t, 2, processingSummary.Counts[types.PaymentViewNeedsReview], "the summary agrees with the list")
-	require.Equal(t, 5, processingSummary.Counts[types.PaymentViewAll], "the view is not applied to the summary")
+	require.Equal(t, total, reviewSummary.Counts[types.PaymentViewNeedsReview], "the summary agrees with the list")
+	require.Equal(t, 5, reviewSummary.Counts[types.PaymentViewAll], "the view is not applied to the summary")
 
 	chosen, total := listAndCount(t, repo, f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), CustomerID: "cust_chosen"})
 	require.Equal(t, 1, total)

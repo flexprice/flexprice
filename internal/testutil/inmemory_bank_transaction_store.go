@@ -145,7 +145,7 @@ func (s *InMemoryBankTransactionStore) Update(ctx context.Context, line *banktra
 	}
 	b.ReconciliationStatus = line.ReconciliationStatus
 	b.ReconciliationReason = line.ReconciliationReason
-	b.Classification, b.ClassifiedAt = line.Classification, line.ClassifiedAt
+	b.Classification, b.ClassifiedAt, b.Suggestions = line.Classification, line.ClassifiedAt, line.Suggestions
 	b.CustomerID, b.Split = line.CustomerID, line.Split
 	b.ConfirmedBy, b.ConfirmedAt = line.ConfirmedBy, line.ConfirmedAt
 	b.UpdatedAt, b.UpdatedBy = line.UpdatedAt, types.GetUserID(ctx)
@@ -200,7 +200,11 @@ func (s *InMemoryBankTransactionStore) Summary(ctx context.Context, filter *type
 		}
 	}
 
-	all := s.filtered(ctx, filter.WithoutCurrency())
+	// Without a currency filter the tallied rows already hold every currency.
+	all := rows
+	if filter.Currency != "" {
+		all = s.filtered(ctx, filter.WithoutCurrency())
+	}
 	summary.AvailableCurrencies = lo.Uniq(lo.Map(all, func(r gridRow, _ int) string { return r.currency }))
 	sort.Strings(summary.AvailableCurrencies)
 	return summary, nil
@@ -242,10 +246,8 @@ func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *typ
 		if !matches(r, filter) {
 			continue
 		}
-		pending := r.line.IsPending()
-		processing := pending && r.line.ClassifiedAt == nil && lo.Contains(filter.ProcessingFiles, r.line.FileSHA256)
 		r.views = map[types.PaymentView]bool{
-			types.PaymentViewNeedsReview: pending && !processing,
+			types.PaymentViewNeedsReview: r.line.IsPending(),
 			types.PaymentViewMatched:     r.line.ReconciliationStatus == types.BankTransactionStatusConfirmed,
 			types.PaymentViewExcluded:    r.line.ReconciliationStatus == types.BankTransactionStatusIgnored,
 		}
@@ -292,7 +294,7 @@ func matches(r gridRow, filter *types.BankTransactionFilter) bool {
 	if (customerID != "" && lo.Contains(filter.SearchCustomerIDs, customerID)) || lo.Some(filter.SearchInvoiceIDs, r.invoiceIDs) {
 		return true
 	}
-	if amount, ok := types.ParseSearchAmount(q); ok && amount.Matches(l.Amount) {
+	if amount, ok := banktransaction.ParseSearchAmount(q); ok && amount.Matches(l.Amount) {
 		return true
 	}
 	lower := strings.ToLower(q)

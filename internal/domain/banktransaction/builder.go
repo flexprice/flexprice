@@ -3,6 +3,8 @@ package banktransaction
 import (
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
+
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -34,6 +36,19 @@ func (bb *Builder) Confirm(customerID string, split *types.BankTransactionSplit,
 	bb.b.ReconciliationStatus = types.BankTransactionStatusConfirmed
 	bb.b.CustomerID, bb.b.Split = lo.EmptyableToPtr(customerID), split
 	bb.b.ConfirmedBy, bb.b.ConfirmedAt = by, &at
+	bb.b.UpdatedAt = at
+	return bb
+}
+
+// Classify records what matching suggests for a pending line: its classification and suggestions, each replacing the
+// line's suggestion of its type. The customer and split a person chose are left alone.
+func (bb *Builder) Classify(classification types.MatchClassification, at time.Time, suggestions ...*suggestion.Suggestion) *Builder {
+	bb.b.Classification, bb.b.ClassifiedAt = classification, &at
+	merged := append(suggestion.Suggestions{}, bb.b.Suggestions...)
+	for _, s := range suggestions {
+		merged = merged.Upsert(s)
+	}
+	bb.b.Suggestions = merged
 	bb.b.UpdatedAt = at
 	return bb
 }

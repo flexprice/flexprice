@@ -16,6 +16,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), codelint.Analyzer,
 		"sample",
+		"internal/api",
 		"internal/api/v1",
 		"internal/domain/wallet",
 		"internal/ee/service",
@@ -23,6 +24,9 @@ func TestAnalyzer(t *testing.T) {
 		"internal/clock",
 		"internal/postgres",
 		"internal/utils",
+		"github.com/flexprice/flexprice/internal/api/dto",
+		"github.com/flexprice/flexprice/internal/domain/deletion",
+		"github.com/flexprice/flexprice/ent/schema",
 		"github.com/flexprice/flexprice/internal/types",
 		"github.com/flexprice/flexprice/internal/ee/billing",
 	)

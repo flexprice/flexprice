@@ -636,6 +636,7 @@ type KafkaConfig struct {
 	// — a broker behind an SNI-mismatched load balancer, typically.
 	TLSServerName string               `mapstructure:"tls_server_name"`
 	Compression   string               `mapstructure:"compression"`
+	RequiredAcks  string               `mapstructure:"required_acks"`
 	UseSASL       bool                 `mapstructure:"use_sasl"`
 	SASLMechanism sarama.SASLMechanism `mapstructure:"sasl_mechanism"`
 	SASLUser      string               `mapstructure:"sasl_user"`

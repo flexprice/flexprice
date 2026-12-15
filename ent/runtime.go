@@ -471,7 +471,7 @@ func init() {
 	// banktransaction.DefaultClassification holds the default value on creation for the classification field.
 	banktransaction.DefaultClassification = types.MatchClassification(banktransactionDescClassification.Default.(string))
 	// banktransactionDescConfirmedBy is the schema descriptor for confirmed_by field.
-	banktransactionDescConfirmedBy := banktransactionFields[16].Descriptor()
+	banktransactionDescConfirmedBy := banktransactionFields[17].Descriptor()
 	// banktransaction.DefaultConfirmedBy holds the default value on creation for the confirmed_by field.
 	banktransaction.DefaultConfirmedBy = banktransactionDescConfirmedBy.Default.(string)
 	billingentityMixin := schema.BillingEntity{}.Mixin()

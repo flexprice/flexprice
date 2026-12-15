@@ -225,19 +225,20 @@ func (s *eventService) GetUsageByMeter(ctx context.Context, req *dto.GetUsageByM
 	externalCustomerIDs = lo.Uniq(externalCustomerIDs)
 
 	getUsageRequest := dto.GetUsageRequest{
-		ExternalCustomerIDs: externalCustomerIDs,
-		CustomerID:          req.CustomerID,
-		EventName:           m.EventName,
-		PropertyName:        m.Aggregation.Field,
-		AggregationType:     m.Aggregation.Type,
-		StartTime:           req.StartTime,
-		WindowSize:          req.WindowSize,
-		EndTime:             req.EndTime,
-		Filters:             req.Filters,
-		PriceID:             req.PriceID,
-		MeterID:             req.MeterID,
-		BillingAnchor:       req.BillingAnchor,
-		Timezone:            req.Timezone,
+		ExternalCustomerIDs:     externalCustomerIDs,
+		CustomerID:              req.CustomerID,
+		EventName:               m.EventName,
+		PropertyName:            m.Aggregation.Field,
+		AggregationType:         m.Aggregation.Type,
+		StartTime:               req.StartTime,
+		WindowSize:              req.WindowSize,
+		EndTime:                 req.EndTime,
+		Filters:                 req.Filters,
+		ExcludedPropertyFilters: m.ExclusionFilters(),
+		PriceID:                 req.PriceID,
+		MeterID:                 req.MeterID,
+		BillingAnchor:           req.BillingAnchor,
+		Timezone:                req.Timezone,
 	}
 
 	// Pass the multiplier from meter configuration if it's a SUM_WITH_MULTIPLIER aggregation
@@ -610,16 +611,17 @@ func (s *eventService) GetEvents(ctx context.Context, req *dto.GetEventsRequest)
 
 	// Set up params for repository call
 	params := &events.GetEventsParams{
-		ExternalCustomerID: req.ExternalCustomerID,
-		EventName:          req.EventName,
-		EventID:            req.EventID,
-		StartTime:          req.StartTime,
-		EndTime:            req.EndTime,
-		PropertyFilters:    req.PropertyFilters,
-		Source:             req.Source,
-		Sort:               req.Sort,
-		Order:              req.Order,
-		CountTotal:         true,
+		ExternalCustomerID:      req.ExternalCustomerID,
+		EventName:               req.EventName,
+		EventID:                 req.EventID,
+		StartTime:               req.StartTime,
+		EndTime:                 req.EndTime,
+		PropertyFilters:         req.PropertyFilters,
+		ExcludedPropertyFilters: req.ExcludedPropertyFilters,
+		Source:                  req.Source,
+		Sort:                    req.Sort,
+		Order:                   req.Order,
+		CountTotal:              true,
 	}
 
 	if !useOffsetPagination {

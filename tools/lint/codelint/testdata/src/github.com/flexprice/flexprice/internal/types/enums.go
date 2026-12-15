@@ -23,3 +23,21 @@ type Filter struct {
 	Limit    int
 	Statuses []ReminderStatus
 }
+
+type DeletionState string
+
+const DeletionPending DeletionState = "pending"
+
+type JournalEntryStatus string
+
+const (
+	JournalEntryStatusDraft  JournalEntryStatus = "draft"
+	JournalEntryStatusClosed JournalEntryStatus = "closed"
+	JournalEntryStatusLegacy JournalEntryStatus = "closed"
+)
+
+type Status string
+
+const StatusPublished Status = "published"
+
+type Reference string

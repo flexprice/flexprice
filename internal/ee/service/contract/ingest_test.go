@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -170,7 +171,7 @@ func newIngestFixture() *ingestFixture {
 		FlexpriceS3Imports: config.FlexpriceS3ImportsConfig{KeyPrefix: "/imports/"},
 		CustomerMatch:      config.CustomerMatchConfig{Enabled: true},
 	}
-	svc := NewContractIngestService(f.contracts, nil, nil, NewContractService(f.contracts), nil, &memResolver{store: f.store}, f.extractor, f.matcher, &storeCustomerService{store: f.customers}, f.products, nil, cfg, logger.NewNoopLogger()).(*contractIngestService)
+	svc := NewContractIngestService(f.contracts, nil, nil, NewContractService(f.contracts), nil, &memResolver{store: f.store}, f.extractor, f.matcher, testutil.NewInMemoryAliasStore(), testutil.NewStoreCustomerService(f.customers), f.products, nil, cfg, logger.NewNoopLogger()).(*contractIngestService)
 	svc.starter = f.starter
 	f.svc = svc
 	return f
@@ -456,6 +457,7 @@ var (
 
 type completeFixture struct {
 	svc     *contractIngestService
+	aliases *testutil.InMemoryAliasStore
 	pobs    *testutil.InMemoryPOBStore
 	subs    *fakeSubscriptions
 	plans   *fakePlans
@@ -470,10 +472,11 @@ func newCompleteFixture(t *testing.T, ctx context.Context, contract *domainContr
 	catalog := &fakeCatalogServices{}
 	require.NoError(t, contracts.Create(ctx, contract.WithID("contract_1").WithStatus(types.StatusPublished).Build()))
 
+	aliases := testutil.NewInMemoryAliasStore()
 	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, nil, nil, nil, nil, nil, nil)
 	svc := NewContractIngestService(contracts, testutil.NewMockPostgresClient(nil), subs, NewContractService(contracts), pobService,
-		nil, nil, nil, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
-	return &completeFixture{svc: svc, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
+		nil, nil, nil, aliases, catalog, catalog, plans, &config.Configuration{}, logger.NewNoopLogger()).(*contractIngestService)
+	return &completeFixture{svc: svc, aliases: aliases, pobs: pobs, subs: subs, plans: plans, catalog: catalog}
 }
 
 func draftContract() *domainContract.Builder {
@@ -977,4 +980,55 @@ func TestActivate(t *testing.T) {
 			require.Equal(t, []string{"subs_1"}, f.subs.billed, "activation bills the past periods at once")
 		})
 	}
+}
+
+// extractedDraft is a draft contract whose extraction read the customer's legal name as legalName.
+func extractedDraft(t *testing.T, legalName string) *domainContract.Builder {
+	result := northwind()
+	result.Customer.LegalName = read(legalName, 99, 1, legalName)
+	raw, err := json.Marshal(&extraction.Extraction{Result: result})
+	require.NoError(t, err)
+	return draftContract().WithExtractionStatus(types.ContractExtractionStatusCompleted).WithExtraction(raw)
+}
+
+// Completing a contract teaches its extracted legal name as an alias of the customer the person chose; a later
+// completion under that name for another customer replaces it.
+func TestCompleteDraft_LearnsTheCustomerAlias(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newCompleteFixture(t, ctx, extractedDraft(t, "Northwind Health, Inc."))
+	key := customersuggestion.AliasKey("Northwind Health, Inc.", types.SuggestionSubjectContract)
+
+	_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(false))
+	require.NoError(t, err)
+	got, err := f.aliases.Find(ctx, types.AliasEntityTypeCustomer, []string{key})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{key: "cust_1"}, got)
+	rows, _, err := f.aliases.List(ctx, types.NewDefaultAliasFilter())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, types.AliasSourceContract, rows[0].SourceType)
+	require.Equal(t, "contract_1", rows[0].SourceID)
+
+	// Another contract under the same name, completed for another customer.
+	next := newCompleteFixture(t, ctx, extractedDraft(t, "NORTHWIND HEALTH INC"))
+	next.svc.aliases = f.aliases
+	req := completeRequest(false)
+	req.CustomerID = "cust_2"
+	_, err = next.svc.CompleteDraft(ctx, "contract_1", req)
+	require.NoError(t, err)
+	got, err = f.aliases.Find(ctx, types.AliasEntityTypeCustomer, []string{key})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{key: "cust_2"}, got, "the latest confirmation wins")
+}
+
+// A contract without an extraction teaches nothing.
+func TestCompleteDraft_WithoutAnExtractionLearnsNothing(t *testing.T) {
+	ctx := testutil.SetupContext()
+	f := newCompleteFixture(t, ctx, draftContract())
+
+	_, err := f.svc.CompleteDraft(ctx, "contract_1", completeRequest(false))
+	require.NoError(t, err)
+	rows, _, err := f.aliases.List(ctx, types.NewDefaultAliasFilter())
+	require.NoError(t, err)
+	require.Empty(t, rows)
 }

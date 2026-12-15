@@ -10,9 +10,11 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -230,6 +232,24 @@ func (_u *BankTransactionUpdate) ClearClassifiedAt() *BankTransactionUpdate {
 	return _u
 }
 
+// SetSuggestions sets the "suggestions" field.
+func (_u *BankTransactionUpdate) SetSuggestions(v suggestion.Suggestions) *BankTransactionUpdate {
+	_u.mutation.SetSuggestions(v)
+	return _u
+}
+
+// AppendSuggestions appends value to the "suggestions" field.
+func (_u *BankTransactionUpdate) AppendSuggestions(v suggestion.Suggestions) *BankTransactionUpdate {
+	_u.mutation.AppendSuggestions(v)
+	return _u
+}
+
+// ClearSuggestions clears the value of the "suggestions" field.
+func (_u *BankTransactionUpdate) ClearSuggestions() *BankTransactionUpdate {
+	_u.mutation.ClearSuggestions()
+	return _u
+}
+
 // SetCustomerID sets the "customer_id" field.
 func (_u *BankTransactionUpdate) SetCustomerID(v string) *BankTransactionUpdate {
 	_u.mutation.SetCustomerID(v)
@@ -427,6 +447,17 @@ func (_u *BankTransactionUpdate) sqlSave(ctx context.Context) (_node int, err er
 	}
 	if _u.mutation.ClassifiedAtCleared() {
 		_spec.ClearField(banktransaction.FieldClassifiedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.Suggestions(); ok {
+		_spec.SetField(banktransaction.FieldSuggestions, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedSuggestions(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, banktransaction.FieldSuggestions, value)
+		})
+	}
+	if _u.mutation.SuggestionsCleared() {
+		_spec.ClearField(banktransaction.FieldSuggestions, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.CustomerID(); ok {
 		_spec.SetField(banktransaction.FieldCustomerID, field.TypeString, value)
@@ -669,6 +700,24 @@ func (_u *BankTransactionUpdateOne) ClearClassifiedAt() *BankTransactionUpdateOn
 	return _u
 }
 
+// SetSuggestions sets the "suggestions" field.
+func (_u *BankTransactionUpdateOne) SetSuggestions(v suggestion.Suggestions) *BankTransactionUpdateOne {
+	_u.mutation.SetSuggestions(v)
+	return _u
+}
+
+// AppendSuggestions appends value to the "suggestions" field.
+func (_u *BankTransactionUpdateOne) AppendSuggestions(v suggestion.Suggestions) *BankTransactionUpdateOne {
+	_u.mutation.AppendSuggestions(v)
+	return _u
+}
+
+// ClearSuggestions clears the value of the "suggestions" field.
+func (_u *BankTransactionUpdateOne) ClearSuggestions() *BankTransactionUpdateOne {
+	_u.mutation.ClearSuggestions()
+	return _u
+}
+
 // SetCustomerID sets the "customer_id" field.
 func (_u *BankTransactionUpdateOne) SetCustomerID(v string) *BankTransactionUpdateOne {
 	_u.mutation.SetCustomerID(v)
@@ -896,6 +945,17 @@ func (_u *BankTransactionUpdateOne) sqlSave(ctx context.Context) (_node *BankTra
 	}
 	if _u.mutation.ClassifiedAtCleared() {
 		_spec.ClearField(banktransaction.FieldClassifiedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.Suggestions(); ok {
+		_spec.SetField(banktransaction.FieldSuggestions, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedSuggestions(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, banktransaction.FieldSuggestions, value)
+		})
+	}
+	if _u.mutation.SuggestionsCleared() {
+		_spec.ClearField(banktransaction.FieldSuggestions, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.CustomerID(); ok {
 		_spec.SetField(banktransaction.FieldCustomerID, field.TypeString, value)

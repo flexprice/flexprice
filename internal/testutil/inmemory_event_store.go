@@ -122,6 +122,15 @@ func (s *InMemoryEventStore) ListEventsByID(ctx context.Context, externalCustome
 	return matched, nil
 }
 
+func matchesExclusion(event *events.Event, excluded map[string][]string) bool {
+	for key, values := range excluded {
+		if event.MatchesExclusion(key, values) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *InMemoryEventStore) GetUsage(ctx context.Context, params *events.UsageParams) (*events.AggregationResult, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -142,6 +151,10 @@ func (s *InMemoryEventStore) GetUsage(ctx context.Context, params *events.UsageP
 		}
 
 		if event.Timestamp.Before(params.StartTime) || event.Timestamp.After(params.EndTime) {
+			continue
+		}
+
+		if matchesExclusion(event, params.ExcludedPropertyFilters) {
 			continue
 		}
 
@@ -467,6 +480,10 @@ func (s *InMemoryEventStore) GetEvents(ctx context.Context, params *events.GetEv
 			continue
 		}
 		if !params.EndTime.IsZero() && event.Timestamp.After(params.EndTime) {
+			continue
+		}
+
+		if matchesExclusion(event, params.ExcludedPropertyFilters) {
 			continue
 		}
 

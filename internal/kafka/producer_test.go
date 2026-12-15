@@ -31,3 +31,28 @@ func TestParseCompression(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRequiredAcks(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    sarama.RequiredAcks
+		wantErr bool
+	}{
+		{"", sarama.WaitForLocal, false},
+		{"local", sarama.WaitForLocal, false},
+		{"1", sarama.WaitForLocal, false},
+		{"all", sarama.WaitForAll, false},
+		{"ALL", sarama.WaitForAll, false},
+		{"-1", sarama.WaitForAll, false},
+		{"none", sarama.WaitForLocal, true},
+	}
+	for _, c := range cases {
+		got, err := ParseRequiredAcks(c.in)
+		if (err != nil) != c.wantErr {
+			t.Fatalf("%q: err = %v, wantErr %v", c.in, err, c.wantErr)
+		}
+		if got != c.want {
+			t.Errorf("%q: got %v, want %v", c.in, got, c.want)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	baseMixin "github.com/flexprice/flexprice/ent/schema/mixin"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -93,6 +94,11 @@ func (BankTransaction) Fields() []ent.Field {
 		field.Time("classified_at").
 			Optional().
 			Nillable(),
+
+		// What matching suggests for the line: one entry per suggestion type, the latest run's.
+		field.JSON("suggestions", suggestion.Suggestions{}).
+			SchemaType(jsonb).
+			Optional(),
 
 		// The person's choice of customer and split: editable while pending, frozen once confirmed.
 		field.String("customer_id").

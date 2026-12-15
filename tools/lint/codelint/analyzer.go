@@ -36,14 +36,23 @@ func run(pass *analysis.Pass) (interface{}, error) {
 		insp:    pass.ResultOf[inspect.Analyzer].(*inspector.Inspector),
 		ignores: collectIgnores(pass),
 	}
+	// Schemas enter this vet run only for the enum default pilot.
+	if pass.Pkg.Path() == entPackage+"/schema" {
+		c.checkEntDefaults()
+		return nil, nil
+	}
 	c.checkComments()
 	c.checkImports()
 	c.checkTests()
 	c.checkNames()
 	c.checkPlacement()
+	c.checkExpansion()
 	c.checkLoChains()
 	c.checkEntWrites()
+	c.checkEntConversions()
 	c.checkTimePrecision()
+	c.checkContexts()
+	c.checkErrors()
 	return nil, nil
 }
 
@@ -64,6 +73,10 @@ func (c *checker) reportRange(start, end token.Pos, code, format string, args ..
 	message := fmt.Sprintf(format, args...)
 	if to.Line > from.Line {
 		message += fmt.Sprintf(" (lines %d-%d)", from.Line, to.Line)
+	}
+	switch code {
+	case codeExpansion, codeEntConversion, codeEntDefault:
+		code = "warning: " + code
 	}
 	c.pass.Reportf(start, "%s: %s", code, message)
 }

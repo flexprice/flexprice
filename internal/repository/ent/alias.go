@@ -55,6 +55,9 @@ func (r *aliasRepository) Create(ctx context.Context, a *domainAlias.Alias) (err
 		}
 		return nil
 	}
+	if err != nil && ent.IsConstraintError(err) {
+		return ierr.WithError(err).WithHintf("Alias %s already exists", a.ID).Mark(ierr.ErrAlreadyExists)
+	}
 	if err != nil && !ierr.IsDatabase(err) {
 		return ierr.WithError(err).WithHint("Failed to save the alias").Mark(ierr.ErrDatabase)
 	}
@@ -177,7 +180,9 @@ func (r *aliasRepository) List(ctx context.Context, filter *types.AliasFilter) (
 		filter = types.NewDefaultAliasFilter()
 	}
 	if filter.QueryFilter == nil {
-		filter.QueryFilter = types.NewDefaultQueryFilter()
+		copied := *filter
+		copied.QueryFilter = types.NewDefaultQueryFilter()
+		filter = &copied
 	}
 	span := StartRepositorySpan(ctx, "alias", "list_aliases", map[string]interface{}{"entity_id": filter.EntityID})
 	defer FinishSpan(span)

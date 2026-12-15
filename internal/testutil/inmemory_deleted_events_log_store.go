@@ -60,6 +60,11 @@ type InMemoryDeletedEventsLogStore struct {
 	// CountTargetsOverride replaces CountTargets' answer when set.
 	CountTargetsOverride *events.DeletionCounts
 
+	// Tables absent from the map are not replicated.
+	Topology map[string]events.TableReplication
+
+	insertQuorums []uint64
+
 	submitted []string
 	killed    []string
 	live      map[string]struct{}
@@ -82,6 +87,8 @@ func (s *InMemoryDeletedEventsLogStore) Clear() {
 	s.FailWith = nil
 	s.OtherRunning = false
 	s.CountTargetsOverride = nil
+	s.Topology = nil
+	s.insertQuorums = nil
 	s.submitted = nil
 	s.killed = nil
 	s.live = nil
@@ -311,6 +318,10 @@ func (s *InMemoryDeletedEventsLogStore) RecordManifest(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if topology := s.Topology[events.DeletedEventsLogsTable]; topology.Replicated && topology.Replicas > 1 {
+		s.insertQuorums = append(s.insertQuorums, topology.Replicas)
+	}
+
 	scope = s.narrowed(scope)
 	recorded := s.manifestPairs(stamp.RequestID)
 
@@ -395,6 +406,19 @@ func (s *InMemoryDeletedEventsLogStore) DeleteManifest(ctx context.Context, ref 
 	defer s.mu.Unlock()
 	s.logs = lo.Filter(s.logs, func(row DeletedEventLog, _ int) bool { return row.RequestID != ref.RequestID })
 	return nil
+}
+
+func (s *InMemoryDeletedEventsLogStore) TableReplication(ctx context.Context, table string) (events.TableReplication, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Topology[table], nil
+}
+
+// InsertQuorums lists the quorum used by each quorum-gated manifest write.
+func (s *InMemoryDeletedEventsLogStore) InsertQuorums() []uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]uint64(nil), s.insertQuorums...)
 }
 
 func (s *InMemoryDeletedEventsLogStore) Submitted() []string {

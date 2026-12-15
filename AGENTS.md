@@ -15,11 +15,13 @@ Flexprice is monetization infrastructure for AI-native and SaaS companies: usage
 
 We like small systems that make the correct behaviour unsurprising. Find the real constraint, then fight for the smallest change that satisfies it. Do not preserve complexity because it exists, and do not add machinery because it looks thorough.
 
-Reuse before you add. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
+Use `discover` before adding an abstraction. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
 
 Write for the reader, not for the token count. A 20-line function with a guard clause and a named intermediate value beats a 6-line one that nests three calls. Never compress code to save output. Never widen a function because it is the one you happen to be in; `subscription.go` and `invoice.go` are already too long, and new behaviour goes in a file named for its concern.
 
 These are good defaults, not laws. The developer's preferences override them. If a rule here fights the task in front of you, say so plainly and get a human decision before breaking it.
+
+Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harness). With access, run `./tools/install-skills.py --profile backend` from that checkout. On forks or machines without Harness, follow the equivalent steps here directly. The checks and review requirements still apply.
 
 ## Glossary
 
@@ -114,45 +116,49 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 - **Enums and constants.** An enum is a Go type with constants and a `Validate()` in `internal/types`, used everywhere including the ent schema (`ent/schema/AGENTS.md`). No string literals for statuses, types or providers where a type exists. A question about an enum value (`status.IsEditable()`) and a named set of its values live on the type in `internal/types`, never as a helper or a `[]types.X` var in the package that happened to need them first; lint CL008.
 - **Structs.** New structs are private with constructors and nil-safe getters. Two exceptions by long convention: domain models (`internal/domain`) have exported fields and are mutated through their builders; wire types (DTOs, Temporal inputs, config) keep exported fields for JSON.
 - **Builders.** Update a domain entity through its builder. If none exists, add one that takes the existing entity and sets only what changed.
-- **Errors.** Build errors with `ierr`: `ierr.WithError(err).WithHint(...).WithReportableDetails(...).Mark(ierr.Err…)`. Repositories map ent errors to sentinels (`internal/repository/ent/AGENTS.md`); services return repository errors without re-wrapping. Never `fmt.Errorf` or bare `errors.New` across a layer, never `err.Error()` in a response body. Return errors from helpers; log at the boundary.
-- **Context.** Tenant and environment ride on ctx. Never `context.Background()` or `context.TODO()` on a request, workflow or consumer path; never store ctx in a struct. A compensating action that must outlive a cancelled request uses `context.WithoutCancel(ctx)`.
+- **Errors.** Build errors with `ierr`: `ierr.WithError(err).WithHint(...).WithReportableDetails(...).Mark(ierr.Err…)`. Repositories map ent errors to sentinels (`internal/repository/ent/AGENTS.md`); services return repository errors without re-wrapping. Never `fmt.Errorf` or bare `errors.New` across a layer, never `err.Error()` in a response body. Return errors from helpers; log at the boundary. Lint CL011.
+- **Context.** Tenant and environment ride on ctx. Never `context.Background()` or `context.TODO()` on a request, workflow or consumer path; never store ctx in a struct. A compensating action that must outlive a cancelled request uses `context.WithoutCancel(ctx)`. Lint CL010.
 - **Comments.** Default to none. One to four lines for a constraint, an external quirk, or an invariant the code cannot show. No restating the name, no narrating steps, no history, no ticket numbers, no section dividers. A TODO links its ticket. Document exported symbols with what they are for; skip methods that implement an interface. Lint CL001.
 - **Lint suppressions.** A suppression always carries its reason: `//lint:ignore CL007 <why>` for codelint (lint CL000), `//nolint:<linter> // <why>` elsewhere. A PR that adds one needs a human reviewer to agree with it.
 
 ## Tests
+
+Use `verify` to challenge a behavioural test. Name a plausible wrong result and demonstrate that the test rejects it.
 
 - Test behaviour that can break: billing arithmetic, state transitions, idempotency, tenant filtering, provider protocol translation, migrations, race fixes, and whatever a bug fix changed. Do not test what types guarantee, trivial getters, copy text, or that a mock was called.
 - **Extend before you add.** When a suite or table already covers the function, add a row or an assertion there. A new test file is for a new source file, not a new scenario; reviewers will ask you to move it.
 - **One layer.** Test at the lowest layer that fails without the fix. Do not repeat the case at every call site.
 - **Shape.** Table-driven with one scenario per row and a name that says the behaviour. A test over 100 lines that is not a table is several tests. Use `testutil.BaseServiceTestSuite` and the in-memory stores; never mock business logic.
 - **Determinism.** No `time.Sleep`, no polling. Inject the clock, drain the queue, assert on the persisted result. An unconditional `t.Skip` is a quarantined test and needs `// quarantine: FLE-1234 <why>` on the line above. Lint CL003 covers this and the 100-line shape rule.
-- **Bug fixes** start with the fewest tests that fail on `develop` for that reason, then the fix.
+- **Bug fixes** start with the fewest tests that fail on `develop` for that reason, then the fix, as separate commits in that order, so the history shows the test failing before the change that makes it pass.
 
 ## What review will check
 
-Every PR is reviewed by CodeRabbit (`.coderabbit.yaml`) and by the harness reviewer (`flexprice/harness`, skills `pr-review` and `review-{security,infra,product,billing,practices}`), then by a maintainer. The bots judge changed lines against the rules in this file; a maintainer should only have to think about the design. Clear these before you open the PR, using the `self-review` skill:
+Every PR is reviewed by CodeRabbit (`.coderabbit.yaml`) and Devin, then by a maintainer. The harness reviewer (`flexprice/harness`, skills `pr-review` and `review-{security,infra,product,billing,practices}`) is being piloted and runs only on PRs it is pointed at. The bots judge changed lines against the rules in this file; a maintainer should only have to think about the design. Clearing these is the author's job, not the bots': run the `self-review` skill before you open the PR and before every push to it, and say in the PR body that you did. Reviewers may send back a PR that skipped it.
 
-- **Security.** Both tenant filters on every query, raw SQL and ClickHouse included. An id from the request is loaded inside the caller's tenant before use. New routes carry auth middleware and the right `@x-scope`. Secrets and personal data never reach logs, errors, responses or the activity snapshot.
+- **Security.** Both tenant filters on every query, raw SQL and ClickHouse included. An id from the request is loaded inside the caller's tenant before use. New routes carry auth middleware and the right `@x-scope`. Secrets and personal data never reach logs, errors, responses or the activity snapshot. Webhook signatures are compared in constant time and never skipped on error. A URL that came from a user is fetched only through an allow-list, never as given.
 - **Infra.** Migrations follow `ent/schema/AGENTS.md`: additive, guarded, `CONCURRENTLY` for indexes, a real `-- migrate:down`. Old and new code run side by side during a deploy, so a column the running version reads is never dropped or renamed in one step. New config keys have defaults in `internal/config/config.yaml`. New services are provided in `cmd/server/main.go` for the deployment modes that need them.
 - **Product.** API changes are additive and optional; the spec is regenerated; existing rows created before the change still read, render and bill the same; a changed default is opt-in or has a migration plan.
 - **Billing.** `decimal.Decimal` end to end, rounding once at the documented step, no currency mixing. Periods are half-open `[start, end)`. Every path that finalizes or pays an invoice goes through the same checks. Changed money logic has table-driven tests for the edges.
 - **Practices.** Reuse `types.GetDefaultBaseModel`, `types.GenerateUUIDWithPrefix`, `types.NewDefaultQueryFilter`, the entity's `QueryOptions`, `FromEnt`/`FromEntList` and the existing service methods instead of reimplementing them. No abstraction with one caller, no flag argument that makes one function two, no query inside a loop where a bulk method exists, no interface change without its in-memory store.
+- **Correctness.** Every write path: what must succeed together runs in one transaction and side effects (Kafka, Temporal, webhooks, gateway calls) run after commit; guards are read on the locked row, in the lock order every other path to that row uses; a retry, redelivery or double click cannot apply twice, and the unique index, status guard or idempotency key that prevents it is named; nothing kept in process memory is work a second pod or a restart would repeat or lose.
 
 Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wrong money or an outage; `high` is a real bug on a plausible path or a deploy that breaks running traffic; `medium` is an edge-path bug or missing test for changed business logic; `low` and `nitpick` are the rest.
 
 ## Verifying
 
 - While iterating: `go test ./internal/<pkg> -run <Suite or Test>`.
-- Before you push: `make check-changed` (on a fork, `LINT_BASE=flexprice/develop`; what it runs is in the operations doc), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
+- Before you push: the `self-review` skill, then `make check-changed` with `LINT_BASE` set to the PR target ref (see the operations doc), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
 - Behaviour that spans services, Kafka or Temporal gets one pass on the local stack (`make run-local`, see the operations doc) or on staging. Say what you ran and what you saw.
-- CI runs the full suite, loglint and the agent-docs check on every pull request, and codelint on changed lines on pull requests into `develop`.
+- CI runs the full suite, loglint and the agent-docs check on every pull request, and changed-line checks on every PR except releases into `main`. Stacked PRs compare against their immediate base.
 
 ## Pull requests
 
 - Never open a PR unless the developer asks. Feature branches go to `flexprice/flexprice:develop`; `main` is releases only.
-- One problem per PR. Title in conventional-commit form, plain language: `fix(wallet): compute balance changes from the locked row`. Body: Problem, Change, Verification, and the follow-ups you accepted but are not fixing here.
+- Self-review is mandatory. Run the `self-review` skill before opening the PR and before every push to it, fix what it finds, and put what it found under Verification in the body. Compare the full diff from the merge base with the target branch, include untracked files, and confirm the intended changes are committed before pushing. Review the six angles under [What review will check](#what-review-will-check) against the rules in this file.
+- One problem per PR. Title in conventional-commit form, plain language: `fix(wallet): compute balance changes from the locked row`. Body: Problem, Change, Verification (what you ran and what you saw, each claim marked measured or inferred), Tradeoffs when you rejected an alternative a reviewer would otherwise ask about, and the follow-ups you accepted but are not fixing here.
 - Review replies name the commit and the proof: `Fixed in 3afe93e: reused afterCommit, dropped the ent hook.` or `Not changing: <reason, with the invariant or data that supports it>.` A valid finding you defer gets a ticket and a line in the PR body, not a promise in a thread.
-- Verify each bot finding against the source before acting on it. Fix the real ones; dismiss the rest with a written reason. Stop when the bots are green on the latest commit. Use the `babysit-pr` skill.
+- Verify each bot finding against the source before acting on it. Fix the real ones; dismiss the rest with a written reason. Stop when the bots are green on the latest commit. Use `babysit-pr`. Resolve conflicts by merging the PR base into the head. Batch verified fixes before pushing. Reply in the original thread with evidence and leave unresolved decisions to a maintainer. Never force-push or merge the PR during monitoring.
 - Review comments do not widen the PR. A fix the reviewer asked for that is not this problem is a follow-up.
 
 ## Documentation
@@ -160,21 +166,22 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 - Most changes need no documentation; agents and people can read the code.
 - `docs/FLOWS/` explains how a flow works across layers. Update it when the flow changes; do not append a second account.
 - `docs/design/` holds dated design docs. Decisions and their reasons go there, not in code comments.
-- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every path it names in backticks or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree.
+- An `AGENTS.md` carries constraints, invariants and traps for its directory, with a one-line `CLAUDE.md` beside it containing `@AGENTS.md`. Never a feature list, a file catalog or a command dump. Every repository path it names in backticks (one that starts with a tracked top-level directory, such as `internal/` or `docs/`) or a relative link must exist (`make check-agent-docs`); a bare filename may live anywhere in the tree. For any tracked file matching the glob `.agents/skills/*/SKILL.md`, the check also verifies that the frontmatter names the skill after its directory and describes when to use it.
 - Do not commit plans, research notes or agent scratch files. The merged PR is the record.
 
 ## Enforcement
 
-Prose above says what a rule is for; these make it stick.
+Use `correct` when the same mistake appears in two independent PRs. Prefer a type, then a lint, then a test, prose last. The PR adding a rule links both reviews and their fixes and shows the replay results.
 
 | Gate | Checks | Scope |
 |---|---|---|
-| `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo; CI on pushes and PRs into `main`, and inside `lint-changed` on PRs into `develop` |
-| `make lint-changed` (codelint CL000–CL009; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, count-only bulk writes on tracked entities, `Truncate(time.Microsecond)` outside the four precision boundaries, grab-bag package names, type-suffixed names, enum predicates and sets declared outside `internal/types`, `lo` calls that hide a loop; also every loglint finding under `internal/` | codelint on lines changed since `develop`, loglint on all of `internal/`; CI |
-| `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed since `develop`, CI |
-| `make check-agent-docs` | every backticked path, brace group, bare filename and relative link in an `AGENTS.md` resolves | all `AGENTS.md`, CI |
+| `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo; CI on pushes and PRs into `main`, and inside `lint-changed` on other PRs |
+| `make lint-changed` | [Blocking codelint rules CL000–CL011](tools/lint/README.md#codelint-rules) and loglint | codelint on lines changed from the PR base, loglint on all of `internal/` |
+| `make lint-changed` (advisory) | CL012 flags competing expansion enums, CL013 missing Ent enum typing in mappers and CL014 literal enum defaults in `ent/schema`. | Changed lines only. Warnings do not block. |
+| `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed from the PR base, except on PRs into `main` |
+| `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or `SKILL.md` resolves; a skill's frontmatter names it after its directory and has a description | tracked `AGENTS.md` files and matches for the `.agents/skills/*/SKILL.md` glob, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
-| Harness reviewer (`flexprice/harness`) | the five angles under [What review will check](#what-review-will-check) | pull requests |
+| Harness reviewer (`flexprice/harness`) | the six angles under [What review will check](#what-review-will-check) | pull requests it is pointed at, while piloted |
 
 The struct and builder conventions in [Code shape](#code-shape) are review-enforced today.

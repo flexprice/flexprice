@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
+
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -15,7 +17,23 @@ func TestBankTransactionTransitions(t *testing.T) {
 	split := &types.BankTransactionSplit{}
 
 	pending := &BankTransaction{ReconciliationStatus: types.BankTransactionStatusPending}
-	line := NewBuilder(pending).Confirm("cust_1", split, "user_1", at).Build()
+	customer := &suggestion.Suggestion{Type: types.SuggestionTypeCustomer}
+	invoice := &suggestion.Suggestion{Type: types.SuggestionTypeInvoice}
+	line := NewBuilder(pending).Classify(types.MatchClassificationExactMatch, at, customer, invoice).Build()
+	require.Equal(t, types.MatchClassificationExactMatch, line.Classification)
+	require.Equal(t, at, lo.FromPtr(line.ClassifiedAt))
+	require.Equal(t, suggestion.Suggestions{customer, invoice}, line.Suggestions)
+	require.Nil(t, line.CustomerID, "a suggestion is not the person's choice")
+	require.Nil(t, line.Split)
+	require.Equal(t, types.BankTransactionStatusPending, line.ReconciliationStatus, "classifying does not confirm")
+
+	// A later run replaces each suggestion of its type and keeps the others; the earlier line is not changed.
+	newer := &suggestion.Suggestion{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{}}
+	again := NewBuilder(line).Classify(types.MatchClassificationCustomerUnclear, at, newer).Build()
+	require.Equal(t, suggestion.Suggestions{newer, invoice}, again.Suggestions)
+	require.Equal(t, suggestion.Suggestions{customer, invoice}, line.Suggestions)
+
+	line = NewBuilder(pending).Confirm("cust_1", split, "user_1", at).Build()
 	require.Equal(t, types.BankTransactionStatusPending, pending.ReconciliationStatus, "the original is not changed")
 	require.Equal(t, types.BankTransactionStatusConfirmed, line.ReconciliationStatus)
 	require.Equal(t, "cust_1", lo.FromPtr(line.CustomerID))

@@ -18,7 +18,7 @@ type Repository interface {
 	List(ctx context.Context, filter *types.BankTransactionFilter) ([]*BankTransaction, error)
 	// Count counts the lines List returns, ignoring the page.
 	Count(ctx context.Context, filter *types.BankTransactionFilter) (int, error)
-	// Update writes the line's state, classification and the person's fields: status, ignore, customer, split,
+	// Update writes the line's state, classification, suggestions and the person's fields: status, ignore, customer, split,
 	// confirm and reopen.
 	Update(ctx context.Context, line *BankTransaction) error
 

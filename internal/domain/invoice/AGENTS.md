@@ -9,7 +9,6 @@ synced_at: 2026-06-09T00:00:00Z
 # Domain — Invoice Layer
 
 > What a senior needs before touching this directory.
-> Critique / improvement ideas → `.context/findings/domain-invoice.md`.
 
 ## Purpose
 Core invoice models, repository interface, and domain logic (pure Go — zero external DB deps).

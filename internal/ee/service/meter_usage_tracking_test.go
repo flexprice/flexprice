@@ -137,6 +137,14 @@ func (s *MeterUsageTrackingSuite) TestProcessBulkMessage_RejectedEventWebhook() 
 		BaseModel:   types.GetDefaultBaseModel(ctx),
 	}))
 
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, &meter.Meter{
+		ID:          "mtr_other",
+		EventName:   "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationCount},
+		Filters:     []meter.Filter{{Key: "model", Values: []string{"gpt-4", "claude"}, Exclude: true}},
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}))
+
 	mkEvent := func(id, name, model string) *events.Event {
 		return &events.Event{
 			ID:            id,
@@ -152,6 +160,7 @@ func (s *MeterUsageTrackingSuite) TestProcessBulkMessage_RejectedEventWebhook() 
 		EnvironmentID: types.GetEnvironmentID(ctx),
 		Events: []*events.Event{
 			mkEvent("evt_match", "api_call", "gpt-4"),
+			mkEvent("evt_other", "api_call", "new-model"),
 			mkEvent("evt_filtered", "api_call", "claude"),
 			mkEvent("evt_unknown", "unknown_event", "gpt-4"),
 		},
@@ -168,7 +177,7 @@ func (s *MeterUsageTrackingSuite) TestProcessBulkMessage_RejectedEventWebhook() 
 	}{
 		{
 			name:        "rejected events fire after insert",
-			wantRecords: 1,
+			wantRecords: 2,
 			wantReasons: map[string]types.RejectedEventReason{
 				"evt_filtered": types.RejectedEventReasonNoMatchingMeter,
 				"evt_unknown":  types.RejectedEventReasonNoMeterForName,
@@ -196,6 +205,13 @@ func (s *MeterUsageTrackingSuite) TestProcessBulkMessage_RejectedEventWebhook() 
 				s.NoError(err)
 			}
 			s.Len(repo.inserted, tt.wantRecords)
+			if !tt.wantErr {
+				byEvent := make(map[string]string)
+				for _, record := range repo.inserted {
+					byEvent[record.Event.ID] = record.MeterID
+				}
+				s.Equal(map[string]string{"evt_match": "mtr_gpt4", "evt_other": "mtr_other"}, byEvent)
+			}
 
 			got := map[string]types.RejectedEventReason{}
 			for _, w := range s.GetPublishedWebhooks()[before:] {
@@ -212,8 +228,8 @@ func (s *MeterUsageTrackingSuite) TestProcessBulkMessage_RejectedEventWebhook() 
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoFilters() {
 	event := &events.Event{Properties: map[string]interface{}{"key": "val"}}
-	assert.True(s.T(), s.svc.checkMeterFilters(event, nil))
-	assert.True(s.T(), s.svc.checkMeterFilters(event, []meter.Filter{}))
+	assert.True(s.T(), checkMeterFilters(event, nil))
+	assert.True(s.T(), checkMeterFilters(event, []meter.Filter{}))
 }
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Match() {
@@ -227,7 +243,7 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Match() {
 		{Key: "region", Values: []string{"us-east-1", "us-west-2"}},
 		{Key: "tier", Values: []string{"premium"}},
 	}
-	assert.True(s.T(), s.svc.checkMeterFilters(event, filters))
+	assert.True(s.T(), checkMeterFilters(event, filters))
 }
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_MissingKey() {
@@ -235,7 +251,7 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_MissingKey() {
 	filters := []meter.Filter{
 		{Key: "tier", Values: []string{"premium"}},
 	}
-	assert.False(s.T(), s.svc.checkMeterFilters(event, filters))
+	assert.False(s.T(), checkMeterFilters(event, filters))
 }
 
 func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_WrongValue() {
@@ -243,7 +259,32 @@ func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_NoMatch_WrongValue() {
 	filters := []meter.Filter{
 		{Key: "region", Values: []string{"us-east-1", "us-west-2"}},
 	}
-	assert.False(s.T(), s.svc.checkMeterFilters(event, filters))
+	assert.False(s.T(), checkMeterFilters(event, filters))
+}
+
+func (s *MeterUsageTrackingSuite) TestCheckMeterFilters_Exclusions() {
+	event := &events.Event{Properties: map[string]any{"region": "us", "staff": true, "n": float64(1000000), "empty": nil}}
+	include := meter.Filter{Key: "region", Values: []string{"us", "eu"}}
+	exclude := meter.Filter{Key: "region", Values: []string{"ca", "us"}, Exclude: true}
+	missing := meter.Filter{Key: "test", Values: []string{"true"}, Exclude: true}
+	for _, tc := range []struct {
+		name    string
+		filters []meter.Filter
+		want    bool
+	}{
+		{"stored numeric spelling excludes", []meter.Filter{{Key: "n", Values: []string{"1000000"}, Exclude: true}}, false},
+		{"Go exponent spelling does not exclude", []meter.Filter{{Key: "n", Values: []string{"1e+06"}, Exclude: true}}, true},
+		{"explicit null differs from missing", []meter.Filter{{Key: "empty", Values: []string{"null"}, Exclude: true}}, false},
+		{"any value excludes", []meter.Filter{exclude}, false},
+		{"missing exclusion passes", []meter.Filter{include, missing}, true},
+		{"exclusion overrides inclusion", []meter.Filter{include, exclude}, false},
+		{"one matching exclusion suffices", []meter.Filter{missing, {Key: "staff", Values: []string{"true"}, Exclude: true}}, false},
+		{"nonmatching exclusion passes", []meter.Filter{{Key: "region", Values: []string{"eu"}, Exclude: true}}, true},
+	} {
+		s.Run(tc.name, func() {
+			s.Equal(tc.want, checkMeterFilters(event, tc.filters))
+		})
+	}
 }
 
 // --- generateUniqueHash tests ---
@@ -503,19 +544,19 @@ func (s *MeterUsageTrackingSuite) TestProcessEvent_MatchesMeters() {
 	}
 
 	// Verify m1 matches
-	assert.True(s.T(), s.svc.checkMeterFilters(event, m1.Filters))
+	assert.True(s.T(), checkMeterFilters(event, m1.Filters))
 	qty1, err := s.svc.extractQuantity(event, m1)
 	assert.NoError(s.T(), err)
 	assert.True(s.T(), decimal.NewFromFloat(500).Equal(qty1))
 
 	// Verify m2 matches (filter passes)
-	assert.True(s.T(), s.svc.checkMeterFilters(event, m2.Filters))
+	assert.True(s.T(), checkMeterFilters(event, m2.Filters))
 	qty2, err := s.svc.extractQuantity(event, m2)
 	assert.NoError(s.T(), err)
 	assert.True(s.T(), decimal.NewFromInt(1).Equal(qty2))
 
 	// Verify m3 does NOT match (filter fails)
-	assert.False(s.T(), s.svc.checkMeterFilters(event, m3.Filters))
+	assert.False(s.T(), checkMeterFilters(event, m3.Filters))
 
 	// Verify unique hash is field-based for COUNT_UNIQUE
 	hash2 := s.svc.generateUniqueHash(event, m2)

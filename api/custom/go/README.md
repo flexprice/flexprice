@@ -326,6 +326,7 @@ func main() {
 - Full API coverage (customers, plans, events, invoices, payments, entitlements, etc.)
 - Type-safe request/response models
 - Built-in retries and error handling
+- Event ingest auto-fills missing `event_id` and `timestamp` once per call; retries reuse them
 - Optional async client for event batching
 
 For a full list of operations, see the [API reference](https://docs.flexprice.io) and the [examples](examples/) in this repo.

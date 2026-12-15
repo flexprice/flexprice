@@ -36,8 +36,9 @@ type AggregationInfo struct {
 
 // FilterInfo contains filter configuration
 type FilterInfo struct {
-	Key    string   `json:"key"`
-	Values []string `json:"values"`
+	Key     string   `json:"key"`
+	Values  []string `json:"values"`
+	Exclude bool     `json:"exclude,omitempty"`
 }
 
 // Marshal converts the message to JSON

@@ -319,6 +319,7 @@ var (
 		{Name: "reconciliation_reason", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "classification", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(30)"}},
 		{Name: "classified_at", Type: field.TypeTime, Nullable: true},
+		{Name: "suggestions", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "customer_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "split", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "confirmed_by", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
