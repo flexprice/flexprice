@@ -6,6 +6,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	baseMixin "github.com/flexprice/flexprice/ent/schema/mixin"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -106,7 +107,7 @@ func (BankTransaction) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		field.JSON("split", &types.BankTransactionSplit{}).
+		field.JSON("split", &split.Split{}).
 			SchemaType(jsonb).
 			Optional(),
 

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
+
 	"github.com/lib/pq"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -97,9 +99,9 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	require.Zero(t, count(), "a duplicate in the last batch rolls back the earlier batches")
 
 	classifiedAt := f.asOf.Truncate(time.Microsecond)
-	split := &types.BankTransactionSplit{Lines: []types.BankTransactionSplitLine{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, UnappliedAmount: decimal.Zero}
+	placed := &split.Split{Lines: []split.Line{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, UnappliedAmount: decimal.Zero}
 	lines[1].Source, lines[1].Classification, lines[1].ClassifiedAt = "", types.MatchClassificationExactMatch, &classifiedAt
-	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), split, "reopened"
+	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), placed, "reopened"
 	suggestions := suggestion.Suggestions{{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
 		{CustomerID: "cust_1", Name: "Acme", Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Reason: "The name matches one customer exactly"}},
 	}}}}

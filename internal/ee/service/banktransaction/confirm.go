@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/alias"
@@ -22,7 +24,7 @@ import (
 // Confirm holds the line, then each invoice in id order, and pays every invoice from the line through the payment
 // service: an OFFLINE payment, processed, so it succeeds and is applied to the invoice in this transaction. What the
 // split leaves stays on the line as unapplied. Confirming again with the same choice returns the line.
-func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID string, lines []types.BankTransactionSplitLine) (*bankline.BankTransaction, error) {
+func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID string, lines []split.Line) (*bankline.BankTransaction, error) {
 	if customerID == "" || len(lines) == 0 {
 		return nil, ierr.NewError("customer and at least one invoice are required").
 			WithHint("Choose the customer and the invoices this payment pays").
@@ -48,17 +50,17 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 		for _, l := range lines {
 			paid = paid.Add(l.Amount)
 		}
-		split := &types.BankTransactionSplit{Lines: append([]types.BankTransactionSplitLine{}, lines...), UnappliedAmount: line.Amount.Sub(paid)}
-		if err := split.Validate(line.Amount, line.Currency); err != nil {
+		placed := &split.Split{Lines: append([]split.Line{}, lines...), UnappliedAmount: line.Amount.Sub(paid)}
+		if err := placed.Validate(line.Amount, line.Currency); err != nil {
 			return err
 		}
 		cust, err := s.CustomerRepo.Get(ctx, customerID)
 		if err != nil {
 			return err
 		}
-		split.CustomerName = cust.Name
+		placed.CustomerName = cust.Name
 
-		byInvoice := append([]types.BankTransactionSplitLine{}, lines...)
+		byInvoice := append([]split.Line{}, lines...)
 		sort.Slice(byInvoice, func(i, j int) bool { return byInvoice[i].InvoiceID < byInvoice[j].InvoiceID })
 		// Every invoice is locked and checked before any is paid, so a bad later line never rolls back a payment whose
 		// provider sync has already started; after the checks only a database error can roll the confirm back.
@@ -69,8 +71,8 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 			}
 		}
 		numbers := lo.SliceToMap(invoices, func(inv *invoice.Invoice) (string, string) { return inv.ID, lo.FromPtr(inv.InvoiceNumber) })
-		for i := range split.Lines {
-			split.Lines[i].InvoiceNumber = numbers[split.Lines[i].InvoiceID]
+		for i := range placed.Lines {
+			placed.Lines[i].InvoiceNumber = numbers[placed.Lines[i].InvoiceID]
 		}
 		payments := service.NewPaymentService(s.ServiceParams)
 		for i, l := range byInvoice {
@@ -78,7 +80,7 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 				return err
 			}
 		}
-		out = bankline.NewBuilder(line).Confirm(customerID, split, types.GetUserID(ctx), clock.Now()).Build()
+		out = bankline.NewBuilder(line).Confirm(customerID, placed, types.GetUserID(ctx), clock.Now()).Build()
 		return s.BankTransactionRepo.Update(ctx, out)
 	})
 	if err != nil {
@@ -106,12 +108,12 @@ func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID str
 }
 
 // sameConfirmation reports a confirmed line already holding this customer and these invoice amounts.
-func (s *bankTransactionService) sameConfirmation(line *bankline.BankTransaction, customerID string, lines []types.BankTransactionSplitLine) bool {
+func (s *bankTransactionService) sameConfirmation(line *bankline.BankTransaction, customerID string, lines []split.Line) bool {
 	if line.ReconciliationStatus != types.BankTransactionStatusConfirmed || lo.FromPtr(line.CustomerID) != customerID ||
 		line.Split == nil || len(line.Split.Lines) != len(lines) {
 		return false
 	}
-	chosen := lo.SliceToMap(line.Split.Lines, func(l types.BankTransactionSplitLine) (string, decimal.Decimal) { return l.InvoiceID, l.Amount })
+	chosen := lo.SliceToMap(line.Split.Lines, func(l split.Line) (string, decimal.Decimal) { return l.InvoiceID, l.Amount })
 	for _, l := range lines {
 		if amount, ok := chosen[l.InvoiceID]; !ok || !amount.Equal(l.Amount) {
 			return false
@@ -123,7 +125,7 @@ func (s *bankTransactionService) sameConfirmation(line *bankline.BankTransaction
 }
 
 // checkInvoice locks the invoice and checks it can take l from the line.
-func (s *bankTransactionService) checkInvoice(ctx context.Context, line *bankline.BankTransaction, customerID string, l types.BankTransactionSplitLine) (*invoice.Invoice, error) {
+func (s *bankTransactionService) checkInvoice(ctx context.Context, line *bankline.BankTransaction, customerID string, l split.Line) (*invoice.Invoice, error) {
 	// The payment processor takes the same lock; holding it first keeps the remaining amount checked here true.
 	if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Key: "invoice:" + l.InvoiceID}); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to lock the invoice").Mark(ierr.ErrInternal)
@@ -150,7 +152,7 @@ func (s *bankTransactionService) checkInvoice(ctx context.Context, line *banklin
 }
 
 // payInvoice records the payment of l from the line to the checked invoice, and checks it was applied to it.
-func (s *bankTransactionService) payInvoice(ctx context.Context, payments service.PaymentService, line *bankline.BankTransaction, inv *invoice.Invoice, l types.BankTransactionSplitLine) error {
+func (s *bankTransactionService) payInvoice(ctx context.Context, payments service.PaymentService, line *bankline.BankTransaction, inv *invoice.Invoice, l split.Line) error {
 	remaining := inv.AmountRemaining
 	p, err := payments.CreatePayment(ctx, &dto.CreatePaymentRequest{
 		IdempotencyKey:    "btxn:" + line.ID + ":" + inv.ID,

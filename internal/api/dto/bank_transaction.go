@@ -2,6 +2,7 @@ package dto
 
 import (
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -21,8 +22,8 @@ type ListBankTransactionsResponse struct {
 // ConfirmBankTransactionRequest is the customer a line paid and the amount it pays each invoice; what the lines leave
 // stays on the bank line as unapplied.
 type ConfirmBankTransactionRequest struct {
-	CustomerID string                           `json:"customer_id"`
-	Lines      []types.BankTransactionSplitLine `json:"lines" validate:"required,min=1,max=100,dive"`
+	CustomerID string       `json:"customer_id"`
+	Lines      []split.Line `json:"lines" validate:"required,min=1,max=100,dive"`
 }
 
 // BankTransactionReasonRequest is why a person ignored or reopened a line.

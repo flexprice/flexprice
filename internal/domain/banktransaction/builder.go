@@ -3,6 +3,8 @@ package banktransaction
 import (
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
+
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 
 	"github.com/flexprice/flexprice/internal/types"
@@ -26,15 +28,15 @@ func (bb *Builder) WithCustomerID(customerID *string) *Builder {
 }
 
 // WithSplit sets the split a person saved; nil clears it.
-func (bb *Builder) WithSplit(split *types.BankTransactionSplit) *Builder {
-	bb.b.Split = split
+func (bb *Builder) WithSplit(placed *split.Split) *Builder {
+	bb.b.Split = placed
 	return bb
 }
 
 // Confirm places the line's money with the customer as split, confirmed by by at at.
-func (bb *Builder) Confirm(customerID string, split *types.BankTransactionSplit, by string, at time.Time) *Builder {
+func (bb *Builder) Confirm(customerID string, placed *split.Split, by string, at time.Time) *Builder {
 	bb.b.ReconciliationStatus = types.BankTransactionStatusConfirmed
-	bb.b.CustomerID, bb.b.Split = lo.EmptyableToPtr(customerID), split
+	bb.b.CustomerID, bb.b.Split = lo.EmptyableToPtr(customerID), placed
 	bb.b.ConfirmedBy, bb.b.ConfirmedAt = by, &at
 	bb.b.UpdatedAt = at
 	return bb

@@ -22714,7 +22714,7 @@ const docTemplate = `{
                     ]
                 },
                 "split": {
-                    "$ref": "#/definitions/types.BankTransactionSplit"
+                    "$ref": "#/definitions/split.Split"
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
@@ -24238,7 +24238,7 @@ const docTemplate = `{
                     "maxItems": 100,
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/types.BankTransactionSplitLine"
+                        "$ref": "#/definitions/split.Line"
                     }
                 }
             }
@@ -45994,6 +45994,42 @@ const docTemplate = `{
                 }
             }
         },
+        "split.Line": {
+            "type": "object",
+            "required": [
+                "invoice_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
+                    "type": "string"
+                }
+            }
+        },
+        "split.Split": {
+            "type": "object",
+            "properties": {
+                "customer_name": {
+                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/split.Line"
+                    }
+                },
+                "unapplied_amount": {
+                    "type": "string"
+                }
+            }
+        },
         "subscription.SubscriptionLineItem": {
             "type": "object",
             "properties": {
@@ -46415,42 +46451,6 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "BankTransactionSourceStatementUpload"
             ]
-        },
-        "types.BankTransactionSplit": {
-            "type": "object",
-            "properties": {
-                "customer_name": {
-                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
-                    "type": "string"
-                },
-                "lines": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/types.BankTransactionSplitLine"
-                    }
-                },
-                "unapplied_amount": {
-                    "type": "string"
-                }
-            }
-        },
-        "types.BankTransactionSplitLine": {
-            "type": "object",
-            "required": [
-                "invoice_id"
-            ],
-            "properties": {
-                "amount": {
-                    "type": "string"
-                },
-                "invoice_id": {
-                    "type": "string"
-                },
-                "invoice_number": {
-                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
-                    "type": "string"
-                }
-            }
         },
         "types.BankTransactionStatus": {
             "type": "string",

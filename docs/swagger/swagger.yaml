@@ -1620,7 +1620,7 @@ definitions:
         - $ref: '#/definitions/types.BankTransactionSource'
         description: Source is how the line reached flexprice.
       split:
-        $ref: '#/definitions/types.BankTransactionSplit'
+        $ref: '#/definitions/split.Split'
       status:
         $ref: '#/definitions/types.Status'
       suggestions:
@@ -2678,7 +2678,7 @@ definitions:
         type: string
       lines:
         items:
-          $ref: '#/definitions/types.BankTransactionSplitLine'
+          $ref: '#/definitions/split.Line'
         maxItems: 100
         minItems: 1
         type: array
@@ -18631,6 +18631,32 @@ definitions:
       status:
         $ref: '#/definitions/types.Status'
     type: object
+  split.Line:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
+          a request's value is ignored.
+        type: string
+    required:
+    - invoice_id
+    type: object
+  split.Split:
+    properties:
+      customer_name:
+        description: CustomerName is the confirmed customer's name when the line was
+          confirmed.
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/split.Line'
+        type: array
+      unapplied_amount:
+        type: string
+    type: object
   subscription.SubscriptionLineItem:
     properties:
       addon_association_id:
@@ -18922,32 +18948,6 @@ definitions:
     type: string
     x-enum-varnames:
     - BankTransactionSourceStatementUpload
-  types.BankTransactionSplit:
-    properties:
-      customer_name:
-        description: CustomerName is the confirmed customer's name when the line was
-          confirmed.
-        type: string
-      lines:
-        items:
-          $ref: '#/definitions/types.BankTransactionSplitLine'
-        type: array
-      unapplied_amount:
-        type: string
-    type: object
-  types.BankTransactionSplitLine:
-    properties:
-      amount:
-        type: string
-      invoice_id:
-        type: string
-      invoice_number:
-        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
-          a request's value is ignored.
-        type: string
-    required:
-    - invoice_id
-    type: object
   types.BankTransactionStatus:
     enum:
     - pending

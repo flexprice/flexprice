@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
+
 	"github.com/lib/pq"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -104,7 +106,7 @@ func TestConfirmPG_LocksTheInvoice(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = f.svc.Confirm(f.ctx, l.ID, "cust_acme", []types.BankTransactionSplitLine{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(80)}})
+			_, errs[i] = f.svc.Confirm(f.ctx, l.ID, "cust_acme", []split.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(80)}})
 		}()
 	}
 	wg.Wait()
@@ -173,7 +175,7 @@ func TestListPG_SearchFindsEveryMatchingInvoice(t *testing.T) {
 		l := &bankline.BankTransaction{ID: fmt.Sprintf("btxn_bulk_%03d", i), IdempotencyKey: fmt.Sprintf("key_bulk_%03d", i),
 			FileSHA256: "sha", FileName: "a.csv", Amount: decimal.NewFromInt(100), Currency: "usd",
 			Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusConfirmed,
-			Split:     &types.BankTransactionSplit{Lines: []types.BankTransactionSplitLine{{InvoiceID: id, Amount: decimal.NewFromInt(100)}}},
+			Split:     &split.Split{Lines: []split.Line{{InvoiceID: id, Amount: decimal.NewFromInt(100)}}},
 			BaseModel: base}
 		require.NoError(t, f.params.BankTransactionRepo.CreateBulk(f.ctx, []*bankline.BankTransaction{l}))
 	}

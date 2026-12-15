@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -66,7 +67,7 @@ type BankTransaction struct {
 	// CustomerID holds the value of the "customer_id" field.
 	CustomerID *string `json:"customer_id,omitempty"`
 	// Split holds the value of the "split" field.
-	Split *types.BankTransactionSplit `json:"split,omitempty"`
+	Split *split.Split `json:"split,omitempty"`
 	// ConfirmedBy holds the value of the "confirmed_by" field.
 	ConfirmedBy string `json:"confirmed_by,omitempty"`
 	// ConfirmedAt holds the value of the "confirmed_at" field.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
+
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
@@ -30,7 +32,7 @@ type BankTransactionService interface {
 	// ClassifyFile suggests a customer and a split for every pending, unclassified line of a statement file.
 	ClassifyFile(ctx context.Context, fileSHA256 string) error
 	// Confirm pays split's invoices from a pending line for customerID and confirms the line. Confirmed is final.
-	Confirm(ctx context.Context, id, customerID string, split []types.BankTransactionSplitLine) (*bankline.BankTransaction, error)
+	Confirm(ctx context.Context, id, customerID string, split []split.Line) (*bankline.BankTransaction, error)
 	// Ignore sets a pending line aside for reason.
 	Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error)
 	// Reopen returns an ignored line to pending for reason.
