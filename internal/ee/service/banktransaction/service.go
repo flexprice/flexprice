@@ -4,10 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
-
 	"github.com/flexprice/flexprice/internal/clock"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"

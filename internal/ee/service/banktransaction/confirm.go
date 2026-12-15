@@ -5,18 +5,16 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/flexprice/flexprice/internal/idempotency"
-
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/alias"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/idempotency"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"

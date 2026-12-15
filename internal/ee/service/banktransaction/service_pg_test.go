@@ -9,8 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
-
 	"github.com/lib/pq"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -19,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"

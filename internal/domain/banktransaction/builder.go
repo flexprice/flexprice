@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
-
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 
 	"github.com/flexprice/flexprice/internal/types"

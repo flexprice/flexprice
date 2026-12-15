@@ -3,9 +3,8 @@ package banktransaction
 import (
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
-
 	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"

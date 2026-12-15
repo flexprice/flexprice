@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
-
 	"github.com/lib/pq"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	domainBankTransaction "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"

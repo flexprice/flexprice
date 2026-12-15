@@ -4,10 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
-
 	cockroacherrors "github.com/cockroachdb/errors"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction/split"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
