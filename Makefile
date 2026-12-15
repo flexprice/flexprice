@@ -897,7 +897,7 @@ GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(
 # checks require their exact output.
 GOIMPORTS = go run golang.org/x/tools/cmd/goimports@v0.49.0
 
-.PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-go fmt-changed test-changed check-agent-docs check-changed
+.PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-replay lint-go fmt-changed test-changed check-agent-docs check-changed
 
 ## build-loglint: compile the logging-only vettool into tools/bin/
 build-loglint:
@@ -917,7 +917,12 @@ lint-ci: build-loglint
 
 ## lint-changed: one vet run for both analyzers: loglint on the whole repo, codelint on lines changed since LINT_BASE
 lint-changed: build-flexlint
-	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
+	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... ./ent/schema 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
+
+## lint-replay: check codelint against reviewed code, accepted fixes and exception fixtures
+lint-replay: build-flexlint
+	@bash tools/lint/replay.sh
+	cd tools/lint && go test -count=1 -run '^TestAnalyzer$$' ./codelint
 
 ## lint-go: golangci-lint (.golangci.yml) on code changed since LINT_BASE; api/custom is an overlay that only compiles once merged
 lint-go:

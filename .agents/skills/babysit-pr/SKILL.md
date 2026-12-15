@@ -40,9 +40,7 @@ Name the commit and the proof, so the reviewer can check without re-reading the 
 
 Do not thank the bot, restate the finding, or promise work without a ticket.
 
-## What reviewers here ask for most
-
-From recent PR threads, in order: reuse an existing helper or flow instead of a new one; move logic to the package that owns the concern; keep gateway-specific types out of generic services; add the test to the existing suite file instead of a new file; mutate domain entities through builders; regenerate Swagger when a DTO changed; list new webhook events in `cmd/migrate/data.json`; sort a new migration after develop's newest and record its checksum in `migrations/.hashes`. Check your own PR for these before the bots do.
+For recurring feedback, save the thread and fix links for a separate [correct](../correct/SKILL.md) review. Keep the current PR scoped.
 
 ## Dismissals that recur
 

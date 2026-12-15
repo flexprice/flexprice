@@ -15,7 +15,7 @@ Flexprice is monetization infrastructure for AI-native and SaaS companies: usage
 
 We like small systems that make the correct behaviour unsurprising. Find the real constraint, then fight for the smallest change that satisfies it. Do not preserve complexity because it exists, and do not add machinery because it looks thorough.
 
-Reuse before you add. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
+Use [discover](.agents/skills/discover/SKILL.md) before adding an abstraction. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
 
 Write for the reader, not for the token count. A 20-line function with a guard clause and a named intermediate value beats a 6-line one that nests three calls. Never compress code to save output. Never widen a function because it is the one you happen to be in; `subscription.go` and `invoice.go` are already too long, and new behaviour goes in a file named for its concern.
 
@@ -121,6 +121,8 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 
 ## Tests
 
+Use [verify](.agents/skills/verify/SKILL.md) to challenge a behavioural test before relying on it.
+
 - Test behaviour that can break: billing arithmetic, state transitions, idempotency, tenant filtering, provider protocol translation, migrations, race fixes, and whatever a bug fix changed. Do not test what types guarantee, trivial getters, copy text, or that a mock was called.
 - **Extend before you add.** When a suite or table already covers the function, add a row or an assertion there. A new test file is for a new source file, not a new scenario; reviewers will ask you to move it.
 - **One layer.** Test at the lowest layer that fails without the fix. Do not repeat the case at every call site.
@@ -144,9 +146,9 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 ## Verifying
 
 - While iterating: `go test ./internal/<pkg> -run <Suite or Test>`.
-- Before you push: the `self-review` skill, then `make check-changed` (on a fork, `LINT_BASE=flexprice/develop`; what it runs is in the operations doc), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
+- Before you push: the `self-review` skill, then `make check-changed` with `LINT_BASE` set to the PR target ref (see the operations doc), plus `make migrate-check` when you added a migration and `make swagger` when you changed a DTO or handler.
 - Behaviour that spans services, Kafka or Temporal gets one pass on the local stack (`make run-local`, see the operations doc) or on staging. Say what you ran and what you saw.
-- CI runs the full suite, loglint and the agent-docs check on every pull request, and codelint on changed lines on pull requests into `develop`.
+- CI runs the full suite, loglint and the agent-docs check on every pull request, and changed-line checks on every PR except releases into `main`. Stacked PRs compare against their immediate base.
 
 ## Pull requests
 
@@ -167,13 +169,14 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 
 ## Enforcement
 
-Prose above says what a rule is for; these make it stick. A mistake two PRs have made becomes a rule here, at the highest level that catches it: a type, then a lint, then a test, prose last. The PR that adds the rule names both PRs and shows the check failing on one of them.
+Use [correct](.agents/skills/correct/SKILL.md) when the same mistake appears in two independent PRs. Prefer a type, then a lint, then a test, prose last. The PR adding a rule links both reviews and their fixes and shows the replay results.
 
 | Gate | Checks | Scope |
 |---|---|---|
-| `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo; CI on pushes and PRs into `main`, and inside `lint-changed` on PRs into `develop` |
-| `make lint-changed` (codelint CL000–CL011; `tools/lint/README.md`) | reasoned suppressions, comment shape, layering imports, test hygiene, count-only bulk writes on tracked entities, `Truncate(time.Microsecond)` outside the four precision boundaries, grab-bag package names, type-suffixed names, enum predicates and sets declared outside `internal/types`, `lo` calls that hide a loop, a fresh context where a ctx is in scope or a ctx stored in a struct, plain `fmt.Errorf`/`errors.New` returned across a layer or `err.Error()` in the API layer; also every loglint finding under `internal/` | codelint on lines changed since `develop`, loglint on all of `internal/`; CI |
-| `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed since `develop`, CI |
+| `make lint-ci` (loglint LL001–LL010) | ctx-first logging, `"error"` field, `Warn` only in bootstrap, no `fmt.Print*`, `clock.Now()` | whole repo; CI on pushes and PRs into `main`, and inside `lint-changed` on other PRs |
+| `make lint-changed` | [Blocking codelint rules CL000–CL011](tools/lint/README.md#codelint-rules) and loglint | codelint on lines changed from the PR base, loglint on all of `internal/` |
+| `make lint-changed` (advisory) | CL012 flags competing expansion enums, CL013 missing Ent enum typing in mappers and CL014 literal enum defaults in `ent/schema`. | Changed lines only. Warnings do not block. |
+| `make lint-go` (golangci-lint, `.golangci.yml`) | functions over 100 lines or 3 levels deep (funlen, gocognit, nestif), Go naming and guard-clause shape (revive), `//nolint` with a reason (nolintlint), no `lo.Reduce`/`FlatMap`/`TernaryF`/`Must` (forbidigo), gofmt and goimports | lines changed from the PR base, except on PRs into `main` |
 | `make check-agent-docs` | every backticked path under a tracked top-level directory, brace group, bare filename and relative link in an `AGENTS.md` or `SKILL.md` resolves; a skill's frontmatter names it after its directory and has a description | all `AGENTS.md` and `.agents/skills/*/SKILL.md`, CI |
 | `make migrate-check` | migration order, checksums, Ent/SQL sync, ClickHouse parity | `migrations/`, CI |
 | CodeRabbit (`.coderabbit.yaml`) | the review themes above, on changed lines only | pull requests |
