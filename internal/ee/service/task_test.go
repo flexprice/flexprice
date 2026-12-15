@@ -1,12 +1,13 @@
 package service
 
 import (
-	"github.com/flexprice/flexprice/internal/domain/connection"
 	"bytes"
 	"context"
 	"encoding/csv"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/connection"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"

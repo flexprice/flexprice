@@ -1,12 +1,13 @@
 package contract
 
 import (
-	"github.com/flexprice/flexprice/internal/domain/connection"
 	"context"
 	"encoding/json"
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/connection"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
