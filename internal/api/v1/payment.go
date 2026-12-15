@@ -110,12 +110,13 @@ func (h *PaymentHandler) UpdatePayment(c *gin.Context) {
 	}
 
 	var req dto.UpdatePaymentMetadataRequest
+	// Lifecycle fields must fail, not drop.
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		h.log.Error(c.Request.Context(), "Failed to bind JSON", "error", err)
 		c.Error(ierr.WithError(err).
-			WithHint("Invalid request format. Only metadata can be updated; payment status, timestamps and gateway details are set by payment processing").
+			WithHint("Invalid request format. Only the metadata field is accepted").
 			Mark(ierr.ErrValidation))
 		return
 	}
