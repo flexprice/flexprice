@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode"
 
 	"github.com/flexprice/flexprice/internal/config"
+	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
@@ -37,29 +37,15 @@ type evalSet struct {
 	} `json:"cases"`
 }
 
-type evalDirectory struct{ customers []*CustomerRecord }
-
-// Resolve keeps a name exactly one customer has after lowercasing and dropping punctuation and legal suffixes,
-// as the contract directory does.
-func (d *evalDirectory) Resolve(_ context.Context, names []string) (map[string]*CustomerRecord, error) {
-	out := map[string]*CustomerRecord{}
-	for _, name := range names {
-		found := lo.Filter(d.customers, func(c *CustomerRecord, _ int) bool { return d.normalize(c.Name) == d.normalize(name) })
-		if len(found) == 1 {
-			out[name] = found[0]
-		}
+// evalCustomers serves the eval's customers through a customer service over the in-memory store.
+func evalCustomers(t *testing.T, ctx context.Context, records []*CustomerRecord) *testutil.StoreCustomerService {
+	store := testutil.NewInMemoryCustomerStore()
+	for _, r := range records {
+		require.NoError(t, store.Create(ctx, &domainCustomer.Customer{ID: r.ID, Name: r.Name, Email: r.Email, AddressCity: r.City,
+			AddressCountry: r.Country, EnvironmentID: types.GetEnvironmentID(ctx),
+			BaseModel: types.BaseModel{TenantID: types.GetTenantID(ctx), Status: types.StatusPublished}}))
 	}
-	return out, nil
-}
-
-func (d *evalDirectory) normalize(name string) string {
-	words := strings.FieldsFunc(strings.ToLower(strings.ReplaceAll(name, ".", "")), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	for len(words) > 1 && lo.Contains([]string{"inc", "llc", "ltd", "limited", "corp", "corporation", "co", "gmbh", "pvt", "private", "sa", "ag", "bv", "as"}, words[len(words)-1]) {
-		words = words[:len(words)-1]
-	}
-	return strings.Join(words, " ")
+	return testutil.NewStoreCustomerService(store)
 }
 
 // evalClient adds up what the runs cost.
@@ -74,42 +60,6 @@ func (c *evalClient) Complete(ctx context.Context, req *openrouter.Request) (*op
 		c.cost += resp.Usage.CostUSD
 	}
 	return resp, err
-}
-
-func (d *evalDirectory) SearchByName(_ context.Context, query string, limit int) ([]*CustomerRecord, error) {
-	return d.filter(limit, func(c *CustomerRecord) bool {
-		return strings.Contains(strings.ToLower(c.Name), strings.ToLower(query))
-	}), nil
-}
-
-func (d *evalDirectory) SearchByEmail(_ context.Context, value string, limit int) ([]*CustomerRecord, error) {
-	value = strings.ToLower(strings.TrimPrefix(value, "@"))
-	if strings.Contains(value, "@") {
-		return d.filter(limit, func(c *CustomerRecord) bool { return strings.EqualFold(c.Email, value) }), nil
-	}
-	if lo.Contains([]string{"gmail.com", "outlook.com", "yahoo.com", "hotmail.com"}, value) {
-		return nil, ierr.NewError("free mail domain").WithHint("Search a company domain, not a free mail provider").Mark(ierr.ErrValidation)
-	}
-	return d.filter(limit, func(c *CustomerRecord) bool { return strings.HasSuffix(strings.ToLower(c.Email), "@"+value) }), nil
-}
-
-func (d *evalDirectory) Get(_ context.Context, id string) (*CustomerRecord, error) {
-	for _, c := range d.customers {
-		if c.ID == id {
-			return c, nil
-		}
-	}
-	return nil, ierr.NewError("not found").Mark(ierr.ErrNotFound)
-}
-
-func (d *evalDirectory) filter(limit int, keep func(*CustomerRecord) bool) []*CustomerRecord {
-	out := []*CustomerRecord{}
-	for _, c := range d.customers {
-		if keep(c) && len(out) < limit {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func TestEval(t *testing.T) {
@@ -129,7 +79,8 @@ func TestEval(t *testing.T) {
 	}
 	log := logger.NewNoopLogger()
 	client := &evalClient{OpenRouterClient: openrouter.NewClient(cfg, log)}
-	svc := NewCustomerSuggestionService(client, &evalDirectory{customers: set.Customers}, cfg, log)
+	ctx := testutil.SetupContext()
+	svc := NewCustomerSuggestionService(client, evalCustomers(t, ctx, set.Customers), cfg, log)
 
 	only := lo.Filter(strings.Split(os.Getenv("CUSTOMER_MATCH_EVAL_CASES"), ","), func(s string, _ int) bool { return s != "" })
 	pause, _ := time.ParseDuration(os.Getenv("CUSTOMER_MATCH_EVAL_PAUSE"))
@@ -144,8 +95,7 @@ func TestEval(t *testing.T) {
 		}
 		run++
 		item := tc.Item
-		item.Ref = "1"
-		got, err := svc.Suggest(context.Background(), &CustomerRequest{
+		got, err := svc.Suggest(ctx, &CustomerRequest{
 			Subject: lo.Ternary(tc.Subject == "", types.SuggestionSubjectContract, tc.Subject),
 			Items:   []*CustomerQuery{&item},
 		})
@@ -154,24 +104,27 @@ func TestEval(t *testing.T) {
 			continue
 		}
 		res := got[0].Customer
+		pick := res.GetBestCustomerID()
 		want := lo.FromPtr(tc.Best)
-		top := ""
+		top, source, steps := "", types.SuggestionSource(""), 0
 		if len(res.Candidates) > 0 {
-			top = fmt.Sprintf("%s(%d)", res.Candidates[0].CustomerID, res.Candidates[0].Evidence.Confidence)
+			first := res.Candidates[0]
+			top = fmt.Sprintf("%s(%d)", first.CustomerID, first.Evidence.Confidence)
+			source, steps = first.Evidence.Source, first.Evidence.Steps
 		}
-		ok := res.CustomerID == want
-		if !ok && res.CustomerID != "" {
+		ok := pick == want
+		if !ok && pick != "" {
 			wrongPicks++
 		}
 		mark := "PASS"
 		if !ok {
 			mark = "FAIL"
-			t.Errorf("%s: want best %s, got %s", tc.Name, lo.Ternary(want == "", "none", want), lo.Ternary(res.CustomerID == "", "none", res.CustomerID))
+			t.Errorf("%s: want best %s, got %s", tc.Name, lo.Ternary(want == "", "none", want), lo.Ternary(pick == "", "none", pick))
 		} else {
 			passed++
 		}
 		t.Logf("%s %-34s want=%-14s best=%-14s top=%-20s source=%s steps=%d", mark, tc.Name, lo.Ternary(want == "", "none", want),
-			lo.Ternary(res.CustomerID == "", "none", res.CustomerID), lo.Ternary(top == "", "-", top), res.Evidence.Source, res.Evidence.Steps)
+			lo.Ternary(pick == "", "none", pick), lo.Ternary(top == "", "-", top), source, steps)
 	}
 	t.Logf("model=%s passed=%d/%d confident_wrong_picks=%d cost_usd=%.4f", model, passed, run, wrongPicks, client.cost)
 }

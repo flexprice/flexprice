@@ -78,7 +78,6 @@ func (c *contractIngestService) initialMatch() *extraction.CustomerMatch {
 
 func (c *contractIngestService) findCustomer(ctx context.Context, cust extraction.Customer) (*extraction.CustomerMatch, error) {
 	query := &customersuggestion.CustomerQuery{
-		Ref:     "customer",
 		Name:    strings.TrimSpace(cust.LegalName.Value),
 		Email:   strings.TrimSpace(cust.BillingEmail.Value),
 		Address: strings.TrimSpace(cust.BillingAddress.Value),
@@ -106,7 +105,7 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 	candidates := []extraction.MatchCandidate{}
 	unsupported := map[string]bool{}
 	for _, cand := range suggested.Candidates {
-		record, err := c.directory.Get(ctx, cand.CustomerID)
+		record, err := c.customerRecord(ctx, cand.CustomerID)
 		if ierr.IsNotFound(err) {
 			continue
 		}
@@ -130,7 +129,11 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].Confidence > candidates[j].Confidence })
 
-	match := &extraction.CustomerMatch{Status: CustomerMatchNew, Candidates: candidates, Model: suggested.Evidence.Model, Steps: suggested.Evidence.Steps}
+	// Every candidate of one run carries the same model and steps; the top one is read.
+	match := &extraction.CustomerMatch{Status: CustomerMatchNew, Candidates: candidates}
+	if len(suggested.Candidates) > 0 && suggested.Candidates[0].Evidence != nil {
+		match.Model, match.Steps = suggested.Candidates[0].Evidence.Model, suggested.Candidates[0].Evidence.Steps
+	}
 	if len(candidates) == 0 {
 		match.Reason = "No existing customer matched"
 		return match, nil
@@ -138,7 +141,7 @@ func (c *contractIngestService) verify(ctx context.Context, query *customersugge
 
 	top := candidates[0]
 	clearWinner := len(candidates) == 1 || candidates[1].Confidence < top.Confidence-runnerUpMargin
-	if top.CustomerID == suggested.CustomerID && top.Confidence >= c.existingThreshold() && clearWinner && !unsupported[top.CustomerID] {
+	if top.CustomerID == suggested.GetBestCustomerID() && top.Confidence >= c.existingThreshold() && clearWinner && !unsupported[top.CustomerID] {
 		match.Status = CustomerMatchExisting
 		match.CustomerID = top.CustomerID
 		match.Name = top.Name
@@ -170,25 +173,37 @@ func (c *contractIngestService) checkSignals(query *customersuggestion.CustomerQ
 func (c *contractIngestService) signalHolds(query *customersuggestion.CustomerQuery, record *customersuggestion.CustomerRecord, signal string) bool {
 	switch signal {
 	case customersuggestion.SignalExactName:
-		name := c.directory.normalizeName(query.Name)
-		return name != "" && name == c.directory.normalizeName(record.Name)
+		name := customersuggestion.NormalizeName(query.Name)
+		return name != "" && name == customersuggestion.NormalizeName(record.Name)
 	case customersuggestion.SignalEmailExact:
 		return query.Email != "" && strings.EqualFold(query.Email, record.Email)
 	case customersuggestion.SignalEmailDomain:
-		domain := c.directory.companyDomain(query.Email)
-		return domain != "" && domain == c.directory.companyDomain(record.Email)
+		domain := customersuggestion.CompanyDomain(query.Email)
+		return domain != "" && domain == customersuggestion.CompanyDomain(record.Email)
 	case customersuggestion.SignalAddress, customersuggestion.SignalContactPerson:
 		text, stored := query.Address, record.City
 		if signal == customersuggestion.SignalContactPerson {
 			text, stored = query.Contact, record.Contact
 		}
-		want := c.directory.normalizeName(stored)
-		return want != "" && strings.Contains(" "+c.directory.normalizeName(text)+" ", " "+want+" ")
+		want := customersuggestion.NormalizeName(stored)
+		return want != "" && strings.Contains(" "+customersuggestion.NormalizeName(text)+" ", " "+want+" ")
 	case customersuggestion.SignalNameVariant:
 		return true
 	default:
 		return false
 	}
+}
+
+// customerRecord reads a published customer; any other status is not found.
+func (c *contractIngestService) customerRecord(ctx context.Context, id string) (*customersuggestion.CustomerRecord, error) {
+	resp, err := c.customers.GetCustomer(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if resp.Customer == nil || (resp.Customer.Status != "" && resp.Customer.Status != types.StatusPublished) {
+		return nil, ierr.NewError("customer not found").Mark(ierr.ErrNotFound)
+	}
+	return customersuggestion.NewCustomerRecord(resp.Customer), nil
 }
 
 func (c *contractIngestService) loadExtraction(ctx context.Context, contractID string) (*domainContract.Contract, *extraction.Extraction, error) {

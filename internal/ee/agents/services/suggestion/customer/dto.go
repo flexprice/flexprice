@@ -14,10 +14,9 @@ type CustomerRequest struct {
 	Items   []*CustomerQuery        `json:"items"`
 }
 
-// CustomerQuery is one item to match. Ref is the caller's key; its suggestion carries it back.
-// Email, Address and Contact come from contracts; Narration and Amount from bank payments.
+// CustomerQuery is one item to match. Email, Address and Contact come from contracts; Narration and Amount from
+// bank payments.
 type CustomerQuery struct {
-	Ref       string          `json:"ref"`
 	Name      string          `json:"name,omitempty"`
 	Email     string          `json:"email,omitempty"`
 	Address   string          `json:"address,omitempty"`
@@ -45,28 +44,35 @@ type matchCandidate struct {
 	Reason     string   `json:"reason"`
 }
 
-type refMatch struct {
-	BestCustomerID string            `json:"best_customer_id,omitempty"`
-	Candidates     []*matchCandidate `json:"candidates"`
+// itemMatch is the agent's answer for one item: its candidates, best first.
+type itemMatch struct {
+	Candidates []*matchCandidate `json:"candidates"`
 }
 
-// matchResult is one agent run over a chunk of items. A ref with no entry in Matches got no pick.
+// promptItem is an item as the agent sees it, keyed by its index in the chunk.
+type promptItem struct {
+	Item int `json:"item"`
+	*CustomerQuery
+}
+
+// matchResult is one agent run over a chunk of items, keyed by index in the chunk. An item with no entry in
+// Matches got no pick.
 type matchResult struct {
-	Matches   map[string]*refMatch `json:"matches"`
-	Model     string               `json:"model"`
-	Steps     int                  `json:"steps"`
-	ToolCalls int                  `json:"tool_calls"`
-	Usage     *openrouter.Usage    `json:"usage,omitempty"`
+	Matches   map[int]*itemMatch `json:"matches"`
+	Model     string             `json:"model"`
+	Steps     int                `json:"steps"`
+	ToolCalls int                `json:"tool_calls"`
+	Usage     *openrouter.Usage  `json:"usage,omitempty"`
 	// records are the customers the tools returned, by id.
 	records map[string]*CustomerRecord
 }
 
 type submission struct {
-	Results []*refSubmission `json:"results"`
+	Results []*itemSubmission `json:"results"`
 }
 
-type refSubmission struct {
-	Ref            string            `json:"ref"`
+type itemSubmission struct {
+	Item           int               `json:"item"`
 	BestCustomerID *string           `json:"best_customer_id"`
 	Candidates     []*matchCandidate `json:"candidates"`
 }

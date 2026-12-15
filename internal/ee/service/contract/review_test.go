@@ -289,7 +289,6 @@ func TestSaveReviewStep_CustomerDecisionSettlesAPossibleMatch(t *testing.T) {
 	f := newIngestFixture()
 	seedCustomers(t, ctx, f.customers)
 	f.matcher.result = &suggestion.CustomerSuggestion{
-		CustomerID: "cust_nw",
 		Candidates: []*suggestion.CustomerCandidate{candidate("cust_nw", 80, customersuggestion.SignalNameVariant), candidate("cust_nw_eu", 75, customersuggestion.SignalNameVariant)},
 	}
 	id := extractedContract(t, ctx, f)

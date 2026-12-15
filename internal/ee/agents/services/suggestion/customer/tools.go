@@ -4,10 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
-
-	cerrors "github.com/cockroachdb/errors"
 	"strings"
 
+	cerrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
@@ -43,9 +42,9 @@ func (s *CustomerSuggestionService) tools() []openrouter.Tool {
 			s.object(map[string]any{
 				"results": map[string]any{
 					"type":        "array",
-					"description": "One result per item, keyed by its ref",
+					"description": "One result per item, keyed by its item number",
 					"items": s.object(map[string]any{
-						"ref": s.str("The item's ref"),
+						"item": map[string]any{"type": "integer", "description": "The item's item number"},
 						"best_customer_id": map[string]any{
 							"type":        []string{"string", "null"},
 							"description": "The matching customer id, or null when there is no single confident match",
@@ -133,7 +132,7 @@ func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openroute
 		if len([]rune(query)) < minQueryLength || len([]rune(query)) > maxQueryLength {
 			return toolOutput{Error: "query must be 2 to 100 characters"}, nil
 		}
-		return s.listOutput(s.directory.SearchByName(ctx, query, s.limit(args.Limit)))
+		return s.listOutput(s.directory.searchByName(ctx, query, s.limit(args.Limit)))
 	case toolSearchByEmail:
 		var args emailSearchArgs
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
@@ -143,13 +142,13 @@ func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openroute
 		if value == "" || len(value) > maxQueryLength {
 			return toolOutput{Error: "email_or_domain is required"}, nil
 		}
-		return s.listOutput(s.directory.SearchByEmail(ctx, value, maxSearchLimit))
+		return s.listOutput(s.directory.searchByEmail(ctx, value, maxSearchLimit))
 	case toolGetCustomer:
 		var args getCustomerArgs
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil || strings.TrimSpace(args.CustomerID) == "" {
 			return toolOutput{Error: "customer_id is required"}, nil
 		}
-		record, err := s.directory.Get(ctx, strings.TrimSpace(args.CustomerID))
+		record, err := s.directory.get(ctx, strings.TrimSpace(args.CustomerID))
 		if ierr.IsNotFound(err) || (err == nil && record == nil) {
 			return toolOutput{Error: "customer not found"}, nil
 		}

@@ -7,7 +7,7 @@ import (
 )
 
 // SuggestionService suggests one kind of answer for each item of a typed request, with AI, rules or both.
-// Each suggestion carries its item's ref.
+// It returns exactly one suggestion per item, in item order.
 type SuggestionService[Req any] interface {
 	Type() types.SuggestionType
 	Suggest(ctx context.Context, req Req) ([]*Suggestion, error)
@@ -15,12 +15,12 @@ type SuggestionService[Req any] interface {
 }
 
 type Suggestion struct {
-	Ref      string               `json:"ref"`
 	Type     types.SuggestionType `json:"type"`
 	Customer *CustomerSuggestion  `json:"customer,omitempty"`
 }
 
-// SuggestionEvidence is how a suggestion was made and how sure it is. Signals are what it matched on.
+// SuggestionEvidence is how a suggestion was made and how sure it is. Signals are what it matched on; Model and
+// Steps describe the AI run that made it.
 type SuggestionEvidence struct {
 	Source     types.SuggestionSource `json:"source"`
 	Model      string                 `json:"model,omitempty"`
@@ -30,11 +30,33 @@ type SuggestionEvidence struct {
 	Reason     string                 `json:"reason,omitempty"`
 }
 
-// CustomerSuggestion is the customer picked, empty when none is certain, and every candidate considered.
+// CustomerSuggestion is every customer considered for an item; GetBestCustomerID is the one picked.
 type CustomerSuggestion struct {
-	CustomerID string               `json:"customer_id,omitempty"`
-	Evidence   *SuggestionEvidence  `json:"evidence"`
-	Candidates []*CustomerCandidate `json:"candidates,omitempty"`
+	Candidates []*CustomerCandidate `json:"candidates"`
+}
+
+// GetBestCustomerID returns the candidate with the highest confidence, or "" when there is none or several share
+// the highest confidence.
+func (c *CustomerSuggestion) GetBestCustomerID() string {
+	if c == nil {
+		return ""
+	}
+	best, top, tied := "", -1, false
+	for _, cand := range c.Candidates {
+		if cand == nil || cand.Evidence == nil {
+			continue
+		}
+		switch {
+		case cand.Evidence.Confidence > top:
+			best, top, tied = cand.CustomerID, cand.Evidence.Confidence, false
+		case cand.Evidence.Confidence == top:
+			tied = true
+		}
+	}
+	if tied {
+		return ""
+	}
+	return best
 }
 
 type CustomerCandidate struct {
