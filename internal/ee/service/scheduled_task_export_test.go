@@ -796,6 +796,11 @@ func TestCreateStorage_ConnectionID(t *testing.T) {
 			},
 		},
 		{name: "custom gcs unsupported", conn: customConn(types.SecretProviderGCS), job: customJob(), wantErr: ierr.IsValidation},
+		{
+			name: "custom s3 bad compression", conn: customConn(types.SecretProviderS3),
+			job:     &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r"}, Compression: "zip"},
+			wantErr: ierr.IsValidation,
+		},
 		{name: "custom s3 without job config", conn: customConn(types.SecretProviderS3), wantErr: ierr.IsValidation},
 		{name: "custom s3 bucket missing", conn: customConn(types.SecretProviderS3), job: &types.S3JobConfig{ExportStorage: types.ExportStorage{Region: "r"}}, wantErr: ierr.IsValidation},
 		{

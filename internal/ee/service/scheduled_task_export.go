@@ -249,6 +249,9 @@ func (s *scheduledTaskService) createStorage(ctx context.Context, req dto.Create
 	if file.Compression == "" {
 		file.Compression = types.S3CompressionTypeNone
 	}
+	if err := file.Compression.Validate(); err != nil {
+		return nil, nil, err
+	}
 	if err := file.ExportMetadataFields.ValidateAndDefault(req.EntityType); err != nil {
 		return nil, nil, err
 	}
