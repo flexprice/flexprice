@@ -559,14 +559,23 @@ func (s *subscriptionChangeService) calculateNextInvoicePreview(
 			if p.Description == "" {
 				description = fmt.Sprintf("%s - Price", targetPlan.Name)
 			}
+
+			// The new subscription keeps the markup, so its usage prices bill marked up.
+			amount := p.Amount
+			if currentSub.MarkupPercent != nil && p.Type == types.PRICE_TYPE_USAGE {
+				if markedUp := markupOverride(priceResp, *currentSub.MarkupPercent).Amount; markedUp != nil {
+					amount = *markedUp
+				}
+			}
+
 			lineItems = append(lineItems, dto.InvoiceLineItemPreview{
 				Description: description,
-				Amount:      p.Amount,
+				Amount:      amount,
 				Quantity:    decimal.NewFromInt(1),
-				UnitPrice:   p.Amount,
+				UnitPrice:   amount,
 				IsProration: false,
 			})
-			subtotal = subtotal.Add(p.Amount)
+			subtotal = subtotal.Add(amount)
 		}
 	}
 
