@@ -83,6 +83,15 @@ func (j *ScheduledTask) Orphan() {
 	j.Enabled = false
 }
 
+// OrphanedMessage is shown for exports without a destination.
+const OrphanedMessage = "This export has no destination. Add one to run it."
+
+// NewOrphanedError builds the error for enabling or running an orphaned export.
+func NewOrphanedError() *ierr.ErrorBuilder {
+	return ierr.NewError(OrphanedMessage).
+		WithHint("Add a destination, then turn the export on or run it.")
+}
+
 // IsOrphaned reports lost destinations.
 func (j *ScheduledTask) IsOrphaned() bool {
 	return j != nil && j.Destinations != nil && len(j.Destinations) == 0 && j.ConnectionID != ""

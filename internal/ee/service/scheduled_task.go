@@ -529,9 +529,7 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 			return nil, err
 		}
 		if task.IsOrphaned() && req.Destinations == nil {
-			return nil, ierr.NewError("This export has no destination. Add one to run it.").
-				WithHint("This export has no destination. Add one to run it.").
-				Mark(ierr.ErrValidation)
+			return nil, scheduledtask.NewOrphanedError().Mark(ierr.ErrValidation)
 		}
 	}
 
@@ -809,8 +807,7 @@ func (s *scheduledTaskService) startForceRun(ctx context.Context, task *schedule
 	}
 
 	if task.IsOrphaned() {
-		return nil, ierr.NewError("This export has no destination. Add one to run it.").
-			WithHint("This export has no destination. Add one to run it.").
+		return nil, scheduledtask.NewOrphanedError().
 			WithReportableDetails(map[string]interface{}{"task_id": taskID}).
 			Mark(ierr.ErrValidation)
 	}

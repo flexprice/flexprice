@@ -15,8 +15,6 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-const orphanedMessage = "This export has no destination. Add one to run it."
-
 const completeFailedMessage = "The file was delivered but the run status could not be saved"
 
 var temporalScheduledStartTimeKey = temporal.NewSearchAttributeKeyTime("TemporalScheduledStartTime")
@@ -228,7 +226,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 	destinations := taskDetails.Destinations
 	switch {
 	case multiDestination && taskDetails.Orphaned:
-		err = temporal.NewNonRetryableApplicationError(orphanedMessage, export.ErrTypeValidation, nil)
+		err = temporal.NewNonRetryableApplicationError(scheduledtask.OrphanedMessage, export.ErrTypeValidation, nil)
 	case multiDestination && len(destinations) > 1:
 		ctx = workflow.WithActivityOptions(ctx, multiDestinationOptions(len(destinations)))
 
