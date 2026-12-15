@@ -16,6 +16,7 @@ import (
 func TestAnalyzer(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), codelint.Analyzer,
 		"sample",
+		"internal/api",
 		"internal/api/v1",
 		"internal/domain/wallet",
 		"internal/ee/service",
