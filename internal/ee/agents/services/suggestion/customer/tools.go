@@ -132,7 +132,7 @@ func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openroute
 		if len([]rune(query)) < minQueryLength || len([]rune(query)) > maxQueryLength {
 			return toolOutput{Error: "query must be 2 to 100 characters"}, nil
 		}
-		return s.listOutput(s.directory.searchByName(ctx, query, s.limit(args.Limit)))
+		return s.listOutput(s.searchByName(ctx, query, s.limit(args.Limit)))
 	case toolSearchByEmail:
 		var args emailSearchArgs
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
@@ -142,13 +142,13 @@ func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openroute
 		if value == "" || len(value) > maxQueryLength {
 			return toolOutput{Error: "email_or_domain is required"}, nil
 		}
-		return s.listOutput(s.directory.searchByEmail(ctx, value, maxSearchLimit))
+		return s.listOutput(s.searchByEmail(ctx, value, maxSearchLimit))
 	case toolGetCustomer:
 		var args getCustomerArgs
 		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil || strings.TrimSpace(args.CustomerID) == "" {
 			return toolOutput{Error: "customer_id is required"}, nil
 		}
-		record, err := s.directory.get(ctx, strings.TrimSpace(args.CustomerID))
+		record, err := s.getCustomer(ctx, strings.TrimSpace(args.CustomerID))
 		if ierr.IsNotFound(err) || (err == nil && record == nil) {
 			return toolOutput{Error: "customer not found"}, nil
 		}

@@ -19,6 +19,14 @@ type Suggestion struct {
 	Customer *CustomerSuggestion  `json:"customer,omitempty"`
 }
 
+// GetCustomer returns the customer suggestion, or nil; nil-safe.
+func (s *Suggestion) GetCustomer() *CustomerSuggestion {
+	if s == nil {
+		return nil
+	}
+	return s.Customer
+}
+
 // SuggestionEvidence is how a suggestion was made and how sure it is. Signals are what it matched on; Model and
 // Steps describe the AI run that made it.
 type SuggestionEvidence struct {
@@ -35,26 +43,17 @@ type CustomerSuggestion struct {
 	Candidates []*CustomerCandidate `json:"candidates"`
 }
 
-// GetBestCustomerID returns the candidate with the highest confidence, or "" when there is none or several share
-// the highest confidence.
+// GetBestCustomerID returns the candidate with the highest confidence, the first of those sharing it, or "" when
+// there is none.
 func (c *CustomerSuggestion) GetBestCustomerID() string {
 	if c == nil {
 		return ""
 	}
-	best, top, tied := "", -1, false
+	best, top := "", -1
 	for _, cand := range c.Candidates {
-		if cand == nil || cand.Evidence == nil {
-			continue
+		if cand != nil && cand.Evidence != nil && cand.Evidence.Confidence > top {
+			best, top = cand.CustomerID, cand.Evidence.Confidence
 		}
-		switch {
-		case cand.Evidence.Confidence > top:
-			best, top, tied = cand.CustomerID, cand.Evidence.Confidence, false
-		case cand.Evidence.Confidence == top:
-			tied = true
-		}
-	}
-	if tied {
-		return ""
 	}
 	return best
 }

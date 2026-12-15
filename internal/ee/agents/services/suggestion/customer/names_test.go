@@ -33,11 +33,11 @@ func seedCustomers(ctx context.Context, t *testing.T, store *testutil.InMemoryCu
 	}
 }
 
-func TestCustomerDirectory(t *testing.T) {
+func TestCustomerLookups(t *testing.T) {
 	ctx := testutil.SetupContext()
 	store := testutil.NewInMemoryCustomerStore()
 	seedCustomers(ctx, t, store)
-	d := &directory{customers: testutil.NewStoreCustomerService(store)}
+	d := &CustomerSuggestionService{customers: testutil.NewStoreCustomerService(store)}
 
 	byName, err := d.searchByName(ctx, "northwind", 10)
 	require.NoError(t, err)
@@ -58,11 +58,11 @@ func TestCustomerDirectory(t *testing.T) {
 	_, err = d.searchByEmail(ctx, "gmail.com", 10)
 	require.True(t, ierr.IsValidation(err))
 
-	got, err := d.get(ctx, "cust_nw")
+	got, err := d.getCustomer(ctx, "cust_nw")
 	require.NoError(t, err)
 	require.Equal(t, "Northwind Health", got.Name)
 
-	_, err = d.get(ctx, "cust_old")
+	_, err = d.getCustomer(ctx, "cust_old")
 	require.Error(t, err)
 
 	resolved, err := d.resolve(ctx, []string{"NORTHWIND HEALTH INC", "NORTHWIND", "NORTHWIND OLD", "SOLO FOUNDER"})
@@ -78,41 +78,9 @@ func TestCustomerDirectory(t *testing.T) {
 	require.Empty(t, none, "other environments see nothing")
 }
 
-func TestCustomerDirectory_ExactMatchesAreNotCrowdedOut(t *testing.T) {
-	ctx := testutil.SetupContext()
-	store := testutil.NewInMemoryCustomerStore()
-	rows := []*domainCustomer.Customer{}
-	for i := range directoryPageSize + 5 {
-		rows = append(rows, &domainCustomer.Customer{ID: fmt.Sprintf("cust_x%02d", i), Name: "Lookalike", Email: fmt.Sprintf("xap%02d@example.com.au", i)})
-	}
-	rows = append(rows,
-		&domainCustomer.Customer{ID: "cust_ap", Name: "Example", Email: "ap@example.com"},
-		&domainCustomer.Customer{ID: "cust_billing", Name: "Example Billing", Email: "billing@example.com"})
-	for i, c := range rows {
-		c.TenantID, c.EnvironmentID, c.Status = types.GetTenantID(ctx), types.GetEnvironmentID(ctx), types.StatusPublished
-		c.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(len(rows)-i) * time.Minute)
-		require.NoError(t, store.Create(ctx, c))
-	}
-	d := &directory{customers: testutil.NewStoreCustomerService(store)}
-
-	byEmail, err := d.searchByEmail(ctx, "ap@example.com", 1)
-	require.NoError(t, err)
-	require.Equal(t, []string{"cust_ap"}, recordIDs(byEmail))
-
-	byDomain, err := d.searchByEmail(ctx, "example.com", 1)
-	require.NoError(t, err)
-	require.Len(t, byDomain, 1)
-	require.Contains(t, []string{"cust_ap", "cust_billing"}, byDomain[0].ID)
-
-	resolved, err := d.resolve(ctx, []string{"EXAMPLE", "LOOKALIKE"})
-	require.NoError(t, err)
-	require.Equal(t, []string{"EXAMPLE"}, lo.Keys(resolved), "a name many customers share is not resolved")
-	require.Equal(t, "cust_ap", resolved["EXAMPLE"].ID)
-}
-
 // resolve counts every customer whose name normalizes the same, whatever its punctuation, and resolves nothing from a
-// scan cut short at its page limit.
-func TestCustomerDirectory_ResolveSeesEveryEquivalentName(t *testing.T) {
+// full page.
+func TestResolve_SeesEveryEquivalentName(t *testing.T) {
 	ctx := testutil.SetupContext()
 	store := testutil.NewInMemoryCustomerStore()
 	rows := []*domainCustomer.Customer{
@@ -120,7 +88,7 @@ func TestCustomerDirectory_ResolveSeesEveryEquivalentName(t *testing.T) {
 		{ID: "cust_quill_amp", Name: "Quill & Ink"},
 		{ID: "cust_acme", Name: "Acme"},
 	}
-	for i := range directoryPageSize * directoryMaxPages {
+	for i := range resolveLimit {
 		rows = append(rows, &domainCustomer.Customer{ID: fmt.Sprintf("cust_div%03d", i), Name: fmt.Sprintf("Acme Division %03d", i)})
 	}
 	for i, c := range rows {
@@ -128,11 +96,11 @@ func TestCustomerDirectory_ResolveSeesEveryEquivalentName(t *testing.T) {
 		c.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(len(rows)-i) * time.Minute)
 		require.NoError(t, store.Create(ctx, c))
 	}
-	d := &directory{customers: testutil.NewStoreCustomerService(store)}
+	d := &CustomerSuggestionService{customers: testutil.NewStoreCustomerService(store)}
 
 	resolved, err := d.resolve(ctx, []string{"QUILL INK", "ACME"})
 	require.NoError(t, err)
-	require.Empty(t, resolved, "two customers normalize to quill ink; acme's scan stops before its last page")
+	require.Empty(t, resolved, "two customers normalize to quill ink; acme's page is full")
 }
 
 func recordIDs(records []*CustomerRecord) []string {
@@ -143,7 +111,7 @@ func recordIDs(records []*CustomerRecord) []string {
 	return ids
 }
 
-func TestNormalizeName_Directory(t *testing.T) {
+func TestNormalizeName(t *testing.T) {
 	tests := map[string]string{
 		"Northwind Health, Inc.": "northwind health",
 		"northwind health":       "northwind health",

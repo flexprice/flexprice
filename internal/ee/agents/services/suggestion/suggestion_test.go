@@ -19,7 +19,7 @@ func TestCustomerSuggestion_GetBestCustomerID(t *testing.T) {
 		{name: "no candidates", s: &CustomerSuggestion{}, want: ""},
 		{name: "one candidate", s: &CustomerSuggestion{Candidates: []*CustomerCandidate{cand("a", 40)}}, want: "a"},
 		{name: "highest wins in any order", s: &CustomerSuggestion{Candidates: []*CustomerCandidate{cand("a", 60), cand("b", 90), cand("c", 70)}}, want: "b"},
-		{name: "tie at the top is no pick", s: &CustomerSuggestion{Candidates: []*CustomerCandidate{cand("a", 80), cand("b", 80), cand("c", 50)}}, want: ""},
+		{name: "a tie at the top picks the first", s: &CustomerSuggestion{Candidates: []*CustomerCandidate{cand("c", 50), cand("a", 80), cand("b", 80)}}, want: "a"},
 		{name: "tie below the top still picks", s: &CustomerSuggestion{Candidates: []*CustomerCandidate{cand("a", 90), cand("b", 50), cand("c", 50)}}, want: "a"},
 		{name: "nil candidate and evidence skipped", s: &CustomerSuggestion{Candidates: []*CustomerCandidate{nil, {CustomerID: "x"}, cand("a", 10)}}, want: "a"},
 	} {

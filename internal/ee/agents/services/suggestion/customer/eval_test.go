@@ -103,7 +103,7 @@ func TestEval(t *testing.T) {
 			t.Errorf("%-34s ERROR %v", tc.Name, err)
 			continue
 		}
-		res := got[0].Customer
+		res := got[0].GetCustomer()
 		pick := res.GetBestCustomerID()
 		want := lo.FromPtr(tc.Best)
 		top, source, steps := "", types.SuggestionSource(""), 0

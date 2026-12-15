@@ -185,7 +185,7 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 				Source: types.SuggestionSourceAI, Model: "test/model", Steps: 2, Confidence: 55, Signals: []string{SignalNameVariant}, Reason: "US entity"}},
 		},
 	}}}, got)
-	require.Equal(t, "cust_supp", got[0].Customer.GetBestCustomerID())
+	require.Equal(t, "cust_supp", got[0].GetCustomer().GetBestCustomerID())
 }
 
 // Names one customer has exactly are resolved by rule; only the rest reach the agent, keyed by their index in the
@@ -213,10 +213,10 @@ func TestSuggest_ResolvesExactNamesWithoutTheAgent(t *testing.T) {
 	}}
 	require.Equal(t, resolved, got[0])
 	require.Equal(t, resolved, got[2])
-	require.Equal(t, "cust_other", got[1].Customer.GetBestCustomerID())
-	require.Equal(t, types.SuggestionSourceAI, got[1].Customer.Candidates[0].Evidence.Source)
-	require.Equal(t, &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}, got[3].Customer)
-	require.Empty(t, got[3].Customer.GetBestCustomerID())
+	require.Equal(t, "cust_other", got[1].GetCustomer().GetBestCustomerID())
+	require.Equal(t, types.SuggestionSourceAI, got[1].GetCustomer().Candidates[0].Evidence.Source)
+	require.Equal(t, &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}, got[3].GetCustomer())
+	require.Empty(t, got[3].GetCustomer().GetBestCustomerID())
 
 	require.Len(t, llm.requests, 2)
 	require.Equal(t, basePrompt+subjectPrompts[types.SuggestionSubjectBankPayment], llm.requests[0].Messages[0].Content[0].Text)
@@ -281,7 +281,7 @@ func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
 
 	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
 	require.NoError(t, err)
-	require.Equal(t, "cust_other", got[0].Customer.GetBestCustomerID())
+	require.Equal(t, "cust_other", got[0].GetCustomer().GetBestCustomerID())
 	require.Empty(t, llm.requests)
 }
 
@@ -347,8 +347,8 @@ func TestMatch_TheAgentsBestPickStaysOnTop(t *testing.T) {
 	require.Equal(t, "cust_supp", best(got), "a tie with the best pick is broken in its favour")
 
 	got = answer(nil, &matchCandidate{CustomerID: "cust_supp", Confidence: 80}, &matchCandidate{CustomerID: "cust_supp_us", Confidence: 70})
-	require.Equal(t, map[string]int{"cust_supp": 70, "cust_supp_us": 70}, scores(got))
-	require.Empty(t, best(got), "no best pick from the agent is no pick")
+	require.Equal(t, map[string]int{"cust_supp": 80, "cust_supp_us": 70}, scores(got), "without a best pick the scores stand")
+	require.Equal(t, "cust_supp", best(got))
 
 	got = answer(strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 30}, &matchCandidate{CustomerID: "cust_supp_us", Confidence: 60})
 	require.Equal(t, map[string]int{"cust_supp_us": 60}, scores(got), "a candidate under 50 is dropped, the agent's best too")
@@ -549,7 +549,7 @@ func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
 				&CustomerRequest{Subject: tt.subject, Items: []*CustomerQuery{{Name: tt.asked}}})
 			require.NoError(t, err)
 			require.Empty(t, llm.requests)
-			c := got[0].Customer
+			c := got[0].GetCustomer()
 			require.Equal(t, tt.want, c.GetBestCustomerID())
 			require.Equal(t, &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Signals: []string{SignalAlias},
 				Reason: "A person confirmed this name for the customer"}, c.Candidates[0].Evidence)
@@ -565,7 +565,7 @@ func TestSuggest_ContractNamesSkipTheExactNameRule(t *testing.T) {
 		&CustomerRequest{Subject: types.SuggestionSubjectContract, Items: []*CustomerQuery{{Name: "Northwind Traders"}}})
 	require.NoError(t, err)
 	require.Len(t, llm.requests, 1)
-	require.Empty(t, got[0].Customer.GetBestCustomerID())
+	require.Empty(t, got[0].GetCustomer().GetBestCustomerID())
 }
 
 // An alias of a customer that is no longer published resolves nothing: the item goes on to the agent.
@@ -578,5 +578,5 @@ func TestSuggest_AliasOfAnUnpublishedCustomerFallsBack(t *testing.T) {
 		&CustomerRequest{Subject: types.SuggestionSubjectContract, Items: []*CustomerQuery{{Name: "Oldco"}}})
 	require.NoError(t, err)
 	require.Len(t, llm.requests, 1)
-	require.Empty(t, got[0].Customer.Candidates)
+	require.Empty(t, got[0].GetCustomer().Candidates)
 }

@@ -153,7 +153,7 @@ func TestMatchCustomer_Statuses(t *testing.T) {
 			wantStatus: CustomerMatchPossible, wantConf: 80, wantCands: []string{"cust_nw_eu"}, wantCheck: 1,
 		},
 		{
-			name: "a tie at the top is no best answer and stays possible",
+			name: "a tie at the top is no clear winner and stays possible",
 			result: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
 				candidate("cust_nw", 92, customersuggestion.SignalExactName),
 				candidate("cust_nw_eu", 92, customersuggestion.SignalNameVariant),

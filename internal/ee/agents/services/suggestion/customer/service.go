@@ -21,7 +21,7 @@ import (
 
 type CustomerSuggestionService struct {
 	client       openrouter.OpenRouterClient
-	directory    *directory
+	customers    interfaces.CustomerService
 	aliases      alias.Repository
 	logger       *logger.Logger
 	model        string
@@ -35,7 +35,7 @@ type CustomerSuggestionService struct {
 func NewCustomerSuggestionService(client openrouter.OpenRouterClient, customers interfaces.CustomerService, aliases alias.Repository, cfg *config.Configuration, logger *logger.Logger) suggestion.SuggestionService[*CustomerRequest] {
 	s := &CustomerSuggestionService{
 		client:       client,
-		directory:    &directory{customers: customers},
+		customers:    customers,
 		aliases:      aliases,
 		logger:       logger,
 		maxSteps:     defaultMaxSteps,
@@ -141,7 +141,7 @@ func (s *CustomerSuggestionService) learned(ctx context.Context, req *CustomerRe
 			continue
 		}
 		if _, read := records[id]; !read {
-			record, err := s.directory.get(ctx, id)
+			record, err := s.getCustomer(ctx, id)
 			if err != nil && !ierr.IsNotFound(err) {
 				return nil, ierr.WithError(err).WithHint("Customer lookup failed").Mark(ierr.ErrDatabase)
 			}
@@ -167,7 +167,7 @@ func (s *CustomerSuggestionService) exactNames(ctx context.Context, req *Custome
 	if len(names) == 0 {
 		return map[string]*CustomerRecord{}, nil
 	}
-	resolved, err := s.directory.resolve(ctx, names)
+	resolved, err := s.resolve(ctx, names)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Customer lookup failed").
@@ -321,9 +321,8 @@ func (s *CustomerSuggestionService) applySubmission(run *matchRun, arguments str
 	return nil
 }
 
-// toItemMatch keeps the known candidates scored 50 or more, best first. The agent's best_customer_id stays the single highest
-// confidence: every other candidate is held below it. With no best, the top is held level with the runner-up, so
-// no candidate stands out as the pick.
+// toItemMatch keeps the known candidates scored 50 or more, best first. The agent's best_customer_id stays the single
+// highest confidence: every other candidate is held below it.
 func (s *CustomerSuggestionService) toItemMatch(run *matchRun, r *itemSubmission) *itemMatch {
 	byID := map[string]*matchCandidate{}
 	for _, c := range r.Candidates {
@@ -359,9 +358,6 @@ func (s *CustomerSuggestionService) toItemMatch(run *matchRun, r *itemSubmission
 		}
 		return candidates[i].CustomerID < candidates[j].CustomerID
 	})
-	if best == nil && len(candidates) > 1 {
-		candidates[0].Confidence = candidates[1].Confidence
-	}
 	// A candidate held below a best scored at the floor falls under it too.
 	candidates = lo.Filter(candidates, func(c *matchCandidate, _ int) bool { return c.Confidence >= minAIConfidence })
 	if len(candidates) > maxCandidates {
@@ -382,8 +378,8 @@ func (s *CustomerSuggestionService) finish(ctx context.Context, run *matchRun) *
 }
 
 func (s *CustomerSuggestionService) validateRequest(req *CustomerRequest) error {
-	if req == nil || s.directory.customers == nil || s.aliases == nil {
-		return ierr.NewError("customer directory is required").
+	if req == nil || s.customers == nil || s.aliases == nil {
+		return ierr.NewError("customer service is required").
 			WithHint("Customer matching is not set up").
 			Mark(ierr.ErrInternal)
 	}

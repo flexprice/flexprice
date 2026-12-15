@@ -94,14 +94,20 @@ func (c *contractIngestService) findCustomer(ctx context.Context, cust extractio
 	if err != nil {
 		return nil, err
 	}
+	if len(suggested) == 0 {
+		return nil, ierr.NewError("customer suggestion returned no answer").Mark(ierr.ErrInternal)
+	}
 
-	return c.verify(ctx, query, suggested[0].Customer)
+	return c.verify(ctx, query, suggested[0].GetCustomer())
 }
 
 // verify re-reads every candidate and re-checks the signals that can be checked, lowering the score
 // of claims that do not hold, then decides the status from the thresholds. A candidate is linked
 // automatically only when every claim it makes holds.
 func (c *contractIngestService) verify(ctx context.Context, query *customersuggestion.CustomerQuery, suggested *suggestion.CustomerSuggestion) (*extraction.CustomerMatch, error) {
+	if suggested == nil {
+		suggested = &suggestion.CustomerSuggestion{}
+	}
 	candidates := []extraction.MatchCandidate{}
 	unsupported := map[string]bool{}
 	for _, cand := range suggested.Candidates {
