@@ -244,7 +244,7 @@ func (a *TaskActivity) CompleteTask(ctx context.Context, input CompleteTaskInput
 	ctx = types.SetTenantID(ctx, input.TenantID)
 	ctx = types.SetEnvironmentID(ctx, input.EnvID)
 
-	existingTask, err := a.taskRepo.Get(ctx, input.TaskID)
+	existingTask, err := a.taskRepo.Get(types.WithForceWriter(ctx), input.TaskID)
 	if err != nil {
 		a.logger.Error(ctx, "CompleteTask activity failed",
 			"error", err,

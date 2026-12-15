@@ -564,7 +564,7 @@ func TestWorkflow_SnapshotFailureFailsRun(t *testing.T) {
 	dest := types.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
-		Destinations: []types.ExportDestination{dest},
+		Destinations: []types.ExportDestination{dest}, EmailRecipients: []string{"a@x.com"},
 	}, nil, nil)
 	r.recordErr = errors.New("db down")
 	r.run()
@@ -572,6 +572,11 @@ func TestWorkflow_SnapshotFailureFailsRun(t *testing.T) {
 	require.Error(t, r.env.GetWorkflowError())
 	require.Equal(t, 0, r.recordedBeforeComplete)
 	require.Equal(t, types.TaskStatusFailed, r.statuses[len(r.statuses)-1].Status)
+	require.Len(t, r.emailIn, 1)
+	require.True(t, r.emailIn[0].FileDelivered)
+	require.Equal(t, types.TaskStatusFailed, r.emailIn[0].RunStatus)
+	require.Equal(t, 3, r.emailIn[0].RecordCount)
+	require.Equal(t, []export.DestinationOutcome{{Target: "b/p/", Status: types.ExportDeliveryStatusDelivered}}, r.emailIn[0].Destinations)
 }
 
 func TestWorkflow_ManagedCopyKeepsFileDelivery(t *testing.T) {
@@ -608,6 +613,7 @@ func TestWorkflow_HeavyTimeoutScales(t *testing.T) {
 		{"one", 1, 30 * time.Minute},
 		{"two", 2, 40 * time.Minute},
 		{"three", 3, 50 * time.Minute},
+		{"capped", 6, types.ExportWorkflowTimeout - IngestionLag - runTailReserve},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

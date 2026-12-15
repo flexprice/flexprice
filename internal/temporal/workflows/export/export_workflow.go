@@ -21,6 +21,9 @@ const completeFailedMessage = "The file was delivered but the run status could n
 
 var temporalScheduledStartTimeKey = temporal.NewSearchAttributeKeyTime("TemporalScheduledStartTime")
 
+// runTailReserve covers status, email and delivery writes.
+const runTailReserve = 35 * time.Minute
+
 // IngestionLag delays scheduled runs after window end.
 const IngestionLag = 15 * time.Minute
 
@@ -227,8 +230,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 	case multiDestination && taskDetails.Orphaned:
 		err = temporal.NewNonRetryableApplicationError(orphanedMessage, export.ErrTypeValidation, nil)
 	case multiDestination && len(destinations) > 1:
-		extra := time.Duration(len(destinations)-1) * 10 * time.Minute
-		ctx = workflow.WithActivityOptions(ctx, heavyOptions(30*time.Minute+extra))
+		ctx = workflow.WithActivityOptions(ctx, multiDestinationOptions(len(destinations)))
 
 		var out export.ExportDataToDestinationsOutput
 		err = workflow.ExecuteActivity(ctx, exportActivity.ExportDataToDestinations, export.ExportDataToDestinationsInput{
@@ -246,11 +248,13 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 	if err == nil {
 		snapshotRequired = workflow.GetVersion(ctx, "export-single-destination-snapshot", workflow.DefaultVersion, 1) == 1
 	}
+	snapshotFailed := false
 	if snapshotRequired {
 		if multiDestination && len(destinations) == 1 && !taskDetails.ManagedCopy && len(uploads) == 0 {
 			uploads = singleDestinationUpload(destinations[0], exportOutput.FileURL)
 		}
 		err = recordFileDeliveries(ctx, &taskDetails, taskID, uploads)
+		snapshotFailed = err != nil
 	}
 
 	// Variables for tracking final status
@@ -270,7 +274,11 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 		}
 		_ = workflow.ExecuteActivity(ctx, taskActivity.UpdateTaskStatus, failInput).Get(ctx, nil)
 
-		deliverRun(ctx, &taskDetails, taskID, types.TaskStatusFailed, 0, err, uploads)
+		fileErr, recordCount := err, 0
+		if snapshotFailed {
+			fileErr, recordCount = nil, exportOutput.RecordCount
+		}
+		deliverRun(ctx, &taskDetails, taskID, types.TaskStatusFailed, recordCount, fileErr, uploads)
 
 		success = false
 	} else {
@@ -347,7 +355,7 @@ func ExecuteExportWorkflow(ctx workflow.Context, input ExecuteExportWorkflowInpu
 }
 
 // Never fails the run.
-func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, status types.TaskStatus, recordCount int, runErr error, uploads []syncExport.DestinationUpload) {
+func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, taskID string, status types.TaskStatus, recordCount int, fileErr error, uploads []syncExport.DestinationUpload) {
 	if workflow.GetVersion(ctx, "export-deliveries", workflow.DefaultVersion, 1) != 1 {
 		return
 	}
@@ -358,7 +366,7 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 	})
 	var delivery export.DeliveryActivity
 
-	deliveries := fileDeliveries(ctx, details, runErr, uploads)
+	deliveries := fileDeliveries(ctx, details, fileErr, uploads)
 	fileCount := len(deliveries)
 
 	emailAllowed := details.Interval != types.ScheduledTaskIntervalHourly
@@ -384,7 +392,7 @@ func deliverRun(ctx workflow.Context, details *export.ScheduledTaskDetails, task
 			WindowStart:     details.StartTime,
 			WindowEnd:       details.EndTime,
 			RecordCount:     recordCount,
-			FileDelivered:   runErr == nil,
+			FileDelivered:   fileErr == nil,
 			Destinations:    destinationOutcomes(deliveries[:fileCount]),
 		}).Get(emailCtx, &out)
 		if err != nil {
@@ -477,6 +485,16 @@ func destinationOutcomes(deliveries []types.ExportDelivery) []export.Destination
 		outcomes = append(outcomes, export.DestinationOutcome{Target: d.Target, Status: d.Status})
 	}
 	return outcomes
+}
+
+// One attempt so the run's tail always fits the workflow timeout.
+func multiDestinationOptions(destinationCount int) workflow.ActivityOptions {
+	timeout := 30*time.Minute + time.Duration(destinationCount-1)*10*time.Minute
+	timeout = min(timeout, types.ExportWorkflowTimeout-IngestionLag-runTailReserve)
+
+	opts := heavyOptions(timeout)
+	opts.RetryPolicy.MaximumAttempts = 1
+	return opts
 }
 
 func heavyOptions(timeout time.Duration) workflow.ActivityOptions {
