@@ -246,10 +246,8 @@ func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *typ
 		if !matches(r, filter) {
 			continue
 		}
-		pending := r.line.IsPending()
-		processing := pending && r.line.ClassifiedAt == nil && lo.Contains(filter.ProcessingFiles, r.line.FileSHA256)
 		r.views = map[types.PaymentView]bool{
-			types.PaymentViewNeedsReview: pending && !processing,
+			types.PaymentViewNeedsReview: r.line.IsPending(),
 			types.PaymentViewMatched:     r.line.ReconciliationStatus == types.BankTransactionStatusConfirmed,
 			types.PaymentViewExcluded:    r.line.ReconciliationStatus == types.BankTransactionStatusIgnored,
 		}

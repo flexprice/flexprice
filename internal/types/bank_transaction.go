@@ -124,8 +124,6 @@ type BankTransactionFilter struct {
 	Unclassified           bool                    `form:"-" json:"-"`
 	// CustomerOrUnresolved keeps lines whose customer is this one, or that have none yet.
 	CustomerOrUnresolved string `form:"-" json:"-"`
-	// ProcessingFiles are statement files still being classified; their unclassified lines stay out of needs review.
-	ProcessingFiles []string `form:"-" json:"-"`
 	// SearchCustomerIDs and SearchInvoiceIDs are the customers and invoices named like Q.
 	SearchCustomerIDs []string `form:"-" json:"-"`
 	SearchInvoiceIDs  []string `form:"-" json:"-"`
