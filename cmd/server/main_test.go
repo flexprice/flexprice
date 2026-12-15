@@ -11,7 +11,9 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
+	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -154,4 +156,23 @@ func TestContractIngestServiceProviders(t *testing.T) {
 	app.RequireStart().RequireStop()
 
 	assert.NotNil(t, ingest)
+}
+
+func TestBankTransactionSuggestionServiceProviders(t *testing.T) {
+	var suggest banktransactionsvc.BankTransactionSuggestionService
+	app := fxtest.New(t,
+		fx.Supply(&config.Configuration{}, logger.NewNoopLogger(), service.ServiceParams{}),
+		fx.Provide(
+			func() interfaces.CustomerService { return nil },
+			func() alias.Repository { return testutil.NewInMemoryAliasStore() },
+			openrouter.NewClient,
+			customersuggestion.NewCustomerSuggestionService,
+			invoicesuggestion.NewInvoiceSuggestionService,
+			banktransactionsvc.NewBankTransactionSuggestionService,
+		),
+		fx.Populate(&suggest),
+	)
+	app.RequireStart().RequireStop()
+
+	assert.NotNil(t, suggest)
 }

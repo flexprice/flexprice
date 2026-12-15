@@ -4,13 +4,16 @@ import ierr "github.com/flexprice/flexprice/internal/errors"
 
 type SuggestionType string
 
-const SuggestionTypeCustomer SuggestionType = "customer"
+const (
+	SuggestionTypeCustomer SuggestionType = "customer"
+	SuggestionTypeInvoice  SuggestionType = "invoice"
+)
 
 func (t SuggestionType) Validate() error {
 	if t == "" {
-		return ierr.NewError("suggestion type is required").WithHint("Suggestion type is customer").Mark(ierr.ErrValidation)
+		return ierr.NewError("suggestion type is required").WithHint("Suggestion type is customer or invoice").Mark(ierr.ErrValidation)
 	}
-	return validateEnum("suggestion_type", t, []SuggestionType{SuggestionTypeCustomer})
+	return validateEnum("suggestion_type", t, []SuggestionType{SuggestionTypeCustomer, SuggestionTypeInvoice})
 }
 
 type SuggestionSource string

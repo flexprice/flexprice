@@ -15,7 +15,14 @@ func TestBankTransactionTransitions(t *testing.T) {
 	split := &types.BankTransactionSplit{}
 
 	pending := &BankTransaction{ReconciliationStatus: types.BankTransactionStatusPending}
-	line := NewBuilder(pending).Confirm("cust_1", split, "user_1", at).Build()
+	line := NewBuilder(pending).Classify(types.MatchClassificationExactMatch, lo.ToPtr("cust_1"), split, at).Build()
+	require.Equal(t, types.MatchClassificationExactMatch, line.Classification)
+	require.Equal(t, at, lo.FromPtr(line.ClassifiedAt))
+	require.Equal(t, "cust_1", lo.FromPtr(line.CustomerID))
+	require.Same(t, split, line.Split)
+	require.Equal(t, types.BankTransactionStatusPending, line.ReconciliationStatus, "classifying does not confirm")
+
+	line = NewBuilder(pending).Confirm("cust_1", split, "user_1", at).Build()
 	require.Equal(t, types.BankTransactionStatusPending, pending.ReconciliationStatus, "the original is not changed")
 	require.Equal(t, types.BankTransactionStatusConfirmed, line.ReconciliationStatus)
 	require.Equal(t, "cust_1", lo.FromPtr(line.CustomerID))

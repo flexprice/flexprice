@@ -39,6 +39,7 @@ func (s *InMemoryAliasStore) Create(ctx context.Context, a *alias.Alias) error {
 		if s.active(ctx, row) && row.EntityType == a.EntityType && row.ValueNormalized == a.ValueNormalized {
 			if row.EntityID == a.EntityID {
 				row.SourceType, row.SourceID = a.SourceType, a.SourceID
+				row.UpdatedAt, row.UpdatedBy = a.UpdatedAt, a.UpdatedBy
 				return nil
 			}
 			row.Status = types.StatusDeleted
@@ -63,30 +64,38 @@ func (s *InMemoryAliasStore) Get(ctx context.Context, id string) (*alias.Alias, 
 	return nil, ierr.NewError("not found").WithHint("Alias not found").Mark(ierr.ErrNotFound)
 }
 
-// List filters and pages like the SQL; it orders newest first whatever the sort.
+// List filters, sorts and pages like the SQL: the requested status (published when unset), created_at or updated_at
+// in the requested order (newest first by default), the id breaking ties.
 func (s *InMemoryAliasStore) List(ctx context.Context, filter *types.AliasFilter) ([]*alias.Alias, int, error) {
 	if filter == nil {
 		filter = types.NewDefaultAliasFilter()
 	}
 	if filter.QueryFilter == nil {
-		filter.QueryFilter = types.NewDefaultQueryFilter()
+		copied := *filter
+		copied.QueryFilter = types.NewDefaultQueryFilter()
+		filter = &copied
 	}
-	entityID := filter.EntityID
+	status := lo.CoalesceOrEmpty(types.Status(filter.GetStatus()), types.StatusPublished)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var active []*alias.Alias
 	for _, row := range s.rows {
-		if s.active(ctx, row) && (entityID == "" || row.EntityID == entityID) {
+		if row.Status == status && row.TenantID == types.GetTenantID(ctx) && row.EnvironmentID == types.GetEnvironmentID(ctx) &&
+			(filter.EntityID == "" || row.EntityID == filter.EntityID) {
 			copied := *row
 			active = append(active, &copied)
 		}
 	}
-	// Newest first, then id descending, as the SQL orders them.
+	asc := filter.GetOrder() == "asc"
 	sort.SliceStable(active, func(i, j int) bool {
-		if !active[i].CreatedAt.Equal(active[j].CreatedAt) {
-			return active[i].CreatedAt.After(active[j].CreatedAt)
+		a, b := active[i].CreatedAt, active[j].CreatedAt
+		if filter.GetSort() == "updated_at" {
+			a, b = active[i].UpdatedAt, active[j].UpdatedAt
 		}
-		return active[i].ID > active[j].ID
+		if !a.Equal(b) {
+			return a.Before(b) == asc
+		}
+		return (active[i].ID < active[j].ID) == asc
 	})
 	total := len(active)
 	if !filter.IsUnlimited() {
@@ -119,9 +128,17 @@ func (s *InMemoryAliasStore) Find(ctx context.Context, entityType types.AliasEnt
 	return result, nil
 }
 
-// All returns every alias, for assertions.
-func (s *InMemoryAliasStore) All() []*alias.Alias {
+// GetLinkedCustomerID returns the customer a customer alias points at, in any status.
+func (s *InMemoryAliasStore) GetLinkedCustomerID(ctx context.Context, id string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]*alias.Alias(nil), s.rows...)
+	for _, row := range s.rows {
+		if row.ID == id && row.TenantID == types.GetTenantID(ctx) && row.EnvironmentID == types.GetEnvironmentID(ctx) {
+			if row.EntityType != types.AliasEntityTypeCustomer {
+				return "", nil
+			}
+			return row.EntityID, nil
+		}
+	}
+	return "", ierr.NewError("not found").WithHint("Alias not found").Mark(ierr.ErrNotFound)
 }

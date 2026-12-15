@@ -68,7 +68,8 @@ func (s *CustomerSuggestionService) IsConfigured() bool {
 
 // Suggest returns exactly one suggestion per item, in item order. Each step fills only the items still without a
 // suggestion: a name a person confirmed for a published customer resolves by its alias; on a bank payment, a name
-// exactly one customer has resolves by rule; the rest go to the matching agent.
+// exactly one customer has resolves by rule; the rest go to the matching agent, or get no pick when it is not
+// configured.
 func (s *CustomerSuggestionService) Suggest(ctx context.Context, req *CustomerRequest) ([]*suggestion.Suggestion, error) {
 	if err := s.validateRequest(req); err != nil {
 		return nil, err
@@ -151,7 +152,7 @@ func (s *CustomerSuggestionService) resolveByExactName(ctx context.Context, keys
 }
 
 // resolveByAI sends the items still without a suggestion to the matching agent in chunks. An item the agent does not
-// answer gets no pick.
+// answer, or every one when it is not configured, gets no pick.
 func (s *CustomerSuggestionService) resolveByAI(ctx context.Context, req *CustomerRequest, suggestions []*suggestion.Suggestion) error {
 	pending := []int{}
 	for i, sug := range suggestions {
@@ -163,9 +164,10 @@ func (s *CustomerSuggestionService) resolveByAI(ctx context.Context, req *Custom
 		return nil
 	}
 	if !s.IsConfigured() {
-		return ierr.NewError("customer matching not configured").
-			WithHint("AI customer matching is not configured on this server").
-			Mark(ierr.ErrServiceUnavailable)
+		for _, i := range pending {
+			suggestions[i] = s.customerSuggestion()
+		}
+		return nil
 	}
 
 	for _, chunk := range lo.Chunk(pending, chunkSize) {
@@ -222,6 +224,9 @@ func (s *CustomerSuggestionService) aiSuggestion(m *itemMatch, res *matchResult)
 }
 
 func (s *CustomerSuggestionService) customerSuggestion(candidates ...*suggestion.CustomerCandidate) *suggestion.Suggestion {
+	if candidates == nil {
+		candidates = []*suggestion.CustomerCandidate{}
+	}
 	return &suggestion.Suggestion{
 		Type:     types.SuggestionTypeCustomer,
 		Customer: &suggestion.CustomerSuggestion{Candidates: candidates},

@@ -200,7 +200,11 @@ func (s *InMemoryBankTransactionStore) Summary(ctx context.Context, filter *type
 		}
 	}
 
-	all := s.filtered(ctx, filter.WithoutCurrency())
+	// Without a currency filter the tallied rows already hold every currency.
+	all := rows
+	if filter.Currency != "" {
+		all = s.filtered(ctx, filter.WithoutCurrency())
+	}
 	summary.AvailableCurrencies = lo.Uniq(lo.Map(all, func(r gridRow, _ int) string { return r.currency }))
 	sort.Strings(summary.AvailableCurrencies)
 	return summary, nil

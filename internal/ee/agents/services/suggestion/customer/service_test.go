@@ -260,7 +260,6 @@ func TestSuggest_Errors(t *testing.T) {
 			Items: append(ok(), nil)}, mark: ierr.ErrValidation},
 		{name: "nothing to match", llm: &fakeLLM{configured: true}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract,
 			Items: []*CustomerQuery{{Address: "Berlin"}}}, mark: ierr.ErrValidation},
-		{name: "not configured", llm: &fakeLLM{}, req: &CustomerRequest{Subject: types.SuggestionSubjectContract, Items: ok()}, mark: ierr.ErrServiceUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -273,6 +272,21 @@ func TestSuggest_Errors(t *testing.T) {
 			require.True(t, cerrors.Is(err, tt.mark), err.Error())
 		})
 	}
+}
+
+// Without the agent, exact names still resolve by rule and every other item gets no pick.
+func TestSuggest_WithoutTheAgentOnlyRulesPick(t *testing.T) {
+	llm := &fakeLLM{}
+	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment, Items: []*CustomerQuery{
+		{Name: "Northwind Traders"},
+		{Name: "NORTHWIND TRAD"},
+	}}
+
+	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(), req)
+	require.NoError(t, err)
+	require.Equal(t, "cust_other", got[0].GetCustomer().GetBestCustomerID())
+	require.Equal(t, &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{}}, got[1].GetCustomer())
+	require.Empty(t, llm.requests)
 }
 
 func TestSuggest_ResolvedItemsNeedNoAgent(t *testing.T) {
