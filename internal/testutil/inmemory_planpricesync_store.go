@@ -310,19 +310,22 @@ func (r *InMemoryPlanPriceSyncStore) terminateEndedLineItems(ctx context.Context
 		if li.EntityType != types.SubscriptionLineItemEntityTypePlan {
 			continue
 		}
-		if !li.EndDate.IsZero() {
-			continue
-		}
 		syncedSeq, ok := syncedSeqs[li.SubscriptionID]
 		if !ok {
 			continue
 		}
 		planPriceID := li.PriceID
-		if copied, isCopy := markupCopies[li.PriceID]; isCopy && copied.EntityID == li.SubscriptionID {
+		copied, isCopy := markupCopies[li.PriceID]
+		isCopy = isCopy && copied.EntityID == li.SubscriptionID
+		if isCopy {
 			planPriceID = copied.MarkupSourcePriceID
 		}
 		pp, ok := priceByID[planPriceID]
 		if !ok || pp.EndDate == nil || pp.Sequence <= syncedSeq {
+			continue
+		}
+		// Mirrors the SQL: a plain line ends only while open, a marked-up copy's line also when it runs past the price.
+		if !li.EndDate.IsZero() && (!isCopy || !li.EndDate.After(*pp.EndDate)) {
 			continue
 		}
 		if !scopedByCtx(ctx, li.TenantID, li.EnvironmentID) {

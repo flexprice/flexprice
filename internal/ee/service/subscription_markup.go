@@ -70,37 +70,65 @@ func buildMarkupPriceRequest(p *dto.PriceResponse, percent decimal.Decimal, subI
 	req.MarkupSourcePriceID = p.ID
 	req.GroupID = p.GroupID
 	req.StartDate = p.StartDate
-	if p.MinQuantity != nil {
-		req.MinQuantity = lo.ToPtr(p.MinQuantity.IntPart())
-	}
 	return req, nil
 }
 
-// applyMarkup moves every usage line item that still bills a price in priceMap to a marked-up price of the subscription.
+// createMarkupPrice creates the subscription's marked-up copy of source and returns its ID.
+func createMarkupPrice(ctx context.Context, params ServiceParams, source *dto.PriceResponse, percent decimal.Decimal, subID string) (string, error) {
+	req, err := buildMarkupPriceRequest(source, percent, subID)
+	if err != nil {
+		return "", err
+	}
+
+	created, err := NewPriceService(params).CreatePrice(ctx, *req)
+	if err != nil {
+		return "", err
+	}
+
+	return created.ID, nil
+}
+
+// markUpRatelessOverride gives an override of a usage price that sets no rate the marked-up rates of p, so a
+// line overridden only for its bucket size, quantity, tier mode or transform still bills the markup. An
+// override that sets a rate is a hand-typed rate and is kept as given.
+func markUpRatelessOverride(override dto.OverrideLineItemRequest, p *dto.PriceResponse, percent decimal.Decimal) dto.OverrideLineItemRequest {
+	if p.Type != types.PRICE_TYPE_USAGE {
+		return override
+	}
+
+	setsRate := override.Amount != nil || override.PriceUnitAmount != nil || len(override.Tiers) > 0 || len(override.PriceUnitTiers) > 0
+	changesModel := override.BillingModel != "" && override.BillingModel != p.BillingModel
+	if setsRate || changesModel {
+		return override
+	}
+
+	markedUp := markupOverride(p, percent)
+	override.Amount = markedUp.Amount
+	override.Tiers = markedUp.Tiers
+	override.PriceUnitAmount = markedUp.PriceUnitAmount
+	override.PriceUnitTiers = markedUp.PriceUnitTiers
+	return override
+}
+
+// applyMarkup moves every usage line item that still bills a price in pricesByID to a marked-up price of the subscription.
 func (s *subscriptionService) applyMarkup(
 	ctx context.Context,
 	sub *subscription.Subscription,
 	lineItems []*subscription.SubscriptionLineItem,
-	priceMap map[string]*dto.PriceResponse,
+	pricesByID map[string]*dto.PriceResponse,
 ) error {
-	priceService := NewPriceService(s.ServiceParams)
 	for _, item := range lineItems {
-		source, onSource := priceMap[item.PriceID]
+		source, onSource := pricesByID[item.PriceID]
 		if !onSource || item.PriceType != types.PRICE_TYPE_USAGE {
 			continue
 		}
 
-		req, err := buildMarkupPriceRequest(source, *sub.MarkupPercent, sub.ID)
+		markedUpID, err := createMarkupPrice(ctx, s.ServiceParams, source, *sub.MarkupPercent, sub.ID)
 		if err != nil {
 			return err
 		}
 
-		created, err := priceService.CreatePrice(ctx, *req)
-		if err != nil {
-			return err
-		}
-
-		item.PriceID = created.ID
+		item.PriceID = markedUpID
 	}
 	return nil
 }

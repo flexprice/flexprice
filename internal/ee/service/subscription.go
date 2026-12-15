@@ -1590,6 +1590,10 @@ func (s *subscriptionService) ProcessSubscriptionPriceOverrides(
 		originalPrice := priceMap[override.PriceID]
 		lineItem := lineItemsByPriceID[override.PriceID]
 
+		if sub.MarkupPercent != nil {
+			override = markUpRatelessOverride(override, originalPrice, *sub.MarkupPercent)
+		}
+
 		createPriceReq, err := buildOverridePriceRequest(originalPrice, override, sub.ID)
 		if err != nil {
 			return err
