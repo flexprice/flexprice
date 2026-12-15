@@ -46,7 +46,7 @@ Work the diff the way the reviewer does: read the whole function around each hun
 - Errors: `ierr` with `Mark`, right sentinel, hint for the customer; repositories map `ent` errors, services pass them through.
 - No `context.Background()` on a request path; ctx first on every I/O call; no ctx in a struct.
 - No abstraction with one caller, no `bool`/`mode` flag that makes one function two, no query in a loop, no `map[string]any` where a DTO fits, no copy-pasted branches differing in one value.
-- Interface change → in-memory store in `internal/testutil` updated. Functions under about 80 lines; a plain loop over a multi-line `lo` chain.
+- Interface change → in-memory store in `internal/testutil` updated. Functions under about 100 lines (funlen); a plain loop where a `lo` literal needs more than one statement or a branch, or one `lo` call feeds another (CL009); no `lo.Reduce`, `lo.FlatMap`, `lo.TernaryF` or `lo.Must` (forbidigo).
 - Tests on `testutil.BaseServiceTestSuite`, table-driven, added to the existing suite; no `time.Sleep`.
 
 ## Output
