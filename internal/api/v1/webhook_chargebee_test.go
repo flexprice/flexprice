@@ -231,3 +231,11 @@ func TestHandleChargebeeWebhook_RejectsWhenCredentialsCannotBeDecrypted(t *testi
 	attackerUsername, attackerPassword := newChargebeeWebhookCredentials()
 	requireUnauthorizedJSON(t, chargebeeWebhookRequest(t, handler, attackerUsername, attackerPassword))
 }
+
+func TestHandleChargebeeWebhook_NoConnection_Returns404(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	w := chargebeeWebhookRequest(t, setupPaddleWebhookHandler(t, nil), "", "")
+
+	require.Equal(t, http.StatusNotFound, w.Code)
+}

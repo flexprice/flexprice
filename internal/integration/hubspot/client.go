@@ -90,9 +90,7 @@ func (c *Client) GetHubSpotConfig(ctx context.Context) (*HubSpotConfig, error) {
 	// Get HubSpot connection for this environment
 	conn, err := c.connectionRepo.GetByProvider(ctx, types.SecretProviderHubSpot)
 	if err != nil {
-		return nil, ierr.NewError("failed to get HubSpot connection").
-			WithHint("HubSpot connection not configured for this environment").
-			Mark(ierr.ErrNotFound)
+		return nil, err
 	}
 
 	hubspotConfig, err := c.GetDecryptedHubSpotConfig(conn)

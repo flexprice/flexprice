@@ -47,9 +47,7 @@ func (h *Handler) VerifyWebhookSignature(ctx context.Context, payload []byte, si
 	// Get QuickBooks connection to retrieve verifier token
 	conn, err := h.connectionRepo.GetByProvider(ctx, types.SecretProviderQuickBooks)
 	if err != nil {
-		return ierr.WithError(err).
-			WithHint("Failed to get QuickBooks connection for webhook verification").
-			Mark(ierr.ErrNotFound)
+		return err
 	}
 
 	// Get the decrypted QuickBooks config (which includes webhook verifier token)
@@ -60,7 +58,7 @@ func (h *Handler) VerifyWebhookSignature(ctx context.Context, payload []byte, si
 			"connection_id", conn.ID)
 		return ierr.NewError("failed to get QuickBooks configuration").
 			WithHint("Unable to decrypt QuickBooks connection credentials").
-			Mark(ierr.ErrInternal)
+			Mark(ierr.ErrPermissionDenied)
 	}
 
 	// Check if webhook verifier token is configured
