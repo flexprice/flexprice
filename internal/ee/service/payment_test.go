@@ -1441,7 +1441,7 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 	}
 }
 
-// A bank line's payment is recorded succeeded as it is created and never processed; the list filters by its line.
+// A bank line's payment is OFFLINE and keeps its line; processing it marks it succeeded. The list filters by its line.
 func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
 	bankLine := func(method types.PaymentMethodType, process bool) *dto.CreatePaymentRequest {
@@ -1452,17 +1452,18 @@ func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 		}
 	}
 	tests := []struct {
-		name    string
-		req     *dto.CreatePaymentRequest
-		wantErr bool
+		name       string
+		req        *dto.CreatePaymentRequest
+		wantStatus types.PaymentStatus
+		wantErr    bool
 	}{
-		{"recorded offline", bankLine(types.PaymentMethodTypeOffline, false), false},
-		{"processed is refused", bankLine(types.PaymentMethodTypeOffline, true), true},
+		{"recorded offline", bankLine(types.PaymentMethodTypeOffline, false), types.PaymentStatusPending, false},
+		{"processed offline", bankLine(types.PaymentMethodTypeOffline, true), types.PaymentStatusSucceeded, false},
 		{"a card is refused", func() *dto.CreatePaymentRequest {
 			req := bankLine(types.PaymentMethodTypeCard, false)
 			req.PaymentMethodID = "pm_test"
 			return req
-		}(), true},
+		}(), "", true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -1472,8 +1473,8 @@ func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 				return
 			}
 			s.Require().NoError(err)
-			s.Equal(types.PaymentStatusSucceeded, resp.PaymentStatus)
-			s.Equal(resp.CreatedAt, lo.FromPtr(resp.SucceededAt))
+			s.Equal(tt.wantStatus, resp.PaymentStatus)
+			s.NotNil(resp.SucceededAt)
 			stored, err := s.GetStores().PaymentRepo.Get(ctx, resp.ID)
 			s.Require().NoError(err)
 			s.Equal("btxn_test", lo.FromPtr(stored.BankTransactionID))
@@ -1482,7 +1483,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 
 	listed, err := s.service.ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr("btxn_test")})
 	s.Require().NoError(err)
-	s.Len(listed.Items, 1, "the payments list filters by bank transaction")
+	s.Len(listed.Items, 2, "the payments list filters by bank transaction")
 }
 
 // A bank line's caller applies the payment it gets back, so a key conflict is an error, never an earlier payment.
