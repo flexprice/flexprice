@@ -16,7 +16,8 @@ import (
 // subscription is mapped to. For every tenant/environment with a published marketplace connection it
 // authenticates each connection once, reads that tenant's unsynced usage records once, and reports
 // each record to whichever marketplaces it has not already reached. A record a marketplace rejects is
-// left unsynced so the next run retries it; there is no terminal failure state.
+// left unsynced so the next run retries it, unless the rejection is permanent (e.g. an AWS
+// InvalidProductCodeException), in which case it is marked skipped with the reason.
 //
 // The per-provider mechanics live on the shared MarketplaceReporter, the same instance the
 // cancellation flush holds, so the two cannot drift apart.
