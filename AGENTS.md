@@ -126,7 +126,7 @@ Log through the injected `internal/logger` with ctx first. `Error` always carrie
 - **One layer.** Test at the lowest layer that fails without the fix. Do not repeat the case at every call site.
 - **Shape.** Table-driven with one scenario per row and a name that says the behaviour. A test over 100 lines that is not a table is several tests. Use `testutil.BaseServiceTestSuite` and the in-memory stores; never mock business logic.
 - **Determinism.** No `time.Sleep`, no polling. Inject the clock, drain the queue, assert on the persisted result. An unconditional `t.Skip` is a quarantined test and needs `// quarantine: FLE-1234 <why>` on the line above. Lint CL003 covers this and the 100-line shape rule.
-- **Bug fixes** start with the fewest tests that fail on `develop` for that reason, then the fix.
+- **Bug fixes** start with the fewest tests that fail on `develop` for that reason, then the fix, as separate commits in that order, so the history shows the test failing before the change that makes it pass.
 
 ## What review will check
 
@@ -152,7 +152,7 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 
 - Never open a PR unless the developer asks. Feature branches go to `flexprice/flexprice:develop`; `main` is releases only.
 - Self-review is mandatory. Run the `self-review` skill before opening the PR and before every push to it, fix what it finds, and put what it found under Verification in the body. The skill walks the six angles under [What review will check](#what-review-will-check) against the rules in this file.
-- One problem per PR. Title in conventional-commit form, plain language: `fix(wallet): compute balance changes from the locked row`. Body: Problem, Change, Verification, and the follow-ups you accepted but are not fixing here.
+- One problem per PR. Title in conventional-commit form, plain language: `fix(wallet): compute balance changes from the locked row`. Body: Problem, Change, Verification (what you ran and what you saw, each claim marked measured or inferred), Tradeoffs when you rejected an alternative a reviewer would otherwise ask about, and the follow-ups you accepted but are not fixing here.
 - Review replies name the commit and the proof: `Fixed in 3afe93e: reused afterCommit, dropped the ent hook.` or `Not changing: <reason, with the invariant or data that supports it>.` A valid finding you defer gets a ticket and a line in the PR body, not a promise in a thread.
 - Verify each bot finding against the source before acting on it. Fix the real ones; dismiss the rest with a written reason. Stop when the bots are green on the latest commit. Use the `babysit-pr` skill.
 - Review comments do not widen the PR. A fix the reviewer asked for that is not this problem is a follow-up.
@@ -167,7 +167,7 @@ Severity as reviewers use it: `critical` is data loss, a cross-tenant leak, wron
 
 ## Enforcement
 
-Prose above says what a rule is for; these make it stick.
+Prose above says what a rule is for; these make it stick. A mistake two PRs have made becomes a rule here, at the highest level that catches it: a type, then a lint, then a test, prose last. The PR that adds the rule names both PRs and shows the check failing on one of them.
 
 | Gate | Checks | Scope |
 |---|---|---|
