@@ -271,26 +271,7 @@ func (s *InMemoryBankTransactionStore) searched(ctx context.Context, filter *typ
 	if q == "" {
 		return searchedIDs{}
 	}
-	contains := func(field string) []*types.FilterCondition {
-		return []*types.FilterCondition{{Field: lo.ToPtr(field), Operator: lo.ToPtr(types.CONTAINS),
-			DataType: lo.ToPtr(types.DataTypeString), Value: &types.Value{String: lo.ToPtr(q)}}}
-	}
-	var found searchedIDs
-	for _, field := range []string{"name", "external_id"} {
-		customers, _ := s.customers.List(ctx, &types.CustomerFilter{QueryFilter: types.NewNoLimitQueryFilter(), Filters: contains(field)})
-		for _, c := range customers {
-			if status := types.CustomerStatusOrDefault(c.Status); status == string(types.StatusPublished) || status == string(types.StatusArchived) {
-				found.customerIDs = append(found.customerIDs, c.ID)
-			}
-		}
-	}
-	invoices, _ := s.invoices.List(ctx, &types.InvoiceFilter{QueryFilter: types.NewNoLimitQueryFilter(), Filters: contains("invoice_number"), SkipLineItems: true})
-	for _, inv := range invoices {
-		if inv.Status == types.StatusPublished {
-			found.invoiceIDs = append(found.invoiceIDs, inv.ID)
-		}
-	}
-	return found
+	return searchedIDs{customerIDs: s.customers.searchedIDs(ctx, q), invoiceIDs: s.invoices.searchedIDs(ctx, q)}
 }
 
 func newGridRow(l *banktransaction.BankTransaction) gridRow {

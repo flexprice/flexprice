@@ -10,8 +10,6 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/banktransaction"
-	"github.com/flexprice/flexprice/ent/customer"
-	"github.com/flexprice/flexprice/ent/invoice"
 	"github.com/flexprice/flexprice/ent/predicate"
 	domainBankTransaction "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -524,26 +522,13 @@ func amountPredicate(amount domainBankTransaction.SearchAmount) predicate.BankTr
 // paysInvoiceIn matches a line whose split pays one of invoiceIDs. A split stored with "lines": null pays none.
 func searchesCustomer(ctx context.Context, search string) predicate.BankTransaction {
 	return func(s *entsql.Selector) {
-		t := entsql.Table(customer.Table)
-		customers := entsql.Select(t.C(customer.FieldID)).From(t).Where(entsql.And(
-			entsql.EQ(t.C(customer.FieldTenantID), types.GetTenantID(ctx)),
-			entsql.EQ(t.C(customer.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
-			entsql.In(t.C(customer.FieldStatus), string(types.StatusPublished), string(types.StatusArchived)),
-			entsql.Or(entsql.ContainsFold(t.C(customer.FieldName), search), entsql.ContainsFold(t.C(customer.FieldExternalID), search)),
-		))
-		s.Where(entsql.In(s.C(banktransaction.FieldCustomerID), customers))
+		s.Where(entsql.In(s.C(banktransaction.FieldCustomerID), searchedCustomerIDs(ctx, search)))
 	}
 }
 
 func paysSearchedInvoice(ctx context.Context, search string) predicate.BankTransaction {
 	return func(s *entsql.Selector) {
-		t := entsql.Table(invoice.Table)
-		invoices := entsql.Select(t.C(invoice.FieldID)).From(t).Where(entsql.And(
-			entsql.EQ(t.C(invoice.FieldTenantID), types.GetTenantID(ctx)),
-			entsql.EQ(t.C(invoice.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
-			entsql.EQ(t.C(invoice.FieldStatus), string(types.StatusPublished)),
-			entsql.ContainsFold(t.C(invoice.FieldInvoiceNumber), search),
-		))
+		invoices := searchedInvoiceIDs(ctx, search)
 		s.Where(entsql.P(func(b *entsql.Builder) {
 			b.WriteString("EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(NULLIF(" + s.C(banktransaction.FieldSplit) + " -> 'lines', 'null'::jsonb), '[]'::jsonb)) l").
 				WriteString(" WHERE l ->> 'invoice_id' IN ").Nested(func(b *entsql.Builder) { b.Join(invoices) }).WriteString(")")
