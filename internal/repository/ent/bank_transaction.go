@@ -2,8 +2,6 @@ package ent
 
 import (
 	"context"
-	"database/sql"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -32,18 +30,20 @@ func setOrClear[T any](value *T, set func(T), clear func()) {
 }
 
 type bankTransactionRepository struct {
-	client postgres.IClient
-	log    *logger.Logger
+	client    postgres.IClient
+	log       *logger.Logger
+	queryOpts BankTransactionQueryOptions
 }
 
 func NewBankTransactionRepository(client postgres.IClient, log *logger.Logger) domainBankTransaction.Repository {
-	return &bankTransactionRepository{client: client, log: log}
+	return &bankTransactionRepository{client: client, log: log, queryOpts: BankTransactionQueryOptions{}}
 }
 
 // bankTransactionBatchSize keeps each insert under PostgreSQL's 65,535 bind parameters.
 const bankTransactionBatchSize = 1000
 
-// CreateBulk inserts the lines in batches inside one transaction, so a duplicate in any batch saves none.
+// CreateBulk inserts the lines in batches inside one transaction, so a duplicate in any batch saves none. Every column
+// of the line is written; an unset source keeps the column's default, statement_upload.
 func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*domainBankTransaction.BankTransaction) (err error) {
 	if len(lines) == 0 {
 		return nil
@@ -78,8 +78,15 @@ func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*dom
 				SetValueDate(b.ValueDate).
 				SetNarration(b.Narration).
 				SetPayerName(b.PayerName).
-				SetSource(b.Source).
-				SetReconciliationStatus(b.ReconciliationStatus))
+				SetNillableSource(lo.EmptyableToPtr(b.Source)).
+				SetReconciliationStatus(b.ReconciliationStatus).
+				SetReconciliationReason(b.ReconciliationReason).
+				SetClassification(b.Classification).
+				SetNillableClassifiedAt(b.ClassifiedAt).
+				SetNillableCustomerID(b.CustomerID).
+				SetSplit(b.Split).
+				SetConfirmedBy(b.ConfirmedBy).
+				SetNillableConfirmedAt(b.ConfirmedAt))
 		}
 		for start := 0; start < len(builders); start += bankTransactionBatchSize {
 			end := min(start+bankTransactionBatchSize, len(builders))
@@ -159,6 +166,7 @@ func (r *bankTransactionRepository) GetForUpdate(ctx context.Context, id string)
 	return domainBankTransaction.FromEnt(row), nil
 }
 
+// List serves the services' reads, oldest money first.
 func (r *bankTransactionRepository) List(ctx context.Context, filter *types.BankTransactionFilter) (_ []*domainBankTransaction.BankTransaction, err error) {
 	span := StartRepositorySpan(ctx, "bank_transaction", "list_bank_transactions", map[string]interface{}{})
 	defer FinishSpan(span)
@@ -169,15 +177,13 @@ func (r *bankTransactionRepository) List(ctx context.Context, filter *types.Bank
 		}
 		SetSpanSuccess(span)
 	}()
-	query := r.client.Reader(ctx).BankTransaction.Query().
-		Where(
-			banktransaction.TenantID(types.GetTenantID(ctx)),
-			banktransaction.EnvironmentID(types.GetEnvironmentID(ctx)),
-			banktransaction.Status(string(types.StatusPublished)),
-		)
 	if filter == nil {
 		filter = types.NewNoLimitBankTransactionFilter()
 	}
+	if filter.QueryFilter == nil {
+		filter.QueryFilter = types.NewNoLimitQueryFilter()
+	}
+	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).BankTransaction.Query(), filter, r.queryOpts)
 	if len(filter.IDs) > 0 {
 		query = query.Where(banktransaction.IDIn(filter.IDs...))
 	}
@@ -194,7 +200,7 @@ func (r *bankTransactionRepository) List(ctx context.Context, filter *types.Bank
 		query = query.Where(banktransaction.CurrencyEqualFold(filter.Currency))
 	}
 	if filter.Unclassified {
-		query = query.Where(banktransaction.ClassificationEQ(""))
+		query = query.Where(unclassified())
 	}
 	if filter.CustomerOrUnresolved != "" {
 		query = query.Where(banktransaction.Or(
@@ -202,11 +208,8 @@ func (r *bankTransactionRepository) List(ctx context.Context, filter *types.Bank
 			banktransaction.CustomerIDIsNil(),
 		))
 	}
-	query = query.Order(ent.Asc(banktransaction.FieldValueDate), ent.Asc(banktransaction.FieldID))
-	if filter.QueryFilter != nil && !filter.IsUnlimited() {
-		query = query.Limit(filter.GetLimit()).Offset(filter.GetOffset())
-	}
-	rows, err := query.All(ctx)
+	query = r.queryOpts.ApplySortFilter(query, "received_at", "asc")
+	rows, err := ApplyPagination(query, filter, r.queryOpts).All(ctx)
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to list bank transactions").Mark(ierr.ErrDatabase)
 	}
@@ -279,7 +282,11 @@ func (r *bankTransactionRepository) ListPage(ctx context.Context, filter *types.
 		}
 		SetSpanSuccess(span)
 	}()
-	query := r.client.Reader(ctx).BankTransaction.Query().Where(r.gridPredicates(ctx, filter)...)
+	if filter.QueryFilter == nil {
+		filter.QueryFilter = types.NewNoLimitQueryFilter()
+	}
+	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).BankTransaction.Query(), filter, r.queryOpts).
+		Where(r.gridPredicates(filter)...)
 	if view := viewPredicate(filter.View, filter.ProcessingFiles); view != nil {
 		query = query.Where(view)
 	}
@@ -289,17 +296,31 @@ func (r *bankTransactionRepository) ListPage(ctx context.Context, filter *types.
 		return nil, 0, ierr.WithError(err).WithHint("Failed to count transactions").Mark(ierr.ErrDatabase)
 	}
 
-	query = query.Order(gridOrder(filter)...)
-	if filter.QueryFilter != nil && !filter.IsUnlimited() {
-		query = query.Limit(filter.GetLimit()).Offset(filter.GetOffset())
-	}
-	rows, err := query.All(ctx)
+	rows, err := ApplyPagination(ApplySorting(query, filter, r.queryOpts), filter, r.queryOpts).All(ctx)
 	if err != nil {
 		return nil, 0, ierr.WithError(err).WithHint("Failed to list transactions").Mark(ierr.ErrDatabase)
 	}
 	return lo.Map(rows, func(row *ent.BankTransaction, _ int) *domainBankTransaction.BankTransaction {
 		return domainBankTransaction.FromEnt(row)
 	}), total, nil
+}
+
+// currencySummary is one currency's row of the summary.
+type currencySummary struct {
+	Currency               string          `sql:"currency"`
+	Lines                  int             `sql:"lines"`
+	NeedsReview            int             `sql:"needs_review"`
+	Matched                int             `sql:"matched"`
+	Excluded               int             `sql:"excluded"`
+	NeedsReviewAmount      decimal.Decimal `sql:"needs_review_amount"`
+	UnmatchedCash          decimal.Decimal `sql:"unmatched_cash"`
+	MatchedAmount          decimal.Decimal `sql:"matched_amount"`
+	ConfirmedCount         int             `sql:"confirmed_count"`
+	ConfirmedAmount        decimal.Decimal `sql:"confirmed_amount"`
+	PendingCount           int             `sql:"pending_count"`
+	PendingAmount          decimal.Decimal `sql:"pending_amount"`
+	CustomerPaymentsCount  int             `sql:"customer_payments_count"`
+	CustomerPaymentsAmount decimal.Decimal `sql:"customer_payments_amount"`
 }
 
 // Summary groups the filtered lines by currency; each tab and tally is a FILTER over the same Ent predicates the
@@ -328,24 +349,27 @@ func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.T
 	pendingPayment := banktransaction.And(customerPayment, pending)
 
 	selector := entsql.Dialect(dialect.Postgres).Select().From(entsql.Table(banktransaction.Table))
-	for _, p := range r.gridPredicates(ctx, filter) {
+	for _, p := range append(r.scope(ctx, filter.GetStatus()), r.gridPredicates(filter)...) {
 		p(selector)
 	}
 	currency := "lower(" + selector.C(banktransaction.FieldCurrency) + ")"
 	amount := selector.C(banktransaction.FieldAmount)
-	selector.SelectExpr(
-		entsql.Raw(currency),
-		entsql.Raw("count(*)"),
-		countWhere(needsReview),
-		countWhere(matched),
-		countWhere(excluded),
-		sumWhere(amount, needsReview),
-		sumWhere(amount, pending),
-		sumWhere(amount, matched),
-		countWhere(confirmedPayment), sumWhere(amount, confirmedPayment),
-		countWhere(pendingPayment), sumWhere(amount, pendingPayment),
-		countWhere(customerPayment), sumWhere(amount, customerPayment),
-	).GroupBy(currency)
+	// What a confirmed line applied to invoices: its amount less what its split left unapplied.
+	applied := amount + " - COALESCE((" + selector.C(banktransaction.FieldSplit) + " ->> 'unapplied_amount')::numeric, 0)"
+	selector.Select(entsql.As(currency, "currency"), entsql.As("count(*)", "lines")).
+		AppendSelectExprAs(countWhere(needsReview), "needs_review").
+		AppendSelectExprAs(countWhere(matched), "matched").
+		AppendSelectExprAs(countWhere(excluded), "excluded").
+		AppendSelectExprAs(sumWhere(amount, needsReview), "needs_review_amount").
+		AppendSelectExprAs(sumWhere(amount, pending), "unmatched_cash").
+		AppendSelectExprAs(sumWhere(applied, matched), "matched_amount").
+		AppendSelectExprAs(countWhere(confirmedPayment), "confirmed_count").
+		AppendSelectExprAs(sumWhere(amount, confirmedPayment), "confirmed_amount").
+		AppendSelectExprAs(countWhere(pendingPayment), "pending_count").
+		AppendSelectExprAs(sumWhere(amount, pendingPayment), "pending_amount").
+		AppendSelectExprAs(countWhere(customerPayment), "customer_payments_count").
+		AppendSelectExprAs(sumWhere(amount, customerPayment), "customer_payments_amount").
+		GroupBy(currency)
 	query, args := selector.Query()
 
 	rows, err := r.client.Reader(ctx).QueryContext(ctx, query, args...)
@@ -353,6 +377,10 @@ func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.T
 		return nil, ierr.WithError(err).WithHint("Failed to summarize transactions").Mark(ierr.ErrDatabase)
 	}
 	defer rows.Close() // #nosec G104 -- deferred close
+	var groups []currencySummary
+	if err := entsql.ScanSlice(rows, &groups); err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to summarize transactions").Mark(ierr.ErrDatabase)
+	}
 
 	summary := &domainBankTransaction.Summary{
 		Counts:            map[types.PaymentView]int{},
@@ -361,27 +389,25 @@ func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.T
 		MatchedInRange:    map[string]decimal.Decimal{},
 		AutoMatch:         map[string]*domainBankTransaction.AutoMatch{},
 	}
-	for rows.Next() {
-		var code string
-		var all, review, matchedCount, excludedCount int
-		var reviewAmount, unmatchedCash, matchedAmount decimal.Decimal
-		auto := &domainBankTransaction.AutoMatch{}
-		if err := rows.Scan(&code, &all, &review, &matchedCount, &excludedCount, &reviewAmount, &unmatchedCash, &matchedAmount,
-			&auto.Confirmed.Count, &auto.Confirmed.Amount,
-			&auto.Pending.Count, &auto.Pending.Amount, &auto.CustomerPayments.Count, &auto.CustomerPayments.Amount); err != nil {
-			return nil, ierr.WithError(err).WithHint("Failed to summarize transactions").Mark(ierr.ErrDatabase)
+	for _, g := range groups {
+		summary.Counts[types.PaymentViewAll] += g.Lines
+		summary.Counts[types.PaymentViewNeedsReview] += g.NeedsReview
+		summary.Counts[types.PaymentViewMatched] += g.Matched
+		summary.Counts[types.PaymentViewExcluded] += g.Excluded
+		summary.NeedsReviewAmount[g.Currency] = g.NeedsReviewAmount
+		summary.UnmatchedCash[g.Currency] = g.UnmatchedCash
+		summary.MatchedInRange[g.Currency] = g.MatchedAmount
+		summary.AutoMatch[g.Currency] = &domainBankTransaction.AutoMatch{
+			Confirmed:        domainBankTransaction.MatchTally{Count: g.ConfirmedCount, Amount: g.ConfirmedAmount},
+			Pending:          domainBankTransaction.MatchTally{Count: g.PendingCount, Amount: g.PendingAmount},
+			CustomerPayments: domainBankTransaction.MatchTally{Count: g.CustomerPaymentsCount, Amount: g.CustomerPaymentsAmount},
 		}
-		summary.Counts[types.PaymentViewAll] += all
-		summary.Counts[types.PaymentViewNeedsReview] += review
-		summary.Counts[types.PaymentViewMatched] += matchedCount
-		summary.Counts[types.PaymentViewExcluded] += excludedCount
-		summary.NeedsReviewAmount[code] = reviewAmount
-		summary.UnmatchedCash[code] = unmatchedCash
-		summary.MatchedInRange[code] = matchedAmount
-		summary.AutoMatch[code] = auto
 	}
-	if err := rows.Err(); err != nil {
-		return nil, ierr.WithError(err).WithHint("Failed to summarize transactions").Mark(ierr.ErrDatabase)
+	// Without a currency filter the groups are already every currency.
+	if filter.Currency == "" {
+		summary.AvailableCurrencies = lo.Map(groups, func(g currencySummary, _ int) string { return g.Currency })
+		sort.Strings(summary.AvailableCurrencies)
+		return summary, nil
 	}
 	if summary.AvailableCurrencies, err = r.currencies(ctx, filter.WithoutCurrency()); err != nil {
 		return nil, err
@@ -392,7 +418,7 @@ func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.T
 // currencies lists the distinct lowercase currencies of the lines under the filter, sorted.
 func (r *bankTransactionRepository) currencies(ctx context.Context, filter *types.TransactionFilter) ([]string, error) {
 	stored, err := r.client.Reader(ctx).BankTransaction.Query().
-		Where(r.gridPredicates(ctx, filter)...).
+		Where(append(r.scope(ctx, filter.GetStatus()), r.gridPredicates(filter)...)...).
 		Unique(true).
 		Select(banktransaction.FieldCurrency).
 		Strings(ctx)
@@ -408,13 +434,25 @@ func (r *bankTransactionRepository) currencies(ctx context.Context, filter *type
 	return currencies, nil
 }
 
-// gridPredicates are the grid's filters, shared by the list and the summary; the view is left out.
-func (r *bankTransactionRepository) gridPredicates(ctx context.Context, filter *types.TransactionFilter) []predicate.BankTransaction {
-	predicates := []predicate.BankTransaction{
+// scope keeps the rows of the tenant and environment in ctx with status, published when empty, as ApplyBaseFilters
+// does for the list.
+func (r *bankTransactionRepository) scope(ctx context.Context, status string) []predicate.BankTransaction {
+	return []predicate.BankTransaction{
 		banktransaction.TenantID(types.GetTenantID(ctx)),
 		banktransaction.EnvironmentID(types.GetEnvironmentID(ctx)),
-		banktransaction.Status(string(types.StatusPublished)),
+		banktransaction.Status(lo.CoalesceOrEmpty(status, string(types.StatusPublished))),
 	}
+}
+
+// unclassified keeps lines classification has not reached; classified_at is what marks a classified line, and the
+// builder always sets it with the classification.
+func unclassified() predicate.BankTransaction {
+	return banktransaction.ClassifiedAtIsNil()
+}
+
+// gridPredicates are the grid's filters, shared by the list and the summary; the scope and the view are left out.
+func (r *bankTransactionRepository) gridPredicates(filter *types.TransactionFilter) []predicate.BankTransaction {
+	var predicates []predicate.BankTransaction
 	if filter.ReconciliationStatus != "" {
 		predicates = append(predicates, banktransaction.ReconciliationStatusEQ(filter.ReconciliationStatus))
 	}
@@ -490,10 +528,7 @@ func viewPredicate(view types.PaymentView, processingFiles []string) predicate.B
 		if len(processingFiles) == 0 {
 			return pending
 		}
-		processing := banktransaction.And(
-			banktransaction.FileSha256In(processingFiles...),
-			banktransaction.ClassificationEQ(""),
-		)
+		processing := banktransaction.And(banktransaction.FileSha256In(processingFiles...), unclassified())
 		return banktransaction.And(pending, banktransaction.Not(processing))
 	case types.PaymentViewMatched:
 		return banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusConfirmed)
@@ -503,23 +538,6 @@ func viewPredicate(view types.PaymentView, processingFiles []string) predicate.B
 		return nil
 	}
 }
-
-// gridOrder sorts by the requested column, else newest money first, with the id breaking ties.
-func gridOrder(filter *types.TransactionFilter) []banktransaction.OrderOption {
-	column, desc := banktransaction.FieldValueDate, true
-	if filter.QueryFilter != nil && filter.Sort != nil {
-		if c, ok := gridSortColumns[*filter.Sort]; ok {
-			column = c
-			desc = !strings.EqualFold(lo.FromPtr(filter.Order), "asc")
-		}
-	}
-	if desc {
-		return []banktransaction.OrderOption{ent.Desc(column), ent.Desc(banktransaction.FieldID)}
-	}
-	return []banktransaction.OrderOption{ent.Asc(column), ent.Asc(banktransaction.FieldID)}
-}
-
-var gridSortColumns = map[string]string{"received_at": banktransaction.FieldValueDate, "amount": banktransaction.FieldAmount}
 
 // countWhere is count(*) of the rows p keeps.
 func countWhere(p predicate.BankTransaction) entsql.Querier {
@@ -554,44 +572,49 @@ func (r *bankTransactionRepository) ImportProgress(ctx context.Context, fileSHA2
 		}
 		SetSpanSuccess(span)
 	}()
-	const from = ` FROM bank_transactions b WHERE b.tenant_id = $1 AND b.environment_id = $2 AND b.status = 'published' AND b.file_sha256 = $3`
-	const decided = `b.reconciliation_status <> 'PENDING'`
-	args := []interface{}{types.GetTenantID(ctx), types.GetEnvironmentID(ctx), fileSHA256}
-	client := r.client.Reader(ctx)
-
+	file := r.client.Reader(ctx).BankTransaction.Query().
+		Where(append(r.scope(ctx, ""), banktransaction.FileSha256(fileSHA256))...)
+	pending := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)
 	progress := &domainBankTransaction.ImportProgress{FileSHA256: fileSHA256, Classifications: map[types.MatchClassification]int{}}
-	var fileName *string
-	var startedAt *time.Time
-	totals, err := client.QueryContext(ctx, `SELECT count(*),`+
-		` count(*) FILTER (WHERE `+decided+` OR b.classified_at IS NOT NULL),`+
-		` (array_agg(b.file_name ORDER BY b.created_at, b.id))[1], min(b.created_at)`+from, args...)
-	if err != nil {
+
+	var totals []struct {
+		Count int        `json:"count"`
+		Min   *time.Time `json:"min"`
+	}
+	if err := file.Clone().Aggregate(ent.Count(), ent.Min(banktransaction.FieldCreatedAt)).Scan(ctx, &totals); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
-	if err := scanOne(totals, &progress.Total, &progress.Matched, &fileName, &startedAt); err != nil {
-		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
-	}
-	progress.FileName, progress.CreatedAt = lo.FromPtr(fileName), lo.FromPtr(startedAt)
-	if progress.Total == 0 {
+	if len(totals) == 0 || totals[0].Count == 0 {
 		return progress, nil
 	}
+	progress.Total, progress.CreatedAt = totals[0].Count, lo.FromPtr(totals[0].Min)
 
-	rows, err := client.QueryContext(ctx, `SELECT b.classification, count(*)`+from+
-		` AND NOT (`+decided+`) AND b.classification <> '' GROUP BY 1`, args...)
+	names, err := file.Clone().
+		Order(ent.Asc(banktransaction.FieldCreatedAt), ent.Asc(banktransaction.FieldID)).
+		Limit(1).
+		Select(banktransaction.FieldFileName).
+		Strings(ctx)
 	if err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
 	}
-	defer rows.Close() // #nosec G104 -- deferred close
-	for rows.Next() {
-		var classification string
-		var count int
-		if err := rows.Scan(&classification, &count); err != nil {
-			return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
-		}
-		progress.Classifications[types.MatchClassification(classification)] += count
-	}
-	if err := rows.Err(); err != nil {
+	progress.FileName = lo.FirstOrEmpty(names)
+
+	if progress.Classified, err = file.Clone().Where(banktransaction.Or(banktransaction.Not(pending), banktransaction.Not(unclassified()))).Count(ctx); err != nil {
 		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
+	}
+
+	var groups []struct {
+		Classification types.MatchClassification `json:"classification"`
+		Count          int                       `json:"count"`
+	}
+	if err := file.Clone().Where(pending, banktransaction.Not(unclassified())).
+		GroupBy(banktransaction.FieldClassification).
+		Aggregate(ent.Count()).
+		Scan(ctx, &groups); err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to read the import's progress").Mark(ierr.ErrDatabase)
+	}
+	for _, g := range groups {
+		progress.Classifications[g.Classification] += g.Count
 	}
 	return progress, nil
 }
@@ -607,53 +630,106 @@ func (r *bankTransactionRepository) ListImports(ctx context.Context, filter *typ
 		}
 		SetSpanSuccess(span)
 	}()
-	const from = ` FROM bank_transactions b WHERE b.tenant_id = $1 AND b.environment_id = $2 AND b.status = 'published'`
-	args := []interface{}{types.GetTenantID(ctx), types.GetEnvironmentID(ctx)}
+	if filter == nil {
+		filter = types.NewDefaultQueryFilter()
+	}
 	client := r.client.Reader(ctx)
-
-	var total int
-	countRows, err := client.QueryContext(ctx, `SELECT count(DISTINCT b.file_sha256)`+from, args...)
+	total, err := client.BankTransaction.Query().
+		Where(r.scope(ctx, "")...).
+		Unique(true).
+		Select(banktransaction.FieldFileSha256).
+		Count(ctx)
 	if err != nil {
 		return nil, 0, ierr.WithError(err).WithHint("Failed to count statement files").Mark(ierr.ErrDatabase)
 	}
-	if err := scanOne(countRows, &total); err != nil {
-		return nil, 0, ierr.WithError(err).WithHint("Failed to count statement files").Mark(ierr.ErrDatabase)
-	}
 
-	query := `SELECT b.file_sha256, COALESCE((array_agg(b.file_name ORDER BY b.created_at, b.id))[1], ''), min(b.created_at), count(*),` +
-		` count(*) FILTER (WHERE b.reconciliation_status = 'PENDING'),` +
-		` array_agg(DISTINCT lower(b.currency) ORDER BY lower(b.currency))` + from +
-		` GROUP BY b.file_sha256 ORDER BY min(b.created_at) DESC, b.file_sha256`
-	if !filter.IsUnlimited() {
-		query += fmt.Sprintf(" LIMIT %d OFFSET %d", filter.GetLimit(), filter.GetOffset())
+	selector := entsql.Dialect(dialect.Postgres).Select().From(entsql.Table(banktransaction.Table))
+	for _, p := range r.scope(ctx, "") {
+		p(selector)
 	}
+	sha, createdAt, currency := selector.C(banktransaction.FieldFileSha256), selector.C(banktransaction.FieldCreatedAt), selector.C(banktransaction.FieldCurrency)
+	firstImportedAt := "min(" + createdAt + ")"
+	selector.Select(
+		entsql.As(sha, "file_sha256"),
+		entsql.As("COALESCE((array_agg("+selector.C(banktransaction.FieldFileName)+" ORDER BY "+createdAt+", "+selector.C(banktransaction.FieldID)+"))[1], '')", "file_name"),
+		entsql.As(firstImportedAt, "first_imported_at"),
+		entsql.As("count(*)", "lines"),
+		entsql.As("array_agg(DISTINCT lower("+currency+") ORDER BY lower("+currency+"))", "currencies"),
+	).
+		AppendSelectExprAs(countWhere(banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)), "pending").
+		GroupBy(sha).
+		OrderBy(entsql.Desc(firstImportedAt), sha)
+	if !filter.IsUnlimited() {
+		selector.Limit(filter.GetLimit()).Offset(filter.GetOffset())
+	}
+	query, args := selector.Query()
 	rows, err := client.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, ierr.WithError(err).WithHint("Failed to list statement files").Mark(ierr.ErrDatabase)
 	}
 	defer rows.Close() // #nosec G104 -- deferred close
-
-	var files []*domainBankTransaction.StatementFile
-	for rows.Next() {
-		file := &domainBankTransaction.StatementFile{}
-		if err := rows.Scan(&file.ContentSHA256, &file.FileName, &file.FirstImportedAt, &file.Lines, &file.Pending, pq.Array(&file.Currencies)); err != nil {
-			return nil, 0, ierr.WithError(err).WithHint("Failed to list statement files").Mark(ierr.ErrDatabase)
-		}
-		files = append(files, file)
+	var groups []struct {
+		FileSHA256      string         `sql:"file_sha256"`
+		FileName        string         `sql:"file_name"`
+		FirstImportedAt time.Time      `sql:"first_imported_at"`
+		Lines           int            `sql:"lines"`
+		Pending         int            `sql:"pending"`
+		Currencies      pq.StringArray `sql:"currencies"`
 	}
-	if err := rows.Err(); err != nil {
+	if err := entsql.ScanSlice(rows, &groups); err != nil {
 		return nil, 0, ierr.WithError(err).WithHint("Failed to list statement files").Mark(ierr.ErrDatabase)
+	}
+	files := make([]*domainBankTransaction.StatementFile, 0, len(groups))
+	for _, g := range groups {
+		files = append(files, &domainBankTransaction.StatementFile{ContentSHA256: g.FileSHA256, FileName: g.FileName,
+			FirstImportedAt: g.FirstImportedAt, Lines: g.Lines, Pending: g.Pending, Currencies: g.Currencies})
 	}
 	return files, total, nil
 }
 
-// scanOne scans a single-row result and closes it, so its connection is free before the caller's next query.
-func scanOne(rows *sql.Rows, dest ...any) error {
-	defer rows.Close() // #nosec G104 -- read-only rows
-	if rows.Next() {
-		if err := rows.Scan(dest...); err != nil {
-			return err
-		}
+// BankTransactionQuery type alias for better readability
+type BankTransactionQuery = *ent.BankTransactionQuery
+
+// BankTransactionQueryOptions implements BaseQueryOptions for bank transaction queries
+type BankTransactionQueryOptions struct{}
+
+func (o BankTransactionQueryOptions) ApplyTenantFilter(ctx context.Context, query BankTransactionQuery) BankTransactionQuery {
+	return query.Where(banktransaction.TenantID(types.GetTenantID(ctx)))
+}
+
+func (o BankTransactionQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query BankTransactionQuery) BankTransactionQuery {
+	return query.Where(banktransaction.EnvironmentID(types.GetEnvironmentID(ctx)))
+}
+
+func (o BankTransactionQueryOptions) ApplyStatusFilter(query BankTransactionQuery, status string) BankTransactionQuery {
+	if status == "" {
+		return query.Where(banktransaction.Status(string(types.StatusPublished)))
 	}
-	return rows.Err()
+	return query.Where(banktransaction.Status(status))
+}
+
+// ApplySortFilter sorts by field, the id breaking ties in the same direction.
+func (o BankTransactionQueryOptions) ApplySortFilter(query BankTransactionQuery, field string, order string) BankTransactionQuery {
+	orderFunc := ent.Desc
+	if order == "asc" {
+		orderFunc = ent.Asc
+	}
+	return query.Order(orderFunc(o.GetFieldName(field)), orderFunc(banktransaction.FieldID))
+}
+
+func (o BankTransactionQueryOptions) ApplyPaginationFilter(query BankTransactionQuery, limit int, offset int) BankTransactionQuery {
+	query = query.Limit(limit)
+	if offset > 0 {
+		query = query.Offset(offset)
+	}
+	return query
+}
+
+// GetFieldName maps the grid's sorts to columns: received_at is the value date, amount itself; any other field sorts
+// by value date.
+func (o BankTransactionQueryOptions) GetFieldName(field string) string {
+	if field == "amount" {
+		return banktransaction.FieldAmount
+	}
+	return banktransaction.FieldValueDate
 }

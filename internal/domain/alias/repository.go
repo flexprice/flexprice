@@ -14,8 +14,8 @@ type Repository interface {
 	// Find returns the entity each value of entityType maps to; values with none are absent.
 	Find(ctx context.Context, entityType types.AliasEntityType, values []string) (map[string]string, error)
 	Get(ctx context.Context, id string) (*Alias, error)
-	// List returns active aliases, newest first, optionally for one entity.
-	List(ctx context.Context, entityID string, limit, offset int) ([]*Alias, int, error)
+	// List returns active aliases, newest first unless sorted, with the total that match.
+	List(ctx context.Context, filter *types.AliasFilter) ([]*Alias, int, error)
 	// Delete deactivates one alias.
 	Delete(ctx context.Context, id string) error
 }

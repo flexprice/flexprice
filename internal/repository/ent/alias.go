@@ -19,15 +19,16 @@ import (
 )
 
 type aliasRepository struct {
-	client postgres.IClient
-	log    *logger.Logger
+	client    postgres.IClient
+	log       *logger.Logger
+	queryOpts AliasQueryOptions
 }
 
 // aliasLookupChunk is how many alias values one lookup query binds.
 const aliasLookupChunk = 10000
 
 func NewAliasRepository(client postgres.IClient, log *logger.Logger) domainAlias.Repository {
-	return &aliasRepository{client: client, log: log}
+	return &aliasRepository{client: client, log: log, queryOpts: AliasQueryOptions{}}
 }
 
 func (r *aliasRepository) Create(ctx context.Context, a *domainAlias.Alias) (err error) {
@@ -171,8 +172,14 @@ func (r *aliasRepository) Get(ctx context.Context, id string) (_ *domainAlias.Al
 	return domainAlias.FromEnt(row), nil
 }
 
-func (r *aliasRepository) List(ctx context.Context, entityID string, limit, offset int) (_ []*domainAlias.Alias, _ int, err error) {
-	span := StartRepositorySpan(ctx, "alias", "list_aliases", map[string]interface{}{"entity_id": entityID})
+func (r *aliasRepository) List(ctx context.Context, filter *types.AliasFilter) (_ []*domainAlias.Alias, _ int, err error) {
+	if filter == nil {
+		filter = types.NewDefaultAliasFilter()
+	}
+	if filter.QueryFilter == nil {
+		filter.QueryFilter = types.NewDefaultQueryFilter()
+	}
+	span := StartRepositorySpan(ctx, "alias", "list_aliases", map[string]interface{}{"entity_id": filter.EntityID})
 	defer FinishSpan(span)
 	defer func() {
 		if err != nil {
@@ -181,20 +188,16 @@ func (r *aliasRepository) List(ctx context.Context, entityID string, limit, offs
 		}
 		SetSpanSuccess(span)
 	}()
-	query := r.client.Reader(ctx).Alias.Query().
-		Where(
-			alias.TenantID(types.GetTenantID(ctx)),
-			alias.EnvironmentID(types.GetEnvironmentID(ctx)),
-			alias.Status(string(types.StatusPublished)),
-		)
-	if entityID != "" {
-		query = query.Where(alias.EntityID(entityID))
+	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).Alias.Query(), filter, r.queryOpts)
+	if filter.EntityID != "" {
+		query = query.Where(alias.EntityID(filter.EntityID))
 	}
 	total, err := query.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, ierr.WithError(err).WithHint("Failed to count aliases").Mark(ierr.ErrDatabase)
 	}
-	rows, err := query.Order(ent.Desc(alias.FieldCreatedAt), ent.Desc(alias.FieldID)).Limit(limit).Offset(offset).All(ctx)
+	query = ApplyPagination(ApplySorting(query, filter, r.queryOpts), filter, r.queryOpts)
+	rows, err := query.All(ctx)
 	if err != nil {
 		return nil, 0, ierr.WithError(err).WithHint("Failed to list aliases").Mark(ierr.ErrDatabase)
 	}
@@ -232,4 +235,50 @@ func (r *aliasRepository) Delete(ctx context.Context, id string) (err error) {
 		return ierr.WithError(err).WithHint("Failed to delete the alias").Mark(ierr.ErrDatabase)
 	}
 	return nil
+}
+
+// AliasQuery type alias for better readability
+type AliasQuery = *ent.AliasQuery
+
+// AliasQueryOptions implements BaseQueryOptions for alias queries
+type AliasQueryOptions struct{}
+
+func (o AliasQueryOptions) ApplyTenantFilter(ctx context.Context, query AliasQuery) AliasQuery {
+	return query.Where(alias.TenantID(types.GetTenantID(ctx)))
+}
+
+func (o AliasQueryOptions) ApplyEnvironmentFilter(ctx context.Context, query AliasQuery) AliasQuery {
+	return query.Where(alias.EnvironmentID(types.GetEnvironmentID(ctx)))
+}
+
+func (o AliasQueryOptions) ApplyStatusFilter(query AliasQuery, status string) AliasQuery {
+	if status == "" {
+		return query.Where(alias.Status(string(types.StatusPublished)))
+	}
+	return query.Where(alias.Status(status))
+}
+
+// ApplySortFilter sorts by field, the id breaking ties in the same direction.
+func (o AliasQueryOptions) ApplySortFilter(query AliasQuery, field string, order string) AliasQuery {
+	orderFunc := ent.Desc
+	if order == "asc" {
+		orderFunc = ent.Asc
+	}
+	return query.Order(orderFunc(o.GetFieldName(field)), orderFunc(alias.FieldID))
+}
+
+func (o AliasQueryOptions) ApplyPaginationFilter(query AliasQuery, limit int, offset int) AliasQuery {
+	query = query.Limit(limit)
+	if offset > 0 {
+		query = query.Offset(offset)
+	}
+	return query
+}
+
+// GetFieldName returns the column to sort by; an unknown field sorts by created_at.
+func (o AliasQueryOptions) GetFieldName(field string) string {
+	if alias.ValidColumn(field) {
+		return field
+	}
+	return alias.FieldCreatedAt
 }

@@ -40,21 +40,24 @@ func pinnedFixture(t *testing.T) *reminderFixture {
 
 func insertBankLine(t *testing.T, f *reminderFixture, ctx context.Context, l bankLineSpec) {
 	t.Helper()
+	// A classified line has its classification and its time, as the builder writes them together.
 	var classifiedAt *time.Time
+	var classification types.MatchClassification
 	if l.classified {
-		classifiedAt = &l.createdAt
+		classifiedAt, classification = &l.createdAt, types.MatchClassificationExactMatch
 	}
 	_, err := f.client.Writer(ctx).ExecContext(ctx,
 		`INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at, idempotency_key, amount, currency,
-		   value_date, reconciliation_status, file_sha256, file_name, classified_at, customer_id)
-		 VALUES ($1,$2,$3,'published',$4,$4,$5,10,$6,$4,$7,$8,$9,$10,$11)`,
+		   value_date, reconciliation_status, file_sha256, file_name, classified_at, classification, customer_id)
+		 VALUES ($1,$2,$3,'published',$4,$4,$5,10,$6,$4,$7,$8,$9,$10,$11,$12)`,
 		l.id, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), l.createdAt, "key_"+l.id, l.currency, l.state, l.file, l.name,
-		classifiedAt, l.customerID)
+		classifiedAt, classification, l.customerID)
 	require.NoError(t, err)
 }
 
 // CreateBulk saves more lines than one insert can bind, in batches of one transaction, scoped to the tenant and
-// environment in ctx: a duplicate in the last batch saves none of them. An archived line cannot be updated.
+// environment in ctx: a duplicate in the last batch saves none of them. Every column is written and an unset source
+// keeps its default. An archived line cannot be updated.
 func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	f := pinnedFixture(t)
 	t.Cleanup(func() {
@@ -92,8 +95,21 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	require.True(t, ierr.IsAlreadyExists(err), "err: %v", err)
 	require.Zero(t, count(), "a duplicate in the last batch rolls back the earlier batches")
 
+	classifiedAt := f.asOf.Truncate(time.Microsecond)
+	split := &types.BankTransactionSplit{Lines: []types.BankTransactionSplitLine{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, UnappliedAmount: decimal.Zero}
+	lines[1].Source, lines[1].Classification, lines[1].ClassifiedAt = "", types.MatchClassificationExactMatch, &classifiedAt
+	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), split, "reopened"
 	require.NoError(t, repo.CreateBulk(f.ctx, lines))
 	require.Equal(t, len(lines), count())
+	saved, err := repo.Get(f.ctx, lines[1].ID)
+	require.NoError(t, err)
+	require.Equal(t, types.BankTransactionSourceStatementUpload, saved.Source, "an unset source keeps the default")
+	require.Equal(t, types.MatchClassificationExactMatch, saved.Classification)
+	require.True(t, classifiedAt.Equal(lo.FromPtr(saved.ClassifiedAt)))
+	require.Equal(t, "cust_1", lo.FromPtr(saved.CustomerID))
+	require.Equal(t, "reopened", saved.ReconciliationReason)
+	require.Len(t, saved.Split.Lines, 1)
+	require.Equal(t, "inv_1", saved.Split.Lines[0].InvoiceID)
 
 	_, err = f.client.Writer(f.ctx).ExecContext(f.ctx, `UPDATE bank_transactions SET status = 'archived' WHERE id = $1`, lines[0].ID)
 	require.NoError(t, err)
@@ -135,6 +151,11 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 	require.Equal(t, 3, files[1].Lines)
 	require.Equal(t, 2, files[1].Pending)
 
+	files, total, err = repo.ListImports(f.ctx, nil)
+	require.NoError(t, err, "no filter reads the default page")
+	require.Equal(t, 2, total)
+	require.Len(t, files, 2)
+
 	page, total, err := repo.ListImports(f.ctx, &types.QueryFilter{Limit: lo.ToPtr(1), Offset: lo.ToPtr(1)})
 	require.NoError(t, err)
 	require.Equal(t, 2, total)
@@ -149,7 +170,7 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 		require.NoError(t, err, name)
 		require.Equal(t, tc.want, total, name)
 		require.Len(t, lines, tc.want, name)
-		// The fixture writes no source column, as rows written before it existed: they read back as statement_upload.
+		// The fixture writes no source column, as rows written before it existed: they read back as STATEMENT_UPLOAD.
 		require.Equal(t, types.BankTransactionSourceStatementUpload, lines[0].Source, name)
 	}
 
@@ -172,6 +193,15 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 	oldest, _, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(1), Sort: lo.ToPtr("received_at"), Order: lo.ToPtr("asc")}})
 	require.NoError(t, err)
 	require.Equal(t, "btxn_a1_"+f.run, oldest[0].ID, "sorted oldest first, the id breaking ties")
+	newest, _, err := repo.ListPage(f.ctx, &types.TransactionFilter{QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(1), Sort: lo.ToPtr("created_at")}})
+	require.NoError(t, err)
+	require.Equal(t, "btxn_b2_"+f.run, newest[0].ID, "any other sort is newest received first, the id breaking ties")
+
+	for file, want := range map[string]int{fileA: 0, fileB: 2} {
+		unclassified, err := repo.List(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: lo.ToPtr(file), Unclassified: true})
+		require.NoError(t, err)
+		require.Len(t, unclassified, want, "unclassified lines of %s", file)
+	}
 
 	summary, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), FileSHA256: []string{fileA}})
 	require.NoError(t, err)
@@ -187,12 +217,47 @@ func TestBankTransactionRepositoryStatementFiles(t *testing.T) {
 	require.Equal(t, []string{"usd"}, summary.AvailableCurrencies, "the file filter still applies; only currency is dropped")
 	require.True(t, summary.UnmatchedCash["usd"].Equal(decimal.NewFromInt(20)), "the two pending usd lines of file A")
 	require.True(t, summary.MatchedInRange["usd"].Equal(decimal.NewFromInt(10)))
+	all, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Currency: "EUR"})
+	require.NoError(t, err)
+	require.Equal(t, 1, all.Counts[types.PaymentViewAll])
+	require.Equal(t, []string{"eur", "usd"}, all.AvailableCurrencies, "a currency filter still lists every currency")
+	unfiltered, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	require.NoError(t, err)
+	require.Equal(t, []string{"eur", "usd"}, unfiltered.AvailableCurrencies, "without one, the groups are the currencies")
 
 	progress, err := repo.ImportProgress(f.ctx, fileA)
 	require.NoError(t, err)
 	require.Equal(t, "first.csv", progress.FileName)
 	require.Equal(t, 3, progress.Total)
-	require.Equal(t, 3, progress.Matched, "the confirmed line and the two classified pending ones")
+	require.Equal(t, 3, progress.Classified, "the confirmed line and the two classified pending ones")
+	require.Equal(t, map[types.MatchClassification]int{types.MatchClassificationExactMatch: 2}, progress.Classifications, "the pending lines only")
+	empty, err := repo.ImportProgress(f.ctx, "no_such_file")
+	require.NoError(t, err)
+	require.Zero(t, empty.Total)
+}
+
+// The matched total is what confirmed lines applied to invoices: 1,100 received against a 1,000 invoice matches 1,000
+// and leaves 100 unapplied.
+func TestBankTransactionSummaryMatchedLeavesOutUnapplied(t *testing.T) {
+	f := pinnedFixture(t)
+	t.Cleanup(func() {
+		_, err := f.client.Writer(context.Background()).ExecContext(context.Background(),
+			"DELETE FROM bank_transactions WHERE tenant_id = $1", types.GetTenantID(f.ctx))
+		require.NoError(t, err)
+	})
+	repo := entrepo.NewBankTransactionRepository(f.client, logger.NewNoopLogger())
+	_, err := f.client.Writer(f.ctx).ExecContext(f.ctx, `INSERT INTO bank_transactions (id, tenant_id, environment_id, status, created_at, updated_at,
+		idempotency_key, file_sha256, file_name, amount, currency, value_date, reconciliation_status, split)
+		VALUES ($1,$2,$3,'published',now(),now(),$4,'over','over.csv',1100,'inr',now(),'CONFIRMED',$5::jsonb),
+		       ($6,$2,$3,'published',now(),now(),$7,'over','over.csv',500,'inr',now(),'CONFIRMED',NULL)`,
+		"btxn_over_"+f.run, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "key_over_"+f.run,
+		`{"lines":[{"invoice_id":"inv_over","amount":"1000"}],"unapplied_amount":"100"}`,
+		"btxn_nosplit_"+f.run, "key_nosplit_"+f.run)
+	require.NoError(t, err)
+
+	summary, err := repo.Summary(f.ctx, &types.TransactionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	require.NoError(t, err)
+	require.Equal(t, "1500", summary.MatchedInRange["inr"].String(), "1,000 of the 1,100 line and the whole 500 line with no split")
 }
 
 // Search matches a line by its customer's name, an invoice number in its split and its amount written with a symbol and
@@ -234,9 +299,9 @@ func TestTransactionSearch(t *testing.T) {
 		VALUES ($1,$2,$3,'published',now(),now(),$4,'srch','srch.csv',5000000,'inr',now(),'PENDING','NEFT CR',$5,$6::jsonb),
 		       ($7,$2,$3,'published',now(),now(),$8,'srch','srch.csv',123,'inr',now(),'PENDING','NEFT CR',$9,NULL),
 		       ($10,$2,$3,'published',now(),now(),$11,'srch','srch.csv',50685.60,'inr',now(),'PENDING','IMPS CR',NULL,NULL),
-		       ($12,$2,$3,'published',now(),now(),$13,'srch','srch.csv',7,'inr',now(),'CONFIRMED','RTGS CR',NULL,'{"lines":null,"written_off_amount":"7"}'::jsonb)`,
+		       ($12,$2,$3,'published',now(),now(),$13,'srch','srch.csv',7,'inr',now(),'CONFIRMED','RTGS CR',NULL,'{"lines":null,"unapplied_amount":"7"}'::jsonb)`,
 		lineID, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "key_"+lineID, customerID,
-		`{"lines":[{"invoice_id":"inv_srch_`+f.run+`","amount":"5000000"}],"written_off_amount":"0"}`,
+		`{"lines":[{"invoice_id":"inv_srch_`+f.run+`","amount":"5000000"}],"unapplied_amount":"0"}`,
 		hiddenLine, "key_"+hiddenLine, hiddenID, "btxn_srch_paise_"+f.run, "key_btxn_srch_paise_"+f.run,
 		"btxn_srch_writeoff_"+f.run, "key_btxn_srch_writeoff_"+f.run)
 	require.NoError(t, err)
@@ -246,7 +311,7 @@ func TestTransactionSearch(t *testing.T) {
 		want int
 	}{
 		"customer name":              {q: "squirrelly", want: 1},
-		"split invoice number":       {q: "test-sq-" + f.run, want: 1}, // past a written-off split stored with "lines": null
+		"split invoice number":       {q: "test-sq-" + f.run, want: 1}, // past an unapplied split stored with "lines": null
 		"amount, Indian grouping":    {q: "₹50,00,000", want: 1},
 		"amount with a code":         {q: "INR 5000000.00", want: 1},
 		"amount, no grouping":        {q: "50,00,000", want: 1},

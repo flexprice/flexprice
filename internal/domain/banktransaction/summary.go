@@ -12,7 +12,8 @@ type Summary struct {
 	Counts            map[types.PaymentView]int  `json:"counts"`
 	NeedsReviewAmount map[string]decimal.Decimal `json:"needs_review_amount"`
 	UnmatchedCash     map[string]decimal.Decimal `json:"unmatched_cash"`
-	MatchedInRange    map[string]decimal.Decimal `json:"matched_in_range"`
+	// MatchedInRange is what confirmed lines applied to invoices; their unapplied amounts are left out.
+	MatchedInRange map[string]decimal.Decimal `json:"matched_in_range"`
 	// AvailableCurrencies are the currencies under every filter but currency, sorted.
 	AvailableCurrencies []string `json:"available_currencies"`
 	// AutoMatch says, per currency, how the customer payments among the bank lines were matched.
@@ -38,14 +39,14 @@ func (t *MatchTally) Add(amount decimal.Decimal) {
 	t.Amount = t.Amount.Add(amount)
 }
 
-// ImportProgress is how far one statement file's lines got through classification. Matched lines are classified;
-// lines a person already decided count as done.
+// ImportProgress is how far one statement file's lines got through classification. Classified counts the lines
+// classification reached and those a person already decided.
 type ImportProgress struct {
 	FileSHA256      string
 	FileName        string
 	CreatedAt       time.Time
 	Total           int
-	Matched         int
+	Classified      int
 	Classifications map[types.MatchClassification]int
 }
 

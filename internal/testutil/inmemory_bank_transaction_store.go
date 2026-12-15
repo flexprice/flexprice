@@ -72,6 +72,8 @@ func (s *InMemoryBankTransactionStore) CreateBulk(ctx context.Context, lines []*
 	for _, line := range lines {
 		row := copyOf(line)
 		row.TenantID, row.EnvironmentID = types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+		// Like the column's default.
+		row.Source = lo.CoalesceOrEmpty(row.Source, types.BankTransactionSourceStatementUpload)
 		s.rows[line.ID] = row
 	}
 	return nil
@@ -107,7 +109,7 @@ func (s *InMemoryBankTransactionStore) List(ctx context.Context, filter *types.B
 			filter.FileSHA256 != nil && b.FileSHA256 != *filter.FileSHA256,
 			len(filter.IdempotencyKeys) > 0 && !lo.Contains(filter.IdempotencyKeys, b.IdempotencyKey),
 			filter.Currency != "" && !strings.EqualFold(filter.Currency, b.Currency),
-			filter.Unclassified && b.Classification != "",
+			filter.Unclassified && b.ClassifiedAt != nil,
 			filter.CustomerOrUnresolved != "" && b.CustomerID != nil && *b.CustomerID != filter.CustomerOrUnresolved:
 			continue
 		}
@@ -147,10 +149,12 @@ func (s *InMemoryBankTransactionStore) Update(ctx context.Context, line *banktra
 type gridRow struct {
 	id             string
 	amount         decimal.Decimal
+	unapplied      decimal.Decimal
 	currency       string
 	receivedAt     time.Time
 	state          types.BankTransactionStatus
 	classification types.MatchClassification
+	classified     bool
 	fileSHA256     string
 	customerID     string
 	invoiceIDs     []string
@@ -166,9 +170,8 @@ func (s *InMemoryBankTransactionStore) ListPage(ctx context.Context, filter *typ
 	matching := lo.Filter(rows, func(r gridRow, _ int) bool {
 		return filter.View == "" || filter.View == types.PaymentViewAll || r.views[filter.View]
 	})
-	// Like the SQL: only received_at and amount take the requested order; any other sort is newest first.
-	sortable := filter.QueryFilter != nil && (lo.FromPtr(filter.Sort) == "received_at" || lo.FromPtr(filter.Sort) == "amount")
-	asc := sortable && strings.EqualFold(lo.FromPtr(filter.Order), "asc")
+	// Like the SQL: amount sorts by amount, any other sort by received date, newest first unless asc.
+	asc := filter.QueryFilter != nil && filter.GetOrder() == "asc"
 	sort.SliceStable(matching, func(i, j int) bool {
 		a, b := matching[i], matching[j]
 		// Like the SQL: amount then id; the other sorts by received date then id.
@@ -231,7 +234,7 @@ func (s *InMemoryBankTransactionStore) Summary(ctx context.Context, filter *type
 			summary.UnmatchedCash[r.currency] = summary.UnmatchedCash[r.currency].Add(r.amount)
 		}
 		if r.views[types.PaymentViewMatched] {
-			summary.MatchedInRange[r.currency] = summary.MatchedInRange[r.currency].Add(r.amount)
+			summary.MatchedInRange[r.currency] = summary.MatchedInRange[r.currency].Add(r.amount.Sub(r.unapplied))
 		}
 	}
 
@@ -278,7 +281,7 @@ func (s *InMemoryBankTransactionStore) gridRows(ctx context.Context, filter *typ
 			continue
 		}
 		pending := r.state == types.BankTransactionStatusPending
-		processing := pending && r.classification == "" && lo.Contains(filter.ProcessingFiles, r.fileSHA256)
+		processing := pending && !r.classified && lo.Contains(filter.ProcessingFiles, r.fileSHA256)
 		r.views = map[types.PaymentView]bool{
 			types.PaymentViewNeedsReview: pending && !processing,
 			types.PaymentViewMatched:     r.state == types.BankTransactionStatusConfirmed,
@@ -292,14 +295,16 @@ func (s *InMemoryBankTransactionStore) gridRows(ctx context.Context, filter *typ
 func (s *InMemoryBankTransactionStore) gridRow(l *banktransaction.BankTransaction) gridRow {
 	text := []string{l.PayerName, l.Narration}
 	var invoiceIDs []string
+	unapplied := decimal.Zero
 	if l.Split != nil {
+		unapplied = l.Split.UnappliedAmount
 		for _, line := range l.Split.Lines {
 			invoiceIDs = append(invoiceIDs, line.InvoiceID)
 		}
 	}
 	return gridRow{
-		id: l.ID, amount: l.Amount, currency: strings.ToLower(l.Currency), receivedAt: l.ValueDate,
-		state: l.ReconciliationStatus, classification: l.Classification, fileSHA256: l.FileSHA256,
+		id: l.ID, amount: l.Amount, unapplied: unapplied, currency: strings.ToLower(l.Currency), receivedAt: l.ValueDate,
+		state: l.ReconciliationStatus, classification: l.Classification, classified: l.ClassifiedAt != nil, fileSHA256: l.FileSHA256,
 		customerID: lo.FromPtr(l.CustomerID), invoiceIDs: invoiceIDs, text: text,
 	}
 }
@@ -334,6 +339,9 @@ func gridMatches(r gridRow, filter *types.TransactionFilter) bool {
 
 // ListImports groups the visible lines by statement file, newest first import first, as the SQL does.
 func (s *InMemoryBankTransactionStore) ListImports(ctx context.Context, filter *types.QueryFilter) ([]*banktransaction.StatementFile, int, error) {
+	if filter == nil {
+		filter = types.NewDefaultQueryFilter()
+	}
 	lines, err := s.List(ctx, types.NewNoLimitBankTransactionFilter())
 	if err != nil {
 		return nil, 0, err
@@ -390,13 +398,11 @@ func (s *InMemoryBankTransactionStore) ImportProgress(ctx context.Context, fileS
 			progress.CreatedAt, progress.FileName = l.CreatedAt, l.FileName
 		}
 		if !l.IsPending() {
-			progress.Matched++
+			progress.Classified++
 			continue
 		}
 		if l.ClassifiedAt != nil {
-			progress.Matched++
-		}
-		if l.Classification != "" {
+			progress.Classified++
 			progress.Classifications[l.Classification]++
 		}
 	}

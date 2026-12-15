@@ -47,12 +47,16 @@ func TestAliasCreateReplacesAndMoves(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cust_b_"+f.run, found["PAYER-"+f.run])
 	source := func(customerID string) string {
-		items, _, err := repo.List(f.ctx, customerID, 10, 0)
+		items, _, err := repo.List(f.ctx, &types.AliasFilter{QueryFilter: types.NewDefaultQueryFilter(), EntityID: customerID})
 		require.NoError(t, err)
 		require.Len(t, items, 1)
 		return items[0].SourceID
 	}
 	require.Equal(t, "btxn_3", source("cust_b_"+f.run), "the alias moved to the latest line")
+	all, total, err := repo.List(f.ctx, nil)
+	require.NoError(t, err, "no filter reads the default page")
+	require.Equal(t, 1, total, "the other customer's alias is turned off")
+	require.Equal(t, "cust_b_"+f.run, all[0].EntityID)
 }
 
 // Inside a caller's transaction, losing the race for a payer to a concurrent confirmation fails Create, because the
@@ -66,7 +70,7 @@ func TestAliasCreateConflictInCallerTransaction(t *testing.T) {
 	defer func() { _ = other.Rollback() }()
 	_, err = other.ExecContext(f.ctx, `INSERT INTO aliases (id, tenant_id, environment_id, status, created_at, updated_at,
 		entity_id, entity_type, value_normalized, source_type, source_id)
-		VALUES ($1,$2,$3,'published',now(),now(),$4,'customer',$5,'bank_transaction','btxn_first')`,
+		VALUES ($1,$2,$3,'published',now(),now(),$4,'CUSTOMER',$5,'BANK_TRANSACTION','btxn_first')`,
 		"alias_first_"+f.run, types.GetTenantID(f.ctx), types.GetEnvironmentID(f.ctx), "cust_first_"+f.run, value)
 	require.NoError(t, err)
 

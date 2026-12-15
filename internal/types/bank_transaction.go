@@ -9,15 +9,15 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
-// BankTransactionSource is how a bank line reached flexprice. statement_upload covers uploaded statements and lines
+// BankTransactionSource is how a bank line reached flexprice. STATEMENT_UPLOAD covers uploaded statements and lines
 // typed in the upload; bank feeds (plaid) and gateway payouts (stripe, razorpay) would be later values.
 type BankTransactionSource string
 
-const BankTransactionSourceStatementUpload BankTransactionSource = "statement_upload"
+const BankTransactionSourceStatementUpload BankTransactionSource = "STATEMENT_UPLOAD"
 
 func (s BankTransactionSource) Validate() error {
 	if s == "" {
-		return ierr.NewError("bank transaction source is required").WithHint("source is statement_upload").Mark(ierr.ErrValidation)
+		return ierr.NewError("bank transaction source is required").WithHint("source is STATEMENT_UPLOAD").Mark(ierr.ErrValidation)
 	}
 	return validateEnum("source", s, []BankTransactionSource{BankTransactionSourceStatementUpload})
 }
@@ -42,11 +42,11 @@ func (s BankTransactionStatus) Validate() error {
 	return nil
 }
 
-// BankTransactionSplit says where a bank transaction's money goes: amounts to invoices, and the rest written off, which
-// stays on the line not applied. Together they add up to the transaction's amount.
+// BankTransactionSplit says where a bank transaction's money goes: amounts to invoices, and the rest unapplied, which
+// stays on the line. Together they add up to the transaction's amount.
 type BankTransactionSplit struct {
-	Lines            []BankTransactionSplitLine `json:"lines"`
-	WrittenOffAmount decimal.Decimal            `json:"written_off_amount" swaggertype:"string"`
+	Lines           []BankTransactionSplitLine `json:"lines"`
+	UnappliedAmount decimal.Decimal            `json:"unapplied_amount" swaggertype:"string"`
 }
 
 // BankTransactionSplitLine is an amount to one invoice.
@@ -55,9 +55,9 @@ type BankTransactionSplitLine struct {
 	Amount    decimal.Decimal `json:"amount" swaggertype:"string"`
 }
 
-// Total is what the split places: the invoice lines and the write-off.
+// Total is what the split places: the invoice lines and the unapplied amount.
 func (s BankTransactionSplit) Total() decimal.Decimal {
-	total := s.WrittenOffAmount
+	total := s.UnappliedAmount
 	for _, line := range s.Lines {
 		total = total.Add(line.Amount)
 	}
@@ -83,17 +83,17 @@ func (s BankTransactionSplit) Validate(amount decimal.Decimal, currency string) 
 		}
 		seen[line.InvoiceID] = true
 	}
-	if s.WrittenOffAmount.IsNegative() {
-		return ierr.NewError("the write-off amount cannot be negative").WithHint("Use zero for none").Mark(ierr.ErrValidation)
+	if s.UnappliedAmount.IsNegative() {
+		return ierr.NewError("the unapplied amount cannot be negative").WithHint("Use zero for none").Mark(ierr.ErrValidation)
 	}
-	if !s.WrittenOffAmount.Equal(RoundToCurrencyPrecision(s.WrittenOffAmount, currency)) {
-		return ierr.NewErrorf("write-off amount %s has more decimals than %s allows", s.WrittenOffAmount, strings.ToUpper(currency)).
+	if !s.UnappliedAmount.Equal(RoundToCurrencyPrecision(s.UnappliedAmount, currency)) {
+		return ierr.NewErrorf("unapplied amount %s has more decimals than %s allows", s.UnappliedAmount, strings.ToUpper(currency)).
 			WithHintf("Round each amount to %d decimal places", GetCurrencyPrecision(currency)).
 			Mark(ierr.ErrValidation)
 	}
 	if !s.Total().Equal(amount) {
 		return ierr.NewErrorf("the split adds up to %s, the transaction is %s", s.Total(), amount).
-			WithHint("Invoice amounts and the amount written off (left not applied) must add up to the transaction amount").
+			WithHint("Invoice amounts and the unapplied amount must add up to the transaction amount").
 			Mark(ierr.ErrValidation)
 	}
 	return nil

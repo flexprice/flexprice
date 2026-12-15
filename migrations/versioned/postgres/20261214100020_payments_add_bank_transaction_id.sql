@@ -1,6 +1,6 @@
 -- migrate:up
 -- The link from a payment back to the bank line that wrote it. A nullable column with no default only touches the catalog.
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '3s';
 
 DO $$
 BEGIN
@@ -10,7 +10,7 @@ BEGIN
 END $$;
 
 -- migrate:down
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '3s';
 
 DO $$
 BEGIN

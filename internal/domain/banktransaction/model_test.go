@@ -33,6 +33,6 @@ func TestBankTransactionTransitions(t *testing.T) {
 	require.Equal(t, at.Add(time.Hour), line.UpdatedAt)
 
 	line = NewBuilder(line).Confirm("", split, "", at).Build()
-	require.Nil(t, line.CustomerID, "a write-off with no customer stores none")
+	require.Nil(t, line.CustomerID, "an unapplied line with no customer stores none")
 	require.Empty(t, line.ConfirmedBy)
 }

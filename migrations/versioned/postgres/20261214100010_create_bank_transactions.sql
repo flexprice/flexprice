@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS "bank_transactions" (
   "split" jsonb NULL,
   "confirmed_by" varchar(50) NOT NULL DEFAULT '',
   "confirmed_at" timestamptz NULL,
-  "source" varchar(30) NOT NULL DEFAULT 'statement_upload',
+  "source" varchar(30) NOT NULL DEFAULT 'STATEMENT_UPLOAD',
   CONSTRAINT "bank_transactions_pkey" PRIMARY KEY ("id")
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "idx_bank_transaction_tenant_env_idempotency_key" ON "bank_transactions" ("tenant_id", "environment_id", "idempotency_key") WHERE ((status)::text = 'published'::text);

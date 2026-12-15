@@ -63,7 +63,15 @@ func (s *InMemoryAliasStore) Get(ctx context.Context, id string) (*alias.Alias, 
 	return nil, ierr.NewError("not found").WithHint("Alias not found").Mark(ierr.ErrNotFound)
 }
 
-func (s *InMemoryAliasStore) List(ctx context.Context, entityID string, limit, offset int) ([]*alias.Alias, int, error) {
+// List filters and pages like the SQL; it orders newest first whatever the sort.
+func (s *InMemoryAliasStore) List(ctx context.Context, filter *types.AliasFilter) ([]*alias.Alias, int, error) {
+	if filter == nil {
+		filter = types.NewDefaultAliasFilter()
+	}
+	if filter.QueryFilter == nil {
+		filter.QueryFilter = types.NewDefaultQueryFilter()
+	}
+	entityID := filter.EntityID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var active []*alias.Alias
@@ -81,10 +89,10 @@ func (s *InMemoryAliasStore) List(ctx context.Context, entityID string, limit, o
 		return active[i].ID > active[j].ID
 	})
 	total := len(active)
-	if offset >= total {
-		return []*alias.Alias{}, total, nil
+	if !filter.IsUnlimited() {
+		active = lo.Subset(active, filter.GetOffset(), uint(filter.GetLimit()))
 	}
-	return active[offset:min(total, offset+limit)], total, nil
+	return active, total, nil
 }
 
 func (s *InMemoryAliasStore) Delete(ctx context.Context, id string) error {
