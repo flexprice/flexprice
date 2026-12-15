@@ -471,16 +471,30 @@ func (_c *PriceCreate) SetNillableParentPriceID(v *string) *PriceCreate {
 	return _c
 }
 
-// SetMarkupSourcePriceID sets the "markup_source_price_id" field.
-func (_c *PriceCreate) SetMarkupSourcePriceID(v string) *PriceCreate {
-	_c.mutation.SetMarkupSourcePriceID(v)
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (_c *PriceCreate) SetOverriddenPriceID(v string) *PriceCreate {
+	_c.mutation.SetOverriddenPriceID(v)
 	return _c
 }
 
-// SetNillableMarkupSourcePriceID sets the "markup_source_price_id" field if the given value is not nil.
-func (_c *PriceCreate) SetNillableMarkupSourcePriceID(v *string) *PriceCreate {
+// SetNillableOverriddenPriceID sets the "overridden_price_id" field if the given value is not nil.
+func (_c *PriceCreate) SetNillableOverriddenPriceID(v *string) *PriceCreate {
 	if v != nil {
-		_c.SetMarkupSourcePriceID(*v)
+		_c.SetOverriddenPriceID(*v)
+	}
+	return _c
+}
+
+// SetOverrideType sets the "override_type" field.
+func (_c *PriceCreate) SetOverrideType(v types.PriceOverrideType) *PriceCreate {
+	_c.mutation.SetOverrideType(v)
+	return _c
+}
+
+// SetNillableOverrideType sets the "override_type" field if the given value is not nil.
+func (_c *PriceCreate) SetNillableOverrideType(v *types.PriceOverrideType) *PriceCreate {
+	if v != nil {
+		_c.SetOverrideType(*v)
 	}
 	return _c
 }
@@ -799,6 +813,11 @@ func (_c *PriceCreate) check() error {
 			return &ValidationError{Name: "entity_id", err: fmt.Errorf(`ent: validator failed for field "Price.entity_id": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.OverrideType(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "override_type", err: fmt.Errorf(`ent: validator failed for field "Price.override_type": %w`, err)}
+		}
+	}
 	switch _c.driver.Dialect() {
 	case dialect.MySQL, dialect.SQLite:
 		if _, ok := _c.mutation.Sequence(); !ok {
@@ -989,9 +1008,13 @@ func (_c *PriceCreate) createSpec() (*Price, *sqlgraph.CreateSpec) {
 		_spec.SetField(price.FieldParentPriceID, field.TypeString, value)
 		_node.ParentPriceID = &value
 	}
-	if value, ok := _c.mutation.MarkupSourcePriceID(); ok {
-		_spec.SetField(price.FieldMarkupSourcePriceID, field.TypeString, value)
-		_node.MarkupSourcePriceID = &value
+	if value, ok := _c.mutation.OverriddenPriceID(); ok {
+		_spec.SetField(price.FieldOverriddenPriceID, field.TypeString, value)
+		_node.OverriddenPriceID = &value
+	}
+	if value, ok := _c.mutation.OverrideType(); ok {
+		_spec.SetField(price.FieldOverrideType, field.TypeString, value)
+		_node.OverrideType = &value
 	}
 	if value, ok := _c.mutation.StartDate(); ok {
 		_spec.SetField(price.FieldStartDate, field.TypeTime, value)

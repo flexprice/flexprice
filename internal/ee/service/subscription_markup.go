@@ -67,7 +67,8 @@ func buildMarkupPriceRequest(p *dto.PriceResponse, percent decimal.Decimal, subI
 		return nil, err
 	}
 
-	req.MarkupSourcePriceID = p.ID
+	req.OverriddenPriceID = p.ID
+	req.OverrideType = types.PriceOverrideTypeMarkup
 	req.GroupID = p.GroupID
 	req.StartDate = p.StartDate
 	return req, nil
@@ -86,28 +87,6 @@ func createMarkupPrice(ctx context.Context, params ServiceParams, source *dto.Pr
 	}
 
 	return created.ID, nil
-}
-
-// markUpRatelessOverride gives an override of a usage price that sets no rate the marked-up rates of p, so a
-// line overridden only for its bucket size, quantity, tier mode or transform still bills the markup. An
-// override that sets a rate is a hand-typed rate and is kept as given.
-func markUpRatelessOverride(override dto.OverrideLineItemRequest, p *dto.PriceResponse, percent decimal.Decimal) dto.OverrideLineItemRequest {
-	if p.Type != types.PRICE_TYPE_USAGE {
-		return override
-	}
-
-	setsRate := override.Amount != nil || override.PriceUnitAmount != nil || len(override.Tiers) > 0 || len(override.PriceUnitTiers) > 0
-	changesModel := override.BillingModel != "" && override.BillingModel != p.BillingModel
-	if setsRate || changesModel {
-		return override
-	}
-
-	markedUp := markupOverride(p, percent)
-	override.Amount = markedUp.Amount
-	override.Tiers = markedUp.Tiers
-	override.PriceUnitAmount = markedUp.PriceUnitAmount
-	override.PriceUnitTiers = markedUp.PriceUnitTiers
-	return override
 }
 
 // applyMarkup moves every usage line item that still bills a price in pricesByID to a marked-up price of the subscription.

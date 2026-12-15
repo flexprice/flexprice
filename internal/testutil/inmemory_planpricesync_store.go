@@ -318,7 +318,7 @@ func (r *InMemoryPlanPriceSyncStore) terminateEndedLineItems(ctx context.Context
 		copied, isCopy := markupCopies[li.PriceID]
 		isCopy = isCopy && copied.EntityID == li.SubscriptionID
 		if isCopy {
-			planPriceID = copied.MarkupSourcePriceID
+			planPriceID = copied.OverriddenPriceID
 		}
 		pp, ok := priceByID[planPriceID]
 		if !ok || pp.EndDate == nil || pp.Sequence <= syncedSeq {
@@ -640,7 +640,7 @@ func withoutMarkupCopies(subPrices []*price.Price) []*price.Price {
 // hasMarkupCopyOf reports whether the sub already has a marked-up copy made from the plan price.
 func hasMarkupCopyOf(subPrices []*price.Price, planPriceID string) bool {
 	for _, sp := range subPrices {
-		if sp.MarkupSourcePriceID == planPriceID {
+		if sp.OverriddenPriceID == planPriceID {
 			return true
 		}
 	}

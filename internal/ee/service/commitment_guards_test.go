@@ -388,7 +388,7 @@ func (s *CommitmentServiceSuite) TestPlanSync_MarkupSkipsPriceBreakingCommitment
 	s.Require().NoError(err)
 	sources := make([]string, 0, len(copies))
 	for _, c := range copies {
-		sources = append(sources, c.MarkupSourcePriceID)
+		sources = append(sources, c.OverriddenPriceID)
 	}
 	s.Contains(sources, api.ID)
 	s.NotContains(sources, storage.ID)
