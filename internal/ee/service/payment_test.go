@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
@@ -1442,49 +1443,135 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 	}
 }
 
-type writerCheckedPaymentRepo struct {
+// staleCachedPaymentRepo serves staleStatus to reads that do not force the writer,
+// mirroring a poisoned Redis cache entry while Postgres holds the committed status.
+type staleCachedPaymentRepo struct {
 	payment.Repository
+	staleStatus types.PaymentStatus
 	forcedReads []bool
 }
 
-func (r *writerCheckedPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
-	r.forcedReads = append(r.forcedReads, types.ShouldForceWriter(ctx))
-	return r.Repository.Get(ctx, id)
+func (r *staleCachedPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
+	forced := types.ShouldForceWriter(ctx)
+	r.forcedReads = append(r.forcedReads, forced)
+	p, err := r.Repository.Get(ctx, id)
+	if err != nil || forced || r.staleStatus == "" {
+		return p, err
+	}
+	stale := *p
+	stale.PaymentStatus = r.staleStatus
+	return &stale, nil
 }
 
 func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
 	tests := []struct {
-		name   string
-		method types.PaymentMethodType
-		status types.PaymentStatus
-		run    func(ServiceParams, string) error
+		name        string
+		method      types.PaymentMethodType
+		status      types.PaymentStatus
+		staleStatus types.PaymentStatus
+		run         func(ServiceParams, string) error
+		verify      func(string)
 	}{
 		{
-			name:   "UpdatePayment reads uncached from writer",
-			method: types.PaymentMethodTypePaymentLink,
-			status: types.PaymentStatusPending,
+			name:        "UpdatePayment ignores stale INITIATED cache and avoids CAS conflict",
+			method:      types.PaymentMethodTypePaymentLink,
+			status:      types.PaymentStatusPending,
+			staleStatus: types.PaymentStatusInitiated,
 			run: func(params ServiceParams, id string) error {
 				_, err := NewPaymentService(params).UpdatePayment(s.GetContext(), id, dto.UpdatePaymentRequest{
 					PaymentStatus: lo.ToPtr(string(types.PaymentStatusSucceeded)),
 				})
 				return err
 			},
+			verify: func(id string) {
+				got, err := s.GetStores().PaymentRepo.Get(s.GetContext(), id)
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+			},
 		},
 		{
-			name:   "DeletePayment reads uncached from writer",
-			method: types.PaymentMethodTypePaymentLink,
-			status: types.PaymentStatusInitiated,
+			name:        "DeletePayment ignores stale PENDING cache and avoids CAS conflict",
+			method:      types.PaymentMethodTypePaymentLink,
+			status:      types.PaymentStatusInitiated,
+			staleStatus: types.PaymentStatusPending,
 			run: func(params ServiceParams, id string) error {
 				return NewPaymentService(params).DeletePayment(s.GetContext(), id)
 			},
 		},
 		{
-			name:   "ProcessPayment reads uncached from writer",
-			method: types.PaymentMethodTypeOffline,
-			status: types.PaymentStatusPending,
+			name:        "ProcessPayment ignores stale SUCCEEDED cache",
+			method:      types.PaymentMethodTypeOffline,
+			status:      types.PaymentStatusPending,
+			staleStatus: types.PaymentStatusSucceeded,
 			run: func(params ServiceParams, id string) error {
 				_, err := NewPaymentProcessorService(params).ProcessPayment(s.GetContext(), id)
 				return err
+			},
+			verify: func(id string) {
+				got, err := s.GetStores().PaymentRepo.Get(s.GetContext(), id)
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+			},
+		},
+		{
+			name:        "CompleteCheckoutSession settles payment despite stale INITIATED cache",
+			method:      types.PaymentMethodTypePaymentLink,
+			status:      types.PaymentStatusPending,
+			staleStatus: types.PaymentStatusInitiated,
+			run: func(params ServiceParams, id string) error {
+				ctx := s.GetContext()
+				inv := &invoice.Invoice{
+					ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+					CustomerID:      s.testData.customer.ID,
+					InvoiceType:     types.InvoiceTypeOneOff,
+					InvoiceStatus:   types.InvoiceStatusFinalized,
+					PaymentStatus:   types.PaymentStatusPending,
+					Currency:        "usd",
+					AmountDue:       decimal.NewFromInt(100),
+					AmountPaid:      decimal.Zero,
+					AmountRemaining: decimal.NewFromInt(100),
+					BaseModel:       types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+				p, err := s.GetStores().PaymentRepo.Get(ctx, id)
+				s.Require().NoError(err)
+				p.DestinationID = inv.ID
+				s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+
+				sess := &domainCheckout.CheckoutSession{
+					ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION),
+					CustomerID:        s.testData.customer.ID,
+					Action:            types.CheckoutActionPayInvoice,
+					PaymentProvider:   types.CheckoutPaymentProviderStripe,
+					CheckoutStatus:    types.CheckoutStatusPending,
+					CheckoutInvoiceID: &inv.ID,
+					CheckoutPaymentID: &id,
+					Configuration: domainCheckout.ToJSONBCheckoutConfiguration(types.CheckoutConfiguration{
+						PayInvoiceParams: &types.PayInvoiceParams{InvoiceID: inv.ID},
+					}),
+					ExpiresAt: time.Now().Add(time.Hour),
+					BaseModel: types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().CheckoutSessionRepo.Create(ctx, sess))
+
+				err = NewCheckoutSessionService(params).CompleteCheckoutSession(ctx, sess.ID, &types.CheckoutProviderResult{
+					ProviderPaymentIntentID: "pi_stale_cache_repro",
+				})
+				if err != nil {
+					return err
+				}
+				doneSess, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sess.ID)
+				s.Require().NoError(err)
+				s.Equal(types.CheckoutStatusCompleted, doneSess.CheckoutStatus)
+				doneInv, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, doneInv.PaymentStatus)
+				return nil
+			},
+			verify: func(id string) {
+				got, err := s.GetStores().PaymentRepo.Get(s.GetContext(), id)
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
 			},
 		},
 	}
@@ -1492,25 +1579,21 @@ func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			p := s.newMetricsPayment(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT), "", tt.method, tt.status)
-			repo := &writerCheckedPaymentRepo{Repository: s.GetStores().PaymentRepo}
-			params := ServiceParams{
-				Logger:           s.GetLogger(),
-				Config:           s.GetConfig(),
-				DB:               s.GetDB(),
-				PaymentRepo:      repo,
-				InvoiceRepo:      s.GetStores().InvoiceRepo,
-				CustomerRepo:     s.GetStores().CustomerRepo,
-				TenantRepo:       s.GetStores().TenantRepo,
-				EnvironmentRepo:  s.GetStores().EnvironmentRepo,
-				SettingsRepo:     s.GetStores().SettingsRepo,
-				EventPublisher:   s.GetPublisher(),
-				WebhookPublisher: s.GetWebhookPublisher(),
-			}
+			repo := &staleCachedPaymentRepo{Repository: s.GetStores().PaymentRepo, staleStatus: tt.staleStatus}
+			params := s.service.(*paymentService).ServiceParams
+			params.PaymentRepo = repo
+			params.InvoiceLineItemRepo = s.GetStores().InvoiceLineItemRepo
+			params.HostedInvoiceTokenRepo = s.GetStores().HostedInvoiceTokenRepo
+			params.CreditGrantApplicationRepo = s.GetStores().CreditGrantApplicationRepo
+			params.CouponApplicationRepo = s.GetStores().CouponApplicationRepo
+			params.TaxAppliedRepo = s.GetStores().TaxAppliedRepo
+			params.TaxRateRepo = s.GetStores().TaxRateRepo
+			params.TaxAssociationRepo = s.GetStores().TaxAssociationRepo
 
 			s.Require().NoError(tt.run(params, p.ID))
-			s.Require().NotEmpty(repo.forcedReads)
-			for _, forced := range repo.forcedReads {
-				s.True(forced)
+			s.Contains(repo.forcedReads, true)
+			if tt.verify != nil {
+				tt.verify(p.ID)
 			}
 		})
 	}
