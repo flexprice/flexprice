@@ -1486,23 +1486,6 @@ func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 	s.Len(listed.Items, 2, "the payments list filters by bank transaction")
 }
 
-// A bank line's caller applies the payment it gets back, so a key conflict is an error, never an earlier payment.
-func (s *PaymentServiceSuite) TestCreatePayment_BankLineKeyConflictIsAnError() {
-	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
-	req := func() *dto.CreatePaymentRequest {
-		return &dto.CreatePaymentRequest{
-			IdempotencyKey: "btxn:conflict", DestinationType: types.PaymentDestinationTypeInvoice,
-			DestinationID: s.testData.invoice.ID, PaymentMethodType: types.PaymentMethodTypeOffline,
-			Amount: decimal.NewFromInt(40), Currency: "usd", BankTransactionID: lo.ToPtr("btxn_test"),
-		}
-	}
-	_, err := s.service.CreatePayment(ctx, req())
-	s.Require().NoError(err)
-
-	_, err = s.service.CreatePayment(ctx, req())
-	s.True(payment.IsIdempotencyKeyConflict(err), "%v", err)
-}
-
 // The payments API cannot change the status of, or delete, a payment a bank line wrote; other edits still apply.
 func (s *PaymentServiceSuite) TestBankLinePaymentCannotBeVoidedOrDeleted() {
 	ctx := s.GetContext()

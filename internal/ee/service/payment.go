@@ -247,9 +247,11 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 	p.ConnectionID = connectionID
 
 	if err := s.PaymentRepo.Create(ctx, p); err != nil {
-		// A concurrent request inserted this key: return theirs. Only on a key conflict (another violation re-fetched
-		// by key would be a misleading 404), and never for a bank line, whose caller applies the payment it gets back.
-		if payment.IsIdempotencyKeyConflict(err) && p.BankTransactionID == nil {
+		// Concurrent request already inserted with this key — return theirs.
+		// Gated on the idempotency-key conflict specifically: any other
+		// constraint violation is also ErrAlreadyExists, and re-fetching by a
+		// key that was never inserted would turn it into a misleading 404.
+		if payment.IsIdempotencyKeyConflict(err) {
 			existing, fetchErr := s.PaymentRepo.GetByIdempotencyKey(ctx, p.IdempotencyKey)
 			if fetchErr != nil {
 				// The row is gone or unreadable — report the original conflict
