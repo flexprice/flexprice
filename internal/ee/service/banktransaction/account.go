@@ -39,7 +39,8 @@ func (p *statementParser) hasCurrencySymbol(cell, symbol string) bool {
 		return strings.Contains(cell, symbol)
 	}
 	for i := strings.Index(cell, "$"); i >= 0; i = p.nextIndex(cell, "$", i) {
-		before := strings.ToUpper(strings.TrimRightFunc(cell[:i], unicode.IsSpace))
+		// Only the few characters before the "$" can make it another country's dollar ("HK $"), so only they are read.
+		before := strings.ToUpper(strings.TrimRightFunc(cell[max(0, i-8):i], unicode.IsSpace))
 		if before == "" || !unicode.IsLetter(rune(before[len(before)-1])) || strings.HasSuffix(before, "US") {
 			return true
 		}

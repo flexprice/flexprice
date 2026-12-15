@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	cerrors "github.com/cockroachdb/errors"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
@@ -860,10 +861,10 @@ func TestStatementParser_CurrencyPerRow(t *testing.T) {
 	require.Equal(t, []string{"gbp", "inr"}, currencies(rows), "a currency cell wins over a symbol; an ISO code in the amount counts")
 
 	rows = read([]string{"Date", "Narration", "Credit"}, [][]string{{"20/11/2026", "X", "C$ 12.00"}, {"21/11/2026", "X", "12.00"}}, "")
-	for _, row := range rows {
-		require.Equal(t, types.StatementRowStatusUnparseable, row.Status, "another country's dollar is not usd")
-		require.Equal(t, "no currency", row.Error)
-	}
+	require.Equal(t, []types.StatementRowStatus{types.StatementRowStatusUnparseable, types.StatementRowStatusUnparseable},
+		lo.Map(rows, func(r bankline.StatementRow, _ int) types.StatementRowStatus { return r.Status }))
+	require.Equal(t, `unreadable amount "C$ 12.00"`, rows[0].Error, "another country's dollar is not usd")
+	require.Equal(t, "no currency", rows[1].Error)
 }
 
 func TestStatementParser_LegacyAndDisguisedFormats(t *testing.T) {
@@ -947,4 +948,136 @@ func TestStatementParser_CurrencyCode(t *testing.T) {
 	for _, tt := range tests {
 		require.Equal(t, tt.want, p.currencyCode(tt.cell), tt.cell)
 	}
+}
+
+// A huge cell is cut when read, and the narration and currency scans stay linear, so no cell makes reading slow.
+func TestStatementParser_LongCellsReadFast(t *testing.T) {
+	p := &statementParser{}
+	hyphens := strings.Repeat("AB-", 70_000)
+	dollars := strings.Repeat("a $", 70_000)
+	tests := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{"a long cell is cut to the cap", func(t *testing.T) {
+			table, err := p.read("a.csv", []byte("Date,Narration,Credit\n2026-11-20,"+hyphens+",\""+dollars+"\"\n"))
+			require.NoError(t, err)
+			for _, cell := range table.rows[0] {
+				require.LessOrEqual(t, len([]rune(cell)), types.MaxBankStatementCellRunes)
+			}
+		}},
+		{"a long hyphenated narration", func(t *testing.T) { p.keepHyphenatedWords(hyphens) }},
+		{"a long amount of dollar signs", func(t *testing.T) { require.True(t, p.hasCurrencySymbol(dollars+" $5", "$")) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			start := time.Now()
+			tt.run(t)
+			require.Less(t, time.Since(start), time.Second)
+		})
+	}
+}
+
+func TestStatementParser_RefusesMalformedAmounts(t *testing.T) {
+	p := &statementParser{}
+	tests := []struct {
+		text string
+		want string
+	}{
+		{"INR 1,234.00", "1234"},
+		{"$1,200", "1200"},
+		{"US$1,200.50", "1200.5"},
+		{"1,18,000.00 Cr", "118000"},
+		{"Rs. 500", "500"},
+		{"500.00 DR", "-500"},
+		{"12abc", ""},
+		{"1E3", ""},
+		{"1,,234", ""},
+		{"1,234,,567.00", ""},
+		{"C$ 12.00", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.text, func(t *testing.T) {
+			got, err := p.parseAmount(tt.text, '.')
+			if tt.want == "" {
+				require.True(t, ierr.IsValidation(err), "%q read as %s", tt.text, got)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got.String())
+		})
+	}
+}
+
+func TestStatementParser_FingerprintFieldsCannotShift(t *testing.T) {
+	p := &statementParser{}
+	date := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name string
+		a, b bankline.StatementRow
+	}{
+		{"narration into balance", bankline.StatementRow{ValueDate: &date, Amount: "1", Narration: "X|Y", Balance: "1"},
+			bankline.StatementRow{ValueDate: &date, Amount: "1", Narration: "X", Balance: "Y|1"}},
+		{"amount into currency", bankline.StatementRow{ValueDate: &date, Amount: "1|usd", Currency: ""},
+			bankline.StatementRow{ValueDate: &date, Amount: "1", Currency: "usd"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NotEqual(t, p.fingerprintBase("acct", tt.a), p.fingerprintBase("acct", tt.b))
+		})
+	}
+}
+
+func TestStatementParser_OnlyRealDatesVoteOnDateOrder(t *testing.T) {
+	p := &statementParser{}
+	tests := []struct {
+		name          string
+		dates         []string
+		want          types.StatementDateOrder
+		wantAmbiguous bool
+	}{
+		{"a day past the month's end is no date month first", []string{"04/31/2026", "05/06/2026"}, types.StatementDateOrderDayFirst, true},
+		{"30 February is no date day first", []string{"30/02/2026", "05/06/2026"}, types.StatementDateOrderDayFirst, true},
+		{"a real day above 12 still votes", []string{"13/02/2026", "05/06/2026"}, types.StatementDateOrderDayFirst, false},
+		{"a real month-first date still votes", []string{"02/29/2024", "05/06/2026"}, types.StatementDateOrderMonthFirst, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			headers := []string{"Date", "Narration", "Credit"}
+			table := &statementTable{headers: headers, rows: lo.Map(tt.dates, func(d string, _ int) []string { return []string{d, "X", "1.00"} })}
+			order, ambiguous := p.detectDateOrder(table, p.detect(headers))
+			require.Equal(t, tt.want, order)
+			require.Equal(t, tt.wantAmbiguous, ambiguous)
+		})
+	}
+}
+
+func TestStatementParser_EmptyMappingValueBindsNoColumn(t *testing.T) {
+	p := &statementParser{}
+	headers := []string{"Date", "Narration", "Credit", ""}
+	table := &statementTable{headers: headers, rows: [][]string{{"2026-11-20", "WIRE IN HOOLI INC", "1.00", "UNNAMED COLUMN"}}}
+	tests := []struct {
+		name   string
+		column types.StatementColumn
+	}{
+		{"payer", types.StatementColumnPayer},
+		{"reference", types.StatementColumnReference},
+		{"transaction id", types.StatementColumnTxnID},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mapping := types.StatementMapping{types.StatementColumnDate: "Date", types.StatementColumnNarration: "Narration",
+				types.StatementColumnCredit: "Credit", tt.column: ""}
+			require.NoError(t, p.validate(headers, mapping))
+			require.Empty(t, p.columns(table, mapping).cell(table.rows[0], tt.column))
+		})
+	}
+}
+
+func TestStatementParser_RefusesUnknownMappingColumn(t *testing.T) {
+	p := &statementParser{}
+	headers := []string{"Date", "Narration", "Credit"}
+	mapping := types.StatementMapping{types.StatementColumnDate: "Date", types.StatementColumnNarration: "Narration",
+		types.StatementColumnCredit: "Credit", "nickname": "Narration"}
+	require.True(t, ierr.IsValidation(p.validate(headers, mapping)))
 }

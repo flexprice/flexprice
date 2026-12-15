@@ -108,9 +108,6 @@ var (
 // statementMaxAmount is the first amount bank_transactions.amount (numeric(20,8)) cannot hold.
 var statementMaxAmount = decimal.New(1, 12)
 
-// amountExponentPattern is a number written with an exponent, which no bank statement uses.
-var amountExponentPattern = regexp.MustCompile(`\d\s*E\s*[+-]?\d`)
-
 // statementWorkbook is every sheet of an uploaded file as raw cell text (a CSV file has one unnamed sheet).
 type statementWorkbook struct {
 	format statementFormat
@@ -138,6 +135,14 @@ func (p *statementParser) workbook(data []byte) (*statementWorkbook, error) {
 		return nil, err
 	}
 	for _, sheet := range book.sheets {
+		for _, record := range sheet.Records {
+			for i, cell := range record {
+				// A cell is cut to the cap, so no text a bank writes makes reading it slow.
+				if len(cell) > types.MaxBankStatementCellRunes && utf8.RuneCountInString(cell) > types.MaxBankStatementCellRunes {
+					record[i] = string([]rune(cell)[:types.MaxBankStatementCellRunes])
+				}
+			}
+		}
 		if len(sheet.Records) > statementMaxRows {
 			return nil, ierr.NewErrorf("statement has %d rows", len(sheet.Records)).
 				WithHintf("A statement can have up to %d rows; split the file", statementMaxRows).
@@ -642,6 +647,9 @@ func (p *statementParser) checkHeaders(headers []string, mapping types.Statement
 		present[h] = true
 	}
 	for column, header := range mapping {
+		if err := column.Validate(); err != nil {
+			return err
+		}
 		if header != "" && !present[header] {
 			return ierr.NewErrorf("column %q is not in the file", header).
 				WithHintf("The %s column %q is not a header of this file", column, header).
@@ -659,6 +667,10 @@ type statementColumns struct {
 func (p *statementParser) columns(table *statementTable, mapping types.StatementMapping) statementColumns {
 	index := map[types.StatementColumn]int{}
 	for column, header := range mapping {
+		if header == "" {
+			// An optional column left unmapped; an unnamed column of the file is never bound.
+			continue
+		}
 		// The first column with the header, as detection picks it.
 		for i, h := range table.headers {
 			if h == header {
@@ -691,10 +703,14 @@ func (p *statementParser) detectDateOrder(table *statementTable, mapping types.S
 		}
 		first, _ := strconv.Atoi(match[1])
 		second, _ := strconv.Atoi(match[2])
-		readsDayFirst := first >= 1 && first <= 31 && second >= 1 && second <= 12
-		readsMonthFirst := first >= 1 && first <= 12 && second >= 1 && second <= 31
+		year, _ := strconv.Atoi(match[3])
+		// Only a real calendar date votes: 31/04/2026 is no date day first, 02/30/2026 none month first.
+		isDate := func(day, month int) bool {
+			return month >= 1 && month <= 12 && day >= 1 && time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC).Day() == day
+		}
+		readsDayFirst, readsMonthFirst := isDate(first, second), isDate(second, first)
 		if !readsDayFirst && !readsMonthFirst {
-			// A date in neither order (31/13/2026, 32/01/2026) is unreadable either way and says nothing about the order.
+			// A date in neither order (31/13/2026, 31/04/2026) is unreadable either way and says nothing about the order.
 			continue
 		}
 		numeric = true
@@ -811,8 +827,13 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 // fingerprintBase is what makes a row the same transaction when a statement is read again: account, date, amount,
 // currency, the bank's identity for it, narration and balance. account is already an account key.
 func (p *statementParser) fingerprintBase(account string, row bankline.StatementRow) string {
-	return strings.Join([]string{account, row.ValueDate.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
-		p.normalizeText(row.Narration), row.Balance}, "|")
+	var base strings.Builder
+	for _, field := range []string{account, row.ValueDate.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
+		p.normalizeText(row.Narration), row.Balance} {
+		// Each field is length-prefixed, so no field's text can shift into its neighbour ("a|b" + "c" vs "a" + "b|c").
+		base.WriteString(strconv.Itoa(len(field)) + ":" + field + "|")
+	}
+	return base.String()
 }
 
 // fingerprint is the row's external id: its base and which occurrence of that base in the file it is, so two equal
@@ -969,10 +990,15 @@ func (p *statementParser) parseAmount(s string, format rune) (decimal.Decimal, e
 	if strings.HasPrefix(text, "-") || strings.HasSuffix(text, "-") || strings.Contains(text, "-") {
 		negative = true
 	}
-	if amountExponentPattern.MatchString(text) {
-		// "1E3" would otherwise read as 13 once the letter is dropped.
-		return decimal.Zero, ierr.NewErrorf("unreadable amount %q", s).Mark(ierr.ErrValidation)
+	// Only a currency written with the amount may add letters ("INR 1,234.00", "US$1,200", "Rs. 500"); any other
+	// letter ("1E3", "12abc") makes the amount unreadable rather than read without it.
+	for _, word := range strings.FieldsFunc(strings.ReplaceAll(text, "US$", "$"), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if _, alias := currencyAliases[word]; !alias && !p.knownCurrency(word) {
+			return decimal.Zero, ierr.NewErrorf("unreadable amount %q", s).Mark(ierr.ErrValidation)
+		}
 	}
+	// The dot of "Rs." is no decimal mark.
+	text = strings.ReplaceAll(text, "RS.", "RS")
 
 	digits := p.amountDigits(text)
 	if digits == "" || strings.Trim(digits, ".,") == "" {
@@ -1013,7 +1039,8 @@ func (p *statementParser) plainNumber(digits string, separator rune) (string, bo
 	if strings.ContainsAny(fraction, ".,") || fraction == "" && separator != 0 && strings.HasSuffix(digits, string(separator)) {
 		return "", false
 	}
-	groups := strings.FieldsFunc(whole, func(r rune) bool { return r == '.' || r == ',' })
+	// Groups keep their empty ones, so "1,,234" is no number.
+	groups := strings.Split(strings.ReplaceAll(whole, ",", "."), ".")
 	if strings.ContainsAny(whole, ".,") && !p.thousandsGroups(groups) && !(separator == '.' && p.lakhGroups(groups)) {
 		return "", false
 	}
@@ -1104,11 +1131,24 @@ const wordHyphen = '\u2011'
 // a run with a digit in it, which is a reference ("FOODS-MOCK-ND-44").
 func (p *statementParser) keepHyphenatedWords(narration string) string {
 	runes := []rune(narration)
+	// tokenHasDigit[i] says whether the space-separated token holding runes[i] has a digit, worked out once per token.
+	tokenHasDigit := make([]bool, len(runes))
+	for start := 0; start < len(runes); {
+		end, digit := start, false
+		for end < len(runes) && !unicode.IsSpace(runes[end]) {
+			digit = digit || unicode.IsDigit(runes[end])
+			end++
+		}
+		for i := start; i < end; i++ {
+			tokenHasDigit[i] = digit
+		}
+		start = end + 1
+	}
 	for i := 1; i < len(runes)-1; i++ {
 		if runes[i] != '-' || !unicode.IsLetter(runes[i-1]) || !unicode.IsLetter(runes[i+1]) {
 			continue
 		}
-		if strings.IndexFunc(p.tokenAround(runes, i), unicode.IsDigit) >= 0 {
+		if tokenHasDigit[i] {
 			continue
 		}
 		before, after := p.letterRunBefore(runes, i), p.letterRunAfter(runes, i)
@@ -1118,18 +1158,6 @@ func (p *statementParser) keepHyphenatedWords(narration string) string {
 		runes[i] = wordHyphen
 	}
 	return string(runes)
-}
-
-// tokenAround is the text between the spaces on either side of runes[at].
-func (p *statementParser) tokenAround(runes []rune, at int) string {
-	start, end := at, at
-	for start > 0 && !unicode.IsSpace(runes[start-1]) {
-		start--
-	}
-	for end < len(runes) && !unicode.IsSpace(runes[end]) {
-		end++
-	}
-	return string(runes[start:end])
 }
 
 func (p *statementParser) letterRunBefore(runes []rune, at int) string {

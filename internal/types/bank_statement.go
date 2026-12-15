@@ -1,7 +1,15 @@
 package types
 
+import (
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/samber/lo"
+)
+
 // MaxBankStatementBytes caps an uploaded bank statement file.
 const MaxBankStatementBytes = 10 << 20
+
+// MaxBankStatementCellRunes caps a statement cell's text; a longer cell is cut when the file is read.
+const MaxBankStatementCellRunes = 1000
 
 // StatementRowStatus says what reading a statement row found.
 type StatementRowStatus string
@@ -19,6 +27,17 @@ const (
 	StatementDateOrderDayFirst   StatementDateOrder = "day_first"
 	StatementDateOrderMonthFirst StatementDateOrder = "month_first"
 )
+
+func (o StatementDateOrder) Validate() error {
+	allowed := []StatementDateOrder{StatementDateOrderDayFirst, StatementDateOrderMonthFirst}
+	if !lo.Contains(allowed, o) {
+		return ierr.NewErrorf("unknown date order %q", o).
+			WithHint("date_order is day_first or month_first").
+			WithReportableDetails(map[string]any{"allowed": allowed}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
 
 // BankAccountSource says where a statement's bank account was read from.
 type BankAccountSource string
@@ -48,6 +67,21 @@ const (
 	StatementColumnPayerAccount StatementColumn = "payer_account"
 	StatementColumnAccount      StatementColumn = "account"
 )
+
+func (c StatementColumn) Validate() error {
+	allowed := []StatementColumn{
+		StatementColumnDate, StatementColumnNarration, StatementColumnCredit, StatementColumnDebit, StatementColumnAmount,
+		StatementColumnReference, StatementColumnBalance, StatementColumnCurrency, StatementColumnTxnID,
+		StatementColumnPayer, StatementColumnDrCr, StatementColumnPayerAccount, StatementColumnAccount,
+	}
+	if !lo.Contains(allowed, c) {
+		return ierr.NewErrorf("unknown statement column %q", c).
+			WithHint("Map the file's headers to known statement columns").
+			WithReportableDetails(map[string]any{"allowed": allowed}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
 
 // StatementMapping maps statement columns (by header) to fields.
 type StatementMapping map[StatementColumn]string
