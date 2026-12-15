@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
-# Every path an AGENTS.md names must exist, so the map agents navigate by
-# cannot drift from the tree. Covered forms: backticked repo paths, brace
-# groups such as `internal/ee/service/{admin,revenue}/`, bare filenames
-# (resolved against the document's directory, then anywhere in the tree),
-# and relative Markdown links (resolved against the document's directory only).
+# Every path an AGENTS.md or a skill's SKILL.md names must exist, so the map
+# agents navigate by cannot drift from the tree. Covered forms: backticked repo
+# paths, brace groups such as `internal/ee/service/{admin,revenue}/`, bare
+# filenames (resolved against the document's directory, then anywhere in the
+# tree), and relative Markdown links (resolved against the document's directory
+# only). A skill is also picked by its frontmatter, so that must name the skill
+# after its directory and carry a description.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-top_dirs='cmd|internal|ent|docs|tools|scripts|api|migrations|\.github|\.agents|\.claude|\.cursor|integration-testing-suite'
-file_exts='go|md|mdc|sql|yaml|yml|json|sh|toml|mod|sum|local|example'
+agent_docs() {
+  git ls-files '*AGENTS.md' 'AGENTS.md' '.agents/skills/*/SKILL.md'
+}
+
+# Every tracked top-level directory, so a reference under any of them is
+# checked and a new directory needs no edit here.
+top_dirs=$(git ls-files | awk -F/ 'NF > 1 { print $1 }' | sort -u | sed 's/\./\\./g' | paste -sd '|' -)
+# Every extension a tracked file has, so a bare `name.ext` of any kind the
+# repository uses is checked.
+file_exts=$(git ls-files | sed -nE 's/.*\.([A-Za-z0-9]+)$/\1/p' | grep -vE '^[0-9]+$' | sort -u | paste -sd '|' -)
 
 # expand_braces prints every combination of the {a,b} groups in a path, or the
 # path itself when it has none.
@@ -33,7 +43,7 @@ candidates() {
   { grep -oE '`('"$top_dirs"')/[A-Za-z0-9_.{},/*-]*`' "$doc" || true; } | tr -d '`' | sed 's/^/path\t/'
   { grep -oE '`\.?[A-Za-z0-9_-]+\.('"$file_exts"')`' "$doc" || true; } | tr -d '`' | sed 's/^/path\t/'
   # The character class has no colon, so http:// and https:// links never match.
-  { grep -oE '\]\([A-Za-z0-9_./#-]+\)' "$doc" || true; } | sed -E 's/^\]\(//; s/\)$//; s/#.*$//' | grep -v '^$' | sed 's/^/link\t/' || true
+  { grep -oE '\]\([A-Za-z0-9_./#-]+( "[^"]*")?\)' "$doc" || true; } | sed -E 's/^\]\(//; s/( "[^"]*")?\)$//; s/#.*$//' | grep -v '^$' | sed 's/^/link\t/' || true
 }
 
 # resolves is true when the reference names something in the tree. A link is
@@ -63,10 +73,74 @@ missing_paths() {
         resolves "$kind" "$doc_dir" "$expanded" || echo "$doc: \`$path\` does not exist"
       done
     done
-  done < <(git ls-files '*AGENTS.md' 'AGENTS.md')
+  done < <(agent_docs)
 }
 
-missing="$(missing_paths)"
+# frontmatter_of prints the lines between the opening and closing `---` of a
+# skill file, or nothing when either fence is missing. One awk pass over the
+# file: under pipefail, a reader that quits early (grep -q, sed q) can close
+# the pipe before its writer finishes and fail a valid file.
+frontmatter_of() {
+  awk 'NR == 1 { if ($0 != "---") exit; next }
+       /^---$/ { closed = 1; exit }
+       { lines[++n] = $0 }
+       END { if (closed) for (i = 1; i <= n; i++) print lines[i] }' "$1"
+}
+
+# field_of prints the value of a top-level frontmatter key: the text inside
+# its double or single quotes when quoted, the indented lines that follow a
+# block indicator (`|`, `>-`) joined with spaces, otherwise the plain scalar
+# with any trailing ` # comment` removed. Empty when the key is absent or has
+# no value.
+field_of() {
+  printf '%s\n' "$1" | awk -v key="$2" -v sq="'" -v dq='"' '
+    block {
+      if ($0 ~ /^[ \t]*$/) next
+      if ($0 ~ /^[ \t]+[^ \t]/) {
+        sub(/^[ \t]+/, "")
+        sub(/[ \t]+$/, "")
+        value = value (value == "" ? "" : " ") $0
+        next
+      }
+      block = 0
+    }
+    found || index($0, key ":") != 1 { next }
+    {
+      found = 1
+      value = substr($0, length(key) + 2)
+      sub(/^[ \t]+/, "", value)
+      quote = substr(value, 1, 1)
+      if (quote == dq || quote == sq) {
+        value = substr(value, 2)
+        close_at = index(value, quote)
+        if (close_at) value = substr(value, 1, close_at - 1)
+      } else if (value ~ /^[|>][-+0-9]*([ \t]+#.*)?$/) {
+        value = ""
+        block = 1
+      } else {
+        sub(/(^|[ \t]+)#.*$/, "", value)
+      }
+      sub(/[ \t]+$/, "", value)
+    }
+    END { if (found) print value }'
+}
+
+bad_skill_frontmatter() {
+  local skill dir name frontmatter
+  while IFS= read -r skill; do
+    dir=$(basename "$(dirname "$skill")")
+    frontmatter=$(frontmatter_of "$skill")
+    if [ -z "$frontmatter" ]; then
+      echo "$skill: no frontmatter; a skill starts with --- name: ... description: ... --- on its own lines"
+      continue
+    fi
+    name=$(field_of "$frontmatter" name)
+    [ "$name" = "$dir" ] || echo "$skill: frontmatter name \`$name\` is not the directory name \`$dir\`"
+    [ -n "$(field_of "$frontmatter" description)" ] || echo "$skill: frontmatter has no description"
+  done < <(git ls-files '.agents/skills/*/SKILL.md')
+}
+
+missing="$(missing_paths; bad_skill_frontmatter)"
 if [ -n "$missing" ]; then
   echo "$missing"
   echo "Fix the path or the document; agents follow these literally."

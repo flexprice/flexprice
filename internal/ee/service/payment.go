@@ -581,6 +581,13 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 		// API would accept any status for any payment, including settling one
 		// without the gateway ever being involved.
 		target := types.PaymentStatus(*req.PaymentStatus)
+		// The line and the invoice it paid would no longer agree.
+		if target == types.PaymentStatusVoided && p.BankTransactionID != nil {
+			return nil, ierr.NewError("this payment came from a bank line").
+				WithHint("This payment came from a confirmed bank line and cannot be voided here").
+				WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
+				Mark(ierr.ErrVersionConflict)
+		}
 		if err := p.PaymentStatus.ValidateTransitionTo(target); err != nil {
 			return nil, err
 		}
@@ -963,7 +970,6 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 	if err != nil {
 		return err // Repository already using ierr
 	}
-
 	// Payments that represent settled money movement must not be deletable:
 	// deleting one removes it from reconciliation views while the money it
 	// records still moved. Void or refund such a payment instead, which keeps
@@ -1177,7 +1183,7 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 
 	if newStatus == types.PaymentStatusSucceeded && p.DestinationType == types.PaymentDestinationTypeInvoice {
 		invoiceSvc := NewInvoiceService(s.ServiceParams)
-		if err := invoiceSvc.ReconcilePaymentStatus(ctx, p.DestinationID, types.PaymentStatusSucceeded, &p.Amount); err != nil {
+		if err := invoiceSvc.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: p.DestinationID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &p.Amount}); err != nil {
 			s.Logger.Error(ctx, "failed to reconcile invoice after gateway sync",
 				"payment_id", p.ID, "invoice_id", p.DestinationID, "error", err)
 		}

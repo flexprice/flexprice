@@ -9,7 +9,6 @@ synced_at: 2026-06-09T00:00:00Z
 # API Layer — v1 Handlers
 
 > HTTP only. No business logic. Parse → validate → delegate → respond.
-> Critique / improvement ideas → `.context/findings/api-v1.md`.
 
 ## Purpose
 Gin HTTP handlers: deserialize requests, validate input, call service layer, serialize responses. Nothing else.

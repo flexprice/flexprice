@@ -1,6 +1,7 @@
 <!--
 Title: conventional commit in plain language, e.g. "fix(wallet): compute balance changes from the locked row".
 One problem per PR. Read AGENTS.md "Pull requests" before opening.
+Run the self-review skill before opening and before every push; say under Verification what it found.
 -->
 
 ## Problem
@@ -13,8 +14,13 @@ One problem per PR. Read AGENTS.md "Pull requests" before opening.
 
 ## Verification
 
-<!-- What you ran and what you saw for the changed behaviour: the focused tests, `make lint-ci`,
-a local-stack walk-through, a staging run. "Tests pass" alone is not verification. State what you could not check. -->
+<!-- What you ran and what you saw for the changed behaviour: the focused tests, `make check-changed`,
+a local-stack walk-through, a staging run. Mark each claim measured (you observed it) or inferred
+(you reasoned to it). "Tests pass" alone is not verification. State what you could not check. -->
+
+## Tradeoffs
+
+<!-- Only the alternatives you rejected that a reviewer would otherwise ask about, one line each. Delete the section if none. -->
 
 ## Follow-ups
 

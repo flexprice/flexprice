@@ -3145,12 +3145,8 @@ func (s *subscriptionService) GetUsageBySubscription(ctx context.Context, req *d
 			ExternalCustomerIDs: externalCustomerIDs,
 			StartTime:           lineItem.GetPeriodStart(usageStartTime),
 			EndTime:             lineItem.GetPeriodEnd(usageEndTime),
-			Filters:             make(map[string][]string),
 		}
-
-		for _, filter := range meter.Filters {
-			usageRequest.Filters[filter.Key] = filter.Values
-		}
+		usageRequest.Filters = usageRequest.Meter.InclusionFilters()
 		meterUsageRequests = append(meterUsageRequests, usageRequest)
 	}
 
@@ -5520,9 +5516,10 @@ func (s *subscriptionService) createAddonAttachParams(
 	// so anchoring the proration at requestedStart alone would price a window the addon is not live for.
 	// e.g. attach Jan 10 with a price starting Jan 15 → prorate from Jan 15.
 	// A backdated start is charged from the current period start: closed periods are never billed.
-	prorationEffectiveDate := lo.Reduce(lineItems, func(acc time.Time, li *subscription.SubscriptionLineItem, _ int) time.Time {
-		return lo.Ternary(li.StartDate.After(acc), li.StartDate, acc)
-	}, types.LatestOf(addonRequestedStart, sub.CurrentPeriodStart))
+	prorationEffectiveDate := types.LatestOf(addonRequestedStart, sub.CurrentPeriodStart)
+	for _, li := range lineItems {
+		prorationEffectiveDate = types.LatestOf(li.StartDate, prorationEffectiveDate)
+	}
 
 	// Ensure subscription-level and line-item-level commitments don't conflict
 	originalLineItems := sub.LineItems

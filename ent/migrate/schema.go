@@ -196,6 +196,38 @@ var (
 			},
 		},
 	}
+	// AliasesColumns holds the columns for the "aliases" table.
+	AliasesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "entity_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "entity_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "value_normalized", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "source_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "source_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+	}
+	// AliasesTable holds the schema information for the "aliases" table.
+	AliasesTable = &schema.Table{
+		Name:       "aliases",
+		Columns:    AliasesColumns,
+		PrimaryKey: []*schema.Column{AliasesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_alias_tenant_env_entity_type_value",
+				Unique:  true,
+				Columns: []*schema.Column{AliasesColumns[1], AliasesColumns[7], AliasesColumns[9], AliasesColumns[10]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((status)::text = 'published'::text)",
+				},
+			},
+		},
+	}
 	// AnalyticsViewsColumns holds the columns for the "analytics_views" table.
 	AnalyticsViewsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -261,6 +293,61 @@ var (
 				Name:    "idx_auth_created_at",
 				Unique:  false,
 				Columns: []*schema.Column{AuthsColumns[5]},
+			},
+		},
+	}
+	// BankTransactionsColumns holds the columns for the "bank_transactions" table.
+	BankTransactionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "status", Type: field.TypeString, Default: "published", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "created_by", Type: field.TypeString, Nullable: true},
+		{Name: "updated_by", Type: field.TypeString, Nullable: true},
+		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "idempotency_key", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "file_sha256", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(64)"}},
+		{Name: "file_name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "amount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
+		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
+		{Name: "value_date", Type: field.TypeTime},
+		{Name: "narration", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "payer_name", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "source", Type: field.TypeString, Default: "statement_upload", SchemaType: map[string]string{"postgres": "varchar(30)"}},
+		{Name: "reconciliation_status", Type: field.TypeString, Default: "pending", SchemaType: map[string]string{"postgres": "varchar(20)"}},
+		{Name: "reconciliation_reason", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "classification", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(30)"}},
+		{Name: "classified_at", Type: field.TypeTime, Nullable: true},
+		{Name: "suggestions", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "customer_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "split", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "confirmed_by", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "confirmed_at", Type: field.TypeTime, Nullable: true},
+	}
+	// BankTransactionsTable holds the schema information for the "bank_transactions" table.
+	BankTransactionsTable = &schema.Table{
+		Name:       "bank_transactions",
+		Columns:    BankTransactionsColumns,
+		PrimaryKey: []*schema.Column{BankTransactionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "idx_bank_transaction_tenant_env_idempotency_key",
+				Unique:  true,
+				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[8]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "((status)::text = 'published'::text)",
+				},
+			},
+			{
+				Name:    "idx_bank_transaction_tenant_env_file_sha256",
+				Unique:  false,
+				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[9]},
+			},
+			{
+				Name:    "idx_bank_transaction_tenant_env_status_value_date",
+				Unique:  false,
+				Columns: []*schema.Column{BankTransactionsColumns[1], BankTransactionsColumns[7], BankTransactionsColumns[17], BankTransactionsColumns[13]},
 			},
 		},
 	}
@@ -2430,6 +2517,7 @@ var (
 		{Name: "payment_method_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "payment_gateway", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "gateway_payment_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
+		{Name: "bank_transaction_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "gateway_tracking_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "gateway_metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "amount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
@@ -2454,12 +2542,12 @@ var (
 			{
 				Name:    "idx_tenant_destination_status",
 				Unique:  false,
-				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[9], PaymentsColumns[10], PaymentsColumns[19], PaymentsColumns[2]},
+				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[9], PaymentsColumns[10], PaymentsColumns[20], PaymentsColumns[2]},
 			},
 			{
 				Name:    "idx_tenant_payment_method_status",
 				Unique:  false,
-				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[11], PaymentsColumns[12], PaymentsColumns[19], PaymentsColumns[2]},
+				Columns: []*schema.Column{PaymentsColumns[1], PaymentsColumns[7], PaymentsColumns[11], PaymentsColumns[12], PaymentsColumns[20], PaymentsColumns[2]},
 			},
 			{
 				Name:    "idx_tenant_gateway_payment",
@@ -2472,7 +2560,7 @@ var (
 			{
 				Name:    "idx_in_flight_gateway_payments",
 				Unique:  false,
-				Columns: []*schema.Column{PaymentsColumns[13], PaymentsColumns[19]},
+				Columns: []*schema.Column{PaymentsColumns[13], PaymentsColumns[20]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(((status)::text = 'published'::text) AND ((payment_status)::text = ANY (ARRAY[('PENDING'::character varying)::text, ('PROCESSING'::character varying)::text])))",
 				},
@@ -4027,8 +4115,10 @@ var (
 		AddonAssociationsTable,
 		AlertLogsTable,
 		AlertSettingsTable,
+		AliasesTable,
 		AnalyticsViewsTable,
 		AuthsTable,
+		BankTransactionsTable,
 		BillingEntitiesTable,
 		BillingInstalmentsTable,
 		BillingSequencesTable,
@@ -4105,6 +4195,9 @@ var (
 )
 
 func init() {
+	AliasesTable.Annotation = &entsql.Annotation{
+		Table: "aliases",
+	}
 	CostsheetsTable.ForeignKeys[0].RefTable = PricesTable
 	CouponApplicationsTable.ForeignKeys[0].RefTable = CouponsTable
 	CouponApplicationsTable.ForeignKeys[1].RefTable = InvoicesTable

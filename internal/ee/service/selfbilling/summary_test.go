@@ -74,11 +74,13 @@ func TestSummary_ReconcilesTenantStatus(t *testing.T) {
 			fc := newFakeClient()
 			s, d := newTestService(fc)
 			seedTenant(t, d, "t1", tt.current)
+			sub := &remoteSubscription{
+				id:     "sub1",
+				status: tt.subStatus,
+			}
+			fc.subs["us:t1"] = sub
 			fc.summaries["us:t1"] = &remoteSummary{
-				subscription: &remoteSubscription{
-					id:     "sub1",
-					status: tt.subStatus,
-				},
+				subscription: sub,
 			}
 
 			got, err := s.Summary(tenantCtx("t1"), "t1")

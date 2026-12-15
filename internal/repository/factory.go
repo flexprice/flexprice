@@ -10,8 +10,10 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/addonpricesync"
 	"github.com/flexprice/flexprice/internal/domain/alert"
 	"github.com/flexprice/flexprice/internal/domain/alertlogs"
+	"github.com/flexprice/flexprice/internal/domain/alias"
 	domainAnalytics "github.com/flexprice/flexprice/internal/domain/analytics"
 	"github.com/flexprice/flexprice/internal/domain/auth"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/checkout"
@@ -228,6 +230,14 @@ func NewPaymentRepository(p RepositoryParams) payment.Repository {
 
 func NewPaymentMethodRepository(p RepositoryParams) paymentmethod.Repository {
 	return entRepo.NewPaymentMethodRepository(p.EntClient, p.Logger, p.RedisCache)
+}
+
+func NewBankTransactionRepository(p RepositoryParams) banktransaction.Repository {
+	return entRepo.NewBankTransactionRepository(p.EntClient, p.Logger)
+}
+
+func NewAliasRepository(p RepositoryParams) alias.Repository {
+	return entRepo.NewAliasRepository(p.EntClient, p.Logger)
 }
 
 func NewRefundRepository(p RepositoryParams) refund.Repository {

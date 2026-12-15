@@ -51,6 +51,10 @@ type Filter struct {
 	// Values are the possible values for the filter to be considered for the meter
 	// For ex "model_name" could have values "o1-mini", "gpt-4o" etc
 	Values []string `json:"values"`
+
+	// Exclude skips this meter when the property matches any listed value.
+	// Missing properties pass exclusions. By default, every filter must match.
+	Exclude bool `json:"exclude,omitempty"`
 }
 
 type Aggregation struct {
@@ -98,8 +102,9 @@ func FromEnt(e *ent.Meter) *Meter {
 	filters := make([]Filter, len(e.Filters))
 	for i, f := range e.Filters {
 		filters[i] = Filter{
-			Key:    f.Key,
-			Values: f.Values,
+			Key:     f.Key,
+			Values:  f.Values,
+			Exclude: f.Exclude,
 		}
 	}
 
@@ -149,8 +154,9 @@ func (m *Meter) ToEntFilters() []schema.MeterFilter {
 	filters := make([]schema.MeterFilter, len(m.Filters))
 	for i, f := range m.Filters {
 		filters[i] = schema.MeterFilter{
-			Key:    f.Key,
-			Values: f.Values,
+			Key:     f.Key,
+			Values:  f.Values,
+			Exclude: f.Exclude,
 		}
 	}
 	return filters
@@ -274,19 +280,27 @@ func (m *Meter) Validate() error {
 	}
 
 	for _, filter := range m.Filters {
-		if filter.Key == "" {
-			return ierr.NewError("filter key cannot be empty").
-				WithHint("Please provide a key for each filter").
-				Mark(ierr.ErrValidation)
+		if err := filter.Validate(); err != nil {
+			return err
 		}
-		if len(filter.Values) == 0 {
-			return ierr.NewError("filter values cannot be empty").
-				WithHint("Please provide at least one value for each filter").
-				WithReportableDetails(map[string]interface{}{
-					"filter_key": filter.Key,
-				}).
-				Mark(ierr.ErrValidation)
-		}
+	}
+	return nil
+}
+
+// Validate checks that a meter filter specifies a property and at least one value.
+func (filter Filter) Validate() error {
+	if filter.Key == "" {
+		return ierr.NewError("filter key cannot be empty").
+			WithHint("Please provide a key for each filter").
+			Mark(ierr.ErrValidation)
+	}
+	if len(filter.Values) == 0 {
+		return ierr.NewError("filter values cannot be empty").
+			WithHint("Please provide at least one value for each filter").
+			WithReportableDetails(map[string]interface{}{
+				"filter_key": filter.Key,
+			}).
+			Mark(ierr.ErrValidation)
 	}
 	return nil
 }
@@ -330,13 +344,32 @@ func NewMeter(name string, tenantID, createdBy string) *Meter {
 	}
 }
 
-func (m *Meter) ToFilterMap() map[string][]string {
-	if len(m.Filters) == 0 {
-		return nil
-	}
-	filters := make(map[string][]string, len(m.Filters))
+// InclusionFilters returns the positive property constraints for raw usage queries.
+func (m *Meter) InclusionFilters() map[string][]string {
+	var included map[string][]string
 	for _, f := range m.Filters {
-		filters[f.Key] = f.Values
+		if f.Exclude {
+			continue
+		}
+		if included == nil {
+			included = make(map[string][]string)
+		}
+		included[f.Key] = f.Values
 	}
-	return filters
+	return included
+}
+
+// ExclusionFilters combines values because one exclusion match is sufficient.
+func (m *Meter) ExclusionFilters() map[string][]string {
+	var excluded map[string][]string
+	for _, f := range m.Filters {
+		if !f.Exclude {
+			continue
+		}
+		if excluded == nil {
+			excluded = make(map[string][]string)
+		}
+		excluded[f.Key] = append(excluded[f.Key], f.Values...)
+	}
+	return excluded
 }

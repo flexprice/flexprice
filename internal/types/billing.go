@@ -61,6 +61,11 @@ func (r InvoiceReferencePoint) String() string {
 	return string(r)
 }
 
+// IsPreview reports whether billing reads stored grant usage without refreshing it.
+func (r InvoiceReferencePoint) IsPreview() bool {
+	return r == ReferencePointPreview || r == ReferencePointInternalPreview || r == ReferencePointRevenueFacts
+}
+
 func (r InvoiceReferencePoint) Validate() error {
 	allowedValues := []InvoiceReferencePoint{
 		ReferencePointPeriodStart,

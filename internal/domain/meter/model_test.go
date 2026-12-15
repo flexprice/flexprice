@@ -3,9 +3,12 @@ package meter
 import (
 	"testing"
 
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+
+	"github.com/flexprice/flexprice/ent"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/shopspring/decimal"
 )
 
 func validBase() *Meter {
@@ -102,4 +105,18 @@ func TestMeter_Validate_FieldOnlyStillWorks(t *testing.T) {
 	if err := m.Validate(); err != nil {
 		t.Fatalf("plain field-based SUM meter should validate, got %v", err)
 	}
+}
+
+func TestMeterFilterRoundTrip(t *testing.T) {
+	m := validBase()
+	m.Filters = []Filter{
+		{Key: "plan", Values: []string{"pro", "trial"}},
+		{Key: "plan", Values: []string{"trial"}, Exclude: true},
+	}
+	stored := &ent.Meter{Filters: m.ToEntFilters()}
+	restored := FromEnt(stored)
+	require.Equal(t, m.Filters, restored.Filters)
+	require.Equal(t, map[string][]string{"plan": {"pro", "trial"}}, restored.InclusionFilters())
+	restored.Filters = append(restored.Filters, Filter{Key: "plan", Values: []string{"staff"}, Exclude: true})
+	require.Equal(t, map[string][]string{"plan": {"trial", "staff"}}, restored.ExclusionFilters())
 }

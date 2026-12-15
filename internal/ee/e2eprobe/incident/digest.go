@@ -4,23 +4,26 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // digestSections is the order the digest lists open incidents in, most urgent first.
 var digestSections = []struct {
 	kind    IncidentKind
+	emoji   string
 	heading string
 }{
-	{KindFailure, "Failing"},
-	{KindInfra, "API errors"},
-	{KindSetup, "Setup needed"},
-	{KindCoverage, "No coverage"},
+	{KindFailure, ":rotating_light:", "Failing"},
+	{KindInfra, ":fire:", "API errors"},
+	{KindSetup, ":wrench:", "Setup needed"},
+	{KindCoverage, ":mag:", "No coverage"},
 }
 
 // FormatDigest renders the startup report and the periodic summary for Slack
-// and the log: totals, open incidents by severity, skipping bindings with
-// their reasons. Setup and coverage incidents appear nowhere else, so it
-// names every outstanding need.
+// and the log: totals, open incidents by severity, and how many bindings skip
+// per scenario. Setup and coverage incidents appear nowhere else, so it names
+// every outstanding need; a skip's reason is on the dashboard, and a skip that
+// outlasts its allowance is listed here as a coverage incident.
 func FormatDigest(d Digest, id Identity) string {
 	var b strings.Builder
 	if d.Startup {
@@ -62,28 +65,65 @@ func FormatDigest(d Digest, id Identity) string {
 		if len(open) == 0 {
 			continue
 		}
-		b.WriteString(fmt.Sprintf("\n%s (%d)", section.heading, len(open)))
+		b.WriteString(fmt.Sprintf("\n%s *%s (%d)*", section.emoji, section.heading, len(open)))
 		for _, inc := range open {
-			b.WriteString(fmt.Sprintf("\n• %s · open %s · %d runs", inc.Key, humanDuration(d.GeneratedAt.Sub(inc.OpenedAt)), inc.Runs))
-			needs := inc.Verdict.Mismatches
-			if inc.Kind != KindSetup || len(needs) == 0 {
-				b.WriteString(" · " + inc.Summary)
-				if inc.WaitingOn != "" {
-					b.WriteString(" · waiting on: " + inc.WaitingOn)
-				}
-				continue
-			}
-			for _, need := range needs {
-				b.WriteString("\n  - " + need)
-			}
+			writeOpenIncident(&b, inc, d.GeneratedAt.Sub(inc.OpenedAt))
 		}
 	}
-	b.WriteString(fmt.Sprintf("\nSkipping (%d)", len(skipping)))
-	for _, st := range skipping {
-		b.WriteString(fmt.Sprintf("\n• %s · %s · %s", st.Key, humanDuration(d.GeneratedAt.Sub(st.SkippingSince)), st.Last.Reason))
+	if len(skipping) > 0 {
+		b.WriteString(fmt.Sprintf("\n:fast_forward: *Skipping (%d)* · %s", len(skipping), skippingByScenario(skipping)))
 	}
 	if line := id.Line(); line != "" {
 		b.WriteString("\n" + line)
 	}
 	return b.String()
+}
+
+// writeOpenIncident is one bullet: the binding, how long it has been open,
+// then the failing step and what it found, or every need of a setup incident.
+func writeOpenIncident(b *strings.Builder, inc Incident, openFor time.Duration) {
+	b.WriteString(fmt.Sprintf("\n• *%s* · open %s · %d runs", inc.Key, humanDuration(openFor), inc.Runs))
+	needs := inc.Verdict.Mismatches
+	if inc.Kind == KindSetup && len(needs) > 0 {
+		for _, need := range needs {
+			b.WriteString("\n  - " + need)
+		}
+		return
+	}
+	b.WriteString(" · " + stepInCode(inc.Summary, inc.Verdict.Step))
+	if inc.WaitingOn != "" {
+		b.WriteString(" · waiting on: " + inc.WaitingOn)
+	}
+}
+
+// stepInCode sets the step that leads a summary in code, so the error name
+// stands out from the sentence that explains it.
+func stepInCode(summary, step string) string {
+	rest, ok := strings.CutPrefix(summary, step+": ")
+	if step == "" || !ok {
+		return summary
+	}
+	return "`" + step + "` " + rest
+}
+
+// skippingByScenario counts the skipping bindings per scenario, in the order
+// the scenarios first appear.
+func skippingByScenario(skipping []BindingState) string {
+	counts := make(map[string]int, len(skipping))
+	var scenarios []string
+	for _, st := range skipping {
+		if counts[st.Key.Scenario] == 0 {
+			scenarios = append(scenarios, st.Key.Scenario)
+		}
+		counts[st.Key.Scenario]++
+	}
+	parts := make([]string, 0, len(scenarios))
+	for _, name := range scenarios {
+		if counts[name] == 1 {
+			parts = append(parts, name)
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s ×%d", name, counts[name]))
+	}
+	return strings.Join(parts, " · ")
 }

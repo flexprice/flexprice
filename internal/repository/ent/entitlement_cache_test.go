@@ -157,8 +157,6 @@ func TestEntitlementRepository_EntityCacheIsScopedByTenantAndEnvironment(t *test
 	require.Nil(t, repo.getEntityCache(otherEnv, types.ENTITLEMENT_ENTITY_TYPE_PLAN, "plan-1"))
 }
 
-// Only entity types in cachedEntityTypes may be cached: everything else has no
-// key, so it can never be written and therefore never go stale.
 func TestEntitlementRepository_UncacheableEntityTypesAreNotCached(t *testing.T) {
 	repo, redis := newEntitlementCacheTestRepo()
 	ctx := entitlementCacheTestContext()

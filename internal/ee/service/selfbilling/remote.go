@@ -218,11 +218,18 @@ func (c *remoteClient) EndTrials(ctx context.Context, extID string) error {
 	return nil
 }
 
-// ActivateTrial ends a trialing subscription immediately on its current plan without a checkout.
+// ActivateTrial ends a trialing subscription immediately on its current plan without a checkout and marks it active.
+// Trials use allow_incomplete, so ending one without a payment method on file leaves it incomplete until updated.
 func (c *remoteClient) ActivateTrial(ctx context.Context, subscriptionID string) error {
 	_, err := c.sdk.Subscriptions.ExecuteSubscriptionModify(ctx, subscriptionID, sdktypes.ExecuteSubscriptionModifyRequest{
 		Type:           sdktypes.SubscriptionModifyTypeTrialEnd,
 		TrialEndParams: &sdktypes.SubModifyTrialEndRequest{Action: sdktypes.TrialEndActionImmediate},
+	})
+	if err != nil {
+		return cloudErr(err)
+	}
+	_, err = c.sdk.Subscriptions.UpdateSubscription(ctx, subscriptionID, sdktypes.UpdateSubscriptionRequest{
+		Status: lo.ToPtr(sdktypes.SubscriptionStatusActive),
 	})
 	return cloudErr(err)
 }

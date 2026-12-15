@@ -147,6 +147,45 @@ jobs:
       - name: GCE render and defaults guard
         run: ./internal/ee/infrastructure/helm/scripts/validate-gce-render.sh
 
+      - name: helm lint (flexprice-ui front)
+        run: |
+          helm lint internal/ee/infrastructure/helm/flexprice-ui \
+            --set ref=0123456789abcdef0123456789abcdef01234567 \
+            --set bucket=example-ui \
+            --set awsRegion=us-east-1 \
+            --set source=front
+
+      - name: helm lint (flexprice-ui portal)
+        run: |
+          helm lint internal/ee/infrastructure/helm/flexprice-ui \
+            --set ref=0123456789abcdef0123456789abcdef01234567 \
+            --set bucket=example-ui \
+            --set awsRegion=us-east-1 \
+            --set source=portal \
+            --set gitToken.existingSecret=ui-git
+
+      - name: helm template + kubeconform (flexprice-ui front)
+        run: |
+          helm template flexprice-ui internal/ee/infrastructure/helm/flexprice-ui \
+            --set ref=0123456789abcdef0123456789abcdef01234567 \
+            --set bucket=example-ui \
+            --set awsRegion=us-east-1 \
+            --set source=front \
+            | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
+
+      - name: helm template + kubeconform (flexprice-ui portal)
+        run: |
+          helm template flexprice-ui internal/ee/infrastructure/helm/flexprice-ui \
+            --set ref=0123456789abcdef0123456789abcdef01234567 \
+            --set bucket=example-ui \
+            --set awsRegion=us-east-1 \
+            --set source=portal \
+            --set gitToken.existingSecret=ui-git \
+            | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
+
+      - name: flexprice-ui chart tests
+        run: bash internal/ee/infrastructure/helm/flexprice-ui/tests/ui.test.sh
+
   install-dry-run-kind:
     name: helm install --dry-run on kind
     runs-on: ubuntu-latest

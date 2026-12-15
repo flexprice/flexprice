@@ -2737,8 +2737,8 @@ func (s *meterUsageService) ConvertToBillingCharges(
 
 		if lu.Meter != nil {
 			charge.MeterDisplayName = lu.Meter.Name
-			for _, filter := range lu.Meter.Filters {
-				charge.FilterValues[filter.Key] = filter.Values
+			for key, values := range lu.Meter.InclusionFilters() {
+				charge.FilterValues[key] = values
 			}
 		}
 
@@ -3051,10 +3051,7 @@ func allocateBilledPeriods(data *AnalyticsData, groups []*events.DetailedUsageAn
 
 	// Billed usage adds up across windows for sums, counts and any bucketed price. Other aggregations' points don't, so a
 	// group using the line in a period weighs its range usage.
-	additive := bucket != "" || lo.Contains(
-		[]types.AggregationType{types.AggregationSum, types.AggregationCount, types.AggregationSumWithMultiplier},
-		groups[0].AggregationType,
-	)
+	additive := bucket != "" || groups[0].AggregationType.AdditiveAcrossWindows()
 	for i, bp := range periods {
 		// A point counts toward the period holding the middle of its window, so windows cut on other edges or in another
 		// timezone still land on the period they mostly cover. The first and last periods take the points beyond them.
@@ -3377,12 +3374,14 @@ func (s *meterUsageService) collectLineItemCharges(
 	billingAnchor *time.Time,
 	end time.Time,
 ) (map[string]*dto.SubscriptionUsageByMetersResponse, error) {
-	groupsByLine := lo.GroupBy(
-		lo.Filter(usage.LineItemUsages, func(group *LineItemMeterUsage, _ int) bool {
-			return group.LineItem != nil && group.Price != nil && group.Meter != nil
-		}),
-		func(group *LineItemMeterUsage) string { return group.LineItem.ID },
-	)
+	groupsByLine := make(map[string][]*LineItemMeterUsage)
+	for _, group := range usage.LineItemUsages {
+		if group.LineItem == nil || group.Price == nil || group.Meter == nil {
+			continue
+		}
+		lineID := group.LineItem.ID
+		groupsByLine[lineID] = append(groupsByLine[lineID], group)
+	}
 
 	chargesByLine := make(map[string]*dto.SubscriptionUsageByMetersResponse, len(groupsByLine))
 	var linesToFetch []*subscription.SubscriptionLineItem

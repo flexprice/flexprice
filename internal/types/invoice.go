@@ -326,6 +326,25 @@ const (
 	InvoiceBillingReasonSubscriptionRenewal InvoiceBillingReason = "SUBSCRIPTION_RENEWAL"
 )
 
+// PaymentRenewalReasons groups invoices reported as renewal payments.
+var PaymentRenewalReasons = []InvoiceBillingReason{
+	InvoiceBillingReasonSubscriptionCycle,
+	InvoiceBillingReasonAutoInvoiceThreshold,
+}
+
+// PaymentNewSubscriptionReasons groups invoices reported as new subscription payments.
+var PaymentNewSubscriptionReasons = []InvoiceBillingReason{
+	InvoiceBillingReasonSubscriptionCreate,
+	InvoiceBillingReasonSubscriptionTrialStart,
+	InvoiceBillingReasonSubscriptionTrialEnd,
+}
+
+// PaymentUpgradeReasons groups invoices reported as upgrade payments.
+var PaymentUpgradeReasons = []InvoiceBillingReason{
+	InvoiceBillingReasonSubscriptionUpdate,
+	InvoiceBillingReasonProration,
+}
+
 func (r InvoiceBillingReason) String() string {
 	return string(r)
 }

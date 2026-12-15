@@ -220,6 +220,7 @@ func (h *AddonHandler) DeleteAddon(c *gin.Context) {
 // @ID queryAddon
 // @Description Use when listing or searching addons (e.g. catalog or subscription builder). Returns a paginated list; supports filtering and sorting.
 // @Tags Addons
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

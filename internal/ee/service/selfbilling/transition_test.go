@@ -83,7 +83,9 @@ func TestUpdateTenantStatus_ActiveUnlocksProduction(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s, d := newTestService(newFakeClient())
+			fc := newFakeClient()
+			fc.subs["us:t1"] = activeSub
+			s, d := newTestService(fc)
 			seedTenant(t, d, "t1", tt.from)
 			ctx := tenantCtx("t1")
 			if tt.prodLimit > 0 {
@@ -137,7 +139,9 @@ func (r *racingEnvStore) CountByType(ctx context.Context, envType types.Environm
 }
 
 func TestUpdateTenantStatus_EnvCreationRaceTreatedAsDone(t *testing.T) {
-	s, d := newTestService(newFakeClient())
+	fc := newFakeClient()
+	fc.subs["us:t1"] = activeSub
+	s, d := newTestService(fc)
 	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
 	racing := &racingEnvStore{InMemoryEnvironmentStore: d.envs}
 	s.EnvironmentRepo = racing
@@ -158,16 +162,100 @@ func TestUpdateTenantStatus_EnvCreationRaceTreatedAsDone(t *testing.T) {
 }
 
 func TestUpdateTenantStatus_NotActiveLeavesProductionLocked(t *testing.T) {
-	s, d := newTestService(newFakeClient())
+	fc := newFakeClient()
+	sub := &remoteSubscription{id: "sub_us:t1", status: types.SubscriptionStatusIncomplete}
+	fc.subs["us:t1"] = sub
+	s, d := newTestService(fc)
 	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
 	tn, err := d.tenants.GetByID(context.Background(), "t1")
 	require.NoError(t, err)
 
-	status, err := s.updateTenantStatus(tenantCtx("t1"), tn, &remoteSubscription{id: "sub_us:t1", status: types.SubscriptionStatusIncomplete})
+	status, err := s.updateTenantStatus(tenantCtx("t1"), tn, sub)
 	require.NoError(t, err)
 
 	assert.Equal(t, types.TenantInternalStatusSuspended, status)
 	assert.Equal(t, 0, productionEnvs(t, d, "t1"))
+}
+
+// staleGetByIDTenantStore returns a cached snapshot from GetByID while GetForUpdate reads the latest store row,
+// mirroring another pod whose L1 cache still holds pre-activation status after admin activated the tenant.
+type staleGetByIDTenantStore struct {
+	*testutil.InMemoryTenantStore
+	cached *tenant.Tenant
+}
+
+func (s *staleGetByIDTenantStore) GetByID(_ context.Context, _ string) (*tenant.Tenant, error) {
+	return s.cached, nil
+}
+
+func TestUpdateTenantStatus_StaleReadNeverSuspendsActiveTenant(t *testing.T) {
+	fc := newFakeClient()
+	s, d := newTestService(fc)
+	sink := newAlertSink(t, s)
+	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
+	stale := &tenant.Tenant{
+		ID:             "t1",
+		Name:           "t1",
+		Status:         types.StatusPublished,
+		InternalStatus: types.TenantInternalStatusTrialing,
+	}
+	s.TenantRepo = &staleGetByIDTenantStore{InMemoryTenantStore: d.tenants, cached: stale}
+	fc.summaries["us:t1"] = &remoteSummary{
+		subscription: &remoteSubscription{id: "sub_us:t1", status: types.SubscriptionStatusIncomplete},
+	}
+
+	got, err := s.Summary(tenantCtx("t1"), "t1")
+	require.NoError(t, err)
+	assert.Equal(t, types.TenantInternalStatusActive, got.Status)
+
+	stored, err := d.tenants.GetForUpdate(context.Background(), "t1")
+	require.NoError(t, err)
+	assert.Equal(t, types.TenantInternalStatusActive, stored.InternalStatus)
+	assert.Empty(t, sink.waitFor(t, 0))
+}
+
+func TestUpdateTenantStatus_StaleRemoteReadNeverOverridesAdminTransition(t *testing.T) {
+	tests := []struct {
+		name      string
+		committed types.TenantInternalStatus
+		staleSub  *remoteSubscription
+		latestSub *remoteSubscription
+	}{
+		{
+			name:      "restarted_trial_not_suspended_by_stale_cancelled",
+			committed: types.TenantInternalStatusTrialing,
+			staleSub:  &remoteSubscription{id: "sub_old", status: types.SubscriptionStatusCancelled},
+			latestSub: &remoteSubscription{id: "sub_new", status: types.SubscriptionStatusTrialing},
+		},
+		{
+			name:      "admin_suspension_not_reactivated_by_stale_active",
+			committed: types.TenantInternalStatusSuspended,
+			staleSub:  &remoteSubscription{id: "sub_old", status: types.SubscriptionStatusActive},
+			latestSub: &remoteSubscription{id: "sub_old", status: types.SubscriptionStatusCancelled},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fc := newFakeClient()
+			fc.subs["us:t1"] = tt.latestSub
+			s, d := newTestService(fc)
+			sink := newAlertSink(t, s)
+			seedTenant(t, d, "t1", tt.committed)
+
+			tn, err := d.tenants.GetByID(context.Background(), "t1")
+			require.NoError(t, err)
+
+			status, err := s.updateTenantStatus(tenantCtx("t1"), tn, tt.staleSub)
+			require.NoError(t, err)
+			assert.Equal(t, tt.committed, status)
+
+			stored, err := d.tenants.GetForUpdate(context.Background(), "t1")
+			require.NoError(t, err)
+			assert.Equal(t, tt.committed, stored.InternalStatus)
+			assert.Empty(t, fc.trialsEnded)
+			assert.Empty(t, sink.waitFor(t, 0))
+		})
+	}
 }
 
 func TestUpdateTenantStatus_Alerts(t *testing.T) {
@@ -200,7 +288,9 @@ func TestUpdateTenantStatus_Alerts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s, d := newTestService(newFakeClient())
+			fc := newFakeClient()
+			fc.subs["us:t1"] = tt.sub
+			s, d := newTestService(fc)
 			sink := newAlertSink(t, s)
 			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
 				ID:             "t1",
