@@ -17,9 +17,9 @@ import (
 
 // BankTransactionSuggestionService suggests the customer and the split of pending bank lines.
 type BankTransactionSuggestionService interface {
-	// Classify suggests a customer and a split for each pending, unclassified line among lineIDs and saves them with
-	// a classification. Lines a person already gave a customer or split, or that were classified meanwhile, are
-	// skipped, so a retry is safe.
+	// Classify suggests a customer and a split for each pending, unclassified line among lineIDs and saves them as the
+	// line's suggestions, with a classification. It never sets the line's customer or split: a person confirms those.
+	// Lines classified meanwhile are skipped, so a retry is safe.
 	Classify(ctx context.Context, lineIDs []string) error
 }
 
@@ -37,11 +37,13 @@ func NewBankTransactionSuggestionService(
 	return &bankTransactionSuggestionService{ServiceParams: params, customers: customers, invoices: invoices}
 }
 
-// lineSuggestion is what Classify saves on one line.
+// lineSuggestion is what Classify saves on one line. customerID is the picked customer, whose invoices the split is
+// suggested over.
 type lineSuggestion struct {
 	classification types.MatchClassification
-	customerID     *string
-	split          *types.BankTransactionSplit
+	customerID     string
+	customer       *types.Suggestion
+	invoice        *types.Suggestion
 }
 
 func (s *bankTransactionSuggestionService) Classify(ctx context.Context, lineIDs []string) error {
@@ -57,7 +59,6 @@ func (s *bankTransactionSuggestionService) Classify(ctx context.Context, lineIDs
 	if err != nil {
 		return err
 	}
-	lines = lo.Filter(lines, func(line *bankline.BankTransaction, _ int) bool { return s.untouched(line) })
 	if len(lines) == 0 {
 		return nil
 	}
@@ -78,10 +79,10 @@ func (s *bankTransactionSuggestionService) Classify(ctx context.Context, lineIDs
 			if err != nil {
 				return err
 			}
-			if !current.IsPending() || current.ClassifiedAt != nil || !s.untouched(current) {
+			if !current.IsPending() || current.ClassifiedAt != nil {
 				return nil
 			}
-			return s.BankTransactionRepo.Update(ctx, bankline.NewBuilder(current).Classify(r.classification, r.customerID, r.split, now).Build())
+			return s.BankTransactionRepo.Update(ctx, bankline.NewBuilder(current).Classify(r.classification, now, r.customer, r.invoice).Build())
 		})
 		if err != nil {
 			return err
@@ -124,10 +125,11 @@ func (s *bankTransactionSuggestionService) suggestCustomers(ctx context.Context,
 		if c == nil {
 			continue
 		}
+		r.customer = sug
 		best := lo.FindOrElse(c.Candidates, nil, func(cand *types.CustomerCandidate) bool { return cand.CustomerID == c.GetBestCustomerID() })
 		switch {
 		case best != nil && best.Evidence != nil && (best.Evidence.Source == types.SuggestionSourceRules || best.Evidence.Confidence >= s.Config.CustomerMatch.ExistingThreshold):
-			r.customerID = lo.ToPtr(best.CustomerID)
+			r.customerID = best.CustomerID
 		case len(c.Candidates) > 0:
 			r.classification = types.MatchClassificationCustomerUnclear
 		}
@@ -141,7 +143,7 @@ func (s *bankTransactionSuggestionService) suggestInvoices(ctx context.Context, 
 	paid := []*bankline.BankTransaction{}
 	items := []*invoicesuggestion.InvoiceQuery{}
 	for _, line := range lines {
-		customerID := lo.FromPtr(suggested[line.ID].customerID)
+		customerID := suggested[line.ID].customerID
 		if customerID == "" {
 			continue
 		}
@@ -171,41 +173,38 @@ func (s *bankTransactionSuggestionService) suggestInvoices(ctx context.Context, 
 			continue
 		}
 		r := suggested[paid[i].ID]
-		r.classification, r.split = s.classify(inv, items[i].Invoices)
+		r.classification = s.classify(inv, items[i].Invoices)
+		r.invoice = sug
 	}
 	return nil
 }
 
-// classify names what the split does with the payment; a suggestion with no invoices saves no split.
-func (s *bankTransactionSuggestionService) classify(sug *types.InvoiceSuggestion, invoices []*invoicesuggestion.InvoiceRecord) (types.MatchClassification, *types.BankTransactionSplit) {
+// classify names what the suggested split does with the payment.
+func (s *bankTransactionSuggestionService) classify(sug *types.InvoiceSuggestion, invoices []*invoicesuggestion.InvoiceRecord) types.MatchClassification {
 	signals := sug.Evidence.Signals
 	if len(sug.Invoices) == 0 {
 		switch {
 		case lo.Contains(signals, invoicesuggestion.SignalCurrencyMismatch):
-			return types.MatchClassificationCurrencyMismatch, nil
+			return types.MatchClassificationCurrencyMismatch
 		case lo.Contains(signals, invoicesuggestion.SignalAmbiguous):
-			return types.MatchClassificationAmbiguousMatch, nil
+			return types.MatchClassificationAmbiguousMatch
 		default:
-			return types.MatchClassificationNoMatchingInvoice, nil
+			return types.MatchClassificationNoMatchingInvoice
 		}
 	}
 
-	split := &types.BankTransactionSplit{UnappliedAmount: sug.UnappliedAmount}
-	for _, c := range sug.Invoices {
-		split.Lines = append(split.Lines, types.BankTransactionSplitLine{InvoiceID: c.InvoiceID, Amount: c.Amount})
-	}
 	remaining := lo.SliceToMap(invoices, func(inv *invoicesuggestion.InvoiceRecord) (string, decimal.Decimal) { return inv.ID, inv.Remaining })
 	switch {
 	case sug.UnappliedAmount.IsPositive():
-		return types.MatchClassificationOverpayment, split
+		return types.MatchClassificationOverpayment
 	case lo.SomeBy(sug.Invoices, func(c *types.InvoiceCandidate) bool { return c.Amount.LessThan(remaining[c.InvoiceID]) }):
-		return types.MatchClassificationPartialPayment, split
+		return types.MatchClassificationPartialPayment
 	case lo.Contains(signals, invoicesuggestion.SignalDigitsReference):
-		return types.MatchClassificationLikelyMatch, split
+		return types.MatchClassificationLikelyMatch
 	case len(sug.Invoices) == 1:
-		return types.MatchClassificationExactMatch, split
+		return types.MatchClassificationExactMatch
 	default:
-		return types.MatchClassificationMultipleInvoices, split
+		return types.MatchClassificationMultipleInvoices
 	}
 }
 
@@ -232,9 +231,4 @@ func (s *bankTransactionSuggestionService) openInvoices(ctx context.Context, cus
 		})
 	}
 	return records, nil
-}
-
-// untouched reports a line no person has given a customer or a split yet.
-func (s *bankTransactionSuggestionService) untouched(line *bankline.BankTransaction) bool {
-	return line.CustomerID == nil && line.Split == nil
 }

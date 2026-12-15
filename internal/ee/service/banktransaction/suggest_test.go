@@ -170,24 +170,32 @@ func (s *SuggestSuite) TestClassify() {
 		s.Require().NoError(err)
 		s.Equal(tt.classification, got.Classification, tt.line.ID)
 		s.NotNil(got.ClassifiedAt, tt.line.ID)
-		s.Equal(tt.customerID, lo.FromPtr(got.CustomerID), tt.line.ID)
-		if tt.split == nil {
-			s.Nil(got.Split, tt.line.ID)
+		s.Nil(got.CustomerID, "a suggestion never sets the line's customer: %s", tt.line.ID)
+		s.Nil(got.Split, "a suggestion never sets the line's split: %s", tt.line.ID)
+		invoice := suggestionOf(got, types.SuggestionTypeInvoice).GetInvoice()
+		if tt.customerID == "" {
+			s.Nil(invoice, tt.line.ID)
 			continue
 		}
-		s.Require().NotNil(got.Split, tt.line.ID)
-		s.Equal(tt.split, lo.SliceToMap(got.Split.Lines, func(l types.BankTransactionSplitLine) (string, int64) { return l.InvoiceID, l.Amount.IntPart() }), tt.line.ID)
-		s.Equal(tt.unapplied, got.Split.UnappliedAmount.IntPart(), tt.line.ID)
+		s.Equal(tt.customerID, suggestionOf(got, types.SuggestionTypeCustomer).GetCustomer().GetBestCustomerID(), tt.line.ID)
+		s.Require().NotNil(invoice, tt.line.ID)
+		if tt.split == nil {
+			s.Empty(invoice.Invoices, tt.line.ID)
+			continue
+		}
+		s.Equal(tt.split, lo.SliceToMap(invoice.Invoices, func(c *types.InvoiceCandidate) (string, int64) { return c.InvoiceID, c.Amount.IntPart() }), tt.line.ID)
+		s.Equal(tt.unapplied, invoice.UnappliedAmount.IntPart(), tt.line.ID)
 	}
 	s.Equal(1, s.customers.calls, "one batch for every line")
 }
 
-// Lines a person already handled, and lines classified before, are left as they are; a retry changes nothing.
+// Lines not pending, and lines classified before, are left as they are; a retry changes nothing.
 func (s *SuggestSuite) TestClassify_LeavesHandledLinesAlone() {
 	ctx := s.GetContext()
 	s.customer("cust_acme", "Acme Corp")
+	before := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	ids := s.lines(
-		&bankline.BankTransaction{ID: "btxn_chosen", PayerName: "ACME CORP", Amount: decimal.NewFromInt(100), CustomerID: lo.ToPtr("cust_other")},
+		&bankline.BankTransaction{ID: "btxn_classified", PayerName: "ACME CORP", Amount: decimal.NewFromInt(100), ClassifiedAt: &before},
 		&bankline.BankTransaction{ID: "btxn_ignored", PayerName: "ACME CORP", Amount: decimal.NewFromInt(100), ReconciliationStatus: types.BankTransactionStatusIgnored},
 		&bankline.BankTransaction{ID: "btxn_new", PayerName: "ACME CORP", Amount: decimal.NewFromInt(100)},
 	)
@@ -197,7 +205,7 @@ func (s *SuggestSuite) TestClassify_LeavesHandledLinesAlone() {
 
 	s.Equal(1, s.customers.calls, "the retry finds nothing left to classify")
 	for id, want := range map[string]types.MatchClassification{
-		"btxn_chosen": "", "btxn_ignored": "", "btxn_new": types.MatchClassificationNoMatchingInvoice,
+		"btxn_classified": "", "btxn_ignored": "", "btxn_new": types.MatchClassificationNoMatchingInvoice,
 	} {
 		got, err := s.GetStores().BankTransactionRepo.Get(ctx, id)
 		s.Require().NoError(err)
@@ -223,5 +231,9 @@ func (s *SuggestSuite) TestClassify_AliasOfAnArchivedCustomerFallsBack() {
 
 	got, err := s.GetStores().BankTransactionRepo.Get(ctx, "btxn_kept")
 	s.Require().NoError(err)
-	s.Equal("cust_kept", lo.FromPtr(got.CustomerID), "the exact name resolves once the alias does not")
+	s.Equal("cust_kept", suggestionOf(got, types.SuggestionTypeCustomer).GetCustomer().GetBestCustomerID(), "the exact name resolves once the alias does not")
+}
+
+func suggestionOf(line *bankline.BankTransaction, t types.SuggestionType) *types.Suggestion {
+	return lo.FindOrElse(line.Suggestions, nil, func(s *types.Suggestion) bool { return s.Type == t })
 }

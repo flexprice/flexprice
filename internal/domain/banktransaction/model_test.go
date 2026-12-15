@@ -15,12 +15,21 @@ func TestBankTransactionTransitions(t *testing.T) {
 	split := &types.BankTransactionSplit{}
 
 	pending := &BankTransaction{ReconciliationStatus: types.BankTransactionStatusPending}
-	line := NewBuilder(pending).Classify(types.MatchClassificationExactMatch, lo.ToPtr("cust_1"), split, at).Build()
+	customer := &types.Suggestion{Type: types.SuggestionTypeCustomer}
+	invoice := &types.Suggestion{Type: types.SuggestionTypeInvoice}
+	line := NewBuilder(pending).Classify(types.MatchClassificationExactMatch, at, customer, invoice).Build()
 	require.Equal(t, types.MatchClassificationExactMatch, line.Classification)
 	require.Equal(t, at, lo.FromPtr(line.ClassifiedAt))
-	require.Equal(t, "cust_1", lo.FromPtr(line.CustomerID))
-	require.Same(t, split, line.Split)
+	require.Equal(t, types.Suggestions{customer, invoice}, line.Suggestions)
+	require.Nil(t, line.CustomerID, "a suggestion is not the person's choice")
+	require.Nil(t, line.Split)
 	require.Equal(t, types.BankTransactionStatusPending, line.ReconciliationStatus, "classifying does not confirm")
+
+	// A later run replaces each suggestion of its type and keeps the others; the earlier line is not changed.
+	newer := &types.Suggestion{Type: types.SuggestionTypeCustomer, Customer: &types.CustomerSuggestion{}}
+	again := NewBuilder(line).Classify(types.MatchClassificationCustomerUnclear, at, newer).Build()
+	require.Equal(t, types.Suggestions{newer, invoice}, again.Suggestions)
+	require.Equal(t, types.Suggestions{customer, invoice}, line.Suggestions)
 
 	line = NewBuilder(pending).Confirm("cust_1", split, "user_1", at).Build()
 	require.Equal(t, types.BankTransactionStatusPending, pending.ReconciliationStatus, "the original is not changed")
