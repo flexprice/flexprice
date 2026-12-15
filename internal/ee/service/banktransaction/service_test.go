@@ -1,6 +1,7 @@
 package banktransaction
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,8 @@ import (
 
 type BankTransactionServiceSuite struct {
 	testutil.BaseServiceTestSuite
-	svc BankTransactionService
+	svc    BankTransactionService
+	params service.ServiceParams
 }
 
 func TestBankTransactionServiceSuite(t *testing.T) {
@@ -46,6 +48,7 @@ func (s *BankTransactionServiceSuite) SetupTest() {
 		EntityIntegrationMappingRepo: st.EntityIntegrationMappingRepo,
 		EventPublisher:               s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(),
 	}
+	s.params = params
 	customers := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, s.GetConfig(), s.GetLogger())
 	s.svc = NewBankTransactionService(params, customers, invoicesuggestion.NewInvoiceSuggestionService())
 }
@@ -537,6 +540,52 @@ func (s *BankTransactionServiceSuite) TestRematch() {
 	unclassified, err := s.GetStores().BankTransactionRepo.Get(ctx, "btxn_unclassified")
 	s.Require().NoError(err)
 	s.Nil(unclassified.ClassifiedAt, "an unclassified line is left to classify")
+}
+
+// failingSuggestedList fails listing the lines suggested for one customer.
+type failingSuggestedList struct {
+	bankline.Repository
+	customerID string
+}
+
+func (r *failingSuggestedList) List(ctx context.Context, filter *types.BankTransactionFilter) ([]*bankline.BankTransaction, error) {
+	if filter.SuggestedCustomerID == r.customerID {
+		return nil, cockroacherrors.New("list failed")
+	}
+	return r.Repository.List(ctx, filter)
+}
+
+// A rematch that fails for one customer still rematches the others in the batch, and returns the failure.
+func (s *BankTransactionServiceSuite) TestRematchCarriesOnPastAFailedCustomer() {
+	ctx := s.GetContext()
+	_, invoices := s.seed(100)
+	base := types.GetDefaultBaseModel(ctx)
+	classifiedAt := clock.Now().Add(-time.Hour)
+	stale := &suggestion.Suggestion{Type: types.SuggestionTypeInvoice, Invoice: &suggestion.InvoiceSuggestion{
+		Invoices: []*suggestion.InvoiceCandidate{{InvoiceID: "inv_gone", Amount: decimal.NewFromInt(100)}},
+		Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 90},
+	}}
+	suggests := &suggestion.Suggestion{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+		{CustomerID: "cust_other", Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 95}},
+	}}}
+	s.Require().NoError(s.GetStores().BankTransactionRepo.CreateBulk(ctx, []*bankline.BankTransaction{{
+		ID: "btxn_other", IdempotencyKey: "btxn_other", FileSHA256: "sha", Amount: decimal.NewFromInt(100), Currency: "usd",
+		Classification: types.MatchClassificationExactMatch, ClassifiedAt: &classifiedAt, Suggestions: []*suggestion.Suggestion{suggests, stale},
+		Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusPending, BaseModel: base,
+	}}))
+
+	params := s.params
+	params.BankTransactionRepo = &failingSuggestedList{Repository: s.GetStores().BankTransactionRepo, customerID: "cust_acme"}
+	customers := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), params.AliasRepo, s.GetConfig(), s.GetLogger())
+	svc := NewBankTransactionService(params, customers, invoicesuggestion.NewInvoiceSuggestionService())
+	ids := lo.Map(invoices, func(inv *invoice.Invoice, _ int) string { return inv.ID })
+	s.Require().Error(svc.Rematch(ctx, ids), "the failure is returned so the activity retries")
+
+	got, err := s.GetStores().BankTransactionRepo.Get(ctx, "btxn_other")
+	s.Require().NoError(err)
+	sug := lo.FindOrElse(got.Suggestions, nil, func(x *suggestion.Suggestion) bool { return x.Type == types.SuggestionTypeInvoice })
+	s.Equal([]string{"inv_other"}, lo.Map(sug.GetInvoice().Invoices, func(c *suggestion.InvoiceCandidate, _ int) string { return c.InvoiceID }),
+		"the customer after the failed one is still rematched")
 }
 
 func (s *BankTransactionServiceSuite) TestClassifyFile() {
