@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/internal/cache"
 	domainBankTransaction "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -101,8 +102,8 @@ func TestBankTransactionCreateBulkBatches(t *testing.T) {
 	split := &types.BankTransactionSplit{Lines: []types.BankTransactionSplitLine{{InvoiceID: "inv_1", Amount: decimal.NewFromInt(10)}}, UnappliedAmount: decimal.Zero}
 	lines[1].Source, lines[1].Classification, lines[1].ClassifiedAt = "", types.MatchClassificationExactMatch, &classifiedAt
 	lines[1].CustomerID, lines[1].Split, lines[1].ReconciliationReason = lo.ToPtr("cust_1"), split, "reopened"
-	suggestions := types.Suggestions{{Type: types.SuggestionTypeCustomer, Customer: &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
-		{CustomerID: "cust_1", Name: "Acme", Evidence: &types.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Reason: "The name matches one customer exactly"}},
+	suggestions := suggestion.Suggestions{{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{Candidates: []*suggestion.CustomerCandidate{
+		{CustomerID: "cust_1", Name: "Acme", Evidence: &suggestion.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: 100, Reason: "The name matches one customer exactly"}},
 	}}}}
 	lines[1].Suggestions = suggestions
 	require.NoError(t, repo.CreateBulk(f.ctx, lines))

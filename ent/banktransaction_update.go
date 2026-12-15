@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -232,13 +233,13 @@ func (_u *BankTransactionUpdate) ClearClassifiedAt() *BankTransactionUpdate {
 }
 
 // SetSuggestions sets the "suggestions" field.
-func (_u *BankTransactionUpdate) SetSuggestions(v types.Suggestions) *BankTransactionUpdate {
+func (_u *BankTransactionUpdate) SetSuggestions(v suggestion.Suggestions) *BankTransactionUpdate {
 	_u.mutation.SetSuggestions(v)
 	return _u
 }
 
 // AppendSuggestions appends value to the "suggestions" field.
-func (_u *BankTransactionUpdate) AppendSuggestions(v types.Suggestions) *BankTransactionUpdate {
+func (_u *BankTransactionUpdate) AppendSuggestions(v suggestion.Suggestions) *BankTransactionUpdate {
 	_u.mutation.AppendSuggestions(v)
 	return _u
 }
@@ -700,13 +701,13 @@ func (_u *BankTransactionUpdateOne) ClearClassifiedAt() *BankTransactionUpdateOn
 }
 
 // SetSuggestions sets the "suggestions" field.
-func (_u *BankTransactionUpdateOne) SetSuggestions(v types.Suggestions) *BankTransactionUpdateOne {
+func (_u *BankTransactionUpdateOne) SetSuggestions(v suggestion.Suggestions) *BankTransactionUpdateOne {
 	_u.mutation.SetSuggestions(v)
 	return _u
 }
 
 // AppendSuggestions appends value to the "suggestions" field.
-func (_u *BankTransactionUpdateOne) AppendSuggestions(v types.Suggestions) *BankTransactionUpdateOne {
+func (_u *BankTransactionUpdateOne) AppendSuggestions(v suggestion.Suggestions) *BankTransactionUpdateOne {
 	_u.mutation.AppendSuggestions(v)
 	return _u
 }

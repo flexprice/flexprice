@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -31,14 +32,14 @@ func (s *InvoiceSuggestionService) IsConfigured() bool {
 }
 
 // Suggest returns one suggestion per item, in item order.
-func (s *InvoiceSuggestionService) Suggest(_ context.Context, req *InvoiceRequest) ([]*types.Suggestion, error) {
+func (s *InvoiceSuggestionService) Suggest(_ context.Context, req *InvoiceRequest) ([]*suggestiondomain.Suggestion, error) {
 	if err := s.validateRequest(req); err != nil {
 		return nil, err
 	}
-	return lo.Map(req.Items, func(q *InvoiceQuery, _ int) *types.Suggestion { return s.suggest(q) }), nil
+	return lo.Map(req.Items, func(q *InvoiceQuery, _ int) *suggestiondomain.Suggestion { return s.suggest(q) }), nil
 }
 
-func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *types.Suggestion {
+func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *suggestiondomain.Suggestion {
 	open := s.oldestFirst(lo.Filter(q.Invoices, func(inv *InvoiceRecord, _ int) bool { return inv.Remaining.IsPositive() }))
 	if len(open) == 0 {
 		return s.none(q, "", "No open invoice")
@@ -94,10 +95,10 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *types.Suggestion {
 
 // split applies the amount to the invoices in order; what is left after them stays unapplied. A %s in reason names
 // the invoices paid.
-func (s *InvoiceSuggestionService) split(q *InvoiceQuery, invoices []*InvoiceRecord, confidence int, reason, signal string) *types.Suggestion {
-	out := &types.InvoiceSuggestion{
-		Invoices: []*types.InvoiceCandidate{},
-		Evidence: &types.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: confidence, Signals: []string{signal}, Reason: reason},
+func (s *InvoiceSuggestionService) split(q *InvoiceQuery, invoices []*InvoiceRecord, confidence int, reason, signal string) *suggestiondomain.Suggestion {
+	out := &suggestiondomain.InvoiceSuggestion{
+		Invoices: []*suggestiondomain.InvoiceCandidate{},
+		Evidence: &suggestiondomain.SuggestionEvidence{Source: types.SuggestionSourceRules, Confidence: confidence, Signals: []string{signal}, Reason: reason},
 	}
 	left := q.Amount
 	for _, inv := range invoices {
@@ -106,25 +107,27 @@ func (s *InvoiceSuggestionService) split(q *InvoiceQuery, invoices []*InvoiceRec
 		}
 		apply := decimal.Min(left, inv.Remaining)
 		left = left.Sub(apply)
-		out.Invoices = append(out.Invoices, &types.InvoiceCandidate{InvoiceID: inv.ID, InvoiceNumber: inv.Number, Amount: apply})
+		out.Invoices = append(out.Invoices, &suggestiondomain.InvoiceCandidate{InvoiceID: inv.ID, InvoiceNumber: inv.Number, Amount: apply})
 	}
 	out.UnappliedAmount = left
 	if strings.Contains(reason, "%s") {
-		paid := lo.Map(out.Invoices, func(c *types.InvoiceCandidate, _ int) string { return lo.CoalesceOrEmpty(c.InvoiceNumber, c.InvoiceID) })
+		paid := lo.Map(out.Invoices, func(c *suggestiondomain.InvoiceCandidate, _ int) string {
+			return lo.CoalesceOrEmpty(c.InvoiceNumber, c.InvoiceID)
+		})
 		out.Evidence.Reason = fmt.Sprintf(reason, strings.Join(paid, ", "))
 	}
 	if left.IsPositive() {
 		out.Evidence.Reason += "; the payment is more than they owe, " + left.String() + " stays unapplied"
 	}
-	return &types.Suggestion{Type: types.SuggestionTypeInvoice, Invoice: out}
+	return &suggestiondomain.Suggestion{Type: types.SuggestionTypeInvoice, Invoice: out}
 }
 
 // none is no pick; signal says why, when there is a reason beyond no open invoice.
-func (s *InvoiceSuggestionService) none(q *InvoiceQuery, signal, reason string) *types.Suggestion {
-	return &types.Suggestion{Type: types.SuggestionTypeInvoice, Invoice: &types.InvoiceSuggestion{
-		Invoices:        []*types.InvoiceCandidate{},
+func (s *InvoiceSuggestionService) none(q *InvoiceQuery, signal, reason string) *suggestiondomain.Suggestion {
+	return &suggestiondomain.Suggestion{Type: types.SuggestionTypeInvoice, Invoice: &suggestiondomain.InvoiceSuggestion{
+		Invoices:        []*suggestiondomain.InvoiceCandidate{},
 		UnappliedAmount: q.Amount,
-		Evidence:        &types.SuggestionEvidence{Source: types.SuggestionSourceRules, Signals: lo.Compact([]string{signal}), Reason: reason},
+		Evidence:        &suggestiondomain.SuggestionEvidence{Source: types.SuggestionSourceRules, Signals: lo.Compact([]string{signal}), Reason: reason},
 	}}
 }
 

@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -61,7 +62,7 @@ type BankTransaction struct {
 	// ClassifiedAt holds the value of the "classified_at" field.
 	ClassifiedAt *time.Time `json:"classified_at,omitempty"`
 	// Suggestions holds the value of the "suggestions" field.
-	Suggestions types.Suggestions `json:"suggestions,omitempty"`
+	Suggestions suggestion.Suggestions `json:"suggestions,omitempty"`
 	// CustomerID holds the value of the "customer_id" field.
 	CustomerID *string `json:"customer_id,omitempty"`
 	// Split holds the value of the "split" field.
