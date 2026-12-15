@@ -77,7 +77,7 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 			continue
 		}
 		for detectedColumn, detectedHeader := range mapping {
-			if _, sent := req.Mapping[detectedColumn]; !sent && detectedHeader == header {
+			if req.Mapping[detectedColumn] == "" && detectedHeader == header {
 				delete(mapping, detectedColumn)
 			}
 		}
