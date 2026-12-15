@@ -23,6 +23,9 @@ type SubscriptionLineItemFilter struct {
 	AddonAssociationIDs     []string                        `json:"addon_association_ids,omitempty" form:"addon_association_ids"`
 	ActiveFilter            bool                            `json:"active_filter,omitempty" form:"active_filter" default:"true"`
 	CurrentPeriodStart      *time.Time                      `json:"current_period_start,omitempty" form:"current_period_start"`
+
+	// IDAfter keeps line items whose ID sorts after it. With Sort "id" it pages by key.
+	IDAfter string `json:"-" form:"-"`
 }
 
 // NewSubscriptionLineItemFilter creates a new subscription line item filter with default options
