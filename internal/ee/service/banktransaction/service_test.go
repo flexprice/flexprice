@@ -275,6 +275,21 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_EmptyBindingKeepsTheKey(
 	s.Empty(with.Mapping[types.StatementColumnReference])
 }
 
+// An amount column the person chose wins over detected credit and debit columns: detection fills amount columns only
+// when the request chose none.
+func (s *BankTransactionServiceSuite) TestPreviewImport_SentAmountDropsDetectedCredit() {
+	ctx := s.GetContext()
+	got, err := s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Currency: "USD",
+		Data: []byte("Date,Description,Credit,Actual Amount\n2026-11-20,ACME,10.00,100.00\n"),
+		Mapping: types.StatementMapping{
+			types.StatementColumnDate: "Date", types.StatementColumnNarration: "Description", types.StatementColumnAmount: "Actual Amount",
+		}})
+	s.Require().NoError(err)
+	s.Require().Len(got.Rows, 1)
+	s.True(decimal.RequireFromString(got.Rows[0].Amount).Equal(decimal.NewFromInt(100)), got.Rows[0].Amount)
+	s.Empty(got.Mapping[types.StatementColumnCredit])
+}
+
 func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransaction, []*invoice.Invoice) {
 	ctx := s.GetContext()
 	base := types.GetDefaultBaseModel(ctx)
