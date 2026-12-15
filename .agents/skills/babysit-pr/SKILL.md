@@ -12,7 +12,7 @@ Branch protection on `develop` needs one approval and dismisses stale approvals 
 Say which mode you are in on your first line, before you poll or read anything:
 
 - **drive**: the whole loop below, repeated until green.
-- **threads-only**: steps 3, 5, 6 and 7 of the loop. Do not touch conflicts or CI, and commit only what a thread's fix needs; a conflict or red check is reported, not resolved.
+- **threads-only**: steps 3, 5 and 6 of the loop. Do not touch conflicts or CI, and commit only what a thread's fix needs. Stop when every thread is fixed, dismissed or handed over as a question; report a conflict or red check in that last line instead of resolving it.
 - **check**: read conflicts, open threads and check results, report them in one message and stop. No watch, no commit, no reply.
 
 "Watch", "babysit" and "land" mean drive; "answer the comments" means threads-only; "what's the status" means check.
@@ -24,8 +24,8 @@ Say which mode you are in on your first line, before you poll or read anything:
 3. For every bot or human finding, open the code it points at and read the whole function, not the diff hunk. Decide **fix**, **dismiss** or **ask**. Dismiss only with a concrete disproof: the invariant and the line that enforces it, or a test you ran on the PR head. A finding about security, billing or data integrity that you cannot disprove is **ask**, never dismiss.
 4. Only the diff's own CI failures get a commit. A flake earns one fresh run; a second failure is yours to read.
 5. Fix the real findings in one commit per round. A fix must not widen the PR: anything that is not this PR's problem becomes a follow-up ticket, listed in the PR body.
-6. Run the checks under Verifying in the root `AGENTS.md` and push. Only then reply to every thread, so each reply cites a commit that exists. Then watch again.
-7. Stop when checks and bots are green on the latest commit and every thread has a reply. Say so in one line.
+6. Run the checks under Verifying in the root `AGENTS.md` and push. Only then reply to every thread, so each reply cites a commit that exists. A **fix** or **dismiss** reply resolves its thread; an **ask** reply states the question and leaves the thread open for the maintainer. Then watch again.
+7. Stop when checks and bots are green on the latest commit and every thread is fixed, dismissed with its disproof, or open as a question to the maintainer. Say so in one line, naming the open questions.
 
 ## Replies
 
@@ -50,7 +50,7 @@ A pattern is `candidate` after one or two real dismissals and `recurring` after 
 
 - `candidate`: codecov/patch below target on `tools/`, `scripts/` or generated code. The target is the repository default, not a coverage goal for that path; say so and name the tests that do cover the change.
 - `candidate`: a bot reports that a changed-lines gate (codelint, golangci-lint) misses a violation on a line the PR did not change. The gates are anchored to changed lines by design; the legacy violation goes to an issue, not this PR.
-- `candidate`: Trivy or another repo-wide scan fails on a dependency the PR did not touch. Report it with the fixed version; the bump is its own PR, opened only when the developer asks, and this PR goes green once the base branch has it merged in.
+- `candidate`: Trivy or another repo-wide scan fails on a dependency the PR did not touch. Report it with the fixed version; the bump is its own PR into `develop`, opened only when the developer asks. A feature PR then goes green by merging `develop` in; a release PR from `develop` carries the bump once it is on `develop`.
 
 When a dismissal does not fit a pattern, or a pattern's disproof does not hold on this PR, it is not a dismissal.
 
