@@ -20,6 +20,7 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"golang.org/x/oauth2/google/externalaccount"
 	"google.golang.org/api/option"
@@ -33,14 +34,15 @@ const servicecontrolScope = "https://www.googleapis.com/auth/cloud-platform" // 
 // (external_account_authorized_user is a different flow; this is the one gcloud's --aws flag emits).
 const awsSubjectTokenType = "urn:ietf:params:aws:token-type:aws4_request" // #nosec G101 -- field name, not a secret
 
-// UsageReportInput is one usage record to report via services.report. ValueCents is a single int64
-// scalar — the client wraps it into metricValueSets[0].metricValues[0].Int64Value; callers never
-// touch GCP's nested wire shape directly. OperationID is the idempotency key GCP de-duplicates on
+// UsageReportInput is one usage record to report via services.report. ValueCents is a single whole
+// number of cents — the client wraps it into metricValueSets[0].metricValues[0] as int64Value or
+// doubleValue, per ValueType; callers never touch GCP's nested wire shape directly. OperationID is the idempotency key GCP de-duplicates on
 // (the caller sets it to the usage record's own id, so a retry sends an identical operation).
 type UsageReportInput struct {
 	ServiceName string
 	ConsumerID  string
 	MetricName  string
+	ValueType   types.GCPMetricValueType
 	ValueCents  int64
 	OperationID string
 	StartTime   time.Time
@@ -262,6 +264,17 @@ func (c *client) WifSession(ctx context.Context, credentialsJSON string) (*servi
 }
 
 func (c *client) Report(ctx context.Context, svc *servicecontrol.Service, in UsageReportInput) (*ReportResult, error) {
+	metricValue := &servicecontrol.MetricValue{}
+	switch in.ValueType {
+	case types.GCPMetricValueTypeInt64:
+		metricValue.Int64Value = &in.ValueCents
+	case types.GCPMetricValueTypeDouble:
+		valueCents := float64(in.ValueCents)
+		metricValue.DoubleValue = &valueCents
+	default:
+		return nil, in.ValueType.Validate()
+	}
+
 	req := &servicecontrol.ReportRequest{
 		Operations: []*servicecontrol.Operation{
 			{
@@ -272,10 +285,8 @@ func (c *client) Report(ctx context.Context, svc *servicecontrol.Service, in Usa
 				EndTime:       in.EndTime.UTC().Format(time.RFC3339),
 				MetricValueSets: []*servicecontrol.MetricValueSet{
 					{
-						MetricName: in.MetricName,
-						MetricValues: []*servicecontrol.MetricValue{
-							{Int64Value: &in.ValueCents},
-						},
+						MetricName:   in.MetricName,
+						MetricValues: []*servicecontrol.MetricValue{metricValue},
 					},
 				},
 			},

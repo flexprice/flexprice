@@ -28924,6 +28924,14 @@ const docTemplate = `{
                     "description": "-\u003e services.report's metricName (always \"{service_name}/usage_fee\")",
                     "type": "string"
                 },
+                "metric_value_type": {
+                    "description": "MetricValueType must match the metric's value type in the product's service configuration.\nOmitted means INT64. Stored on the plan mapping, so only the plan's first agreement sets it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.GCPMetricValueType"
+                        }
+                    ]
+                },
                 "service_name": {
                     "description": "-\u003e services.report URL's service_name; identifies the product",
                     "type": "string"
@@ -46825,6 +46833,17 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "types.GCPMetricValueType": {
+            "type": "string",
+            "enum": [
+                "INT64",
+                "DOUBLE"
+            ],
+            "x-enum-varnames": [
+                "GCPMetricValueTypeInt64",
+                "GCPMetricValueTypeDouble"
+            ]
         },
         "types.InstrumentDetails": {
             "type": "object",

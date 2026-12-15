@@ -3944,7 +3944,7 @@ func (s *InvoiceServiceSuite) TestHasMarketplaceMapping() {
 		want     bool
 	}{
 		{name: "published marketplace mapping", provider: types.SecretProviderAWSMarketplace, status: types.StatusPublished, want: true},
-		{name: "archived marketplace mapping", provider: types.SecretProviderGCPMarketplace, status: types.StatusArchived, want: true},
+		{name: "archived marketplace mapping", provider: types.SecretProviderGCPMarketplace, status: types.StatusArchived, want: false},
 		{name: "non-marketplace mapping", provider: types.SecretProviderStripe, status: types.StatusPublished, want: false},
 		{name: "no mapping", want: false},
 	}

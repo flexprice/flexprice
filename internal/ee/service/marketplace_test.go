@@ -5,9 +5,11 @@ import (
 	"testing"
 	"time"
 
+	cerrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
@@ -110,6 +112,7 @@ func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_CreatesAllThreeMappi
 	require.NoError(s.T(), err)
 	assert.Equal(s.T(), "my-service.endpoints.my-project.cloud.goog", planMapping.ProviderEntityID)
 	assert.Equal(s.T(), "my-service.endpoints.my-project.cloud.goog/usage_fee", planMapping.Metadata["metric_name"])
+	assert.NotContains(s.T(), planMapping.Metadata, types.GCPPlanMetadataMetricValueType, "omitted means INT64 at report time")
 
 	subMapping, err := s.GetStores().EntityIntegrationMappingRepo.Get(ctx, resp.SubscriptionMappingID)
 	require.NoError(s.T(), err)
@@ -118,6 +121,32 @@ func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_CreatesAllThreeMappi
 	custMapping, err := s.GetStores().EntityIntegrationMappingRepo.Get(ctx, resp.CustomerMappingID)
 	require.NoError(s.T(), err)
 	assert.Equal(s.T(), "buyer-account-1", custMapping.ProviderEntityID)
+}
+
+func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_StoresMetricValueTypeOnPlanMapping() {
+	ctx := s.GetContext()
+	s.createActiveSubscription("sub_gcp_1", "cust_gcp_1", "plan_gcp_1")
+	req := s.gcpRequest("sub_gcp_1", "cust_gcp_1", "plan_gcp_1")
+	req.GCP.MetricValueType = types.GCPMetricValueTypeDouble
+
+	resp, err := s.service.RegisterAgreement(ctx, req)
+
+	require.NoError(s.T(), err)
+	planMapping, err := s.GetStores().EntityIntegrationMappingRepo.Get(ctx, resp.PlanMappingID)
+	require.NoError(s.T(), err)
+	assert.Equal(s.T(), "DOUBLE", planMapping.Metadata[types.GCPPlanMetadataMetricValueType])
+}
+
+func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_RejectsUnknownMetricValueType() {
+	ctx := s.GetContext()
+	s.createActiveSubscription("sub_gcp_1", "cust_gcp_1", "plan_gcp_1")
+	req := s.gcpRequest("sub_gcp_1", "cust_gcp_1", "plan_gcp_1")
+	req.GCP.MetricValueType = types.GCPMetricValueType("FLOAT")
+
+	_, err := s.service.RegisterAgreement(ctx, req)
+
+	require.Error(s.T(), err)
+	assert.True(s.T(), ierr.IsValidation(err))
 }
 
 func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_ReusesExistingPlanAndCustomerMappings() {
@@ -186,6 +215,7 @@ func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_RejectsDuplicateUsag
 	_, err = s.service.RegisterAgreement(ctx, s.gcpRequest("sub_gcp_8", "cust_gcp_8", "plan_gcp_8"))
 
 	assert.ErrorContains(s.T(), err, "agreement identifier already registered")
+	assert.Contains(s.T(), cerrors.FlattenHints(err), "sub_gcp_7")
 }
 
 func (s *MarketplaceServiceSuite) TestRegisterAgreement_GCP_RejectsResubmitWithDifferentAgreementID() {

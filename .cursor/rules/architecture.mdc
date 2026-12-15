@@ -4,7 +4,6 @@ globs:
   - "**/*.go"
   - "ent/schema/**/*.go"
   - "docs/**/*.md"
-  - ".cursor/skills/**/*"
 alwaysApply: true
 ---
 
