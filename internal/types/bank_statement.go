@@ -30,14 +30,6 @@ const (
 	BankAccountSourceNone      BankAccountSource = "none"
 )
 
-// CurrencySource says where a statement's currency was read from.
-type CurrencySource string
-
-const (
-	CurrencySourceHeader CurrencySource = "header"
-	CurrencySourceNone   CurrencySource = "none"
-)
-
 // StatementColumn is a field a statement column can map to.
 type StatementColumn string
 

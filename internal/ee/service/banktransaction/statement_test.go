@@ -861,12 +861,12 @@ func TestStatementParser_DetectsTheCurrency(t *testing.T) {
 	tests := []struct {
 		name     string
 		preamble [][]string
-		want     bankline.DetectedCurrency
+		want     string
 	}{
-		{"currency header", [][]string{{"Currency : INR"}}, bankline.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
-		{"ICICI account line", [][]string{{"Account Number: 001234567890 ( INR ) - SAMPLE"}}, bankline.DetectedCurrency{Value: "inr", Source: types.CurrencySourceHeader}},
-		{"an unknown code is not a currency", [][]string{{"Currency : ZZZ"}}, bankline.DetectedCurrency{Source: types.CurrencySourceNone}},
-		{"nothing", [][]string{{"Statement"}}, bankline.DetectedCurrency{Source: types.CurrencySourceNone}},
+		{"currency header", [][]string{{"Currency : INR"}}, "inr"},
+		{"ICICI account line", [][]string{{"Account Number: 001234567890 ( INR ) - SAMPLE"}}, "inr"},
+		{"an unknown code is not a currency", [][]string{{"Currency : ZZZ"}}, ""},
+		{"nothing", [][]string{{"Statement"}}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -155,18 +155,18 @@ func (p *statementParser) normalizeAccountNumber(text string) string {
 	return number
 }
 
-// detectCurrency reads the currency written in the statement's title block ("Currency: INR"). A row with no currency of
-// its own takes it; NONE leaves the fallback to the caller.
-func (p *statementParser) detectCurrency(table *statementTable) bankline.DetectedCurrency {
+// detectCurrency reads the currency written in the statement's title block ("Currency: INR") as a lower-case code. A row
+// with no currency of its own takes it; "" leaves the fallback to the caller.
+func (p *statementParser) detectCurrency(table *statementTable) string {
 	for _, row := range table.preamble {
 		if match := currencyHeaderPattern.FindStringSubmatch(strings.Join(row, " ")); match != nil {
 			code := lo.CoalesceOrEmpty(match[1], match[2])
 			if p.knownCurrency(code) {
-				return bankline.DetectedCurrency{Value: strings.ToLower(code), Source: types.CurrencySourceHeader}
+				return strings.ToLower(code)
 			}
 		}
 	}
-	return bankline.DetectedCurrency{Source: types.CurrencySourceNone}
+	return ""
 }
 
 // rowCurrency is the currency a row states itself: its currency cell, else a symbol or ISO code written in its own

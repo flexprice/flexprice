@@ -15,12 +15,6 @@ type DetectedBankAccount struct {
 	Number              string                  `json:"-"`
 }
 
-// DetectedCurrency is the currency of a statement's amounts and where it came from.
-type DetectedCurrency struct {
-	Value  string               `json:"value,omitempty"`
-	Source types.CurrencySource `json:"source"`
-}
-
 // StatementSheet is one sheet of an uploaded file as raw cell text.
 type StatementSheet struct {
 	Name    string     `json:"name,omitempty"`
