@@ -73,10 +73,19 @@ missing_paths() {
 }
 
 # frontmatter_of prints the lines between the opening and closing `---` of a
-# skill file, or nothing when the file does not start with one.
+# skill file, or nothing when either fence is missing.
 frontmatter_of() {
   [ "$(head -n 1 "$1")" = "---" ] || return 0
-  sed -n '2,/^---$/p' "$1" | sed '$d'
+  tail -n +2 "$1" | grep -qx -- '---' || return 0
+  tail -n +2 "$1" | sed '/^---$/q' | sed '$d'
+}
+
+# field_of prints the value of a top-level frontmatter key: the text inside
+# its double or single quotes when quoted, otherwise the plain scalar with any
+# trailing ` # comment` removed. Empty when the key is absent or has no value.
+field_of() {
+  printf '%s\n' "$1" | sed -n "s/^$2:[[:space:]]*//p" | head -n 1 \
+    | sed -E "s/^\"([^\"]*)\".*$/\1/; s/^'([^']*)'.*$/\1/; s/^#.*$//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//"
 }
 
 bad_skill_frontmatter() {
@@ -85,12 +94,12 @@ bad_skill_frontmatter() {
     dir=$(basename "$(dirname "$skill")")
     frontmatter=$(frontmatter_of "$skill")
     if [ -z "$frontmatter" ]; then
-      echo "$skill: no frontmatter; a skill starts with --- name: ... description: ... ---"
+      echo "$skill: no frontmatter; a skill starts with --- name: ... description: ... --- on its own lines"
       continue
     fi
-    name=$(printf '%s\n' "$frontmatter" | sed -n 's/^name: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' | head -n 1)
+    name=$(field_of "$frontmatter" name)
     [ "$name" = "$dir" ] || echo "$skill: frontmatter name \`$name\` is not the directory name \`$dir\`"
-    printf '%s\n' "$frontmatter" | grep -qE '^description: *[^ ]' || echo "$skill: frontmatter has no description"
+    [ -n "$(field_of "$frontmatter" description)" ] || echo "$skill: frontmatter has no description"
   done < <(git ls-files '.agents/skills/*/SKILL.md')
 }
 
