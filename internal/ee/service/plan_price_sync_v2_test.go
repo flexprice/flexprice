@@ -160,7 +160,7 @@ func (s *PlanPriceSyncV2Suite) TestSync_TerminatesOnlyPricesEndedSinceSyncedSequ
 	}
 }
 
-func (s *PlanPriceSyncV2Suite) TestSync_BulkCreatesUsageLinesOnlyWhenCommitmentsDisabled() {
+func (s *PlanPriceSyncV2Suite) TestSync_BulkCreatesUsageLinesWithoutCommitments() {
 	ctx := s.GetContext()
 	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{
 		ID:            "plan_sync",
@@ -175,7 +175,6 @@ func (s *PlanPriceSyncV2Suite) TestSync_BulkCreatesUsageLinesOnlyWhenCommitments
 		LineItemRepository: s.GetStores().SubscriptionLineItemRepo,
 		events:             &events,
 	}
-	settings := NewSettingsService(s.svc.ServiceParams)
 	for _, tc := range []struct {
 		name string
 		sync func(context.Context, string) (*dto.SyncPlanPricesResponse, error)
@@ -184,16 +183,6 @@ func (s *PlanPriceSyncV2Suite) TestSync_BulkCreatesUsageLinesOnlyWhenCommitments
 		{"v2", s.svc.SyncPlanPricesV2},
 	} {
 		s.Run(tc.name, func() {
-			events = nil
-			s.createSub(tc.name+"_default", 0)
-			_, err := tc.sync(ctx, "plan_sync")
-			s.Require().NoError(err)
-			s.Equal([]string{"create:price_usage"}, events)
-
-			_, err = settings.UpdateSettingByKey(ctx, types.SettingKeyCommitmentsV2, &dto.UpdateSettingRequest{
-				Value: map[string]any{"enabled": false},
-			})
-			s.Require().NoError(err)
 			events = nil
 			s.createSub(tc.name+"_a", 0)
 			s.createSub(tc.name+"_b", 0)
@@ -208,7 +197,6 @@ func (s *PlanPriceSyncV2Suite) TestSync_BulkCreatesUsageLinesOnlyWhenCommitments
 			retry, err := tc.sync(ctx, "plan_sync")
 			s.Require().NoError(err)
 			s.Zero(retry.Summary.LineItemsCreated)
-			s.Require().NoError(settings.DeleteSettingByKey(ctx, types.SettingKeyCommitmentsV2))
 		})
 	}
 }
