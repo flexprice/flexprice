@@ -142,7 +142,7 @@ func (s *workflowRunService) subscriptionFacts(ctx context.Context, in workflowd
 
 	filter := types.NewNoLimitSubscriptionFilter()
 	filter.CustomerID = in.CustomerID
-	filter.SubscriptionStatus = workflowdef.BillableSubscriptionStatuses
+	filter.SubscriptionStatus = types.BillableSubscriptionStatuses()
 	filter.WithLineItems = true
 	subs, err := s.SubRepo.List(ctx, filter)
 	if err != nil {

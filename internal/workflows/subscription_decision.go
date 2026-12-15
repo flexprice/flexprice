@@ -18,14 +18,6 @@ const (
 	OutcomeFail      OutcomeKind = "fail"
 )
 
-// BillableSubscriptionStatuses are the statuses ensure_subscription counts; others are ignored.
-var BillableSubscriptionStatuses = []types.SubscriptionStatus{
-	types.SubscriptionStatusActive,
-	types.SubscriptionStatusTrialing,
-	types.SubscriptionStatusPaused,
-	types.SubscriptionStatusIncomplete,
-}
-
 // SubscriptionFacts is what ensure_subscription decides from.
 type SubscriptionFacts struct {
 	CustomerID    string
@@ -59,7 +51,7 @@ type SubscriptionOutcome struct {
 func DecideSubscription(f SubscriptionFacts) SubscriptionOutcome {
 	var subs []SubscriptionFact
 	for _, sub := range f.Subscriptions {
-		if lo.Contains(BillableSubscriptionStatuses, sub.Status) {
+		if lo.Contains(types.BillableSubscriptionStatuses(), sub.Status) {
 			subs = append(subs, sub)
 		}
 	}
