@@ -130,7 +130,7 @@ func SetupDummyBillingCustomer() error {
 	taxRateRepo := entRepo.NewTaxRateRepository(client, appLogger, redisCache)
 	taxAssociationRepo := entRepo.NewTaxAssociationRepository(client, appLogger, redisCache)
 	taxAppliedRepo := entRepo.NewTaxAppliedRepository(client, appLogger, redisCache)
-	paymentRepo := entRepo.NewPaymentRepository(client, appLogger, redisCache)
+	paymentRepo := entRepo.NewPaymentRepository(client, appLogger)
 	secretRepo := entRepo.NewSecretRepository(client, appLogger, cacheClient)
 	creditNoteRepo := entRepo.NewCreditNoteRepository(client, appLogger, redisCache)
 	creditNoteLineItemRepo := entRepo.NewCreditNoteLineItemRepository(client, appLogger)

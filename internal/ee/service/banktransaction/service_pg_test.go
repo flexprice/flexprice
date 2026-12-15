@@ -61,7 +61,7 @@ func newPGFixture(t *testing.T) *pgFixture {
 	params := service.ServiceParams{
 		Logger: log, Config: cfg, DB: client,
 		CustomerRepo: entrepo.NewCustomerRepository(client, log, redis), InvoiceRepo: entrepo.NewInvoiceRepository(client, log),
-		PaymentRepo: entrepo.NewPaymentRepository(client, log, redis), BankTransactionRepo: entrepo.NewBankTransactionRepository(client, log),
+		PaymentRepo: entrepo.NewPaymentRepository(client, log), BankTransactionRepo: entrepo.NewBankTransactionRepository(client, log),
 		AliasRepo: entrepo.NewAliasRepository(client, log), SubRepo: entrepo.NewSubscriptionRepository(client, log, redis),
 		PlanRepo: entrepo.NewPlanRepository(client, log, mem), PriceRepo: entrepo.NewPriceRepository(client, log, redis),
 		MeterRepo: entrepo.NewMeterRepository(client, log, mem), EntitlementRepo: entrepo.NewEntitlementRepository(client, log, mem, redis),
