@@ -103,7 +103,7 @@ Why both columns stay:
 |---|---|
 | `parent_price_id` | P1, P2 and O1 all point at v1. Price sync cannot tell A's two prices apart, or tell them from B's override, so A either stays on $0.0125 or gets a second line item. |
 | `markup_source_price_id` on marked-up prices, no `parent_price_id` | The existing readers lose marked-up prices: no Stripe item, no tax code fallback, no plan in usage reports. |
-| `parent_price_id` holding the version on marked-up prices | P2 would point at v2, which is not the first version, so the same readers fail for P2. Price sync would still need a separate flag to tell a marked-up price from an override. |
+| `parent_price_id` holding the version on marked-up prices | P2 would point at v2. Stripe product sync takes `parent_price_id` as the charge, so it would create a second Stripe product for SMS. The rule that every price of a charge points at the first version would stop holding for marked-up prices. A flag is still needed: P1, built from v1, looks the same as an override built from v1. So this adds a column too, and `parent_price_id` would mean two things. |
 
 From the second version of a charge onward the two columns hold different values on the same row (v1 and v2 on P2), which is why one column cannot carry both.
 
