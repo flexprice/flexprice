@@ -75,19 +75,23 @@ missing_paths() {
 }
 
 # frontmatter_of prints the lines between the opening and closing `---` of a
-# skill file, or nothing when either fence is missing.
+# skill file, or nothing when either fence is missing. One awk pass over the
+# file: under pipefail, a reader that quits early (grep -q, sed q) can close
+# the pipe before its writer finishes and fail a valid file.
 frontmatter_of() {
-  [ "$(head -n 1 "$1")" = "---" ] || return 0
-  tail -n +2 "$1" | grep -qx -- '---' || return 0
-  tail -n +2 "$1" | sed '/^---$/q' | sed '$d'
+  awk 'NR == 1 { if ($0 != "---") exit; next }
+       /^---$/ { closed = 1; exit }
+       { lines[++n] = $0 }
+       END { if (closed) for (i = 1; i <= n; i++) print lines[i] }' "$1"
 }
 
 # field_of prints the value of a top-level frontmatter key: the text inside
 # its double or single quotes when quoted, otherwise the plain scalar with any
 # trailing ` # comment` removed. Empty when the key is absent or has no value.
 field_of() {
-  printf '%s\n' "$1" | sed -n "s/^$2:[[:space:]]*//p" | head -n 1 \
-    | sed -E "s/^\"([^\"]*)\".*$/\1/; s/^'([^']*)'.*$/\1/; s/^#.*$//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//"
+  printf '%s\n' "$1" \
+    | awk -v key="$2" '!found && index($0, key ":") == 1 { print substr($0, length(key) + 2); found = 1 }' \
+    | sed -E "s/^[[:space:]]*//; s/^\"([^\"]*)\".*$/\1/; s/^'([^']*)'.*$/\1/; s/^#.*$//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//"
 }
 
 bad_skill_frontmatter() {
