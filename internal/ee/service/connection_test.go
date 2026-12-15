@@ -823,6 +823,7 @@ func TestDeleteConnection_RemoveConnection(t *testing.T) {
 	}{
 		{name: "keeps other destinations", row: removeConnectionRow([]types.ExportDestination{c1, c2}), wantDests: []types.ExportDestination{c2}, wantConn: "c2"},
 		{name: "last destination orphans", row: removeConnectionRow([]types.ExportDestination{c1}), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
+		{name: "retry pauses export orphaned earlier", row: removeConnectionRow([]types.ExportDestination{}), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
 		{name: "legacy export orphans", row: removeConnectionRow(nil), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
 		{name: "newer enable is not paused", row: removeConnectionRow([]types.ExportDestination{c1}), afterSave: reenabledRow(c2), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
 		{name: "manual export skips scheduler", row: manual, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},

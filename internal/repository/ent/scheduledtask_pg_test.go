@@ -182,18 +182,21 @@ func TestScheduledTaskByConnection_MatchesAnyDestination(t *testing.T) {
 	taskB.ConnectionID = c2
 	taskC := newTask("c")
 	taskC.SetDestinations([]types.ExportDestination{{ConnectionID: c3, ExportStorage: types.ExportStorage{Bucket: "b3", Region: "us-east-1"}}}, nil)
-	for _, task := range []*scheduledtask.ScheduledTask{taskA, taskB, taskC} {
+	taskD := newTask("d")
+	taskD.ConnectionID = c2
+	taskD.Orphan()
+	for _, task := range []*scheduledtask.ScheduledTask{taskA, taskB, taskC, taskD} {
 		require.NoError(t, repo.Create(ctx, task))
 	}
 	t.Cleanup(func() {
-		for _, task := range []*scheduledtask.ScheduledTask{taskA, taskB, taskC} {
+		for _, task := range []*scheduledtask.ScheduledTask{taskA, taskB, taskC, taskD} {
 			_ = repo.Delete(ctx, task.ID)
 		}
 	})
 
 	byConnection, err := repo.GetByConnection(ctx, c2)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{taskA.ID, taskB.ID}, lo.Map(byConnection, func(t *scheduledtask.ScheduledTask, _ int) string { return t.ID }))
+	require.ElementsMatch(t, []string{taskA.ID, taskB.ID, taskD.ID}, lo.Map(byConnection, func(t *scheduledtask.ScheduledTask, _ int) string { return t.ID }))
 
 	listed, err := repo.List(ctx, &scheduledtask.ListFilters{ConnectionID: c2})
 	require.NoError(t, err)

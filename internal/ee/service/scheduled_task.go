@@ -710,7 +710,8 @@ func (s *scheduledTaskService) removeConnectionFromTask(ctx context.Context, tas
 		}
 		remaining = append(remaining, dest)
 	}
-	if !removed {
+	retryOrphaned := task.IsOrphaned() && task.ConnectionID == connectionID
+	if !removed && !retryOrphaned {
 		return nil
 	}
 

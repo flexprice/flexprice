@@ -355,7 +355,7 @@ func (r *ScheduledTaskRepository) GetByConnection(ctx context.Context, connectio
 	tasks, err := client.ScheduledTask.
 		Query().
 		Where(
-			connectionMatches(connectionID),
+			scheduledtask.Or(connectionMatches(connectionID), orphanedFrom(connectionID)),
 			scheduledtask.TenantID(types.GetTenantID(ctx)),
 			scheduledtask.EnvironmentID(types.GetEnvironmentID(ctx)),
 			// Only return active tasks; deleted/archived tasks should not be acted on (e.g. during connection deletion).
@@ -370,6 +370,16 @@ func (r *ScheduledTaskRepository) GetByConnection(ctx context.Context, connectio
 	}
 
 	return r.entSliceToModel(tasks), nil
+}
+
+// orphanedFrom matches exports left without destinations by this connection.
+func orphanedFrom(connectionID string) predicate.ScheduledTask {
+	return func(s *sql.Selector) {
+		empty := sql.P(func(b *sql.Builder) {
+			b.WriteString(s.C(scheduledtask.FieldDestinations)).WriteString(" = '[]'::jsonb")
+		})
+		s.Where(sql.And(empty, sql.EQ(s.C(scheduledtask.FieldConnectionID), connectionID)))
+	}
 }
 
 // connectionMatches matches destinations or legacy column.
