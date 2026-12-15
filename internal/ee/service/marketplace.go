@@ -34,7 +34,6 @@ func (s *marketplaceService) RegisterAgreement(ctx context.Context, req dto.Regi
 		return nil, err
 	}
 
-	// req.Provider is already validated against allowedMarketplaceProviders in Validate() above.
 	providerType := string(req.Provider)
 
 	// Pull the provider-specific identifiers out of whichever block Validate() confirmed is set.
@@ -55,6 +54,9 @@ func (s *marketplaceService) RegisterAgreement(ctx context.Context, req dto.Regi
 		planProviderEntityID = req.GCP.ServiceName
 		planMetadata = map[string]interface{}{
 			"metric_name": req.GCP.MetricName,
+		}
+		if req.GCP.MetricValueType != "" {
+			planMetadata[types.GCPPlanMetadataMetricValueType] = string(req.GCP.MetricValueType)
 		}
 		subProviderEntityID = req.GCP.UsageReportingID
 		custProviderEntityID = req.GCP.AccountID
@@ -141,7 +143,10 @@ func (s *marketplaceService) RegisterAgreement(ctx context.Context, req dto.Regi
 			"existing_subscription_id", existingByAgreementID[0].EntityID,
 			"error", "agreement identifier already registered to a different subscription", "stage", "validate_agreement_id_uniqueness")
 		return nil, ierr.NewError("agreement identifier already registered").
-			WithHintf("This marketplace agreement identifier is already registered to a different subscription").
+			WithHintf("This marketplace agreement identifier is registered to subscription %s. Delink it from that subscription to move the agreement", existingByAgreementID[0].EntityID).
+			WithReportableDetails(map[string]any{
+				"existing_subscription_id": existingByAgreementID[0].EntityID,
+			}).
 			Mark(ierr.ErrAlreadyExists)
 	}
 

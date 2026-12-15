@@ -37,13 +37,9 @@ const reportTimestampSafetyMargin = 1 * time.Second
 // three take a report older than this, so there is no point fetching one.
 const backlogSubmissionWindow = 24 * time.Hour
 
-// FlushActivities computes and reports a cancelled subscription's final marketplace usage, then
-// archives its marketplace mappings. It runs once per cancellation rather than on a schedule because
-// AWS and GCP accept a final report for only about an hour after cancellation, far tighter than the
-// reporting crons' cadence.
-//
-// The per-provider mechanics live on the shared reporter, the same instance the reporting cron holds,
-// so the two report paths cannot drift apart.
+// FlushActivities computes and reports a cancelled subscription's final marketplace usage. It runs once
+// per cancellation, not on a schedule, because AWS and GCP accept a final report for only about an hour
+// after cancellation. It reports through the cron's shared reporter so the two paths cannot drift apart.
 type FlushActivities struct {
 	subscriptionService          service.SubscriptionService
 	billingService               service.BillingService
@@ -77,8 +73,8 @@ func NewFlushActivities(params service.ServiceParams, mktplaceReporter *Marketpl
 // subscriptionMarketplaceMappings returns the subscription's published mappings for the marketplace
 // providers.
 func (a *FlushActivities) subscriptionMarketplaceMappings(ctx context.Context, subscriptionID string) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
-	providerTypes := make([]string, len(marketplaceProviderTypes))
-	for i, p := range marketplaceProviderTypes {
+	providerTypes := make([]string, len(types.MarketplaceProviders))
+	for i, p := range types.MarketplaceProviders {
 		providerTypes[i] = string(p)
 	}
 	return a.entityIntegrationMappingRepo.List(ctx, &types.EntityIntegrationMappingFilter{
@@ -97,15 +93,9 @@ func (a *FlushActivities) mappingConnection(ctx context.Context, m *entityintegr
 	return a.connectionRepo.GetByProvider(ctx, types.SecretProvider(m.ProviderType))
 }
 
-// MarketplaceSubscriptionFinalUsageFlushActivity reports the subscription's outstanding usage in two
-// phases — first the backlog of unsynced records, then the final window up to the cancellation — and
-// archives its marketplace mappings. The phases are kept separate, and logged separately, so a run's
-// logs say which one a line belongs to.
-//
-// Archiving only happens once every record in both phases has fully synced and every mapped
-// connection resolved. On any failure the mappings stay published: that is what keeps the
-// subscription's backlog visible to the reporting cron, which retries it independently of this
-// activity. Archiving early would strand whatever failed with no way to reach it again.
+// MarketplaceSubscriptionFinalUsageFlushActivity reports the backlog of unsynced records, then the final
+// window up to the cancellation. The mappings stay published: they keep the backlog visible to the
+// reporting cron and the subscription's invoices out of Stripe.
 func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	ctx context.Context,
 	input temporalModels.MarketplaceSubscriptionFinalUsageFlushActivityInput,
@@ -137,8 +127,8 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		return result, nil
 	}
 
-	// One unresolvable connection must not stop the others from being reported, but it does block
-	// archiving below: that provider was never attempted, so nothing can be concluded about it.
+	// One unresolvable connection must not stop the others from being reported, but it does fail the
+	// run: that provider was never attempted, so nothing can be concluded about it.
 	marketplaceConns := make([]*marketplaceConnection, 0, len(subMappings))
 	connectionResolutionFailed := false
 	for _, m := range subMappings {
@@ -176,13 +166,13 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		Filters: []*types.FilterCondition{
 			{
 				Field:    lo.ToPtr("period_end"),
-				Operator: lo.ToPtr(types.GREATER_THAN_EQUAL),
+				Operator: lo.ToPtr(types.AFTER),
 				DataType: lo.ToPtr(types.DataTypeDate),
 				Value:    &types.Value{Date: lo.ToPtr(clock.Now().Add(-backlogSubmissionWindow))},
 			},
 			{
 				Field:    lo.ToPtr("period_end"),
-				Operator: lo.ToPtr(types.LESS_THAN),
+				Operator: lo.ToPtr(types.BEFORE),
 				DataType: lo.ToPtr(types.DataTypeDate),
 				Value:    &types.Value{Date: lo.ToPtr(cancelAt)},
 			},
@@ -203,7 +193,7 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 	}
 
 	// Phase 2: the single record covering everything from the last computed point up to cancellation.
-	computedThrough, err := a.lastComputedPeriodEnd(ctx, input.SubscriptionID, cancelAt, subMappings)
+	computedThrough, err := a.lastComputedPeriodEnd(ctx, input.SubscriptionID, subMappings)
 	if err != nil {
 		a.logger.Error(ctx, "marketplace subscription flush: failed to determine last computed period",
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", input.SubscriptionID,
@@ -250,12 +240,6 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 			Mark(ierr.ErrInternal)
 	}
 
-	delinkedIDs, err := a.delinkSubscriptionMappings(ctx, subMappings)
-	if err != nil {
-		return result, err
-	}
-	result.MappingsDelinked = len(delinkedIDs)
-
 	// Emitted through the structured logger, not the workflow logger, so a completed run is greppable
 	// under the same prefix as this activity's failures.
 	a.logger.Info(ctx, "marketplace subscription flush: completed",
@@ -263,16 +247,13 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 		"subscription_id", input.SubscriptionID,
 		"final_record_id", result.FinalRecordID,
 		"records_succeeded", result.RecordsSucceeded,
-		"records_skipped", result.RecordsSkipped,
-		"mappings_delinked", result.MappingsDelinked)
+		"records_skipped", result.RecordsSkipped)
 	return result, nil
 }
 
 // reportRecord reports one record to every marketplace its subscription holds an agreement on, persists the
-// outcome, and records it on result. It reports whether the record was left unreported, which is what
-// keeps the mappings published: archiving a subscription whose records never reached a marketplace
-// would put them beyond the reporting cron's reach, since that cron also needs the mapping to decide
-// a record belongs to a marketplace.
+// outcome, and records it on result. It reports whether the record was left unreported, which fails
+// the run so Temporal retries it.
 func (a *FlushActivities) reportRecord(
 	ctx context.Context,
 	rec *usagerecord.UsageRecord,
@@ -345,35 +326,10 @@ func (a *FlushActivities) logReported(ctx context.Context, rec *usagerecord.Usag
 	}
 }
 
-// delinkSubscriptionMappings archives the subscription's marketplace mappings and returns the ids it
-// archived. It soft-deletes through the repository directly, since the rows are already resolved.
-func (a *FlushActivities) delinkSubscriptionMappings(ctx context.Context, subMappings []*entityintegrationmapping.EntityIntegrationMapping) ([]string, error) {
-	delinked := make([]string, 0, len(subMappings))
-	for _, m := range subMappings {
-		if err := a.entityIntegrationMappingRepo.Delete(ctx, m); err != nil {
-			a.logger.Error(ctx, "marketplace subscription flush: failed to archive marketplace mapping",
-				"tenant_id", types.GetTenantID(ctx), "environment_id", types.GetEnvironmentID(ctx),
-				"subscription_id", m.EntityID, "provider_type", m.ProviderType,
-				"error", err, "stage", "delink_mapping")
-			return delinked, err
-		}
-		delinked = append(delinked, m.ID)
-	}
-	return delinked, nil
-}
-
-// lastComputedPeriodEnd returns the point this subscription's usage has already been computed up to,
-// which is where the final window starts: the latest period_end across every published row, whatever
-// its sync state. Taking the latest unsynced row instead would re-report a span an already-synced row
-// covers, billing it twice.
-//
-// Rows ending at or after cancelAt are excluded so the final record cannot move this point past
-// itself. Without that, a retry would measure from the record the previous attempt wrote and compute a
-// second, narrower window — a different period_start, so the unique index would not catch it.
-//
-// With no usage record yet, it falls back to the earliest marketplace mapping's creation time — the
-// point the subscription became reportable, before which nothing could have been owed.
-func (a *FlushActivities) lastComputedPeriodEnd(ctx context.Context, subscriptionID string, cancelAt time.Time, subMappings []*entityintegrationmapping.EntityIntegrationMapping) (time.Time, error) {
+// lastComputedPeriodEnd returns where the final window starts: the latest period_end across every row,
+// synced or not, so no span is billed twice and a cancellation backdated into a snapshot computes
+// nothing. With no row yet it is the earliest mapping's creation, when the subscription became reportable.
+func (a *FlushActivities) lastComputedPeriodEnd(ctx context.Context, subscriptionID string, subMappings []*entityintegrationmapping.EntityIntegrationMapping) (time.Time, error) {
 	rows, err := a.usageRecordRepo.List(ctx, &types.UsageRecordFilter{
 		QueryFilter: &types.QueryFilter{
 			Sort:  lo.ToPtr("period_end"),
@@ -381,12 +337,6 @@ func (a *FlushActivities) lastComputedPeriodEnd(ctx context.Context, subscriptio
 			Limit: lo.ToPtr(1),
 		},
 		SubscriptionID: subscriptionID,
-		Filters: []*types.FilterCondition{{
-			Field:    lo.ToPtr("period_end"),
-			Operator: lo.ToPtr(types.LESS_THAN),
-			DataType: lo.ToPtr(types.DataTypeDate),
-			Value:    &types.Value{Date: lo.ToPtr(cancelAt)},
-		}},
 	})
 	if err != nil {
 		return time.Time{}, err
@@ -404,28 +354,22 @@ func (a *FlushActivities) lastComputedPeriodEnd(ctx context.Context, subscriptio
 	return earliest, nil
 }
 
-// finalUsageRecord returns the stored record covering [windowStart, cancelAt), computing and writing
-// it if this is the first attempt. Returns nil when cancelAt is at or before windowStart and there is
-// nothing left to compute, which is what a backdated cancellation looks like.
-//
-// A retry recomputes the same window, since the starting point ignores this record, so the insert
-// collides with the unique key and the existing row is returned instead. The record therefore keeps
-// one identity across every attempt, which is what lets a provider recognise a resend as the same
-// usage rather than new usage.
+// finalUsageRecord returns the stored record ending at cancelAt, or writes one covering [windowStart,
+// cancelAt), or nil for a backdated cancellation. Matching on the end alone lets a retry find the earlier
+// attempt's record even if a snapshot landed in between, so a resend keeps one identity.
 func (a *FlushActivities) finalUsageRecord(ctx context.Context, subscriptionID string, windowStart, cancelAt time.Time, environmentID string) (*usagerecord.UsageRecord, error) {
-	if !cancelAt.After(windowStart) {
-		return nil, nil
-	}
-
 	tenantID := types.GetTenantID(ctx)
 
-	// Looked up before any computation, not just before the insert: on a retry an earlier attempt has
-	// already written this exact window, and there is no reason to recompute usage and charges only to
-	// discard them a moment later. The unique key over the window means at most one row can match.
+	// Looked up before any computation: on a retry an earlier attempt has already written this record,
+	// and there is no reason to recompute usage and charges only to discard them. A snapshot ending
+	// exactly at cancelAt matches too, and already covers the final window.
 	existing, err := a.usageRecordRepo.List(ctx, &types.UsageRecordFilter{
-		QueryFilter:    types.NewNoLimitQueryFilter(),
+		QueryFilter: &types.QueryFilter{
+			Sort:  lo.ToPtr("period_start"),
+			Order: lo.ToPtr(types.OrderAsc),
+			Limit: lo.ToPtr(1),
+		},
 		SubscriptionID: subscriptionID,
-		PeriodStart:    &windowStart,
 		PeriodEnd:      &cancelAt,
 	})
 	if err != nil {
@@ -440,6 +384,10 @@ func (a *FlushActivities) finalUsageRecord(ctx context.Context, subscriptionID s
 			"usage_record_id", existing[0].ID, "period_start", existing[0].PeriodStart,
 			"period_end", existing[0].PeriodEnd, "synced", existing[0].Synced)
 		return existing[0], nil
+	}
+
+	if !cancelAt.After(windowStart) {
+		return nil, nil
 	}
 
 	sub, _, err := a.subscriptionRepo.GetWithLineItems(ctx, subscriptionID)

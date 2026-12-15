@@ -283,7 +283,7 @@ Other flows call these inside their own transaction:
 | `checkLineAttach` | A usage line joining a scope with legacy commitment fields (`checkLegacyLineFields`) or a price that breaks the scope rules (`CheckPriceAttach`) | line add / update (`subscription_line_item.go`), quantity change, line-item modification, addon attach |
 | `CheckPriceAttach` | A price whose meter, bucket size or overage disagrees with the commitments it joins (`checkPriceFits`, `checkCoveringCommitmentsAgree`) | the above, and line create in `subscription_line_item.go` |
 | `checkLineDetach` | Ending a line when an active binding commitment would be left with a gap in coverage (`coverageGap`) | line end / delete, line-item modification, addon detach |
-| `createPriceSyncLine` | Plan and addon price sync: inserts the line under the commitments lock; a violating price is logged and skipped | `plan.go` (v1 and v2 sync), `addon.go` |
+| `createPriceSyncLine` | Plan sync uses this for usage lines when the environment has published commitments at sync start. Otherwise it inserts in bulk. Addon sync always checks usage lines. A violating price is logged and skipped | `plan.go` (v1 and v2 sync), `addon.go` |
 
 ## 9. Billing terms and instalments
 

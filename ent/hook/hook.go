@@ -69,6 +69,18 @@ func (f AlertSettingsFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AlertSettingsMutation", m)
 }
 
+// The AliasFunc type is an adapter to allow the use of ordinary
+// function as Alias mutator.
+type AliasFunc func(context.Context, *ent.AliasMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AliasFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AliasMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AliasMutation", m)
+}
+
 // The AnalyticsViewFunc type is an adapter to allow the use of ordinary
 // function as AnalyticsView mutator.
 type AnalyticsViewFunc func(context.Context, *ent.AnalyticsViewMutation) (ent.Value, error)
@@ -91,6 +103,18 @@ func (f AuthFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error)
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AuthMutation", m)
+}
+
+// The BankTransactionFunc type is an adapter to allow the use of ordinary
+// function as BankTransaction mutator.
+type BankTransactionFunc func(context.Context, *ent.BankTransactionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f BankTransactionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.BankTransactionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.BankTransactionMutation", m)
 }
 
 // The BillingEntityFunc type is an adapter to allow the use of ordinary

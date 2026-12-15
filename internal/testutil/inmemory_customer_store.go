@@ -288,7 +288,7 @@ func customerFilterFn(ctx context.Context, c *customer.Customer, filter interfac
 	}
 
 	for _, cond := range f.Filters {
-		if !customerMatchesStatusFilter(c, cond) {
+		if !customerMatchesStatusFilter(c, cond) || !customerMatchesContainsFilter(c, cond) {
 			return false
 		}
 	}
@@ -316,6 +316,26 @@ func customerMatchesStatusFilter(c *customer.Customer, cond *types.FilterConditi
 		}
 	}
 	return true
+}
+
+// customerMatchesContainsFilter applies a CONTAINS condition on name, email or external id case-insensitively, as the SQL's
+// ILIKE does.
+func customerMatchesContainsFilter(c *customer.Customer, cond *types.FilterCondition) bool {
+	if cond == nil || lo.FromPtr(cond.Operator) != types.CONTAINS || cond.Value == nil || cond.Value.String == nil {
+		return true
+	}
+	var field string
+	switch lo.FromPtr(cond.Field) {
+	case "name":
+		field = c.Name
+	case "email":
+		field = c.Email
+	case "external_id":
+		field = c.ExternalID
+	default:
+		return true
+	}
+	return strings.Contains(strings.ToLower(field), strings.ToLower(*cond.Value.String))
 }
 
 // customerSortFn implements sorting logic for customers

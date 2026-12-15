@@ -12,12 +12,33 @@ run:
 linters:
   default: none
   enable:
+    - forbidigo
     - funlen
     - gocognit
     - nestif
     - nolintlint
     - revive
   settings:
+    # AGENTS.md "Readable, not short": these lo functions hide an accumulator,
+    # a flatten step, a lazy branch or a panic inside one expression. A loop
+    # with a named result, or an explicit if, reads better every time. CL009
+    # judges the shape of the lo calls that are allowed; this list is the
+    # ones that are not.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^lo\.Reduce\b
+          pkg: ^github\.com/samber/lo$
+          msg: write the loop with a named accumulator instead of lo.Reduce
+        - pattern: ^lo\.FlatMap\b
+          pkg: ^github\.com/samber/lo$
+          msg: write the nested loop and append, or lo.Flatten over a single-statement lo.Map, instead of lo.FlatMap
+        - pattern: ^lo\.TernaryF\b
+          pkg: ^github\.com/samber/lo$
+          msg: write the if; lo.TernaryF hides which branch runs
+        - pattern: ^lo\.Must\b
+          pkg: ^github\.com/samber/lo$
+          msg: handle the error; lo.Must panics on a request path
     # AGENTS.md "Functions": over about 100 lines or three levels of nesting,
     # extract a function named for what it does. golangci's default is 60/40;
     # 100/60 fits a service method that validates, loads, computes and persists
@@ -66,11 +87,9 @@ linters:
 formatters:
   enable:
     - gofmt
+    # No local-prefixes: the codebase groups imports as stdlib, then everything
+    # else, and make fmt-changed checks the same grouping whole-file.
     - goimports
-  settings:
-    goimports:
-      local-prefixes:
-        - github.com/flexprice/flexprice
   exclusions:
     paths:
       - ^ent/

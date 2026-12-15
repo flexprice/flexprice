@@ -50,15 +50,6 @@ func NewRefundService(params ServiceParams) RefundService {
 	return &refundService{ServiceParams: params}
 }
 
-// gatewayRefundableMethods are the payment methods whose money left through a
-// gateway and so can be returned the same way.
-var gatewayRefundableMethods = []types.PaymentMethodType{
-	types.PaymentMethodTypeCard,
-	types.PaymentMethodTypePaymentLink,
-	types.PaymentMethodTypeUPI,
-	types.PaymentMethodTypeENACH,
-}
-
 func (s *refundService) PrepareRefundsForCreditNote(ctx context.Context, cn *creditnote.CreditNote, inv *invoice.Invoice, target *types.RefundTarget) ([]*refund.Refund, error) {
 	if cn == nil || inv == nil {
 		return nil, ierr.NewError("missing credit note or invoice").
@@ -248,7 +239,7 @@ func (s *refundService) newRow(
 }
 
 func isGatewayRefundable(p *payment.Payment) bool {
-	return lo.Contains(gatewayRefundableMethods, p.PaymentMethodType) &&
+	return p.PaymentMethodType.IsGatewayRefundable() &&
 		p.PaymentGateway != nil &&
 		p.GatewayPaymentID != nil &&
 		*p.GatewayPaymentID != ""

@@ -232,8 +232,8 @@ func formatWindowSizeWithBillingAnchor(windowSize types.WindowSize, billingAncho
 // (request body `filters` map) and must never be interpolated into the query string.
 // Returns the WHERE-fragment (e.g. "AND JSONExtractString(properties, ?) IN (?,?) AND ...")
 // and the args to bind, in the exact order the placeholders appear.
-func buildFilterConditions(filters map[string][]string) (string, []interface{}) {
-	if len(filters) == 0 {
+func buildFilterConditions(filters, excluded map[string][]string) (string, []interface{}) {
+	if len(filters) == 0 && len(excluded) == 0 {
 		return "", nil
 	}
 
@@ -257,6 +257,15 @@ func buildFilterConditions(filters map[string][]string) (string, []interface{}) 
 		for _, v := range values {
 			args = append(args, v)
 		}
+	}
+
+	for key, values := range excluded {
+		if len(values) == 0 {
+			continue
+		}
+		// JSONExtractString alone maps both missing keys and non-string values to "".
+		conditions = append(conditions, "NOT (JSONHas(properties, ?) AND has(?, if(JSONType(properties, ?) = 'String', JSONExtractString(properties, ?), JSONExtractRaw(properties, ?))))")
+		args = append(args, key, values, key, key, key)
 	}
 
 	if len(conditions) == 0 {
@@ -338,7 +347,7 @@ func (a *SumAggregator) getNonWindowedQuery(ctx context.Context, params *events.
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	query := fmt.Sprintf(`
@@ -379,7 +388,7 @@ func (a *SumAggregator) getWindowedQuery(ctx context.Context, params *events.Usa
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	// Get sum values per bucket, return each bucket's sum separately
@@ -436,7 +445,7 @@ func (a *CountAggregator) GetQuery(ctx context.Context, params *events.UsagePara
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	query := fmt.Sprintf(`
@@ -488,7 +497,7 @@ func (a *CountUniqueAggregator) GetQuery(ctx context.Context, params *events.Usa
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	query := fmt.Sprintf(`
@@ -547,7 +556,7 @@ func (a *AvgAggregator) GetQuery(ctx context.Context, params *events.UsageParams
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	query := fmt.Sprintf(`
@@ -602,7 +611,7 @@ func (a *LatestAggregator) GetQuery(ctx context.Context, params *events.UsagePar
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	query := fmt.Sprintf(`
@@ -654,7 +663,7 @@ func (a *SumWithMultiAggregator) GetQuery(ctx context.Context, params *events.Us
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	// Multiplier is a decimal.Decimal value computed server-side (not raw user string
@@ -730,7 +739,7 @@ func (a *MaxAggregator) getNonWindowedQuery(ctx context.Context, params *events.
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	query := fmt.Sprintf(`
@@ -771,7 +780,7 @@ func (a *MaxAggregator) getWindowedQuery(ctx context.Context, params *events.Usa
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	// When GroupBy has a "properties.X" entry, return per-group rows so tiered pricing
@@ -877,7 +886,7 @@ func (a *WeightedSumAggregator) GetQuery(ctx context.Context, params *events.Usa
 
 	externalCustomerFilter, customerFilter, customerArgs := buildUsageEventCustomerFilters(params)
 
-	filterConditions, filterArgs := buildFilterConditions(params.Filters)
+	filterConditions, filterArgs := buildFilterConditions(params.Filters, params.ExcludedPropertyFilters)
 	timeConditions, timeArgs := buildTimeConditions(params)
 
 	query := fmt.Sprintf(`

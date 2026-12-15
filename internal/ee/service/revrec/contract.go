@@ -171,7 +171,7 @@ func (r *contractRecognizer) Recognize(ctx context.Context, id string, asOf time
 		return nil, err
 	}
 	sums = lo.Reject(sums, func(s *journalRepo.EntryLineSum, _ int) bool {
-		return isRecognitionEvent(s.EventType) && lo.Contains(opts.ExcludeStatuses, s.EntryStatus)
+		return s.EventType.IsRecognitionEvent() && lo.Contains(opts.ExcludeStatuses, s.EntryStatus)
 	})
 	sumsByPOB := lo.GroupBy(sums, func(s *journalRepo.EntryLineSum) string { return s.POBID })
 
@@ -248,7 +248,7 @@ type pobPosition struct {
 // e.g. a Jan 1 invoice crediting deferred 1,200 and a Jan 31 offset debiting it 100 → billed 1,200, offset 100.
 func (p *pobPosition) add(s *journalRepo.EntryLineSum) {
 	switch {
-	case isRecognitionEvent(s.EventType):
+	case s.EventType.IsRecognitionEvent():
 		// A prepaid month's single entry debits deferred directly, so it counts as offset too.
 		switch s.Account {
 		case types.LedgerAccountRevenue:

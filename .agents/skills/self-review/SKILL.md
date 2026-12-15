@@ -1,54 +1,33 @@
 ---
 name: self-review
-description: Use before opening or updating a pull request, or when asked to review your own diff. Runs the same five angles the flexprice/harness PR reviewer runs (security, infra, product, billing, practices) against the branch, so the bots and the maintainer only see what a person needs to judge.
+description: Use before opening a pull request and again before every push to one, or when asked to review your own diff. Mandatory for every PR. Walks the six angles the reviewers walk (security, infra, product, billing, practices, correctness) against the branch using the rules in AGENTS.md, so the bots and the maintainer only see what a person needs to judge.
 ---
 
 # Self-review before the PR
 
-This mirrors `flexprice/harness` `skills/pr-review` and `skills/review-{security,infra,product,billing,practices}`. When those skills change, change this file; when `AGENTS.md` changes, the harness skills follow it, not the other way round.
+Every PR gets this before it is opened and before every later push. The rules live in the root `AGENTS.md` and the `AGENTS.md` of each directory you touched; this skill is the order to read them in and the questions only the author can answer. The harness reviewer (`flexprice/harness`) reads the same files at the head commit, so what it finds is what you could have found.
 
-Work the diff the way the reviewer does: read the whole function around each hunk and every caller of a changed signature, table or response shape. A finding you cannot tie to a line and a concrete trigger is not a finding; fix it or drop it. Then walk the angles.
+## Read before you judge
 
-## Security
+1. Diff the working tree from where the branch left its base: `git diff $(git merge-base <remote>/<base> HEAD) --stat`, then the full diff, so uncommitted work is included and changes that landed on the base since are not, plus `git ls-files --others --exclude-standard` for files not yet added, each of which you read in full since no hunk shows them; before a push, commit first, so the diff is what the push will send. The base is `develop` for a feature PR and `main` for a release PR, and the remote is the one that tracks `flexprice/flexprice` (`flexprice/develop` on a fork, `origin/develop` on a clone). List the changed paths and what the PR claims to do.
+2. For each hunk, read the whole function and every caller of a changed signature, response shape, table or column. A finding you cannot tie to a line and a concrete trigger is not a finding; fix it or drop it.
+3. Read the directory `AGENTS.md` for every changed path, and the root `AGENTS.md` sections named below.
 
-- Every new or changed query filters `tenant_id` and `environment_id`; raw SQL and ClickHouse too. An id taken from the request is loaded inside the caller's tenant before anything uses it.
-- Cross-tenant reads only in the places the root `AGENTS.md` lists.
-- New routes: auth middleware present, `@x-scope "read"` on a read-only POST, `"delete"` on finalize/void/destroy. Admin routes stay on the admin router.
-- Nothing secret or personal in logs, error hints, responses or the activity snapshot; new domain fields carry `activity:"redact"` / `activity:"drop"` as needed.
-- Webhook signatures compared in constant time and never skipped on error. No URLs from user input fetched without a guard.
+## Walk the angles
 
-## Infra
+Each line names the `AGENTS.md` section that holds the rule and the question to ask of the diff.
 
-- Schema change → generated migration via `make migrate-generate`, edited per `ent/schema/AGENTS.md`, `make migrate-check` green. Indexes `CONCURRENTLY`; no `NOT NULL` without default on a live table; no drop or rename of a column the running version reads.
-- New config key has a default in `internal/config/config.yaml`. New dependency provided in `cmd/server/main.go` for the right deployment modes.
-- New Kafka topic or consumer group created where deploys run, not only locally. Consumers and activities idempotent. Workflow command order unchanged or versioned.
-- Long work in a handler runs on the request context and dies with it; multi-step work that must finish once started needs a detached context or a workflow.
-- Every ClickHouse query keeps the 90 GB `max_memory_usage`.
+- **Security** · Hard invariants › Multi-tenancy; What review will check › Security. Does every new or changed query, raw SQL and ClickHouse included, filter both tenant ids from ctx? Is an id from the request loaded inside the caller's tenant before use? Do new routes carry auth and the right `@x-scope`? Could a secret or personal field reach a log, a hint, a response or the activity snapshot? Is a webhook signature compared in constant time and never skipped on error? Is a user-supplied URL fetched only through an allow-list?
+- **Infra** · What review will check › Infra; `ent/schema/AGENTS.md`. Is the migration additive and guarded, with `CONCURRENTLY` and a real down? Can the running version and this one serve traffic side by side? Does a new config key have a default and a new dependency its FX provider for the right deployment modes? Are consumers and activities idempotent?
+- **Product** · What we never compromise on › 3; What review will check › Product. Is every API change additive and optional, with `make swagger` run and the spec in the diff? Do rows created before the change still read, render and bill the same? Does the PR do what its title says, and is partial delivery stated?
+- **Billing** · What we never compromise on › 1; Hard invariants › Time precision, Event processing; What review will check › Billing. Is money `decimal.Decimal` end to end, rounded once at the documented step, never mixed across currencies? Are periods half-open? Does every path that finalizes or pays an invoice go through the gate you added? Do duplicates and retries count or charge once? Does changed money logic have table rows for zero, negative, nil, boundary and empty-aggregate inputs?
+- **Practices** · Code shape; Tests; What review will check › Practices. Did you reuse the helper, builder, service method or in-memory store that already exists? Is anything here a wrapper with one caller, a flag that makes one function two, a query in a loop, or a near-copy? Is the test a row in the existing suite? `make check-changed` covers the mechanical half (codelint, funlen, revive, forbidigo); the judgment half is yours.
+- **Correctness** · What review will check › Correctness. For every write path you added or changed: does everything that must succeed together run in one transaction, with side effects after commit? Are guards read on the locked row, in the same lock order every other path uses? Can a retry, a redelivery or a double click apply twice? Would a second pod or a restart run in-memory work twice or lose it?
 
-## Product
+## Say which surfaces applied
 
-- API changes additive and optional; nothing renamed, retyped or made required. `make swagger` run; the spec in the diff.
-- Rows created before the change still read, render and bill the same. A changed default is opt-in or has a migration plan.
-- Webhook payloads, exports and provider sync unchanged unless the PR says so.
-- The PR does what its title says; partial delivery is stated.
-
-## Billing
-
-- `decimal.Decimal` end to end; rounding once at the documented step; no currency or price-unit mixing.
-- Periods half-open `[start, end)`; overlap is `startA < endB && endA > startB`.
-- Every path that finalizes or pays an invoice (manual, cron, auto-finalize, paid in full, activities) goes through the same gate you added.
-- Duplicate events and retries do not count or charge twice. Finalized and voided invoices stay immutable.
-- Changed money logic has table-driven tests for zero, negative, nil, boundary and empty-aggregate inputs.
-
-## Practices
-
-- Reused, not reimplemented: `types.GetDefaultBaseModel`, `types.GenerateUUIDWithPrefix`, `types.NewDefaultQueryFilter` / `NewNoLimit…Filter`, the entity's `QueryOptions`, `FromEnt`/`FromEntList`, existing service methods, `decimal`, `types` enums.
-- Errors: `ierr` with `Mark`, right sentinel, hint for the customer; repositories map `ent` errors, services pass them through.
-- No `context.Background()` on a request path; ctx first on every I/O call; no ctx in a struct.
-- No abstraction with one caller, no `bool`/`mode` flag that makes one function two, no query in a loop, no `map[string]any` where a DTO fits, no copy-pasted branches differing in one value.
-- Interface change → in-memory store in `internal/testutil` updated. Functions under about 80 lines; a plain loop over a multi-line `lo` chain.
-- Tests on `testutil.BaseServiceTestSuite`, table-driven, added to the existing suite; no `time.Sleep`.
+Walk Hit every surface in the root `AGENTS.md` and name the entries that applied: both entry points, preview and real, the way back out, billing entities on and off, activity log, webhooks, backfill, the in-memory store, docs.
 
 ## Output
 
-Fix what you found. For anything you decide not to fix, write the one-line reason down for the PR body's Follow-ups, with a ticket when it is real work. Then run the checks under Verifying in the root `AGENTS.md`. Open the PR, with Problem, Change and Verification, only when the developer asked for one; otherwise report what you found and fixed.
+Fix what you found. For anything you decide not to fix, write the one-line reason for the PR body's Follow-ups, with a ticket when it is real work. Run the checks under Verifying in the root `AGENTS.md`. The PR body's Verification section states that this skill ran and what it found; a PR without that line is not ready. Open or update the PR only when the developer asked for one; otherwise report what you found and fixed.

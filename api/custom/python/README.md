@@ -119,6 +119,7 @@ See the [API docs](https://docs.flexprice.io) for error formats and status codes
 - Sync and async support
 - Type-safe request/response models (Pydantic)
 - Built-in retries and error handling
+- Event ingest auto-fills missing `event_id` and `timestamp` once per call; retries reuse them
 
 For a full list of operations, see the [API reference](https://docs.flexprice.io) and the [examples](examples/) in this repo.
 

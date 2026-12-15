@@ -478,27 +478,10 @@ func (r *EventRepository) GetEvents(ctx context.Context, params *events.GetEvent
 		args = append(args, params.Source)
 	}
 
-	// Apply property filters
-	if len(params.PropertyFilters) > 0 {
-		for property, values := range params.PropertyFilters {
-			if len(values) > 0 {
-				if len(values) == 1 {
-					baseQuery += " AND JSONExtractString(properties, ?) = ?"
-					args = append(args, property, values[0])
-				} else {
-					placeholders := make([]string, len(values))
-					for i := range values {
-						placeholders[i] = "?"
-					}
-					baseQuery += " AND JSONExtractString(properties, ?) IN (" + strings.Join(placeholders, ",") + ")"
-					args = append(args, property)
-					// Now append all values after the property
-					for _, v := range values {
-						args = append(args, v)
-					}
-				}
-			}
-		}
+	conditions, filterArgs := buildFilterConditions(params.PropertyFilters, params.ExcludedPropertyFilters)
+	if conditions != "" {
+		baseQuery += " " + conditions
+		args = append(args, filterArgs...)
 	}
 
 	// Handle pagination and real-time refresh using composite keys

@@ -21,11 +21,17 @@ type AlertLogs func(*sql.Selector)
 // AlertSettings is the predicate function for alertsettings builders.
 type AlertSettings func(*sql.Selector)
 
+// Alias is the predicate function for alias builders.
+type Alias func(*sql.Selector)
+
 // AnalyticsView is the predicate function for analyticsview builders.
 type AnalyticsView func(*sql.Selector)
 
 // Auth is the predicate function for auth builders.
 type Auth func(*sql.Selector)
+
+// BankTransaction is the predicate function for banktransaction builders.
+type BankTransaction func(*sql.Selector)
 
 // BillingEntity is the predicate function for billingentity builders.
 type BillingEntity func(*sql.Selector)

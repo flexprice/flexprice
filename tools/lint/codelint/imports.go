@@ -2,7 +2,15 @@ package codelint
 
 import "strings"
 
-const codeLayering = "CL002"
+const (
+	codeLayering    = "CL002"
+	codePackageName = "CL006"
+)
+
+// genericPackageNames say what a package contains, never what it provides.
+var genericPackageNames = map[string]bool{
+	"utils": true, "util": true, "helpers": true, "helper": true, "common": true, "misc": true, "shared": true,
+}
 
 // gatewaySDKs are provider client libraries whose types stay behind
 // internal/integration; the rest of the code talks to provider interfaces.
@@ -30,6 +38,7 @@ func (c *checker) checkImports() {
 			}
 		}
 	}
+	c.checkPackageName()
 }
 
 func layeringProblem(pkg, imported string) string {
@@ -55,4 +64,17 @@ func isGatewaySDK(path string) bool {
 		}
 	}
 	return false
+}
+
+// checkPackageName rejects grab-bag package names on the package clause of
+// each file, so adding a file to such a package is what trips the rule.
+func (c *checker) checkPackageName() {
+	for _, file := range c.pass.Files {
+		if isGenerated(file) || c.isTestFile(file) {
+			continue
+		}
+		if genericPackageNames[file.Name.Name] {
+			c.report(file.Name.Pos(), codePackageName, "name the package for what it provides, not what it contains; `%s` belongs with the feature that uses it", file.Name.Name)
+		}
+	}
 }

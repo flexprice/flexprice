@@ -32,6 +32,8 @@ type Payment struct {
 	ConnectionID *string `json:"connection_id,omitempty"`
 	// The gateway_tracking_id is the tracking identifier from the external payment gateway (optional)
 	GatewayTrackingID *string `json:"gateway_tracking_id,omitempty"`
+	// BankTransactionID is the bank statement line whose confirmation wrote this payment.
+	BankTransactionID *string `json:"bank_transaction_id,omitempty"`
 	// The gateway_metadata field contains gateway-specific metadata (optional)
 	GatewayMetadata types.Metadata `json:"gateway_metadata,omitempty" activity:"redact"`
 	// The amount field specifies the payment value in the given currency
@@ -214,6 +216,7 @@ func FromEnt(p *ent.Payment) *Payment {
 		GatewayPaymentID:  p.GatewayPaymentID,
 		ConnectionID:      p.ConnectionID,
 		GatewayTrackingID: p.GatewayTrackingID,
+		BankTransactionID: p.BankTransactionID,
 		GatewayMetadata:   p.GatewayMetadata,
 		Amount:            p.Amount,
 		Currency:          p.Currency,

@@ -9,7 +9,6 @@ synced_at: 2026-06-09T00:00:00Z
 # Temporal — Invoice Workflows
 
 > Long-running, retryable invoice processing. Idempotency is the north star here.
-> Critique / improvement ideas → `.context/findings/temporal-invoice.md`.
 
 ## Purpose
 Wraps invoice operations that must be durable, retryable, and observable: compute, finalize, void, sync to payment providers. Temporal guarantees at-least-once execution; workflows must therefore be idempotent.

@@ -11,6 +11,7 @@ import (
 	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	domainCreditGrant "github.com/flexprice/flexprice/internal/domain/creditgrant"
 	domainEntitlement "github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/plan"
@@ -432,6 +433,11 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 		return nil, err
 	}
 
+	commitmentCount, err := s.CommitmentRepo.Count(types.WithForceWriter(ctx), commitment.NewNoLimitFilter())
+	if err != nil {
+		return nil, err
+	}
+
 	planPriceSyncParams := planpricesync.TerminateExpiredPlanPricesLineItemsParams{
 		PlanID: planID,
 		Limit:  1000,
@@ -536,7 +542,7 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 			lineItem := createPlanLineItem(ctx, sub, price, plan)
 			// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
 			// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
-			if price.Type == types.PRICE_TYPE_USAGE {
+			if commitmentCount > 0 && price.Type == types.PRICE_TYPE_USAGE {
 				created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 				if err != nil {
 					return nil, err
@@ -656,6 +662,11 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 		}, nil
 	}
 
+	commitmentCount, err := s.CommitmentRepo.Count(types.WithForceWriter(ctx), commitment.NewNoLimitFilter())
+	if err != nil {
+		return nil, err
+	}
+
 	// Page through stale subs, doing discover → create → terminate → stamp.
 	lineItemsFoundForCreation := 0
 	lineItemsCreated := 0
@@ -736,7 +747,7 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 				lineItem := createPlanLineItem(ctx, sub, price, plan)
 				// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
 				// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
-				if price.Type == types.PRICE_TYPE_USAGE {
+				if commitmentCount > 0 && price.Type == types.PRICE_TYPE_USAGE {
 					created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 					if err != nil {
 						return nil, err

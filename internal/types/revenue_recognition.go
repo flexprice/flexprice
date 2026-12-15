@@ -137,6 +137,12 @@ const (
 	JournalEntryStatusFinalized JournalEntryStatus = "finalized"
 )
 
+// DraftAndFinalizedJournalStatuses selects persisted journal entries for revenue reports.
+var DraftAndFinalizedJournalStatuses = []JournalEntryStatus{
+	JournalEntryStatusDraft,
+	JournalEntryStatusFinalized,
+}
+
 func (s JournalEntryStatus) Validate() error {
 	switch s {
 	case JournalEntryStatusPreview, JournalEntryStatusDraft, JournalEntryStatusFinalized:
@@ -162,6 +168,11 @@ const (
 	JournalEventRevenueOffset       JournalEventType = "revenue_offset"
 )
 
+// IsRecognitionEvent reports whether the event records earned revenue or offsets it.
+func (t JournalEventType) IsRecognitionEvent() bool {
+	return t == JournalEventRevenueEarned || t == JournalEventRevenueOffset
+}
+
 // RevenueReportGroupBy is a key a revenue report can group journal lines by.
 type RevenueReportGroupBy string
 
@@ -170,6 +181,11 @@ const (
 	RevenueReportGroupByContract RevenueReportGroupBy = "contract_id"
 	RevenueReportGroupByPOB      RevenueReportGroupBy = "pob_id"
 )
+
+// Valid reports whether the key can group revenue report lines.
+func (k RevenueReportGroupBy) Valid() bool {
+	return k == RevenueReportGroupByCustomer || k == RevenueReportGroupByContract || k == RevenueReportGroupByPOB
+}
 
 // MovementCategory groups a rollforward's movements by what changed the balance.
 type MovementCategory string

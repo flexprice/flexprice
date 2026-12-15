@@ -41,6 +41,11 @@ func run(pass *analysis.Pass) (interface{}, error) {
 	c.checkTests()
 	c.checkNames()
 	c.checkPlacement()
+	c.checkLoChains()
+	c.checkEntWrites()
+	c.checkTimePrecision()
+	c.checkContexts()
+	c.checkErrors()
 	return nil, nil
 }
 

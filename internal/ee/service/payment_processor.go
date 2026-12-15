@@ -43,6 +43,7 @@ func NewPaymentProcessorService(params ServiceParams) PaymentProcessorService {
 }
 
 func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*payment.Payment, error) {
+	ctx = types.WithForceWriter(ctx)
 	paymentObj, err := p.PaymentRepo.Get(ctx, id)
 	if err != nil {
 		return nil, err

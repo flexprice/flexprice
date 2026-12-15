@@ -272,11 +272,7 @@ func (s *invoiceService) requireNoDraftPayment(ctx context.Context, commitmentID
 
 		// A succeeded payment counts until the draft is finalized: it is about to finalize it, or paid part of it.
 		charging, found := lo.Find(payments, func(p *payment.Payment) bool {
-			return lo.Contains([]types.PaymentStatus{
-				types.PaymentStatusPending,
-				types.PaymentStatusProcessing,
-				types.PaymentStatusSucceeded,
-			}, p.PaymentStatus)
+			return p.PaymentStatus.BlocksDraftChanges()
 		})
 		if found {
 			return ierr.NewErrorf("draft invoice %s is being paid by payment %s", draft.ID, charging.ID).

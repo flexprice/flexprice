@@ -1,4 +1,5 @@
 import { authHeadersHook } from "./auth-headers.js";
+import { eventDefaultsHook } from "./event-defaults.js";
 import type { Hooks } from "./types.js";
 
 /**
@@ -6,4 +7,5 @@ import type { Hooks } from "./types.js";
  */
 export function initHooks(hooks: Hooks): void {
   hooks.registerBeforeRequestHook(authHeadersHook);
+  hooks.registerBeforeCreateRequestHook(eventDefaultsHook);
 }
