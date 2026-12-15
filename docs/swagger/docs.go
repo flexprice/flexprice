@@ -40994,9 +40994,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                7200000000000,
+                604800000000000,
                 3600000000000,
-                604800000000000
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -41007,9 +41007,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "ExportWorkflowTimeout",
+                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -43528,6 +43528,7 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "events",
+                "raw_events",
                 "invoice",
                 "credit_topups",
                 "wallet_debits",
@@ -43541,6 +43542,7 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "ScheduledTaskEntityTypeEvents",
+                "ScheduledTaskEntityTypeRawEvents",
                 "ScheduledTaskEntityTypeInvoice",
                 "ScheduledTaskEntityTypeCreditTopups",
                 "ScheduledTaskEntityTypeWalletDebits",

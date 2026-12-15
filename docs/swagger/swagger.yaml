@@ -14785,9 +14785,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14795,9 +14795,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -16730,6 +16730,7 @@ definitions:
   types.ScheduledTaskEntityType:
     enum:
     - events
+    - raw_events
     - invoice
     - credit_topups
     - wallet_debits
@@ -16743,6 +16744,7 @@ definitions:
     type: string
     x-enum-varnames:
     - ScheduledTaskEntityTypeEvents
+    - ScheduledTaskEntityTypeRawEvents
     - ScheduledTaskEntityTypeInvoice
     - ScheduledTaskEntityTypeCreditTopups
     - ScheduledTaskEntityTypeWalletDebits
