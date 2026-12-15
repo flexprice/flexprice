@@ -228,16 +228,23 @@ func (s *TaskServiceSuite) TestDownload_ConnectionPathUnchanged() {
 func (s *TaskServiceSuite) TestDownload_ConnectionTaskPlatformBucketRouting() {
 	cases := []struct {
 		name         string
+		scheme       string
 		key          func(prefix string) string
 		wantPlatform int
 		wantConn     int
+		wantErr      bool
 	}{
 		{name: "legacy managed key stays on connection", key: func(string) string { return "tenant/env/run.csv" }, wantConn: 1},
 		{name: "hosted run key after switching connection", key: func(p string) string { return p + "sched_1/run.csv" }, wantPlatform: 1},
+		{name: "provider mismatch stays on connection", scheme: "gs", key: func(p string) string { return p + "sched_1/run.csv" }, wantConn: 1, wantErr: true},
 	}
 	for _, tt := range cases {
 		s.Run(tt.name, func() {
 			id := "t_" + strings.ReplaceAll(tt.name, " ", "_")
+			scheme := tt.scheme
+			if scheme == "" {
+				scheme = "s3"
+			}
 			st := &scheduledtask.ScheduledTask{
 				ID:           "sched_1",
 				ConnectionID: "conn_1",
@@ -245,10 +252,14 @@ func (s *TaskServiceSuite) TestDownload_ConnectionTaskPlatformBucketRouting() {
 			}
 			f := s.newDownloadFixture(st, exportTask(id, ""))
 			f.resolver.platformBkt = "platform-bkt"
-			s.setFileURL(f, id, "s3://platform-bkt/"+tt.key(f.prefix))
+			s.setFileURL(f, id, scheme+"://platform-bkt/"+tt.key(f.prefix))
 
 			_, err := f.svc.GenerateDownloadURL(f.ctx, id)
-			s.Require().NoError(err)
+			if tt.wantErr {
+				s.Require().Error(err)
+			} else {
+				s.Require().NoError(err)
+			}
 			s.Require().Equal(tt.wantPlatform, f.resolver.platformCall)
 			s.Require().Equal(tt.wantConn, f.resolver.connCall)
 		})

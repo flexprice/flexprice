@@ -1284,7 +1284,7 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 		return s.presignDelivered(ctx, t, scheduledTask, snapshots)
 	}
 
-	if s.isManagedRunFile(ctx, scheduledTask, bucket, key) {
+	if s.isManagedRunFile(ctx, scheduledTask, provider, bucket, key) {
 		return s.presignManagedCopy(ctx, t, scheduledTask, bucket, key)
 	}
 
@@ -1423,12 +1423,12 @@ func (s *taskService) presignDelivered(ctx context.Context, t *task.Task, st *sc
 }
 
 // isManagedRunFile routes hosted-format keys in the platform bucket to the hosted copy.
-func (s *taskService) isManagedRunFile(ctx context.Context, st *scheduledtask.ScheduledTask, bucket, key string) bool {
+func (s *taskService) isManagedRunFile(ctx context.Context, st *scheduledtask.ScheduledTask, provider storage.Provider, bucket, key string) bool {
 	if st.IsManagedCopy() {
 		return true
 	}
 	platform, err := s.StorageResolver.BucketConfigFor(storage.PurposeExport)
-	if err != nil || platform.Bucket == "" || bucket != platform.Bucket {
+	if err != nil || provider != s.StorageResolver.Provider() || platform.Bucket == "" || bucket != platform.Bucket {
 		return false
 	}
 	prefix := storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
