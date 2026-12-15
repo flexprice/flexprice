@@ -38,6 +38,19 @@ func (bb *Builder) Confirm(customerID string, split *types.BankTransactionSplit,
 	return bb
 }
 
+// Classify records what matching suggests for a pending line: its classification and suggestions, each replacing the
+// line's suggestion of its type. The customer and split a person chose are left alone.
+func (bb *Builder) Classify(classification types.MatchClassification, at time.Time, suggestions ...*types.Suggestion) *Builder {
+	bb.b.Classification, bb.b.ClassifiedAt = classification, &at
+	merged := append(types.Suggestions{}, bb.b.Suggestions...)
+	for _, s := range suggestions {
+		merged = merged.Upsert(s)
+	}
+	bb.b.Suggestions = merged
+	bb.b.UpdatedAt = at
+	return bb
+}
+
 // Reopen returns an ignored line to pending for reason.
 func (bb *Builder) Reopen(reason string, at time.Time) *Builder {
 	bb.b.ReconciliationStatus = types.BankTransactionStatusPending

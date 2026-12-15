@@ -60,6 +60,8 @@ type BankTransaction struct {
 	Classification types.MatchClassification `json:"classification,omitempty"`
 	// ClassifiedAt holds the value of the "classified_at" field.
 	ClassifiedAt *time.Time `json:"classified_at,omitempty"`
+	// Suggestions holds the value of the "suggestions" field.
+	Suggestions types.Suggestions `json:"suggestions,omitempty"`
 	// CustomerID holds the value of the "customer_id" field.
 	CustomerID *string `json:"customer_id,omitempty"`
 	// Split holds the value of the "split" field.
@@ -76,7 +78,7 @@ func (*BankTransaction) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case banktransaction.FieldSplit:
+		case banktransaction.FieldSuggestions, banktransaction.FieldSplit:
 			values[i] = new([]byte)
 		case banktransaction.FieldAmount:
 			values[i] = new(decimal.Decimal)
@@ -226,6 +228,14 @@ func (_m *BankTransaction) assignValues(columns []string, values []any) error {
 				_m.ClassifiedAt = new(time.Time)
 				*_m.ClassifiedAt = value.Time
 			}
+		case banktransaction.FieldSuggestions:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field suggestions", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Suggestions); err != nil {
+					return fmt.Errorf("unmarshal field suggestions: %w", err)
+				}
+			}
 		case banktransaction.FieldCustomerID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field customer_id", values[i])
@@ -351,6 +361,9 @@ func (_m *BankTransaction) String() string {
 		builder.WriteString("classified_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("suggestions=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Suggestions))
 	builder.WriteString(", ")
 	if v := _m.CustomerID; v != nil {
 		builder.WriteString("customer_id=")

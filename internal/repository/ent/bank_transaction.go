@@ -43,8 +43,8 @@ func NewBankTransactionRepository(client postgres.IClient, log *logger.Logger) d
 const bankTransactionBatchSize = 1000
 
 // CreateBulk inserts the lines in batches inside one transaction, so a duplicate in any batch saves none. Every column
-// of the line is written; an unset source keeps the column's default, statement_upload, and an unset split stays SQL
-// NULL.
+// of the line is written; an unset source keeps the column's default, statement_upload, and an unset split or empty
+// suggestions stay SQL NULL.
 func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*domainBankTransaction.BankTransaction) (err error) {
 	if len(lines) == 0 {
 		return nil
@@ -87,9 +87,12 @@ func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*dom
 				SetNillableCustomerID(b.CustomerID).
 				SetConfirmedBy(b.ConfirmedBy).
 				SetNillableConfirmedAt(b.ConfirmedAt)
-			// Setting a nil split would store JSON null, not SQL NULL.
+			// Setting a nil split or suggestions would store JSON null, not SQL NULL.
 			if b.Split != nil {
 				create.SetSplit(b.Split)
+			}
+			if len(b.Suggestions) > 0 {
+				create.SetSuggestions(b.Suggestions)
 			}
 			builders = append(builders, create)
 		}
@@ -259,6 +262,11 @@ func (r *bankTransactionRepository) Update(ctx context.Context, b *domainBankTra
 	setOrClear(b.ConfirmedAt, func(v time.Time) { update.SetConfirmedAt(v) }, func() { update.ClearConfirmedAt() })
 	if b.Split == nil {
 		update.ClearSplit()
+	}
+	if len(b.Suggestions) > 0 {
+		update.SetSuggestions(b.Suggestions)
+	} else {
+		update.ClearSuggestions()
 	}
 	return r.save(ctx, update, b.ID)
 }
