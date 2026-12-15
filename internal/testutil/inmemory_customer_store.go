@@ -390,9 +390,8 @@ func (s *InMemoryCustomerStore) AssignDefaultBillingEntities(ctx context.Context
 func (s *InMemoryCustomerStore) searchedIDs(ctx context.Context, q string) []string {
 	q = strings.ToLower(q)
 	matches := func(ctx context.Context, c *customer.Customer, _ interface{}) bool {
-		status := types.CustomerStatusOrDefault(c.Status)
-		return c.TenantID == types.GetTenantID(ctx) && CheckEnvironmentFilter(ctx, c.EnvironmentID) &&
-			(status == string(types.StatusPublished) || status == string(types.StatusArchived)) &&
+		return c.TenantID == types.GetTenantID(ctx) && c.EnvironmentID == types.GetEnvironmentID(ctx) &&
+			types.IsCustomerStatusReadable(c.Status) &&
 			(strings.Contains(strings.ToLower(c.Name), q) || strings.Contains(strings.ToLower(c.ExternalID), q))
 	}
 	customers, _ := s.InMemoryStore.List(ctx, nil, matches, nil)

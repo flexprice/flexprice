@@ -977,7 +977,7 @@ func searchedCustomerIDs(ctx context.Context, search string) *entsql.Selector {
 	return entsql.Select(t.C(customer.FieldID)).From(t).Where(entsql.And(
 		entsql.EQ(t.C(customer.FieldTenantID), types.GetTenantID(ctx)),
 		entsql.EQ(t.C(customer.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
-		entsql.In(t.C(customer.FieldStatus), string(types.StatusPublished), string(types.StatusArchived)),
+		entsql.In(t.C(customer.FieldStatus), lo.ToAnySlice(types.ReadableCustomerStatuses())...),
 		entsql.Or(entsql.ContainsFold(t.C(customer.FieldName), search), entsql.ContainsFold(t.C(customer.FieldExternalID), search)),
 	))
 }
