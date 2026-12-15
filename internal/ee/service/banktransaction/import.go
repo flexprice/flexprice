@@ -32,7 +32,7 @@ func (s *bankTransactionService) ImportStatement(ctx context.Context, req *bankl
 		}
 		lines = append(lines, &bankline.BankTransaction{
 			ID:                   types.GenerateUUIDWithPrefix(types.UUID_PREFIX_BANK_TRANSACTION),
-			IdempotencyKey:       row.ExternalID,
+			IdempotencyKey:       row.IdempotencyKey,
 			FileSHA256:           imp.FileSHA256,
 			FileName:             imp.FileName,
 			Amount:               decimal.RequireFromString(row.Amount),
@@ -90,7 +90,7 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 	})
 
 	newKeys := lo.FilterMap(imp.Rows, func(r bankline.StatementRow, _ int) (string, bool) {
-		return r.ExternalID, r.Status == types.StatementRowStatusNew
+		return r.IdempotencyKey, r.Status == types.StatementRowStatusNew
 	})
 	imported := map[string]bool{}
 	for _, keys := range lo.Chunk(newKeys, importLookupBatch) {
@@ -105,7 +105,7 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 		}
 	}
 	for i := range imp.Rows {
-		if imp.Rows[i].Status == types.StatementRowStatusNew && imported[imp.Rows[i].ExternalID] {
+		if imp.Rows[i].Status == types.StatementRowStatusNew && imported[imp.Rows[i].IdempotencyKey] {
 			imp.Rows[i].Status = types.StatementRowStatusAlreadyImported
 		}
 		imp.Counts[imp.Rows[i].Status]++

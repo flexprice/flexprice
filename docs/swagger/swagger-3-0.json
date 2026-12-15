@@ -23163,9 +23163,9 @@
           "error": {
             "type": "string"
           },
-          "external_id": {
+          "idempotency_key": {
             "type": "string",
-            "description": "ExternalID fingerprints the row, so the same transaction in two files reads the same."
+            "description": "IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key."
           },
           "index": {
             "type": "integer"

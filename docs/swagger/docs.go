@@ -21041,8 +21041,8 @@ const docTemplate = `{
                 "error": {
                     "type": "string"
                 },
-                "external_id": {
-                    "description": "ExternalID fingerprints the row, so the same transaction in two files reads the same.",
+                "idempotency_key": {
+                    "description": "IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key.",
                     "type": "string"
                 },
                 "index": {

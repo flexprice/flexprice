@@ -39,9 +39,9 @@ type StatementRow struct {
 	PayerGuessed  bool   `json:"payer_guessed,omitempty"`
 	Balance       string `json:"balance,omitempty"`
 	TransactionID string `json:"transaction_id,omitempty"`
-	// ExternalID fingerprints the row, so the same transaction in two files reads the same.
-	ExternalID string `json:"external_id,omitempty"`
-	Error      string `json:"error,omitempty"`
+	// IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key.
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	Error          string `json:"error,omitempty"`
 }
 
 // RawRow is one row of a sheet as text, with its zero-based position in the sheet (blank rows counted).

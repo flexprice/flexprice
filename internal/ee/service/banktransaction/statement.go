@@ -740,7 +740,7 @@ type statementRowsInput struct {
 }
 
 // rows turns a table into statement rows: credits, debits to ignore and rows it cannot read.
-// Each row gets an external id: its account and the bank's transaction id when it has one, else its canonical fields
+// Each row gets an idempotency key: its account and the bank's transaction id when it has one, else its canonical fields
 // (account, value date, signed amount, currency, reference, narration, running balance); and how many identical rows
 // came before it, so the same statement as CSV or XLSX dedupes.
 func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
@@ -817,19 +817,19 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 			row.Status = types.StatementRowStatusNew
 		}
 
-		base := p.fingerprintBase(account, row)
+		base := p.idempotencyKeyBase(account, row)
 		occurrences[base]++
-		row.ExternalID = p.fingerprint(base, occurrences[base])
+		row.IdempotencyKey = p.idempotencyKey(base, occurrences[base])
 		result = append(result, row)
 	}
 	return result
 }
 
-// fingerprintBase is what makes a row the same transaction when a statement is read again. A row with the bank's
+// idempotencyKeyBase is what makes a row the same transaction when a statement is read again. A row with the bank's
 // transaction id is that id within the account, so a re-sent row with a corrected narration or balance is the same
 // transaction; any other row is its account, date, amount, currency, reference, narration and balance. account is
 // already an account key.
-func (p *statementParser) fingerprintBase(account string, row bankline.StatementRow) string {
+func (p *statementParser) idempotencyKeyBase(account string, row bankline.StatementRow) string {
 	fields := []string{account, row.ValueDate.Format("2006-01-02"), row.Amount, row.Currency, p.rowIdentity(row),
 		p.normalizeText(row.Narration), row.Balance}
 	if id := strings.TrimSpace(row.TransactionID); id != "" {
@@ -843,9 +843,9 @@ func (p *statementParser) fingerprintBase(account string, row bankline.Statement
 	return base.String()
 }
 
-// fingerprint is the row's external id: its base and which occurrence of that base in the file it is, so two equal
-// rows of one statement stay two lines.
-func (p *statementParser) fingerprint(base string, occurrence int) string {
+// idempotencyKey is the row's idempotency key: its base and which occurrence of that base in the file it is, so two
+// equal rows of one statement stay two lines. The "fp:" prefix marks a key derived from the file.
+func (p *statementParser) idempotencyKey(base string, occurrence int) string {
 	sum := sha256.Sum256([]byte(base + "|" + strconv.Itoa(occurrence)))
 	return "fp:" + hex.EncodeToString(sum[:])[:40]
 }
