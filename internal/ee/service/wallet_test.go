@@ -3371,6 +3371,64 @@ func (s *WalletAutoTopupDirectSuite) TestDirect_EvaluationWaitsForEnclosingCommi
 	s.GreaterOrEqual(s.countCompletedAutoTopupTxns(), 1)
 }
 
+func (s *WalletAutoTopupDirectSuite) TestDirect_SkipsOnCachedFallback() {
+	tests := []struct {
+		name string
+		run  func(ctx context.Context, svc *walletService) error
+	}{
+		{name: "locked re-read", run: func(ctx context.Context, svc *walletService) error {
+			return svc.triggerAutoTopup(ctx, s.wallet, decimal.NewFromInt(5), "")
+		}},
+		{name: "nested evaluation", run: func(ctx context.Context, svc *walletService) error {
+			ctx = context.WithValue(ctx, autoTopupLockHeld{}, s.wallet.ID)
+			return svc.EvaluateAlertsForWallet(ctx, s.wallet, NewAlertLogsService(ServiceParams{
+				Logger:        s.GetLogger(),
+				AlertLogsRepo: s.GetStores().AlertLogsRepo,
+				SettingsRepo:  s.GetStores().SettingsRepo,
+			}), "")
+		}},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.TearDownTest()
+			s.SetupTest()
+			ctx := s.GetContext()
+			svc := *s.svc()
+			svc.Locker = s.GetLocker()
+			svc.RedisCache = s.GetRedisCache()
+			key := cache.GenerateKey(ctx, cache.PrefixWalletRealTimeBalance, s.wallet.ID)
+			svc.RedisCache.ForceCacheSet(ctx, key, "5", cache.ExpiryWalletBalance)
+			computes := 0
+			svc.computeRealtimeBalance = func(context.Context, *wallet.Wallet) (*dto.WalletBalanceResponse, error) {
+				computes++
+				// Bounds an unguarded burst.
+				if computes > 20 {
+					svc.RedisCache.ForceCacheSet(ctx, key, "1000", cache.ExpiryWalletBalance)
+				}
+				return nil, context.DeadlineExceeded
+			}
+
+			s.NoError(tt.run(ctx, &svc))
+			s.Equal(0, s.countCompletedAutoTopupTxns())
+		})
+	}
+}
+
+type failingLocker struct{ cache.Locker }
+
+func (failingLocker) AcquireLock(context.Context, string, time.Duration) (cache.Lock, error) {
+	return nil, context.DeadlineExceeded
+}
+
+func (s *WalletAutoTopupDirectSuite) TestDirect_LockErrorSkips() {
+	svc := *s.svc()
+	svc.Locker = failingLocker{}
+
+	s.Error(svc.triggerAutoTopup(s.GetContext(), s.wallet, decimal.NewFromInt(5), ""))
+	s.Equal(0, s.countCompletedAutoTopupTxns())
+}
+
 // ---------------------------------------------------------------------------
 // CheckWalletBalanceAlertSuite
 // ---------------------------------------------------------------------------
