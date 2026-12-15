@@ -9,6 +9,7 @@ import (
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
@@ -24,11 +25,11 @@ import (
 // what an AI answered.
 type scriptedCustomers struct {
 	suggestion.SuggestionService[*customersuggestion.CustomerRequest]
-	ai    map[string]*types.CustomerSuggestion
+	ai    map[string]*suggestiondomain.CustomerSuggestion
 	calls int
 }
 
-func (f *scriptedCustomers) Suggest(ctx context.Context, req *customersuggestion.CustomerRequest) ([]*types.Suggestion, error) {
+func (f *scriptedCustomers) Suggest(ctx context.Context, req *customersuggestion.CustomerRequest) ([]*suggestiondomain.Suggestion, error) {
 	f.calls++
 	out, err := f.SuggestionService.Suggest(ctx, req)
 	for i, s := range out {
@@ -42,7 +43,7 @@ func (f *scriptedCustomers) Suggest(ctx context.Context, req *customersuggestion
 type SuggestSuite struct {
 	testutil.BaseServiceTestSuite
 	customers *scriptedCustomers
-	svc       BankTransactionSuggestionService
+	svc       *bankTransactionService
 }
 
 func TestSuggestSuite(t *testing.T) {
@@ -62,8 +63,8 @@ func (s *SuggestSuite) SetupTest() {
 		EventPublisher: s.GetPublisher(), WebhookPublisher: s.GetWebhookPublisher(),
 	}
 	rules := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, cfg, s.GetLogger())
-	s.customers = &scriptedCustomers{SuggestionService: rules, ai: map[string]*types.CustomerSuggestion{}}
-	s.svc = NewBankTransactionSuggestionService(params, s.customers, invoicesuggestion.NewInvoiceSuggestionService())
+	s.customers = &scriptedCustomers{SuggestionService: rules, ai: map[string]*suggestiondomain.CustomerSuggestion{}}
+	s.svc = NewBankTransactionService(params, s.customers, invoicesuggestion.NewInvoiceSuggestionService()).(*bankTransactionService)
 }
 
 func (s *SuggestSuite) customer(id, name string) {
@@ -92,8 +93,8 @@ func (s *SuggestSuite) lines(lines ...*bankline.BankTransaction) []string {
 }
 
 func (s *SuggestSuite) aiPick(payerName, customerID string, confidence int) {
-	s.customers.ai[payerName] = &types.CustomerSuggestion{Candidates: []*types.CustomerCandidate{
-		{CustomerID: customerID, Evidence: &types.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: confidence}}}}
+	s.customers.ai[payerName] = &suggestiondomain.CustomerSuggestion{Candidates: []*suggestiondomain.CustomerCandidate{
+		{CustomerID: customerID, Evidence: &suggestiondomain.SuggestionEvidence{Source: types.SuggestionSourceAI, Confidence: confidence}}}}
 }
 
 // One row per classification: the customer comes from an alias, the exact name or a sure AI pick, and the split
@@ -163,7 +164,7 @@ func (s *SuggestSuite) TestClassify() {
 	}
 	ids := s.lines(lo.Map(tests, func(tt row, _ int) *bankline.BankTransaction { return tt.line })...)
 
-	s.Require().NoError(s.svc.Classify(ctx, ids))
+	s.Require().NoError(s.svc.classify(ctx, ids))
 
 	for _, tt := range tests {
 		got, err := s.GetStores().BankTransactionRepo.Get(ctx, tt.line.ID)
@@ -183,7 +184,7 @@ func (s *SuggestSuite) TestClassify() {
 			s.Empty(invoice.Invoices, tt.line.ID)
 			continue
 		}
-		s.Equal(tt.split, lo.SliceToMap(invoice.Invoices, func(c *types.InvoiceCandidate) (string, int64) { return c.InvoiceID, c.Amount.IntPart() }), tt.line.ID)
+		s.Equal(tt.split, lo.SliceToMap(invoice.Invoices, func(c *suggestiondomain.InvoiceCandidate) (string, int64) { return c.InvoiceID, c.Amount.IntPart() }), tt.line.ID)
 		s.Equal(tt.unapplied, invoice.UnappliedAmount.IntPart(), tt.line.ID)
 	}
 	s.Equal(1, s.customers.calls, "one batch for every line")
@@ -200,8 +201,8 @@ func (s *SuggestSuite) TestClassify_LeavesHandledLinesAlone() {
 		&bankline.BankTransaction{ID: "btxn_new", PayerName: "ACME CORP", Amount: decimal.NewFromInt(100)},
 	)
 
-	s.Require().NoError(s.svc.Classify(ctx, ids))
-	s.Require().NoError(s.svc.Classify(ctx, ids))
+	s.Require().NoError(s.svc.classify(ctx, ids))
+	s.Require().NoError(s.svc.classify(ctx, ids))
 
 	s.Equal(1, s.customers.calls, "the retry finds nothing left to classify")
 	for id, want := range map[string]types.MatchClassification{
@@ -227,13 +228,13 @@ func (s *SuggestSuite) TestClassify_AliasOfAnArchivedCustomerFallsBack() {
 		SourceID: "btxn_old", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 	ids := s.lines(&bankline.BankTransaction{ID: "btxn_kept", PayerName: "Kept Payments", Amount: decimal.NewFromInt(100)})
 
-	s.Require().NoError(s.svc.Classify(ctx, ids))
+	s.Require().NoError(s.svc.classify(ctx, ids))
 
 	got, err := s.GetStores().BankTransactionRepo.Get(ctx, "btxn_kept")
 	s.Require().NoError(err)
 	s.Equal("cust_kept", suggestionOf(got, types.SuggestionTypeCustomer).GetCustomer().GetBestCustomerID(), "the exact name resolves once the alias does not")
 }
 
-func suggestionOf(line *bankline.BankTransaction, t types.SuggestionType) *types.Suggestion {
-	return lo.FindOrElse(line.Suggestions, nil, func(s *types.Suggestion) bool { return s.Type == t })
+func suggestionOf(line *bankline.BankTransaction, t types.SuggestionType) *suggestiondomain.Suggestion {
+	return lo.FindOrElse(line.Suggestions, nil, func(s *suggestiondomain.Suggestion) bool { return s.Type == t })
 }

@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -247,7 +248,7 @@ func (_c *BankTransactionCreate) SetNillableClassifiedAt(v *time.Time) *BankTran
 }
 
 // SetSuggestions sets the "suggestions" field.
-func (_c *BankTransactionCreate) SetSuggestions(v types.Suggestions) *BankTransactionCreate {
+func (_c *BankTransactionCreate) SetSuggestions(v suggestion.Suggestions) *BankTransactionCreate {
 	_c.mutation.SetSuggestions(v)
 	return _c
 }

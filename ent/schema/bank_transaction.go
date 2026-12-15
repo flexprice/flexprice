@@ -6,6 +6,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	baseMixin "github.com/flexprice/flexprice/ent/schema/mixin"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -95,7 +96,7 @@ func (BankTransaction) Fields() []ent.Field {
 			Nillable(),
 
 		// What matching suggests for the line: one entry per suggestion type, the latest run's.
-		field.JSON("suggestions", types.Suggestions{}).
+		field.JSON("suggestions", suggestion.Suggestions{}).
 			SchemaType(jsonb).
 			Optional(),
 

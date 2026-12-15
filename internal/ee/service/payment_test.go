@@ -1679,3 +1679,83 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 		})
 	}
 }
+
+// A bank line's payment is OFFLINE and keeps its line; processing it marks it succeeded. The list filters by its line.
+func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
+	bankLine := func(method types.PaymentMethodType, process bool) *dto.CreatePaymentRequest {
+		return &dto.CreatePaymentRequest{
+			IdempotencyKey: types.GenerateUUID(), DestinationType: types.PaymentDestinationTypeInvoice,
+			DestinationID: s.testData.invoice.ID, PaymentMethodType: method,
+			Amount: decimal.NewFromInt(40), Currency: "usd", ProcessPayment: process, BankTransactionID: lo.ToPtr("btxn_test"),
+		}
+	}
+	tests := []struct {
+		name       string
+		req        *dto.CreatePaymentRequest
+		wantStatus types.PaymentStatus
+		wantErr    bool
+	}{
+		{"recorded offline", bankLine(types.PaymentMethodTypeOffline, false), types.PaymentStatusPending, false},
+		{"processed offline", bankLine(types.PaymentMethodTypeOffline, true), types.PaymentStatusSucceeded, false},
+		{"a card is refused", func() *dto.CreatePaymentRequest {
+			req := bankLine(types.PaymentMethodTypeCard, false)
+			req.PaymentMethodID = "pm_test"
+			return req
+		}(), "", true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			resp, err := s.service.CreatePayment(ctx, tt.req)
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err), "%v", err)
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(tt.wantStatus, resp.PaymentStatus)
+			s.Equal(tt.wantStatus == types.PaymentStatusSucceeded, resp.SucceededAt != nil, "succeeded_at is set only once processing succeeds")
+			stored, err := s.GetStores().PaymentRepo.Get(ctx, resp.ID)
+			s.Require().NoError(err)
+			s.Equal("btxn_test", lo.FromPtr(stored.BankTransactionID))
+		})
+	}
+
+	listed, err := s.service.ListPayments(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), BankTransactionID: lo.ToPtr("btxn_test")})
+	s.Require().NoError(err)
+	s.Len(listed.Items, 2, "the payments list filters by bank transaction")
+}
+
+// The payments API cannot void a payment a bank line wrote; it can move it forward or refund it, and the usual status
+// rule refuses deleting a succeeded one.
+func (s *PaymentServiceSuite) TestBankLinePaymentCannotBeVoided() {
+	ctx := s.GetContext()
+	bankLine := func(id string, status types.PaymentStatus) *payment.Payment {
+		p := &payment.Payment{
+			ID: id, IdempotencyKey: id, DestinationType: types.PaymentDestinationTypeInvoice,
+			DestinationID: s.testData.invoice.ID, PaymentMethodType: types.PaymentMethodTypeOffline,
+			PaymentStatus: status, Amount: decimal.NewFromInt(40), Currency: "usd",
+			BankTransactionID: lo.ToPtr("btxn_test"), BaseModel: types.GetDefaultBaseModel(ctx),
+		}
+		s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, p))
+		return p
+	}
+	setStatus := func(id string, status types.PaymentStatus) error {
+		_, err := s.service.UpdatePayment(ctx, id, dto.UpdatePaymentRequest{PaymentStatus: lo.ToPtr(string(status))})
+		return err
+	}
+
+	pending := bankLine("pay_bank_line_pending", types.PaymentStatusPending)
+	err := setStatus(pending.ID, types.PaymentStatusVoided)
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+	s.Require().NoError(setStatus(pending.ID, types.PaymentStatusProcessing), "a forward move is allowed")
+
+	succeeded := bankLine("pay_bank_line", types.PaymentStatusSucceeded)
+	err = setStatus(succeeded.ID, types.PaymentStatusVoided)
+	s.True(ierr.IsVersionConflict(err), "%v", err)
+	err = s.service.DeletePayment(ctx, succeeded.ID)
+	s.True(ierr.IsValidation(err), "a succeeded payment is not deletable: %v", err)
+	s.Require().NoError(setStatus(succeeded.ID, types.PaymentStatusRefunded), "a refund is allowed")
+	stored, err := s.GetStores().PaymentRepo.Get(ctx, succeeded.ID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusRefunded, stored.PaymentStatus)
+}

@@ -94,6 +94,7 @@ import (
 	"github.com/flexprice/flexprice/ent/wallettransaction"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -8405,8 +8406,8 @@ type BankTransactionMutation struct {
 	reconciliation_reason *string
 	classification        *types.MatchClassification
 	classified_at         *time.Time
-	suggestions           *types.Suggestions
-	appendsuggestions     types.Suggestions
+	suggestions           *suggestion.Suggestions
+	appendsuggestions     suggestion.Suggestions
 	customer_id           *string
 	split                 **types.BankTransactionSplit
 	confirmed_by          *string
@@ -9294,13 +9295,13 @@ func (m *BankTransactionMutation) ResetClassifiedAt() {
 }
 
 // SetSuggestions sets the "suggestions" field.
-func (m *BankTransactionMutation) SetSuggestions(t types.Suggestions) {
-	m.suggestions = &t
+func (m *BankTransactionMutation) SetSuggestions(s suggestion.Suggestions) {
+	m.suggestions = &s
 	m.appendsuggestions = nil
 }
 
 // Suggestions returns the value of the "suggestions" field in the mutation.
-func (m *BankTransactionMutation) Suggestions() (r types.Suggestions, exists bool) {
+func (m *BankTransactionMutation) Suggestions() (r suggestion.Suggestions, exists bool) {
 	v := m.suggestions
 	if v == nil {
 		return
@@ -9311,7 +9312,7 @@ func (m *BankTransactionMutation) Suggestions() (r types.Suggestions, exists boo
 // OldSuggestions returns the old "suggestions" field's value of the BankTransaction entity.
 // If the BankTransaction object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *BankTransactionMutation) OldSuggestions(ctx context.Context) (v types.Suggestions, err error) {
+func (m *BankTransactionMutation) OldSuggestions(ctx context.Context) (v suggestion.Suggestions, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldSuggestions is only allowed on UpdateOne operations")
 	}
@@ -9325,13 +9326,13 @@ func (m *BankTransactionMutation) OldSuggestions(ctx context.Context) (v types.S
 	return oldValue.Suggestions, nil
 }
 
-// AppendSuggestions adds t to the "suggestions" field.
-func (m *BankTransactionMutation) AppendSuggestions(t types.Suggestions) {
-	m.appendsuggestions = append(m.appendsuggestions, t...)
+// AppendSuggestions adds s to the "suggestions" field.
+func (m *BankTransactionMutation) AppendSuggestions(s suggestion.Suggestions) {
+	m.appendsuggestions = append(m.appendsuggestions, s...)
 }
 
 // AppendedSuggestions returns the list of values that were appended to the "suggestions" field in this mutation.
-func (m *BankTransactionMutation) AppendedSuggestions() (types.Suggestions, bool) {
+func (m *BankTransactionMutation) AppendedSuggestions() (suggestion.Suggestions, bool) {
 	if len(m.appendsuggestions) == 0 {
 		return nil, false
 	}
@@ -9918,7 +9919,7 @@ func (m *BankTransactionMutation) SetField(name string, value ent.Value) error {
 		m.SetClassifiedAt(v)
 		return nil
 	case banktransaction.FieldSuggestions:
-		v, ok := value.(types.Suggestions)
+		v, ok := value.(suggestion.Suggestions)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

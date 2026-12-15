@@ -1,0 +1,158 @@
+//go:build pgintegration
+
+package banktransaction
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/lib/pq"
+	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
+
+	"github.com/flexprice/flexprice/internal/cache"
+	"github.com/flexprice/flexprice/internal/config"
+	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
+	entrepo "github.com/flexprice/flexprice/internal/repository/ent"
+	"github.com/flexprice/flexprice/internal/testutil"
+	"github.com/flexprice/flexprice/internal/types"
+)
+
+// pgFixture is the bank transaction service on Postgres, scoped to a tenant of its own that is deleted afterwards.
+type pgFixture struct {
+	ctx    context.Context
+	params service.ServiceParams
+	svc    BankTransactionService
+}
+
+func newPGFixture(t *testing.T) *pgFixture {
+	t.Helper()
+	cfg, err := config.NewConfig()
+	require.NoError(t, err)
+	log, err := logger.NewLogger(cfg)
+	require.NoError(t, err)
+	clients, err := postgres.NewEntClients(cfg, log)
+	require.NoError(t, err)
+	client := postgres.NewClient(clients, log, nil)
+	t.Cleanup(func() { _ = client.Close() })
+
+	run := strings.ReplaceAll(types.GenerateUUID(), "-", "")[:12]
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_pg_"+run), "env_pg_"+run), "user_test")
+	ctx = types.WithWriterPinning(ctx)
+	t.Cleanup(func() {
+		for _, table := range []string{"aliases", "payment_attempts", "payments", "bank_transactions", "invoices", "customers"} {
+			_, err := client.Writer(context.Background()).ExecContext(context.Background(),
+				"DELETE FROM "+table+" WHERE tenant_id = ANY($1)", pq.Array([]string{types.GetTenantID(ctx)}))
+			require.NoError(t, err)
+		}
+	})
+
+	mem, redis := cache.NewInMemoryCache(), cache.NewRedisCache()
+	params := service.ServiceParams{
+		Logger: log, Config: cfg, DB: client,
+		CustomerRepo: entrepo.NewCustomerRepository(client, log, redis), InvoiceRepo: entrepo.NewInvoiceRepository(client, log),
+		PaymentRepo: entrepo.NewPaymentRepository(client, log, redis), BankTransactionRepo: entrepo.NewBankTransactionRepository(client, log),
+		AliasRepo: entrepo.NewAliasRepository(client, log), SubRepo: entrepo.NewSubscriptionRepository(client, log, redis),
+		PlanRepo: entrepo.NewPlanRepository(client, log, mem), PriceRepo: entrepo.NewPriceRepository(client, log, redis),
+		MeterRepo: entrepo.NewMeterRepository(client, log, mem), EntitlementRepo: entrepo.NewEntitlementRepository(client, log, mem, redis),
+		EnvironmentRepo: entrepo.NewEnvironmentRepository(client, log, mem), SettingsRepo: entrepo.NewSettingsRepository(client, log, mem),
+		FeatureRepo: entrepo.NewFeatureRepository(client, log, mem, redis), TenantRepo: entrepo.NewTenantRepository(client, log, mem, redis),
+		UserRepo: entrepo.NewUserRepository(client, log, redis), AuthRepo: entrepo.NewAuthRepository(client, log),
+		WalletRepo: entrepo.NewWalletRepository(client, log, redis), ConnectionRepo: entrepo.NewConnectionRepository(client, log, redis),
+		CheckoutSessionRepo:          entrepo.NewCheckoutSessionRepository(client, log),
+		EntityIntegrationMappingRepo: entrepo.NewEntityIntegrationMappingRepository(client, log, redis),
+		EventPublisher:               testutil.NewInMemoryEventPublisher(testutil.NewInMemoryEventStore()),
+		WebhookPublisher:             testutil.NewInMemoryWebhookPublisher(),
+	}
+	return &pgFixture{ctx: ctx, params: params, svc: NewBankTransactionService(params, nil, nil)}
+}
+
+func (f *pgFixture) line(t *testing.T, id string, amount int64) *bankline.BankTransaction {
+	t.Helper()
+	l := &bankline.BankTransaction{ID: id, IdempotencyKey: "key_" + id, FileSHA256: "sha", FileName: "a.csv",
+		Amount: decimal.NewFromInt(amount), Currency: "usd", Source: types.BankTransactionSourceStatementUpload,
+		ReconciliationStatus: types.BankTransactionStatusPending, BaseModel: types.GetDefaultBaseModel(f.ctx)}
+	require.NoError(t, f.params.BankTransactionRepo.CreateBulk(f.ctx, []*bankline.BankTransaction{l}))
+	return l
+}
+
+// Two lines paying the same invoice at once wait on its lock: the second sees what the first paid and is refused
+// for more than is left, so the invoice is never overpaid.
+func TestConfirmPG_LocksTheInvoice(t *testing.T) {
+	f := newPGFixture(t)
+	base := types.GetDefaultBaseModel(f.ctx)
+	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{ID: "cust_acme", Name: "Acme", ExternalID: "acme",
+		TaxTreatment: types.TaxTreatmentTaxable, BaseModel: base}))
+	require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{ID: "inv_a", CustomerID: "cust_acme", Currency: "usd",
+		InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+		AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
+	lines := []*bankline.BankTransaction{f.line(t, "btxn_pg_1", 80), f.line(t, "btxn_pg_2", 80)}
+
+	errs := make([]error, len(lines))
+	var wg sync.WaitGroup
+	for i, l := range lines {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = f.svc.Confirm(f.ctx, l.ID, "cust_acme", []types.BankTransactionSplitLine{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(80)}})
+		}()
+	}
+	wg.Wait()
+
+	refused := lo.Filter(errs, func(err error, _ int) bool { return err != nil })
+	require.Len(t, refused, 1, "one confirm wins: %v", errs)
+	require.True(t, ierr.IsValidation(refused[0]), "%v", refused[0])
+
+	inv, err := f.params.InvoiceRepo.Get(f.ctx, "inv_a")
+	require.NoError(t, err)
+	require.True(t, decimal.NewFromInt(20).Equal(inv.AmountRemaining), inv.AmountRemaining.String())
+	require.True(t, decimal.NewFromInt(80).Equal(inv.AmountPaid), inv.AmountPaid.String())
+
+	payments, err := f.params.PaymentRepo.List(f.ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter(), DestinationID: lo.ToPtr("inv_a")})
+	require.NoError(t, err)
+	require.Len(t, payments, 1, "the refused confirm rolls its payment back")
+	require.Equal(t, types.PaymentStatusSucceeded, payments[0].PaymentStatus)
+	require.NotNil(t, payments[0].SucceededAt)
+
+	won := lines[lo.IndexOf(errs, nil)]
+	got, err := f.params.BankTransactionRepo.Get(f.ctx, won.ID)
+	require.NoError(t, err)
+	require.Equal(t, types.BankTransactionStatusConfirmed, got.ReconciliationStatus)
+	require.Equal(t, won.ID, lo.FromPtr(payments[0].BankTransactionID))
+	lost, err := f.params.BankTransactionRepo.Get(f.ctx, lines[1-lo.IndexOf(errs, nil)].ID)
+	require.NoError(t, err)
+	require.Equal(t, types.BankTransactionStatusPending, lost.ReconciliationStatus)
+}
+
+// A statement longer than one lookup batch is found already imported across every batch when read again.
+func TestImportStatementPG_AlreadyImportedAcrossBatches(t *testing.T) {
+	f := newPGFixture(t)
+	rows := importLookupBatch + 500
+	csv := func(from, to int) []byte {
+		var b strings.Builder
+		b.WriteString("Date,Description,Credit,Reference\n")
+		for i := from; i < to; i++ {
+			fmt.Fprintf(&b, "15/11/2026,ACH CREDIT PAYER %d,%d.00,REF%05d\n", i, i+1, i)
+		}
+		return []byte(b.String())
+	}
+
+	first, err := f.svc.ImportStatement(f.ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: csv(0, rows), Currency: "usd"})
+	require.NoError(t, err)
+	require.Len(t, first.LineIDs, rows)
+
+	again, err := f.svc.PreviewImport(f.ctx, &bankline.StatementImportRequest{FileName: "b.csv", Data: csv(0, rows+10), Currency: "usd"})
+	require.NoError(t, err)
+	require.Equal(t, rows, again.Counts[types.StatementRowStatusAlreadyImported])
+	require.Equal(t, 10, again.Counts[types.StatementRowStatusNew])
+}

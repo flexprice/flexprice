@@ -3,6 +3,8 @@ package suggestion
 import (
 	"context"
 
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
+
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -12,6 +14,6 @@ import (
 // Flow of every suggestion (customer, invoice, bank line, contract): docs/design/2026-12-15-suggestion-layer.md.
 type SuggestionService[Req any] interface {
 	Type() types.SuggestionType
-	Suggest(ctx context.Context, req Req) ([]*types.Suggestion, error)
+	Suggest(ctx context.Context, req Req) ([]*suggestion.Suggestion, error)
 	IsConfigured() bool
 }

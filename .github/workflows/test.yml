@@ -1,8 +1,10 @@
 name: Run Tests
 
 on:
+  # Every pull request, whatever its base: a PR stacked on a feature branch
+  # gets no tests otherwise until its base becomes develop and it is pushed
+  # again. The lint jobs below still key on the base branch.
   pull_request:
-    branches: [ main, develop ]
   push:
     branches: [ main, develop ]
 
@@ -85,6 +87,9 @@ jobs:
 
       - name: Install dependencies
         run: go mod download
+
+      - name: Lint tool tests
+        run: cd tools/lint && go test -count=1 ./...
 
       - name: gofmt and goimports on changed files, loglint on the repo, codelint on changed lines
         env:
