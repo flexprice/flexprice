@@ -1140,15 +1140,13 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 		return p, nil
 	}
 
-	// Re-read committed state from the writer so a stale cache or concurrent settlement cannot reconcile the invoice twice.
+	// Re-read committed state from the writer so replica lag or a concurrent settlement cannot reconcile the invoice twice.
 	current, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), p.ID)
 	if err != nil {
 		return p, err
 	}
 	observedStatus := current.PaymentStatus
 	if observedStatus == newStatus {
-		// Drop the stale cache entry that triggered this sync so later reads see committed state.
-		s.PaymentRepo.DeleteCache(ctx, current.ID)
 		return current, nil
 	}
 	if err := observedStatus.ValidateTransitionTo(newStatus); err != nil {
@@ -1185,7 +1183,7 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 	postPaymentJournal(ctx, s.ServiceParams, current.ID)
 	s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, current.ID)
 
-	attemptID := lo.CoalesceOrEmpty(backfillGatewayPaymentID, lo.FromPtr(current.GatewayPaymentID))
+	attemptID := lo.CoalesceOrEmpty(backfillGatewayPaymentID, lo.FromPtr(p.GatewayPaymentID))
 	if attemptID != "" && (newStatus == types.PaymentStatusSucceeded || newStatus == types.PaymentStatusFailed) {
 		if err := s.RecordAttempt(ctx, current.ID, dto.RecordAttemptRequest{
 			PaymentStatus:    newStatus,

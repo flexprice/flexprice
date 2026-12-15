@@ -1443,21 +1443,15 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 	}
 }
 
-// staleCachedPaymentRepo serves staleStatus to reads that do not force the writer,
-// mirroring a poisoned Redis cache entry while Postgres holds the committed status.
-type staleCachedPaymentRepo struct {
+// staleReplicaPaymentRepo serves staleStatus to reads that do not force the writer,
+// mirroring a lagging read replica while Postgres primary holds the committed status.
+type staleReplicaPaymentRepo struct {
 	payment.Repository
-	staleStatus     types.PaymentStatus
-	forcedReads     []bool
-	deletedCacheIDs []string
+	staleStatus types.PaymentStatus
+	forcedReads []bool
 }
 
-func (r *staleCachedPaymentRepo) DeleteCache(ctx context.Context, paymentID string) {
-	r.deletedCacheIDs = append(r.deletedCacheIDs, paymentID)
-	r.Repository.DeleteCache(ctx, paymentID)
-}
-
-func (r *staleCachedPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
+func (r *staleReplicaPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
 	forced := types.ShouldForceWriter(ctx)
 	r.forcedReads = append(r.forcedReads, forced)
 	p, err := r.Repository.Get(ctx, id)
@@ -1585,7 +1579,7 @@ func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			p := s.newMetricsPayment(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT), "", tt.method, tt.status)
-			repo := &staleCachedPaymentRepo{Repository: s.GetStores().PaymentRepo, staleStatus: tt.staleStatus}
+			repo := &staleReplicaPaymentRepo{Repository: s.GetStores().PaymentRepo, staleStatus: tt.staleStatus}
 			params := s.service.(*paymentService).ServiceParams
 			params.PaymentRepo = repo
 			params.InvoiceLineItemRepo = s.GetStores().InvoiceLineItemRepo
@@ -1607,16 +1601,19 @@ func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
 
 func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 	ctx := s.GetContext()
+	svc := s.service.(*paymentService)
 
 	tests := []struct {
-		name             string
-		storedStatus     types.PaymentStatus
-		initialPaid      decimal.Decimal
-		initialInvStatus types.PaymentStatus
-		repeatWithStale  bool
-		wantPaid         decimal.Decimal
-		wantInvStatus    types.PaymentStatus
-		wantCacheEvicts  int
+		name               string
+		storedStatus       types.PaymentStatus
+		storedGatewayID    string
+		queriedGatewayID   string
+		initialPaid        decimal.Decimal
+		initialInvStatus   types.PaymentStatus
+		repeatWithStale    bool
+		wantPaid           decimal.Decimal
+		wantInvStatus      types.PaymentStatus
+		wantAttemptGateway string
 	}{
 		{
 			name:             "stale PENDING read against already SUCCEEDED payment skips duplicate reconciliation",
@@ -1625,27 +1622,23 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 			initialInvStatus: types.PaymentStatusSucceeded,
 			wantPaid:         decimal.NewFromInt(100),
 			wantInvStatus:    types.PaymentStatusSucceeded,
-			wantCacheEvicts:  1,
 		},
 		{
-			name:             "PENDING payment reconciles once even if stale sync retries",
-			storedStatus:     types.PaymentStatusPending,
-			initialPaid:      decimal.Zero,
-			initialInvStatus: types.PaymentStatusPending,
-			repeatWithStale:  true,
-			wantPaid:         decimal.NewFromInt(100),
-			wantInvStatus:    types.PaymentStatusSucceeded,
-			wantCacheEvicts:  1,
+			name:               "PENDING payment reconciles once and records the queried gateway attempt",
+			storedStatus:       types.PaymentStatusPending,
+			storedGatewayID:    "pi_newer",
+			queriedGatewayID:   "pi_queried",
+			initialPaid:        decimal.Zero,
+			initialInvStatus:   types.PaymentStatusPending,
+			repeatWithStale:    true,
+			wantPaid:           decimal.NewFromInt(100),
+			wantInvStatus:      types.PaymentStatusSucceeded,
+			wantAttemptGateway: "pi_queried",
 		},
 	}
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			repo := &staleCachedPaymentRepo{Repository: s.GetStores().PaymentRepo}
-			params := s.service.(*paymentService).ServiceParams
-			params.PaymentRepo = repo
-			svc := NewPaymentService(params).(*paymentService)
-
 			inv := &invoice.Invoice{
 				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
 				CustomerID:      s.testData.customer.ID,
@@ -1666,7 +1659,9 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 				DestinationID:     inv.ID,
 				PaymentMethodType: types.PaymentMethodTypePaymentLink,
 				PaymentGateway:    lo.ToPtr(string(types.PaymentGatewayTypeStripe)),
+				GatewayPaymentID:  lo.EmptyableToPtr(tt.storedGatewayID),
 				PaymentStatus:     tt.storedStatus,
+				TrackAttempts:     tt.wantAttemptGateway != "",
 				Amount:            decimal.NewFromInt(100),
 				Currency:          "usd",
 				BaseModel:         types.GetDefaultBaseModel(ctx),
@@ -1675,6 +1670,9 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 
 			stale := *stored
 			stale.PaymentStatus = types.PaymentStatusPending
+			if tt.queriedGatewayID != "" {
+				stale.GatewayPaymentID = lo.ToPtr(tt.queriedGatewayID)
+			}
 
 			got, err := svc.applyGatewayPaymentStatus(ctx, &stale, types.PaymentStatusSucceeded, "", "")
 			s.Require().NoError(err)
@@ -1689,9 +1687,12 @@ func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
 			s.Require().NoError(err)
 			s.True(tt.wantPaid.Equal(reconciled.AmountPaid), "expected amount_paid %s, got %s", tt.wantPaid, reconciled.AmountPaid)
 			s.Equal(tt.wantInvStatus, reconciled.PaymentStatus)
-			s.Len(repo.deletedCacheIDs, tt.wantCacheEvicts)
-			for _, id := range repo.deletedCacheIDs {
-				s.Equal(stored.ID, id)
+
+			if tt.wantAttemptGateway != "" {
+				attempts, err := s.GetStores().PaymentRepo.ListAttempts(ctx, stored.ID)
+				s.Require().NoError(err)
+				s.Require().Len(attempts, 1)
+				s.Equal(tt.wantAttemptGateway, lo.FromPtr(attempts[0].GatewayAttemptID))
 			}
 		})
 	}

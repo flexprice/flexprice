@@ -225,7 +225,7 @@ func NewEntitlementGrantRepository(p RepositoryParams) entitlementgrant.Reposito
 }
 
 func NewPaymentRepository(p RepositoryParams) payment.Repository {
-	return entRepo.NewPaymentRepository(p.EntClient, p.Logger, p.RedisCache)
+	return entRepo.NewPaymentRepository(p.EntClient, p.Logger)
 }
 
 func NewPaymentMethodRepository(p RepositoryParams) paymentmethod.Repository {
