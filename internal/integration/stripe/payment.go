@@ -54,12 +54,16 @@ func (s *PaymentService) buildSyncedLineItems(ctx context.Context, invoiceResp *
 
 	// Dedupe by PriceID before syncing — two line items can share a Price (e.g. base
 	// charge + usage overage) and would otherwise create two Stripe Products for one.
-	syncItems := lo.Map(
-		lo.UniqBy(priced, func(li *dto.InvoiceLineItemResponse) string { return *li.PriceID }),
-		func(li *dto.InvoiceLineItemResponse, _ int) priceSyncItem {
-			return priceSyncItem{PriceID: *li.PriceID, DisplayName: lo.FromPtrOr(li.DisplayName, *li.PriceID)}
-		},
-	)
+	uniquePrices := lo.UniqBy(priced, func(li *dto.InvoiceLineItemResponse) string { return *li.PriceID })
+	syncItems := make([]priceSyncItem, 0, len(uniquePrices))
+	for _, li := range uniquePrices {
+		priceID := *li.PriceID
+		syncItems = append(syncItems, priceSyncItem{
+			PriceID:     priceID,
+			DisplayName: lo.FromPtrOr(li.DisplayName, priceID),
+		})
+	}
+
 	productIDs, err := s.priceSyncSvc.EnsureBulkProductsSynced(ctx, syncItems)
 	if err != nil {
 		return nil, err
@@ -1163,7 +1167,7 @@ func (s *PaymentService) ReconcilePaymentWithInvoice(ctx context.Context, paymen
 		"new_payment_status", newPaymentStatus,
 	)
 
-	err = invoiceService.ReconcilePaymentStatus(ctx, payment.DestinationID, newPaymentStatus, &paymentAmount)
+	err = invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: payment.DestinationID, PaymentStatus: newPaymentStatus, Amount: &paymentAmount})
 	if err != nil {
 		s.logger.Error(ctx, "failed to update invoice payment status during reconciliation",
 			"error", err,
@@ -1949,7 +1953,7 @@ func (s *PaymentService) reconcileInvoiceWithExternalPayment(ctx context.Context
 		"new_payment_status", newPaymentStatus)
 
 	// Use the existing ReconcilePaymentStatus method with calculated status
-	err = invoiceService.ReconcilePaymentStatus(ctx, invoiceID, newPaymentStatus, &paymentAmount)
+	err = invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: newPaymentStatus, Amount: &paymentAmount})
 	if err != nil {
 		s.logger.Error(ctx, "failed to update invoice payment status",
 			"error", err,
@@ -2232,6 +2236,16 @@ func (s *PaymentService) RefundLateCapturedPayment(
 		s.logger.Info(ctx, "payment already refunded, skipping",
 			"payment_id", flexpricePaymentID, "status", existingPayment.PaymentStatus)
 		return nil
+	}
+
+	if err := paymentService.RecordAttempt(ctx, flexpricePaymentID, dto.RecordAttemptRequest{
+		PaymentStatus:    types.PaymentStatusSucceeded,
+		GatewayAttemptID: stripePaymentIntentID,
+	}); err != nil {
+		s.logger.Error(ctx, "failed to record late-captured payment attempt",
+			"error", err,
+			"payment_id", flexpricePaymentID,
+			"stripe_payment_intent_id", stripePaymentIntentID)
 	}
 
 	refundID, err := s.ensureRefunded(ctx, stripePaymentIntentID, flexpricePaymentID)

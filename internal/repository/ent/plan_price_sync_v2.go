@@ -212,7 +212,8 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 }
 
 // TerminatePlanPricesLineItemsV2 sets end_date on live plan-derived line
-// items belonging to the given subs whose price has been ended. Scoping to
+// items belonging to the given subs whose usage price has been ended. Fixed
+// prices stay on existing subs, matching ListPlanLineItemsToCreateV2. Scoping to
 // the page's sub set bounds the UPDATE so we don't lock thousands of rows
 // in a single statement. Idempotent via `li.end_date IS NULL`.
 func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
@@ -251,6 +252,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		  AND p.environment_id   = $2
 		  AND p.entity_id        = $3
 		  AND p.entity_type      = '%s'
+		  AND p.type             = '%s'
 		  AND p.end_date IS NOT NULL
 		  AND p.sequence         > s.synced_price_sequence
 		  AND li.tenant_id       = $1
@@ -262,6 +264,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		  AND li.price_id        = p.id
 	`,
 		string(types.PRICE_ENTITY_TYPE_PLAN),
+		string(types.PRICE_TYPE_USAGE),
 		string(types.StatusPublished),
 		string(types.SubscriptionLineItemEntityTypePlan),
 	)

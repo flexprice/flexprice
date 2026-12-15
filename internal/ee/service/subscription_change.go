@@ -612,9 +612,10 @@ func applySubscriptionChangePreviewCredit(preview *dto.InvoicePreview, proration
 	}
 
 	// Subtotal equals sum of adjusted line items; clamp to zero for safety.
-	subtotal := lo.Reduce(preview.LineItems, func(acc decimal.Decimal, li dto.InvoiceLineItemPreview, _ int) decimal.Decimal {
-		return acc.Add(li.Amount)
-	}, decimal.Zero)
+	subtotal := decimal.Zero
+	for _, li := range preview.LineItems {
+		subtotal = subtotal.Add(li.Amount)
+	}
 
 	preview.Subtotal = decimal.Max(decimal.Zero, subtotal)
 	preview.Total = subtotal.Add(preview.TaxAmount)
@@ -875,7 +876,8 @@ func (s *subscriptionChangeService) createNewSubscription(
 		Metadata:           lo.Assign(currentSub.Metadata, req.Metadata),
 		ProrationBehavior:  req.ProrationBehavior,
 		Timezone:           currentSub.Timezone,
-		PaymentTerms:       currentSub.PaymentTerms,
+		PaymentTermsType:   currentSub.PaymentTermsType,
+		PaymentTermsDays:   currentSub.PaymentTermsDays,
 		Settings:           currentSub.Settings,
 		Workflow:           lo.ToPtr(types.TemporalSubscriptionCreationWorkflow),
 		Inheritance:        inheritance,

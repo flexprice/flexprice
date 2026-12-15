@@ -57,6 +57,41 @@ type RedisCache interface {
 	// fetch those from the DB and Set them back. A disabled cache reports
 	// every key missing.
 	GetBulk(ctx context.Context, keys []string) (found map[string]interface{}, missing []string)
+
+	// DeleteBulk removes the keys in one round trip.
+	DeleteBulk(ctx context.Context, keys []string)
+
+	// The bulk writes below send all their commands in one round trip and ignore the cache-enabled config.
+
+	// HSetIncrementBulk adds each value to its hash field. Not idempotent: a retried pipeline can apply it twice.
+	HSetIncrementBulk(ctx context.Context, items []HashIncrement) error
+	// SetMaxBulk raises each member's sorted-set score to the given score when it is higher.
+	SetMaxBulk(ctx context.Context, items []MaxScore) error
+	// GetHashBulk returns every field of each hash, in key order, in one round trip; a missing key returns an empty map.
+	GetHashBulk(ctx context.Context, keys []string) ([]map[string]string, error)
+	// GetMaxBulk returns the maxima SetMaxBulk kept under each key, member to score, in key order, in one round trip.
+	GetMaxBulk(ctx context.Context, keys []string) ([]map[string]float64, error)
+	// Incr increments counter, sets ttl.
+	Incr(ctx context.Context, key string, ttl time.Duration) (int64, error)
+
+	// TrySetNX sets key only if absent; reports whether it was set.
+	TrySetNX(ctx context.Context, key string, value interface{}, expiration time.Duration) (bool, error)
+}
+
+// HashIncrement adds Value to Field of the hash at Key and sets the key's TTL.
+type HashIncrement struct {
+	Key   string
+	Field string
+	Value float64
+	TTL   time.Duration
+}
+
+// MaxScore raises Member's score in the sorted set at Key to Score when higher and sets the key's TTL.
+type MaxScore struct {
+	Key    string
+	Member string
+	Score  float64
+	TTL    time.Duration
 }
 
 // Predefined cache key prefixes for different entity types
@@ -90,6 +125,7 @@ const (
 	PrefixConnection                 = "connection:v1:"
 	PrefixSettings                   = "settings:v1:"
 	PrefixEnvironment                = "environment:v1:"
+	PrefixEnvironmentType            = "environment_type:v1:" // environment type only, for telemetry labels
 	PrefixCreditGrant                = "creditgrant:v1:"
 	PrefixGroup                      = "group:v1:"
 	PrefixSubscriptionLineItem       = "subscription_line_item:v1:"
@@ -114,10 +150,17 @@ const (
 	PrefixCreditGrantApplyLock = "credit_grant:apply:"
 	// PrefixCheckoutPollLock debounces gateway reconciliation on the checkout read
 	// (used with the payment ID). Acquired and never released — TTL expiry is the window.
-	PrefixCheckoutPollLock     = "checkout:poll:"
-	PrefixPublishedConnections = "published_connections:"
-	PrefixMeterFeature         = "meter:feature:v1:"
-	PrefixReportResult         = "report_result:v1:"
+	PrefixCheckoutPollLock       = "checkout:poll:"
+	PrefixPublishedConnections   = "published_connections:"
+	PrefixMeterFeature           = "meter:feature:v1:"
+	PrefixReportResult           = "report_result:v1:"
+	PrefixUsageSnapshot          = "usage_snapshot:v1:"
+	PrefixUsageRollupEligibility = "usage_rollup_eligibility:v1:"
+	// Kept apart from PrefixEvent dedup keys.
+	PrefixRejectedWebhook = "rejected_webhook:v1:"
+	// Usage rollup: a customer's hourly SUM/COUNT hash and MAX sorted set.
+	PrefixUsageRollupQty = "usage_rollup_qty:v1:"
+	PrefixUsageRollupMax = "usage_rollup_max:v1:"
 )
 
 // GenerateKey creates a cache key from a prefix and a set of parameters

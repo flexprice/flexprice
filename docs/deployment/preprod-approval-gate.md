@@ -54,27 +54,54 @@ reuses that service's current task definition and only swaps the image, so any
 preprod-specific config (e.g. a future distinct `OTEL_SERVICE_NAME`) lives in
 the service's task definition, not in CI.
 
+### 2b. Optional: Kubernetes preprod tag
+
+Set the repo variable `K8S_PREPROD_TAG` to a dedicated tag name. Reserved tags
+(`main`, `latest`, `develop`, `v*`) fail the job, because `:main` is the
+production trigger. On main and `v*` runs,
+`retag-k8s-preprod` copies `:<sha>` to that tag after migrations, before either
+approval gate. Point the preprod cluster's Argo CD Image Updater at it (digest
+strategy). Both gates wait for this job, and treat it as skipped when the
+variable is unset. A `main` run and a `v*` run can overlap and move the tag out
+of order.
+
+To make both gates also wait for the rollout, the same way they wait for the
+ECS preprod deploy, set the variable `K8S_PREPROD_CHECK` and the secret
+`K8S_PREPROD_CLUSTER`. `wait-k8s-preprod` polls the preprod Deployment until it
+runs this run's build digest, at least one replica exists and all replicas are
+Ready, for up to 20 minutes. It fails otherwise, and the gates are not offered.
+It runs only when `K8S_PREPROD_TAG` is also set.
+
+    K8S_PREPROD_CHECK   (variable) {"region": "...", "namespace": "...", "deployment": "..."}
+    K8S_PREPROD_CLUSTER (secret)   {"cluster": "...", "endpoint": "https://...", "ca": "<base64 cluster CA>"}
+
+The cluster details are a secret so they stay masked in logs.
+
+Without `K8S_PREPROD_CHECK`, nothing waits for Kubernetes. Before approving,
+confirm in Argo CD that the preprod Deployment runs the digest of this run's
+`:<sha>` and is Ready.
+
+The `github-cicd` role needs a cluster access entry whose group can get
+Deployments in that namespace. It needs no `eks:*` IAM permission: the token
+comes from `aws eks get-token`, which only signs an STS request.
+
 ### 3. Verify with a dry run
 
-Actions → "Build, Push & Deploy to AWS ECS" → **Run workflow** →
+Actions → "Build, Push & Deploy" → **Run workflow** →
 environment `production`, **dry_run = true**. Expected: preprod + prod jobs all
 print `[DRY RUN]` plans, and the approval gate is bypassed (dry runs don't pause).
 
 Then merge a trivial change to `main` and confirm the run pauses at
-**Approve production rollout** after the preprod deploy succeeds.
+**Approve & promote :main (production)**.
 
 ## Day-to-day: approving a rollout
 
-1. Merge to `main`. The workflow builds, deploys preprod
-   (`preprod-flexprice-api-service`, Mumbai), then pauses.
-2. Validate the change on the preprod API service.
-3. Open the workflow run (Actions tab; reviewers also get a notification) →
+1. Merge to `main`. The workflow builds the image, then pauses.
+2. Open the workflow run (Actions tab; reviewers also get a notification) →
    **Review deployments** → check `prod-approval` → **Approve and deploy**.
-4. The api/consumer/worker services deploy to ALL production targets
-   (ap-south-1 + us-west-2).
+3. `:main` is promoted and every production region rolls out from it.
 
-To abort: **Reject** the review. Prod jobs are skipped; preprod keeps the new
-image until the next deploy (push another commit/revert to roll preprod back).
+To abort: **Reject** the review. Nothing is promoted or deployed.
 
 Unactioned gates auto-expire after 30 days (run fails harmlessly; nothing
 deploys).

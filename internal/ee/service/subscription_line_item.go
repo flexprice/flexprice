@@ -45,9 +45,9 @@ func (s *subscriptionService) addSubscriptionLineItem(ctx context.Context, subsc
 	}
 
 	// 3. Validate subscription status
-	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive && sub.SubscriptionStatus != types.SubscriptionStatusDraft {
 		return nil, ierr.NewError("subscription is not active").
-			WithHint("Only active subscriptions can have line items added").
+			WithHint("Only active or draft subscriptions can have line items added").
 			WithReportableDetails(map[string]interface{}{
 				"subscription_id": subscriptionID,
 				"status":          sub.SubscriptionStatus,
@@ -168,9 +168,10 @@ func (s *subscriptionService) addSubscriptionLineItem(ctx context.Context, subsc
 		lineItem.Meter = m
 	}
 
-	// Apply proration for the add if requested. Skip usage prices (unknown future consumption).
+	// Skip usage prices and drafts; a draft's activation invoice prorates by the subscription's proration_behavior.
 	if req.ProrationBehavior == types.ProrationBehaviorCreateProrations &&
-		lineItem.PriceType != types.PRICE_TYPE_USAGE {
+		lineItem.PriceType != types.PRICE_TYPE_USAGE &&
+		sub.SubscriptionStatus != types.SubscriptionStatusDraft {
 		effectiveDate := clock.Now()
 		if req.StartDate != nil {
 			effectiveDate = req.StartDate.UTC()

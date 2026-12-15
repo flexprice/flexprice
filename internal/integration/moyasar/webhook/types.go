@@ -10,6 +10,10 @@ const (
 	EventPaymentRefunded MoyasarEventType = "payment_refunded"
 	EventPaymentVoided   MoyasarEventType = "payment_voided"
 	EventPaymentCaptured MoyasarEventType = "payment_captured"
+
+	// EventWebhookVerification is sent once when a webhook is created. Its data
+	// carries the code that must be posted back before Moyasar delivers events.
+	EventWebhookVerification MoyasarEventType = "webhook_verification"
 )
 
 // MoyasarWebhookEvent represents a Moyasar webhook event payload
@@ -41,6 +45,10 @@ type PaymentEventData struct {
 	UpdatedAt      string             `json:"updated_at"`
 	Metadata       map[string]string  `json:"metadata,omitempty"`
 	Source         *PaymentSourceData `json:"source,omitempty"`
+
+	// Set only on webhook_verification events
+	WebhookID        string `json:"webhook_id,omitempty"`
+	VerificationCode string `json:"verification_code,omitempty"`
 }
 
 // PaymentSourceData represents payment source information in webhook

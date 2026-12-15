@@ -119,7 +119,7 @@ type CreateInvoiceRequest struct {
 	// period_end is the end date of the billing period
 	PeriodEnd *time.Time `json:"period_end,omitempty"`
 
-	// billing_reason indicates why this invoice was created (subscription_cycle, manual, etc.)
+	// billing_reason indicates why this invoice was created. Required when invoice_type is SUBSCRIPTION: SUBSCRIPTION_CREATE bills the period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance.
 	BillingReason types.InvoiceBillingReason `json:"billing_reason"`
 
 	// invoice_status represents the current status of the invoice (draft, finalized, etc.)
@@ -320,10 +320,7 @@ func (r *CreateDraftInvoiceRequest) ToDraftInvoice(ctx context.Context) (*invoic
 
 	baseModel := types.GetDefaultBaseModel(ctx)
 
-	issueDate := r.IssueDate
-	if issueDate == nil {
-		issueDate = &baseModel.CreatedAt
-	}
+	issueDate := lo.CoalesceOrEmpty(r.IssueDate, invoice.IssueDateFor(r.BillingReason, r.PeriodStart, r.PeriodEnd), &baseModel.CreatedAt)
 
 	return &invoice.Invoice{
 		ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
@@ -545,6 +542,16 @@ func (r *CreateInvoiceRequest) ValidateForCheckout() error {
 			Mark(ierr.ErrValidation)
 	}
 
+	return r.validateIssueDate()
+}
+
+func (r *CreateInvoiceRequest) validateIssueDate() error {
+	if r.IssueDate != nil && r.IssueDate.After(clock.Now()) {
+		return ierr.NewError("issue_date cannot be in the future").
+			WithHint("Issue date cannot be in the future").
+			WithReportableDetails(map[string]any{"issue_date": r.IssueDate}).
+			Mark(ierr.ErrValidation)
+	}
 	return nil
 }
 
@@ -554,6 +561,10 @@ func (r *CreateInvoiceRequest) Validate() error {
 	}
 
 	if err := r.InvoiceType.Validate(); err != nil {
+		return err
+	}
+
+	if err := r.validateIssueDate(); err != nil {
 		return err
 	}
 
@@ -580,6 +591,12 @@ func (r *CreateInvoiceRequest) Validate() error {
 		if r.SubscriptionID == nil {
 			return ierr.NewError("subscription_id is required for subscription invoice").
 				WithHint("subscription_id is required for subscription invoice").
+				Mark(ierr.ErrValidation)
+		}
+
+		if r.BillingReason == "" {
+			return ierr.NewError("billing_reason is required for subscription invoice").
+				WithHint("Set billing_reason: SUBSCRIPTION_CREATE bills this period in advance, SUBSCRIPTION_CYCLE closes it and bills the next period in advance").
 				Mark(ierr.ErrValidation)
 		}
 
@@ -1061,6 +1078,15 @@ func (r *UpdatePaymentStatusRequest) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 	return nil
+}
+
+// ReconcilePaymentStatusRequest is a payment reported against an invoice.
+type ReconcilePaymentStatusRequest struct {
+	InvoiceID     string              `json:"invoice_id"`
+	PaymentStatus types.PaymentStatus `json:"payment_status"`
+	Amount        *decimal.Decimal    `json:"amount,omitempty"`
+	// PaidAt defaults to now.
+	PaidAt *time.Time `json:"paid_at,omitempty"`
 }
 
 // UpdateInvoiceRequest represents the request payload for updating an invoice

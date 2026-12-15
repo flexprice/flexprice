@@ -12,6 +12,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 type tenantRepository struct {
@@ -84,7 +85,7 @@ func (r *tenantRepository) GetByID(ctx context.Context, id string) (*domainTenan
 	})
 	defer FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTenant, id)
+	cacheKey := tenantCacheKey(id)
 
 	// L1: in-memory (always checked regardless of cache.enabled)
 	if value, found := r.inMemoryCache.ForceCacheGet(ctx, cacheKey); found {
@@ -136,6 +137,64 @@ func (r *tenantRepository) GetByID(ctx context.Context, id string) (*domainTenan
 	return tenantData, nil
 }
 
+// GetForUpdate row-locks the tenant and bypasses cache so read-decide-write callers see committed state.
+func (r *tenantRepository) GetForUpdate(ctx context.Context, id string) (*domainTenant.Tenant, error) {
+	span := StartRepositorySpan(ctx, "tenant", "get_for_update", map[string]interface{}{
+		"tenant_id": id,
+	})
+	defer FinishSpan(span)
+
+	client := r.client.Writer(ctx)
+	rows, err := client.QueryContext(ctx, `SELECT id FROM tenants WHERE id = $1 FOR UPDATE`, id)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to lock tenant").
+			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+			Mark(ierr.ErrDatabase)
+	}
+	// Check and close before running another query on the same connection.
+	hasRow := rows.Next()
+	rowErr := rows.Err()
+	rows.Close() // #nosec G104 -- best-effort, error non-fatal
+	if rowErr != nil {
+		SetSpanError(span, rowErr)
+		return nil, ierr.WithError(rowErr).
+			WithHint("Failed to lock tenant").
+			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+			Mark(ierr.ErrDatabase)
+	}
+	if !hasRow {
+		err := ierr.NewError("tenant not found").
+			WithHint("Tenant not found").
+			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+			Mark(ierr.ErrNotFound)
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	t, err := client.Tenant.
+		Query().
+		Where(entTenant.ID(id)).
+		Only(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).
+				WithHint("Tenant not found").
+				WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+				Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).
+			WithHint("Failed to retrieve tenant").
+			WithReportableDetails(map[string]interface{}{"tenant_id": id}).
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainTenant.FromEnt(t), nil
+}
+
 // List retrieves all tenants
 func (r *tenantRepository) List(ctx context.Context) ([]*domainTenant.Tenant, error) {
 	// Start a span for this repository operation
@@ -157,6 +216,27 @@ func (r *tenantRepository) List(ctx context.Context) ([]*domainTenant.Tenant, er
 
 	SetSpanSuccess(span)
 	return domainTenant.FromEntList(tenants), nil
+}
+
+// ListIDs implements tenant.Repository.
+func (r *tenantRepository) ListIDs(ctx context.Context) ([]string, error) {
+	span := StartRepositorySpan(ctx, "tenant", "list_ids", map[string]interface{}{})
+	defer FinishSpan(span)
+
+	ids, err := r.client.Reader(ctx).Tenant.
+		Query().
+		Where(entTenant.Status(string(types.StatusPublished))).
+		Order(ent.Asc(entTenant.FieldID)).
+		IDs(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list tenant ids").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return ids, nil
 }
 
 // Update implements tenant.Repository.
@@ -188,7 +268,7 @@ func (r *tenantRepository) Update(ctx context.Context, tenant *domainTenant.Tena
 	}
 
 	SetSpanSuccess(span)
-	r.DeleteCache(ctx, tenant.ID)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, tenant.ID) })
 	return nil
 }
 
@@ -197,7 +277,7 @@ func (r *tenantRepository) SetCache(ctx context.Context, tenant *domainTenant.Te
 		"tenant_id": tenant.ID,
 	})
 	defer cache.FinishSpan(span)
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTenant, tenant.ID)
+	cacheKey := tenantCacheKey(tenant.ID)
 	r.inMemoryCache.ForceCacheSet(ctx, cacheKey, tenant, cache.ExpiryDefaultInMemory)
 	r.redisCache.Set(ctx, cacheKey, tenant, cache.ExpiryDefaultRedis)
 }
@@ -208,7 +288,7 @@ func (r *tenantRepository) GetCache(ctx context.Context, key string) *domainTena
 	})
 	defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTenant, key)
+	cacheKey := tenantCacheKey(key)
 	// L1 first
 	if value, found := r.inMemoryCache.ForceCacheGet(ctx, cacheKey); found {
 		if t, ok := cache.UnmarshalCacheValue[domainTenant.Tenant](value); ok {
@@ -230,7 +310,11 @@ func (r *tenantRepository) DeleteCache(ctx context.Context, key string) {
 	})
 	defer cache.FinishSpan(span)
 
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixTenant, key)
+	cacheKey := tenantCacheKey(key)
 	r.inMemoryCache.ForceCacheDelete(ctx, cacheKey)
 	r.redisCache.Delete(ctx, cacheKey)
+}
+
+func tenantCacheKey(id string) string {
+	return cache.GenerateKey(nil, cache.PrefixTenant, id)
 }

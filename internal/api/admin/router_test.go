@@ -50,6 +50,11 @@ type fakeTenantService struct {
 	getID   string
 	getResp *admindto.TenantDetailResponse
 	getErr  error
+
+	updateStatusID   string
+	updateStatusReq  admindto.UpdateTenantStatusRequest
+	updateStatusResp *admindto.TenantDetailResponse
+	updateStatusErr  error
 }
 
 func (f *fakeTenantService) CreateTenant(_ context.Context, req admindto.CreateTenantRequest) (*admindto.CreateTenantResponse, error) {
@@ -66,6 +71,12 @@ func (f *fakeTenantService) ListTenants(_ context.Context, _ admindto.ListTenant
 func (f *fakeTenantService) GetTenant(_ context.Context, tenantID string) (*admindto.TenantDetailResponse, error) {
 	f.getID = tenantID
 	return f.getResp, f.getErr
+}
+
+func (f *fakeTenantService) UpdateTenantStatus(_ context.Context, tenantID string, req admindto.UpdateTenantStatusRequest) (*admindto.TenantDetailResponse, error) {
+	f.updateStatusID = tenantID
+	f.updateStatusReq = req
+	return f.updateStatusResp, f.updateStatusErr
 }
 
 func newTestServer(environments *fakeEnvironmentService) *Server {
@@ -811,4 +822,43 @@ func TestUpdateTenantSettingRoute(t *testing.T) {
 	assert.Equal(t, "tenant_1", fake.getTenantID)
 	assert.Equal(t, "env_1", fake.getEnvironmentID)
 	assert.Equal(t, types.SettingKeyInvoiceConfig, fake.getKey)
+}
+
+func TestUpdateTenantStatusRoute(t *testing.T) {
+	tests := []struct {
+		name         string
+		secret       string
+		wantStatus   int
+		wantTenantID string
+	}{
+		{name: "with the secret", secret: "test-secret", wantStatus: http.StatusOK, wantTenantID: "tenant_1"},
+		{name: "missing secret", wantStatus: http.StatusUnauthorized},
+		{name: "wrong secret", secret: "wrong-secret", wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeTenantService{
+				updateStatusResp: &admindto.TenantDetailResponse{
+					TenantResponse: admindto.TenantResponse{ID: "tenant_1", InternalStatus: types.TenantInternalStatusActive},
+				},
+			}
+			server := newTestServerWith(&fakeEnvironmentService{}, fake)
+
+			req := httptest.NewRequest(http.MethodPut, "/v1/tenants/tenant_1/status",
+				strings.NewReader(`{"internal_status":"active"}`))
+			req.Header.Set("Content-Type", "application/json")
+			if tt.secret != "" {
+				req.Header.Set(secretHeader, tt.secret)
+			}
+			rec := httptest.NewRecorder()
+			server.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantTenantID, fake.updateStatusID)
+			if tt.wantTenantID != "" {
+				assert.Equal(t, types.TenantInternalStatusActive, fake.updateStatusReq.InternalStatus)
+			}
+		})
+	}
 }

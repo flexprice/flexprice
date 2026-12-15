@@ -45,12 +45,9 @@ func TestListReports_VariantFieldsOnlyWhereSet(t *testing.T) {
 	assert.Equal(t, "Paid", raw["arpu_paid"]["variant_label"])
 	assert.Equal(t, "arpu", raw["arpu_paid"]["variant_of"])
 	assert.Equal(t, "ARPU (paid)", raw["arpu_paid"]["name"])
-	assert.Equal(t, "Finalized date", raw["invoice_total"]["variant_label"])
 	assert.NotContains(t, raw["invoice_total"], "variant_of")
-	assert.Equal(t, "Finalized date", raw["invoice_total_issued"]["variant_label"])
-	assert.Equal(t, "invoice_total", raw["invoice_total_issued"]["variant_of"])
-	assert.Equal(t, "Finalized date", raw["net_billing"]["variant_label"])
-	assert.Equal(t, "net_billing", raw["net_billing_issued"]["variant_of"])
+	assert.NotContains(t, raw, "invoice_total_issued")
+	assert.NotContains(t, raw, "net_billing_issued")
 }
 
 func TestListReports_DisabledIs403(t *testing.T) {
@@ -305,4 +302,24 @@ func TestExecuteView_EventsVolumeMaxRangeApplies(t *testing.T) {
 
 	_, err = svc.ExecuteView(billingCtx(), def("last_7_days"), nil)
 	require.NoError(t, err)
+}
+
+func TestResolveReport_BreakdownDefaultsFirstDimension(t *testing.T) {
+	svc := reportsSvc(&testutil.InMemoryReportsRepo{On: true}).(*analyticsService)
+	rng := "2026-09-01..2026-09-08"
+	tests := map[string]string{
+		"receivables_aging": "aging_bucket",
+		"checkout_sessions": "checkout_outcome",
+		"payments":          "payment_status_group",
+		"payment_volume":    "payment_status_group",
+		"payment_failures":  "failure_reason",
+		"events_volume":     "meter_id",
+	}
+	for key, dim := range tests {
+		t.Run(key, func(t *testing.T) {
+			rv, _, err := svc.resolveReport(key, &dto.ReportQueryRequest{Shape: "breakdown", Range: rng})
+			require.NoError(t, err)
+			assert.Equal(t, []string{dim}, rv.Dimensions)
+		})
+	}
 }

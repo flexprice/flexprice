@@ -9,6 +9,9 @@ import (
 	"github.com/samber/lo"
 )
 
+// ExportWorkflowTimeout bounds one export run, queue wait included.
+const ExportWorkflowTimeout = 2 * time.Hour
+
 // ScheduleID is the Temporal server schedule ID for a recurring workflow.
 type ScheduleID string
 
@@ -37,10 +40,18 @@ const (
 	ScheduleIDRevenueRecognition ScheduleID = "revenue-recognition"
 	// ScheduleIDSelfBillingHourly drives SelfBillingHourlyWorkflow; a no-op unless self-billing is enabled.
 	ScheduleIDSelfBillingHourly ScheduleID = "self-billing-hourly"
+	// ScheduleIDUsageCheckpoint drives UsageCheckpointWorkflow; a no-op unless usage_rollup is enabled.
+	ScheduleIDUsageCheckpoint ScheduleID = "usage-checkpoint"
 	// ScheduleIDBillingInstalmentsDue drives BillingInstalmentsDueWorkflow, billing due separate-invoice instalments.
 	ScheduleIDBillingInstalmentsDue ScheduleID = "billing-instalments-due"
 	// ScheduleIDEmailDispatch drives EmailDispatchWorkflow, sending queued customer emails.
 	ScheduleIDEmailDispatch ScheduleID = "email-dispatch"
+	// ScheduleIDEventDeletion runs due deletions.
+	ScheduleIDEventDeletion ScheduleID = "event-deletion"
+	// ScheduleIDMeterUsageOptimize drives MeterUsageOptimizeWorkflow; a no-op unless clickhouse.meter_usage_optimize.enabled.
+	ScheduleIDMeterUsageOptimize ScheduleID = "meter-usage-optimize"
+	// ScheduleIDStaleExportSweep drives StaleExportSweepWorkflow.
+	ScheduleIDStaleExportSweep ScheduleID = "stale-export-sweep"
 )
 
 // String returns the raw schedule id.
@@ -70,8 +81,12 @@ func AllTemporalServerScheduleIDs() []ScheduleID {
 		ScheduleIDRevenueRollup,
 		ScheduleIDRevenueRecognition,
 		ScheduleIDSelfBillingHourly,
+		ScheduleIDUsageCheckpoint,
 		ScheduleIDBillingInstalmentsDue,
 		ScheduleIDEmailDispatch,
+		ScheduleIDMeterUsageOptimize,
+		ScheduleIDEventDeletion,
+		ScheduleIDStaleExportSweep,
 	}
 }
 

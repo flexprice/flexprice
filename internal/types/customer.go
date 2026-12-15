@@ -13,7 +13,7 @@ type CustomerFilter struct {
 	*TimeRangeFilter
 	*MetadataFilter
 
-	Filters     []*FilterCondition `json:"filters,omitempty" form:"filters" validate:"omitempty"`
+	Filters     []*FilterCondition `json:"filters" form:"filters" validate:"omitempty"`
 	Sort        []*SortCondition   `json:"sort,omitempty" form:"sort" validate:"omitempty"`
 	CustomerIDs []string           `json:"customer_ids,omitempty" form:"customer_ids" validate:"omitempty"`
 	ExternalIDs []string           `json:"external_ids,omitempty" form:"external_ids" validate:"omitempty"`
@@ -166,4 +166,16 @@ func ValidateCustomerID(id string) error {
 // ValidateExternalCustomerID validates the external customer id
 func ValidateExternalCustomerID(id string) error {
 	return validateID(id, "external customer id")
+}
+
+// EmailType names a kind of email a customer's contact person can be responsible for.
+type EmailType string
+
+const (
+	EmailTypeInvoice                EmailType = "invoice"
+	EmailTypeInvoicePaymentReminder EmailType = "invoice_payment_reminder"
+)
+
+func (t EmailType) Validate() error {
+	return validateEnum("email_types", t, []EmailType{EmailTypeInvoice, EmailTypeInvoicePaymentReminder})
 }

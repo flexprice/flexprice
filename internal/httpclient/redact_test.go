@@ -134,6 +134,18 @@ func TestRedactor_Body(t *testing.T) {
 			want:        `{"metadata[flexprice_invoice_id]":"inv_1","metadata[sync_source]":"[redacted]"}`,
 		},
 		{
+			name:        "one-time code at the top of a JSON request",
+			body:        `{"code":"482913","error":{"code":"card_declined"}}`,
+			contentType: jsonType,
+			want:        `{"code":"[redacted]","error":{"code":"card_declined"}}`,
+		},
+		{
+			name:        "verification code anywhere in JSON",
+			body:        `{"data":{"webhook_id":"wh_1","verification_code":"482913"}}`,
+			contentType: jsonType,
+			want:        `{"data":{"verification_code":"[redacted]","webhook_id":"wh_1"}}`,
+		},
+		{
 			name:        "OAuth code in a form body",
 			body:        "code=1000.abcdef&client_id=x&client_secret=y&grant_type=authorization_code",
 			contentType: formType,
@@ -300,6 +312,15 @@ func TestRedactor_ProviderCorpus(t *testing.T) {
 			body: `{"id":"sub_1","planId":"pro","purchaser":{"emailId":"jane@acme.com","objectId":"o1","tenantId":"t1"},
 				"beneficiary":{"emailId":"jane@acme.com"}}`,
 			mustKeep: []string{"sub_1", "pro"},
+		},
+		{
+			name:        "openrouter chat with customer details in the prompt",
+			contentType: "application/json",
+			body: `{"model":"openai/gpt-4.1-mini","messages":[{"role":"system","content":"Match the customer."},
+				{"role":"user","content":"Contract customer: Jane Doe, 1 Main St, Springfield 94107, billing jane@acme.com"},
+				{"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"search_customers_by_name","arguments":"{\"query\":\"Jane Doe\"}"}}]},
+				{"role":"tool","tool_call_id":"call_1","content":"[{\"name\":\"Jane Doe\",\"city\":\"Springfield\"}]"}]}`,
+			mustKeep: []string{"openai/gpt-4.1-mini", "call_1"},
 		},
 		{
 			name:        "paddle customer",

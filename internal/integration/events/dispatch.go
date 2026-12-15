@@ -81,6 +81,22 @@ func getConnectionIfExists(ctx context.Context, connRepo connection.Repository, 
 	return conn, nil
 }
 
+func shouldPushInvoice(conn *connection.Connection, in invoiceVendorSyncInput) bool {
+	if conn == nil {
+		return false
+	}
+
+	if !conn.IsInvoiceOutboundEnabled() {
+		return false
+	}
+
+	if !in.Manual && !conn.IsInvoiceSyncAutomatic() {
+		return false
+	}
+
+	return true
+}
+
 // invoiceAlreadySynced returns true when the entity mapping table already has a record for
 // (invoiceID, invoice, connection). This is the primary idempotency guard that prevents
 // duplicate external invoices when the same Kafka message is consumed more than once
@@ -137,6 +153,7 @@ type invoiceVendorSyncInput struct {
 	UserID        string
 	InvoiceID     string
 	Resync        bool
+	Manual        bool
 }
 
 type customerVendorSyncInput struct {
@@ -215,12 +232,14 @@ func DispatchInvoiceVendorSync(
 		return nil
 	}
 
+	dispatchOpts := resolveDispatchOptions(opts)
 	in := invoiceVendorSyncInput{
 		TenantID:      event.TenantID,
 		EnvironmentID: event.EnvironmentID,
 		UserID:        event.UserID,
 		InvoiceID:     payload.InvoiceID,
 		Resync:        resync,
+		Manual:        dispatchOpts.manual,
 	}
 
 	temporalSvc := temporalservice.GetGlobalTemporalService()
@@ -246,7 +265,7 @@ func DispatchInvoiceVendorSync(
 		{types.SecretProviderZohoBooks, func() error { return triggerZohoBooksIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
 		{types.SecretProviderWhop, func() error { return triggerWhopIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
 		{types.SecretProviderTabs, func() error { return triggerTabsIfEnabled(ctx, connRepo, eimRepo, temporalSvc, log, in) }},
-	}, resolveDispatchOptions(opts))
+	}, dispatchOpts)
 
 	if len(dispatchErrs) > 0 {
 		return fmt.Errorf("integration_events: one or more provider dispatches failed for invoice %s: %w", in.InvoiceID, errors.Join(dispatchErrs...))
@@ -498,7 +517,7 @@ func triggerStripeIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -554,7 +573,7 @@ func triggerChargebeeIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -582,7 +601,7 @@ func triggerQuickBooksIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -610,7 +629,7 @@ func triggerHubSpotIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -638,7 +657,7 @@ func triggerMoyasarIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -666,7 +685,7 @@ func triggerNomodIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -694,7 +713,7 @@ func triggerPaddleIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -722,7 +741,7 @@ func triggerZohoBooksIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if !in.Resync && invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {
@@ -750,7 +769,7 @@ func triggerTabsIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	input := &temporalmodels.TabsInvoiceSyncWorkflowInput{
@@ -1006,7 +1025,7 @@ func triggerWhopIfEnabled(
 	if err != nil {
 		return err
 	}
-	if conn == nil || !conn.IsInvoiceOutboundEnabled() {
+	if !shouldPushInvoice(conn, in) {
 		return nil
 	}
 	if invoiceAlreadySynced(ctx, eimRepo, in.InvoiceID, conn) {

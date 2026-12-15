@@ -167,7 +167,7 @@ func (h *Handler) handlePaymentCaptured(ctx context.Context, event *RazorpayWebh
 		"flexprice_payment_id", flexpricePaymentID)
 
 	// Get payment record
-	paymentRecord, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID})
+	paymentRecord, err := services.PaymentService.GetPayment(ctx, dto.GetPaymentRequest{ID: flexpricePaymentID, SkipGatewaySync: true})
 	if err != nil {
 		h.logger.Error(ctx, "failed to get payment record",
 			"error", err,
@@ -180,6 +180,25 @@ func (h *Handler) handlePaymentCaptured(ctx context.Context, event *RazorpayWebh
 		h.logger.Info(ctx, "no payment record found",
 			"flexprice_payment_id", flexpricePaymentID,
 			"razorpay_payment_id", payment.ID)
+		return nil
+	}
+
+	if !types.GatewayAmountMatches(payment.Amount, payment.Currency, paymentRecord.Amount, paymentRecord.Currency) {
+		h.logger.Error(ctx, "razorpay capture does not match flexprice payment, not recording success",
+			"error", "amount or currency mismatch",
+			"flexprice_payment_id", flexpricePaymentID,
+			"razorpay_payment_id", payment.ID,
+			"razorpay_amount", payment.Amount,
+			"razorpay_currency", payment.Currency,
+			"expected_amount", paymentRecord.Amount.String(),
+			"expected_currency", paymentRecord.Currency)
+		if _, err := h.paymentSvc.EnsureRefunded(ctx, payment.ID, payment.Amount); err != nil {
+			h.logger.Error(ctx, "failed to refund mismatched razorpay capture",
+				"error", err,
+				"flexprice_payment_id", flexpricePaymentID,
+				"razorpay_payment_id", payment.ID)
+			return err
+		}
 		return nil
 	}
 
@@ -201,7 +220,7 @@ func (h *Handler) handlePaymentCaptured(ctx context.Context, event *RazorpayWebh
 	}
 
 	// We already gave up on this payment, so the late capture is refunded rather than applied.
-	if paymentRecord.PaymentStatus == types.PaymentStatusFailed {
+	if paymentRecord.PaymentStatus == types.PaymentStatusFailed || paymentRecord.PaymentStatus == types.PaymentStatusVoided {
 		if err := h.paymentSvc.RefundLateCapturedPayment(ctx, flexpricePaymentID, payment.ID, services.PaymentService); err != nil {
 			h.logger.Error(ctx, "failed to refund payment captured after it failed",
 				"error", err,
@@ -358,6 +377,27 @@ func (h *Handler) handlePaymentFailed(ctx context.Context, event *RazorpayWebhoo
 	}
 
 	errorMsg := lo.CoalesceOrEmpty(payment.ErrorDescription, "Payment failed")
+	if err := h.lifecycle.RecordFailedAttempt(ctx, payments.RecordFailedAttemptParams{
+		FlexpricePaymentID: flexpricePaymentID,
+		GatewayPaymentID:   payment.ID,
+		ErrorMessage:       errorMsg,
+		Metadata: lo.OmitByValues(types.Metadata{
+			"error_code":   payment.ErrorCode,
+			"error_reason": payment.ErrorReason,
+			"error_source": payment.ErrorSource,
+			"error_step":   payment.ErrorStep,
+			"method":       string(payment.Method),
+		}, []string{""}),
+		Details: &types.PaymentAttemptDetails{
+			PaymentMethod: razorpay.AttemptMethod(string(payment.Method)),
+			Error:         &types.PaymentAttemptError{Code: payment.ErrorCode, Source: payment.ErrorSource, Step: payment.ErrorStep, Reason: payment.ErrorReason},
+		},
+	}); err != nil {
+		h.logger.Error(ctx, "failed to record failed attempt",
+			"error", err,
+			"flexprice_payment_id", flexpricePaymentID,
+			"razorpay_payment_id", payment.ID)
+	}
 
 	if paymentRecord.PaymentMethodType == types.PaymentMethodTypePaymentLink {
 		session, err := h.findCheckoutSessionForPayment(ctx, flexpricePaymentID, services)
@@ -372,25 +412,6 @@ func (h *Handler) handlePaymentFailed(ctx context.Context, event *RazorpayWebhoo
 		// A session that is no longer pending has already been cleaned up, so nothing
 		// can settle this payment now and the decline is final.
 		if session == nil || session.CheckoutStatus == types.CheckoutStatusPending {
-			metadata := lo.OmitByValues(types.Metadata{
-				"error_code":   payment.ErrorCode,
-				"error_reason": payment.ErrorReason,
-				"error_source": payment.ErrorSource,
-				"error_step":   payment.ErrorStep,
-				"method":       string(payment.Method),
-			}, []string{""})
-			if err := h.lifecycle.RecordFailedAttempt(ctx, payments.RecordFailedAttemptParams{
-				FlexpricePaymentID: flexpricePaymentID,
-				GatewayPaymentID:   payment.ID,
-				ErrorMessage:       errorMsg,
-				Metadata:           metadata,
-			}); err != nil {
-				h.logger.Error(ctx, "failed to record failed attempt for payment link",
-					"error", err,
-					"flexprice_payment_id", flexpricePaymentID,
-					"razorpay_payment_id", payment.ID)
-			}
-
 			// An auto-charge has no link to retry on, so its decline ends the session.
 			if session.IsAutoCharge() {
 				if err := services.CheckoutSessionService.CleanupCheckoutSession(ctx, session.ID, errors.New(errorMsg)); err != nil {
@@ -847,14 +868,6 @@ func toMandate(token *interfaces.ProviderPaymentMethod, customerID string) webho
 		mandate.ExpiresAt = token.Recurring.AutoChargeableTill
 		mandate.FailureReason = lo.EmptyableToPtr(token.Recurring.FailureReason)
 	}
-	if b := token.BankAccount; b != nil {
-		mandate.BankAccount = &webhookDto.MandateBankAccount{Bank: b.Bank, IFSC: b.IFSC, Last4: b.Last4, AccountType: b.AccountType, AuthType: b.AuthType}
-	}
-	if c := token.Card; c != nil {
-		mandate.Card = &webhookDto.MandateCard{Brand: c.Brand, Last4: c.Last4, ExpMonth: c.ExpMonth, ExpYear: c.ExpYear}
-	}
-	if u := token.UPI; u != nil {
-		mandate.UPI = &webhookDto.MandateUPI{VPA: u.VPA}
-	}
+	mandate.BankAccount, mandate.Card, mandate.UPI = token.BankAccount, token.Card, token.UPI
 	return mandate
 }

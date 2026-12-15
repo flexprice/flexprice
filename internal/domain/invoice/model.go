@@ -441,3 +441,27 @@ type PendingProviderInvoice struct {
 	TenantID      string
 	EnvironmentID string
 }
+
+// BillingDate is the day the invoice bills on, the business date of its invoice_finalized journal entry: the issue
+// date, else when it was finalized; zero with neither.
+func (i *Invoice) BillingDate() time.Time {
+	return lo.FromPtrOr(i.IssueDate, lo.FromPtr(i.FinalizedAt))
+}
+
+func IssueDateFor(reason types.InvoiceBillingReason, periodStart, periodEnd *time.Time) *time.Time {
+	switch reason {
+	case types.InvoiceBillingReasonSubscriptionCycle,
+		types.InvoiceBillingReasonProration,
+		types.InvoiceBillingReasonAutoInvoiceThreshold,
+		types.InvoiceBillingReasonSubscriptionPaused:
+		return periodEnd
+	case types.InvoiceBillingReasonSubscriptionCreate,
+		types.InvoiceBillingReasonSubscriptionTrialStart,
+		types.InvoiceBillingReasonSubscriptionTrialEnd,
+		types.InvoiceBillingReasonSubscriptionResume,
+		types.InvoiceBillingReasonSubscriptionUpdate:
+		return periodStart
+	default:
+		return nil
+	}
+}

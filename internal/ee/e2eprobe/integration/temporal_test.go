@@ -11,9 +11,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/temporal/models"
 )
 
 func TestE2EProbe_LocalTemporal(t *testing.T) {
@@ -80,7 +77,10 @@ func TestE2EProbe_LocalTemporal(t *testing.T) {
 		t.Fatal("expected the fixed price and no metered price before sync")
 	}
 
-	var run models.TemporalWorkflowResult
+	var run struct {
+		WorkflowID string `json:"workflow_id"`
+		RunID      string `json:"run_id"`
+	}
 	api.require(t, ctx, http.MethodPost, "/plans/"+planID+"/sync/subscriptions", nil, http.StatusOK, &run)
 	if run.WorkflowID == "" || run.RunID == "" {
 		t.Fatal("price sync trigger did not return a workflow ID and run ID")
@@ -118,7 +118,13 @@ func waitForPriceSync(t *testing.T, ctx context.Context, api probeHTTP, workflow
 	filter := map[string]any{"workflow_id": workflowID, "limit": 10}
 	status := "absent"
 	for {
-		var workflows dto.ListWorkflowsResponse
+		var workflows struct {
+			Items []struct {
+				RunID        string `json:"run_id"`
+				WorkflowType string `json:"workflow_type"`
+				Status       string `json:"status"`
+			} `json:"items"`
+		}
 		if err := api.request(poll, http.MethodPost, "/workflows/search", filter, http.StatusOK, &workflows); err != nil {
 			if poll.Err() != nil {
 				t.Fatalf("plan price sync last seen as %s before poll deadline", status)
@@ -126,7 +132,7 @@ func waitForPriceSync(t *testing.T, ctx context.Context, api probeHTTP, workflow
 			t.Fatalf("search for plan price sync: %v", err)
 		}
 		for _, row := range workflows.Items {
-			if row == nil || row.RunID != runID {
+			if row.RunID != runID {
 				continue
 			}
 			status = row.Status

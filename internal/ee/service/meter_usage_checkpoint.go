@@ -5,10 +5,14 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/domain/usagerollup"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/metrics"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -149,7 +153,7 @@ func (s *meterUsageService) SaveUsageCheckpointsForSubscription(
 		return nil
 	}
 
-	externalCustomerIDs, err := s.resolveExternalCustomerIDs(ctx, sub, true)
+	externalCustomerIDs, err := s.resolveExternalCustomerIDs(ctx, sub, true, false)
 	if err != nil {
 		return err
 	}
@@ -166,4 +170,351 @@ func (s *meterUsageService) SaveUsageCheckpointsForSubscription(
 		}
 	}
 	return nil
+}
+
+// UsageCheckpointService adds finalized ClickHouse usage to daily meter totals for customers
+// whose usage is in the Redis hourly totals.
+type UsageCheckpointService interface {
+	// ActiveEnvironments returns every environment of the tenants with usage rollup on.
+	ActiveEnvironments(ctx context.Context) ([]UsageCheckpointEnvironment, error)
+
+	// UpdateCustomerCheckpoints brings the daily totals of the customers active in the hour before
+	// cutoff, in the tenant and environment in ctx, up to cutoff.
+	UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error)
+}
+
+// UsageCheckpointEnvironment names one tenant environment to checkpoint.
+type UsageCheckpointEnvironment struct {
+	TenantID      string
+	EnvironmentID string
+}
+
+// UsageCheckpointResult counts the customers read and what happened to each.
+type UsageCheckpointResult struct {
+	Customers int
+	Outcomes  map[string]int
+}
+
+func (r *UsageCheckpointResult) record(ctx context.Context, outcome usageCheckpointOutcome, count int) {
+	if count == 0 {
+		return
+	}
+	r.Outcomes[string(outcome)] += count
+	metrics.RecordCounter(ctx, metrics.UsageCheckpointCustomers, int64(count), metrics.L(metrics.KeyOutcome, string(outcome)))
+}
+
+type usageCheckpointOutcome string
+
+const (
+	usageCheckpointUpdated        usageCheckpointOutcome = "updated"
+	usageCheckpointConflict       usageCheckpointOutcome = "conflict"
+	usageCheckpointNoSubscription usageCheckpointOutcome = "no_subscription"
+)
+
+// checkpointBatchSize caps the customers in one Postgres or ClickHouse IN list. At 500, even
+// 255-character IDs keep a ClickHouse query well under its 256 KiB max_query_size.
+const checkpointBatchSize = 500
+
+type usageCheckpointService struct {
+	ServiceParams
+}
+
+// NewUsageCheckpointService returns the service behind the hourly usage checkpoint job.
+func NewUsageCheckpointService(params ServiceParams) UsageCheckpointService {
+	return &usageCheckpointService{ServiceParams: params}
+}
+
+// usageWindow is the [start, end) range of usage a run reads. Times are UTC so equal windows are
+// equal map keys.
+type usageWindow struct {
+	start, end time.Time
+}
+
+func (s *usageCheckpointService) ActiveEnvironments(ctx context.Context) ([]UsageCheckpointEnvironment, error) {
+	usageRollup := s.Config.UsageRollup
+	if !usageRollup.Enabled {
+		return nil, nil
+	}
+	var environments []UsageCheckpointEnvironment
+	for _, tenantID := range usageRollup.Tenants() {
+		tenantCtx := context.WithValue(ctx, types.CtxTenantID, tenantID)
+		filter := types.GetDefaultFilter()
+		for {
+			page, err := s.EnvironmentRepo.List(tenantCtx, filter)
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range page {
+				environments = append(environments, UsageCheckpointEnvironment{TenantID: tenantID, EnvironmentID: e.ID})
+			}
+			if len(page) < filter.Limit {
+				break
+			}
+			filter.Offset += filter.Limit
+		}
+	}
+	return environments, nil
+}
+
+func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error) {
+	// Only the hour this run finalizes: a customer missed by a failed run is caught up the next time
+	// they are active, from their watermark.
+	activity, err := s.MeterUsageRepo.GetUsageActivitySince(ctx, &events.UsageActivityParams{
+		TenantID:        types.GetTenantID(ctx),
+		EnvironmentID:   types.GetEnvironmentID(ctx),
+		TimestampAfter:  cutoff.Add(-time.Hour),
+		TimestampBefore: cutoff,
+	})
+	if err != nil {
+		return nil, err
+	}
+	aggregations, err := s.checkpointMeters(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &UsageCheckpointResult{Customers: len(activity.ExternalCustomerIDs), Outcomes: make(map[string]int)}
+	for _, batch := range lo.Chunk(activity.ExternalCustomerIDs, checkpointBatchSize) {
+		if err := s.updateCustomerCheckpoints(ctx, batch, cutoff, aggregations, result); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// checkpointMeters returns the aggregation of each meter a daily total holds, leaving out unsupported
+// aggregations, never-reset SUM meters, which keep running totals instead, and bucketed meters, which bill
+// each bucket separately.
+func (s *usageCheckpointService) checkpointMeters(ctx context.Context) (map[string]types.AggregationType, error) {
+	meters, err := s.MeterRepo.List(ctx, types.NewNoLimitMeterFilter())
+	if err != nil {
+		return nil, err
+	}
+	aggregations := make(map[string]types.AggregationType)
+	for _, m := range meters {
+		if usagerollup.SupportsAggregation(m.Aggregation.Type) && !keepsRunningAggregate(m) && !m.HasBucketSize() {
+			aggregations[m.ID] = m.Aggregation.Type
+		}
+	}
+	return aggregations, nil
+}
+
+// lineItemWindow is a usage line item's dates within its subscription's current billing period.
+type lineItemWindow struct {
+	meterID     string
+	periodStart time.Time
+	start, end  time.Time
+}
+
+// lineItemWindows returns each usage line item's window in its subscription's current period.
+func lineItemWindows(subs []*subscription.Subscription, lineItemsBySub map[string][]*subscription.SubscriptionLineItem) []lineItemWindow {
+	var windows []lineItemWindow
+	for _, sub := range subs {
+		for _, li := range lineItemsBySub[sub.ID] {
+			if liWindow, ok := newLineItemWindow(li, sub.CurrentPeriodStart, sub.CurrentPeriodEnd); ok {
+				windows = append(windows, liWindow)
+			}
+		}
+	}
+	// Two subscriptions in one period can carry the same meter over the same dates.
+	return lo.Uniq(windows)
+}
+
+// newLineItemWindow is a usage line item's window within the billing period, if it has one.
+func newLineItemWindow(li *subscription.SubscriptionLineItem, periodStart, periodEnd time.Time) (lineItemWindow, bool) {
+	if li.PriceType != types.PRICE_TYPE_USAGE || li.MeterID == "" {
+		return lineItemWindow{}, false
+	}
+	periodStart, periodEnd = periodStart.UTC(), periodEnd.UTC()
+	start, end := types.LatestOf(periodStart, li.StartDate.UTC()), periodEnd
+	if !li.EndDate.IsZero() {
+		end = types.EarliestOf(periodEnd, li.EndDate.UTC())
+	}
+	return lineItemWindow{meterID: li.MeterID, periodStart: periodStart, start: start, end: end}, end.After(start)
+}
+
+// checkpointCustomers is a batch's customers with their active subscriptions and watermarks.
+type checkpointCustomers struct {
+	customers      []*customer.Customer
+	subsByCustomer map[string][]*subscription.Subscription
+	// watermarks is how far each customer is checkpointed, by customer ID. A customer never checkpointed has none.
+	watermarks map[string]time.Time
+}
+
+// loadCheckpointCustomers reads the customers with these external IDs, their active subscriptions and their
+// watermarks. It returns nil when no customer matches.
+func (s *usageCheckpointService) loadCheckpointCustomers(ctx context.Context, externalCustomerIDs []string) (*checkpointCustomers, error) {
+	customerFilter := types.NewNoLimitCustomerFilter()
+	customerFilter.ExternalIDs = externalCustomerIDs
+	customers, err := s.CustomerRepo.List(ctx, customerFilter)
+	if err != nil || len(customers) == 0 {
+		return nil, err
+	}
+
+	customerIDs := lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
+	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+		QueryFilter:        types.NewNoLimitQueryFilter(),
+		CustomerIDs:        customerIDs,
+		SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
+	})
+	if err != nil {
+		return nil, err
+	}
+	watermarks, err := s.MeterUsageCheckpointRepo.ListMeterUsageCheckpointWatermarks(ctx, customerIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	return &checkpointCustomers{
+		customers:      customers,
+		subsByCustomer: lo.GroupBy(subs, func(sub *subscription.Subscription) string { return sub.CustomerID }),
+		watermarks: lo.SliceToMap(watermarks, func(w *meterusagecheckpoint.MeterUsageCheckpointWatermark) (string, time.Time) {
+			return w.CustomerID, w.AggregatedUntil.UTC()
+		}),
+	}, nil
+}
+
+// updateCustomerCheckpoints brings up to checkpointBatchSize customers up to cutoff: three Postgres reads,
+// one ClickHouse read per distinct start and aggregation, and one Postgres transaction. A customer never
+// checkpointed is read from the UTC day of their earliest period start.
+func (s *usageCheckpointService) updateCustomerCheckpoints(
+	ctx context.Context,
+	externalCustomerIDs []string,
+	cutoff time.Time,
+	aggregations map[string]types.AggregationType,
+	result *UsageCheckpointResult,
+) error {
+	loaded, err := s.loadCheckpointCustomers(ctx, externalCustomerIDs)
+	if err != nil || loaded == nil {
+		return err
+	}
+
+	updates := make(map[string]*meterusagecheckpoint.CustomerCheckpointUpdate)
+	// reads groups the customers by where their read starts: each customer's own start, by external ID.
+	reads := make(map[time.Time]map[string]time.Time)
+	firstStarts := make(map[string]time.Time)
+	for _, cust := range loaded.customers {
+		customerSubs := loaded.subsByCustomer[cust.ID]
+		if len(customerSubs) == 0 {
+			result.record(ctx, usageCheckpointNoSubscription, 1)
+			continue
+		}
+
+		watermark, checkpointed := loaded.watermarks[cust.ID]
+		switch {
+		case !checkpointed:
+			firstStarts[cust.ExternalID] = firstCheckpointStart(customerSubs)
+		case !watermark.Before(cutoff):
+			// Already checkpointed up to this cutoff: a re-run of the hour.
+			continue
+		default:
+			if reads[watermark] == nil {
+				reads[watermark] = make(map[string]time.Time)
+			}
+			reads[watermark][cust.ExternalID] = watermark
+		}
+		updates[cust.ExternalID] = &meterusagecheckpoint.CustomerCheckpointUpdate{CustomerID: cust.ID, From: watermark, To: cutoff}
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+
+	// First checkpoints share one read from the earliest of their starts; each keeps only its own days.
+	if len(firstStarts) > 0 {
+		earliest := cutoff
+		for _, start := range firstStarts {
+			earliest = types.EarliestOf(earliest, start)
+		}
+		if reads[earliest] == nil {
+			reads[earliest] = make(map[string]time.Time)
+		}
+		for externalID, start := range firstStarts {
+			reads[earliest][externalID] = start
+		}
+	}
+
+	for start, customerStarts := range reads {
+		if err := s.readDailyTotals(ctx, start, cutoff, customerStarts, aggregations, updates); err != nil {
+			return err
+		}
+	}
+	applied, err := s.MeterUsageCheckpointRepo.UpdateCustomerCheckpoints(ctx, lo.Values(updates))
+	if err != nil {
+		return err
+	}
+	for _, cust := range loaded.customers {
+		if _, ok := updates[cust.ExternalID]; ok {
+			s.dropSnapshots(ctx, cust.ID, loaded.subsByCustomer[cust.ID])
+		}
+	}
+	result.record(ctx, usageCheckpointUpdated, applied)
+	result.record(ctx, usageCheckpointConflict, len(updates)-applied)
+	return nil
+}
+
+// firstCheckpointStart is the UTC day of the subscriptions' earliest current period start.
+func firstCheckpointStart(subs []*subscription.Subscription) time.Time {
+	earliest := subs[0].CurrentPeriodStart
+	for _, sub := range subs {
+		earliest = types.EarliestOf(earliest, sub.CurrentPeriodStart)
+	}
+	return earliest.UTC().Truncate(24 * time.Hour)
+}
+
+// readDailyTotals reads [start, cutoff) from ClickHouse for the customers, one query per aggregation, and adds
+// each customer's totals from the day of their own start to their update.
+func (s *usageCheckpointService) readDailyTotals(
+	ctx context.Context,
+	start, cutoff time.Time,
+	customerStarts map[string]time.Time,
+	aggregations map[string]types.AggregationType,
+	updates map[string]*meterusagecheckpoint.CustomerCheckpointUpdate,
+) error {
+	externalIDs := lo.Keys(customerStarts)
+	meterIDsByAggregation := make(map[types.AggregationType][]string)
+	for meterID, aggregation := range aggregations {
+		meterIDsByAggregation[aggregation] = append(meterIDsByAggregation[aggregation], meterID)
+	}
+
+	for aggregation, meterIDs := range meterIDsByAggregation {
+		totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
+			TenantID:            types.GetTenantID(ctx),
+			EnvironmentID:       types.GetEnvironmentID(ctx),
+			ExternalCustomerIDs: externalIDs,
+			MeterIDs:            meterIDs,
+			AggregationType:     aggregation,
+			WindowSize:          types.WindowSizeDay,
+			StartTime:           start,
+			EndTime:             cutoff,
+			// Stored totals, so FINAL merges duplicate rows.
+			UseFinal: true,
+		})
+		if err != nil {
+			return err
+		}
+
+		for _, total := range totals {
+			if total.Day.Before(customerStarts[total.ExternalCustomerID].UTC().Truncate(24 * time.Hour)) {
+				continue
+			}
+			update := updates[total.ExternalCustomerID]
+			update.Totals = append(update.Totals, meterusagecheckpoint.DailyTotal{
+				MeterID:         total.MeterID,
+				AggregationType: aggregation,
+				StartTime:       total.Day,
+				EndTime:         total.Day.AddDate(0, 0, 1),
+				Quantity:        total.Quantity,
+			})
+		}
+	}
+	return nil
+}
+
+// dropSnapshots drops the wallet read's cached totals of the subscriptions' current periods.
+func (s *usageCheckpointService) dropSnapshots(ctx context.Context, customerID string, subs []*subscription.Subscription) {
+	keys := make([]string, 0, len(subs))
+	for _, sub := range subs {
+		keys = append(keys, usageSnapshotKey(ctx, customerID, sub.CurrentPeriodStart.UTC()))
+	}
+	s.RedisCache.DeleteBulk(ctx, keys)
 }

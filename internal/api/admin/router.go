@@ -68,6 +68,7 @@ func NewRouter(handlers Handlers, log *logger.Logger, secret string) *Server {
 			tenantByID := tenant.Group("/:tenant_id")
 			{
 				tenantByID.GET("", handlers.Tenant.GetTenant)
+				tenantByID.PUT("/status", handlers.Tenant.UpdateTenantStatus)
 				tenantByID.GET("/environments", handlers.Environment.ListEnvironments)
 				tenantByID.GET("/users", handlers.User.ListUsersForTenant)
 				tenantByID.GET("/settings", handlers.Settings.ListTenantSettings)

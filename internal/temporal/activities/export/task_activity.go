@@ -10,7 +10,11 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"go.temporal.io/sdk/temporal"
 )
+
+// TaskAlreadyCompletedErrType marks a failure write refused by a COMPLETED run.
+const TaskAlreadyCompletedErrType = "TaskAlreadyCompleted"
 
 // TaskActivity handles task-related operations
 type TaskActivity struct {
@@ -150,7 +154,6 @@ func (a *TaskActivity) UpdateTaskStatus(ctx context.Context, input UpdateTaskSta
 			Mark(ierr.ErrDatabase)
 	}
 
-	// Update status
 	existingTask.TaskStatus = input.Status
 
 	// Update record counts if provided
@@ -191,6 +194,22 @@ func (a *TaskActivity) UpdateTaskStatus(ctx context.Context, input UpdateTaskSta
 		}
 	}
 
+	if input.Status == types.TaskStatusFailed {
+		changed, err := a.taskRepo.UpdateUnlessCompleted(ctx, existingTask)
+		if err != nil {
+			a.logger.Error(ctx, "failed to update task status", "error", err)
+			return ierr.WithError(err).
+				WithHint("Failed to update task status").
+				Mark(ierr.ErrDatabase)
+		}
+		if !changed {
+			a.logger.Info(ctx, "task already completed, skipping failure", "task_id", input.TaskID)
+			return temporal.NewNonRetryableApplicationError("task already completed", TaskAlreadyCompletedErrType, nil)
+		}
+		a.logger.Info(ctx, "task status updated", "task_id", input.TaskID, "status", input.Status)
+		return nil
+	}
+
 	err = a.taskRepo.Update(ctx, existingTask)
 	if err != nil {
 		a.logger.Error(ctx, "failed to update task status", "error", err)
@@ -212,6 +231,7 @@ type CompleteTaskInput struct {
 	FileURL     string
 	RecordCount int
 	FileSize    int64
+	Metadata    map[string]string
 }
 
 // CompleteTask marks a task as completed with final details
@@ -266,6 +286,9 @@ func (a *TaskActivity) CompleteTask(ctx context.Context, input CompleteTaskInput
 	}
 	existingTask.Metadata["file_size_bytes"] = input.FileSize
 	existingTask.Metadata["completed_at"] = now.Format(time.RFC3339)
+	for k, v := range input.Metadata {
+		existingTask.Metadata[k] = v
+	}
 
 	err = a.taskRepo.Update(ctx, existingTask)
 	if err != nil {

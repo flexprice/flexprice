@@ -72,6 +72,11 @@ func TestWebhookLoggingMiddleware_Redaction(t *testing.T) {
 			wantBody: map[string]any{"type": "payment_paid", "data": map[string]any{"id": "p1", "source": map[string]any{"type": "creditcard", "token": "[redacted]"}}},
 		},
 		{
+			name:     "moyasar webhook verification code",
+			body:     `{"type":"webhook_verification","data":{"webhook_id":"wh_1","verification_code":"482913"}}`,
+			wantBody: map[string]any{"type": "webhook_verification", "data": map[string]any{"webhook_id": "wh_1", "verification_code": "[redacted]"}},
+		},
+		{
 			name:    "huge number does not fail open",
 			headers: map[string]string{"Content-Type": "application/json"},
 			body:    `{"n":1e400,"token":"leak"}`,

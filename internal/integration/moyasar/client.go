@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
@@ -32,6 +33,7 @@ type MoyasarClient interface {
 	RefundPayment(ctx context.Context, paymentID string, amount int) (*RefundPaymentResponse, error)
 	VoidPayment(ctx context.Context, paymentID string) (*MoyasarPayment, error)
 	VerifyWebhookSignature(ctx context.Context, payload []byte, signature string) error
+	VerifyWebhook(ctx context.Context, webhookID, code string) (*MoyasarWebhook, error)
 	// Token methods
 	CreateToken(ctx context.Context, req *CreateTokenRequest) (*CreateTokenResponse, error)
 	GetToken(ctx context.Context, tokenID string) (*MoyasarToken, error)
@@ -580,6 +582,67 @@ func (c *Client) VerifyWebhookSignature(ctx context.Context, payload []byte, sig
 	c.logger.Info(ctx, "webhook signature verified successfully",
 		"using_webhook_secret", config.WebhookSecret != "")
 	return nil
+}
+
+// VerifyWebhook confirms a webhook endpoint with the code Moyasar delivered to it
+// in a webhook_verification event. Unverified webhooks receive no events.
+func (c *Client) VerifyWebhook(ctx context.Context, webhookID, code string) (*MoyasarWebhook, error) {
+	config, err := c.GetMoyasarConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	body, err := json.Marshal(map[string]string{"code": code})
+	if err != nil {
+		return nil, ierr.NewError("failed to marshal webhook verification request").Mark(ierr.ErrInternal)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, BaseURL+"/webhooks/"+url.PathEscape(webhookID)+"/verify", bytes.NewReader(body))
+	if err != nil {
+		return nil, ierr.NewError("failed to create HTTP request").Mark(ierr.ErrInternal)
+	}
+
+	httpReq.SetBasicAuth(config.SecretKey, "")
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		c.logger.Error(ctx, "failed to verify webhook in Moyasar", "error", err, "webhook_id", webhookID)
+		return nil, ierr.NewError("failed to verify webhook in Moyasar").
+			WithHint("Unable to connect to Moyasar API").
+			Mark(ierr.ErrInternal)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, ierr.NewError("failed to read Moyasar response").Mark(ierr.ErrInternal)
+	}
+
+	// The error type (webhook_verification_invalid, _expired, _locked,
+	// webhook_already_verified) goes in the hint so callers can log why.
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var errResp ErrorResponse
+		if err := json.Unmarshal(respBody, &errResp); err == nil {
+			return nil, ierr.NewError(errResp.Message).
+				WithHint(fmt.Sprintf("Moyasar webhook verification failed: %s", errResp.Type)).
+				Mark(ierr.ErrInternal)
+		}
+		return nil, ierr.NewError("Moyasar API error").
+			WithHint(fmt.Sprintf("HTTP status %d", resp.StatusCode)).
+			Mark(ierr.ErrInternal)
+	}
+
+	var webhook MoyasarWebhook
+	if err := json.Unmarshal(respBody, &webhook); err != nil {
+		return nil, ierr.NewError("failed to parse Moyasar response").Mark(ierr.ErrInternal)
+	}
+
+	c.logger.Info(ctx, "successfully verified webhook in Moyasar",
+		"webhook_id", webhook.ID,
+		"verified", webhook.Verified)
+
+	return &webhook, nil
 }
 
 // ============================================================================

@@ -17,6 +17,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	"github.com/flexprice/flexprice/internal/domain/task"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -1274,6 +1275,14 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 			Mark(ierr.ErrNotFound)
 	}
 
+	if err := s.RBAC.RequireExportSource(types.GetRoles(ctx), scheduledTask.EntityType); err != nil {
+		return "", err
+	}
+
+	if scheduledTask.IsManagedCopy() {
+		return s.presignManagedCopy(ctx, t, scheduledTask, bucket, key)
+	}
+
 	if scheduledTask.ConnectionID == "" {
 		return "", ierr.NewError("scheduled task has no connection_id").
 			WithHint("Cannot generate download URL without connection").
@@ -1355,6 +1364,10 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 			Mark(ierr.ErrValidation)
 	}
 
+	if err := s.requireObject(ctx, store, key, id, false); err != nil {
+		return "", err
+	}
+
 	url, err := store.PresignGet(ctx, key, 30*time.Minute)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to generate presigned URL", "error", err)
@@ -1369,4 +1382,60 @@ func (s *taskService) GenerateDownloadURL(ctx context.Context, id string) (strin
 		"is_flexprice_managed", isFlexpriceManaged)
 
 	return url, nil
+}
+
+// Presigns a Flexprice-bucket run file.
+func (s *taskService) presignManagedCopy(ctx context.Context, t *task.Task, st *scheduledtask.ScheduledTask, bucket, key string) (string, error) {
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	prefix := storage.ManagedExportPrefix(tenantID, envID)
+	if tenantID == "" || envID == "" || t.TaskType != types.TaskTypeExport ||
+		st.JobConfig == nil || bucket != st.JobConfig.Bucket ||
+		!storage.IsCleanKey(key) || !strings.HasPrefix(key, prefix) {
+		s.Logger.Info(ctx, "managed export file check failed", "task_id", t.ID, "bucket", bucket)
+		return "", ierr.NewError("file does not belong to this export").
+			WithHint("File URL does not match the Flexprice export bucket or tenant prefix").
+			Mark(ierr.ErrValidation)
+	}
+
+	store, err := s.StorageResolver.ForPlatform(ctx, storage.PurposeExport)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to get platform export storage", "error", err, "task_id", t.ID)
+		return "", ierr.WithError(err).
+			WithHint("Failed to initialize storage provider").
+			Mark(ierr.ErrInternal)
+	}
+
+	if err := s.requireObject(ctx, store, key, t.ID, true); err != nil {
+		return "", err
+	}
+
+	url, err := store.PresignGet(ctx, key, 30*time.Minute)
+	if err != nil {
+		s.Logger.Error(ctx, "failed to generate presigned URL", "error", err, "task_id", t.ID)
+		return "", ierr.WithError(err).
+			WithHint("Failed to generate presigned URL").
+			Mark(ierr.ErrInternal)
+	}
+	return url, nil
+}
+
+// Fails not-found when file is gone.
+func (s *taskService) requireObject(ctx context.Context, store storage.Storage, key, taskID string, strict bool) error {
+	exists, err := store.Exists(ctx, key)
+	if err != nil && !strict {
+		s.Logger.Info(ctx, "export file check skipped", "task_id", taskID)
+		return nil
+	}
+	if err != nil {
+		s.Logger.Error(ctx, "failed to check export file", "error", err, "task_id", taskID)
+		return ierr.WithError(err).
+			WithHint("Failed to check export file").
+			Mark(ierr.ErrInternal)
+	}
+	if !exists {
+		return ierr.NewError("The export file has expired or was removed").
+			WithHint("The export file has expired or was removed").
+			Mark(ierr.ErrNotFound)
+	}
+	return nil
 }

@@ -2,7 +2,9 @@ package ent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -134,7 +136,11 @@ func (r *customerRepository) Get(ctx context.Context, id string) (*domainCustome
 
 	// Try to get from cache first
 	if cachedCustomer := r.GetCache(ctx, id); cachedCustomer != nil {
-		return cachedCustomer, nil
+		// Stale cache must not outlive suppression
+		if types.IsCustomerStatusReadable(cachedCustomer.Status) {
+			return cachedCustomer, nil
+		}
+		r.DeleteCache(ctx, cachedCustomer)
 	}
 
 	client := r.client.Reader(ctx)
@@ -145,6 +151,7 @@ func (r *customerRepository) Get(ctx context.Context, id string) (*domainCustome
 			customer.ID(id),
 			customer.TenantID(types.GetTenantID(ctx)),
 			customer.EnvironmentID(types.GetEnvironmentID(ctx)),
+			customer.StatusIn(types.ReadableCustomerStatuses()...),
 		).
 		Only(ctx)
 
@@ -249,6 +256,131 @@ func (r *customerRepository) List(ctx context.Context, filter *types.CustomerFil
 
 	SetSpanSuccess(span)
 	return domainCustomer.FromEntList(customers), nil
+}
+
+func filterCount(filter *types.CustomerFilter) int {
+	if filter == nil {
+		return 0
+	}
+	return len(filter.Filters)
+}
+
+func (r *customerRepository) ListRefsByFilter(ctx context.Context, filter *types.CustomerFilter, max int) ([]domainCustomer.Ref, error) {
+	span := StartRepositorySpan(ctx, "customer", "list_refs", map[string]interface{}{
+		"has_email":    filter != nil && filter.Email != "",
+		"filter_count": filterCount(filter),
+		"max":          max,
+	})
+	defer FinishSpan(span)
+
+	const batchSize = 1000
+	var refs []domainCustomer.Ref
+	afterID := ""
+	for {
+		limit := batchSize
+		if max > 0 {
+			limit = min(batchSize, max+1-len(refs))
+		}
+		query, err := r.keysetQuery(ctx, filter, afterID, limit)
+		if err != nil {
+			SetSpanError(span, err)
+			return nil, err
+		}
+
+		var rows []struct {
+			ID         string `json:"id"`
+			ExternalID string `json:"external_id"`
+		}
+		if err := query.Select(customer.FieldID, customer.FieldExternalID).Scan(ctx, &rows); err != nil {
+			SetSpanError(span, err)
+			return nil, ierr.WithError(err).
+				WithHint("Failed to list customers").
+				Mark(ierr.ErrDatabase)
+		}
+		for _, row := range rows {
+			refs = append(refs, domainCustomer.Ref{ID: row.ID, ExternalID: row.ExternalID})
+		}
+		if max > 0 && len(refs) > max {
+			return nil, types.FilteredCustomersCapError(max)
+		}
+		if len(rows) < limit {
+			break
+		}
+		afterID = rows[len(rows)-1].ID
+	}
+
+	SetSpanSuccess(span)
+	return refs, nil
+}
+
+// keysetQuery builds the id-ordered scoped query.
+func (r *customerRepository) keysetQuery(ctx context.Context, filter *types.CustomerFilter, afterID string, limit int) (CustomerQuery, error) {
+	f := types.NewNoLimitCustomerFilter()
+	if filter != nil {
+		copied := *filter
+		f = &copied
+		f.Sort = nil
+		qf := types.NewNoLimitQueryFilter()
+		if filter.QueryFilter != nil {
+			qf.Status = filter.QueryFilter.Status
+		}
+		f.QueryFilter = qf
+	}
+
+	query, err := r.queryOpts.applyEntityQueryOptions(ctx, f, r.client.Reader(ctx).Customer.Query())
+	if err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list customers").
+			Mark(ierr.ErrDatabase)
+	}
+	query = ApplyBaseFilters(ctx, query, f, r.queryOpts)
+	if afterID != "" {
+		query = query.Where(customer.IDGT(afterID))
+	}
+	return query.Order(ent.Asc(customer.FieldID)).Limit(limit), nil
+}
+
+func (r *customerRepository) ListByFilterPage(ctx context.Context, filter *types.CustomerFilter, afterID string, limit int) ([]*domainCustomer.Customer, error) {
+	query, err := r.keysetQuery(ctx, filter, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	customers, err := query.All(ctx)
+	if err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list customers").
+			Mark(ierr.ErrDatabase)
+	}
+	return domainCustomer.FromEntList(customers), nil
+}
+
+func (r *customerRepository) ListMetadataPageByFilter(ctx context.Context, filter *types.CustomerFilter, afterID string, limit int) ([]*domainCustomer.Customer, error) {
+	query, err := r.keysetQuery(ctx, filter, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		ID       string `json:"id"`
+		Metadata []byte `json:"metadata"`
+	}
+	if err := query.Select(customer.FieldID, customer.FieldMetadata).Scan(ctx, &rows); err != nil {
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list customers").
+			Mark(ierr.ErrDatabase)
+	}
+	out := make([]*domainCustomer.Customer, 0, len(rows))
+	for _, row := range rows {
+		c := &domainCustomer.Customer{ID: row.ID}
+		if len(row.Metadata) > 0 {
+			if err := json.Unmarshal(row.Metadata, &c.Metadata); err != nil {
+				return nil, ierr.WithError(err).
+					WithHint("Failed to read customer metadata").
+					Mark(ierr.ErrDatabase)
+			}
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 func (r *customerRepository) Count(ctx context.Context, filter *types.CustomerFilter) (int, error) {
@@ -374,7 +506,6 @@ func (r *customerRepository) Update(ctx context.Context, c *domainCustomer.Custo
 	} else {
 		update.ClearSettings()
 	}
-
 	_, err := update.SaveReturning(ctx)
 
 	if err != nil {
@@ -400,6 +531,47 @@ func (r *customerRepository) Update(ctx context.Context, c *domainCustomer.Custo
 		return ierr.WithError(err).
 			WithHint("Failed to update customer").
 			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	r.DeleteCache(ctx, c)
+	return nil
+}
+
+// UpdateBillingEntity writes only the billing entity and metadata, so a concurrent ordinary
+// update holding an older copy of the customer cannot move it back.
+func (r *customerRepository) UpdateBillingEntity(ctx context.Context, c *domainCustomer.Customer) error {
+	span := StartRepositorySpan(ctx, "customer", "update_billing_entity", map[string]interface{}{
+		"customer_id":       c.ID,
+		"billing_entity_id": lo.FromPtr(c.BillingEntityID),
+	})
+	defer FinishSpan(span)
+
+	if lo.FromPtr(c.BillingEntityID) == "" {
+		return ierr.NewError("billing entity is required").Mark(ierr.ErrValidation)
+	}
+
+	rows, err := r.client.Writer(ctx).Customer.Update().
+		Where(
+			customer.ID(c.ID),
+			customer.TenantID(c.TenantID),
+			customer.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetBillingEntityID(*c.BillingEntityID).
+		SetMetadata(c.Metadata).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to change the customer's billing entity").
+			Mark(ierr.ErrDatabase)
+	}
+	if len(rows) == 0 {
+		return ierr.NewErrorf("customer %s was not found", c.ID).
+			WithReportableDetails(map[string]any{"customer_id": c.ID}).
+			Mark(ierr.ErrNotFound)
 	}
 
 	SetSpanSuccess(span)
@@ -455,6 +627,45 @@ func (r *customerRepository) Delete(ctx context.Context, domainCustomer *domainC
 	return nil
 }
 
+func (r *customerRepository) UpdateStatus(ctx context.Context, customerID string, status types.Status) error {
+	span := StartRepositorySpan(ctx, "customer", "update_status", map[string]interface{}{
+		"customer_id": customerID,
+		"status":      string(status),
+	})
+	defer FinishSpan(span)
+
+	n, err := r.client.Writer(ctx).Customer.Update().
+		Where(
+			customer.ID(customerID),
+			customer.TenantID(types.GetTenantID(ctx)),
+			customer.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetStatus(string(status)).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		Save(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to update customer status").
+			Mark(ierr.ErrDatabase)
+	}
+	if n == 0 {
+		notFound := ierr.NewError("customer not found").
+			WithHintf("Customer with ID %s was not found", customerID).
+			WithReportableDetails(map[string]any{
+				"customer_id": customerID,
+			}).
+			Mark(ierr.ErrNotFound)
+		SetSpanError(span, notFound)
+		return notFound
+	}
+
+	SetSpanSuccess(span)
+	r.DeleteCache(ctx, &domainCustomer.Customer{ID: customerID})
+	return nil
+}
+
 // CustomerQuery type alias for better readability
 type CustomerQuery = *ent.CustomerQuery
 
@@ -480,7 +691,10 @@ func (o CustomerQueryOptions) ApplyStatusFilter(query CustomerQuery, status stri
 			string(types.StatusArchived),
 		))
 	}
-	return query.Where(customer.Status(status))
+	return query.Where(
+		customer.Status(status),
+		customer.StatusIn(types.ReadableCustomerStatuses()...),
+	)
 }
 
 func (o CustomerQueryOptions) ApplySortFilter(query CustomerQuery, field string, order string) CustomerQuery {
@@ -516,6 +730,7 @@ func (o CustomerQueryOptions) GetFieldResolver(field string) (string, error) {
 	fieldName := o.GetFieldName(field)
 	if fieldName == "" {
 		return "", ierr.NewErrorf("unknown field name '%s' in customer query", field).
+			WithHintf("Unknown filter field '%s'", field).
 			Mark(ierr.ErrValidation)
 	}
 	return fieldName, nil
@@ -566,6 +781,8 @@ func (o CustomerQueryOptions) applyEntityQueryOptions(_ context.Context, f *type
 		if err != nil {
 			return nil, err
 		}
+		// DSL must not reach suppressed rows
+		query = query.Where(customer.StatusIn(types.ReadableCustomerStatuses()...))
 	}
 
 	// Apply sorts using the generic function
@@ -620,6 +837,70 @@ func (r *customerRepository) DeleteCache(ctx context.Context, customer *domainCu
 
 	cacheKey := cache.GenerateKey(ctx, cache.PrefixCustomer, customer.ID)
 	r.redisCache.Delete(ctx, cacheKey)
+}
+
+func (r *customerRepository) GetUsageRollupEligible(ctx context.Context, id string) (*bool, error) {
+	span := StartRepositorySpan(ctx, "customer", "get_usage_rollup_eligible", map[string]interface{}{"customer_id": id})
+	defer FinishSpan(span)
+
+	// The writer: a read just after a write clears the flag must not see the replica's old flag and cache it.
+	c, err := r.client.Writer(ctx).Customer.Query().
+		Where(
+			customer.ID(id),
+			customer.TenantID(types.GetTenantID(ctx)),
+			customer.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		Select(customer.FieldUsageRollupEligible).
+		Only(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return nil, ierr.WithError(err).WithHintf("Customer with ID %s was not found", id).Mark(ierr.ErrNotFound)
+		}
+		return nil, ierr.WithError(err).WithHint("Failed to read the customer's usage rollup flag").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return c.UsageRollupEligible, nil
+}
+
+func (r *customerRepository) SetUsageRollupEligible(ctx context.Context, id string, eligible bool) error {
+	span := StartRepositorySpan(ctx, "customer", "set_usage_rollup_eligible", map[string]interface{}{
+		"customer_id": id,
+		"eligible":    eligible,
+	})
+	defer FinishSpan(span)
+
+	query := `
+		UPDATE customers
+		SET usage_rollup_eligible = $3
+		WHERE tenant_id = $1 AND environment_id = $2 AND id = $4`
+	if _, err := r.client.Writer(ctx).ExecContext(ctx, query, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), eligible, id); err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to save the customer's usage rollup flag").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return nil
+}
+
+func (r *customerRepository) ClearUsageRollupEligible(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	span := StartRepositorySpan(ctx, "customer", "clear_usage_rollup_eligible", map[string]interface{}{
+		"customer_count": len(ids),
+	})
+	defer FinishSpan(span)
+
+	query := `
+		UPDATE customers
+		SET usage_rollup_eligible = NULL
+		WHERE tenant_id = $1 AND environment_id = $2 AND id = ANY($3) AND usage_rollup_eligible IS NOT NULL`
+	if _, err := r.client.Writer(ctx).ExecContext(ctx, query, types.GetTenantID(ctx), types.GetEnvironmentID(ctx), pq.Array(ids)); err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).WithHint("Failed to clear the customers' usage rollup flag").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return nil
 }
 
 func (r *customerRepository) AssignDefaultBillingEntities(ctx context.Context, limit int) (int, error) {

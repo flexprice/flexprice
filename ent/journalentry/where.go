@@ -149,6 +149,11 @@ func ReversalOf(v string) predicate.JournalEntry {
 	return predicate.JournalEntry(sql.FieldEQ(FieldReversalOf, v))
 }
 
+// EntryStatus applies equality check predicate on the "entry_status" field. It's identical to EntryStatusEQ.
+func EntryStatus(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldEQ(FieldEntryStatus, v))
+}
+
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
 func TenantIDEQ(v string) predicate.JournalEntry {
 	return predicate.JournalEntry(sql.FieldEQ(FieldTenantID, v))
@@ -1237,6 +1242,71 @@ func ReversalOfEqualFold(v string) predicate.JournalEntry {
 // ReversalOfContainsFold applies the ContainsFold predicate on the "reversal_of" field.
 func ReversalOfContainsFold(v string) predicate.JournalEntry {
 	return predicate.JournalEntry(sql.FieldContainsFold(FieldReversalOf, v))
+}
+
+// EntryStatusEQ applies the EQ predicate on the "entry_status" field.
+func EntryStatusEQ(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldEQ(FieldEntryStatus, v))
+}
+
+// EntryStatusNEQ applies the NEQ predicate on the "entry_status" field.
+func EntryStatusNEQ(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldNEQ(FieldEntryStatus, v))
+}
+
+// EntryStatusIn applies the In predicate on the "entry_status" field.
+func EntryStatusIn(vs ...string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldIn(FieldEntryStatus, vs...))
+}
+
+// EntryStatusNotIn applies the NotIn predicate on the "entry_status" field.
+func EntryStatusNotIn(vs ...string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldNotIn(FieldEntryStatus, vs...))
+}
+
+// EntryStatusGT applies the GT predicate on the "entry_status" field.
+func EntryStatusGT(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldGT(FieldEntryStatus, v))
+}
+
+// EntryStatusGTE applies the GTE predicate on the "entry_status" field.
+func EntryStatusGTE(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldGTE(FieldEntryStatus, v))
+}
+
+// EntryStatusLT applies the LT predicate on the "entry_status" field.
+func EntryStatusLT(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldLT(FieldEntryStatus, v))
+}
+
+// EntryStatusLTE applies the LTE predicate on the "entry_status" field.
+func EntryStatusLTE(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldLTE(FieldEntryStatus, v))
+}
+
+// EntryStatusContains applies the Contains predicate on the "entry_status" field.
+func EntryStatusContains(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldContains(FieldEntryStatus, v))
+}
+
+// EntryStatusHasPrefix applies the HasPrefix predicate on the "entry_status" field.
+func EntryStatusHasPrefix(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldHasPrefix(FieldEntryStatus, v))
+}
+
+// EntryStatusHasSuffix applies the HasSuffix predicate on the "entry_status" field.
+func EntryStatusHasSuffix(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldHasSuffix(FieldEntryStatus, v))
+}
+
+// EntryStatusEqualFold applies the EqualFold predicate on the "entry_status" field.
+func EntryStatusEqualFold(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldEqualFold(FieldEntryStatus, v))
+}
+
+// EntryStatusContainsFold applies the ContainsFold predicate on the "entry_status" field.
+func EntryStatusContainsFold(v string) predicate.JournalEntry {
+	return predicate.JournalEntry(sql.FieldContainsFold(FieldEntryStatus, v))
 }
 
 // And groups predicates with the AND operator between them.

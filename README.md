@@ -131,7 +131,7 @@ make local-verify LOCAL_SUITE=billing BM_FAMILIES=change BM_FILTER=quarterly
 Each verification run creates a fresh test tenant, runs the selected Go E2E probe tests with a short-lived API key, and revokes the key afterward. The fixtures remain in the local database for inspection. The default suite checks:
 
 - Signup, login, authenticated user lookup, wrong password, missing token, and API-key authentication. Use `LOCAL_SUITE=auth` to run only these checks.
-- Wallet top-up, raw event visibility, usage aggregation, and manual debit with duplicate-request rejection. These checks exercise Kafka and ClickHouse.
+- Wallet top-up, a manual debit, and a duplicate request that must return HTTP 409 without a second debit. The probe also sends 500 events through Kafka and verifies that metered usage reduces the real-time wallet balance by $5.
 - A Temporal plan price sync that attaches a newly added metered price to an existing subscription. The run must appear as `Completed` in the workflow search and summary APIs.
 - The billing matrix's opening and validation families. The matrix prints known-issue skips and supports selecting families and scenario filters.
 

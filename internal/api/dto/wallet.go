@@ -30,7 +30,7 @@ type CreateWalletRequest struct {
 	WalletType         types.WalletType `json:"wallet_type"`
 
 	// config is the configuration for the wallet (optional)
-	// currently config only have allowed_price_types field which isnt used by api, but is used by service
+	// not settable on create via api; updated via UpdateWalletRequest
 	Config *types.WalletConfig `json:"-"`
 
 	// amount in the currency =  number of credits * conversion_rate
@@ -584,7 +584,7 @@ func (r *GetCustomerWalletsRequest) Validate() error {
 // ManualBalanceDebitRequest represents a request to debit credits from a wallet
 type ManualBalanceDebitRequest struct {
 	// credits is the number of credits to debit from the wallet
-	Credits decimal.Decimal `json:"credits" swaggertype:"string"`
+	Credits decimal.Decimal `json:"credits" validate:"required" swaggertype:"string"`
 	// transaction_reason is the reason for the transaction
 	TransactionReason types.TransactionReason `json:"transaction_reason,omitempty" binding:"required"`
 	// idempotency_key is a unique key for the transaction

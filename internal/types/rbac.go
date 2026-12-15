@@ -94,6 +94,7 @@ const (
 	EntityCreditNote      Entity = "creditnote"
 	EntityCoupon          Entity = "coupon"
 	EntityCommitment      Entity = "commitment"
+	EntityContract        Entity = "contract"
 	EntityAI              Entity = "ai"
 	EntityPortal          Entity = "portal"
 	EntityWebhook         Entity = "webhook"
@@ -105,4 +106,5 @@ const (
 	EntityAnalytics       Entity = "analytics"
 	EntityFXRate          Entity = "fxrate"
 	EntityBillingEntity   Entity = "billing_entity"
+	EntityCollections     Entity = "collections"
 )

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
@@ -1376,11 +1378,12 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 	)
 
 	tests := []struct {
-		name              string
-		walletType        types.WalletType
-		allowedPriceTypes []types.WalletConfigPriceType
-		wantRealtime      decimal.Decimal
-		wantUnpaidAmount  decimal.Decimal
+		name                           string
+		walletType                     types.WalletType
+		allowedPriceTypes              []types.WalletConfigPriceType
+		excludeInvoicedOverdraftAmount bool
+		wantRealtime                   decimal.Decimal
+		wantUnpaidAmount               decimal.Decimal
 	}{
 		{
 			name:              "postpaid_ignores_unpaid_invoices",
@@ -1426,10 +1429,35 @@ func (s *WalletServiceSuite) TestGetWalletBalanceV2_UnpaidInvoicesBranchingByAll
 			wantRealtime:     decimal.NewFromInt(1000).Sub(decimal.NewFromInt(85)),
 			wantUnpaidAmount: decimal.NewFromInt(115),
 		},
+		{
+			name:                           "prepaid_exclude_invoiced_overdraft_skips_unpaid_invoices",
+			walletType:                     types.WalletTypePrePaid,
+			allowedPriceTypes:              []types.WalletConfigPriceType{types.WalletConfigPriceTypeUsage},
+			excludeInvoicedOverdraftAmount: true,
+			// pending = live usage only = 0; unpaid invoices still reported
+			wantRealtime:     decimal.NewFromInt(1000),
+			wantUnpaidAmount: decimal.NewFromInt(115),
+		},
+		{
+			name:                           "prepaid_exclude_invoiced_overdraft_overrides_all_price_types",
+			walletType:                     types.WalletTypePrePaid,
+			allowedPriceTypes:              []types.WalletConfigPriceType{types.WalletConfigPriceTypeAll},
+			excludeInvoicedOverdraftAmount: true,
+			wantRealtime:                   decimal.NewFromInt(1000),
+			wantUnpaidAmount:               decimal.NewFromInt(115),
+		},
 	}
+
+	settingsSvc := NewSettingsService(s.service.(*walletService).ServiceParams).(*settingsService)
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
+			// The exclusion is an environment setting, read at computation time: every
+			// case writes it explicitly so subtests cannot leak it into each other.
+			s.NoError(UpdateSetting(settingsSvc, ctx, types.SettingKeyWalletBalanceConfig, types.WalletBalanceConfig{
+				ExcludeInvoicedOverdraftAmount: tt.excludeInvoicedOverdraftAmount,
+			}))
+
 			w := &wallet.Wallet{
 				ID:                  fmt.Sprintf("wallet_balance_%s", s.GetUUID()),
 				CustomerID:          cust.ID,
@@ -4178,6 +4206,93 @@ func (s *WalletServiceSuite) TestWalletTopupConfig_RejectsNegativeLimit() {
 	s.ErrorContains(err, "cannot be negative", "a negative limit must be rejected on its own merits")
 }
 
+// TestWalletBalanceConfig_APIDispatch covers the three separate switches a new setting key has to
+// be registered in — types.ValidateSettingValue plus the service's Get/Update dispatchers — none
+// of which the generic GetSetting/UpdateSetting helpers exercise.
+func (s *WalletServiceSuite) TestWalletBalanceConfig_APIDispatch() {
+	svc := NewSettingsService(s.service.(*walletService).ServiceParams)
+
+	updateResp, err := svc.UpdateSettingByKey(s.GetContext(), types.SettingKeyWalletBalanceConfig, &dto.UpdateSettingRequest{
+		Value: map[string]interface{}{"exclude_invoiced_overdraft_amount": true},
+	})
+	s.NoError(err, "UpdateSettingByKey must recognize wallet_balance_config")
+	s.Equal(types.SettingKeyWalletBalanceConfig, updateResp.Key)
+
+	getResp, err := svc.GetSettingByKey(s.GetContext(), types.SettingKeyWalletBalanceConfig)
+	s.NoError(err, "GetSettingByKey must recognize wallet_balance_config")
+	s.Equal(true, getResp.Value["exclude_invoiced_overdraft_amount"])
+}
+
+// The environment's wallet_balance_config governs every wallet's balance at read
+// time: toggling it changes an existing wallet's real-time balance, no per-wallet change.
+func (s *WalletServiceSuite) TestWalletBalanceConfig_ExcludeAppliesToExistingWallets() {
+	ctx := s.GetContext()
+
+	s.NoError(s.GetStores().CustomerRepo.Create(ctx, &customer.Customer{
+		ID:         "customer-rtb-toggle",
+		ExternalID: "ext-rtb-toggle",
+		Name:       "RTB Toggle Customer",
+		Email:      "rtbtoggle@test.com",
+		BaseModel:  types.GetDefaultBaseModel(ctx),
+	}))
+
+	w := &wallet.Wallet{
+		ID:                  "wallet_rtb_toggle",
+		CustomerID:          "customer-rtb-toggle",
+		Currency:            "usd",
+		WalletType:          types.WalletTypePrePaid,
+		Balance:             decimal.NewFromInt(1000),
+		CreditBalance:       decimal.NewFromInt(1000),
+		ConversionRate:      decimal.NewFromInt(1),
+		TopupConversionRate: decimal.NewFromInt(1),
+		WalletStatus:        types.WalletStatusActive,
+		Config: types.WalletConfig{
+			AllowedPriceTypes: []types.WalletConfigPriceType{types.WalletConfigPriceTypeUsage},
+		},
+		BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().WalletRepo.CreateWallet(ctx, w))
+
+	s.NoError(s.GetStores().InvoiceRepo.CreateWithLineItems(ctx, &invoice.Invoice{
+		ID:              "inv_rtb_toggle",
+		CustomerID:      "customer-rtb-toggle",
+		Currency:        "usd",
+		InvoiceType:     types.InvoiceTypeOneOff,
+		InvoiceStatus:   types.InvoiceStatusFinalized,
+		PaymentStatus:   types.PaymentStatusPending,
+		AmountPaid:      decimal.Zero,
+		AmountRemaining: decimal.NewFromInt(50),
+		AmountDue:       decimal.NewFromInt(50),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+		LineItems: []*invoice.InvoiceLineItem{
+			{
+				ID:         "li_rtb_toggle_usage",
+				CustomerID: "customer-rtb-toggle",
+				Currency:   "usd",
+				Amount:     decimal.NewFromInt(50),
+				PriceType:  lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
+				BaseModel:  types.GetDefaultBaseModel(ctx),
+			},
+		},
+	}))
+
+	// Default off: the unpaid invoice drags the real-time balance down.
+	before, err := s.service.GetWalletBalanceV2(ctx, w.ID)
+	s.NoError(err)
+	s.True(decimal.NewFromInt(950).Equal(lo.FromPtr(before.RealTimeBalance)),
+		"expected 950 before enabling, got %s", lo.FromPtr(before.RealTimeBalance))
+
+	svc := NewSettingsService(s.service.(*walletService).ServiceParams).(*settingsService)
+	s.NoError(UpdateSetting(svc, ctx, types.SettingKeyWalletBalanceConfig, types.WalletBalanceConfig{
+		ExcludeInvoicedOverdraftAmount: true,
+	}))
+
+	after, err := s.service.GetWalletBalanceV2(ctx, w.ID)
+	s.NoError(err)
+	s.True(decimal.NewFromInt(1000).Equal(lo.FromPtr(after.RealTimeBalance)),
+		"expected 1000 after enabling, got %s", lo.FromPtr(after.RealTimeBalance))
+}
+
 func (s *WalletServiceSuite) TestFreeCreditLimit_DefaultIsUnlimited() {
 	_, err := s.service.TopUpWallet(s.GetContext(), s.testData.wallet.ID, &dto.TopUpWalletRequest{
 		CreditsToAdd:      decimal.NewFromInt(100000),
@@ -4779,4 +4894,202 @@ func (s *WalletServiceSuite) TestCreateWallet_CustomerMustExist() {
 			s.NoError(err)
 		})
 	}
+}
+
+type lockStateKey struct{}
+
+type heldLocks struct{ mus []*sync.Mutex }
+
+// lockingDB fakes advisory locks.
+type lockingDB struct {
+	postgres.IClient
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+func (d *lockingDB) WithTx(ctx context.Context, fn func(context.Context) error) error {
+	if ctx.Value(lockStateKey{}) != nil {
+		return fn(ctx)
+	}
+	st := &heldLocks{}
+	defer func() {
+		for _, m := range st.mus {
+			m.Unlock()
+		}
+	}()
+	return d.IClient.WithTx(context.WithValue(ctx, lockStateKey{}, st), fn)
+}
+
+func (d *lockingDB) LockWithWait(ctx context.Context, req postgres.LockRequest) error {
+	st, _ := ctx.Value(lockStateKey{}).(*heldLocks)
+	d.mu.Lock()
+	m, ok := d.locks[req.Key]
+	if !ok {
+		m = &sync.Mutex{}
+		d.locks[req.Key] = m
+	}
+	d.mu.Unlock()
+	m.Lock()
+	if st != nil {
+		st.mus = append(st.mus, m)
+	}
+	return nil
+}
+
+// cachedWalletRepo fakes the wallet cache.
+type cachedWalletRepo struct {
+	wallet.Repository
+	mu     sync.Mutex
+	cached *wallet.Wallet
+	// recacheStale simulates a stale re-cache.
+	recacheStale bool
+}
+
+func (r *cachedWalletRepo) GetWalletByID(ctx context.Context, id string) (*wallet.Wallet, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cached != nil {
+		c := *r.cached
+		return &c, nil
+	}
+	w, err := r.Repository.GetWalletByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	c := *w
+	r.cached = &c
+	return w, nil
+}
+
+func (r *cachedWalletRepo) UpdateWalletBalance(ctx context.Context, id string, bal, credit decimal.Decimal) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	before, err := r.Repository.GetWalletByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	snap := *before
+	if err := r.Repository.UpdateWalletBalance(ctx, id, bal, credit); err != nil {
+		return err
+	}
+	r.cached = nil
+	if r.recacheStale {
+		r.cached = &snap
+	}
+	return nil
+}
+
+func (s *WalletServiceSuite) serviceWithCachedRepo(recacheStale bool) (WalletService, *cachedWalletRepo) {
+	repo := &cachedWalletRepo{Repository: s.GetStores().WalletRepo, recacheStale: recacheStale}
+	params := s.buildServiceParams()
+	params.WalletRepo = repo
+	params.DB = &lockingDB{IClient: s.GetDB(), locks: map[string]*sync.Mutex{}}
+	return NewWalletService(params), repo
+}
+
+func (s *WalletServiceSuite) resetWalletAndSeed(svc WalletService, credits int64) {
+	ctx := s.GetContext()
+	id := s.testData.wallet.ID
+	s.NoError(s.GetStores().WalletRepo.UpdateWalletBalance(ctx, id, decimal.Zero, decimal.Zero))
+	s.NoError(svc.CreditWallet(ctx, &wallet.WalletOperation{
+		WalletID:          id,
+		Type:              types.TransactionTypeCredit,
+		CreditAmount:      decimal.NewFromInt(credits),
+		Description:       "seed",
+		TransactionReason: types.TransactionReasonFreeCredit,
+	}))
+}
+
+func (s *WalletServiceSuite) ledger() []*wallet.Transaction {
+	f := types.NewWalletTransactionFilter()
+	f.WalletID = &s.testData.wallet.ID
+	txs, err := s.GetStores().WalletRepo.ListAllWalletTransactions(s.GetContext(), f)
+	s.NoError(err)
+	sort.SliceStable(txs, func(i, j int) bool { return txs[i].CreatedAt.Before(txs[j].CreatedAt) })
+	return txs
+}
+
+func (s *WalletServiceSuite) TestOperationIgnoresStaleCachedWallet() {
+	svc, repo := s.serviceWithCachedRepo(false)
+	s.resetWalletAndSeed(svc, 1000)
+
+	repo.mu.Lock()
+	stale := *s.testData.wallet
+	stale.CreditBalance = decimal.NewFromInt(5000)
+	stale.Balance = decimal.NewFromInt(5000)
+	repo.cached = &stale
+	repo.mu.Unlock()
+
+	s.NoError(svc.DebitWallet(s.GetContext(), &wallet.WalletOperation{
+		WalletID:          s.testData.wallet.ID,
+		Type:              types.TransactionTypeDebit,
+		CreditAmount:      decimal.NewFromInt(10),
+		Description:       "debit",
+		TransactionReason: types.TransactionReasonInvoicePayment,
+	}))
+
+	txs := s.ledger()
+	last := txs[len(txs)-1]
+	s.True(decimal.NewFromInt(1000).Equal(last.CreditBalanceBefore), "before=%s", last.CreditBalanceBefore)
+	s.True(decimal.NewFromInt(990).Equal(last.CreditBalanceAfter), "after=%s", last.CreditBalanceAfter)
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(s.GetContext(), s.testData.wallet.ID)
+	s.NoError(err)
+	s.True(decimal.NewFromInt(990).Equal(w.CreditBalance), "balance=%s", w.CreditBalance)
+}
+
+func (s *WalletServiceSuite) TestConcurrentOperationsKeepLedgerChain() {
+	svc, _ := s.serviceWithCachedRepo(true)
+	s.resetWalletAndSeed(svc, 1000)
+
+	const n = 40
+	var wg sync.WaitGroup
+	errs := make([]error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			ctx := s.GetContext()
+			if i%2 == 0 {
+				errs[i] = svc.CreditWallet(ctx, &wallet.WalletOperation{
+					WalletID:          s.testData.wallet.ID,
+					Type:              types.TransactionTypeCredit,
+					CreditAmount:      decimal.NewFromInt(7),
+					Description:       "credit",
+					TransactionReason: types.TransactionReasonFreeCredit,
+				})
+				return
+			}
+			errs[i] = svc.DebitWallet(ctx, &wallet.WalletOperation{
+				WalletID:          s.testData.wallet.ID,
+				Type:              types.TransactionTypeDebit,
+				CreditAmount:      decimal.NewFromInt(3),
+				Description:       "debit",
+				TransactionReason: types.TransactionReasonInvoicePayment,
+			})
+		}(i)
+	}
+	wg.Wait()
+
+	for i, err := range errs {
+		s.NoError(err, "operation %d failed", i)
+	}
+	ledger := s.ledger()
+	s.Len(ledger, n+1)
+
+	sum := decimal.Zero
+	prevAfter := decimal.Zero
+	for i, tx := range ledger {
+		s.True(prevAfter.Equal(tx.CreditBalanceBefore), "tx %d before=%s prevAfter=%s", i, tx.CreditBalanceBefore, prevAfter)
+		prevAfter = tx.CreditBalanceAfter
+		if tx.Type == types.TransactionTypeCredit {
+			sum = sum.Add(tx.CreditAmount)
+		} else {
+			sum = sum.Sub(tx.CreditAmount)
+		}
+	}
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(s.GetContext(), s.testData.wallet.ID)
+	s.NoError(err)
+	s.True(sum.Equal(w.CreditBalance), "ledger=%s wallet=%s", sum, w.CreditBalance)
 }

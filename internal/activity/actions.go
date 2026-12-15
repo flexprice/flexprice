@@ -7,7 +7,8 @@ type Action string
 
 // Customer
 const (
-	CustomerArchived Action = "customer.archived"
+	CustomerArchived             Action = "customer.archived"
+	CustomerBillingEntityChanged Action = "customer.billing_entity_changed"
 )
 
 // Subscription

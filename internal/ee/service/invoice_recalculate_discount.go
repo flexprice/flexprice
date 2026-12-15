@@ -153,10 +153,12 @@ func (s *invoiceService) resolveCurrentInvoiceCoupons(ctx context.Context, inv *
 		return nil, nil, err
 	}
 
-	priceIDs := lo.SliceToMap(
-		lo.Filter(inv.LineItems, func(li *invoice.InvoiceLineItem, _ int) bool { return li.PriceID != nil }),
-		func(li *invoice.InvoiceLineItem) (string, bool) { return *li.PriceID, true },
-	)
+	priceIDs := make(map[string]bool, len(inv.LineItems))
+	for _, li := range inv.LineItems {
+		if li.PriceID != nil {
+			priceIDs[*li.PriceID] = true
+		}
+	}
 
 	// Only the parent's subscription-level coupons.
 	invoiceCoupons := lo.Map(sel.SubLevel[sub.ID], func(a *coupon_association.CouponAssociation, _ int) dto.InvoiceCoupon {

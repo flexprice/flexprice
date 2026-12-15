@@ -71,13 +71,13 @@ def main():
 
         packages = []
         if suite != "billing":
-            packages.append("./internal/ee/e2eprobe/integration")
+            packages.append("./integration")
         if suite in {"all", "billing"}:
-            packages.append("./internal/ee/e2eprobe/billingmatrix")
+            packages.append("./billingmatrix")
             probe_env.setdefault("BM_FAMILIES", "opening,validation")
 
         subprocess.run([
-            "go", "test", "-tags", "e2eprobe_integration", "-count=1", "-v",
+            "go", "test", "-C", "internal/ee/e2eprobe", "-tags", "e2eprobe_integration", "-count=1", "-v",
             "-timeout", "2h", *packages, "-run", f"^({tests[suite]})$",
         ], check=True, env=probe_env)
     finally:

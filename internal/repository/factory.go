@@ -15,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/checkout"
+	"github.com/flexprice/flexprice/internal/domain/collections"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/costsheet"
@@ -25,6 +26,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/creditgrantapplication"
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/customerdeletion"
 	"github.com/flexprice/flexprice/internal/domain/emaillog"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
@@ -208,6 +210,14 @@ func NewBillingEntityRepository(p RepositoryParams) billingentity.Repository {
 	return entRepo.NewBillingEntityRepository(p.EntClient, p.Logger)
 }
 
+func NewInvoiceReminderRepository(p RepositoryParams) collections.InvoiceReminderRepository {
+	return entRepo.NewInvoiceReminderRepository(p.EntClient, p.Logger)
+}
+
+func NewCollectionsRepository(p RepositoryParams) collections.CollectionsRepository {
+	return entRepo.NewCollectionsRepository(p.EntClient, p.Logger)
+}
+
 func NewEntitlementGrantRepository(p RepositoryParams) entitlementgrant.Repository {
 	return entRepo.NewEntitlementGrantRepository(p.EntClient, p.Logger)
 }
@@ -358,6 +368,10 @@ func NewGroupRepository(p RepositoryParams) group.Repository {
 
 func NewScheduledTaskRepository(p RepositoryParams) scheduledtask.Repository {
 	return entRepo.NewScheduledTaskRepository(p.EntClient, p.Logger)
+}
+
+func NewCustomerDeletionRepository(p RepositoryParams) customerdeletion.Repository {
+	return entRepo.NewCustomerDeletionRepository(p.EntClient, p.Logger)
 }
 
 func NewMeterUsageRepository(p RepositoryParams) events.MeterUsageRepository {

@@ -33,7 +33,8 @@ generation:
 python:
   version: 2.0.6
   additionalDependencies:
-    dev: {}
+    dev:
+      pylint: ==4.0.9
     main: {}
   allowedRedefinedBuiltins:
     - id

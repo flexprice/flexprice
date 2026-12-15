@@ -2,6 +2,7 @@ package razorpay
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -484,7 +485,9 @@ func (s *CustomerService) VerifyLinkCustomer(ctx context.Context, c *customer.Cu
 	if err != nil {
 		return "", err
 	}
-	if current["email"] == c.Email && current["contact"] == lo.FromPtr(c.Contact) {
+	// Razorpay stores emails lowercased.
+	email, _ := current["email"].(string)
+	if strings.EqualFold(email, c.Email) && current["contact"] == lo.FromPtr(c.Contact) {
 		return razorpayCustomerID, nil
 	}
 	return "", errLinkCustomerMismatch(c.ID, razorpayCustomerID)

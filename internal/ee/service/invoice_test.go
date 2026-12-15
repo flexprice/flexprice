@@ -1213,20 +1213,23 @@ func (s *InvoiceServiceSuite) TestFinalizeInvoice_PublishesFinalizedSystemEventF
 	s.Equal(draftSubscriptionInvoice.ID, pl.InvoiceID)
 }
 
-func (s *InvoiceServiceSuite) TestFinalizeInvoice_IssuesSubscriptionInvoiceAtFinalization() {
+func (s *InvoiceServiceSuite) TestFinalizeInvoice_IssuesSubscriptionInvoiceAtItsBoundary() {
 	ctx := s.GetContext()
 	early := time.Now().UTC().AddDate(0, 0, -40).Truncate(time.Microsecond)
+	boundary := early.AddDate(0, 0, 10)
 
 	tests := []struct {
 		name            string
+		periodEnd       *time.Time
 		explicitIssue   bool
 		manuallyEdited  bool
 		wantIssuedEarly bool
 		wantDueRedated  bool
 	}{
-		{name: "draft created early is issued at finalization", wantDueRedated: true},
+		{name: "cycle draft is issued at its period end", periodEnd: &boundary, wantDueRedated: true},
+		{name: "future period end is capped at finalization", periodEnd: lo.ToPtr(time.Now().UTC().AddDate(0, 0, 10)), wantDueRedated: true},
 		{name: "caller-set issue date is kept and due counts from it", explicitIssue: true, wantIssuedEarly: true, wantDueRedated: true},
-		{name: "manually edited copy keeps its dates", manuallyEdited: true, wantIssuedEarly: true},
+		{name: "manually edited copy keeps its dates", periodEnd: &boundary, manuallyEdited: true, wantIssuedEarly: true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -1250,19 +1253,24 @@ func (s *InvoiceServiceSuite) TestFinalizeInvoice_IssuesSubscriptionInvoiceAtFin
 				IssueDate:        lo.ToPtr(early),
 				DueDate:          lo.ToPtr(early.AddDate(0, 0, 3)),
 				IsManuallyEdited: tt.manuallyEdited,
+				BillingReason:    lo.Ternary(tt.periodEnd != nil, string(types.InvoiceBillingReasonSubscriptionCycle), ""),
+				PeriodStart:      lo.Ternary(tt.periodEnd != nil, lo.ToPtr(early), nil),
+				PeriodEnd:        tt.periodEnd,
+				LastComputedAt:   lo.ToPtr(early),
 				BaseModel:        baseModel,
 			}
 			s.Require().NoError(s.invoiceRepo.CreateWithLineItems(ctx, draft))
 
-			finalizeStart := time.Now().UTC()
 			s.Require().NoError(s.service.FinalizeInvoice(ctx, draft.ID, dto.FinalizeInvoiceRequest{}))
 			got, err := s.invoiceRepo.Get(ctx, draft.ID)
 			s.Require().NoError(err)
 
 			if tt.wantIssuedEarly {
 				s.WithinDuration(early, *got.IssueDate, time.Second)
+			} else if tt.periodEnd == &boundary {
+				s.WithinDuration(boundary, *got.IssueDate, time.Second)
 			} else {
-				s.False(got.IssueDate.Before(finalizeStart))
+				s.True(got.IssueDate.Equal(*got.FinalizedAt), "future boundary capped at finalization")
 			}
 			if tt.wantDueRedated {
 				s.WithinDuration(got.IssueDate.AddDate(0, 0, 1), *got.DueDate, time.Second)
@@ -1273,9 +1281,10 @@ func (s *InvoiceServiceSuite) TestFinalizeInvoice_IssuesSubscriptionInvoiceAtFin
 	}
 }
 
-func (s *InvoiceServiceSuite) TestPaidDraftIsIssuedAtFinalization() {
+func (s *InvoiceServiceSuite) TestPaidDraftIsIssuedAtItsBoundary() {
 	ctx := s.GetContext()
 	early := time.Now().UTC().AddDate(0, 0, -40).Truncate(time.Microsecond)
+	boundary := early.AddDate(0, 0, 10)
 	baseModel := types.GetDefaultBaseModel(ctx)
 	baseModel.CreatedAt = early
 
@@ -1294,6 +1303,10 @@ func (s *InvoiceServiceSuite) TestPaidDraftIsIssuedAtFinalization() {
 		AmountRemaining: decimal.NewFromFloat(15),
 		IssueDate:       lo.ToPtr(early),
 		DueDate:         lo.ToPtr(early.AddDate(0, 0, 3)),
+		BillingReason:   string(types.InvoiceBillingReasonSubscriptionCycle),
+		PeriodStart:     lo.ToPtr(early),
+		PeriodEnd:       lo.ToPtr(boundary),
+		LastComputedAt:  lo.ToPtr(early),
 		BaseModel:       baseModel,
 	}
 	s.Require().NoError(s.invoiceRepo.CreateWithLineItems(ctx, draft))
@@ -1310,14 +1323,13 @@ func (s *InvoiceServiceSuite) TestPaidDraftIsIssuedAtFinalization() {
 	}
 	s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, paid))
 
-	finalizeStart := time.Now().UTC()
 	processor := NewPaymentProcessorService(s.service.(*invoiceService).ServiceParams).(*paymentProcessor)
 	s.Require().NoError(processor.handleInvoicePostProcessing(ctx, paid))
 
 	got, err := s.invoiceRepo.Get(ctx, draft.ID)
 	s.Require().NoError(err)
 	s.Equal(types.InvoiceStatusFinalized, got.InvoiceStatus)
-	s.False(got.IssueDate.Before(finalizeStart))
+	s.WithinDuration(boundary, *got.IssueDate, time.Second)
 	s.WithinDuration(got.IssueDate.AddDate(0, 0, 1), *got.DueDate, time.Second)
 }
 
@@ -3512,16 +3524,22 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalizeDefaultsOnWhenKe
 	s.invoiceRepo.Clear()
 	s.seedInvoiceFinalizationConfig(true, 1800)
 
-	// Tenants saved invoice_config before auto_finalize existed, so their stored value has no such key.
+	// Rows saved before these keys existed.
 	svc := NewSettingsService(s.service.(*invoiceService).ServiceParams).(*settingsService)
 	stored, err := svc.fetchSetting(ctx, types.SettingKeyInvoiceConfig)
 	s.Require().NoError(err)
 	delete(stored.Value, "auto_finalize")
+	delete(stored.Value, "auto_process")
 	s.Require().NoError(svc.SettingsRepo.Update(ctx, stored))
 
 	cfg, err := GetSetting[types.InvoiceConfig](svc, ctx, types.SettingKeyInvoiceConfig)
 	s.Require().NoError(err)
 	s.True(cfg.AutoFinalize)
+	s.True(cfg.AutoProcess)
+
+	enabled, err := s.service.IsAutoProcessingEnabled(ctx)
+	s.Require().NoError(err)
+	s.True(enabled)
 
 	now := time.Now().UTC()
 	periodEnd := now.Add(-3 * time.Hour)
@@ -3653,6 +3671,10 @@ func (s *InvoiceServiceSuite) TestIsFinalizationDue_AutoFinalize() {
 			due, err := s.service.IsFinalizationDue(ctx, draft.ID)
 			s.Require().NoError(err)
 			s.Equal(tt.wantDue, due)
+
+			enabled, err := s.service.IsAutoProcessingEnabled(ctx)
+			s.Require().NoError(err)
+			s.True(enabled, "auto_finalize must not switch off auto_process")
 		})
 	}
 }
@@ -4383,6 +4405,30 @@ func (s *VoidPaymentLinksSuite) TestGetOrCreatePaymentLink_RejectsVoidedInvoice(
 	s.Empty(s.provider.linkRequests)
 }
 
+func (s *InvoiceServiceSuite) TestGetInvoice_SubscriptionNotFound() {
+	ctx := s.GetContext()
+	inv := &invoice.Invoice{
+		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:      s.testData.customer.ID,
+		SubscriptionID:  lo.ToPtr("subs_archived_checkout_draft"),
+		InvoiceType:     types.InvoiceTypeSubscription,
+		InvoiceStatus:   types.InvoiceStatusDraft,
+		PaymentStatus:   types.PaymentStatusPending,
+		Currency:        "usd",
+		AmountDue:       decimal.NewFromInt(50),
+		AmountRemaining: decimal.NewFromInt(50),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+
+	got, err := s.service.GetInvoice(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Equal(inv.ID, got.ID)
+	s.Nil(got.Subscription)
+	s.Require().NotNil(got.Customer)
+	s.Equal(s.testData.customer.ID, got.Customer.ID)
+}
+
 func (s *InvoiceServiceSuite) TestGetInvoice_LinkedWalletTransactions() {
 	ctx := s.GetContext()
 	tx := &wallet.Transaction{
@@ -4431,4 +4477,40 @@ func (s *InvoiceServiceSuite) TestGetInvoice_LinkedWalletTransactions() {
 	got, err = s.service.GetInvoice(ctx, plain.ID)
 	s.NoError(err)
 	s.Empty(got.LinkedWalletTransactions)
+}
+
+func (s *InvoiceServiceSuite) TestReconcilePaymentStatusSetsPaidAt() {
+	ctx := s.GetContext()
+	valueDate := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		paidAt *time.Time
+	}{
+		{name: "defaults to now"},
+		{name: "from the request", paidAt: &valueDate},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := &invoice.Invoice{
+				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE), CustomerID: s.testData.customer.ID,
+				InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+				Currency: "usd", AmountDue: decimal.NewFromInt(15), AmountRemaining: decimal.NewFromInt(15),
+				BaseModel: types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
+
+			s.Require().NoError(s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+				InvoiceID: inv.ID, PaymentStatus: types.PaymentStatusSucceeded, PaidAt: tt.paidAt,
+			}))
+
+			got, err := s.invoiceRepo.Get(ctx, inv.ID)
+			s.Require().NoError(err)
+			s.Require().NotNil(got.PaidAt)
+			if tt.paidAt != nil {
+				s.True(got.PaidAt.Equal(valueDate))
+			} else {
+				s.WithinDuration(time.Now(), *got.PaidAt, time.Minute)
+			}
+		})
+	}
 }

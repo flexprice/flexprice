@@ -40,6 +40,8 @@ import (
 	"github.com/flexprice/flexprice/ent/creditnote"
 	"github.com/flexprice/flexprice/ent/creditnotelineitem"
 	"github.com/flexprice/flexprice/ent/customer"
+	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
+	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
@@ -53,11 +55,14 @@ import (
 	"github.com/flexprice/flexprice/ent/incomingwebhookevent"
 	"github.com/flexprice/flexprice/ent/invoice"
 	"github.com/flexprice/flexprice/ent/invoicelineitem"
+	"github.com/flexprice/flexprice/ent/invoicereminder"
 	"github.com/flexprice/flexprice/ent/invoicesequence"
 	"github.com/flexprice/flexprice/ent/journalentry"
 	"github.com/flexprice/flexprice/ent/journalline"
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
+	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -147,6 +152,10 @@ type Client struct {
 	CreditNoteLineItem *CreditNoteLineItemClient
 	// Customer is the client for interacting with the Customer builders.
 	Customer *CustomerClient
+	// CustomerDeletionCategory is the client for interacting with the CustomerDeletionCategory builders.
+	CustomerDeletionCategory *CustomerDeletionCategoryClient
+	// CustomerDeletionRequest is the client for interacting with the CustomerDeletionRequest builders.
+	CustomerDeletionRequest *CustomerDeletionRequestClient
 	// EmailLog is the client for interacting with the EmailLog builders.
 	EmailLog *EmailLogClient
 	// Entitlement is the client for interacting with the Entitlement builders.
@@ -173,6 +182,8 @@ type Client struct {
 	Invoice *InvoiceClient
 	// InvoiceLineItem is the client for interacting with the InvoiceLineItem builders.
 	InvoiceLineItem *InvoiceLineItemClient
+	// InvoiceReminder is the client for interacting with the InvoiceReminder builders.
+	InvoiceReminder *InvoiceReminderClient
 	// InvoiceSequence is the client for interacting with the InvoiceSequence builders.
 	InvoiceSequence *InvoiceSequenceClient
 	// JournalEntry is the client for interacting with the JournalEntry builders.
@@ -183,6 +194,10 @@ type Client struct {
 	Meter *MeterClient
 	// MeterUsageCheckpoint is the client for interacting with the MeterUsageCheckpoint builders.
 	MeterUsageCheckpoint *MeterUsageCheckpointClient
+	// MeterUsageCheckpointWatermark is the client for interacting with the MeterUsageCheckpointWatermark builders.
+	MeterUsageCheckpointWatermark *MeterUsageCheckpointWatermarkClient
+	// MeterUsageDailyRollup is the client for interacting with the MeterUsageDailyRollup builders.
+	MeterUsageDailyRollup *MeterUsageDailyRollupClient
 	// Payment is the client for interacting with the Payment builders.
 	Payment *PaymentClient
 	// PaymentAttempt is the client for interacting with the PaymentAttempt builders.
@@ -279,6 +294,8 @@ func (c *Client) init() {
 	c.CreditNote = NewCreditNoteClient(c.config)
 	c.CreditNoteLineItem = NewCreditNoteLineItemClient(c.config)
 	c.Customer = NewCustomerClient(c.config)
+	c.CustomerDeletionCategory = NewCustomerDeletionCategoryClient(c.config)
+	c.CustomerDeletionRequest = NewCustomerDeletionRequestClient(c.config)
 	c.EmailLog = NewEmailLogClient(c.config)
 	c.Entitlement = NewEntitlementClient(c.config)
 	c.EntitlementGrant = NewEntitlementGrantClient(c.config)
@@ -292,11 +309,14 @@ func (c *Client) init() {
 	c.IncomingWebhookEvent = NewIncomingWebhookEventClient(c.config)
 	c.Invoice = NewInvoiceClient(c.config)
 	c.InvoiceLineItem = NewInvoiceLineItemClient(c.config)
+	c.InvoiceReminder = NewInvoiceReminderClient(c.config)
 	c.InvoiceSequence = NewInvoiceSequenceClient(c.config)
 	c.JournalEntry = NewJournalEntryClient(c.config)
 	c.JournalLine = NewJournalLineClient(c.config)
 	c.Meter = NewMeterClient(c.config)
 	c.MeterUsageCheckpoint = NewMeterUsageCheckpointClient(c.config)
+	c.MeterUsageCheckpointWatermark = NewMeterUsageCheckpointWatermarkClient(c.config)
+	c.MeterUsageDailyRollup = NewMeterUsageDailyRollupClient(c.config)
 	c.Payment = NewPaymentClient(c.config)
 	c.PaymentAttempt = NewPaymentAttemptClient(c.config)
 	c.PaymentMethod = NewPaymentMethodClient(c.config)
@@ -444,6 +464,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		CreditNote:                       NewCreditNoteClient(cfg),
 		CreditNoteLineItem:               NewCreditNoteLineItemClient(cfg),
 		Customer:                         NewCustomerClient(cfg),
+		CustomerDeletionCategory:         NewCustomerDeletionCategoryClient(cfg),
+		CustomerDeletionRequest:          NewCustomerDeletionRequestClient(cfg),
 		EmailLog:                         NewEmailLogClient(cfg),
 		Entitlement:                      NewEntitlementClient(cfg),
 		EntitlementGrant:                 NewEntitlementGrantClient(cfg),
@@ -457,11 +479,14 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		IncomingWebhookEvent:             NewIncomingWebhookEventClient(cfg),
 		Invoice:                          NewInvoiceClient(cfg),
 		InvoiceLineItem:                  NewInvoiceLineItemClient(cfg),
+		InvoiceReminder:                  NewInvoiceReminderClient(cfg),
 		InvoiceSequence:                  NewInvoiceSequenceClient(cfg),
 		JournalEntry:                     NewJournalEntryClient(cfg),
 		JournalLine:                      NewJournalLineClient(cfg),
 		Meter:                            NewMeterClient(cfg),
 		MeterUsageCheckpoint:             NewMeterUsageCheckpointClient(cfg),
+		MeterUsageCheckpointWatermark:    NewMeterUsageCheckpointWatermarkClient(cfg),
+		MeterUsageDailyRollup:            NewMeterUsageDailyRollupClient(cfg),
 		Payment:                          NewPaymentClient(cfg),
 		PaymentAttempt:                   NewPaymentAttemptClient(cfg),
 		PaymentMethod:                    NewPaymentMethodClient(cfg),
@@ -536,6 +561,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		CreditNote:                       NewCreditNoteClient(cfg),
 		CreditNoteLineItem:               NewCreditNoteLineItemClient(cfg),
 		Customer:                         NewCustomerClient(cfg),
+		CustomerDeletionCategory:         NewCustomerDeletionCategoryClient(cfg),
+		CustomerDeletionRequest:          NewCustomerDeletionRequestClient(cfg),
 		EmailLog:                         NewEmailLogClient(cfg),
 		Entitlement:                      NewEntitlementClient(cfg),
 		EntitlementGrant:                 NewEntitlementGrantClient(cfg),
@@ -549,11 +576,14 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		IncomingWebhookEvent:             NewIncomingWebhookEventClient(cfg),
 		Invoice:                          NewInvoiceClient(cfg),
 		InvoiceLineItem:                  NewInvoiceLineItemClient(cfg),
+		InvoiceReminder:                  NewInvoiceReminderClient(cfg),
 		InvoiceSequence:                  NewInvoiceSequenceClient(cfg),
 		JournalEntry:                     NewJournalEntryClient(cfg),
 		JournalLine:                      NewJournalLineClient(cfg),
 		Meter:                            NewMeterClient(cfg),
 		MeterUsageCheckpoint:             NewMeterUsageCheckpointClient(cfg),
+		MeterUsageCheckpointWatermark:    NewMeterUsageCheckpointWatermarkClient(cfg),
+		MeterUsageDailyRollup:            NewMeterUsageDailyRollupClient(cfg),
 		Payment:                          NewPaymentClient(cfg),
 		PaymentAttempt:                   NewPaymentAttemptClient(cfg),
 		PaymentMethod:                    NewPaymentMethodClient(cfg),
@@ -619,11 +649,13 @@ func (c *Client) Use(hooks ...Hook) {
 		c.Connection, c.Contract, c.ContractAssociation, c.Costsheet, c.Coupon,
 		c.CouponApplication, c.CouponAssociation, c.CreditGrant,
 		c.CreditGrantApplication, c.CreditNote, c.CreditNoteLineItem, c.Customer,
-		c.EmailLog, c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping,
-		c.Environment, c.EventDeletionRequest, c.FXRate, c.Feature, c.Group,
-		c.HostedInvoiceToken, c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem,
+		c.CustomerDeletionCategory, c.CustomerDeletionRequest, c.EmailLog,
+		c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
+		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
+		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
 		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
-		c.MeterUsageCheckpoint, c.Payment, c.PaymentAttempt, c.PaymentMethod,
+		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark,
+		c.MeterUsageDailyRollup, c.Payment, c.PaymentAttempt, c.PaymentMethod,
 		c.PerformanceObligation, c.PerformanceObligationAssociation, c.Plan, c.Price,
 		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
 		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
@@ -645,11 +677,13 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.Connection, c.Contract, c.ContractAssociation, c.Costsheet, c.Coupon,
 		c.CouponApplication, c.CouponAssociation, c.CreditGrant,
 		c.CreditGrantApplication, c.CreditNote, c.CreditNoteLineItem, c.Customer,
-		c.EmailLog, c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping,
-		c.Environment, c.EventDeletionRequest, c.FXRate, c.Feature, c.Group,
-		c.HostedInvoiceToken, c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem,
+		c.CustomerDeletionCategory, c.CustomerDeletionRequest, c.EmailLog,
+		c.Entitlement, c.EntitlementGrant, c.EntityIntegrationMapping, c.Environment,
+		c.EventDeletionRequest, c.FXRate, c.Feature, c.Group, c.HostedInvoiceToken,
+		c.IncomingWebhookEvent, c.Invoice, c.InvoiceLineItem, c.InvoiceReminder,
 		c.InvoiceSequence, c.JournalEntry, c.JournalLine, c.Meter,
-		c.MeterUsageCheckpoint, c.Payment, c.PaymentAttempt, c.PaymentMethod,
+		c.MeterUsageCheckpoint, c.MeterUsageCheckpointWatermark,
+		c.MeterUsageDailyRollup, c.Payment, c.PaymentAttempt, c.PaymentMethod,
 		c.PerformanceObligation, c.PerformanceObligationAssociation, c.Plan, c.Price,
 		c.PriceUnit, c.Product, c.Refund, c.RevenueFact, c.ScheduledTask, c.Secret,
 		c.Settings, c.Subscription, c.SubscriptionLineItem, c.SubscriptionPause,
@@ -714,6 +748,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.CreditNoteLineItem.mutate(ctx, m)
 	case *CustomerMutation:
 		return c.Customer.mutate(ctx, m)
+	case *CustomerDeletionCategoryMutation:
+		return c.CustomerDeletionCategory.mutate(ctx, m)
+	case *CustomerDeletionRequestMutation:
+		return c.CustomerDeletionRequest.mutate(ctx, m)
 	case *EmailLogMutation:
 		return c.EmailLog.mutate(ctx, m)
 	case *EntitlementMutation:
@@ -740,6 +778,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Invoice.mutate(ctx, m)
 	case *InvoiceLineItemMutation:
 		return c.InvoiceLineItem.mutate(ctx, m)
+	case *InvoiceReminderMutation:
+		return c.InvoiceReminder.mutate(ctx, m)
 	case *InvoiceSequenceMutation:
 		return c.InvoiceSequence.mutate(ctx, m)
 	case *JournalEntryMutation:
@@ -750,6 +790,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Meter.mutate(ctx, m)
 	case *MeterUsageCheckpointMutation:
 		return c.MeterUsageCheckpoint.mutate(ctx, m)
+	case *MeterUsageCheckpointWatermarkMutation:
+		return c.MeterUsageCheckpointWatermark.mutate(ctx, m)
+	case *MeterUsageDailyRollupMutation:
+		return c.MeterUsageDailyRollup.mutate(ctx, m)
 	case *PaymentMutation:
 		return c.Payment.mutate(ctx, m)
 	case *PaymentAttemptMutation:
@@ -4428,6 +4472,272 @@ func (c *CustomerClient) mutate(ctx context.Context, m *CustomerMutation) (Value
 	}
 }
 
+// CustomerDeletionCategoryClient is a client for the CustomerDeletionCategory schema.
+type CustomerDeletionCategoryClient struct {
+	config
+}
+
+// NewCustomerDeletionCategoryClient returns a client for the CustomerDeletionCategory from the given config.
+func NewCustomerDeletionCategoryClient(c config) *CustomerDeletionCategoryClient {
+	return &CustomerDeletionCategoryClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `customerdeletioncategory.Hooks(f(g(h())))`.
+func (c *CustomerDeletionCategoryClient) Use(hooks ...Hook) {
+	c.hooks.CustomerDeletionCategory = append(c.hooks.CustomerDeletionCategory, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `customerdeletioncategory.Intercept(f(g(h())))`.
+func (c *CustomerDeletionCategoryClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CustomerDeletionCategory = append(c.inters.CustomerDeletionCategory, interceptors...)
+}
+
+// Create returns a builder for creating a CustomerDeletionCategory entity.
+func (c *CustomerDeletionCategoryClient) Create() *CustomerDeletionCategoryCreate {
+	mutation := newCustomerDeletionCategoryMutation(c.config, OpCreate)
+	return &CustomerDeletionCategoryCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of CustomerDeletionCategory entities.
+func (c *CustomerDeletionCategoryClient) CreateBulk(builders ...*CustomerDeletionCategoryCreate) *CustomerDeletionCategoryCreateBulk {
+	return &CustomerDeletionCategoryCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *CustomerDeletionCategoryClient) MapCreateBulk(slice any, setFunc func(*CustomerDeletionCategoryCreate, int)) *CustomerDeletionCategoryCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &CustomerDeletionCategoryCreateBulk{err: fmt.Errorf("calling to CustomerDeletionCategoryClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*CustomerDeletionCategoryCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &CustomerDeletionCategoryCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for CustomerDeletionCategory.
+func (c *CustomerDeletionCategoryClient) Update() *CustomerDeletionCategoryUpdate {
+	mutation := newCustomerDeletionCategoryMutation(c.config, OpUpdate)
+	return &CustomerDeletionCategoryUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *CustomerDeletionCategoryClient) UpdateOne(_m *CustomerDeletionCategory) *CustomerDeletionCategoryUpdateOne {
+	mutation := newCustomerDeletionCategoryMutation(c.config, OpUpdateOne, withCustomerDeletionCategory(_m))
+	return &CustomerDeletionCategoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *CustomerDeletionCategoryClient) UpdateOneID(id string) *CustomerDeletionCategoryUpdateOne {
+	mutation := newCustomerDeletionCategoryMutation(c.config, OpUpdateOne, withCustomerDeletionCategoryID(id))
+	return &CustomerDeletionCategoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for CustomerDeletionCategory.
+func (c *CustomerDeletionCategoryClient) Delete() *CustomerDeletionCategoryDelete {
+	mutation := newCustomerDeletionCategoryMutation(c.config, OpDelete)
+	return &CustomerDeletionCategoryDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *CustomerDeletionCategoryClient) DeleteOne(_m *CustomerDeletionCategory) *CustomerDeletionCategoryDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *CustomerDeletionCategoryClient) DeleteOneID(id string) *CustomerDeletionCategoryDeleteOne {
+	builder := c.Delete().Where(customerdeletioncategory.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &CustomerDeletionCategoryDeleteOne{builder}
+}
+
+// Query returns a query builder for CustomerDeletionCategory.
+func (c *CustomerDeletionCategoryClient) Query() *CustomerDeletionCategoryQuery {
+	return &CustomerDeletionCategoryQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCustomerDeletionCategory},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a CustomerDeletionCategory entity by its id.
+func (c *CustomerDeletionCategoryClient) Get(ctx context.Context, id string) (*CustomerDeletionCategory, error) {
+	return c.Query().Where(customerdeletioncategory.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *CustomerDeletionCategoryClient) GetX(ctx context.Context, id string) *CustomerDeletionCategory {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *CustomerDeletionCategoryClient) Hooks() []Hook {
+	return c.hooks.CustomerDeletionCategory
+}
+
+// Interceptors returns the client interceptors.
+func (c *CustomerDeletionCategoryClient) Interceptors() []Interceptor {
+	return c.inters.CustomerDeletionCategory
+}
+
+func (c *CustomerDeletionCategoryClient) mutate(ctx context.Context, m *CustomerDeletionCategoryMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&CustomerDeletionCategoryCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&CustomerDeletionCategoryUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&CustomerDeletionCategoryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&CustomerDeletionCategoryDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown CustomerDeletionCategory mutation op: %q", m.Op())
+	}
+}
+
+// CustomerDeletionRequestClient is a client for the CustomerDeletionRequest schema.
+type CustomerDeletionRequestClient struct {
+	config
+}
+
+// NewCustomerDeletionRequestClient returns a client for the CustomerDeletionRequest from the given config.
+func NewCustomerDeletionRequestClient(c config) *CustomerDeletionRequestClient {
+	return &CustomerDeletionRequestClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `customerdeletionrequest.Hooks(f(g(h())))`.
+func (c *CustomerDeletionRequestClient) Use(hooks ...Hook) {
+	c.hooks.CustomerDeletionRequest = append(c.hooks.CustomerDeletionRequest, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `customerdeletionrequest.Intercept(f(g(h())))`.
+func (c *CustomerDeletionRequestClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CustomerDeletionRequest = append(c.inters.CustomerDeletionRequest, interceptors...)
+}
+
+// Create returns a builder for creating a CustomerDeletionRequest entity.
+func (c *CustomerDeletionRequestClient) Create() *CustomerDeletionRequestCreate {
+	mutation := newCustomerDeletionRequestMutation(c.config, OpCreate)
+	return &CustomerDeletionRequestCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of CustomerDeletionRequest entities.
+func (c *CustomerDeletionRequestClient) CreateBulk(builders ...*CustomerDeletionRequestCreate) *CustomerDeletionRequestCreateBulk {
+	return &CustomerDeletionRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *CustomerDeletionRequestClient) MapCreateBulk(slice any, setFunc func(*CustomerDeletionRequestCreate, int)) *CustomerDeletionRequestCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &CustomerDeletionRequestCreateBulk{err: fmt.Errorf("calling to CustomerDeletionRequestClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*CustomerDeletionRequestCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &CustomerDeletionRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for CustomerDeletionRequest.
+func (c *CustomerDeletionRequestClient) Update() *CustomerDeletionRequestUpdate {
+	mutation := newCustomerDeletionRequestMutation(c.config, OpUpdate)
+	return &CustomerDeletionRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *CustomerDeletionRequestClient) UpdateOne(_m *CustomerDeletionRequest) *CustomerDeletionRequestUpdateOne {
+	mutation := newCustomerDeletionRequestMutation(c.config, OpUpdateOne, withCustomerDeletionRequest(_m))
+	return &CustomerDeletionRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *CustomerDeletionRequestClient) UpdateOneID(id string) *CustomerDeletionRequestUpdateOne {
+	mutation := newCustomerDeletionRequestMutation(c.config, OpUpdateOne, withCustomerDeletionRequestID(id))
+	return &CustomerDeletionRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for CustomerDeletionRequest.
+func (c *CustomerDeletionRequestClient) Delete() *CustomerDeletionRequestDelete {
+	mutation := newCustomerDeletionRequestMutation(c.config, OpDelete)
+	return &CustomerDeletionRequestDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *CustomerDeletionRequestClient) DeleteOne(_m *CustomerDeletionRequest) *CustomerDeletionRequestDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *CustomerDeletionRequestClient) DeleteOneID(id string) *CustomerDeletionRequestDeleteOne {
+	builder := c.Delete().Where(customerdeletionrequest.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &CustomerDeletionRequestDeleteOne{builder}
+}
+
+// Query returns a query builder for CustomerDeletionRequest.
+func (c *CustomerDeletionRequestClient) Query() *CustomerDeletionRequestQuery {
+	return &CustomerDeletionRequestQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCustomerDeletionRequest},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a CustomerDeletionRequest entity by its id.
+func (c *CustomerDeletionRequestClient) Get(ctx context.Context, id string) (*CustomerDeletionRequest, error) {
+	return c.Query().Where(customerdeletionrequest.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *CustomerDeletionRequestClient) GetX(ctx context.Context, id string) *CustomerDeletionRequest {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *CustomerDeletionRequestClient) Hooks() []Hook {
+	return c.hooks.CustomerDeletionRequest
+}
+
+// Interceptors returns the client interceptors.
+func (c *CustomerDeletionRequestClient) Interceptors() []Interceptor {
+	return c.inters.CustomerDeletionRequest
+}
+
+func (c *CustomerDeletionRequestClient) mutate(ctx context.Context, m *CustomerDeletionRequestMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&CustomerDeletionRequestCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&CustomerDeletionRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&CustomerDeletionRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&CustomerDeletionRequestDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown CustomerDeletionRequest mutation op: %q", m.Op())
+	}
+}
+
 // EmailLogClient is a client for the EmailLog schema.
 type EmailLogClient struct {
 	config
@@ -6221,6 +6531,139 @@ func (c *InvoiceLineItemClient) mutate(ctx context.Context, m *InvoiceLineItemMu
 	}
 }
 
+// InvoiceReminderClient is a client for the InvoiceReminder schema.
+type InvoiceReminderClient struct {
+	config
+}
+
+// NewInvoiceReminderClient returns a client for the InvoiceReminder from the given config.
+func NewInvoiceReminderClient(c config) *InvoiceReminderClient {
+	return &InvoiceReminderClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `invoicereminder.Hooks(f(g(h())))`.
+func (c *InvoiceReminderClient) Use(hooks ...Hook) {
+	c.hooks.InvoiceReminder = append(c.hooks.InvoiceReminder, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `invoicereminder.Intercept(f(g(h())))`.
+func (c *InvoiceReminderClient) Intercept(interceptors ...Interceptor) {
+	c.inters.InvoiceReminder = append(c.inters.InvoiceReminder, interceptors...)
+}
+
+// Create returns a builder for creating a InvoiceReminder entity.
+func (c *InvoiceReminderClient) Create() *InvoiceReminderCreate {
+	mutation := newInvoiceReminderMutation(c.config, OpCreate)
+	return &InvoiceReminderCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of InvoiceReminder entities.
+func (c *InvoiceReminderClient) CreateBulk(builders ...*InvoiceReminderCreate) *InvoiceReminderCreateBulk {
+	return &InvoiceReminderCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *InvoiceReminderClient) MapCreateBulk(slice any, setFunc func(*InvoiceReminderCreate, int)) *InvoiceReminderCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &InvoiceReminderCreateBulk{err: fmt.Errorf("calling to InvoiceReminderClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*InvoiceReminderCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &InvoiceReminderCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for InvoiceReminder.
+func (c *InvoiceReminderClient) Update() *InvoiceReminderUpdate {
+	mutation := newInvoiceReminderMutation(c.config, OpUpdate)
+	return &InvoiceReminderUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *InvoiceReminderClient) UpdateOne(_m *InvoiceReminder) *InvoiceReminderUpdateOne {
+	mutation := newInvoiceReminderMutation(c.config, OpUpdateOne, withInvoiceReminder(_m))
+	return &InvoiceReminderUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *InvoiceReminderClient) UpdateOneID(id string) *InvoiceReminderUpdateOne {
+	mutation := newInvoiceReminderMutation(c.config, OpUpdateOne, withInvoiceReminderID(id))
+	return &InvoiceReminderUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for InvoiceReminder.
+func (c *InvoiceReminderClient) Delete() *InvoiceReminderDelete {
+	mutation := newInvoiceReminderMutation(c.config, OpDelete)
+	return &InvoiceReminderDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *InvoiceReminderClient) DeleteOne(_m *InvoiceReminder) *InvoiceReminderDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *InvoiceReminderClient) DeleteOneID(id string) *InvoiceReminderDeleteOne {
+	builder := c.Delete().Where(invoicereminder.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &InvoiceReminderDeleteOne{builder}
+}
+
+// Query returns a query builder for InvoiceReminder.
+func (c *InvoiceReminderClient) Query() *InvoiceReminderQuery {
+	return &InvoiceReminderQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeInvoiceReminder},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a InvoiceReminder entity by its id.
+func (c *InvoiceReminderClient) Get(ctx context.Context, id string) (*InvoiceReminder, error) {
+	return c.Query().Where(invoicereminder.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *InvoiceReminderClient) GetX(ctx context.Context, id string) *InvoiceReminder {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *InvoiceReminderClient) Hooks() []Hook {
+	return c.hooks.InvoiceReminder
+}
+
+// Interceptors returns the client interceptors.
+func (c *InvoiceReminderClient) Interceptors() []Interceptor {
+	return c.inters.InvoiceReminder
+}
+
+func (c *InvoiceReminderClient) mutate(ctx context.Context, m *InvoiceReminderMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&InvoiceReminderCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&InvoiceReminderUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&InvoiceReminderUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&InvoiceReminderDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown InvoiceReminder mutation op: %q", m.Op())
+	}
+}
+
 // InvoiceSequenceClient is a client for the InvoiceSequence schema.
 type InvoiceSequenceClient struct {
 	config
@@ -6883,6 +7326,272 @@ func (c *MeterUsageCheckpointClient) mutate(ctx context.Context, m *MeterUsageCh
 		return (&MeterUsageCheckpointDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown MeterUsageCheckpoint mutation op: %q", m.Op())
+	}
+}
+
+// MeterUsageCheckpointWatermarkClient is a client for the MeterUsageCheckpointWatermark schema.
+type MeterUsageCheckpointWatermarkClient struct {
+	config
+}
+
+// NewMeterUsageCheckpointWatermarkClient returns a client for the MeterUsageCheckpointWatermark from the given config.
+func NewMeterUsageCheckpointWatermarkClient(c config) *MeterUsageCheckpointWatermarkClient {
+	return &MeterUsageCheckpointWatermarkClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `meterusagecheckpointwatermark.Hooks(f(g(h())))`.
+func (c *MeterUsageCheckpointWatermarkClient) Use(hooks ...Hook) {
+	c.hooks.MeterUsageCheckpointWatermark = append(c.hooks.MeterUsageCheckpointWatermark, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `meterusagecheckpointwatermark.Intercept(f(g(h())))`.
+func (c *MeterUsageCheckpointWatermarkClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MeterUsageCheckpointWatermark = append(c.inters.MeterUsageCheckpointWatermark, interceptors...)
+}
+
+// Create returns a builder for creating a MeterUsageCheckpointWatermark entity.
+func (c *MeterUsageCheckpointWatermarkClient) Create() *MeterUsageCheckpointWatermarkCreate {
+	mutation := newMeterUsageCheckpointWatermarkMutation(c.config, OpCreate)
+	return &MeterUsageCheckpointWatermarkCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MeterUsageCheckpointWatermark entities.
+func (c *MeterUsageCheckpointWatermarkClient) CreateBulk(builders ...*MeterUsageCheckpointWatermarkCreate) *MeterUsageCheckpointWatermarkCreateBulk {
+	return &MeterUsageCheckpointWatermarkCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MeterUsageCheckpointWatermarkClient) MapCreateBulk(slice any, setFunc func(*MeterUsageCheckpointWatermarkCreate, int)) *MeterUsageCheckpointWatermarkCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MeterUsageCheckpointWatermarkCreateBulk{err: fmt.Errorf("calling to MeterUsageCheckpointWatermarkClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MeterUsageCheckpointWatermarkCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MeterUsageCheckpointWatermarkCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MeterUsageCheckpointWatermark.
+func (c *MeterUsageCheckpointWatermarkClient) Update() *MeterUsageCheckpointWatermarkUpdate {
+	mutation := newMeterUsageCheckpointWatermarkMutation(c.config, OpUpdate)
+	return &MeterUsageCheckpointWatermarkUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MeterUsageCheckpointWatermarkClient) UpdateOne(_m *MeterUsageCheckpointWatermark) *MeterUsageCheckpointWatermarkUpdateOne {
+	mutation := newMeterUsageCheckpointWatermarkMutation(c.config, OpUpdateOne, withMeterUsageCheckpointWatermark(_m))
+	return &MeterUsageCheckpointWatermarkUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MeterUsageCheckpointWatermarkClient) UpdateOneID(id string) *MeterUsageCheckpointWatermarkUpdateOne {
+	mutation := newMeterUsageCheckpointWatermarkMutation(c.config, OpUpdateOne, withMeterUsageCheckpointWatermarkID(id))
+	return &MeterUsageCheckpointWatermarkUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MeterUsageCheckpointWatermark.
+func (c *MeterUsageCheckpointWatermarkClient) Delete() *MeterUsageCheckpointWatermarkDelete {
+	mutation := newMeterUsageCheckpointWatermarkMutation(c.config, OpDelete)
+	return &MeterUsageCheckpointWatermarkDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MeterUsageCheckpointWatermarkClient) DeleteOne(_m *MeterUsageCheckpointWatermark) *MeterUsageCheckpointWatermarkDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MeterUsageCheckpointWatermarkClient) DeleteOneID(id string) *MeterUsageCheckpointWatermarkDeleteOne {
+	builder := c.Delete().Where(meterusagecheckpointwatermark.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MeterUsageCheckpointWatermarkDeleteOne{builder}
+}
+
+// Query returns a query builder for MeterUsageCheckpointWatermark.
+func (c *MeterUsageCheckpointWatermarkClient) Query() *MeterUsageCheckpointWatermarkQuery {
+	return &MeterUsageCheckpointWatermarkQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMeterUsageCheckpointWatermark},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MeterUsageCheckpointWatermark entity by its id.
+func (c *MeterUsageCheckpointWatermarkClient) Get(ctx context.Context, id string) (*MeterUsageCheckpointWatermark, error) {
+	return c.Query().Where(meterusagecheckpointwatermark.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MeterUsageCheckpointWatermarkClient) GetX(ctx context.Context, id string) *MeterUsageCheckpointWatermark {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *MeterUsageCheckpointWatermarkClient) Hooks() []Hook {
+	return c.hooks.MeterUsageCheckpointWatermark
+}
+
+// Interceptors returns the client interceptors.
+func (c *MeterUsageCheckpointWatermarkClient) Interceptors() []Interceptor {
+	return c.inters.MeterUsageCheckpointWatermark
+}
+
+func (c *MeterUsageCheckpointWatermarkClient) mutate(ctx context.Context, m *MeterUsageCheckpointWatermarkMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MeterUsageCheckpointWatermarkCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MeterUsageCheckpointWatermarkUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MeterUsageCheckpointWatermarkUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MeterUsageCheckpointWatermarkDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MeterUsageCheckpointWatermark mutation op: %q", m.Op())
+	}
+}
+
+// MeterUsageDailyRollupClient is a client for the MeterUsageDailyRollup schema.
+type MeterUsageDailyRollupClient struct {
+	config
+}
+
+// NewMeterUsageDailyRollupClient returns a client for the MeterUsageDailyRollup from the given config.
+func NewMeterUsageDailyRollupClient(c config) *MeterUsageDailyRollupClient {
+	return &MeterUsageDailyRollupClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `meterusagedailyrollup.Hooks(f(g(h())))`.
+func (c *MeterUsageDailyRollupClient) Use(hooks ...Hook) {
+	c.hooks.MeterUsageDailyRollup = append(c.hooks.MeterUsageDailyRollup, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `meterusagedailyrollup.Intercept(f(g(h())))`.
+func (c *MeterUsageDailyRollupClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MeterUsageDailyRollup = append(c.inters.MeterUsageDailyRollup, interceptors...)
+}
+
+// Create returns a builder for creating a MeterUsageDailyRollup entity.
+func (c *MeterUsageDailyRollupClient) Create() *MeterUsageDailyRollupCreate {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpCreate)
+	return &MeterUsageDailyRollupCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MeterUsageDailyRollup entities.
+func (c *MeterUsageDailyRollupClient) CreateBulk(builders ...*MeterUsageDailyRollupCreate) *MeterUsageDailyRollupCreateBulk {
+	return &MeterUsageDailyRollupCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MeterUsageDailyRollupClient) MapCreateBulk(slice any, setFunc func(*MeterUsageDailyRollupCreate, int)) *MeterUsageDailyRollupCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MeterUsageDailyRollupCreateBulk{err: fmt.Errorf("calling to MeterUsageDailyRollupClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MeterUsageDailyRollupCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MeterUsageDailyRollupCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MeterUsageDailyRollup.
+func (c *MeterUsageDailyRollupClient) Update() *MeterUsageDailyRollupUpdate {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpUpdate)
+	return &MeterUsageDailyRollupUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MeterUsageDailyRollupClient) UpdateOne(_m *MeterUsageDailyRollup) *MeterUsageDailyRollupUpdateOne {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpUpdateOne, withMeterUsageDailyRollup(_m))
+	return &MeterUsageDailyRollupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MeterUsageDailyRollupClient) UpdateOneID(id string) *MeterUsageDailyRollupUpdateOne {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpUpdateOne, withMeterUsageDailyRollupID(id))
+	return &MeterUsageDailyRollupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MeterUsageDailyRollup.
+func (c *MeterUsageDailyRollupClient) Delete() *MeterUsageDailyRollupDelete {
+	mutation := newMeterUsageDailyRollupMutation(c.config, OpDelete)
+	return &MeterUsageDailyRollupDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MeterUsageDailyRollupClient) DeleteOne(_m *MeterUsageDailyRollup) *MeterUsageDailyRollupDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MeterUsageDailyRollupClient) DeleteOneID(id string) *MeterUsageDailyRollupDeleteOne {
+	builder := c.Delete().Where(meterusagedailyrollup.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MeterUsageDailyRollupDeleteOne{builder}
+}
+
+// Query returns a query builder for MeterUsageDailyRollup.
+func (c *MeterUsageDailyRollupClient) Query() *MeterUsageDailyRollupQuery {
+	return &MeterUsageDailyRollupQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMeterUsageDailyRollup},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MeterUsageDailyRollup entity by its id.
+func (c *MeterUsageDailyRollupClient) Get(ctx context.Context, id string) (*MeterUsageDailyRollup, error) {
+	return c.Query().Where(meterusagedailyrollup.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MeterUsageDailyRollupClient) GetX(ctx context.Context, id string) *MeterUsageDailyRollup {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *MeterUsageDailyRollupClient) Hooks() []Hook {
+	return c.hooks.MeterUsageDailyRollup
+}
+
+// Interceptors returns the client interceptors.
+func (c *MeterUsageDailyRollupClient) Interceptors() []Interceptor {
+	return c.inters.MeterUsageDailyRollup
+}
+
+func (c *MeterUsageDailyRollupClient) mutate(ctx context.Context, m *MeterUsageDailyRollupMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MeterUsageDailyRollupCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MeterUsageDailyRollupUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MeterUsageDailyRollupUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MeterUsageDailyRollupDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MeterUsageDailyRollup mutation op: %q", m.Op())
 	}
 }
 
@@ -11188,15 +11897,17 @@ type (
 		BillingTerm, CheckoutSession, Commitment, Connection, Contract,
 		ContractAssociation, Costsheet, Coupon, CouponApplication, CouponAssociation,
 		CreditGrant, CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
-		EmailLog, Entitlement, EntitlementGrant, EntityIntegrationMapping, Environment,
-		EventDeletionRequest, FXRate, Feature, Group, HostedInvoiceToken,
-		IncomingWebhookEvent, Invoice, InvoiceLineItem, InvoiceSequence, JournalEntry,
-		JournalLine, Meter, MeterUsageCheckpoint, Payment, PaymentAttempt,
-		PaymentMethod, PerformanceObligation, PerformanceObligationAssociation, Plan,
-		Price, PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret,
-		Settings, Subscription, SubscriptionLineItem, SubscriptionPause,
-		SubscriptionPhase, SubscriptionSchedule, SystemEvent, Task, TaxApplied,
-		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
+		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, Entitlement,
+		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
+		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
+		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
+		Tenant, UsageRecord, User, Wallet, WalletTransaction,
 		WorkflowExecution []ent.Hook
 	}
 	inters struct {
@@ -11205,15 +11916,17 @@ type (
 		BillingTerm, CheckoutSession, Commitment, Connection, Contract,
 		ContractAssociation, Costsheet, Coupon, CouponApplication, CouponAssociation,
 		CreditGrant, CreditGrantApplication, CreditNote, CreditNoteLineItem, Customer,
-		EmailLog, Entitlement, EntitlementGrant, EntityIntegrationMapping, Environment,
-		EventDeletionRequest, FXRate, Feature, Group, HostedInvoiceToken,
-		IncomingWebhookEvent, Invoice, InvoiceLineItem, InvoiceSequence, JournalEntry,
-		JournalLine, Meter, MeterUsageCheckpoint, Payment, PaymentAttempt,
-		PaymentMethod, PerformanceObligation, PerformanceObligationAssociation, Plan,
-		Price, PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret,
-		Settings, Subscription, SubscriptionLineItem, SubscriptionPause,
-		SubscriptionPhase, SubscriptionSchedule, SystemEvent, Task, TaxApplied,
-		TaxAssociation, TaxRate, Tenant, UsageRecord, User, Wallet, WalletTransaction,
+		CustomerDeletionCategory, CustomerDeletionRequest, EmailLog, Entitlement,
+		EntitlementGrant, EntityIntegrationMapping, Environment, EventDeletionRequest,
+		FXRate, Feature, Group, HostedInvoiceToken, IncomingWebhookEvent, Invoice,
+		InvoiceLineItem, InvoiceReminder, InvoiceSequence, JournalEntry, JournalLine,
+		Meter, MeterUsageCheckpoint, MeterUsageCheckpointWatermark,
+		MeterUsageDailyRollup, Payment, PaymentAttempt, PaymentMethod,
+		PerformanceObligation, PerformanceObligationAssociation, Plan, Price,
+		PriceUnit, Product, Refund, RevenueFact, ScheduledTask, Secret, Settings,
+		Subscription, SubscriptionLineItem, SubscriptionPause, SubscriptionPhase,
+		SubscriptionSchedule, SystemEvent, Task, TaxApplied, TaxAssociation, TaxRate,
+		Tenant, UsageRecord, User, Wallet, WalletTransaction,
 		WorkflowExecution []ent.Interceptor
 	}
 )

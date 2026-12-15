@@ -3,7 +3,11 @@ package bootstrap
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -68,4 +72,53 @@ func (s *k8sStore) Write(ctx context.Context, namespace, name, key string, creds
 		return fmt.Errorf("patch secret %s/%s: %w", namespace, name, err)
 	}
 	return nil
+}
+
+// fileStore keeps the minted key in a private file for probes outside a
+// cluster, so a restart or a second command reuses it instead of minting again.
+type fileStore struct {
+	path string
+}
+
+type storedKey struct {
+	APIKey   string `json:"api_key"`
+	SecretID string `json:"secret_id"`
+}
+
+// NewFileStore returns a store at path; an empty path is no store.
+func NewFileStore(path string) SecretStore {
+	if path == "" {
+		return nil
+	}
+	return &fileStore{path: path}
+}
+
+func (s *fileStore) Read(_ context.Context, _, _, _ string) (string, string, error) {
+	data, err := os.ReadFile(s.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("read bootstrap file %s: %w", s.path, err)
+	}
+	var k storedKey
+	if err := json.Unmarshal(data, &k); err != nil {
+		return "", "", fmt.Errorf("decode bootstrap file %s: %w", s.path, err)
+	}
+	return k.APIKey, k.SecretID, nil
+}
+
+func (s *fileStore) Write(_ context.Context, _, _, _ string, creds *Credentials) error {
+	data, err := json.Marshal(storedKey{APIKey: creds.APIKey(), SecretID: creds.SecretID()})
+	if err != nil {
+		return fmt.Errorf("encode bootstrap file: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return fmt.Errorf("bootstrap file dir: %w", err)
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("write bootstrap file: %w", err)
+	}
+	return os.Rename(tmp, s.path)
 }

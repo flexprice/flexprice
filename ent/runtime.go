@@ -30,6 +30,8 @@ import (
 	"github.com/flexprice/flexprice/ent/creditnote"
 	"github.com/flexprice/flexprice/ent/creditnotelineitem"
 	"github.com/flexprice/flexprice/ent/customer"
+	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
+	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
@@ -43,11 +45,14 @@ import (
 	"github.com/flexprice/flexprice/ent/incomingwebhookevent"
 	"github.com/flexprice/flexprice/ent/invoice"
 	"github.com/flexprice/flexprice/ent/invoicelineitem"
+	"github.com/flexprice/flexprice/ent/invoicereminder"
 	"github.com/flexprice/flexprice/ent/invoicesequence"
 	"github.com/flexprice/flexprice/ent/journalentry"
 	"github.com/flexprice/flexprice/ent/journalline"
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
+	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -750,16 +755,12 @@ func init() {
 	contractDescEnvironmentID := contractMixinFields1[0].Descriptor()
 	// contract.DefaultEnvironmentID holds the default value on creation for the environment_id field.
 	contract.DefaultEnvironmentID = contractDescEnvironmentID.Default.(string)
-	// contractDescCustomerID is the schema descriptor for customer_id field.
-	contractDescCustomerID := contractFields[1].Descriptor()
-	// contract.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
-	contract.CustomerIDValidator = contractDescCustomerID.Validators[0].(func(string) error)
-	// contractDescCurrency is the schema descriptor for currency field.
-	contractDescCurrency := contractFields[2].Descriptor()
-	// contract.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
-	contract.CurrencyValidator = contractDescCurrency.Validators[0].(func(string) error)
+	// contractDescName is the schema descriptor for name field.
+	contractDescName := contractFields[2].Descriptor()
+	// contract.DefaultName holds the default value on creation for the name field.
+	contract.DefaultName = contractDescName.Default.(string)
 	// contractDescContractStatus is the schema descriptor for contract_status field.
-	contractDescContractStatus := contractFields[6].Descriptor()
+	contractDescContractStatus := contractFields[8].Descriptor()
 	// contract.ContractStatusValidator is a validator for the "contract_status" field. It is called by the builders before save.
 	contract.ContractStatusValidator = contractDescContractStatus.Validators[0].(func(string) error)
 	contractassociationMixin := schema.ContractAssociation{}.Mixin()
@@ -1238,6 +1239,88 @@ func init() {
 	customer.DefaultTaxTreatment = types.TaxTreatment(customerDescTaxTreatment.Default.(string))
 	// customer.TaxTreatmentValidator is a validator for the "tax_treatment" field. It is called by the builders before save.
 	customer.TaxTreatmentValidator = customerDescTaxTreatment.Validators[0].(func(string) error)
+	customerdeletioncategoryMixin := schema.CustomerDeletionCategory{}.Mixin()
+	customerdeletioncategoryMixinFields0 := customerdeletioncategoryMixin[0].Fields()
+	_ = customerdeletioncategoryMixinFields0
+	customerdeletioncategoryMixinFields1 := customerdeletioncategoryMixin[1].Fields()
+	_ = customerdeletioncategoryMixinFields1
+	customerdeletioncategoryFields := schema.CustomerDeletionCategory{}.Fields()
+	_ = customerdeletioncategoryFields
+	// customerdeletioncategoryDescTenantID is the schema descriptor for tenant_id field.
+	customerdeletioncategoryDescTenantID := customerdeletioncategoryMixinFields0[0].Descriptor()
+	// customerdeletioncategory.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	customerdeletioncategory.TenantIDValidator = customerdeletioncategoryDescTenantID.Validators[0].(func(string) error)
+	// customerdeletioncategoryDescStatus is the schema descriptor for status field.
+	customerdeletioncategoryDescStatus := customerdeletioncategoryMixinFields0[1].Descriptor()
+	// customerdeletioncategory.DefaultStatus holds the default value on creation for the status field.
+	customerdeletioncategory.DefaultStatus = customerdeletioncategoryDescStatus.Default.(string)
+	// customerdeletioncategoryDescCreatedAt is the schema descriptor for created_at field.
+	customerdeletioncategoryDescCreatedAt := customerdeletioncategoryMixinFields0[2].Descriptor()
+	// customerdeletioncategory.DefaultCreatedAt holds the default value on creation for the created_at field.
+	customerdeletioncategory.DefaultCreatedAt = customerdeletioncategoryDescCreatedAt.Default.(func() time.Time)
+	// customerdeletioncategoryDescUpdatedAt is the schema descriptor for updated_at field.
+	customerdeletioncategoryDescUpdatedAt := customerdeletioncategoryMixinFields0[3].Descriptor()
+	// customerdeletioncategory.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	customerdeletioncategory.DefaultUpdatedAt = customerdeletioncategoryDescUpdatedAt.Default.(func() time.Time)
+	// customerdeletioncategory.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	customerdeletioncategory.UpdateDefaultUpdatedAt = customerdeletioncategoryDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// customerdeletioncategoryDescEnvironmentID is the schema descriptor for environment_id field.
+	customerdeletioncategoryDescEnvironmentID := customerdeletioncategoryMixinFields1[0].Descriptor()
+	// customerdeletioncategory.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	customerdeletioncategory.DefaultEnvironmentID = customerdeletioncategoryDescEnvironmentID.Default.(string)
+	// customerdeletioncategoryDescRequestID is the schema descriptor for request_id field.
+	customerdeletioncategoryDescRequestID := customerdeletioncategoryFields[1].Descriptor()
+	// customerdeletioncategory.RequestIDValidator is a validator for the "request_id" field. It is called by the builders before save.
+	customerdeletioncategory.RequestIDValidator = customerdeletioncategoryDescRequestID.Validators[0].(func(string) error)
+	// customerdeletioncategoryDescCategory is the schema descriptor for category field.
+	customerdeletioncategoryDescCategory := customerdeletioncategoryFields[2].Descriptor()
+	// customerdeletioncategory.CategoryValidator is a validator for the "category" field. It is called by the builders before save.
+	customerdeletioncategory.CategoryValidator = customerdeletioncategoryDescCategory.Validators[0].(func(string) error)
+	// customerdeletioncategoryDescDisposition is the schema descriptor for disposition field.
+	customerdeletioncategoryDescDisposition := customerdeletioncategoryFields[3].Descriptor()
+	// customerdeletioncategory.DispositionValidator is a validator for the "disposition" field. It is called by the builders before save.
+	customerdeletioncategory.DispositionValidator = customerdeletioncategoryDescDisposition.Validators[0].(func(string) error)
+	customerdeletionrequestMixin := schema.CustomerDeletionRequest{}.Mixin()
+	customerdeletionrequestMixinFields0 := customerdeletionrequestMixin[0].Fields()
+	_ = customerdeletionrequestMixinFields0
+	customerdeletionrequestMixinFields1 := customerdeletionrequestMixin[1].Fields()
+	_ = customerdeletionrequestMixinFields1
+	customerdeletionrequestFields := schema.CustomerDeletionRequest{}.Fields()
+	_ = customerdeletionrequestFields
+	// customerdeletionrequestDescTenantID is the schema descriptor for tenant_id field.
+	customerdeletionrequestDescTenantID := customerdeletionrequestMixinFields0[0].Descriptor()
+	// customerdeletionrequest.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	customerdeletionrequest.TenantIDValidator = customerdeletionrequestDescTenantID.Validators[0].(func(string) error)
+	// customerdeletionrequestDescStatus is the schema descriptor for status field.
+	customerdeletionrequestDescStatus := customerdeletionrequestMixinFields0[1].Descriptor()
+	// customerdeletionrequest.DefaultStatus holds the default value on creation for the status field.
+	customerdeletionrequest.DefaultStatus = customerdeletionrequestDescStatus.Default.(string)
+	// customerdeletionrequestDescCreatedAt is the schema descriptor for created_at field.
+	customerdeletionrequestDescCreatedAt := customerdeletionrequestMixinFields0[2].Descriptor()
+	// customerdeletionrequest.DefaultCreatedAt holds the default value on creation for the created_at field.
+	customerdeletionrequest.DefaultCreatedAt = customerdeletionrequestDescCreatedAt.Default.(func() time.Time)
+	// customerdeletionrequestDescUpdatedAt is the schema descriptor for updated_at field.
+	customerdeletionrequestDescUpdatedAt := customerdeletionrequestMixinFields0[3].Descriptor()
+	// customerdeletionrequest.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	customerdeletionrequest.DefaultUpdatedAt = customerdeletionrequestDescUpdatedAt.Default.(func() time.Time)
+	// customerdeletionrequest.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	customerdeletionrequest.UpdateDefaultUpdatedAt = customerdeletionrequestDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// customerdeletionrequestDescEnvironmentID is the schema descriptor for environment_id field.
+	customerdeletionrequestDescEnvironmentID := customerdeletionrequestMixinFields1[0].Descriptor()
+	// customerdeletionrequest.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	customerdeletionrequest.DefaultEnvironmentID = customerdeletionrequestDescEnvironmentID.Default.(string)
+	// customerdeletionrequestDescCustomerID is the schema descriptor for customer_id field.
+	customerdeletionrequestDescCustomerID := customerdeletionrequestFields[1].Descriptor()
+	// customerdeletionrequest.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	customerdeletionrequest.CustomerIDValidator = customerdeletionrequestDescCustomerID.Validators[0].(func(string) error)
+	// customerdeletionrequestDescState is the schema descriptor for state field.
+	customerdeletionrequestDescState := customerdeletionrequestFields[4].Descriptor()
+	// customerdeletionrequest.StateValidator is a validator for the "state" field. It is called by the builders before save.
+	customerdeletionrequest.StateValidator = customerdeletionrequestDescState.Validators[0].(func(string) error)
+	// customerdeletionrequestDescRequestedVia is the schema descriptor for requested_via field.
+	customerdeletionrequestDescRequestedVia := customerdeletionrequestFields[10].Descriptor()
+	// customerdeletionrequest.RequestedViaValidator is a validator for the "requested_via" field. It is called by the builders before save.
+	customerdeletionrequest.RequestedViaValidator = customerdeletionrequestDescRequestedVia.Validators[0].(func(string) error)
 	emaillogMixin := schema.EmailLog{}.Mixin()
 	emaillogMixinFields0 := emaillogMixin[0].Fields()
 	_ = emaillogMixinFields0
@@ -1570,6 +1653,18 @@ func init() {
 	eventdeletionrequestDescSkipPayload := eventdeletionrequestFields[10].Descriptor()
 	// eventdeletionrequest.DefaultSkipPayload holds the default value on creation for the skip_payload field.
 	eventdeletionrequest.DefaultSkipPayload = eventdeletionrequestDescSkipPayload.Default.(bool)
+	// eventdeletionrequestDescManifestRows is the schema descriptor for manifest_rows field.
+	eventdeletionrequestDescManifestRows := eventdeletionrequestFields[13].Descriptor()
+	// eventdeletionrequest.DefaultManifestRows holds the default value on creation for the manifest_rows field.
+	eventdeletionrequest.DefaultManifestRows = eventdeletionrequestDescManifestRows.Default.(uint64)
+	// eventdeletionrequestDescManifestEvents is the schema descriptor for manifest_events field.
+	eventdeletionrequestDescManifestEvents := eventdeletionrequestFields[14].Descriptor()
+	// eventdeletionrequest.DefaultManifestEvents holds the default value on creation for the manifest_events field.
+	eventdeletionrequest.DefaultManifestEvents = eventdeletionrequestDescManifestEvents.Default.(uint64)
+	// eventdeletionrequestDescDeletedMeterUsageRows is the schema descriptor for deleted_meter_usage_rows field.
+	eventdeletionrequestDescDeletedMeterUsageRows := eventdeletionrequestFields[15].Descriptor()
+	// eventdeletionrequest.DefaultDeletedMeterUsageRows holds the default value on creation for the deleted_meter_usage_rows field.
+	eventdeletionrequest.DefaultDeletedMeterUsageRows = eventdeletionrequestDescDeletedMeterUsageRows.Default.(uint64)
 	fxrateMixin := schema.FXRate{}.Mixin()
 	fxrateMixinFields0 := fxrateMixin[0].Fields()
 	_ = fxrateMixinFields0
@@ -1927,6 +2022,43 @@ func init() {
 	invoicelineitemDescInvoiceLevelDiscount := invoicelineitemFields[24].Descriptor()
 	// invoicelineitem.DefaultInvoiceLevelDiscount holds the default value on creation for the invoice_level_discount field.
 	invoicelineitem.DefaultInvoiceLevelDiscount = invoicelineitemDescInvoiceLevelDiscount.Default.(decimal.Decimal)
+	invoicereminderMixin := schema.InvoiceReminder{}.Mixin()
+	invoicereminderMixinFields0 := invoicereminderMixin[0].Fields()
+	_ = invoicereminderMixinFields0
+	invoicereminderMixinFields1 := invoicereminderMixin[1].Fields()
+	_ = invoicereminderMixinFields1
+	invoicereminderFields := schema.InvoiceReminder{}.Fields()
+	_ = invoicereminderFields
+	// invoicereminderDescTenantID is the schema descriptor for tenant_id field.
+	invoicereminderDescTenantID := invoicereminderMixinFields0[0].Descriptor()
+	// invoicereminder.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	invoicereminder.TenantIDValidator = invoicereminderDescTenantID.Validators[0].(func(string) error)
+	// invoicereminderDescStatus is the schema descriptor for status field.
+	invoicereminderDescStatus := invoicereminderMixinFields0[1].Descriptor()
+	// invoicereminder.DefaultStatus holds the default value on creation for the status field.
+	invoicereminder.DefaultStatus = invoicereminderDescStatus.Default.(string)
+	// invoicereminderDescCreatedAt is the schema descriptor for created_at field.
+	invoicereminderDescCreatedAt := invoicereminderMixinFields0[2].Descriptor()
+	// invoicereminder.DefaultCreatedAt holds the default value on creation for the created_at field.
+	invoicereminder.DefaultCreatedAt = invoicereminderDescCreatedAt.Default.(func() time.Time)
+	// invoicereminderDescUpdatedAt is the schema descriptor for updated_at field.
+	invoicereminderDescUpdatedAt := invoicereminderMixinFields0[3].Descriptor()
+	// invoicereminder.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	invoicereminder.DefaultUpdatedAt = invoicereminderDescUpdatedAt.Default.(func() time.Time)
+	// invoicereminder.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	invoicereminder.UpdateDefaultUpdatedAt = invoicereminderDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// invoicereminderDescEnvironmentID is the schema descriptor for environment_id field.
+	invoicereminderDescEnvironmentID := invoicereminderMixinFields1[0].Descriptor()
+	// invoicereminder.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	invoicereminder.DefaultEnvironmentID = invoicereminderDescEnvironmentID.Default.(string)
+	// invoicereminderDescInvoiceID is the schema descriptor for invoice_id field.
+	invoicereminderDescInvoiceID := invoicereminderFields[1].Descriptor()
+	// invoicereminder.InvoiceIDValidator is a validator for the "invoice_id" field. It is called by the builders before save.
+	invoicereminder.InvoiceIDValidator = invoicereminderDescInvoiceID.Validators[0].(func(string) error)
+	// invoicereminderDescReminderStatus is the schema descriptor for reminder_status field.
+	invoicereminderDescReminderStatus := invoicereminderFields[2].Descriptor()
+	// invoicereminder.DefaultReminderStatus holds the default value on creation for the reminder_status field.
+	invoicereminder.DefaultReminderStatus = types.ReminderStatus(invoicereminderDescReminderStatus.Default.(string))
 	invoicesequenceFields := schema.InvoiceSequence{}.Fields()
 	_ = invoicesequenceFields
 	// invoicesequenceDescTenantID is the schema descriptor for tenant_id field.
@@ -2004,6 +2136,12 @@ func init() {
 	journalentryDescCurrency := journalentryFields[9].Descriptor()
 	// journalentry.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	journalentry.CurrencyValidator = journalentryDescCurrency.Validators[0].(func(string) error)
+	// journalentryDescEntryStatus is the schema descriptor for entry_status field.
+	journalentryDescEntryStatus := journalentryFields[11].Descriptor()
+	// journalentry.DefaultEntryStatus holds the default value on creation for the entry_status field.
+	journalentry.DefaultEntryStatus = journalentryDescEntryStatus.Default.(string)
+	// journalentry.EntryStatusValidator is a validator for the "entry_status" field. It is called by the builders before save.
+	journalentry.EntryStatusValidator = journalentryDescEntryStatus.Validators[0].(func(string) error)
 	journallineMixin := schema.JournalLine{}.Mixin()
 	journallineMixinFields0 := journallineMixin[0].Fields()
 	_ = journallineMixinFields0
@@ -2135,6 +2273,80 @@ func init() {
 	meterusagecheckpointDescAggregationType := meterusagecheckpointFields[3].Descriptor()
 	// meterusagecheckpoint.AggregationTypeValidator is a validator for the "aggregation_type" field. It is called by the builders before save.
 	meterusagecheckpoint.AggregationTypeValidator = meterusagecheckpointDescAggregationType.Validators[0].(func(string) error)
+	meterusagecheckpointwatermarkMixin := schema.MeterUsageCheckpointWatermark{}.Mixin()
+	meterusagecheckpointwatermarkMixinFields0 := meterusagecheckpointwatermarkMixin[0].Fields()
+	_ = meterusagecheckpointwatermarkMixinFields0
+	meterusagecheckpointwatermarkMixinFields1 := meterusagecheckpointwatermarkMixin[1].Fields()
+	_ = meterusagecheckpointwatermarkMixinFields1
+	meterusagecheckpointwatermarkFields := schema.MeterUsageCheckpointWatermark{}.Fields()
+	_ = meterusagecheckpointwatermarkFields
+	// meterusagecheckpointwatermarkDescTenantID is the schema descriptor for tenant_id field.
+	meterusagecheckpointwatermarkDescTenantID := meterusagecheckpointwatermarkMixinFields0[0].Descriptor()
+	// meterusagecheckpointwatermark.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	meterusagecheckpointwatermark.TenantIDValidator = meterusagecheckpointwatermarkDescTenantID.Validators[0].(func(string) error)
+	// meterusagecheckpointwatermarkDescStatus is the schema descriptor for status field.
+	meterusagecheckpointwatermarkDescStatus := meterusagecheckpointwatermarkMixinFields0[1].Descriptor()
+	// meterusagecheckpointwatermark.DefaultStatus holds the default value on creation for the status field.
+	meterusagecheckpointwatermark.DefaultStatus = meterusagecheckpointwatermarkDescStatus.Default.(string)
+	// meterusagecheckpointwatermarkDescCreatedAt is the schema descriptor for created_at field.
+	meterusagecheckpointwatermarkDescCreatedAt := meterusagecheckpointwatermarkMixinFields0[2].Descriptor()
+	// meterusagecheckpointwatermark.DefaultCreatedAt holds the default value on creation for the created_at field.
+	meterusagecheckpointwatermark.DefaultCreatedAt = meterusagecheckpointwatermarkDescCreatedAt.Default.(func() time.Time)
+	// meterusagecheckpointwatermarkDescUpdatedAt is the schema descriptor for updated_at field.
+	meterusagecheckpointwatermarkDescUpdatedAt := meterusagecheckpointwatermarkMixinFields0[3].Descriptor()
+	// meterusagecheckpointwatermark.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	meterusagecheckpointwatermark.DefaultUpdatedAt = meterusagecheckpointwatermarkDescUpdatedAt.Default.(func() time.Time)
+	// meterusagecheckpointwatermark.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	meterusagecheckpointwatermark.UpdateDefaultUpdatedAt = meterusagecheckpointwatermarkDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// meterusagecheckpointwatermarkDescEnvironmentID is the schema descriptor for environment_id field.
+	meterusagecheckpointwatermarkDescEnvironmentID := meterusagecheckpointwatermarkMixinFields1[0].Descriptor()
+	// meterusagecheckpointwatermark.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	meterusagecheckpointwatermark.DefaultEnvironmentID = meterusagecheckpointwatermarkDescEnvironmentID.Default.(string)
+	// meterusagecheckpointwatermarkDescCustomerID is the schema descriptor for customer_id field.
+	meterusagecheckpointwatermarkDescCustomerID := meterusagecheckpointwatermarkFields[1].Descriptor()
+	// meterusagecheckpointwatermark.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	meterusagecheckpointwatermark.CustomerIDValidator = meterusagecheckpointwatermarkDescCustomerID.Validators[0].(func(string) error)
+	meterusagedailyrollupMixin := schema.MeterUsageDailyRollup{}.Mixin()
+	meterusagedailyrollupMixinFields0 := meterusagedailyrollupMixin[0].Fields()
+	_ = meterusagedailyrollupMixinFields0
+	meterusagedailyrollupMixinFields1 := meterusagedailyrollupMixin[1].Fields()
+	_ = meterusagedailyrollupMixinFields1
+	meterusagedailyrollupFields := schema.MeterUsageDailyRollup{}.Fields()
+	_ = meterusagedailyrollupFields
+	// meterusagedailyrollupDescTenantID is the schema descriptor for tenant_id field.
+	meterusagedailyrollupDescTenantID := meterusagedailyrollupMixinFields0[0].Descriptor()
+	// meterusagedailyrollup.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	meterusagedailyrollup.TenantIDValidator = meterusagedailyrollupDescTenantID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescStatus is the schema descriptor for status field.
+	meterusagedailyrollupDescStatus := meterusagedailyrollupMixinFields0[1].Descriptor()
+	// meterusagedailyrollup.DefaultStatus holds the default value on creation for the status field.
+	meterusagedailyrollup.DefaultStatus = meterusagedailyrollupDescStatus.Default.(string)
+	// meterusagedailyrollupDescCreatedAt is the schema descriptor for created_at field.
+	meterusagedailyrollupDescCreatedAt := meterusagedailyrollupMixinFields0[2].Descriptor()
+	// meterusagedailyrollup.DefaultCreatedAt holds the default value on creation for the created_at field.
+	meterusagedailyrollup.DefaultCreatedAt = meterusagedailyrollupDescCreatedAt.Default.(func() time.Time)
+	// meterusagedailyrollupDescUpdatedAt is the schema descriptor for updated_at field.
+	meterusagedailyrollupDescUpdatedAt := meterusagedailyrollupMixinFields0[3].Descriptor()
+	// meterusagedailyrollup.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	meterusagedailyrollup.DefaultUpdatedAt = meterusagedailyrollupDescUpdatedAt.Default.(func() time.Time)
+	// meterusagedailyrollup.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	meterusagedailyrollup.UpdateDefaultUpdatedAt = meterusagedailyrollupDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// meterusagedailyrollupDescEnvironmentID is the schema descriptor for environment_id field.
+	meterusagedailyrollupDescEnvironmentID := meterusagedailyrollupMixinFields1[0].Descriptor()
+	// meterusagedailyrollup.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	meterusagedailyrollup.DefaultEnvironmentID = meterusagedailyrollupDescEnvironmentID.Default.(string)
+	// meterusagedailyrollupDescCustomerID is the schema descriptor for customer_id field.
+	meterusagedailyrollupDescCustomerID := meterusagedailyrollupFields[1].Descriptor()
+	// meterusagedailyrollup.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	meterusagedailyrollup.CustomerIDValidator = meterusagedailyrollupDescCustomerID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescMeterID is the schema descriptor for meter_id field.
+	meterusagedailyrollupDescMeterID := meterusagedailyrollupFields[2].Descriptor()
+	// meterusagedailyrollup.MeterIDValidator is a validator for the "meter_id" field. It is called by the builders before save.
+	meterusagedailyrollup.MeterIDValidator = meterusagedailyrollupDescMeterID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescAggregationType is the schema descriptor for aggregation_type field.
+	meterusagedailyrollupDescAggregationType := meterusagedailyrollupFields[3].Descriptor()
+	// meterusagedailyrollup.AggregationTypeValidator is a validator for the "aggregation_type" field. It is called by the builders before save.
+	meterusagedailyrollup.AggregationTypeValidator = meterusagedailyrollupDescAggregationType.Validators[0].(func(string) error)
 	paymentMixin := schema.Payment{}.Mixin()
 	paymentMixinFields0 := paymentMixin[0].Fields()
 	_ = paymentMixinFields0
@@ -2337,6 +2549,10 @@ func init() {
 	performanceobligationDescPobStatus := performanceobligationFields[7].Descriptor()
 	// performanceobligation.PobStatusValidator is a validator for the "pob_status" field. It is called by the builders before save.
 	performanceobligation.PobStatusValidator = performanceobligationDescPobStatus.Validators[0].(func(string) error)
+	// performanceobligationDescAllocatedAmount is the schema descriptor for allocated_amount field.
+	performanceobligationDescAllocatedAmount := performanceobligationFields[9].Descriptor()
+	// performanceobligation.DefaultAllocatedAmount holds the default value on creation for the allocated_amount field.
+	performanceobligation.DefaultAllocatedAmount = performanceobligationDescAllocatedAmount.Default.(decimal.Decimal)
 	performanceobligationassociationMixin := schema.PerformanceObligationAssociation{}.Mixin()
 	performanceobligationassociationMixinFields0 := performanceobligationassociationMixin[0].Fields()
 	_ = performanceobligationassociationMixinFields0
@@ -2736,8 +2952,8 @@ func init() {
 	scheduledtask.DefaultEnvironmentID = scheduledtaskDescEnvironmentID.Default.(string)
 	// scheduledtaskDescConnectionID is the schema descriptor for connection_id field.
 	scheduledtaskDescConnectionID := scheduledtaskFields[1].Descriptor()
-	// scheduledtask.ConnectionIDValidator is a validator for the "connection_id" field. It is called by the builders before save.
-	scheduledtask.ConnectionIDValidator = scheduledtaskDescConnectionID.Validators[0].(func(string) error)
+	// scheduledtask.DefaultConnectionID holds the default value on creation for the connection_id field.
+	scheduledtask.DefaultConnectionID = scheduledtaskDescConnectionID.Default.(string)
 	// scheduledtaskDescEntityType is the schema descriptor for entity_type field.
 	scheduledtaskDescEntityType := scheduledtaskFields[2].Descriptor()
 	// scheduledtask.EntityTypeValidator is a validator for the "entity_type" field. It is called by the builders before save.
@@ -2750,6 +2966,10 @@ func init() {
 	scheduledtaskDescEnabled := scheduledtaskFields[4].Descriptor()
 	// scheduledtask.DefaultEnabled holds the default value on creation for the enabled field.
 	scheduledtask.DefaultEnabled = scheduledtaskDescEnabled.Default.(bool)
+	// scheduledtaskDescOrigin is the schema descriptor for origin field.
+	scheduledtaskDescOrigin := scheduledtaskFields[11].Descriptor()
+	// scheduledtask.DefaultOrigin holds the default value on creation for the origin field.
+	scheduledtask.DefaultOrigin = types.ExportOrigin(scheduledtaskDescOrigin.Default.(string))
 	secretMixin := schema.Secret{}.Mixin()
 	secretMixinFields0 := secretMixin[0].Fields()
 	_ = secretMixinFields0
@@ -2799,6 +3019,10 @@ func init() {
 	secretDescUserType := secretFields[10].Descriptor()
 	// secret.DefaultUserType holds the default value on creation for the user_type field.
 	secret.DefaultUserType = secretDescUserType.Default.(string)
+	// secretDescAllowedCidrs is the schema descriptor for allowed_cidrs field.
+	secretDescAllowedCidrs := secretFields[12].Descriptor()
+	// secret.DefaultAllowedCidrs holds the default value on creation for the allowed_cidrs field.
+	secret.DefaultAllowedCidrs = secretDescAllowedCidrs.Default.([]string)
 	settingsMixin := schema.Settings{}.Mixin()
 	settingsMixinFields0 := settingsMixin[0].Fields()
 	_ = settingsMixinFields0
@@ -3077,16 +3301,26 @@ func init() {
 	subscriptionpause.DefaultPauseMode = subscriptionpauseDescPauseMode.Default.(string)
 	// subscriptionpause.PauseModeValidator is a validator for the "pause_mode" field. It is called by the builders before save.
 	subscriptionpause.PauseModeValidator = subscriptionpauseDescPauseMode.Validators[0].(func(string) error)
+	// subscriptionpauseDescProrationBehavior is the schema descriptor for proration_behavior field.
+	subscriptionpauseDescProrationBehavior := subscriptionpauseFields[5].Descriptor()
+	// subscriptionpause.DefaultProrationBehavior holds the default value on creation for the proration_behavior field.
+	subscriptionpause.DefaultProrationBehavior = subscriptionpauseDescProrationBehavior.Default.(string)
+	// subscriptionpause.ProrationBehaviorValidator is a validator for the "proration_behavior" field. It is called by the builders before save.
+	subscriptionpause.ProrationBehaviorValidator = subscriptionpauseDescProrationBehavior.Validators[0].(func(string) error)
+	// subscriptionpauseDescProrationCreditApplied is the schema descriptor for proration_credit_applied field.
+	subscriptionpauseDescProrationCreditApplied := subscriptionpauseFields[6].Descriptor()
+	// subscriptionpause.DefaultProrationCreditApplied holds the default value on creation for the proration_credit_applied field.
+	subscriptionpause.DefaultProrationCreditApplied = subscriptionpauseDescProrationCreditApplied.Default.(bool)
 	// subscriptionpauseDescPauseStart is the schema descriptor for pause_start field.
-	subscriptionpauseDescPauseStart := subscriptionpauseFields[5].Descriptor()
+	subscriptionpauseDescPauseStart := subscriptionpauseFields[7].Descriptor()
 	// subscriptionpause.DefaultPauseStart holds the default value on creation for the pause_start field.
 	subscriptionpause.DefaultPauseStart = subscriptionpauseDescPauseStart.Default.(func() time.Time)
 	// subscriptionpauseDescOriginalPeriodStart is the schema descriptor for original_period_start field.
-	subscriptionpauseDescOriginalPeriodStart := subscriptionpauseFields[8].Descriptor()
+	subscriptionpauseDescOriginalPeriodStart := subscriptionpauseFields[10].Descriptor()
 	// subscriptionpause.DefaultOriginalPeriodStart holds the default value on creation for the original_period_start field.
 	subscriptionpause.DefaultOriginalPeriodStart = subscriptionpauseDescOriginalPeriodStart.Default.(func() time.Time)
 	// subscriptionpauseDescOriginalPeriodEnd is the schema descriptor for original_period_end field.
-	subscriptionpauseDescOriginalPeriodEnd := subscriptionpauseFields[9].Descriptor()
+	subscriptionpauseDescOriginalPeriodEnd := subscriptionpauseFields[11].Descriptor()
 	// subscriptionpause.DefaultOriginalPeriodEnd holds the default value on creation for the original_period_end field.
 	subscriptionpause.DefaultOriginalPeriodEnd = subscriptionpauseDescOriginalPeriodEnd.Default.(func() time.Time)
 	subscriptionphaseMixin := schema.SubscriptionPhase{}.Mixin()

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"sync"
 	"time"
 
+	clickhouse_go "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/domain/usageanalytics"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -13,10 +15,17 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// joinSwapTableSetting lets the planner swap join sides. ClickHouse versions before it reject the
+// name as an unknown setting, so it is sent only when system.settings lists it.
+const joinSwapTableSetting = "query_plan_join_swap_table"
+
 // usageAnalyticsRepository implements usageanalytics.Repository on meter_usage.
 type usageAnalyticsRepository struct {
 	store  *clickhouse.ClickHouseStore
 	logger *logger.Logger
+
+	mu                sync.Mutex
+	serverHasJoinSwap *bool // nil until read from the server
 }
 
 func NewUsageAnalyticsRepository(store *clickhouse.ClickHouseStore, logger *logger.Logger) usageanalytics.Repository {
@@ -40,6 +49,17 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 		"deduplicate":  params.Query.Deduplicate,
 	})
 	defer FinishSpan(span)
+
+	// Pin the join order for every query below: the planner underestimates one customer's rows and
+	// would swap meter_usage into the hash table, hashing millions of events instead of a few hundred lines.
+	hasJoinSwap, err := r.hasJoinSwapSetting(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, err
+	}
+	if hasJoinSwap {
+		ctx = clickhouse_go.Context(ctx, clickhouse_go.WithSettings(clickhouse_go.Settings{joinSwapTableSetting: "false"}))
+	}
 
 	result, err := r.run(ctx, params)
 	if err != nil {
@@ -70,6 +90,24 @@ func (r *usageAnalyticsRepository) GetBreakdown(ctx context.Context, params *usa
 
 	SetSpanSuccess(span)
 	return result, nil
+}
+
+// hasJoinSwapSetting reports whether the server knows joinSwapTableSetting, reading it once.
+func (r *usageAnalyticsRepository) hasJoinSwapSetting(ctx context.Context) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.serverHasJoinSwap != nil {
+		return *r.serverHasJoinSwap, nil
+	}
+	var count uint64
+	if err := r.store.GetConn().QueryRow(ctx, "SELECT count() FROM system.settings WHERE name = ?", joinSwapTableSetting).Scan(&count); err != nil {
+		return false, ierr.WithError(err).
+			WithHint("Failed to read ClickHouse settings").
+			Mark(ierr.ErrDatabase)
+	}
+	has := count > 0
+	r.serverHasJoinSwap = &has
+	return has, nil
 }
 
 func (r *usageAnalyticsRepository) run(ctx context.Context, params *usageanalytics.QueryParams) (*usageanalytics.Result, error) {

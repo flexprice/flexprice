@@ -200,6 +200,14 @@ type ListMeta struct {
 	TotalCount   int `json:"total_count"`
 }
 
+// MoyasarWebhook represents a Moyasar webhook endpoint
+type MoyasarWebhook struct {
+	ID         string `json:"id"`
+	URL        string `json:"url"`
+	Verified   bool   `json:"verified"`
+	VerifiedAt string `json:"verified_at,omitempty"`
+}
+
 // ErrorResponse represents a Moyasar API error response
 type ErrorResponse struct {
 	Type    string            `json:"type"`

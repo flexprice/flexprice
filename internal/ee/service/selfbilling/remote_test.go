@@ -71,10 +71,12 @@ type fakeCloud struct {
 	fxRates    []map[string]any          // QueryFXRates items
 
 	created       []string
+	createBodies  []map[string]any // CreateCustomer request bodies
 	rekeyedTo     []string
 	updates       []map[string]any // UpdateCustomer request bodies
 	subscriptions []map[string]any // CreateSubscription request bodies
 	modifications []map[string]any // ExecuteSubscriptionModify request bodies
+	subUpdates    []map[string]any // UpdateSubscription request bodies, with the subscription id under "id"
 	cancelled     []string
 	subCancels    []map[string]any // CancelSubscription request bodies, with the subscription id under "id"
 	voided        []string         // VoidInvoice ids
@@ -258,6 +260,7 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 			ext := body["external_id"].(string)
 			f.byExtID[ext] = "cust_" + ext
 			f.created = append(f.created, ext)
+			f.createBodies = append(f.createBodies, body)
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": "cust_" + ext, "external_id": ext})
 
@@ -353,6 +356,32 @@ func (f *fakeCloud) handler(t *testing.T) http.Handler {
 			}
 			_ = json.NewEncoder(w).Encode(created)
 
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, pathSubscriptions+"/"):
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			id := strings.TrimPrefix(r.URL.Path, pathSubscriptions+"/")
+			body["id"] = id
+			f.subUpdates = append(f.subUpdates, body)
+			// Return an expanded plan entitlement with a reporting unit to confirm go-sdk decodes it cleanly.
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id":                  id,
+				"subscription_status": body["status"],
+				"plan": map[string]any{
+					"id": "plan_1",
+					"entitlements": []map[string]any{{
+						"id": "ent_1",
+						"feature": map[string]any{
+							"id": "feat_1",
+							"reporting_unit": map[string]any{
+								"unit_singular":   "second",
+								"unit_plural":     "seconds",
+								"conversion_rate": "0.001",
+							},
+						},
+					}},
+				},
+			})
+
 		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, pathSubscriptions+"/") && strings.HasSuffix(r.URL.Path, "/cancel"):
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -446,6 +475,9 @@ func TestEnsureCustomer(t *testing.T) {
 			require.NoError(t, c.EnsureCustomer(context.Background(), in), "second call must be a no-op")
 
 			assert.Equal(t, tt.wantCreated, f.created, "never duplicate; create at most once")
+			for _, body := range f.createBodies {
+				assert.Equal(t, "usd", body["billing_currency"], "self-serve customers are billed in USD")
+			}
 			assert.Equal(t, tt.wantRenamed, f.rekeyedTo, "rename at most once")
 			assert.Equal(t, tt.wantFinal, f.byExtID)
 		})
@@ -1190,4 +1222,62 @@ func TestRemoteClient_USDRatesMapsCloudErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, ierr.IsHTTPClient(err), "got %v", err)
 	assert.True(t, isRemoteFailure(err))
+}
+
+func TestRemoteClient_ActivateTrial(t *testing.T) {
+	t.Run("ends_trial_and_sets_subscription_active", func(t *testing.T) {
+		f := newFakeCloud(map[string]string{})
+		// Real Flexprice Cloud leaves allow_incomplete trials in incomplete after immediate trial end when no card is on file.
+		f.modify = &cannedResponse{http.StatusOK, `{"changed_resources":{"subscriptions":[{"id":"sub_1","subscription_status":"incomplete"}]}}`}
+		c := newTestRemoteClient(t, f)
+
+		err := c.ActivateTrial(context.Background(), "sub_1")
+		require.NoError(t, err)
+		require.Len(t, f.modifications, 1)
+		assert.Equal(t, "trial_end", f.modifications[0]["type"])
+		assert.Nil(t, f.modifications[0]["checkout"])
+		params, ok := f.modifications[0]["trial_end_params"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "immediate", params["action"])
+
+		require.Len(t, f.subUpdates, 1)
+		assert.Equal(t, "sub_1", f.subUpdates[0]["id"])
+		assert.Equal(t, "active", f.subUpdates[0]["status"])
+	})
+
+	t.Run("modify_failure_skips_status_update", func(t *testing.T) {
+		f := newFakeCloud(map[string]string{})
+		f.modify = &cannedResponse{http.StatusInternalServerError, `{"code":"internal_error","message":"boom","http_status_code":500}`}
+		c := newTestRemoteClient(t, f)
+
+		err := c.ActivateTrial(context.Background(), "sub_1")
+		require.Error(t, err)
+		assert.True(t, ierr.IsHTTPClient(err), "got %v", err)
+		assert.Empty(t, f.subUpdates)
+	})
+
+	t.Run("status_update_failure_is_returned", func(t *testing.T) {
+		f := newFakeCloud(map[string]string{})
+		f.modify = &cannedResponse{http.StatusOK, `{"changed_resources":{"subscriptions":[{"id":"sub_1","subscription_status":"incomplete"}]}}`}
+		f.failPaths[pathSubscriptions+"/sub_1"] = cannedResponse{http.StatusInternalServerError, `{"code":"internal_error","message":"boom","http_status_code":500}`}
+		c := newTestRemoteClient(t, f)
+
+		err := c.ActivateTrial(context.Background(), "sub_1")
+		require.Error(t, err)
+		assert.True(t, ierr.IsHTTPClient(err), "got %v", err)
+		assert.Len(t, f.modifications, 1)
+	})
+}
+
+func TestRemoteClient_CancelSubscription(t *testing.T) {
+	f := newFakeCloud(map[string]string{})
+	c := newTestRemoteClient(t, f)
+
+	err := c.CancelSubscription(context.Background(), "sub_1", "admin_suspended")
+	require.NoError(t, err)
+	require.Len(t, f.subCancels, 1)
+	assert.Equal(t, "sub_1", f.subCancels[0]["id"])
+	assert.Equal(t, "immediate", f.subCancels[0]["cancellation_type"])
+	assert.Equal(t, "skip", f.subCancels[0]["cancel_immediately_invoice_policy"])
+	assert.Equal(t, "admin_suspended", f.subCancels[0]["reason"])
 }

@@ -159,6 +159,13 @@ func TestLinesCTEPricesEachCustomerOnce(t *testing.T) {
 	t.Fatal("line_customer_ids not bound")
 }
 
+// The driver renders top-level []byte as String.
+func TestLinesCTEBindsPrimaryAsArray(t *testing.T) {
+	built := buildBreakdownSQL(&usageanalytics.QueryParams{TenantID: "t", EnvironmentID: "e", Query: testQuery(nil),
+		Lines: []usageanalytics.LineWindow{testLine("li_1", "m_tokens", oct1, nov1, "0.002")}})
+	require.Equal(t, []int64{1}, boundArg(t, built, "line_primary"))
+}
+
 func TestBuildPointsSQL_Invariants(t *testing.T) {
 	ist, err := time.LoadLocation("Asia/Kolkata")
 	require.NoError(t, err)

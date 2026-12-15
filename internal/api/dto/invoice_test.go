@@ -3,6 +3,7 @@ package dto
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
@@ -301,4 +302,74 @@ func TestInvoiceResponse_ExposesFxConversionAndLineOriginals(t *testing.T) {
 	require.NoError(t, err)
 	sp := string(rawp)
 	assert.NotContains(t, sp, `"fx_conversion"`)
+}
+
+func TestCreateInvoiceRequest_ValidateIssueDate(t *testing.T) {
+	tests := []struct {
+		name      string
+		issueDate *time.Time
+		wantErr   bool
+	}{
+		{name: "unset", issueDate: nil},
+		{name: "past", issueDate: lo.ToPtr(time.Now().AddDate(0, 0, -10))},
+		{name: "future", issueDate: lo.ToPtr(time.Now().AddDate(0, 0, 1)), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := CreateInvoiceRequest{
+				CustomerID:  "cust_1",
+				InvoiceType: types.InvoiceTypeOneOff,
+				Currency:    "usd",
+				AmountDue:   decimal.NewFromInt(10),
+				Subtotal:    decimal.NewFromInt(10),
+				Total:       decimal.NewFromInt(10),
+				IssueDate:   tt.issueDate,
+				LineItems:   []CreateInvoiceLineItemRequest{{Amount: decimal.NewFromInt(10), Quantity: decimal.NewFromInt(1)}},
+			}
+			err := req.Validate()
+			if tt.wantErr {
+				require.ErrorContains(t, err, "issue_date cannot be in the future")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCreateInvoiceRequest_ValidateBillingReason(t *testing.T) {
+	start := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name        string
+		invoiceType types.InvoiceType
+		reason      types.InvoiceBillingReason
+		wantErr     bool
+	}{
+		{name: "subscription without reason", invoiceType: types.InvoiceTypeSubscription, wantErr: true},
+		{name: "subscription create", invoiceType: types.InvoiceTypeSubscription, reason: types.InvoiceBillingReasonSubscriptionCreate},
+		{name: "subscription cycle", invoiceType: types.InvoiceTypeSubscription, reason: types.InvoiceBillingReasonSubscriptionCycle},
+		{name: "one-off without reason", invoiceType: types.InvoiceTypeOneOff},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := CreateInvoiceRequest{
+				CustomerID:    "cust_1",
+				InvoiceType:   tt.invoiceType,
+				BillingReason: tt.reason,
+				Currency:      "usd",
+			}
+			if tt.invoiceType == types.InvoiceTypeSubscription {
+				req.SubscriptionID = lo.ToPtr("subs_1")
+				req.BillingPeriod = lo.ToPtr(string(types.BILLING_PERIOD_QUARTER))
+				req.PeriodStart = &start
+				req.PeriodEnd = &end
+			}
+			err := req.Validate()
+			if tt.wantErr {
+				require.ErrorContains(t, err, "billing_reason is required for subscription invoice")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }

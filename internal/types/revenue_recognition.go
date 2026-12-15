@@ -1,6 +1,9 @@
 package types
 
-import "github.com/shopspring/decimal"
+import (
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/shopspring/decimal"
+)
 
 // AmortizationMethod weights the days of a revenue schedule segment.
 type AmortizationMethod string
@@ -125,6 +128,25 @@ const (
 	JournalDirectionDebit  JournalDirection = "debit"
 	JournalDirectionCredit JournalDirection = "credit"
 )
+
+type JournalEntryStatus string
+
+const (
+	JournalEntryStatusPreview   JournalEntryStatus = "preview"
+	JournalEntryStatusDraft     JournalEntryStatus = "draft"
+	JournalEntryStatusFinalized JournalEntryStatus = "finalized"
+)
+
+func (s JournalEntryStatus) Validate() error {
+	switch s {
+	case JournalEntryStatusPreview, JournalEntryStatusDraft, JournalEntryStatusFinalized:
+		return nil
+	default:
+		return ierr.NewError("invalid journal entry status").
+			WithHint("entry_status must be one of preview, draft, or finalized").
+			Mark(ierr.ErrValidation)
+	}
+}
 
 type JournalEventType string
 

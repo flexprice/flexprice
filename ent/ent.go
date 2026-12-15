@@ -37,6 +37,8 @@ import (
 	"github.com/flexprice/flexprice/ent/creditnote"
 	"github.com/flexprice/flexprice/ent/creditnotelineitem"
 	"github.com/flexprice/flexprice/ent/customer"
+	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
+	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
 	"github.com/flexprice/flexprice/ent/emaillog"
 	"github.com/flexprice/flexprice/ent/entitlement"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
@@ -50,11 +52,14 @@ import (
 	"github.com/flexprice/flexprice/ent/incomingwebhookevent"
 	"github.com/flexprice/flexprice/ent/invoice"
 	"github.com/flexprice/flexprice/ent/invoicelineitem"
+	"github.com/flexprice/flexprice/ent/invoicereminder"
 	"github.com/flexprice/flexprice/ent/invoicesequence"
 	"github.com/flexprice/flexprice/ent/journalentry"
 	"github.com/flexprice/flexprice/ent/journalline"
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
+	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -170,6 +175,8 @@ func checkColumn(t, c string) error {
 			creditnote.Table:                       creditnote.ValidColumn,
 			creditnotelineitem.Table:               creditnotelineitem.ValidColumn,
 			customer.Table:                         customer.ValidColumn,
+			customerdeletioncategory.Table:         customerdeletioncategory.ValidColumn,
+			customerdeletionrequest.Table:          customerdeletionrequest.ValidColumn,
 			emaillog.Table:                         emaillog.ValidColumn,
 			entitlement.Table:                      entitlement.ValidColumn,
 			entitlementgrant.Table:                 entitlementgrant.ValidColumn,
@@ -183,11 +190,14 @@ func checkColumn(t, c string) error {
 			incomingwebhookevent.Table:             incomingwebhookevent.ValidColumn,
 			invoice.Table:                          invoice.ValidColumn,
 			invoicelineitem.Table:                  invoicelineitem.ValidColumn,
+			invoicereminder.Table:                  invoicereminder.ValidColumn,
 			invoicesequence.Table:                  invoicesequence.ValidColumn,
 			journalentry.Table:                     journalentry.ValidColumn,
 			journalline.Table:                      journalline.ValidColumn,
 			meter.Table:                            meter.ValidColumn,
 			meterusagecheckpoint.Table:             meterusagecheckpoint.ValidColumn,
+			meterusagecheckpointwatermark.Table:    meterusagecheckpointwatermark.ValidColumn,
+			meterusagedailyrollup.Table:            meterusagedailyrollup.ValidColumn,
 			payment.Table:                          payment.ValidColumn,
 			paymentattempt.Table:                   paymentattempt.ValidColumn,
 			paymentmethod.Table:                    paymentmethod.ValidColumn,

@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -88,5 +90,27 @@ func TestK8sStore_ReadMissingSecretErrors(t *testing.T) {
 	store := &k8sStore{client: fake.NewSimpleClientset()}
 	if _, _, err := store.Read(context.Background(), "flexprice", "absent", "api-key"); err == nil {
 		t.Fatal("expected an error when the Secret does not exist")
+	}
+}
+
+func TestFileStore_RoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys", "e2eprobe-bootstrap.json")
+	store := NewFileStore(path)
+	ctx := context.Background()
+	if key, id, err := store.Read(ctx, "", "", ""); err != nil || key != "" || id != "" {
+		t.Fatalf("a missing file is an empty store, got %q %q %v", key, id, err)
+	}
+	if err := store.Write(ctx, "", "", "", &Credentials{apiKey: "sk_file", secretID: "secret_9"}); err != nil {
+		t.Fatal(err)
+	}
+	key, id, err := store.Read(ctx, "", "", "")
+	if err != nil || key != "sk_file" || id != "secret_9" {
+		t.Fatalf("read back = %q %q %v", key, id, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the key file must be private to the user, got %v %v", info, err)
+	}
+	if NewFileStore("") != nil {
+		t.Fatal("an empty path is no store")
 	}
 }

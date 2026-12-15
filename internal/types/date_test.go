@@ -2891,7 +2891,7 @@ func TestNextBillingDate_FirstPeriodBounds(t *testing.T) {
 			for unit := 1; unit <= 3; unit++ {
 				for day := 0; day < 730; day += 5 {
 					start := time.Date(2024, 1, 1, 10, 37, 0, 0, loc).AddDate(0, 0, day).UTC()
-					onePeriodLater := addMonthsClamped(start.In(loc), unit*monthsPerPeriod(period))
+					onePeriodLater := AddMonthsClamped(start.In(loc), unit*MonthsPerPeriod(period))
 					anchors := []time.Time{CalculateCalendarBillingAnchor(start, period, tz)}
 					for _, offset := range anchorOffsetsDays {
 						if anchor := AdvanceDays(start, offset, tz); !anchor.After(onePeriodLater) {
@@ -3167,4 +3167,14 @@ func TestBillingPeriodsIn(t *testing.T) {
 			require.Equal(t, tt.want, BillingPeriodsIn(tt.grid, tt.start, tt.end))
 		})
 	}
+}
+
+func TestCalendarDaysBetween(t *testing.T) {
+	late := time.Date(2026, 11, 20, 23, 59, 0, 0, time.UTC)
+	early := time.Date(2026, 11, 21, 0, 1, 0, 0, time.UTC)
+	require.Equal(t, 1, CalendarDaysBetween(late, early), "two minutes apart across midnight is one calendar day")
+	require.Equal(t, -1, CalendarDaysBetween(early, late))
+	require.Equal(t, 0, CalendarDaysBetween(early, early.Add(20*time.Hour)))
+	ist := time.FixedZone("IST", 5*3600+1800)
+	require.Equal(t, 0, CalendarDaysBetween(time.Date(2026, 11, 20, 10, 0, 0, 0, ist), late), "days are counted in UTC")
 }

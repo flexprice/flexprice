@@ -29,3 +29,10 @@ func TestServerConfigGetShutdownTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestTrimNonEmpty(t *testing.T) {
+	got := trimNonEmpty([]string{" 10.0.0.0/16", "10.1.0.0/16 ", "", " "})
+	if len(got) != 2 || got[0] != "10.0.0.0/16" || got[1] != "10.1.0.0/16" {
+		t.Fatalf("trimNonEmpty() = %q", got)
+	}
+}

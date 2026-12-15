@@ -97,3 +97,54 @@ func TestUpstreamBodyNotReturned(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveInvoiceCurrency(t *testing.T) {
+	const currencies = `{"currencies":[
+		{"currency_id":"zc_inr","currency_code":"INR","is_base_currency":true,"exchange_rate":0},
+		{"currency_id":"zc_usd","currency_code":"USD","is_base_currency":false,"exchange_rate":85.5}
+	]}`
+	tests := []struct {
+		name           string
+		currency       string
+		wantCurrencyID string
+		wantRate       float64
+		wantErr        bool
+	}{
+		{name: "USD invoice for an INR-base org", currency: "usd", wantCurrencyID: "zc_usd", wantRate: 85.5},
+		{name: "base currency invoice", currency: "INR", wantCurrencyID: "zc_inr", wantRate: 1},
+		{name: "currency not enabled in Zoho", currency: "EUR", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "/books/v3/settings/currencies", r.URL.Path)
+				_, _ = w.Write([]byte(currencies))
+			}))
+			defer srv.Close()
+
+			origTransport := http.DefaultTransport
+			http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				r = r.Clone(r.Context())
+				r.URL.Scheme = "http"
+				r.URL.Host = strings.TrimPrefix(srv.URL, "http://")
+				return origTransport.RoundTrip(r)
+			})
+			t.Cleanup(func() { http.DefaultTransport = origTransport })
+
+			c, _, ctx := newClient(t, &types.ZohoBooksConnectionMetadata{
+				AccessToken:          "tok",
+				AccessTokenExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+				APIDomain:            "https://www.zohoapis.in",
+				OrganizationID:       "org",
+			})
+			currencyID, rate, err := c.ResolveInvoiceCurrency(ctx, tt.currency)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCurrencyID, currencyID)
+			assert.Equal(t, tt.wantRate, rate)
+		})
+	}
+}

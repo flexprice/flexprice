@@ -30,9 +30,8 @@ func NewPaddleInvoicePullSyncActivities(
 	}
 }
 
-// FetchAndTriggerPaddleInvoicePullSyncActivity fetches all finalized+unpaid invoices for
-// tenant/env pairs with an active Paddle connection and triggers a
-// PaddleInvoicePullSyncWorkflow for each.
+// FetchAndTriggerPaddleInvoicePullSyncActivity triggers a PaddleInvoicePullSyncWorkflow
+// for each finalized+unpaid invoice synced to an active Paddle connection.
 func (a *PaddleInvoicePullSyncActivities) FetchAndTriggerPaddleInvoicePullSyncActivity(
 	ctx context.Context,
 ) (*cronModels.PaddleInvoicePullSyncCronResult, error) {

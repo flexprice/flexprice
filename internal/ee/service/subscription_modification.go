@@ -864,7 +864,8 @@ func (s *subscriptionModificationService) createInheritedSubscription(ctx contex
 		ProrationBehavior:      parent.ProrationBehavior,
 		ParentSubscriptionID:   &parent.ID,
 		SubscriptionType:       types.SubscriptionTypeInherited,
-		PaymentTerms:           parent.PaymentTerms,
+		PaymentTermsType:       parent.PaymentTermsType,
+		PaymentTermsDays:       parent.PaymentTermsDays,
 		EnableTrueUp:           parent.EnableTrueUp,
 		BaseModel:              types.GetDefaultBaseModel(ctx),
 	}
@@ -907,6 +908,7 @@ func (s *subscriptionModificationService) publishSystemEvent(ctx context.Context
 	if err := s.serviceParams.WebhookPublisher.PublishWebhook(ctx, webhookEvent); err != nil {
 		s.serviceParams.Logger.Error(ctx, "failed to publish webhook event", "event_name", webhookEvent.EventName, "error", err)
 	}
+	NewUsageRollupService(s.serviceParams).ClearEligibility(ctx, UsageRollupSubscription, subscriptionID)
 }
 
 // ─────────────────────────────────────────────

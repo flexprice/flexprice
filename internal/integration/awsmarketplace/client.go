@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsConfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/marketplacemetering"
@@ -72,8 +73,9 @@ type Client interface {
 }
 
 type client struct {
-	cfg    config.AWSMarketplaceConfig
-	logger *logger.Logger
+	cfg         config.AWSMarketplaceConfig
+	stsEndpoint string
+	logger      *logger.Logger
 }
 
 // NewClient builds a stateless AWS Marketplace client. cfg carries Flexprice's own AWS identity —
@@ -82,38 +84,54 @@ func NewClient(conf *config.Configuration, log *logger.Logger) Client {
 	return &client{cfg: conf.Marketplace.AWS, logger: log}
 }
 
-// AssumeRole obtains short-lived credentials for the tenant's IAM role. Flexprice's own configured
-// credentials (config: aws_marketplace.*) are the caller identity — sts:AssumeRole is an
-// authenticated API and the tenant's trust policy names this principal — and the tenant's role ARN
-// + external ID are the assume target. The role session name identifies this session in the
-// tenant's AWS CloudTrail.
-//
-// Everything is built explicitly: no LoadDefaultConfig, no ambient credential chain. The chain's
-// last step probes the EC2 instance-metadata endpoint, which is unreachable off EC2 and stalls for
-// seconds before failing — that must never be in the path of a user-facing connection request.
-//
-// On failure, AWS's own error is logged and returned in full apart from the role ARN and external ID,
-// which are stripped from its text (see redactSecrets) — the reason for the failure is what makes it
-// debuggable, the two secrets are not, and callers get the already-redacted error so no caller can
-// reintroduce them by logging it.
+func (c *client) baseAWSConfig(ctx context.Context) (aws.Config, error) {
+	if err := c.cfg.Validate(); err != nil {
+		return aws.Config{}, err
+	}
+
+	if c.cfg.ResolvedCredentialSource() == config.CredentialSourceAmbient {
+		awsCfg, err := awsConfig.LoadDefaultConfig(ctx, awsConfig.WithRegion(c.cfg.Region))
+		if err != nil {
+			return aws.Config{}, ierr.WithError(err).
+				WithHint("Failed to load ambient AWS credentials for AWS Marketplace.").
+				Mark(ierr.ErrSystem)
+		}
+		return awsCfg, nil
+	}
+
+	return aws.Config{
+		Region: c.cfg.Region,
+		Credentials: credentials.NewStaticCredentialsProvider(
+			c.cfg.AccessKeyID,
+			c.cfg.SecretAccessKey,
+			c.cfg.SessionToken,
+		),
+	}, nil
+}
+
+// AssumeRole obtains short-lived credentials for the tenant's IAM role using Flexprice's configured
+// caller identity (static keys by default, or ambient AWS default chain when credential_source=ambient).
+// On failure, the role ARN and external ID are redacted from AWS's error before logging or returning.
 func (c *client) AssumeRole(ctx context.Context, roleArn, externalID string, duration time.Duration) (aws.Credentials, error) {
 	if roleArn == "" || externalID == "" {
 		return aws.Credentials{}, ierr.NewError("role_arn and external_id are required").
 			WithHint("AWS Marketplace connection requires both role_arn and external_id").
 			Mark(ierr.ErrValidation)
 	}
-	if c.cfg.AccessKeyID == "" || c.cfg.SecretAccessKey == "" || c.cfg.Region == "" {
-		return aws.Credentials{}, ierr.NewError("aws marketplace credentials are not configured").
-			WithHint("Flexprice's own AWS credentials are missing. Set marketplace.aws.region, marketplace.aws.access_key_id and marketplace.aws.secret_access_key.").
-			Mark(ierr.ErrSystem)
+
+	baseCfg, err := c.baseAWSConfig(ctx)
+	if err != nil {
+		return aws.Credentials{}, err
 	}
 
-	stsClient := sts.NewFromConfig(aws.Config{
-		Region: c.cfg.Region,
-		Credentials: credentials.NewStaticCredentialsProvider(
-			c.cfg.AccessKeyID, c.cfg.SecretAccessKey, c.cfg.SessionToken,
-		),
-	})
+	var stsOpts []func(*sts.Options)
+	if c.stsEndpoint != "" {
+		stsOpts = append(stsOpts, func(o *sts.Options) {
+			o.BaseEndpoint = aws.String(c.stsEndpoint)
+		})
+	}
+
+	stsClient := sts.NewFromConfig(baseCfg, stsOpts...)
 	provider := stscreds.NewAssumeRoleProvider(stsClient, roleArn, func(o *stscreds.AssumeRoleOptions) {
 		o.ExternalID = &externalID
 		o.RoleSessionName = "flexprice-marketplace-metering"
@@ -125,6 +143,7 @@ func (c *client) AssumeRole(ctx context.Context, roleArn, externalID string, dur
 		reason := utils.RedactSecrets(err.Error(), roleArn, externalID)
 		c.logger.Error(ctx, "aws marketplace assume role failed",
 			"region", c.cfg.Region,
+			"credential_source", c.cfg.ResolvedCredentialSource(),
 			"role_session_name", "flexprice-marketplace-metering",
 			"duration", duration,
 			"error", reason)

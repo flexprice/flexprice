@@ -32,6 +32,12 @@ const (
 	resetLinkTTL  = 24 * time.Hour
 )
 
+// Limits on an emailed invite, which keeps going when the caller goes away.
+const (
+	emailInviteTimeout   = 30 * time.Second
+	inviteCleanupTimeout = 10 * time.Second
+)
+
 type UserService interface {
 	GetUserInfo(ctx context.Context) (*dto.UserResponse, error)
 	CreateUser(ctx context.Context, req *dto.CreateUserRequest) (*dto.CreateUserResponse, error)
@@ -523,6 +529,13 @@ func (s *userService) InviteUser(ctx context.Context, req *dto.CreateUserRequest
 	if err != nil && !ierr.IsNotFound(err) {
 		return nil, nil, err
 	}
+	sender := s.inviteSender(req.RedirectTo)
+	if existingUser != nil && sender != nil {
+		if err := s.resendInvite(ctx, sender, existingUser, req.RedirectTo); err != nil {
+			return nil, nil, err
+		}
+		return existingUser, lo.ToPtr(""), nil
+	}
 	if existingUser != nil {
 		return nil, nil, ierr.NewError("email already in use").
 			WithHint("A user with this email already exists in this tenant").
@@ -564,10 +577,18 @@ func (s *userService) InviteUser(ctx context.Context, req *dto.CreateUserRequest
 			Mark(ierr.ErrValidation)
 	}
 
-	provider := authProvider.NewProvider(s.cfg)
-	inviteResp, err := provider.UserInvite(ctx, authProvider.UserInviteRequest{
-		Email: req.Email,
-	})
+	provider := s.provider()
+	inviteReq := authProvider.UserInviteRequest{Email: req.Email}
+	if sender != nil {
+		// Once the provider holds an account, finish or undo the invite even if the caller goes away.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), emailInviteTimeout)
+		defer cancel()
+
+		inviteReq.EmailInvite = true
+		inviteReq.TenantName, inviteReq.InvitedBy = s.inviteEmailDetails(ctx, currentUserID)
+	}
+	inviteResp, err := provider.UserInvite(ctx, inviteReq)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -599,10 +620,103 @@ func (s *userService) InviteUser(ctx context.Context, req *dto.CreateUserRequest
 	if err := newUser.Validate(); err != nil {
 		return nil, nil, err
 	}
+	if sender != nil {
+		if err := s.saveAndEmailInvite(ctx, provider, sender, newUser, req.RedirectTo); err != nil {
+			return nil, nil, err
+		}
+		return newUser, &password, nil
+	}
 	if err := s.userRepo.Create(ctx, newUser); err != nil {
 		return nil, nil, err
 	}
 	return newUser, &password, nil
+}
+
+// provider returns the configured auth provider; tests replace it through newProvider.
+func (s *userService) provider() authProvider.Provider {
+	if s.newProvider != nil {
+		return s.newProvider(s.cfg)
+	}
+	return authProvider.NewProvider(s.cfg)
+}
+
+// inviteSender returns the provider that emails invites when the dashboard asked for one, else nil.
+func (s *userService) inviteSender(redirectTo string) authProvider.InviteSender {
+	if redirectTo == "" || s.cfg == nil {
+		return nil
+	}
+	sender, _ := s.provider().(authProvider.InviteSender)
+	return sender
+}
+
+// inviteEmailDetails returns the workspace name and the inviter's email for the invite email; either is empty when unknown.
+func (s *userService) inviteEmailDetails(ctx context.Context, inviterID string) (string, string) {
+	tenantName := ""
+	if t, err := s.tenantRepo.GetByID(ctx, types.GetTenantID(ctx)); err == nil {
+		tenantName = t.Name
+	}
+
+	invitedBy := ""
+	if inviter, err := s.userRepo.GetByID(ctx, inviterID); err == nil {
+		invitedBy = inviter.Email
+	}
+	return tenantName, invitedBy
+}
+
+// resendInvite emails a fresh invite link to a member who has not joined yet.
+func (s *userService) resendInvite(ctx context.Context, sender authProvider.InviteSender, member *user.User, redirectTo string) error {
+	joined, err := sender.EmailConfirmed(ctx, member.ID)
+	// No provider account means the member signs in another way (SSO), so there is no invite to re-send.
+	if ierr.IsNotFound(err) {
+		return ierr.NewError("user already joined").
+			WithHintf("%s is already a member of this workspace.", member.Email).
+			WithReportableDetails(map[string]interface{}{"email": member.Email}).
+			Mark(ierr.ErrAlreadyExists)
+	}
+	if err != nil {
+		return err
+	}
+	if joined {
+		return ierr.NewError("user already joined").
+			WithHintf("%s is already a member of this workspace. They can reset their password from the sign-in page.", member.Email).
+			WithReportableDetails(map[string]interface{}{"email": member.Email}).
+			Mark(ierr.ErrAlreadyExists)
+	}
+	return sender.SendInvite(ctx, member.Email, redirectTo)
+}
+
+// saveAndEmailInvite saves the member and emails the invite together, removing the provider's account if either fails.
+func (s *userService) saveAndEmailInvite(ctx context.Context, provider authProvider.Provider, sender authProvider.InviteSender, member *user.User, redirectTo string) error {
+	sent := false
+	err := s.db.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.userRepo.Create(txCtx, member); err != nil {
+			return err
+		}
+		if err := sender.SendInvite(txCtx, member.Email, redirectTo); err != nil {
+			return err
+		}
+		sent = true
+		return nil
+	})
+	if err == nil {
+		return nil
+	}
+
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inviteCleanupTimeout)
+	defer cancel()
+	// Only the commit failed, and it may still have landed: a saved member keeps its account.
+	if sent {
+		if _, getErr := s.userRepo.GetByID(types.WithForceWriter(cleanupCtx), member.ID); getErr == nil {
+			return nil
+		}
+	}
+	if removeErr := provider.RemoveUser(cleanupCtx, member.ID); removeErr != nil {
+		s.logger.Error(ctx, "failed to remove the invited user from the auth provider",
+			"error", removeErr,
+			"user_id", member.ID,
+		)
+	}
+	return err
 }
 
 // CreatePasswordLink makes a one-time link that lets a team member set their

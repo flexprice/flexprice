@@ -8,6 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clock"
 
+	"github.com/sourcegraph/conc/pool"
 	"go.temporal.io/api/serviceerror"
 
 	"github.com/flexprice/flexprice/internal/cache"
@@ -55,42 +56,49 @@ func (s *meterUsageTrackingService) runMeterUsagePostInsertSideEffects(ctx conte
 	}
 }
 
-// runBulkMeterUsagePostInsertSideEffects is the batch-mode sibling of runMeterUsagePostInsertSideEffects.
-// It fans out scheduleUsageAlertWorkflow once per unique external_customer_id in the successfully-inserted event set.
+// runBulkMeterUsagePostInsertSideEffects runs the single-event side effects once per
+// unique external_customer_id, from that customer's earliest event.
 func (s *meterUsageTrackingService) runBulkMeterUsagePostInsertSideEffects(ctx context.Context, insertedEvents []*events.Event) {
-	// NOTE: we're only running the usage alert workflow for now, so this check is for early return
-	if !s.Config.UsageAlerts.Enabled || len(insertedEvents) == 0 {
-		return
-	}
-
-	seen := make(map[string]struct{}, len(insertedEvents))
+	earliest := make(map[string]*events.Event, len(insertedEvents))
+	order := make([]string, 0, len(insertedEvents))
 	for _, evt := range insertedEvents {
 		if evt == nil || evt.ExternalCustomerID == "" {
 			continue
 		}
-		if _, ok := seen[evt.ExternalCustomerID]; ok {
-			continue
+		current, ok := earliest[evt.ExternalCustomerID]
+		if !ok {
+			order = append(order, evt.ExternalCustomerID)
 		}
-		seen[evt.ExternalCustomerID] = struct{}{}
-
-		cust, err := s.CustomerRepo.GetByLookupKey(ctx, evt.ExternalCustomerID)
-		if err != nil {
-			if ierr.IsNotFound(err) {
-				continue
-			}
-			s.Logger.Error(ctx, "failed to resolve customer after bulk meter usage insert",
-				"error", err,
-				"external_customer_id", evt.ExternalCustomerID,
-			)
-			continue
+		if !ok || evt.Timestamp.Before(current.Timestamp) {
+			earliest[evt.ExternalCustomerID] = evt
 		}
-		if cust == nil {
-			continue
-		}
-
-		s.scheduleUsageAlertWorkflow(ctx, cust)
 	}
+
+	// Own deadline each; batch ctx may expire.
+	detached := context.WithoutCancel(ctx)
+	p := pool.New().WithMaxGoroutines(bulkPostInsertConcurrency)
+	for _, externalCustomerID := range order {
+		event := earliest[externalCustomerID]
+		p.Go(func() {
+			customerCtx, cancel := context.WithTimeout(detached, bulkPostInsertCustomerTimeout)
+			defer cancel()
+			s.runMeterUsagePostInsertSideEffects(customerCtx, event, nil)
+		})
+	}
+	p.Wait()
 }
+
+const (
+	bulkPostInsertConcurrency = 10
+	// Covers the 30s onboarding wait.
+	bulkPostInsertCustomerTimeout = 45 * time.Second
+)
+
+// Throttle TTL when delay is non-positive.
+const defaultUsageAlertThrottleTTL = time.Minute
+
+// Overridable in tests.
+var usageAlertTemporalService = temporalservice.GetGlobalTemporalService
 
 // scheduleUsageAlertWorkflow starts a debounced per-customer workflow. WorkflowID
 // is stable per (tenant, env, customer); WorkflowExecutionAlreadyStarted is the
@@ -109,7 +117,7 @@ func (s *meterUsageTrackingService) scheduleUsageAlertWorkflow(ctx context.Conte
 		return
 	}
 
-	temporalSvc := temporalservice.GetGlobalTemporalService()
+	temporalSvc := usageAlertTemporalService()
 	if temporalSvc == nil {
 		s.Logger.Debug(ctx, "temporal service not available, skipping usage alert workflow",
 			"customer_id", cust.ID,
@@ -119,10 +127,15 @@ func (s *meterUsageTrackingService) scheduleUsageAlertWorkflow(ctx context.Conte
 
 	delay, staleAfter := s.effectiveUsageAlertTiming(ctx)
 
+	throttleTTL := delay
+	if throttleTTL <= 0 {
+		throttleTTL = defaultUsageAlertThrottleTTL
+	}
+
 	var throttleLock cache.Lock
 	if s.Locker != nil {
 		throttleKey := cache.GenerateKey(ctx, cache.PrefixUsageAlertSchedule, cust.ID)
-		lock, err := s.Locker.AcquireLock(ctx, throttleKey, delay)
+		lock, err := s.Locker.AcquireLock(ctx, throttleKey, throttleTTL)
 		if err != nil {
 			// Fail open: a duplicate StartWorkflow is absorbed by AlreadyStarted.
 			s.Logger.Error(ctx, "failed to acquire usage alert schedule lock, scheduling anyway", "error", err, "customer_id", cust.ID)
@@ -136,12 +149,8 @@ func (s *meterUsageTrackingService) scheduleUsageAlertWorkflow(ctx context.Conte
 	// Per-tenant gate: settings can turn any alert type off independently of the deployment-level config.
 	walletEnabled, spendEnabled, entitlementEnabled := s.effectiveUsageAlertFlags(ctx)
 	if !walletEnabled && !spendEnabled && !entitlementEnabled {
-		if throttleLock != nil {
-			if releaseErr := throttleLock.Release(ctx); releaseErr != nil {
-				s.Logger.Error(ctx, "failed to release usage alert schedule lock", "error", releaseErr, "customer_id", cust.ID)
-			}
-		}
-		s.Logger.Debug(ctx, "usage alerts disabled for tenant, skipping workflow", "customer_id", cust.ID)
+		// Keep throttle lock; expires via TTL.
+		s.Logger.Debug(ctx, "usage alerts disabled by tenant settings, skipping", "customer_id", cust.ID)
 		return
 	}
 

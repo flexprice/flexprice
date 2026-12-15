@@ -37,9 +37,9 @@ func NewClickHouseStore(config *config.Configuration, tracingService *tracing.Se
 // have a feel for the cost at scale.
 func (s *ClickHouseStore) GetConn() driver.Conn {
 	if s.tracing != nil && s.tracing.IsStorageSpansEnabled() {
-		return &tracedConn{Conn: s.conn, tracing: s.tracing}
+		return &retryConn{Conn: &tracedConn{Conn: s.conn, tracing: s.tracing}}
 	}
-	return s.conn
+	return &retryConn{Conn: s.conn}
 }
 
 // Original connection accessor if needed

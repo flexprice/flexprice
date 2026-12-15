@@ -17,6 +17,7 @@ import (
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	journalsvc "github.com/flexprice/flexprice/internal/ee/service/journal"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
+	revrecsvc "github.com/flexprice/flexprice/internal/ee/service/revrec"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	accountingPeriodRepo "github.com/flexprice/flexprice/internal/repository/accountingperiod"
@@ -53,12 +54,17 @@ func TestReportsAtScale(t *testing.T) {
 	taxes := entRepo.NewTaxAppliedRepository(client, log, redis)
 	journals := journalRepo.NewRepository(client, log)
 	pobs := pobRepo.NewRepository(client, log)
-	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, entRepo.NewRevenueFactRepository(client, log))
-	journal := journalsvc.NewJournalService(client, journals, accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log)),
-		pobService, pobs, contractsvc.NewContractService(contracts), contracts, subs, entRepo.NewCustomerRepository(client, log, redis), invoices,
-		entRepo.NewCreditNoteRepository(client, log, redis), entRepo.NewPaymentRepository(client, log, redis), entRepo.NewRefundRepository(client, log),
-		taxes, entRepo.NewSettingsRepository(client, log, cache.NewInMemoryCache()))
-	reports := NewRevenueReportService(journals, journal, contracts)
+	settingsStore := entRepo.NewSettingsRepository(client, log, cache.NewInMemoryCache())
+	prices := entRepo.NewPriceRepository(client, log, redis)
+	pobService := pobsvc.NewPerformanceObligationService(pobs, contracts, subs, invoices, taxes, prices, settingsStore, journals)
+	periods := accountingperiodsvc.NewAccountingPeriodService(accountingPeriodRepo.NewRepository(client, log))
+	customers := entRepo.NewCustomerRepository(client, log, redis)
+	creditNotes := entRepo.NewCreditNoteRepository(client, log, redis)
+	journal := journalsvc.NewJournalService(journals, periods)
+	cRec := revrecsvc.NewContractRecognizer(contracts, pobs, pobService, periods, journals, subs, customers)
+	recService := revrecsvc.NewRevenueRecognitionService(client, journal, contractsvc.NewContractService(contracts), pobService, periods,
+		journals, contracts, pobs, invoices, creditNotes, taxes, subs, customers, settingsStore, nil)
+	reports := NewRevenueReportService(journals, recService, contracts, subs, invoices, nil)
 
 	n, err := contracts.Count(ctx, &contractRepo.Filter{QueryFilter: types.NewNoLimitQueryFilter()})
 	require.NoError(t, err)
@@ -136,7 +142,7 @@ func TestReportsAtScale(t *testing.T) {
 
 	t.Run("recognition is coherent with the seeded journal: a real run posts nothing", func(t *testing.T) {
 		for _, i := range []int{1, 7, n / 2, n} {
-			entries, err := journal.Recognize(ctx, journalsvc.RecognizeRequest{ContractID: fmt.Sprintf("bk_%d", i), AsOf: time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)})
+			entries, err := cRec.Recognize(ctx, fmt.Sprintf("bk_%d", i), time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC), revrecsvc.RecognizeOptions{})
 			require.NoError(t, err, "%+v", err)
 			require.Empty(t, entries, "bk_%d", i)
 		}
@@ -147,7 +153,7 @@ func TestReportsAtScale(t *testing.T) {
 		asOf := time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)
 		timed(fmt.Sprintf("%d dry runs (one per contract)", contractsTimed), func() {
 			for i := 1; i <= contractsTimed; i++ {
-				entries, err := journal.Recognize(ctx, journalsvc.RecognizeRequest{ContractID: fmt.Sprintf("bk_%d", i), AsOf: asOf, DryRun: true})
+				entries, err := cRec.Recognize(ctx, fmt.Sprintf("bk_%d", i), asOf, revrecsvc.RecognizeOptions{OpenMonth: true, ExcludeStatuses: []types.JournalEntryStatus{types.JournalEntryStatusPreview}})
 				require.NoError(t, err)
 				require.Len(t, entries, 2, "one October entry per POB: both are billed ahead")
 			}

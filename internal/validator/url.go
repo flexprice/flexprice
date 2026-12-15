@@ -25,6 +25,14 @@ func StubResolverForTest(t interface{ Cleanup(func()) }, ips ...net.IP) {
 	resolveHost = func(string) ([]net.IP, error) { return ips, nil }
 }
 
+// StubResolverFuncForTest is StubResolverForTest for tests that need
+// different answers per hostname.
+func StubResolverFuncForTest(t interface{ Cleanup(func()) }, resolve func(host string) ([]net.IP, error)) {
+	previous := resolveHost
+	t.Cleanup(func() { resolveHost = previous })
+	resolveHost = resolve
+}
+
 // dnsLookupTimeout bounds the resolution below. This runs on the request path,
 // so an unresponsive DNS server must not hold the goroutine for the resolver's
 // own default timeout.

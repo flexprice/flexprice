@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/auth"
+	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	domainEnvironment "github.com/flexprice/flexprice/internal/domain/environment"
 	domainUser "github.com/flexprice/flexprice/internal/domain/user"
@@ -18,9 +19,9 @@ import (
 )
 
 // validateAPIKey validates the API key against the config first, then the database.
-func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretService service.SecretService, apiKey string) (tenantID, userID, environmentID, userType string, roles []string, actor types.Actor, valid bool) {
+func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretService service.SecretService, apiKey string) (tenantID, userID, environmentID, userType string, roles []string, actor types.Actor, allowedCIDRs []string, valid bool) {
 	if apiKey == "" {
-		return "", "", "", "", nil, types.Actor{}, false
+		return "", "", "", "", nil, types.Actor{}, nil, false
 	}
 
 	// First check in config
@@ -28,7 +29,7 @@ func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretServic
 	if valid {
 		// Config keys are operator-provisioned and carry no database record to
 		// hold roles, so they are granted full access explicitly.
-		return tenantID, userID, "", "", []string{types.RoleSuperAdmin.String()}, types.Actor{Type: types.ActorTypeAPIKey, ID: types.ActorIDOperatorKey}, true
+		return tenantID, userID, "", "", []string{types.RoleSuperAdmin.String()}, types.Actor{Type: types.ActorTypeAPIKey, ID: types.ActorIDOperatorKey}, nil, true
 	}
 
 	// If not found in config, check in database
@@ -36,11 +37,11 @@ func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretServic
 		secret, err := secretService.VerifyAPIKey(ctx, apiKey)
 		if err == nil && secret != nil {
 			// Return roles from the secret for RBAC permission checks
-			return secret.TenantID, secret.UserID, secret.EnvironmentID, secret.UserType, secret.Roles, types.Actor{Type: types.ActorTypeAPIKey, ID: secret.ID}, true
+			return secret.TenantID, secret.UserID, secret.EnvironmentID, secret.UserType, secret.Roles, types.Actor{Type: types.ActorTypeAPIKey, ID: secret.ID}, secret.AllowedCIDRs, true
 		}
 	}
 
-	return "", "", "", "", nil, types.Actor{}, false
+	return "", "", "", "", nil, types.Actor{}, nil, false
 }
 
 // errEnvironmentUnresolved signals that no environment could be established for
@@ -49,7 +50,9 @@ func validateAPIKey(ctx context.Context, cfg *config.Configuration, secretServic
 // silently matches nothing instead of failing.
 var errEnvironmentUnresolved = errors.New("environment could not be resolved")
 
-// resolveEnvironmentID determines which environment a request operates on.
+// resolveEnvironmentID determines which environment a request operates on and
+// its type. The type only labels telemetry, so a failed type lookup for a bound
+// environment leaves it empty instead of failing the request.
 //
 // Credentials bound to an environment (database-backed API keys) always win —
 // such a key must stay pinned and cannot be redirected by a header. Callers that
@@ -60,13 +63,30 @@ var errEnvironmentUnresolved = errors.New("environment could not be resolved")
 // A caller-supplied environment is only honoured after confirming it belongs to
 // the caller's tenant; environmentRepo.Get filters on tenant_id, so an ID from
 // another tenant resolves to not-found and the request is refused.
-func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo domainEnvironment.Repository, boundEnvironmentID, tenantID string) (string, error) {
+func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo domainEnvironment.Repository, boundEnvironmentID, tenantID string) (string, types.EnvironmentType, error) {
 	if boundEnvironmentID != "" {
-		return boundEnvironmentID, nil
+		// Force-cached even when the repo cache is off, so env-bound API keys
+		// don't read the environment row on every request.
+		inMemoryCache := cache.GetInMemoryCache()
+		cacheKey := cache.GenerateKey(ctx, cache.PrefixEnvironmentType, boundEnvironmentID)
+		if cached, ok := inMemoryCache.ForceCacheGet(ctx, cacheKey); ok {
+			if environmentType, ok := cached.(types.EnvironmentType); ok {
+				return boundEnvironmentID, environmentType, nil
+			}
+		}
+
+		var environmentType types.EnvironmentType
+		if environmentRepo != nil {
+			if env, err := environmentRepo.Get(ctx, boundEnvironmentID); err == nil && env != nil {
+				environmentType = env.Type
+				inMemoryCache.ForceCacheSet(ctx, cacheKey, environmentType, cache.ExpiryDefaultInMemory)
+			}
+		}
+		return boundEnvironmentID, environmentType, nil
 	}
 
 	if environmentRepo == nil || tenantID == "" {
-		return "", errEnvironmentUnresolved
+		return "", "", errEnvironmentUnresolved
 	}
 
 	requested := c.GetHeader(types.HeaderEnvironment)
@@ -75,9 +95,9 @@ func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo d
 		// they are how a caller learns which environments exist, so requiring a
 		// selection to reach them would be circular.
 		if isEnvironmentDiscoveryRoute(c) {
-			return "", nil
+			return "", "", nil
 		}
-		return "", errEnvironmentUnresolved
+		return "", "", errEnvironmentUnresolved
 	}
 
 	env, err := environmentRepo.Get(ctx, requested)
@@ -86,14 +106,14 @@ func resolveEnvironmentID(ctx context.Context, c *gin.Context, environmentRepo d
 		// tenant, which is a refusal. Anything else is an infrastructure
 		// failure and must surface as such rather than as an access denial.
 		if ierr.IsNotFound(err) {
-			return "", errEnvironmentUnresolved
+			return "", "", errEnvironmentUnresolved
 		}
-		return "", err
+		return "", "", err
 	}
 	if env == nil {
-		return "", errEnvironmentUnresolved
+		return "", "", errEnvironmentUnresolved
 	}
-	return env.ID, nil
+	return env.ID, env.Type, nil
 }
 
 // environmentDiscoveryRoutes are the routes a caller can reach before it has
@@ -195,7 +215,7 @@ func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Reposito
 
 	// Environment resolution needs the tenant already in context: the repository
 	// scopes its lookups to the tenant taken from ctx.
-	resolvedEnvironmentID, err := resolveEnvironmentID(ctx, c, environmentRepo, environmentID, tenantID)
+	resolvedEnvironmentID, environmentType, err := resolveEnvironmentID(ctx, c, environmentRepo, environmentID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -205,6 +225,9 @@ func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Reposito
 	// zero value meaning "no environment" for anything that does read it.
 	if resolvedEnvironmentID != "" {
 		ctx = context.WithValue(ctx, types.CtxEnvironmentID, resolvedEnvironmentID)
+		if environmentType != "" {
+			ctx = types.SetEnvironmentType(ctx, environmentType)
+		}
 	}
 	c.Request = c.Request.WithContext(ctx)
 	return nil
@@ -257,7 +280,7 @@ func GuestAuthenticateMiddleware(c *gin.Context) {
 func APIKeyAuthMiddleware(cfg *config.Configuration, secretService service.SecretService, environmentRepo domainEnvironment.Repository, logger *logger.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		apiKey := c.GetHeader(cfg.Auth.APIKey.Header)
-		tenantID, userID, environmentID, userType, roles, actor, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
+		tenantID, userID, environmentID, userType, roles, actor, allowedCIDRs, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
 		if !valid {
 			logger.Debug(c.Request.Context(), "invalid api key")
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid API key"})
@@ -265,6 +288,9 @@ func APIKeyAuthMiddleware(cfg *config.Configuration, secretService service.Secre
 			return
 		}
 
+		if abortIfIPDenied(c, logger, cfg, tenantID, actor, allowedCIDRs) {
+			return
+		}
 		if err := setContextValues(c, environmentRepo, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
 			abortEnvironmentResolution(c, logger, err, tenantID, userID)
 			return
@@ -293,8 +319,11 @@ func AuthenticateMiddleware(cfg *config.Configuration, secretService service.Sec
 	return func(c *gin.Context) {
 		// First check for API key
 		apiKey := c.GetHeader(cfg.Auth.APIKey.Header)
-		tenantID, userID, environmentID, userType, roles, actor, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
+		tenantID, userID, environmentID, userType, roles, actor, allowedCIDRs, valid := validateAPIKey(c.Request.Context(), cfg, secretService, apiKey)
 		if valid {
+			if abortIfIPDenied(c, logger, cfg, tenantID, actor, allowedCIDRs) {
+				return
+			}
 			if err := setContextValues(c, environmentRepo, tenantID, userID, environmentID, userType, roles, actor, types.SourceAPI); err != nil {
 				abortEnvironmentResolution(c, logger, err, tenantID, userID)
 				return

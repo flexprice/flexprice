@@ -49,6 +49,7 @@ type Configuration struct {
 	S3                     S3Config                     `validate:"required"`
 	Storage                StorageConfig                `mapstructure:"storage" validate:"omitempty"`
 	GCS                    GCSConfig                    `mapstructure:"gcs" validate:"omitempty"`
+	Exports                ExportsConfig                `mapstructure:"exports" validate:"omitempty"`
 	FlexpriceS3Exports     FlexpriceS3ExportsConfig     `mapstructure:"flexprice_s3_exports" validate:"omitempty"`
 	FlexpriceGCSExports    FlexpriceGCSExportsConfig    `mapstructure:"flexprice_gcs_exports" validate:"omitempty"`
 	FlexpriceS3Imports     FlexpriceS3ImportsConfig     `mapstructure:"flexprice_s3_imports" validate:"omitempty"`
@@ -62,6 +63,8 @@ type Configuration struct {
 	BulkEventConsumption   BulkEventConsumptionConfig   `mapstructure:"bulk_event_consumption" validate:"required"`
 	BulkMeterUsageTracking BulkMeterUsageTrackingConfig `mapstructure:"bulk_meter_usage_tracking" validate:"required"`
 	UsageAlerts            UsageAlertsConfig            `mapstructure:"usage_alerts" validate:"omitempty"`
+	UsageRollup            UsageRollupConfig            `mapstructure:"usage_rollup" validate:"omitempty"`
+	UsageBenchmark         UsageBenchmarkConfig         `mapstructure:"usage_benchmark" validate:"omitempty"`
 	EntitlementGrants      EntitlementGrantsConfig      `mapstructure:"entitlement_grants" validate:"omitempty"`
 	EnvAccess              EnvAccessConfig              `mapstructure:"env_access" json:"env_access" validate:"omitempty"`
 	Email                  EmailConfig                  `mapstructure:"email" validate:"required"`
@@ -81,6 +84,9 @@ type Configuration struct {
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
+	OpenRouter             OpenRouterConfig             `mapstructure:"openrouter" validate:"omitempty"`
+	Reducto                ReductoConfig                `mapstructure:"reducto" validate:"omitempty"`
+	CustomerMatch          CustomerMatchConfig          `mapstructure:"customer_match" validate:"omitempty"`
 	Whop                   WhopConfig                   `mapstructure:"whop" validate:"omitempty"`
 	Onboarding             OnboardingConfig             `mapstructure:"onboarding" validate:"omitempty"`
 	ChatSupport            ChatSupportConfig            `mapstructure:"chat_support" validate:"omitempty"`
@@ -135,6 +141,32 @@ type GeminiConfig struct {
 	Model  string `mapstructure:"model" validate:"omitempty"`
 }
 
+type OpenRouterConfig struct {
+	APIKey         string `mapstructure:"api_key" validate:"omitempty"`
+	BaseURL        string `mapstructure:"base_url" validate:"omitempty"`
+	Model          string `mapstructure:"model" validate:"omitempty"`
+	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+	ZDR            bool   `mapstructure:"zdr"`
+	// DataCollection is OpenRouter's provider data policy: "deny" (default) or "allow", which free models need.
+	DataCollection string `mapstructure:"data_collection" validate:"omitempty,oneof=allow deny"`
+}
+
+type ReductoConfig struct {
+	APIKey         string `mapstructure:"api_key" validate:"omitempty"`
+	BaseURL        string `mapstructure:"base_url" validate:"omitempty"`
+	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+}
+
+type CustomerMatchConfig struct {
+	Enabled           bool   `mapstructure:"enabled"`
+	Model             string `mapstructure:"model" validate:"omitempty"`
+	MaxSteps          int    `mapstructure:"max_steps" validate:"omitempty"`
+	MaxToolCalls      int    `mapstructure:"max_tool_calls" validate:"omitempty"`
+	TimeoutSeconds    int    `mapstructure:"timeout_seconds" validate:"omitempty"`
+	ExistingThreshold int    `mapstructure:"existing_threshold" validate:"omitempty"`
+	PossibleThreshold int    `mapstructure:"possible_threshold" validate:"omitempty"`
+}
+
 type CacheConfig struct {
 	Enabled  bool                `mapstructure:"enabled" validate:"required"`
 	InMemory InMemoryCacheConfig `mapstructure:"inmemory" validate:"required"`
@@ -159,6 +191,30 @@ type BucketConfig struct {
 	Bucket                string `mapstructure:"bucket" validate:"required"`
 	PresignExpiryDuration string `mapstructure:"presign_expiry_duration" validate:"required"`
 	KeyPrefix             string `mapstructure:"key_prefix" validate:"omitempty"`
+}
+
+// ExportsConfig holds scheduled export delivery settings.
+type ExportsConfig struct {
+	ConsoleBaseURL   string `mapstructure:"console_base_url" validate:"omitempty"`
+	MaxEmailsPerHour int    `mapstructure:"max_emails_per_hour" validate:"omitempty"`
+	// Overrides email.from_address for exports.
+	FromAddress string `mapstructure:"from_address" validate:"omitempty"`
+	// Enable after workers understand customer filters.
+	CustomerFilterEnabled bool `mapstructure:"customer_filter_enabled"`
+}
+
+// ExportEmailAvailable reports email delivery readiness.
+func (c *Configuration) ExportEmailAvailable() bool {
+	return c.Email.IsProviderConfigured() && c.ExportEmailSender() != "" && c.Exports.ConsoleBaseURL != "" &&
+		c.Cache.Enabled && c.Cache.Redis.Enabled
+}
+
+// ExportEmailSender is the From address for export emails.
+func (c *Configuration) ExportEmailSender() string {
+	if from := strings.TrimSpace(c.Exports.FromAddress); from != "" {
+		return from
+	}
+	return c.Email.FromAddress
 }
 
 // Credential sources for FlexpriceS3ExportsConfig. Exactly one is active per
@@ -311,23 +367,55 @@ type MarketplaceConfig struct {
 	GCP GCPMarketplaceConfig `mapstructure:"gcp" validate:"omitempty"`
 }
 
-// AWSMarketplaceConfig holds Flexprice's OWN AWS identity — the caller that assumes each tenant's
-// role. sts:AssumeRole is an authenticated API: the tenant's trust policy names this principal, so
-// these credentials are what signs the AssumeRole request. They are unrelated to the tenant's
-// role_arn/external_id, which are the assume *target*, stored per-connection.
+// AWSMarketplaceConfig holds Flexprice's own AWS caller identity used to sign sts:AssumeRole
+// requests for tenant marketplace roles (and the shared GCP metering role).
 //
-// These are set explicitly rather than resolved from the ambient AWS credential chain: the chain
-// ends at the EC2 instance-metadata endpoint, which is unreachable off EC2 and stalls for seconds
-// before failing — turning connection creation into a hang on any non-EC2 host.
+// CredentialSource selects how that caller identity is obtained:
+//   - "static" (default when unset): explicit access_key_id/secret_access_key (optional session_token
+//     for temporary ASIA... keys; omit for long-lived AKIA... keys).
+//   - "ambient": AWS SDK default credential chain (ECS task role, EKS IRSA/Pod Identity, EC2 instance profile).
 //
-// SessionToken is only set when the credentials are temporary (an ASIA... key from STS/SSO). A
-// long-lived AKIA... IAM user key has no session token, and sending a non-empty one with it makes
-// AWS reject the request.
+// Defaulting to "static" keeps unconfigured non-AWS deployments from probing EC2 instance metadata.
 type AWSMarketplaceConfig struct {
-	Region          string `mapstructure:"region" validate:"omitempty"`
-	AccessKeyID     string `mapstructure:"access_key_id" validate:"omitempty"`
-	SecretAccessKey string `mapstructure:"secret_access_key" validate:"omitempty"`
-	SessionToken    string `mapstructure:"session_token" validate:"omitempty"`
+	Region           string `mapstructure:"region" validate:"omitempty"`
+	AccessKeyID      string `mapstructure:"access_key_id" validate:"omitempty"`
+	SecretAccessKey  string `mapstructure:"secret_access_key" validate:"omitempty"`
+	SessionToken     string `mapstructure:"session_token" validate:"omitempty"`
+	CredentialSource string `mapstructure:"credential_source" validate:"omitempty,oneof=static ambient"`
+}
+
+// ResolvedCredentialSource returns the effective credential source, defaulting to static when unset.
+func (c *AWSMarketplaceConfig) ResolvedCredentialSource() string {
+	if c.CredentialSource != "" {
+		return c.CredentialSource
+	}
+	return CredentialSourceStatic
+}
+
+// Validate checks that the configured credential source has all required fields set.
+func (c *AWSMarketplaceConfig) Validate() error {
+	if c.Region == "" {
+		return ierr.NewError("aws marketplace credentials are not configured").
+			WithHint("Flexprice's own AWS credentials are missing. Set marketplace.aws.region and either marketplace.aws.access_key_id + marketplace.aws.secret_access_key, or set marketplace.aws.credential_source to \"ambient\" to use a task/workload IAM role.").
+			Mark(ierr.ErrSystem)
+	}
+
+	switch c.ResolvedCredentialSource() {
+	case CredentialSourceStatic:
+		if c.AccessKeyID == "" || c.SecretAccessKey == "" {
+			return ierr.NewError("aws marketplace credentials are not configured").
+				WithHint("Flexprice's own AWS credentials are missing. Set marketplace.aws.region, marketplace.aws.access_key_id and marketplace.aws.secret_access_key, or set marketplace.aws.credential_source to \"ambient\" to use a task/workload IAM role.").
+				Mark(ierr.ErrSystem)
+		}
+	case CredentialSourceAmbient:
+		// Credentials resolve via the AWS default chain at call time.
+	default:
+		return ierr.NewError("invalid marketplace.aws.credential_source").
+			WithHint("marketplace.aws.credential_source must be \"static\" or \"ambient\".").
+			Mark(ierr.ErrSystem)
+	}
+
+	return nil
 }
 
 // GCPMarketplaceConfig holds the two values Flexprice renders into the tenant-facing Workload
@@ -363,6 +451,8 @@ type ServerConfig struct {
 	// Grace period for in-flight requests to finish after SIGTERM.
 	// Must stay below the ECS task stopTimeout.
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
+	// Load balancer CIDRs; empty keeps gin trust-all.
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
 }
 
 // GetShutdownTimeout clamps the configured drain so it cannot outlive the fx stop budget.
@@ -542,6 +632,7 @@ type KafkaConfig struct {
 	// when a private CA issues a certificate whose SAN does not match that name
 	// — a broker behind an SNI-mismatched load balancer, typically.
 	TLSServerName string               `mapstructure:"tls_server_name"`
+	Compression   string               `mapstructure:"compression"`
 	UseSASL       bool                 `mapstructure:"use_sasl"`
 	SASLMechanism sarama.SASLMechanism `mapstructure:"sasl_mechanism"`
 	SASLUser      string               `mapstructure:"sasl_user"`
@@ -616,6 +707,15 @@ type ClickHouseConfig struct {
 	Password       string `mapstructure:"password" validate:"required"`
 	Database       string `mapstructure:"database" validate:"required"`
 	MaxMemoryUsage int64  `mapstructure:"max_memory_usage" validate:"required"`
+
+	MeterUsageOptimize MeterUsageOptimizeConfig `mapstructure:"meter_usage_optimize" validate:"omitempty"`
+}
+
+// MeterUsageOptimizeConfig gates the daily OPTIMIZE FINAL of closed
+// meter_usage day-partitions. Off by default.
+type MeterUsageOptimizeConfig struct {
+	Enabled      bool `mapstructure:"enabled" default:"false"`
+	LookbackDays int  `mapstructure:"lookback_days" default:"7"`
 }
 
 // ReportsConfig is the reports ClickHouse login.
@@ -1011,17 +1111,114 @@ type EventProcessingReplayConfig struct {
 
 // MeterUsageTrackingConfig configures the meter_usage pipeline consumer
 type MeterUsageTrackingConfig struct {
-	Enabled                   bool   `mapstructure:"enabled" default:"true"`
-	Topic                     string `mapstructure:"topic" default:"events"`
-	RateLimit                 int64  `mapstructure:"rate_limit" default:"1"`
-	ConsumerGroup             string `mapstructure:"consumer_group" default:"v1_meter_usage_tracking_service"`
-	TopicDLQ                  string `mapstructure:"topic_dlq" default:""`
-	RedisDeduplicationEnabled bool   `mapstructure:"redis_deduplication_enabled" default:"false"`
+	Enabled                   bool          `mapstructure:"enabled" default:"true"`
+	Topic                     string        `mapstructure:"topic" default:"events"`
+	RateLimit                 int64         `mapstructure:"rate_limit" default:"1"`
+	ConsumerGroup             string        `mapstructure:"consumer_group" default:"v1_meter_usage_tracking_service"`
+	TopicDLQ                  string        `mapstructure:"topic_dlq" default:""`
+	RedisDeduplicationEnabled bool          `mapstructure:"redis_deduplication_enabled" default:"false"`
+	RedisDeduplicationTTL     time.Duration `mapstructure:"redis_deduplication_ttl" default:"24h"`
 
 	// event.rejected webhook (fired when an event produces no meter usage); opt-in.
 	RejectedEventWebhookEnabled bool `mapstructure:"rejected_event_webhook_enabled" default:"false"`
 	// throttle: at most once per window per (tenant, env, event_name); needs Redis.
 	RejectedEventWebhookWindow time.Duration `mapstructure:"rejected_event_webhook_window" default:"10m"`
+}
+
+// UsageRollupConfig gates writing hourly per-customer meter quantities to Redis on ingest.
+type UsageRollupConfig struct {
+	// Enabled is the master switch; usage rollup runs only for the tenants in EnabledTenants and ShadowTenants.
+	Enabled        bool     `mapstructure:"enabled" default:"false"`
+	EnabledTenants []string `mapstructure:"enabled_tenants"`
+	// ShadowTenants keep the usage rollup current; their wallet reads are served from the old path and also
+	// computed on the usage rollup path to record whether the two match.
+	ShadowTenants []string `mapstructure:"shadow_tenants"`
+	// LateWindow is how far behind now usage stays in Redis before the checkpoint job finalizes it.
+	LateWindow time.Duration `mapstructure:"late_window" default:"3h"`
+	// CutoffGrace delays the cutoff so events stamped just before an hour boundary
+	// land and replicate in ClickHouse before the checkpoint job reads that hour.
+	CutoffGrace time.Duration `mapstructure:"cutoff_grace" default:"10m"`
+	// HourlyUsageTTL is how long an hour's usage lives in Redis after its last write.
+	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
+}
+
+// UsageBenchmarkConfig samples wallet balance reads of usage rollup tenants onto Kafka; a consumer computes each
+// sample on both paths and records whether the usage rollup balance matches the old one.
+type UsageBenchmarkConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"false"`
+	Topic         string `mapstructure:"topic" default:"usage_benchmark"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"v1_usage_benchmark_service"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"5"`
+	// SampleRate is the share of wallet balance reads published, from 0 to 1.
+	SampleRate float64 `mapstructure:"sample_rate" default:"0.02"`
+}
+
+// Usage rollup window defaults, used when a setting is unset.
+const (
+	DefaultUsageRollupLateWindow     = 3 * time.Hour
+	DefaultUsageRollupCutoffGrace    = 10 * time.Minute
+	DefaultUsageRollupHourlyUsageTTL = 6 * time.Hour
+)
+
+func durationOrDefault(d, fallback time.Duration) time.Duration {
+	if d <= 0 {
+		return fallback
+	}
+	return d
+}
+
+func (c UsageRollupConfig) GetLateWindow() time.Duration {
+	return durationOrDefault(c.LateWindow, DefaultUsageRollupLateWindow)
+}
+
+func (c UsageRollupConfig) GetCutoffGrace() time.Duration {
+	return durationOrDefault(c.CutoffGrace, DefaultUsageRollupCutoffGrace)
+}
+
+func (c UsageRollupConfig) GetHourlyUsageTTL() time.Duration {
+	return durationOrDefault(c.HourlyUsageTTL, DefaultUsageRollupHourlyUsageTTL)
+}
+
+// Cutoff is the start of the oldest hour still kept in Redis. Usage stamped before it
+// is finalized (or about to be) by the checkpoint job and must not touch Redis.
+func (c UsageRollupConfig) Cutoff(now time.Time) time.Time {
+	return now.UTC().Add(-c.GetLateWindow() - c.GetCutoffGrace()).Truncate(time.Hour)
+}
+
+// IsEnabledForTenant reports whether the usage rollup is kept current for tenantID: ingestion, checkpoints and
+// eligibility. True for enabled and shadow tenants.
+func (c UsageRollupConfig) IsEnabledForTenant(tenantID string) bool {
+	return c.Enabled && (slices.Contains(c.EnabledTenants, tenantID) || slices.Contains(c.ShadowTenants, tenantID))
+}
+
+// IsEnabledForAnyTenant reports whether usage rollup is on for at least one enabled or shadow tenant.
+func (c UsageRollupConfig) IsEnabledForAnyTenant() bool {
+	return c.Enabled && (len(c.EnabledTenants) > 0 || len(c.ShadowTenants) > 0)
+}
+
+// Tenants is every tenant whose usage rollup is kept current: enabled and shadow, without duplicates.
+func (c UsageRollupConfig) Tenants() []string {
+	tenants := slices.Clone(c.EnabledTenants)
+	for _, tenantID := range c.ShadowTenants {
+		if !slices.Contains(tenants, tenantID) {
+			tenants = append(tenants, tenantID)
+		}
+	}
+	return tenants
+}
+
+// ValidateUsageRollup rejects an enabled usage rollup whose Redis hours would expire before the checkpoint job
+// reads them.
+func (c *Configuration) ValidateUsageRollup() error {
+	if !c.UsageRollup.IsEnabledForAnyTenant() {
+		return nil
+	}
+	// The oldest hour still read from Redis started up to LateWindow + CutoffGrace + 1h ago.
+	usageRollup := c.UsageRollup
+	if oldestRead := usageRollup.GetLateWindow() + usageRollup.GetCutoffGrace() + time.Hour; usageRollup.GetHourlyUsageTTL() <= oldestRead {
+		return fmt.Errorf("usage_rollup.hourly_usage_ttl (%s) must be longer than late_window + cutoff_grace + 1h (%s), or Redis drops hours before the checkpoint job reads them", usageRollup.GetHourlyUsageTTL(), oldestRead)
+	}
+	return nil
 }
 
 // EntitlementGrantsConfig controls entitlement grant behaviour outside billing.
@@ -1124,13 +1321,34 @@ type BulkEventConsumptionConfig struct {
 // quantity/hash for every event, and bulk-inserts into meter_usage. Distinct
 // consumer group from BulkEventConsumption so the two run in parallel.
 type BulkMeterUsageTrackingConfig struct {
-	Enabled                      bool   `mapstructure:"enabled" default:"true"`
-	Topic                        string `mapstructure:"topic" default:"raw_events"`
-	RateLimit                    int64  `mapstructure:"rate_limit" default:"10"`
-	ConsumerGroup                string `mapstructure:"consumer_group" default:"v1_bulk_meter_usage_tracking"`
-	TopicDLQ                     string `mapstructure:"topic_dlq" default:""`
-	RedisDeduplicationEnabled    bool   `mapstructure:"redis_deduplication_enabled" default:"true"`
-	PostInsertSideEffectsEnabled bool   `mapstructure:"post_insert_side_effects_enabled" default:"true"`
+	Enabled                      bool          `mapstructure:"enabled" default:"true"`
+	Topic                        string        `mapstructure:"topic" default:"raw_events"`
+	RateLimit                    int64         `mapstructure:"rate_limit" default:"10"`
+	ConsumerGroup                string        `mapstructure:"consumer_group" default:"v1_bulk_meter_usage_tracking"`
+	TopicDLQ                     string        `mapstructure:"topic_dlq" default:""`
+	RedisDeduplicationEnabled    bool          `mapstructure:"redis_deduplication_enabled" default:"true"`
+	RedisDeduplicationTTL        time.Duration `mapstructure:"redis_deduplication_ttl" default:"24h"`
+	PostInsertSideEffectsEnabled bool          `mapstructure:"post_insert_side_effects_enabled" default:"true"`
+}
+
+// DefaultRedisDeduplicationTTL is the fallback TTL.
+const DefaultRedisDeduplicationTTL = 24 * time.Hour
+
+func dedupTTLOrDefault(ttl time.Duration) time.Duration {
+	if ttl <= 0 {
+		return DefaultRedisDeduplicationTTL
+	}
+	return ttl
+}
+
+// DeduplicationTTL returns single-event dedup TTL.
+func (c MeterUsageTrackingConfig) DeduplicationTTL() time.Duration {
+	return dedupTTLOrDefault(c.RedisDeduplicationTTL)
+}
+
+// DeduplicationTTL returns bulk dedup TTL.
+func (c BulkMeterUsageTrackingConfig) DeduplicationTTL() time.Duration {
+	return dedupTTLOrDefault(c.RedisDeduplicationTTL)
 }
 
 type OnboardingEventsConfig struct {
@@ -1333,6 +1551,7 @@ func NewConfig() (*Configuration, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("unable to decode into config struct, %v", err)
 	}
+	cfg.Server.TrustedProxies = trimNonEmpty(cfg.Server.TrustedProxies)
 
 	// Step 6: Parse API keys from env var (JSON string override).
 	// We read the OS env var directly instead of via Viper because the value is a JSON
@@ -1723,4 +1942,15 @@ type OAuthConfig struct {
 	// Base redirect URI - provider-specific paths may be appended
 	// Example: "https://admin-dev.flexprice.io/tools/integrations/oauth/callback"
 	RedirectURI string `mapstructure:"redirect_uri" validate:"required,url"`
+}
+
+// Env lists may carry spaces or trailing commas.
+func trimNonEmpty(entries []string) []string {
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e = strings.TrimSpace(e); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
 }
