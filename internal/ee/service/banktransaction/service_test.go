@@ -180,7 +180,7 @@ func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {
 	}
 }
 
-// A request's choices replace what was detected.
+// A request's date order and currency replace what was detected.
 func (s *BankTransactionServiceSuite) TestPreviewImport_RequestChoices() {
 	ctx := s.GetContext()
 	csv := []byte("Date,Description,Credit\n04/05/2026,ACH CREDIT NIMBUS LOGISTICS,100.00\n")
@@ -212,6 +212,45 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_MissingColumnsNamesHeade
 		payloads = append(payloads, d.SafeDetails...)
 	}
 	s.Contains(strings.Join(payloads, " "), `"headers":["Posted","Memo","In"]`)
+}
+
+// A sent mapping is merged with detection: the person's columns win, detection fills the rest, and an empty value
+// leaves the detected column bound.
+func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromDetection() {
+	ctx := s.GetContext()
+	preview := func(csv string, mapping types.StatementMapping) (*bankline.StatementImport, error) {
+		return s.svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: []byte(csv), Currency: "USD", Mapping: mapping})
+	}
+	csv := "Txn Posted On,Description,Cr Amount\n20/11/2026,WIRE IN HOOLI,100.00\n"
+
+	_, err := preview(csv, nil)
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	var payloads []string
+	for _, d := range cockroacherrors.GetAllSafeDetails(err) {
+		payloads = append(payloads, d.SafeDetails...)
+	}
+	s.Contains(strings.Join(payloads, " "), `"missing_columns":["date"]`)
+	s.Contains(strings.Join(payloads, " "), `"headers":["Txn Posted On","Description","Cr Amount"]`)
+
+	got, err := preview(csv, types.StatementMapping{types.StatementColumnDate: "Txn Posted On"})
+	s.Require().NoError(err)
+	s.Equal("Txn Posted On", got.Mapping[types.StatementColumnDate])
+	s.Equal("Description", got.Mapping[types.StatementColumnNarration])
+	s.Equal("Cr Amount", got.Mapping[types.StatementColumnCredit])
+	s.Require().Len(got.Rows, 1)
+	s.Equal(types.StatementRowStatusNew, got.Rows[0].Status)
+	s.Equal(20, got.Rows[0].ValueDate.Day())
+	s.Equal("WIRE IN HOOLI", got.Rows[0].Narration)
+
+	// A sent column wins over the detected one; an empty value leaves the detected column bound.
+	withRemarks := "Txn Posted On,Description,Cr Amount,Remarks\n20/11/2026,WIRE IN HOOLI,100.00,REF 1\n"
+	got, err = preview(withRemarks, types.StatementMapping{
+		types.StatementColumnDate: "Txn Posted On", types.StatementColumnNarration: "Remarks", types.StatementColumnCredit: "",
+	})
+	s.Require().NoError(err)
+	s.Equal("Remarks", got.Mapping[types.StatementColumnNarration])
+	s.Equal("Cr Amount", got.Mapping[types.StatementColumnCredit])
+	s.Equal("REF 1", got.Rows[0].Narration)
 }
 
 func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransaction, []*invoice.Invoice) {

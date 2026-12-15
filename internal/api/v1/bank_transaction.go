@@ -191,7 +191,7 @@ func (h *BankTransactionHandler) ReopenBankTransaction(c *gin.Context) {
 // @Security ApiKeyAuth
 // @x-scope "read"
 // @Param file formData file true "Statement, CSV or .xlsx, up to 10 MB"
-// @Param mapping formData string false "Column per field, as a JSON object of field to header name"
+// @Param mapping formData string false "Columns to set, as a JSON object of field to header name; fields not sent keep their detected column"
 // @Param date_order formData string false "day_first or month_first"
 // @Param currency formData string false "Currency of the statement's amounts, when it does not say"
 // @Success 200 {object} dto.StatementImportResponse
@@ -209,7 +209,7 @@ func (h *BankTransactionHandler) PreviewImport(c *gin.Context) {
 // @Produce json
 // @Security ApiKeyAuth
 // @Param file formData file true "Statement, CSV or .xlsx, up to 10 MB"
-// @Param mapping formData string false "Column per field, as a JSON object of field to header name"
+// @Param mapping formData string false "Columns to set, as a JSON object of field to header name; fields not sent keep their detected column"
 // @Param date_order formData string false "day_first or month_first"
 // @Param currency formData string false "Currency of the statement's amounts, when it does not say"
 // @Success 200 {object} dto.StatementImportResponse

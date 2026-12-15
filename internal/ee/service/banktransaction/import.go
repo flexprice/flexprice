@@ -66,7 +66,23 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 	if err != nil {
 		return nil, err
 	}
-	mapping := lo.Ternary(len(req.Mapping) > 0, req.Mapping, s.parser.detectColumns(table))
+	// The person's columns win; detection fills the ones they did not send. An empty value is not sent, so it never
+	// unbinds a detected column, and a header the person bound is not left bound to another column.
+	mapping := s.parser.detectColumns(table)
+	for column, header := range req.Mapping {
+		if header == "" {
+			if _, detected := mapping[column]; !detected {
+				mapping[column] = ""
+			}
+			continue
+		}
+		for detectedColumn, detectedHeader := range mapping {
+			if _, sent := req.Mapping[detectedColumn]; !sent && detectedHeader == header {
+				delete(mapping, detectedColumn)
+			}
+		}
+		mapping[column] = header
+	}
 	if err := s.parser.validate(table.headers, mapping); err != nil {
 		return nil, err
 	}

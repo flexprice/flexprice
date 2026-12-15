@@ -52,8 +52,9 @@ type RawRow struct {
 	Cells []string
 }
 
-// StatementImportRequest is one statement file to preview or import. Mapping and DateOrder replace what was detected
-// when set; Currency fills rows that state no currency when the title block names none.
+// StatementImportRequest is one statement file to preview or import. Mapping's columns replace the detected ones and
+// detection fills the rest; DateOrder replaces the detected order when set; Currency fills rows that state no
+// currency when the title block names none.
 type StatementImportRequest struct {
 	FileName  string
 	Data      []byte

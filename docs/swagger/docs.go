@@ -1602,7 +1602,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Column per field, as a JSON object of field to header name",
+                        "description": "Columns to set, as a JSON object of field to header name; fields not sent keep their detected column",
                         "name": "mapping",
                         "in": "formData"
                     },
@@ -1664,7 +1664,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Column per field, as a JSON object of field to header name",
+                        "description": "Columns to set, as a JSON object of field to header name; fields not sent keep their detected column",
                         "name": "mapping",
                         "in": "formData"
                     },
