@@ -56,7 +56,7 @@ func (a *ReportActivities) MarketplaceUsageReportActivity(
 	for _, providerType := range marketplaceProviderTypes {
 		conns, err := a.connectionRepo.ListPublishedByProvider(ctx, providerType)
 		if err != nil {
-			a.logger.Error(ctx, "marketplace usage report: failed to list marketplace connections", "marketplace", providerType, "error", err, "stage", "list_connections")
+			a.logger.Error(ctx, "marketplace usage report: failed to list marketplace connections", "marketplace", string(providerType), "error", err, "stage", "list_connections")
 			continue
 		}
 		for _, conn := range conns {
