@@ -266,4 +266,11 @@ func TestScheduledTaskUpdate_KeepsStorageSettings(t *testing.T) {
 	require.Equal(t, "c2_"+runID, got.ConnectionID)
 	require.Equal(t, edited.Destinations, got.Destinations)
 	require.True(t, got.UpdatedAt.Equal(stale.UpdatedAt))
+
+	require.NoError(t, repo.SetTemporalScheduleID(ctx, task.ID, "sch_"+runID))
+	scheduled, err := repo.Get(ctx, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, "sch_"+runID, scheduled.TemporalScheduleID)
+	require.False(t, scheduled.Enabled)
+	require.Equal(t, got.Destinations, scheduled.Destinations)
 }

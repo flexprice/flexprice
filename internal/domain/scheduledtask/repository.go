@@ -17,6 +17,9 @@ type Repository interface {
 	// Update writes system state, last write wins.
 	Update(ctx context.Context, task *ScheduledTask) error
 
+	// SetTemporalScheduleID records the schedule id only.
+	SetTemporalScheduleID(ctx context.Context, id, scheduleID string) error
+
 	// UpdateSettings compare-and-sets user-editable fields.
 	UpdateSettings(ctx context.Context, task *ScheduledTask) error
 

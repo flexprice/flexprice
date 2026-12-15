@@ -781,7 +781,7 @@ func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *schedul
 		return nil
 	}
 	task.TemporalScheduleID = task.ID
-	return s.repo.Update(ctx, task)
+	return s.repo.SetTemporalScheduleID(ctx, task.ID, task.ID)
 }
 
 // startForceRun starts the export workflow for a loaded task.

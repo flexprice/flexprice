@@ -40,15 +40,16 @@ type exportRepoFake struct {
 	// Committed by a concurrent writer on conflict.
 	winner *scheduledtask.ScheduledTask
 	// Committed right after the next settings save.
-	afterSave *scheduledtask.ScheduledTask
-	createErr error
-	updateErr error
-	getErr    error
-	listErr   error
-	updates   []scheduledtask.ScheduledTask
-	saves     []scheduledtask.ScheduledTask
-	deleted   []string
-	listed    *scheduledtask.ListFilters
+	afterSave   *scheduledtask.ScheduledTask
+	createErr   error
+	updateErr   error
+	getErr      error
+	listErr     error
+	updates     []scheduledtask.ScheduledTask
+	scheduleIDs []string
+	saves       []scheduledtask.ScheduledTask
+	deleted     []string
+	listed      *scheduledtask.ListFilters
 }
 
 func (r *exportRepoFake) Create(_ context.Context, t *scheduledtask.ScheduledTask) error {
@@ -58,6 +59,11 @@ func (r *exportRepoFake) Create(_ context.Context, t *scheduledtask.ScheduledTas
 
 func (r *exportRepoFake) Update(_ context.Context, t *scheduledtask.ScheduledTask) error {
 	r.updates = append(r.updates, *t)
+	return r.updateErr
+}
+
+func (r *exportRepoFake) SetTemporalScheduleID(_ context.Context, _, scheduleID string) error {
+	r.scheduleIDs = append(r.scheduleIDs, scheduleID)
 	return r.updateErr
 }
 
@@ -812,7 +818,7 @@ func TestCreateStorage_ConnectionID(t *testing.T) {
 		{
 			name: "custom s3 ok", conn: customConn(types.SecretProviderS3), job: customJob(),
 			resolver: exportResolverFake{exportStore: exportStorageFake{writtenKeys: &written}},
-			want: &types.S3JobConfig{Compression: types.S3CompressionTypeNone},
+			want:     &types.S3JobConfig{Compression: types.S3CompressionTypeNone},
 			wantDest: []types.ExportDestination{{
 				ConnectionID: "conn_1", Provider: types.SecretProviderS3, Bucket: "b", Region: "r", KeyPrefix: "p",
 				Encryption: types.S3EncryptionTypeAES256,
@@ -981,27 +987,27 @@ func TestCreate_InvalidRequestsAndFlexpriceConfigErrors(t *testing.T) {
 
 func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 	tests := []struct {
-		name         string
-		interval     types.ScheduledTaskInterval
-		enabledRow   bool
-		scheduleID   string
-		toggleTo     bool
-		sched        *exportSchedulerFake
-		repoErr      error
-		wantErr      func(error) bool
-		wantCalls    []string
-		wantSaves    int
-		wantUpdates  int
-		wantEnabled  bool
-		wantSchedule string
+		name            string
+		interval        types.ScheduledTaskInterval
+		enabledRow      bool
+		scheduleID      string
+		toggleTo        bool
+		sched           *exportSchedulerFake
+		repoErr         error
+		wantErr         func(error) bool
+		wantCalls       []string
+		wantSaves       int
+		wantUpdates     int
+		wantEnabled     bool
+		wantScheduleIDs []string
 	}{
 		{
 			name: "resume records schedule id", toggleTo: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"resume"}, wantSaves: 1, wantUpdates: 1, wantEnabled: true, wantSchedule: "st_1",
+			wantCalls: []string{"resume"}, wantSaves: 1, wantEnabled: true, wantScheduleIDs: []string{"st_1"},
 		},
 		{
 			name: "resume keeps existing schedule id", scheduleID: "st_old", toggleTo: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"resume"}, wantSaves: 1, wantEnabled: true, wantSchedule: "st_old",
+			wantCalls: []string{"resume"}, wantSaves: 1, wantEnabled: true,
 		},
 		{
 			name: "resume failure restores row", toggleTo: true, sched: &exportSchedulerFake{resumeErr: errBoom},
@@ -1068,9 +1074,7 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.wantEnabled, resp.Enabled)
-			if tt.wantUpdates > 0 {
-				require.Equal(t, tt.wantSchedule, repo.updates[len(repo.updates)-1].TemporalScheduleID)
-			}
+			require.Equal(t, tt.wantScheduleIDs, repo.scheduleIDs)
 		})
 	}
 }

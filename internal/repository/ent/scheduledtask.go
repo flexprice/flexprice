@@ -167,6 +167,29 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 	return nil
 }
 
+// SetTemporalScheduleID writes the schedule id and nothing else.
+func (r *ScheduledTaskRepository) SetTemporalScheduleID(ctx context.Context, id, scheduleID string) error {
+	_, err := r.client.Writer(ctx).ScheduledTask.
+		UpdateOneID(id).
+		Where(
+			scheduledtask.TenantID(types.GetTenantID(ctx)),
+			scheduledtask.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetTemporalScheduleID(scheduleID).
+		Save(ctx)
+	if ent.IsNotFound(err) {
+		return ierr.NewError("scheduled task not found").
+			WithHint("No rows matched ID + tenant + environment").
+			Mark(ierr.ErrNotFound)
+	}
+	if err != nil {
+		return ierr.WithError(err).
+			WithHint("Failed to record schedule id").
+			Mark(ierr.ErrDatabase)
+	}
+	return nil
+}
+
 // UpdateSettings compare-and-sets user-editable fields.
 func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *domainst.ScheduledTask) error {
 	scope := []predicate.ScheduledTask{
