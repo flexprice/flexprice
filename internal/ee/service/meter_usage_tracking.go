@@ -154,12 +154,6 @@ func (s *meterUsageTrackingService) RegisterHandler(router *pubsubRouter.Router,
 		return
 	}
 
-	// Metered from topic_bulk instead.
-	if cfg.EventProcessing.Enabled && cfg.EventProcessing.BatchToBulk {
-		s.Logger.Info(context.Background(), "meter usage tracking handler skipped: batch_to_bulk enabled")
-		return
-	}
-
 	throttle := middleware.NewThrottle(cfg.MeterUsageTracking.RateLimit, time.Second)
 
 	router.AddNoPublishHandler(

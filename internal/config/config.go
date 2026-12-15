@@ -1116,10 +1116,10 @@ type EventProcessingConfig struct {
 	ConsumerGroupBackfill string `mapstructure:"consumer_group_backfill" default:"v1_event_processing_backfill"`
 	TopicDLQ              string `mapstructure:"topic_dlq" default:""`
 
-	// Republish events to kafka.topic_bulk, batched.
-	BatchToBulk    bool `mapstructure:"batch_to_bulk" default:"false"`
+	// One repository call per flush, chunked.
+	BatchInsert    bool `mapstructure:"batch_insert" default:"false"`
 	BatchFlushSize int  `mapstructure:"batch_flush_size" default:"500"`
-	// Throughput ceiling: partitions / flush_millis.
+	// Max 10000; throughput ceiling partitions/flush_millis.
 	BatchFlushMillis int `mapstructure:"batch_flush_millis" default:"50"`
 }
 

@@ -169,54 +169,24 @@ func (p *EventPublisher) PublishBatch(ctx context.Context, evts []*events.Event)
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(errs, err)...)
 		}
-		msg, err := newBatchMessage(g)
+		payload, err := json.Marshal(events.EventBatch{
+			Events:        g.events,
+			TenantID:      g.tenantID,
+			EnvironmentID: g.environmentID,
+		})
 		if err != nil {
-			return err
+			return ierr.WithError(err).
+				WithHint("Failed to marshal event batch").
+				Mark(ierr.ErrValidation)
 		}
-		if err := p.publishBatchMessage(ctx, msg, g); err != nil {
+
+		// No single event id to use as the message UUID; dedup still holds because
+		// ClickHouse dedupes on the ids inside the payload.
+		if err := p.publishBatchMessage(ctx, payload, g, len(g.events)); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// BatchMessages builds the topic_bulk messages for evts, bounded by kc.
-func BatchMessages(evts []*events.Event, kc *config.KafkaConfig) ([]*message.Message, error) {
-	groups, err := groupForBatching(evts, kc)
-	if err != nil {
-		return nil, err
-	}
-
-	msgs := make([]*message.Message, 0, len(groups))
-	for _, g := range groups {
-		msg, err := newBatchMessage(g)
-		if err != nil {
-			return nil, err
-		}
-		msgs = append(msgs, msg)
-	}
-	return msgs, nil
-}
-
-// newBatchMessage wraps one group in an EventBatch envelope.
-func newBatchMessage(g eventGroup) (*message.Message, error) {
-	payload, err := json.Marshal(events.EventBatch{
-		Events:        g.events,
-		TenantID:      g.tenantID,
-		EnvironmentID: g.environmentID,
-	})
-	if err != nil {
-		return nil, ierr.WithError(err).
-			WithHint("Failed to marshal event batch").
-			Mark(ierr.ErrValidation)
-	}
-
-	// Random UUID: ClickHouse dedupes on payload event ids.
-	msg := message.NewMessage(watermill.NewUUID(), payload)
-	msg.Metadata.Set("tenant_id", g.tenantID)
-	msg.Metadata.Set("environment_id", g.environmentID)
-	msg.Metadata.Set("batch_size", fmt.Sprintf("%d", len(g.events)))
-	return msg, nil
 }
 
 type eventGroup struct {
@@ -288,8 +258,12 @@ func groupForBatching(evts []*events.Event, kc *config.KafkaConfig) ([]eventGrou
 
 // publishBatchMessage writes one batch to every cluster, resolving the topic per cluster as
 // Publish does — topic names need not match across clusters.
-func (p *EventPublisher) publishBatchMessage(ctx context.Context, msg *message.Message, g eventGroup) error {
-	count := len(g.events)
+func (p *EventPublisher) publishBatchMessage(ctx context.Context, payload []byte, g eventGroup, count int) error {
+	msg := message.NewMessage(watermill.NewUUID(), payload)
+	msg.Metadata.Set("tenant_id", g.tenantID)
+	msg.Metadata.Set("environment_id", g.environmentID)
+	msg.Metadata.Set("batch_size", fmt.Sprintf("%d", count))
+
 	var primaryErr error
 	if err := p.primary.Publish(determineBulkTopic(p.primaryCfg), msg); err != nil {
 		p.logBatchFailure(ctx, "primary", g, count, err)

@@ -21,7 +21,7 @@ func mkEvents(n int) []*events.Event {
 
 func TestEventBatcher_SizeTriggerReleasesAllWaiters(t *testing.T) {
 	var calls int32
-	b := newEventBatcher(100, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(100, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
 		atomic.AddInt32(&calls, 1)
 		return nil
 	}, nil)
@@ -59,7 +59,7 @@ func TestEventBatcher_TimeTriggerFlushes(t *testing.T) {
 
 func TestEventBatcher_PublishErrorPropagates(t *testing.T) {
 	want := errors.New("boom")
-	b := newEventBatcher(2, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(2, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
 		return want
 	}, nil)
 	defer b.Close()
@@ -78,8 +78,10 @@ func TestEventBatcher_PublishErrorPropagates(t *testing.T) {
 }
 
 func TestEventBatcher_CloseReleasesInFlight(t *testing.T) {
+	started := make(chan struct{})
 	release := make(chan struct{})
-	b := newEventBatcher(1, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+		close(started)
 		<-release
 		return nil
 	}, nil)
@@ -88,20 +90,21 @@ func TestEventBatcher_CloseReleasesInFlight(t *testing.T) {
 	go func() {
 		done <- b.Enqueue(context.Background(), mkEvents(1))
 	}()
+	<-started
 
-	// Let Enqueue block in publish, then close and unblock.
-	time.Sleep(20 * time.Millisecond)
+	closed := make(chan struct{})
 	go func() {
-		time.Sleep(10 * time.Millisecond)
-		close(release)
 		b.Close()
+		close(closed)
 	}()
+	close(release)
 
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Enqueue hung across Close")
 	}
+	<-closed
 
 	// Enqueue after Close must not hang; it returns an error.
 	if err := b.Enqueue(context.Background(), mkEvents(1)); !errors.Is(err, errBatcherClosed) {
@@ -112,7 +115,7 @@ func TestEventBatcher_CloseReleasesInFlight(t *testing.T) {
 // Panic fails waiters; collector survives.
 func TestEventBatcher_PublishPanicRecoversAndSurvives(t *testing.T) {
 	var boom int32 = 1
-	b := newEventBatcher(1, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
 		if atomic.LoadInt32(&boom) == 1 {
 			panic("kaboom")
 		}
@@ -148,7 +151,7 @@ func TestEventBatcher_PublishPanicRecoversAndSurvives(t *testing.T) {
 // Cancelled ctx never reports success.
 func TestEventBatcher_EnqueueRespectsCtxCancel(t *testing.T) {
 	block := make(chan struct{})
-	b := newEventBatcher(1, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
 		<-block
 		return nil
 	}, nil)
@@ -174,7 +177,7 @@ func TestEventBatcher_EnqueueRespectsCtxCancel(t *testing.T) {
 // Waiter released only after publish.
 func TestEventBatcher_WaiterReleasedAfterPublish(t *testing.T) {
 	var publishDone int32
-	b := newEventBatcher(1, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
+	b := newEventBatcher(1, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
 		time.Sleep(30 * time.Millisecond)
 		atomic.StoreInt32(&publishDone, 1)
 		return nil
@@ -224,32 +227,69 @@ func TestEventBatcher_ShutdownSequenceNoDeadlock(t *testing.T) {
 }
 
 func TestEventBatcher_CloseFlushesBelowThreshold(t *testing.T) {
-	var published int32
-	b := newEventBatcher(100, 60_000, 0, func(ctx context.Context, evts []*events.Event) error {
+	var published, calls int32
+	release := make(chan struct{})
+	b := newEventBatcher(100, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
+		// Stall the collector so items stay queued.
+		if atomic.AddInt32(&calls, 1) == 1 {
+			<-release
+		}
 		atomic.AddInt32(&published, int32(len(evts)))
 		return nil
 	}, nil)
 
 	const waiters = 5
-	results := make(chan error, waiters)
+	results := make(chan error, waiters+1)
+	go func() { results <- b.Enqueue(context.Background(), mkEvents(100)) }()
+	for atomic.LoadInt32(&calls) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+
 	for i := 0; i < waiters; i++ {
 		go func() { results <- b.Enqueue(context.Background(), mkEvents(1)) }()
 	}
+	for len(b.input) < waiters {
+		time.Sleep(time.Millisecond)
+	}
 
-	time.Sleep(20 * time.Millisecond)
-	b.Close()
+	go b.Close()
+	<-b.done
+	close(release)
 
-	for i := 0; i < waiters; i++ {
+	for i := 0; i <= waiters; i++ {
 		select {
 		case err := <-results:
 			if err != nil {
-				t.Fatalf("accepted item got %v, want publish result nil", err)
+				t.Fatalf("queued waiter got %v, want nil", err)
 			}
 		case <-time.After(2 * time.Second):
 			t.Fatal("waiter hung across Close")
 		}
 	}
-	if got := atomic.LoadInt32(&published); got != waiters {
-		t.Fatalf("published %d events, want %d", got, waiters)
+	if got := atomic.LoadInt32(&published); got != 100+waiters {
+		t.Fatalf("published %d events, want %d", got, 100+waiters)
+	}
+}
+
+func TestEventBatcher_FlushMillisBounds(t *testing.T) {
+	tests := []struct {
+		name   string
+		millis int
+		want   int
+	}{
+		{"unset uses default", 0, 50},
+		{"overflowing uses default", 9_223_372_036_855, 50},
+		{"above cap uses default", maxFlushMillis + 1, 50},
+		{"cap kept", maxFlushMillis, maxFlushMillis},
+		{"in range kept", 200, 200},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := newEventBatcher(1, tt.millis, 0, func(context.Context, []*events.Event) error { return nil }, nil)
+			defer b.Close()
+			if b.flushMillis != tt.want {
+				t.Fatalf("flushMillis = %d, want %d", b.flushMillis, tt.want)
+			}
+		})
 	}
 }
