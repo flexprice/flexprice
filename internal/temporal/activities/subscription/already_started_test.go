@@ -30,18 +30,36 @@ var errStubUnarmed = errors.New("temporal stub called without useStartErr")
 
 var startErr = errStubUnarmed
 
+// startedWorkflowArgs holds the arguments of every workflow start the stub received while armed.
+var startedWorkflowArgs []interface{}
+
 type stubClient struct {
 	temporalclient.TemporalClient
 }
 
-func (stubClient) StartWorkflow(context.Context, models.StartWorkflowOptions, interface{}, ...interface{}) (models.WorkflowRun, error) {
-	return nil, startErr
+type stubWorkflowRun struct {
+	models.WorkflowRun
+	id string
+}
+
+func (r stubWorkflowRun) GetID() string { return r.id }
+
+func (stubClient) StartWorkflow(_ context.Context, options models.StartWorkflowOptions, _ interface{}, args ...interface{}) (models.WorkflowRun, error) {
+	if startErr != nil {
+		return nil, startErr
+	}
+	startedWorkflowArgs = append(startedWorkflowArgs, args...)
+	return stubWorkflowRun{id: options.ID}, nil
 }
 
 func useStartErr(t *testing.T, err error) {
 	temporalService.InitializeGlobalTemporalService(stubClient{}, nil, logger.NewNoopLogger(), nil, &config.TemporalConfig{})
 	startErr = err
-	t.Cleanup(func() { startErr = errStubUnarmed })
+	startedWorkflowArgs = nil
+	t.Cleanup(func() {
+		startErr = errStubUnarmed
+		startedWorkflowArgs = nil
+	})
 }
 
 var errAlreadyStarted = serviceerror.NewWorkflowExecutionAlreadyStarted("running", "", "run_1")

@@ -284,16 +284,14 @@ func matchesUsageRecordDSLFilters(r *usagerecord.UsageRecord, conditions []*type
 			return false
 		}
 		want := *c.Value.Date
+		// Only the operators dsl.predicateFromFilter turns into a date predicate. It silently drops any
+		// other operator on a date, so accepting one here would pass a test the real query fails.
 		switch *c.Operator {
-		case types.GREATER_THAN_EQUAL:
-			if field.Before(want) {
-				return false
-			}
-		case types.GREATER_THAN, types.AFTER:
+		case types.AFTER:
 			if !field.After(want) {
 				return false
 			}
-		case types.LESS_THAN, types.BEFORE:
+		case types.BEFORE:
 			if !field.Before(want) {
 				return false
 			}

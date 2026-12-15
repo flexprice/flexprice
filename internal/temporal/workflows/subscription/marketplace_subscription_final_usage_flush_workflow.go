@@ -16,12 +16,9 @@ const (
 )
 
 // MarketplaceSubscriptionFinalUsageFlushWorkflow reports a cancelled subscription's outstanding
-// marketplace usage and archives its marketplace mappings. It is started once per cancellation, after
+// marketplace usage. It is started once per cancellation, after
 // the cancellation commits, rather than on a schedule: AWS and GCP accept a final report for only
 // about an hour afterwards, far tighter than the reporting crons' cadence.
-//
-// The activity archives the mappings only once everything reported successfully; on failure they stay
-// published so the reporting cron can keep retrying the records.
 func MarketplaceSubscriptionFinalUsageFlushWorkflow(
 	ctx workflow.Context,
 	input models.MarketplaceSubscriptionFinalUsageFlushWorkflowInput,
@@ -56,7 +53,6 @@ func MarketplaceSubscriptionFinalUsageFlushWorkflow(
 		"subscription_id", input.SubscriptionID,
 		"final_record_id", result.FinalRecordID,
 		"records_succeeded", result.RecordsSucceeded,
-		"records_skipped", result.RecordsSkipped,
-		"mappings_delinked", result.MappingsDelinked)
+		"records_skipped", result.RecordsSkipped)
 	return &result, nil
 }
