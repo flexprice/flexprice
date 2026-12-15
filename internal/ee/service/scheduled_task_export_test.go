@@ -243,6 +243,7 @@ type exportHandleFake struct {
 	unpauses  int
 	updateErr error
 	pauseErr  error
+	resumeErr error
 }
 
 func (h *exportHandleFake) Pause(context.Context, client.SchedulePauseOptions) error {
@@ -259,6 +260,9 @@ func (h *exportHandleFake) Describe(context.Context) (*client.ScheduleDescriptio
 }
 
 func (h *exportHandleFake) Unpause(context.Context, client.ScheduleUnpauseOptions) error {
+	if h.resumeErr != nil {
+		return h.resumeErr
+	}
 	h.paused = false
 	h.unpauses++
 	return nil
@@ -1023,6 +1027,8 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 		scheduleID      string
 		toggleTo        bool
 		sched           *exportSchedulerFake
+		handle          *exportHandleFake
+		wantPaused      bool
 		repoErr         error
 		wantErr         func(error) bool
 		wantCalls       []string
@@ -1063,12 +1069,12 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			name: "no scheduler configured", toggleTo: true, wantSaves: 1, wantEnabled: true,
 		},
 		{
-			name: "enabling an enabled export resumes schedule", enabledRow: true, toggleTo: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"resume"}, wantEnabled: true, wantScheduleIDs: []string{"st_1"},
+			name: "enabling an enabled export unpauses schedule", enabledRow: true, toggleTo: true, handle: &exportHandleFake{paused: true},
+			wantEnabled: true, wantScheduleIDs: []string{"st_1"},
 		},
 		{
-			name: "enabling an enabled export surfaces resume failure", enabledRow: true, toggleTo: true, sched: &exportSchedulerFake{resumeErr: errBoom},
-			wantErr: ierr.IsInternal, wantCalls: []string{"resume"},
+			name: "enabling an enabled export surfaces resume failure", enabledRow: true, toggleTo: true, handle: &exportHandleFake{paused: true, resumeErr: errBoom},
+			wantErr: ierr.IsInternal, wantPaused: true,
 		},
 		{
 			name: "disabling a disabled export is a no-op", toggleTo: false, sched: &exportSchedulerFake{}, wantEnabled: false,
@@ -1096,6 +1102,9 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			if tt.sched != nil {
 				s.scheduler = tt.sched
 			}
+			if tt.handle != nil {
+				s = newExportService(repo, &exportTemporalFake{handle: tt.handle})
+			}
 
 			resp, err := s.UpdateScheduledTask(exportCtx(), "st_1", dto.UpdateScheduledTaskRequest{Enabled: &tt.toggleTo})
 			if tt.sched != nil {
@@ -1103,6 +1112,9 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			}
 			require.Len(t, repo.saves, tt.wantSaves)
 			require.Len(t, repo.updates, tt.wantUpdates)
+			if tt.handle != nil {
+				require.Equal(t, tt.wantPaused, tt.handle.paused)
+			}
 			if tt.wantErr != nil {
 				require.True(t, tt.wantErr(err), "got %v", err)
 				if len(repo.saves) > 1 {
