@@ -75,6 +75,7 @@ func newProducerForCluster(kafkaCfg *config.KafkaConfig, enableDebugLogs bool) (
 	// add producer configs
 	saramaConfig.Producer.Return.Successes = true
 	saramaConfig.Producer.Return.Errors = true
+	saramaConfig.Producer.RequiredAcks = sarama.WaitForAll
 	saramaConfig.Producer.Retry.Max = 10
 	saramaConfig.Producer.Retry.Backoff = 500 * time.Millisecond
 	saramaConfig.Metadata.Retry.Max = 5
