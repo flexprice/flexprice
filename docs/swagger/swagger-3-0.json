@@ -11820,6 +11820,14 @@
         "operationId": "listPayments",
         "parameters": [
           {
+            "name": "bank_transaction_id",
+            "in": "query",
+            "description": "BankTransactionID keeps the payments a confirmed bank statement line wrote.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "currency",
             "in": "query",
             "schema": {
@@ -44432,6 +44440,8 @@
           "payment",
           "credit_note",
           "refund",
+          "bank_transaction",
+          "alias",
           "wallet",
           "entitlement",
           "checkout_session",
@@ -44451,6 +44461,8 @@
           "SystemEntityTypePayment",
           "SystemEntityTypeCreditNote",
           "SystemEntityTypeRefund",
+          "SystemEntityTypeBankTransaction",
+          "SystemEntityTypeAlias",
           "SystemEntityTypeWallet",
           "SystemEntityTypeEntitlement",
           "SystemEntityTypeCheckoutSession",

@@ -1,0 +1,67 @@
+package banktransaction
+
+import (
+	"time"
+
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
+)
+
+// Builder changes a copy of a BankTransaction; the original is never mutated.
+type Builder struct {
+	b BankTransaction
+}
+
+// NewBuilder starts a builder from a copy of b.
+func NewBuilder(b *BankTransaction) *Builder {
+	return &Builder{b: *b}
+}
+
+// WithCustomerID sets the customer a person chose; nil clears the choice.
+func (bb *Builder) WithCustomerID(customerID *string) *Builder {
+	bb.b.CustomerID = customerID
+	return bb
+}
+
+// WithSplit sets the split a person saved; nil clears it.
+func (bb *Builder) WithSplit(split *types.BankTransactionSplit) *Builder {
+	bb.b.Split = split
+	return bb
+}
+
+// Confirm places the line's money with the customer as split, confirmed by by at at.
+func (bb *Builder) Confirm(customerID string, split *types.BankTransactionSplit, by string, at time.Time) *Builder {
+	bb.b.ReconciliationStatus = types.BankTransactionStatusConfirmed
+	bb.b.CustomerID, bb.b.Split = lo.EmptyableToPtr(customerID), split
+	bb.b.ConfirmedBy, bb.b.ConfirmedAt = by, &at
+	bb.b.UpdatedAt = at
+	return bb
+}
+
+// Reopen returns an ignored line to pending for reason.
+func (bb *Builder) Reopen(reason string, at time.Time) *Builder {
+	bb.b.ReconciliationStatus = types.BankTransactionStatusPending
+	bb.b.ReconciliationReason = reason
+	bb.b.UpdatedAt = at
+	return bb
+}
+
+// Ignore sets the line aside for reason.
+func (bb *Builder) Ignore(reason string, at time.Time) *Builder {
+	bb.b.ReconciliationStatus = types.BankTransactionStatusIgnored
+	bb.b.ReconciliationReason = reason
+	bb.b.UpdatedAt = at
+	return bb
+}
+
+// WithUpdatedAt sets when the line last changed.
+func (bb *Builder) WithUpdatedAt(at time.Time) *Builder {
+	bb.b.UpdatedAt = at
+	return bb
+}
+
+// Build returns the resulting bank transaction copy.
+func (bb *Builder) Build() *BankTransaction {
+	out := bb.b
+	return &out
+}

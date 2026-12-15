@@ -43,6 +43,7 @@ const (
 	ExpandCommitments               ExpandableField = "commitments"
 	ExpandInstalments               ExpandableField = "instalments"
 	ExpandPayment                   ExpandableField = "payment"
+	ExpandSummary                   ExpandableField = "summary"
 )
 
 // ExpandConfig defines which fields can be expanded and their nested expansions
