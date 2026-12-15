@@ -138,8 +138,9 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 	clearEligibility := func() {
 		// The caller's transaction has committed by now, so it must not be reused.
 		ctx := types.WithoutDBTransaction(ctx)
-		for offset := 0; ; offset += eligibilityPageSize {
-			customerIDs, more, err := s.eligibilityCustomers(ctx, entity, entityID, offset)
+		after := ""
+		for {
+			customerIDs, next, err := s.eligibilityCustomers(ctx, entity, entityID, after)
 			if err != nil {
 				s.Logger.Error(ctx, "usage rollup: failed to list customers to clear eligibility", "error", err, "entity", entity, "entity_id", entityID)
 				return
@@ -149,9 +150,10 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 				return
 			}
 			s.RedisCache.DeleteBulk(ctx, lo.Map(customerIDs, func(id string, _ int) string { return usageRollupEligibilityKey(ctx, id) }))
-			if !more {
+			if next == "" {
 				return
 			}
+			after = next
 		}
 	}
 	if !types.RegisterPostCommit(ctx, clearEligibility) {
@@ -162,46 +164,55 @@ func (s *usageRollupService) ClearEligibility(ctx context.Context, entity UsageR
 // eligibilityPageSize bounds the customers cleared per Postgres write and Redis round trip.
 const eligibilityPageSize = 1000
 
-// eligibilityCustomers returns the page at offset of the customers whose billing a write to the entity can change,
-// and whether more pages follow. A plan or addon can have millions of subscriptions.
+// eligibilityCustomers returns a page of the customers whose billing a write to the entity can change, and the
+// cursor for the next page, "" after the last one. Pages go by row ID after the cursor, so each row is read once;
+// a plan or addon can have millions of subscriptions.
 func (s *usageRollupService) eligibilityCustomers(
 	ctx context.Context,
 	entity UsageRollupEntity,
 	entityID string,
-	offset int,
-) ([]string, bool, error) {
-	page := &types.QueryFilter{Limit: lo.ToPtr(eligibilityPageSize), Offset: lo.ToPtr(offset), Sort: lo.ToPtr("created_at"), Order: lo.ToPtr("asc")}
+	after string,
+) ([]string, string, error) {
+	page := &types.QueryFilter{Limit: lo.ToPtr(eligibilityPageSize), Sort: lo.ToPtr("id"), Order: lo.ToPtr("asc")}
 	switch entity {
 	case UsageRollupSubscription:
 		sub, err := s.SubRepo.Get(ctx, entityID)
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
-		return []string{sub.CustomerID}, false, nil
+		return []string{sub.CustomerID}, "", nil
 	case UsageRollupPlan:
 		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
 			QueryFilter:        page,
 			PlanID:             entityID,
 			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
+			IDAfter:            after,
 		})
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
-		return lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID })),
-			len(subs) == eligibilityPageSize, nil
+		customerIDs := lo.Uniq(lo.Map(subs, func(sub *subscription.Subscription, _ int) string { return sub.CustomerID }))
+		if len(subs) < eligibilityPageSize {
+			return customerIDs, "", nil
+		}
+		return customerIDs, subs[len(subs)-1].ID, nil
 	case UsageRollupAddon:
 		filter := &types.SubscriptionLineItemFilter{QueryFilter: page}
 		filter.EntityIDs = []string{entityID}
 		filter.ActiveFilter = true
 		filter.CurrentPeriodStart = lo.ToPtr(clock.Now())
+		filter.IDAfter = after
 		lineItems, err := s.SubscriptionLineItemRepo.List(ctx, filter)
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
-		return lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID })),
-			len(lineItems) == eligibilityPageSize, nil
+		customerIDs := lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string { return li.CustomerID }))
+		if len(lineItems) < eligibilityPageSize {
+			return customerIDs, "", nil
+		}
+		return customerIDs, lineItems[len(lineItems)-1].ID, nil
 	default:
-		return nil, false, fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
+		return nil, "", fmt.Errorf("usage rollup: unknown eligibility entity %q", entity)
 	}
 }
 

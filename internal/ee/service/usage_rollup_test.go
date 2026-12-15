@@ -540,13 +540,22 @@ func (s *UsageRollupSuite) TestClearEligibilityPagesThroughPlanSubscriptions() {
 			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 		s.Require().NoError(st.CustomerRepo.SetUsageRollupEligible(ctx, "cus_page_"+id, true))
 	}
+	s.Require().NoError(st.CustomerRepo.Create(ctx, &customer.Customer{ID: "cus_other_plan", ExternalID: "ext_other_plan",
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+	s.Require().NoError(st.SubscriptionRepo.Create(ctx, &subscription.Subscription{ID: "subs_other_plan", CustomerID: "cus_other_plan",
+		PlanID: "plan_other", SubscriptionStatus: types.SubscriptionStatusActive,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+	s.Require().NoError(st.CustomerRepo.SetUsageRollupEligible(ctx, "cus_other_plan", true))
 
 	s.clearEligibility(UsageRollupPlan, "plan_page")
-	for _, id := range []string{"0000", fmt.Sprintf("%04d", n-1)} {
-		saved, err := st.CustomerRepo.GetUsageRollupEligible(ctx, "cus_page_"+id)
+	for i := 0; i < n; i++ {
+		saved, err := st.CustomerRepo.GetUsageRollupEligible(ctx, fmt.Sprintf("cus_page_%04d", i))
 		s.Require().NoError(err)
-		s.Nil(saved, "customer %s is cleared", id)
+		s.Nil(saved, "every page is cleared, customer %04d included", i)
 	}
+	saved, err := st.CustomerRepo.GetUsageRollupEligible(ctx, "cus_other_plan")
+	s.Require().NoError(err)
+	s.Equal(lo.ToPtr(true), saved, "another plan's customer keeps its flag")
 }
 
 // saveDailyTotals checkpoints the customer's mtr_rt usage per UTC day, with their watermark at until.
