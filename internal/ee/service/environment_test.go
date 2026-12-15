@@ -163,6 +163,9 @@ func (s *EnvironmentServiceSuite) TestUpdateEnvironmentDeniesUnauthorisedTarget(
 	unchanged, err := s.environmentRepo.Get(ctx, "env_prod")
 	s.NoError(err)
 	s.Equal("Production", unchanged.Name)
+
+	_, err = s.environmentService.GetEnvironment(ctx, "env_prod")
+	s.True(ierr.IsPermissionDenied(err))
 }
 
 func (s *EnvironmentServiceSuite) TestEnvironmentBoundCredentialIsConfinedToItsEnvironment() {
@@ -211,4 +214,13 @@ func (s *EnvironmentServiceSuite) TestEnvironmentBoundCredentialIsConfinedToItsE
 
 	_, err = s.environmentService.CreateEnvironment(ctx, dto.CreateEnvironmentRequest{Name: "Spawned", Type: string(types.EnvironmentDevelopment)})
 	s.True(ierr.IsPermissionDenied(err))
+
+	home, err := s.environmentRepo.Get(s.ctx, "env_home")
+	s.NoError(err)
+	home.Status = types.StatusArchived
+	s.NoError(s.environmentRepo.Update(s.ctx, home))
+	list, err = s.environmentService.GetEnvironments(ctx, types.Filter{Limit: 10})
+	s.NoError(err)
+	s.Empty(list.Environments)
+	s.Equal(0, list.Total)
 }
