@@ -16,13 +16,9 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Behavior contract for the event export path after the feature_usage → meter_usage
-// migration: MeterUsageEventsExporter reads from meter_usage. meter_usage does NOT carry price,
-// subscription, or feature identifiers, so these columns are emitted empty:
-//   - SubscriptionID, SubLineItemID, PriceID, CustomerID, FeatureID, PeriodID
-//   - ProvisionalUsageCharges (was price.Amount * qty in the feature_usage export)
-// The CSV header row is preserved (schema-stable) so downstream consumers don't
-// see a shape change.
+// MeterUsageEventsExporter reads meter_usage, which has no price, subscription or feature IDs:
+// SubscriptionID, SubLineItemID, PriceID, CustomerID, FeatureID, PeriodID and
+// ProvisionalUsageCharges are emitted empty, and the CSV header stays unchanged.
 
 func newExporterWithMeterUsage(t *testing.T) (*MeterUsageEventsExporter, *testutil.InMemoryMeterUsageStore) {
 	t.Helper()
