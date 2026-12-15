@@ -34787,7 +34787,7 @@ const docTemplate = `{
                     ]
                 },
                 "markup_percent": {
-                    "description": "Required when action=\"set\". Greater than 0 and at most 1000, with at most 2 decimal places.",
+                    "description": "Required for the set action. Greater than 0 and at most 1000, with at most 2 decimal places.",
                     "type": "string"
                 }
             }

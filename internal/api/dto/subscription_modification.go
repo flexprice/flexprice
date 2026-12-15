@@ -403,7 +403,7 @@ func (r *SubModifyCouponParams) Validate() error {
 type SubModifyMarkupParams struct {
 	// Required. "set" to add or change the markup; "remove" to bill the standard rates again.
 	Action SubModifyMarkupAction `json:"action" binding:"required"`
-	// Required when action="set". Greater than 0 and at most 1000, with at most 2 decimal places.
+	// Required for the set action. Greater than 0 and at most 1000, with at most 2 decimal places.
 	MarkupPercent *decimal.Decimal `json:"markup_percent,omitempty" swaggertype:"string"`
 }
 
