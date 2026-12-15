@@ -860,6 +860,11 @@ func TestStatementParser_CurrencyPerRow(t *testing.T) {
 	rows = read([]string{"Date", "Narration", "Credit", "Currency"}, [][]string{{"20/11/2026", "X", "$5", "GBP"}, {"21/11/2026", "X", "INR 7", ""}}, "")
 	require.Equal(t, []string{"gbp", "inr"}, currencies(rows), "a currency cell wins over a symbol; an ISO code in the amount counts")
 
+	rows = read([]string{"Date", "Narration", "Credit", "Debit"}, [][]string{
+		{"20/11/2026", "X", "12.00", "USD 0.00"}, {"21/11/2026", "X", "", "GBP 5.00"}, {"22/11/2026", "X", "$12.00 CAD", ""},
+	}, "eur")
+	require.Equal(t, []string{"eur", "gbp", "cad"}, currencies(rows), "only the cell the amount came from counts; its code wins over a symbol")
+
 	rows = read([]string{"Date", "Narration", "Credit"}, [][]string{{"20/11/2026", "X", "C$ 12.00"}, {"21/11/2026", "X", "12.00"}}, "")
 	require.Equal(t, []types.StatementRowStatus{types.StatementRowStatusUnparseable, types.StatementRowStatusUnparseable},
 		lo.Map(rows, func(r bankline.StatementRow, _ int) types.StatementRowStatus { return r.Status }))

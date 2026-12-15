@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -170,25 +171,28 @@ func (p *statementParser) detectCurrency(table *statementTable) string {
 	return ""
 }
 
-// rowCurrency is the currency a row states itself: its currency cell, else a symbol or ISO code written in its own
-// credit, debit or amount cell ("$1,200", "INR 500"). "" leaves the row to the statement's currency.
-func (p *statementParser) rowCurrency(cols statementColumns, raw []string) string {
+// rowCurrency is the currency a row states itself: its currency cell, else an ISO code or symbol written in the cell
+// its amount came from ("1,200 CAD", "$1,200"); the code wins over a symbol ("$12.00 CAD" is cad). amount is the
+// row's read amount: positive came from the credit cell, otherwise from the debit cell. "" leaves the row to the
+// statement's currency.
+func (p *statementParser) rowCurrency(cols statementColumns, raw []string, amount decimal.Decimal) string {
 	if cell := cols.cell(raw, types.StatementColumnCurrency); cell != "" {
 		return p.currencyCode(cell)
 	}
+	cell := cols.cell(raw, types.StatementColumnAmount)
+	if credit, debit := cols.cell(raw, types.StatementColumnCredit), cols.cell(raw, types.StatementColumnDebit); credit != "" || debit != "" {
+		cell = lo.Ternary(amount.IsPositive(), credit, debit)
+	}
+	if match := isoAmountPattern.FindStringSubmatch(cell); match != nil {
+		if code := lo.CoalesceOrEmpty(match[1], match[2]); p.knownCurrency(code) {
+			return strings.ToLower(code)
+		}
+	}
 	symbols := lo.Keys(currencySymbols)
 	sort.Strings(symbols)
-	for _, column := range []types.StatementColumn{types.StatementColumnCredit, types.StatementColumnDebit, types.StatementColumnAmount} {
-		cell := cols.cell(raw, column)
-		for _, symbol := range symbols {
-			if p.hasCurrencySymbol(cell, symbol) {
-				return strings.ToLower(currencySymbols[symbol])
-			}
-		}
-		if match := isoAmountPattern.FindStringSubmatch(cell); match != nil {
-			if code := lo.CoalesceOrEmpty(match[1], match[2]); p.knownCurrency(code) {
-				return strings.ToLower(code)
-			}
+	for _, symbol := range symbols {
+		if p.hasCurrencySymbol(cell, symbol) {
+			return strings.ToLower(currencySymbols[symbol])
 		}
 	}
 	return ""

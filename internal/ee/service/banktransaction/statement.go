@@ -750,6 +750,7 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 	occurrences := map[string]int{}
 	result := make([]bankline.StatementRow, 0, len(in.table.rows))
 	for i, raw := range in.table.rows {
+		amount, amountErr := p.amount(cols, raw, format)
 		row := bankline.StatementRow{
 			Index:         i + 1,
 			Narration:     cols.cell(raw, types.StatementColumnNarration),
@@ -758,7 +759,7 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 			PayerAccount:  cols.cell(raw, types.StatementColumnPayerAccount),
 			TransactionID: cols.cell(raw, types.StatementColumnTxnID),
 			// A row's own currency wins; the statement's currency only fills rows that state none.
-			Currency: lo.CoalesceOrEmpty(p.rowCurrency(cols, raw), strings.ToLower(strings.TrimSpace(in.defaultCurrency))),
+			Currency: lo.CoalesceOrEmpty(p.rowCurrency(cols, raw, amount), strings.ToLower(strings.TrimSpace(in.defaultCurrency))),
 		}
 		// A payer cell with no letters is a number, not a name; one shaped like an account number fills the account.
 		if !p.isName(row.Payer) {
@@ -779,7 +780,7 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 		if err != nil {
 			// The amount is kept so an unreadable credit can be told from an unreadable debit.
 			row.Status, row.Error = types.StatementRowStatusUnparseable, statementErrUnreadableDate
-			if amount, err := p.amount(cols, raw, format); err == nil {
+			if amountErr == nil {
 				row.Amount = amount.String()
 			}
 			result = append(result, row)
@@ -787,9 +788,8 @@ func (p *statementParser) rows(in statementRowsInput) []bankline.StatementRow {
 		}
 		row.ValueDate = &date
 
-		amount, err := p.amount(cols, raw, format)
-		if err != nil {
-			row.Status, row.Error = types.StatementRowStatusUnparseable, err.Error()
+		if amountErr != nil {
+			row.Status, row.Error = types.StatementRowStatusUnparseable, amountErr.Error()
 			result = append(result, row)
 			continue
 		}
