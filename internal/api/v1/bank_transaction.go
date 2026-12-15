@@ -29,7 +29,7 @@ func NewBankTransactionHandler(service banktransaction.BankTransactionService) *
 
 // @Summary List transactions
 // @ID listTransactions
-// @Description Use to list bank statement lines, newest money first. view picks a tab: needs_review is every pending line, matched is confirmed lines, excluded is ignored lines. q searches the payer, narration and amount; file_sha256 (repeated or comma-separated, from GET /bank-transactions/imports) keeps only those files' lines. expand=summary adds tab counts and per-currency totals, never summed across currencies.
+// @Description Use to list bank statement lines, newest money first. view picks a tab: needs_review is every pending line, matched is confirmed lines, excluded is ignored lines. q searches the payer, narration and amount; file_sha256 (repeated or comma-separated, from GET /transactions/imports) keeps only those files' lines. expand=summary adds tab counts and per-currency totals, never summed across currencies.
 // @Tags Transactions
 // @Produce json
 // @Security ApiKeyAuth
@@ -79,7 +79,7 @@ func (h *BankTransactionHandler) ListTransactions(c *gin.Context) {
 // @Param id path string true "Bank transaction ID"
 // @Success 200 {object} dto.BankTransactionResponse
 // @Failure 404 {object} ierr.ErrorResponse
-// @Router /bank-transactions/{id} [get]
+// @Router /transactions/{id} [get]
 func (h *BankTransactionHandler) GetBankTransaction(c *gin.Context) {
 	line, err := h.service.Get(c.Request.Context(), c.Param("id"))
 	if err != nil {
@@ -101,7 +101,7 @@ func (h *BankTransactionHandler) GetBankTransaction(c *gin.Context) {
 // @Success 200 {object} dto.BankTransactionResponse
 // @Failure 400 {object} ierr.ErrorResponse
 // @Failure 409 {object} ierr.ErrorResponse
-// @Router /bank-transactions/{id}/confirm [post]
+// @Router /transactions/{id}/confirm [post]
 func (h *BankTransactionHandler) ConfirmBankTransaction(c *gin.Context) {
 	var req dto.ConfirmBankTransactionRequest
 	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
@@ -132,7 +132,7 @@ func (h *BankTransactionHandler) ConfirmBankTransaction(c *gin.Context) {
 // @Success 200 {object} dto.BankTransactionResponse
 // @Failure 400 {object} ierr.ErrorResponse
 // @Failure 409 {object} ierr.ErrorResponse
-// @Router /bank-transactions/{id}/ignore [post]
+// @Router /transactions/{id}/ignore [post]
 func (h *BankTransactionHandler) IgnoreBankTransaction(c *gin.Context) {
 	var req dto.BankTransactionReasonRequest
 	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
@@ -163,7 +163,7 @@ func (h *BankTransactionHandler) IgnoreBankTransaction(c *gin.Context) {
 // @Success 200 {object} dto.BankTransactionResponse
 // @Failure 400 {object} ierr.ErrorResponse
 // @Failure 409 {object} ierr.ErrorResponse
-// @Router /bank-transactions/{id}/reopen [post]
+// @Router /transactions/{id}/reopen [post]
 func (h *BankTransactionHandler) ReopenBankTransaction(c *gin.Context) {
 	var req dto.BankTransactionReasonRequest
 	if err := middleware.BindJSONWithLimit(c, &req); err != nil {
@@ -196,14 +196,14 @@ func (h *BankTransactionHandler) ReopenBankTransaction(c *gin.Context) {
 // @Param currency formData string false "Currency of the statement's amounts, when it does not say"
 // @Success 200 {object} dto.StatementImportResponse
 // @Failure 400 {object} ierr.ErrorResponse
-// @Router /bank-transactions/imports/preview [post]
+// @Router /transactions/imports/preview [post]
 func (h *BankTransactionHandler) PreviewImport(c *gin.Context) {
 	h.importStatement(c, h.service.PreviewImport)
 }
 
 // @Summary Import a bank statement
 // @ID commitStatementImport
-// @Description Use to import a statement after its preview: reads it again with the choices sent and writes its new credits as pending bank transactions, then suggests a customer and invoices for them in the background (poll GET /bank-transactions/imports/{file_sha256}/progress). Rows already imported are skipped. Nothing reaches payments or invoices until a line is confirmed.
+// @Description Use to import a statement after its preview: reads it again with the choices sent and writes its new credits as pending bank transactions, then suggests a customer and invoices for them in the background (poll GET /transactions/imports/{file_sha256}/progress). Rows already imported are skipped. Nothing reaches payments or invoices until a line is confirmed.
 // @Tags Transactions
 // @Accept multipart/form-data
 // @Produce json
@@ -214,7 +214,7 @@ func (h *BankTransactionHandler) PreviewImport(c *gin.Context) {
 // @Param currency formData string false "Currency of the statement's amounts, when it does not say"
 // @Success 200 {object} dto.StatementImportResponse
 // @Failure 400 {object} ierr.ErrorResponse
-// @Router /bank-transactions/imports/commit [post]
+// @Router /transactions/imports/commit [post]
 func (h *BankTransactionHandler) CommitImport(c *gin.Context) {
 	h.importStatement(c, h.service.ImportStatement)
 }
@@ -270,7 +270,7 @@ func (h *BankTransactionHandler) importStatement(c *gin.Context, read func(conte
 // @Param offset query int false "Offset"
 // @Success 200 {object} dto.ListStatementImportsResponse
 // @Failure 400 {object} ierr.ErrorResponse
-// @Router /bank-transactions/imports [get]
+// @Router /transactions/imports [get]
 func (h *BankTransactionHandler) ListImports(c *gin.Context) {
 	filter := types.NewDefaultQueryFilter()
 	if err := c.ShouldBindQuery(filter); err != nil {
@@ -297,7 +297,7 @@ func (h *BankTransactionHandler) ListImports(c *gin.Context) {
 // @Param file_sha256 path string true "The file's file_sha256, from the import response"
 // @Success 200 {object} dto.StatementImportProgressResponse
 // @Failure 404 {object} ierr.ErrorResponse
-// @Router /bank-transactions/imports/{file_sha256}/progress [get]
+// @Router /transactions/imports/{file_sha256}/progress [get]
 func (h *BankTransactionHandler) GetImportProgress(c *gin.Context) {
 	progress, err := h.service.ImportProgress(c.Request.Context(), c.Param("file_sha256"))
 	if err != nil {

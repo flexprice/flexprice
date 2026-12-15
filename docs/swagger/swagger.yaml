@@ -21509,306 +21509,6 @@ paths:
       tags:
       - Analytics
       x-scope: read
-  /bank-transactions/{id}:
-    get:
-      description: 'Use to show one bank statement line: the line as read, what matching
-        suggests, and once confirmed the customer and the split.'
-      operationId: getBankTransaction
-      parameters:
-      - description: Bank transaction ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/BankTransactionResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Get a bank transaction
-      tags:
-      - Transactions
-  /bank-transactions/{id}/confirm:
-    post:
-      consumes:
-      - application/json
-      description: Use when a person settles which customer a pending line paid and
-        how much goes to each invoice. Pays every invoice in lines through a succeeded
-        offline payment, in one transaction; what the lines leave stays on the bank
-        line as unapplied. Every invoice must be the customer's, finalized, in the
-        line's currency and owe at least its amount. Confirming again with the same
-        customer and lines returns the line; anything else on a confirmed or ignored
-        line is a 409. Confirmed is final.
-      operationId: confirmBankTransaction
-      parameters:
-      - description: Bank transaction ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Customer and invoice amounts
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/ConfirmBankTransactionRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/BankTransactionResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Confirm a bank transaction
-      tags:
-      - Transactions
-  /bank-transactions/{id}/ignore:
-    post:
-      consumes:
-      - application/json
-      description: 'Use for money that is not a customer payment (a processor payout,
-        a refund, interest): sets a pending line aside with a reason. Ignoring an
-        ignored line returns it; a confirmed line is a 409.'
-      operationId: ignoreBankTransaction
-      parameters:
-      - description: Bank transaction ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Why
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/BankTransactionReasonRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/BankTransactionResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Ignore a bank transaction
-      tags:
-      - Transactions
-  /bank-transactions/{id}/reopen:
-    post:
-      consumes:
-      - application/json
-      description: Use to return an ignored line to pending, with a reason. Reopening
-        a pending line returns it; a confirmed line is a 409.
-      operationId: reopenBankTransaction
-      parameters:
-      - description: Bank transaction ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Why
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/BankTransactionReasonRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/BankTransactionResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Reopen a bank transaction
-      tags:
-      - Transactions
-  /bank-transactions/imports:
-    get:
-      description: Use to list the statement files imported in this environment, newest
-        first, with their lines, the lines still pending and their currencies. Filter
-        GET /transactions by a file with file_sha256.
-      operationId: listStatementImports
-      parameters:
-      - description: Page size, default 50, at most 1000
-        in: query
-        name: limit
-        type: integer
-      - description: Offset
-        in: query
-        name: offset
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/ListStatementImportsResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: List statement imports
-      tags:
-      - Transactions
-  /bank-transactions/imports/{file_sha256}/progress:
-    get:
-      description: 'Use while an imported statement''s lines are being classified,
-        to drive a progress screen: total lines and how many are classified (lines
-        a person already decided count as classified), with counts per classification.'
-      operationId: getStatementImportProgress
-      parameters:
-      - description: The file's file_sha256, from the import response
-        in: path
-        name: file_sha256
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/StatementImportProgressResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Get a statement import's progress
-      tags:
-      - Transactions
-  /bank-transactions/imports/commit:
-    post:
-      consumes:
-      - multipart/form-data
-      description: 'Use to import a statement after its preview: reads it again with
-        the choices sent and writes its new credits as pending bank transactions,
-        then suggests a customer and invoices for them in the background (poll GET
-        /bank-transactions/imports/{file_sha256}/progress). Rows already imported
-        are skipped. Nothing reaches payments or invoices until a line is confirmed.'
-      operationId: commitStatementImport
-      parameters:
-      - description: Statement, CSV or .xlsx, up to 10 MB
-        in: formData
-        name: file
-        required: true
-        type: file
-      - description: Columns to set, as a JSON object of field to header name; fields
-          not sent keep their detected column
-        in: formData
-        name: mapping
-        type: string
-      - description: day_first or month_first
-        in: formData
-        name: date_order
-        type: string
-      - description: Currency of the statement's amounts, when it does not say
-        in: formData
-        name: currency
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/StatementImportResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Import a bank statement
-      tags:
-      - Transactions
-  /bank-transactions/imports/preview:
-    post:
-      consumes:
-      - multipart/form-data
-      description: 'Use before importing, to show what importing a statement would
-        do row by row. Reads CSV or .xlsx (the console converts other spreadsheets
-        to .xlsx first), finds the header row, maps the columns and reads the bank
-        account and currency. Rows already imported are marked already_imported. Nothing
-        is stored: to change a choice, send the file again with it.'
-      operationId: previewStatementImport
-      parameters:
-      - description: Statement, CSV or .xlsx, up to 10 MB
-        in: formData
-        name: file
-        required: true
-        type: file
-      - description: Columns to set, as a JSON object of field to header name; fields
-          not sent keep their detected column
-        in: formData
-        name: mapping
-        type: string
-      - description: day_first or month_first
-        in: formData
-        name: date_order
-        type: string
-      - description: Currency of the statement's amounts, when it does not say
-        in: formData
-        name: currency
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/StatementImportResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/errors.ErrorResponse'
-      security:
-      - ApiKeyAuth: []
-      summary: Preview a bank statement
-      tags:
-      - Transactions
-      x-scope: read
   /billing-entities:
     get:
       consumes:
@@ -32019,9 +31719,9 @@ paths:
       description: 'Use to list bank statement lines, newest money first. view picks
         a tab: needs_review is every pending line, matched is confirmed lines, excluded
         is ignored lines. q searches the payer, narration and amount; file_sha256
-        (repeated or comma-separated, from GET /bank-transactions/imports) keeps only
-        those files'' lines. expand=summary adds tab counts and per-currency totals,
-        never summed across currencies.'
+        (repeated or comma-separated, from GET /transactions/imports) keeps only those
+        files'' lines. expand=summary adds tab counts and per-currency totals, never
+        summed across currencies.'
       operationId: listTransactions
       parameters:
       - collectionFormat: csv
@@ -32141,6 +31841,306 @@ paths:
       summary: List transactions
       tags:
       - Transactions
+  /transactions/{id}:
+    get:
+      description: 'Use to show one bank statement line: the line as read, what matching
+        suggests, and once confirmed the customer and the split.'
+      operationId: getBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a bank transaction
+      tags:
+      - Transactions
+  /transactions/{id}/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Use when a person settles which customer a pending line paid and
+        how much goes to each invoice. Pays every invoice in lines through a succeeded
+        offline payment, in one transaction; what the lines leave stays on the bank
+        line as unapplied. Every invoice must be the customer's, finalized, in the
+        line's currency and owe at least its amount. Confirming again with the same
+        customer and lines returns the line; anything else on a confirmed or ignored
+        line is a 409. Confirmed is final.
+      operationId: confirmBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Customer and invoice amounts
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ConfirmBankTransactionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Confirm a bank transaction
+      tags:
+      - Transactions
+  /transactions/{id}/ignore:
+    post:
+      consumes:
+      - application/json
+      description: 'Use for money that is not a customer payment (a processor payout,
+        a refund, interest): sets a pending line aside with a reason. Ignoring an
+        ignored line returns it; a confirmed line is a 409.'
+      operationId: ignoreBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Why
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/BankTransactionReasonRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Ignore a bank transaction
+      tags:
+      - Transactions
+  /transactions/{id}/reopen:
+    post:
+      consumes:
+      - application/json
+      description: Use to return an ignored line to pending, with a reason. Reopening
+        a pending line returns it; a confirmed line is a 409.
+      operationId: reopenBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Why
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/BankTransactionReasonRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Reopen a bank transaction
+      tags:
+      - Transactions
+  /transactions/imports:
+    get:
+      description: Use to list the statement files imported in this environment, newest
+        first, with their lines, the lines still pending and their currencies. Filter
+        GET /transactions by a file with file_sha256.
+      operationId: listStatementImports
+      parameters:
+      - description: Page size, default 50, at most 1000
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListStatementImportsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List statement imports
+      tags:
+      - Transactions
+  /transactions/imports/{file_sha256}/progress:
+    get:
+      description: 'Use while an imported statement''s lines are being classified,
+        to drive a progress screen: total lines and how many are classified (lines
+        a person already decided count as classified), with counts per classification.'
+      operationId: getStatementImportProgress
+      parameters:
+      - description: The file's file_sha256, from the import response
+        in: path
+        name: file_sha256
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportProgressResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a statement import's progress
+      tags:
+      - Transactions
+  /transactions/imports/commit:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 'Use to import a statement after its preview: reads it again with
+        the choices sent and writes its new credits as pending bank transactions,
+        then suggests a customer and invoices for them in the background (poll GET
+        /transactions/imports/{file_sha256}/progress). Rows already imported are skipped.
+        Nothing reaches payments or invoices until a line is confirmed.'
+      operationId: commitStatementImport
+      parameters:
+      - description: Statement, CSV or .xlsx, up to 10 MB
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Columns to set, as a JSON object of field to header name; fields
+          not sent keep their detected column
+        in: formData
+        name: mapping
+        type: string
+      - description: day_first or month_first
+        in: formData
+        name: date_order
+        type: string
+      - description: Currency of the statement's amounts, when it does not say
+        in: formData
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Import a bank statement
+      tags:
+      - Transactions
+  /transactions/imports/preview:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 'Use before importing, to show what importing a statement would
+        do row by row. Reads CSV or .xlsx (the console converts other spreadsheets
+        to .xlsx first), finds the header row, maps the columns and reads the bank
+        account and currency. Rows already imported are marked already_imported. Nothing
+        is stored: to change a choice, send the file again with it.'
+      operationId: previewStatementImport
+      parameters:
+      - description: Statement, CSV or .xlsx, up to 10 MB
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Columns to set, as a JSON object of field to header name; fields
+          not sent keep their detected column
+        in: formData
+        name: mapping
+        type: string
+      - description: day_first or month_first
+        in: formData
+        name: date_order
+        type: string
+      - description: Currency of the statement's amounts, when it does not say
+        in: formData
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview a bank statement
+      tags:
+      - Transactions
+      x-scope: read
   /usage-records/search:
     post:
       consumes:

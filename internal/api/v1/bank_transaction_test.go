@@ -46,7 +46,7 @@ func TestImportStatementUploadRefusals(t *testing.T) {
 
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
-			c.Request = httptest.NewRequest(http.MethodPost, "/bank-transactions/imports/preview", &body)
+			c.Request = httptest.NewRequest(http.MethodPost, "/transactions/imports/preview", &body)
 			c.Request.Header.Set("Content-Type", form.FormDataContentType())
 			c.Request.Body = http.MaxBytesReader(recorder, c.Request.Body, middleware.MaxStatementImportBodyBytes)
 
@@ -86,7 +86,7 @@ func TestBankTransactionActionRefusals(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(recorder)
-			c.Request = httptest.NewRequest(http.MethodPost, "/bank-transactions/btxn_1/confirm", strings.NewReader(tt.body))
+			c.Request = httptest.NewRequest(http.MethodPost, "/transactions/btxn_1/confirm", strings.NewReader(tt.body))
 			c.Request.Header.Set("Content-Type", "application/json")
 			middleware.BodyLimitMiddleware(middleware.MaxBankTransactionActionBodyBytes)(c)
 

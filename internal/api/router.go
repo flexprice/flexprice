@@ -632,18 +632,18 @@ func NewRouter(
 			creditGrant.DELETE("/:id", write(types.EntityCreditGrant, types.ActionWrite), handlers.CreditGrant.DeleteCreditGrant)
 		}
 
-		v1Private.GET("/transactions", observe(types.EntityPayment), handlers.BankTransaction.ListTransactions)
-		bankTransactions := v1Private.Group("/bank-transactions")
+		transactions := v1Private.Group("/transactions")
 		{
 			actionBodyLimit := middleware.BodyLimitMiddleware(middleware.MaxBankTransactionActionBodyBytes)
-			bankTransactions.POST("/imports/preview", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.PreviewImport)
-			bankTransactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.CommitImport)
-			bankTransactions.GET("/imports", observe(types.EntityPayment), handlers.BankTransaction.ListImports)
-			bankTransactions.GET("/imports/:file_sha256/progress", observe(types.EntityPayment), handlers.BankTransaction.GetImportProgress)
-			bankTransactions.GET("/:id", observe(types.EntityPayment), handlers.BankTransaction.GetBankTransaction)
-			bankTransactions.POST("/:id/confirm", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBankTransaction)
-			bankTransactions.POST("/:id/ignore", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.IgnoreBankTransaction)
-			bankTransactions.POST("/:id/reopen", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ReopenBankTransaction)
+			transactions.POST("/imports/preview", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.PreviewImport)
+			transactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.CommitImport)
+			transactions.GET("/imports", observe(types.EntityPayment), handlers.BankTransaction.ListImports)
+			transactions.GET("/imports/:file_sha256/progress", observe(types.EntityPayment), handlers.BankTransaction.GetImportProgress)
+			transactions.GET("", observe(types.EntityPayment), handlers.BankTransaction.ListTransactions)
+			transactions.GET("/:id", observe(types.EntityPayment), handlers.BankTransaction.GetBankTransaction)
+			transactions.POST("/:id/confirm", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBankTransaction)
+			transactions.POST("/:id/ignore", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.IgnoreBankTransaction)
+			transactions.POST("/:id/reopen", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ReopenBankTransaction)
 		}
 
 		payments := v1Private.Group("/payments")
