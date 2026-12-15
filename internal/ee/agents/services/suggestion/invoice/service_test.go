@@ -92,6 +92,29 @@ func TestSuggest_Rules(t *testing.T) {
 			invoices: []*InvoiceRecord{inv("inv_1", "INV-1", 100, "usd", 1), inv("inv_2", "INV-2", 150, "usd", 2)},
 			signal:   SignalOldestFirst, applied: map[string]int64{"inv_1": 100, "inv_2": 150}, unapplied: 250},
 	}
+	// reasons is the "why this matches" text each row shows.
+	reasons := map[string]string{
+		"reference that fits":    "INV-1001 is in the narration",
+		"reference paid in part": "INV-1001 is in the narration",
+		"two references":         "INV-1002, INV-1001 are in the narration",
+		"reference that does not fit: named invoice first, then the oldest": "INV-01 from the narration first, then the oldest open invoices",
+		"reference that does not fit gives way to the exact amount":         "INV-02 owes exactly the payment",
+		"digits-only reference gives way to a unique exact amount":          "INV-9 owes exactly the payment",
+		"digits-only reference stands without an exact amount":              "The digits of BILL-12345 are in the narration",
+		"one number, two invoices: no pick":                                 "More than one invoice has the number in the narration",
+		"the number with its letters wins":                                  "INV-12345 is in the narration",
+		"a prefix with digits is never dropped":                             "Pays the oldest open invoices first: 2025-AB-5678",
+		"referenced invoice in another currency: no pick":                   "The invoice in the narration is in another currency",
+		"open invoices only in another currency: no pick":                   "No open invoice in USD",
+		"no open invoice":            "No open invoice",
+		"one exact amount":           "INV-2 owes exactly the payment",
+		"two exact amounts: no pick": "More than one open invoice has the exact amount",
+		"one exact set":              "INV-1, INV-2 add up to the payment",
+		"two exact sets: no pick":    "More than one set of invoices adds up to the payment",
+		"more open invoices than the set search covers: oldest first": "Pays the oldest open invoices first: M-1000, M-1001",
+		"less than owed: oldest first":                                "Pays the oldest open invoices first: INV-1, INV-3",
+		"more than owed: the rest stays unapplied":                    "Pays the oldest open invoices first: INV-1, INV-2; the payment is more than they owe, 250 stays unapplied",
+	}
 	svc := NewInvoiceSuggestionService()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,6 +124,7 @@ func TestSuggest_Rules(t *testing.T) {
 			require.NoError(t, err)
 			s := got[0].GetInvoice()
 			require.Equal(t, lo.Compact([]string{tt.signal}), s.Evidence.Signals, s.Evidence.Reason)
+			require.Equal(t, reasons[tt.name], s.Evidence.Reason, "the reason shown for why it matches")
 			applied := map[string]int64{}
 			for _, c := range s.Invoices {
 				applied[c.InvoiceID] = c.Amount.IntPart()

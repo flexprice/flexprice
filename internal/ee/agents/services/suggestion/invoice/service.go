@@ -2,6 +2,7 @@ package invoice
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -61,14 +62,14 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *types.Suggestion {
 	// with the exact amount.
 	if len(referenced) > 0 && q.Amount.LessThanOrEqual(owed) && (!digitsOnly || len(exact) != 1 || lo.Contains(referenced, exact[0])) {
 		if digitsOnly {
-			return s.split(q, referenced, confidenceDigitsReference, "Invoice number digits in the narration", SignalDigitsReference)
+			return s.split(q, referenced, confidenceDigitsReference, "The digits of "+numbers(referenced)+" are in the narration", SignalDigitsReference)
 		}
-		return s.split(q, referenced, confidenceReference, "Invoice number in the narration", SignalReference)
+		return s.split(q, referenced, confidenceReference, numbers(referenced)+isOrAre(referenced)+"in the narration", SignalReference)
 	}
 
 	switch {
 	case len(exact) == 1:
-		return s.split(q, exact, confidenceExactAmount, "One open invoice has the exact amount", SignalExactAmount)
+		return s.split(q, exact, confidenceExactAmount, numbers(exact)+" owes exactly the payment", SignalExactAmount)
 	case len(exact) > 1:
 		return s.none(q, SignalAmbiguous, "More than one open invoice has the exact amount")
 	}
@@ -78,7 +79,7 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *types.Suggestion {
 	if len(inCurrency) <= subsetPool {
 		switch subsets := s.exactSubsets(inCurrency, q.Amount); {
 		case len(subsets) == 1:
-			return s.split(q, subsets[0], confidenceExactSubset, "The invoices add up to the payment", SignalExactSubset)
+			return s.split(q, subsets[0], confidenceExactSubset, numbers(subsets[0])+" add up to the payment", SignalExactSubset)
 		case len(subsets) > 1:
 			return s.none(q, SignalAmbiguous, "More than one set of invoices adds up to the payment")
 		}
@@ -86,12 +87,13 @@ func (s *InvoiceSuggestionService) suggest(q *InvoiceQuery) *types.Suggestion {
 
 	if len(referenced) > 0 {
 		ordered := append(append([]*InvoiceRecord{}, referenced...), lo.Without(inCurrency, referenced...)...)
-		return s.split(q, ordered, confidenceOldestFirst, "Invoices in the narration first, then the oldest", SignalOldestFirst)
+		return s.split(q, ordered, confidenceOldestFirst, numbers(referenced)+" from the narration first, then the oldest open invoices", SignalOldestFirst)
 	}
-	return s.split(q, inCurrency, confidenceOldestFirst, "Oldest open invoices first", SignalOldestFirst)
+	return s.split(q, inCurrency, confidenceOldestFirst, "Pays the oldest open invoices first: %s", SignalOldestFirst)
 }
 
-// split applies the amount to the invoices in order; what is left after them stays unapplied.
+// split applies the amount to the invoices in order; what is left after them stays unapplied. A %s in reason names
+// the invoices paid.
 func (s *InvoiceSuggestionService) split(q *InvoiceQuery, invoices []*InvoiceRecord, confidence int, reason, signal string) *types.Suggestion {
 	out := &types.InvoiceSuggestion{
 		Invoices: []*types.InvoiceCandidate{},
@@ -107,6 +109,13 @@ func (s *InvoiceSuggestionService) split(q *InvoiceQuery, invoices []*InvoiceRec
 		out.Invoices = append(out.Invoices, &types.InvoiceCandidate{InvoiceID: inv.ID, InvoiceNumber: inv.Number, Amount: apply})
 	}
 	out.UnappliedAmount = left
+	if strings.Contains(reason, "%s") {
+		paid := lo.Map(out.Invoices, func(c *types.InvoiceCandidate, _ int) string { return lo.CoalesceOrEmpty(c.InvoiceNumber, c.InvoiceID) })
+		out.Evidence.Reason = fmt.Sprintf(reason, strings.Join(paid, ", "))
+	}
+	if left.IsPositive() {
+		out.Evidence.Reason += "; the payment is more than they owe, " + left.String() + " stays unapplied"
+	}
 	return &types.Suggestion{Type: types.SuggestionTypeInvoice, Invoice: out}
 }
 
@@ -268,4 +277,17 @@ func (s *InvoiceSuggestionService) validateRequest(req *InvoiceRequest) error {
 		}
 	}
 	return nil
+}
+
+// numbers names the invoices by number, or by id when one has no number.
+func numbers(invoices []*InvoiceRecord) string {
+	names := lo.Map(invoices, func(inv *InvoiceRecord, _ int) string { return lo.CoalesceOrEmpty(inv.Number, inv.ID) })
+	return strings.Join(names, ", ")
+}
+
+func isOrAre(invoices []*InvoiceRecord) string {
+	if len(invoices) > 1 {
+		return " are "
+	}
+	return " is "
 }
