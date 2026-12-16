@@ -33,8 +33,8 @@ func (ArrFact) Fields() []ent.Field {
 		field.Time("segment_end").SchemaType(date).Optional().Nillable(),
 
 		field.String("currency").SchemaType(varchar("10")),
-		field.Other("gross_arr", decimal.Decimal{}).SchemaType(numeric),
-		field.Other("discount_arr", decimal.Decimal{}).SchemaType(numeric).Default(decimal.Zero),
+		field.Other("gross_amount", decimal.Decimal{}).SchemaType(numeric),
+		field.Other("discount_applied", decimal.Decimal{}).SchemaType(numeric).Default(decimal.Zero),
 	}
 }
 

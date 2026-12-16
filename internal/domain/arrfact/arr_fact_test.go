@@ -21,8 +21,8 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 	assert.True(t, nilFact.SegmentStart().IsZero())
 	assert.Nil(t, nilFact.SegmentEnd())
 	assert.Empty(t, nilFact.Currency())
-	assert.True(t, nilFact.GrossARR().Equal(decimal.Zero))
-	assert.True(t, nilFact.DiscountARR().Equal(decimal.Zero))
+	assert.True(t, nilFact.GrossAmount().Equal(decimal.Zero))
+	assert.True(t, nilFact.DiscountApplied().Equal(decimal.Zero))
 
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
@@ -37,12 +37,12 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 		WithSegmentStart(start).
 		WithSegmentEnd(&end).
 		WithCurrency("USD").
-		WithGrossARR(decimal.NewFromInt(1200)).
-		WithDiscountARR(decimal.NewFromInt(200)).
+		WithGrossAmount(decimal.NewFromInt(1200)).
+		WithDiscountApplied(decimal.NewFromInt(200)).
 		Build()
 
 	copyFact := NewBuilder(orig).
-		WithGrossARR(decimal.NewFromInt(2400)).
+		WithGrossAmount(decimal.NewFromInt(2400)).
 		WithSegmentEnd(nil).
 		Build()
 
@@ -56,10 +56,10 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 	assert.Equal(t, start, copyFact.SegmentStart())
 	assert.Nil(t, copyFact.SegmentEnd())
 	assert.Equal(t, "USD", copyFact.Currency())
-	assert.True(t, copyFact.GrossARR().Equal(decimal.NewFromInt(2400)))
-	assert.True(t, copyFact.DiscountARR().Equal(decimal.NewFromInt(200)))
+	assert.True(t, copyFact.GrossAmount().Equal(decimal.NewFromInt(2400)))
+	assert.True(t, copyFact.DiscountApplied().Equal(decimal.NewFromInt(200)))
 
-	assert.True(t, orig.GrossARR().Equal(decimal.NewFromInt(1200)))
+	assert.True(t, orig.GrossAmount().Equal(decimal.NewFromInt(1200)))
 	assert.NotNil(t, orig.SegmentEnd())
 }
 
@@ -75,8 +75,8 @@ func TestARRFact_SameRate(t *testing.T) {
 		WithSegmentStart(start).
 		WithSegmentEnd(&end1).
 		WithCurrency("USD").
-		WithGrossARR(decimal.NewFromInt(1200)).
-		WithDiscountARR(decimal.NewFromInt(100)).
+		WithGrossAmount(decimal.NewFromInt(1200)).
+		WithDiscountApplied(decimal.NewFromInt(100)).
 		Build()
 
 	tests := []struct {
@@ -108,8 +108,8 @@ func TestARRFact_SameRate(t *testing.T) {
 			a:    base,
 			b: NewBuilder(base).
 				WithID("arr_other").
-				WithGrossARR(decimal.RequireFromString("1200.000000000")).
-				WithDiscountARR(decimal.RequireFromString("100.00")).
+				WithGrossAmount(decimal.RequireFromString("1200.000000000")).
+				WithDiscountApplied(decimal.RequireFromString("100.00")).
 				Build(),
 			want: true,
 		},
@@ -132,15 +132,15 @@ func TestARRFact_SameRate(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "grossARR differs",
+			name: "grossAmount differs",
 			a:    base,
-			b:    NewBuilder(base).WithGrossARR(decimal.NewFromInt(1500)).Build(),
+			b:    NewBuilder(base).WithGrossAmount(decimal.NewFromInt(1500)).Build(),
 			want: false,
 		},
 		{
-			name: "discountARR differs",
+			name: "discountApplied differs",
 			a:    base,
-			b:    NewBuilder(base).WithDiscountARR(decimal.Zero).Build(),
+			b:    NewBuilder(base).WithDiscountApplied(decimal.Zero).Build(),
 			want: false,
 		},
 		{

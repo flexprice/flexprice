@@ -8,18 +8,18 @@ import (
 
 // ARRFact is one segment of a subscription's product with a constant annualized rate.
 type ARRFact struct {
-	id             string
-	tenantID       string
-	environmentID  string
-	customerID     string
-	subscriptionID string
-	planID         *string
-	productID      string
-	segmentStart   time.Time
-	segmentEnd     *time.Time
-	currency       string
-	grossARR       decimal.Decimal
-	discountARR    decimal.Decimal
+	id              string
+	tenantID        string
+	environmentID   string
+	customerID      string
+	subscriptionID  string
+	planID          *string
+	productID       string
+	segmentStart    time.Time
+	segmentEnd      *time.Time
+	currency        string
+	grossAmount     decimal.Decimal
+	discountApplied decimal.Decimal
 }
 
 func (f *ARRFact) ID() string {
@@ -92,18 +92,18 @@ func (f *ARRFact) Currency() string {
 	return f.currency
 }
 
-func (f *ARRFact) GrossARR() decimal.Decimal {
+func (f *ARRFact) GrossAmount() decimal.Decimal {
 	if f == nil {
 		return decimal.Zero
 	}
-	return f.grossARR
+	return f.grossAmount
 }
 
-func (f *ARRFact) DiscountARR() decimal.Decimal {
+func (f *ARRFact) DiscountApplied() decimal.Decimal {
 	if f == nil {
 		return decimal.Zero
 	}
-	return f.discountARR
+	return f.discountApplied
 }
 
 // SameRate reports whether two segments have identical mutable attributes for diffing.
@@ -117,10 +117,10 @@ func (f *ARRFact) SameRate(o *ARRFact) bool {
 	if f.segmentEnd != nil && !f.segmentEnd.Equal(*o.segmentEnd) {
 		return false
 	}
-	if !f.grossARR.Equal(o.grossARR) {
+	if !f.grossAmount.Equal(o.grossAmount) {
 		return false
 	}
-	if !f.discountARR.Equal(o.discountARR) {
+	if !f.discountApplied.Equal(o.discountApplied) {
 		return false
 	}
 	if (f.planID == nil) != (o.planID == nil) {
@@ -202,13 +202,13 @@ func (b *Builder) WithCurrency(currency string) *Builder {
 	return b
 }
 
-func (b *Builder) WithGrossARR(grossARR decimal.Decimal) *Builder {
-	b.fact.grossARR = grossARR
+func (b *Builder) WithGrossAmount(grossAmount decimal.Decimal) *Builder {
+	b.fact.grossAmount = grossAmount
 	return b
 }
 
-func (b *Builder) WithDiscountARR(discountARR decimal.Decimal) *Builder {
-	b.fact.discountARR = discountARR
+func (b *Builder) WithDiscountApplied(discountApplied decimal.Decimal) *Builder {
+	b.fact.discountApplied = discountApplied
 	return b
 }
 

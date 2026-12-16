@@ -7789,24 +7789,24 @@ func (m *AnalyticsViewMutation) ResetEdge(name string) error {
 // ArrFactMutation represents an operation that mutates the ArrFact nodes in the graph.
 type ArrFactMutation struct {
 	config
-	op              Op
-	typ             string
-	id              *string
-	tenant_id       *string
-	environment_id  *string
-	customer_id     *string
-	subscription_id *string
-	plan_id         *string
-	product_id      *string
-	segment_start   *time.Time
-	segment_end     *time.Time
-	currency        *string
-	gross_arr       *decimal.Decimal
-	discount_arr    *decimal.Decimal
-	clearedFields   map[string]struct{}
-	done            bool
-	oldValue        func(context.Context) (*ArrFact, error)
-	predicates      []predicate.ArrFact
+	op               Op
+	typ              string
+	id               *string
+	tenant_id        *string
+	environment_id   *string
+	customer_id      *string
+	subscription_id  *string
+	plan_id          *string
+	product_id       *string
+	segment_start    *time.Time
+	segment_end      *time.Time
+	currency         *string
+	gross_amount     *decimal.Decimal
+	discount_applied *decimal.Decimal
+	clearedFields    map[string]struct{}
+	done             bool
+	oldValue         func(context.Context) (*ArrFact, error)
+	predicates       []predicate.ArrFact
 }
 
 var _ ent.Mutation = (*ArrFactMutation)(nil)
@@ -8263,76 +8263,76 @@ func (m *ArrFactMutation) ResetCurrency() {
 	m.currency = nil
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (m *ArrFactMutation) SetGrossArr(d decimal.Decimal) {
-	m.gross_arr = &d
+// SetGrossAmount sets the "gross_amount" field.
+func (m *ArrFactMutation) SetGrossAmount(d decimal.Decimal) {
+	m.gross_amount = &d
 }
 
-// GrossArr returns the value of the "gross_arr" field in the mutation.
-func (m *ArrFactMutation) GrossArr() (r decimal.Decimal, exists bool) {
-	v := m.gross_arr
+// GrossAmount returns the value of the "gross_amount" field in the mutation.
+func (m *ArrFactMutation) GrossAmount() (r decimal.Decimal, exists bool) {
+	v := m.gross_amount
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldGrossArr returns the old "gross_arr" field's value of the ArrFact entity.
+// OldGrossAmount returns the old "gross_amount" field's value of the ArrFact entity.
 // If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ArrFactMutation) OldGrossArr(ctx context.Context) (v decimal.Decimal, err error) {
+func (m *ArrFactMutation) OldGrossAmount(ctx context.Context) (v decimal.Decimal, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldGrossArr is only allowed on UpdateOne operations")
+		return v, errors.New("OldGrossAmount is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldGrossArr requires an ID field in the mutation")
+		return v, errors.New("OldGrossAmount requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldGrossArr: %w", err)
+		return v, fmt.Errorf("querying old value for OldGrossAmount: %w", err)
 	}
-	return oldValue.GrossArr, nil
+	return oldValue.GrossAmount, nil
 }
 
-// ResetGrossArr resets all changes to the "gross_arr" field.
-func (m *ArrFactMutation) ResetGrossArr() {
-	m.gross_arr = nil
+// ResetGrossAmount resets all changes to the "gross_amount" field.
+func (m *ArrFactMutation) ResetGrossAmount() {
+	m.gross_amount = nil
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (m *ArrFactMutation) SetDiscountArr(d decimal.Decimal) {
-	m.discount_arr = &d
+// SetDiscountApplied sets the "discount_applied" field.
+func (m *ArrFactMutation) SetDiscountApplied(d decimal.Decimal) {
+	m.discount_applied = &d
 }
 
-// DiscountArr returns the value of the "discount_arr" field in the mutation.
-func (m *ArrFactMutation) DiscountArr() (r decimal.Decimal, exists bool) {
-	v := m.discount_arr
+// DiscountApplied returns the value of the "discount_applied" field in the mutation.
+func (m *ArrFactMutation) DiscountApplied() (r decimal.Decimal, exists bool) {
+	v := m.discount_applied
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldDiscountArr returns the old "discount_arr" field's value of the ArrFact entity.
+// OldDiscountApplied returns the old "discount_applied" field's value of the ArrFact entity.
 // If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ArrFactMutation) OldDiscountArr(ctx context.Context) (v decimal.Decimal, err error) {
+func (m *ArrFactMutation) OldDiscountApplied(ctx context.Context) (v decimal.Decimal, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldDiscountArr is only allowed on UpdateOne operations")
+		return v, errors.New("OldDiscountApplied is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldDiscountArr requires an ID field in the mutation")
+		return v, errors.New("OldDiscountApplied requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldDiscountArr: %w", err)
+		return v, fmt.Errorf("querying old value for OldDiscountApplied: %w", err)
 	}
-	return oldValue.DiscountArr, nil
+	return oldValue.DiscountApplied, nil
 }
 
-// ResetDiscountArr resets all changes to the "discount_arr" field.
-func (m *ArrFactMutation) ResetDiscountArr() {
-	m.discount_arr = nil
+// ResetDiscountApplied resets all changes to the "discount_applied" field.
+func (m *ArrFactMutation) ResetDiscountApplied() {
+	m.discount_applied = nil
 }
 
 // Where appends a list predicates to the ArrFactMutation builder.
@@ -8397,11 +8397,11 @@ func (m *ArrFactMutation) Fields() []string {
 	if m.currency != nil {
 		fields = append(fields, arrfact.FieldCurrency)
 	}
-	if m.gross_arr != nil {
-		fields = append(fields, arrfact.FieldGrossArr)
+	if m.gross_amount != nil {
+		fields = append(fields, arrfact.FieldGrossAmount)
 	}
-	if m.discount_arr != nil {
-		fields = append(fields, arrfact.FieldDiscountArr)
+	if m.discount_applied != nil {
+		fields = append(fields, arrfact.FieldDiscountApplied)
 	}
 	return fields
 }
@@ -8429,10 +8429,10 @@ func (m *ArrFactMutation) Field(name string) (ent.Value, bool) {
 		return m.SegmentEnd()
 	case arrfact.FieldCurrency:
 		return m.Currency()
-	case arrfact.FieldGrossArr:
-		return m.GrossArr()
-	case arrfact.FieldDiscountArr:
-		return m.DiscountArr()
+	case arrfact.FieldGrossAmount:
+		return m.GrossAmount()
+	case arrfact.FieldDiscountApplied:
+		return m.DiscountApplied()
 	}
 	return nil, false
 }
@@ -8460,10 +8460,10 @@ func (m *ArrFactMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldSegmentEnd(ctx)
 	case arrfact.FieldCurrency:
 		return m.OldCurrency(ctx)
-	case arrfact.FieldGrossArr:
-		return m.OldGrossArr(ctx)
-	case arrfact.FieldDiscountArr:
-		return m.OldDiscountArr(ctx)
+	case arrfact.FieldGrossAmount:
+		return m.OldGrossAmount(ctx)
+	case arrfact.FieldDiscountApplied:
+		return m.OldDiscountApplied(ctx)
 	}
 	return nil, fmt.Errorf("unknown ArrFact field %s", name)
 }
@@ -8536,19 +8536,19 @@ func (m *ArrFactMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCurrency(v)
 		return nil
-	case arrfact.FieldGrossArr:
+	case arrfact.FieldGrossAmount:
 		v, ok := value.(decimal.Decimal)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetGrossArr(v)
+		m.SetGrossAmount(v)
 		return nil
-	case arrfact.FieldDiscountArr:
+	case arrfact.FieldDiscountApplied:
 		v, ok := value.(decimal.Decimal)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetDiscountArr(v)
+		m.SetDiscountApplied(v)
 		return nil
 	}
 	return fmt.Errorf("unknown ArrFact field %s", name)
@@ -8641,11 +8641,11 @@ func (m *ArrFactMutation) ResetField(name string) error {
 	case arrfact.FieldCurrency:
 		m.ResetCurrency()
 		return nil
-	case arrfact.FieldGrossArr:
-		m.ResetGrossArr()
+	case arrfact.FieldGrossAmount:
+		m.ResetGrossAmount()
 		return nil
-	case arrfact.FieldDiscountArr:
-		m.ResetDiscountArr()
+	case arrfact.FieldDiscountApplied:
+		m.ResetDiscountApplied()
 		return nil
 	}
 	return fmt.Errorf("unknown ArrFact field %s", name)

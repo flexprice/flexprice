@@ -99,8 +99,8 @@ func (r *repository) ApplyDiff(ctx context.Context, upserts []*domainARRFact.ARR
 				SetSegmentStart(f.SegmentStart()).
 				SetNillableSegmentEnd(f.SegmentEnd()).
 				SetCurrency(f.Currency()).
-				SetGrossArr(f.GrossARR()).
-				SetDiscountArr(f.DiscountARR()))
+				SetGrossAmount(f.GrossAmount()).
+				SetDiscountApplied(f.DiscountApplied()))
 		}
 
 		// Explicit Update* so nullable columns (segment_end, plan_id) reset to NULL via EXCLUDED when omitted.
@@ -116,8 +116,8 @@ func (r *repository) ApplyDiff(ctx context.Context, upserts []*domainARRFact.ARR
 				u.UpdatePlanID().
 					UpdateSegmentEnd().
 					UpdateCurrency().
-					UpdateGrossArr().
-					UpdateDiscountArr()
+					UpdateGrossAmount().
+					UpdateDiscountApplied()
 			}).
 			Exec(ctx)
 		if err != nil {

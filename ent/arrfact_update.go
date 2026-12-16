@@ -111,30 +111,30 @@ func (_u *ArrFactUpdate) SetNillableCurrency(v *string) *ArrFactUpdate {
 	return _u
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (_u *ArrFactUpdate) SetGrossArr(v decimal.Decimal) *ArrFactUpdate {
-	_u.mutation.SetGrossArr(v)
+// SetGrossAmount sets the "gross_amount" field.
+func (_u *ArrFactUpdate) SetGrossAmount(v decimal.Decimal) *ArrFactUpdate {
+	_u.mutation.SetGrossAmount(v)
 	return _u
 }
 
-// SetNillableGrossArr sets the "gross_arr" field if the given value is not nil.
-func (_u *ArrFactUpdate) SetNillableGrossArr(v *decimal.Decimal) *ArrFactUpdate {
+// SetNillableGrossAmount sets the "gross_amount" field if the given value is not nil.
+func (_u *ArrFactUpdate) SetNillableGrossAmount(v *decimal.Decimal) *ArrFactUpdate {
 	if v != nil {
-		_u.SetGrossArr(*v)
+		_u.SetGrossAmount(*v)
 	}
 	return _u
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (_u *ArrFactUpdate) SetDiscountArr(v decimal.Decimal) *ArrFactUpdate {
-	_u.mutation.SetDiscountArr(v)
+// SetDiscountApplied sets the "discount_applied" field.
+func (_u *ArrFactUpdate) SetDiscountApplied(v decimal.Decimal) *ArrFactUpdate {
+	_u.mutation.SetDiscountApplied(v)
 	return _u
 }
 
-// SetNillableDiscountArr sets the "discount_arr" field if the given value is not nil.
-func (_u *ArrFactUpdate) SetNillableDiscountArr(v *decimal.Decimal) *ArrFactUpdate {
+// SetNillableDiscountApplied sets the "discount_applied" field if the given value is not nil.
+func (_u *ArrFactUpdate) SetNillableDiscountApplied(v *decimal.Decimal) *ArrFactUpdate {
 	if v != nil {
-		_u.SetDiscountArr(*v)
+		_u.SetDiscountApplied(*v)
 	}
 	return _u
 }
@@ -201,11 +201,11 @@ func (_u *ArrFactUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(arrfact.FieldCurrency, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.GrossArr(); ok {
-		_spec.SetField(arrfact.FieldGrossArr, field.TypeOther, value)
+	if value, ok := _u.mutation.GrossAmount(); ok {
+		_spec.SetField(arrfact.FieldGrossAmount, field.TypeOther, value)
 	}
-	if value, ok := _u.mutation.DiscountArr(); ok {
-		_spec.SetField(arrfact.FieldDiscountArr, field.TypeOther, value)
+	if value, ok := _u.mutation.DiscountApplied(); ok {
+		_spec.SetField(arrfact.FieldDiscountApplied, field.TypeOther, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -309,30 +309,30 @@ func (_u *ArrFactUpdateOne) SetNillableCurrency(v *string) *ArrFactUpdateOne {
 	return _u
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (_u *ArrFactUpdateOne) SetGrossArr(v decimal.Decimal) *ArrFactUpdateOne {
-	_u.mutation.SetGrossArr(v)
+// SetGrossAmount sets the "gross_amount" field.
+func (_u *ArrFactUpdateOne) SetGrossAmount(v decimal.Decimal) *ArrFactUpdateOne {
+	_u.mutation.SetGrossAmount(v)
 	return _u
 }
 
-// SetNillableGrossArr sets the "gross_arr" field if the given value is not nil.
-func (_u *ArrFactUpdateOne) SetNillableGrossArr(v *decimal.Decimal) *ArrFactUpdateOne {
+// SetNillableGrossAmount sets the "gross_amount" field if the given value is not nil.
+func (_u *ArrFactUpdateOne) SetNillableGrossAmount(v *decimal.Decimal) *ArrFactUpdateOne {
 	if v != nil {
-		_u.SetGrossArr(*v)
+		_u.SetGrossAmount(*v)
 	}
 	return _u
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (_u *ArrFactUpdateOne) SetDiscountArr(v decimal.Decimal) *ArrFactUpdateOne {
-	_u.mutation.SetDiscountArr(v)
+// SetDiscountApplied sets the "discount_applied" field.
+func (_u *ArrFactUpdateOne) SetDiscountApplied(v decimal.Decimal) *ArrFactUpdateOne {
+	_u.mutation.SetDiscountApplied(v)
 	return _u
 }
 
-// SetNillableDiscountArr sets the "discount_arr" field if the given value is not nil.
-func (_u *ArrFactUpdateOne) SetNillableDiscountArr(v *decimal.Decimal) *ArrFactUpdateOne {
+// SetNillableDiscountApplied sets the "discount_applied" field if the given value is not nil.
+func (_u *ArrFactUpdateOne) SetNillableDiscountApplied(v *decimal.Decimal) *ArrFactUpdateOne {
 	if v != nil {
-		_u.SetDiscountArr(*v)
+		_u.SetDiscountApplied(*v)
 	}
 	return _u
 }
@@ -429,11 +429,11 @@ func (_u *ArrFactUpdateOne) sqlSave(ctx context.Context) (_node *ArrFact, err er
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(arrfact.FieldCurrency, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.GrossArr(); ok {
-		_spec.SetField(arrfact.FieldGrossArr, field.TypeOther, value)
+	if value, ok := _u.mutation.GrossAmount(); ok {
+		_spec.SetField(arrfact.FieldGrossAmount, field.TypeOther, value)
 	}
-	if value, ok := _u.mutation.DiscountArr(); ok {
-		_spec.SetField(arrfact.FieldDiscountArr, field.TypeOther, value)
+	if value, ok := _u.mutation.DiscountApplied(); ok {
+		_spec.SetField(arrfact.FieldDiscountApplied, field.TypeOther, value)
 	}
 	_node = &ArrFact{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -22,8 +22,8 @@ func FromEnt(e *ent.ArrFact) *domainARRFact.ARRFact {
 		WithSegmentStart(e.SegmentStart).
 		WithSegmentEnd(e.SegmentEnd).
 		WithCurrency(e.Currency).
-		WithGrossARR(e.GrossArr).
-		WithDiscountARR(e.DiscountArr).
+		WithGrossAmount(e.GrossAmount).
+		WithDiscountApplied(e.DiscountApplied).
 		Build()
 }
 

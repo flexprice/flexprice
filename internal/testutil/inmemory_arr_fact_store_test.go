@@ -35,8 +35,8 @@ func TestInMemoryARRFactStore(t *testing.T) {
 			WithSegmentStart(segStart).
 			WithSegmentEnd(segEnd).
 			WithCurrency("USD").
-			WithGrossARR(decimal.NewFromInt(gross)).
-			WithDiscountARR(decimal.Zero).
+			WithGrossAmount(decimal.NewFromInt(gross)).
+			WithDiscountApplied(decimal.Zero).
 			Build()
 	}
 
@@ -77,7 +77,7 @@ func TestInMemoryARRFactStore(t *testing.T) {
 				}, nil))
 				updated := arrfact.NewBuilder(makeFact("arr_new_id", "sub_1", "prod_1", jan, nil, 1800)).
 					WithPlanID(nil).
-					WithDiscountARR(decimal.NewFromInt(100)).
+					WithDiscountApplied(decimal.NewFromInt(100)).
 					Build()
 				require.NoError(t, store.ApplyDiff(ctx, []*arrfact.ARRFact{updated}, nil))
 				got, err := store.ListBySubscription(ctx, "sub_1")
@@ -86,8 +86,8 @@ func TestInMemoryARRFactStore(t *testing.T) {
 				assert.Equal(t, "arr_orig", got[0].ID())
 				assert.Nil(t, got[0].SegmentEnd())
 				assert.Nil(t, got[0].PlanID())
-				assert.True(t, got[0].GrossARR().Equal(decimal.NewFromInt(1800)))
-				assert.True(t, got[0].DiscountARR().Equal(decimal.NewFromInt(100)))
+				assert.True(t, got[0].GrossAmount().Equal(decimal.NewFromInt(1800)))
+				assert.True(t, got[0].DiscountApplied().Equal(decimal.NewFromInt(100)))
 			},
 		},
 		{
@@ -123,7 +123,7 @@ func TestInMemoryARRFactStore(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, gotA, 1)
 				assert.Equal(t, "arr_a", gotA[0].ID())
-				assert.True(t, gotA[0].GrossARR().Equal(decimal.NewFromInt(1200)))
+				assert.True(t, gotA[0].GrossAmount().Equal(decimal.NewFromInt(1200)))
 			},
 		},
 		{

@@ -90,8 +90,8 @@ func (s *InMemoryARRFactStore) ApplyDiff(ctx context.Context, upserts []*arrfact
 				WithPlanID(clonePtr(f.PlanID())).
 				WithSegmentEnd(clonePtr(f.SegmentEnd())).
 				WithCurrency(f.Currency()).
-				WithGrossARR(f.GrossARR()).
-				WithDiscountARR(f.DiscountARR()).
+				WithGrossAmount(f.GrossAmount()).
+				WithDiscountApplied(f.DiscountApplied()).
 				Build()
 			s.byID[existingID] = updated
 			continue

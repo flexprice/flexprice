@@ -110,14 +110,14 @@ func Currency(v string) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldEQ(FieldCurrency, v))
 }
 
-// GrossArr applies equality check predicate on the "gross_arr" field. It's identical to GrossArrEQ.
-func GrossArr(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldGrossArr, v))
+// GrossAmount applies equality check predicate on the "gross_amount" field. It's identical to GrossAmountEQ.
+func GrossAmount(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldGrossAmount, v))
 }
 
-// DiscountArr applies equality check predicate on the "discount_arr" field. It's identical to DiscountArrEQ.
-func DiscountArr(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldDiscountArr, v))
+// DiscountApplied applies equality check predicate on the "discount_applied" field. It's identical to DiscountAppliedEQ.
+func DiscountApplied(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldDiscountApplied, v))
 }
 
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
@@ -675,84 +675,84 @@ func CurrencyContainsFold(v string) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldContainsFold(FieldCurrency, v))
 }
 
-// GrossArrEQ applies the EQ predicate on the "gross_arr" field.
-func GrossArrEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldGrossArr, v))
+// GrossAmountEQ applies the EQ predicate on the "gross_amount" field.
+func GrossAmountEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldGrossAmount, v))
 }
 
-// GrossArrNEQ applies the NEQ predicate on the "gross_arr" field.
-func GrossArrNEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNEQ(FieldGrossArr, v))
+// GrossAmountNEQ applies the NEQ predicate on the "gross_amount" field.
+func GrossAmountNEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNEQ(FieldGrossAmount, v))
 }
 
-// GrossArrIn applies the In predicate on the "gross_arr" field.
-func GrossArrIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIn(FieldGrossArr, vs...))
+// GrossAmountIn applies the In predicate on the "gross_amount" field.
+func GrossAmountIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldIn(FieldGrossAmount, vs...))
 }
 
-// GrossArrNotIn applies the NotIn predicate on the "gross_arr" field.
-func GrossArrNotIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotIn(FieldGrossArr, vs...))
+// GrossAmountNotIn applies the NotIn predicate on the "gross_amount" field.
+func GrossAmountNotIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNotIn(FieldGrossAmount, vs...))
 }
 
-// GrossArrGT applies the GT predicate on the "gross_arr" field.
-func GrossArrGT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGT(FieldGrossArr, v))
+// GrossAmountGT applies the GT predicate on the "gross_amount" field.
+func GrossAmountGT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGT(FieldGrossAmount, v))
 }
 
-// GrossArrGTE applies the GTE predicate on the "gross_arr" field.
-func GrossArrGTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGTE(FieldGrossArr, v))
+// GrossAmountGTE applies the GTE predicate on the "gross_amount" field.
+func GrossAmountGTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGTE(FieldGrossAmount, v))
 }
 
-// GrossArrLT applies the LT predicate on the "gross_arr" field.
-func GrossArrLT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLT(FieldGrossArr, v))
+// GrossAmountLT applies the LT predicate on the "gross_amount" field.
+func GrossAmountLT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLT(FieldGrossAmount, v))
 }
 
-// GrossArrLTE applies the LTE predicate on the "gross_arr" field.
-func GrossArrLTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLTE(FieldGrossArr, v))
+// GrossAmountLTE applies the LTE predicate on the "gross_amount" field.
+func GrossAmountLTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLTE(FieldGrossAmount, v))
 }
 
-// DiscountArrEQ applies the EQ predicate on the "discount_arr" field.
-func DiscountArrEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldDiscountArr, v))
+// DiscountAppliedEQ applies the EQ predicate on the "discount_applied" field.
+func DiscountAppliedEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldDiscountApplied, v))
 }
 
-// DiscountArrNEQ applies the NEQ predicate on the "discount_arr" field.
-func DiscountArrNEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNEQ(FieldDiscountArr, v))
+// DiscountAppliedNEQ applies the NEQ predicate on the "discount_applied" field.
+func DiscountAppliedNEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNEQ(FieldDiscountApplied, v))
 }
 
-// DiscountArrIn applies the In predicate on the "discount_arr" field.
-func DiscountArrIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIn(FieldDiscountArr, vs...))
+// DiscountAppliedIn applies the In predicate on the "discount_applied" field.
+func DiscountAppliedIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldIn(FieldDiscountApplied, vs...))
 }
 
-// DiscountArrNotIn applies the NotIn predicate on the "discount_arr" field.
-func DiscountArrNotIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotIn(FieldDiscountArr, vs...))
+// DiscountAppliedNotIn applies the NotIn predicate on the "discount_applied" field.
+func DiscountAppliedNotIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNotIn(FieldDiscountApplied, vs...))
 }
 
-// DiscountArrGT applies the GT predicate on the "discount_arr" field.
-func DiscountArrGT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGT(FieldDiscountArr, v))
+// DiscountAppliedGT applies the GT predicate on the "discount_applied" field.
+func DiscountAppliedGT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGT(FieldDiscountApplied, v))
 }
 
-// DiscountArrGTE applies the GTE predicate on the "discount_arr" field.
-func DiscountArrGTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGTE(FieldDiscountArr, v))
+// DiscountAppliedGTE applies the GTE predicate on the "discount_applied" field.
+func DiscountAppliedGTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGTE(FieldDiscountApplied, v))
 }
 
-// DiscountArrLT applies the LT predicate on the "discount_arr" field.
-func DiscountArrLT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLT(FieldDiscountArr, v))
+// DiscountAppliedLT applies the LT predicate on the "discount_applied" field.
+func DiscountAppliedLT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLT(FieldDiscountApplied, v))
 }
 
-// DiscountArrLTE applies the LTE predicate on the "discount_arr" field.
-func DiscountArrLTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLTE(FieldDiscountArr, v))
+// DiscountAppliedLTE applies the LTE predicate on the "discount_applied" field.
+func DiscountAppliedLTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLTE(FieldDiscountApplied, v))
 }
 
 // And groups predicates with the AND operator between them.

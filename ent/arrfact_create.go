@@ -102,22 +102,22 @@ func (_c *ArrFactCreate) SetCurrency(v string) *ArrFactCreate {
 	return _c
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (_c *ArrFactCreate) SetGrossArr(v decimal.Decimal) *ArrFactCreate {
-	_c.mutation.SetGrossArr(v)
+// SetGrossAmount sets the "gross_amount" field.
+func (_c *ArrFactCreate) SetGrossAmount(v decimal.Decimal) *ArrFactCreate {
+	_c.mutation.SetGrossAmount(v)
 	return _c
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (_c *ArrFactCreate) SetDiscountArr(v decimal.Decimal) *ArrFactCreate {
-	_c.mutation.SetDiscountArr(v)
+// SetDiscountApplied sets the "discount_applied" field.
+func (_c *ArrFactCreate) SetDiscountApplied(v decimal.Decimal) *ArrFactCreate {
+	_c.mutation.SetDiscountApplied(v)
 	return _c
 }
 
-// SetNillableDiscountArr sets the "discount_arr" field if the given value is not nil.
-func (_c *ArrFactCreate) SetNillableDiscountArr(v *decimal.Decimal) *ArrFactCreate {
+// SetNillableDiscountApplied sets the "discount_applied" field if the given value is not nil.
+func (_c *ArrFactCreate) SetNillableDiscountApplied(v *decimal.Decimal) *ArrFactCreate {
 	if v != nil {
-		_c.SetDiscountArr(*v)
+		_c.SetDiscountApplied(*v)
 	}
 	return _c
 }
@@ -167,9 +167,9 @@ func (_c *ArrFactCreate) defaults() {
 		v := arrfact.DefaultProductID
 		_c.mutation.SetProductID(v)
 	}
-	if _, ok := _c.mutation.DiscountArr(); !ok {
-		v := arrfact.DefaultDiscountArr
-		_c.mutation.SetDiscountArr(v)
+	if _, ok := _c.mutation.DiscountApplied(); !ok {
+		v := arrfact.DefaultDiscountApplied
+		_c.mutation.SetDiscountApplied(v)
 	}
 }
 
@@ -216,11 +216,11 @@ func (_c *ArrFactCreate) check() error {
 	if _, ok := _c.mutation.Currency(); !ok {
 		return &ValidationError{Name: "currency", err: errors.New(`ent: missing required field "ArrFact.currency"`)}
 	}
-	if _, ok := _c.mutation.GrossArr(); !ok {
-		return &ValidationError{Name: "gross_arr", err: errors.New(`ent: missing required field "ArrFact.gross_arr"`)}
+	if _, ok := _c.mutation.GrossAmount(); !ok {
+		return &ValidationError{Name: "gross_amount", err: errors.New(`ent: missing required field "ArrFact.gross_amount"`)}
 	}
-	if _, ok := _c.mutation.DiscountArr(); !ok {
-		return &ValidationError{Name: "discount_arr", err: errors.New(`ent: missing required field "ArrFact.discount_arr"`)}
+	if _, ok := _c.mutation.DiscountApplied(); !ok {
+		return &ValidationError{Name: "discount_applied", err: errors.New(`ent: missing required field "ArrFact.discount_applied"`)}
 	}
 	return nil
 }
@@ -294,13 +294,13 @@ func (_c *ArrFactCreate) createSpec() (*ArrFact, *sqlgraph.CreateSpec) {
 		_spec.SetField(arrfact.FieldCurrency, field.TypeString, value)
 		_node.Currency = value
 	}
-	if value, ok := _c.mutation.GrossArr(); ok {
-		_spec.SetField(arrfact.FieldGrossArr, field.TypeOther, value)
-		_node.GrossArr = value
+	if value, ok := _c.mutation.GrossAmount(); ok {
+		_spec.SetField(arrfact.FieldGrossAmount, field.TypeOther, value)
+		_node.GrossAmount = value
 	}
-	if value, ok := _c.mutation.DiscountArr(); ok {
-		_spec.SetField(arrfact.FieldDiscountArr, field.TypeOther, value)
-		_node.DiscountArr = value
+	if value, ok := _c.mutation.DiscountApplied(); ok {
+		_spec.SetField(arrfact.FieldDiscountApplied, field.TypeOther, value)
+		_node.DiscountApplied = value
 	}
 	return _node, _spec
 }
@@ -426,27 +426,27 @@ func (u *ArrFactUpsert) UpdateCurrency() *ArrFactUpsert {
 	return u
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (u *ArrFactUpsert) SetGrossArr(v decimal.Decimal) *ArrFactUpsert {
-	u.Set(arrfact.FieldGrossArr, v)
+// SetGrossAmount sets the "gross_amount" field.
+func (u *ArrFactUpsert) SetGrossAmount(v decimal.Decimal) *ArrFactUpsert {
+	u.Set(arrfact.FieldGrossAmount, v)
 	return u
 }
 
-// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateGrossArr() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldGrossArr)
+// UpdateGrossAmount sets the "gross_amount" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateGrossAmount() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldGrossAmount)
 	return u
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (u *ArrFactUpsert) SetDiscountArr(v decimal.Decimal) *ArrFactUpsert {
-	u.Set(arrfact.FieldDiscountArr, v)
+// SetDiscountApplied sets the "discount_applied" field.
+func (u *ArrFactUpsert) SetDiscountApplied(v decimal.Decimal) *ArrFactUpsert {
+	u.Set(arrfact.FieldDiscountApplied, v)
 	return u
 }
 
-// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateDiscountArr() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldDiscountArr)
+// UpdateDiscountApplied sets the "discount_applied" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateDiscountApplied() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldDiscountApplied)
 	return u
 }
 
@@ -594,31 +594,31 @@ func (u *ArrFactUpsertOne) UpdateCurrency() *ArrFactUpsertOne {
 	})
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (u *ArrFactUpsertOne) SetGrossArr(v decimal.Decimal) *ArrFactUpsertOne {
+// SetGrossAmount sets the "gross_amount" field.
+func (u *ArrFactUpsertOne) SetGrossAmount(v decimal.Decimal) *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetGrossArr(v)
+		s.SetGrossAmount(v)
 	})
 }
 
-// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateGrossArr() *ArrFactUpsertOne {
+// UpdateGrossAmount sets the "gross_amount" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateGrossAmount() *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateGrossArr()
+		s.UpdateGrossAmount()
 	})
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (u *ArrFactUpsertOne) SetDiscountArr(v decimal.Decimal) *ArrFactUpsertOne {
+// SetDiscountApplied sets the "discount_applied" field.
+func (u *ArrFactUpsertOne) SetDiscountApplied(v decimal.Decimal) *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetDiscountArr(v)
+		s.SetDiscountApplied(v)
 	})
 }
 
-// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateDiscountArr() *ArrFactUpsertOne {
+// UpdateDiscountApplied sets the "discount_applied" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateDiscountApplied() *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateDiscountArr()
+		s.UpdateDiscountApplied()
 	})
 }
 
@@ -933,31 +933,31 @@ func (u *ArrFactUpsertBulk) UpdateCurrency() *ArrFactUpsertBulk {
 	})
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (u *ArrFactUpsertBulk) SetGrossArr(v decimal.Decimal) *ArrFactUpsertBulk {
+// SetGrossAmount sets the "gross_amount" field.
+func (u *ArrFactUpsertBulk) SetGrossAmount(v decimal.Decimal) *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetGrossArr(v)
+		s.SetGrossAmount(v)
 	})
 }
 
-// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateGrossArr() *ArrFactUpsertBulk {
+// UpdateGrossAmount sets the "gross_amount" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateGrossAmount() *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateGrossArr()
+		s.UpdateGrossAmount()
 	})
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (u *ArrFactUpsertBulk) SetDiscountArr(v decimal.Decimal) *ArrFactUpsertBulk {
+// SetDiscountApplied sets the "discount_applied" field.
+func (u *ArrFactUpsertBulk) SetDiscountApplied(v decimal.Decimal) *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetDiscountArr(v)
+		s.SetDiscountApplied(v)
 	})
 }
 
-// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateDiscountArr() *ArrFactUpsertBulk {
+// UpdateDiscountApplied sets the "discount_applied" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateDiscountApplied() *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateDiscountArr()
+		s.UpdateDiscountApplied()
 	})
 }
 

@@ -30,10 +30,10 @@ const (
 	FieldSegmentEnd = "segment_end"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
-	// FieldGrossArr holds the string denoting the gross_arr field in the database.
-	FieldGrossArr = "gross_arr"
-	// FieldDiscountArr holds the string denoting the discount_arr field in the database.
-	FieldDiscountArr = "discount_arr"
+	// FieldGrossAmount holds the string denoting the gross_amount field in the database.
+	FieldGrossAmount = "gross_amount"
+	// FieldDiscountApplied holds the string denoting the discount_applied field in the database.
+	FieldDiscountApplied = "discount_applied"
 	// Table holds the table name of the arrfact in the database.
 	Table = "arr_facts"
 )
@@ -50,8 +50,8 @@ var Columns = []string{
 	FieldSegmentStart,
 	FieldSegmentEnd,
 	FieldCurrency,
-	FieldGrossArr,
-	FieldDiscountArr,
+	FieldGrossAmount,
+	FieldDiscountApplied,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -75,8 +75,8 @@ var (
 	SubscriptionIDValidator func(string) error
 	// DefaultProductID holds the default value on creation for the "product_id" field.
 	DefaultProductID string
-	// DefaultDiscountArr holds the default value on creation for the "discount_arr" field.
-	DefaultDiscountArr decimal.Decimal
+	// DefaultDiscountApplied holds the default value on creation for the "discount_applied" field.
+	DefaultDiscountApplied decimal.Decimal
 )
 
 // OrderOption defines the ordering options for the ArrFact queries.
@@ -132,12 +132,12 @@ func ByCurrency(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrency, opts...).ToFunc()
 }
 
-// ByGrossArr orders the results by the gross_arr field.
-func ByGrossArr(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldGrossArr, opts...).ToFunc()
+// ByGrossAmount orders the results by the gross_amount field.
+func ByGrossAmount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldGrossAmount, opts...).ToFunc()
 }
 
-// ByDiscountArr orders the results by the discount_arr field.
-func ByDiscountArr(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldDiscountArr, opts...).ToFunc()
+// ByDiscountApplied orders the results by the discount_applied field.
+func ByDiscountApplied(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDiscountApplied, opts...).ToFunc()
 }
