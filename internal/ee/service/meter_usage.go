@@ -3735,61 +3735,10 @@ func (s *meterUsageService) periodCommitments(
 		return nil, nil, nil
 	}
 
-	inherited = lo.Filter(inherited, func(window events.InheritedUsageWindow, _ int) bool {
-		return window.Start.Before(period.End) && window.End.After(period.Start)
-	})
-	parentPriced := len(inherited) > 0
-	if parentPriced {
-		var active bool
-		selectedCharges, active, err = s.parentPeriodCharges(ctx, usage, selectedCharges, params, billingAnchor, period, end)
-		if err != nil {
-			return nil, nil, err
-		}
-		if active {
-			inherited = nil
-		}
-	}
-
-	if params.IncludeInheritedUsageForTrueUp || params.ExportCustomerIDs != nil {
-		// Split terms and windowed prices can trigger another read inside the loader.
-		loader.cachedExternalIDs = usage.ExternalCustomerIDs
-		loader.inheritedWindows = inherited
-	}
-
-	affecting := loader.LinesAffecting(queried)
-
-	// Parent-only quantities cannot price a minimum shared with inherited children.
-	sharedMinimum := len(inherited) > 0
-	wholeRange := period.Start.Equal(params.StartTime) && period.End.Equal(end)
-	var linesToRead []*subscription.SubscriptionLineItem
-	for _, item := range usage.Subscription.LineItems {
-		if !affecting[item.ID] || !item.GetPeriodStart(period.Start).Before(item.GetPeriodEnd(period.End)) {
-			continue
-		}
-
-		reuseSelected := parentPriced || (wholeRange && !keepsRunningAggregate(usage.MeterMap[item.MeterID]))
-		if !sharedMinimum && queried[item.ID] && reuseSelected {
-			commitmentCharges[item.ID] = []*dto.SubscriptionUsageByMetersResponse{selectedCharges[item.ID]}
-		} else if usage.PriceMap[item.PriceID] != nil && usage.MeterMap[item.MeterID] != nil {
-			linesToRead = append(linesToRead, item)
-		}
-	}
-
-	periodParams := *params
-	periodParams.StartTime = period.Start
-	billingUsage := *usage
-	billingUsage.inheritedWindows = inherited
-	readCharges, _, err := s.fetchLineItemCharges(ctx, &billingUsage, linesToRead, &periodParams, billingAnchor, period.End)
-	if err != nil {
+	if err := s.preparePeriodCharges(ctx, loader, usage, inherited, selectedCharges, queried, params, billingAnchor, end); err != nil {
 		return nil, nil, err
 	}
-
-	if err := s.applyRunningTotals(ctx, &billingUsage, readCharges, period.End); err != nil {
-		return nil, nil, err
-	}
-	for lineID, charge := range readCharges {
-		commitmentCharges[lineID] = []*dto.SubscriptionUsageByMetersResponse{charge}
-	}
+	sharedMinimum := len(loader.inheritedWindows) > 0
 
 	billing, err := loader.bill(ctx)
 	if err != nil {
