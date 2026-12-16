@@ -4525,20 +4525,24 @@ func (s *InvoiceServiceSuite) TestInvoiceReportingUnits() {
 		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
 	}
 	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, f))
+	archived := types.GetDefaultBaseModel(ctx)
+	archived.Status = types.StatusArchived
+	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, &feature.Feature{
+		ID: "old", MeterID: f.MeterID, BaseModel: archived,
+	}))
 	line := &dto.InvoiceLineItemResponse{InvoiceLineItem: invoice.InvoiceLineItem{
 		MeterID:   lo.ToPtr("bytes"),
 		PriceType: lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
 		Quantity:  decimal.NewFromInt(25000000000),
 		Amount:    decimal.NewFromInt(50),
-	}, UsageBreakdown: []dto.UsageBreakdownItem{{Usage: lo.ToPtr("1250000000")}}}
+	}}
 	fixed := &dto.InvoiceLineItemResponse{InvoiceLineItem: line.InvoiceLineItem}
 	fixed.PriceType = lo.ToPtr(string(types.PRICE_TYPE_FIXED))
 	inv := &dto.InvoiceResponse{LineItems: []*dto.InvoiceLineItemResponse{line, fixed}}
 	svc := s.service.(*invoiceService)
 	svc.applyReportingUnits(ctx, inv)
 	s.Equal("25 GB", line.QuantityDisplay)
-	s.Equal("1.25 GB", line.UsageBreakdown[0].UsageDisplay)
-	s.Equal("1250000000", *line.UsageBreakdown[0].Usage)
+	s.Equal("0.000000001 GB", reportingQuantity(f, decimal.NewFromInt(1)))
 	s.Equal("25000000000", line.Quantity.String())
 	s.Equal("50", line.Amount.String())
 	s.Empty(fixed.QuantityDisplay)
@@ -4549,4 +4553,19 @@ func (s *InvoiceServiceSuite) TestInvoiceReportingUnits() {
 	ambiguous := &dto.InvoiceLineItemResponse{InvoiceLineItem: line.InvoiceLineItem}
 	svc.applyReportingUnits(ctx, &dto.InvoiceResponse{LineItems: []*dto.InvoiceLineItemResponse{ambiguous}})
 	s.Empty(ambiguous.QuantityDisplay)
+}
+
+func (s *InvoiceServiceSuite) TestGroupedReportingUsesOriginalPrecision() {
+	svc := s.service.(*invoiceService)
+	f := &feature.Feature{ID: "duration", ReportingUnit: testutil.NewReportingUnit("ms", "ms", "0.001")}
+	line := &dto.InvoiceLineItemResponse{QuantityDisplay: "stale"}
+	analytics := &dto.GetUsageAnalyticsResponse{Items: []dto.UsageAnalyticItem{{
+		FeatureID: f.ID, TotalUsage: decimal.RequireFromString("0.123"), ReportingUnit: f.ReportingUnit,
+	}}}
+	groups, err := svc.mapFlexibleAnalyticsToLineItems(analytics, map[string]string{"line": f.ID}, map[string]*dto.InvoiceLineItemResponse{"line": line}, nil, false)
+	s.Require().NoError(err)
+	s.Require().Len(groups["line"], 1)
+	s.Equal("123 ms", groups["line"][0].UsageDisplay)
+	s.Equal("123 ms", line.QuantityDisplay)
+	s.Equal("0.12", lo.FromPtr(groups["line"][0].Usage))
 }
