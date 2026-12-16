@@ -6044,17 +6044,12 @@ func (matches invoiceMeterFeatures) breakdownFeatureID() string {
 }
 
 func (matches invoiceMeterFeatures) reportingQuantity(quantity decimal.Decimal) string {
-	var f *feature.Feature
-	for _, candidate := range matches {
-		if candidate.Status != types.StatusPublished {
-			continue
-		}
-		if f != nil {
-			return ""
-		}
-		f = candidate
+	// An archived feature may own the usage even when only one published feature remains.
+	if len(matches) != 1 {
+		return ""
 	}
-	if f == nil || f.ReportingUnit == nil {
+	f := matches[0]
+	if f.Status != types.StatusPublished || f.ReportingUnit == nil {
 		return ""
 	}
 	value, err := f.ToReportingValue(quantity)
