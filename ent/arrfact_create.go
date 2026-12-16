@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/arrfact"
@@ -20,6 +22,7 @@ type ArrFactCreate struct {
 	config
 	mutation *ArrFactMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -272,6 +275,7 @@ func (_c *ArrFactCreate) createSpec() (*ArrFact, *sqlgraph.CreateSpec) {
 		_node = &ArrFact{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(arrfact.Table, sqlgraph.NewFieldSpec(arrfact.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -331,11 +335,432 @@ func (_c *ArrFactCreate) createSpec() (*ArrFact, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.ArrFact.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ArrFactUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ArrFactCreate) OnConflict(opts ...sql.ConflictOption) *ArrFactUpsertOne {
+	_c.conflict = opts
+	return &ArrFactUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.ArrFact.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ArrFactCreate) OnConflictColumns(columns ...string) *ArrFactUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ArrFactUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// ArrFactUpsertOne is the builder for "upsert"-ing
+	//  one ArrFact node.
+	ArrFactUpsertOne struct {
+		create *ArrFactCreate
+	}
+
+	// ArrFactUpsert is the "OnConflict" setter.
+	ArrFactUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetPlanID sets the "plan_id" field.
+func (u *ArrFactUpsert) SetPlanID(v string) *ArrFactUpsert {
+	u.Set(arrfact.FieldPlanID, v)
+	return u
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdatePlanID() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldPlanID)
+	return u
+}
+
+// ClearPlanID clears the value of the "plan_id" field.
+func (u *ArrFactUpsert) ClearPlanID() *ArrFactUpsert {
+	u.SetNull(arrfact.FieldPlanID)
+	return u
+}
+
+// SetProductID sets the "product_id" field.
+func (u *ArrFactUpsert) SetProductID(v string) *ArrFactUpsert {
+	u.Set(arrfact.FieldProductID, v)
+	return u
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateProductID() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldProductID)
+	return u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *ArrFactUpsert) ClearProductID() *ArrFactUpsert {
+	u.SetNull(arrfact.FieldProductID)
+	return u
+}
+
+// SetLineType sets the "line_type" field.
+func (u *ArrFactUpsert) SetLineType(v types.ARRLineType) *ArrFactUpsert {
+	u.Set(arrfact.FieldLineType, v)
+	return u
+}
+
+// UpdateLineType sets the "line_type" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateLineType() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldLineType)
+	return u
+}
+
+// SetLineID sets the "line_id" field.
+func (u *ArrFactUpsert) SetLineID(v string) *ArrFactUpsert {
+	u.Set(arrfact.FieldLineID, v)
+	return u
+}
+
+// UpdateLineID sets the "line_id" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateLineID() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldLineID)
+	return u
+}
+
+// SetSegStart sets the "seg_start" field.
+func (u *ArrFactUpsert) SetSegStart(v time.Time) *ArrFactUpsert {
+	u.Set(arrfact.FieldSegStart, v)
+	return u
+}
+
+// UpdateSegStart sets the "seg_start" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateSegStart() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldSegStart)
+	return u
+}
+
+// SetSegEnd sets the "seg_end" field.
+func (u *ArrFactUpsert) SetSegEnd(v time.Time) *ArrFactUpsert {
+	u.Set(arrfact.FieldSegEnd, v)
+	return u
+}
+
+// UpdateSegEnd sets the "seg_end" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateSegEnd() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldSegEnd)
+	return u
+}
+
+// ClearSegEnd clears the value of the "seg_end" field.
+func (u *ArrFactUpsert) ClearSegEnd() *ArrFactUpsert {
+	u.SetNull(arrfact.FieldSegEnd)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *ArrFactUpsert) SetCurrency(v string) *ArrFactUpsert {
+	u.Set(arrfact.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateCurrency() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldCurrency)
+	return u
+}
+
+// SetGrossArr sets the "gross_arr" field.
+func (u *ArrFactUpsert) SetGrossArr(v decimal.Decimal) *ArrFactUpsert {
+	u.Set(arrfact.FieldGrossArr, v)
+	return u
+}
+
+// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateGrossArr() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldGrossArr)
+	return u
+}
+
+// SetDiscountArr sets the "discount_arr" field.
+func (u *ArrFactUpsert) SetDiscountArr(v decimal.Decimal) *ArrFactUpsert {
+	u.Set(arrfact.FieldDiscountArr, v)
+	return u
+}
+
+// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateDiscountArr() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldDiscountArr)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.ArrFact.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(arrfact.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ArrFactUpsertOne) UpdateNewValues() *ArrFactUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(arrfact.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(arrfact.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(arrfact.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(arrfact.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.SubscriptionID(); exists {
+			s.SetIgnore(arrfact.FieldSubscriptionID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.ArrFact.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *ArrFactUpsertOne) Ignore() *ArrFactUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ArrFactUpsertOne) DoNothing() *ArrFactUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ArrFactCreate.OnConflict
+// documentation for more info.
+func (u *ArrFactUpsertOne) Update(set func(*ArrFactUpsert)) *ArrFactUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ArrFactUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *ArrFactUpsertOne) SetPlanID(v string) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetPlanID(v)
+	})
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdatePlanID() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdatePlanID()
+	})
+}
+
+// ClearPlanID clears the value of the "plan_id" field.
+func (u *ArrFactUpsertOne) ClearPlanID() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.ClearPlanID()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *ArrFactUpsertOne) SetProductID(v string) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateProductID() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *ArrFactUpsertOne) ClearProductID() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.ClearProductID()
+	})
+}
+
+// SetLineType sets the "line_type" field.
+func (u *ArrFactUpsertOne) SetLineType(v types.ARRLineType) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetLineType(v)
+	})
+}
+
+// UpdateLineType sets the "line_type" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateLineType() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateLineType()
+	})
+}
+
+// SetLineID sets the "line_id" field.
+func (u *ArrFactUpsertOne) SetLineID(v string) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetLineID(v)
+	})
+}
+
+// UpdateLineID sets the "line_id" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateLineID() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateLineID()
+	})
+}
+
+// SetSegStart sets the "seg_start" field.
+func (u *ArrFactUpsertOne) SetSegStart(v time.Time) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetSegStart(v)
+	})
+}
+
+// UpdateSegStart sets the "seg_start" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateSegStart() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateSegStart()
+	})
+}
+
+// SetSegEnd sets the "seg_end" field.
+func (u *ArrFactUpsertOne) SetSegEnd(v time.Time) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetSegEnd(v)
+	})
+}
+
+// UpdateSegEnd sets the "seg_end" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateSegEnd() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateSegEnd()
+	})
+}
+
+// ClearSegEnd clears the value of the "seg_end" field.
+func (u *ArrFactUpsertOne) ClearSegEnd() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.ClearSegEnd()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *ArrFactUpsertOne) SetCurrency(v string) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateCurrency() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetGrossArr sets the "gross_arr" field.
+func (u *ArrFactUpsertOne) SetGrossArr(v decimal.Decimal) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetGrossArr(v)
+	})
+}
+
+// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateGrossArr() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateGrossArr()
+	})
+}
+
+// SetDiscountArr sets the "discount_arr" field.
+func (u *ArrFactUpsertOne) SetDiscountArr(v decimal.Decimal) *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetDiscountArr(v)
+	})
+}
+
+// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateDiscountArr() *ArrFactUpsertOne {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateDiscountArr()
+	})
+}
+
+// Exec executes the query.
+func (u *ArrFactUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ArrFactCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ArrFactUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *ArrFactUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: ArrFactUpsertOne.ID is not supported by MySQL driver. Use ArrFactUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *ArrFactUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // ArrFactCreateBulk is the builder for creating many ArrFact entities in bulk.
 type ArrFactCreateBulk struct {
 	config
 	err      error
 	builders []*ArrFactCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the ArrFact entities in the database.
@@ -365,6 +790,7 @@ func (_c *ArrFactCreateBulk) Save(ctx context.Context) ([]*ArrFact, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -411,6 +837,279 @@ func (_c *ArrFactCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *ArrFactCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.ArrFact.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ArrFactUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ArrFactCreateBulk) OnConflict(opts ...sql.ConflictOption) *ArrFactUpsertBulk {
+	_c.conflict = opts
+	return &ArrFactUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.ArrFact.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ArrFactCreateBulk) OnConflictColumns(columns ...string) *ArrFactUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ArrFactUpsertBulk{
+		create: _c,
+	}
+}
+
+// ArrFactUpsertBulk is the builder for "upsert"-ing
+// a bulk of ArrFact nodes.
+type ArrFactUpsertBulk struct {
+	create *ArrFactCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.ArrFact.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(arrfact.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ArrFactUpsertBulk) UpdateNewValues() *ArrFactUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(arrfact.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(arrfact.FieldTenantID)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(arrfact.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(arrfact.FieldCustomerID)
+			}
+			if _, exists := b.mutation.SubscriptionID(); exists {
+				s.SetIgnore(arrfact.FieldSubscriptionID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.ArrFact.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *ArrFactUpsertBulk) Ignore() *ArrFactUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ArrFactUpsertBulk) DoNothing() *ArrFactUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ArrFactCreateBulk.OnConflict
+// documentation for more info.
+func (u *ArrFactUpsertBulk) Update(set func(*ArrFactUpsert)) *ArrFactUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ArrFactUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *ArrFactUpsertBulk) SetPlanID(v string) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetPlanID(v)
+	})
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdatePlanID() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdatePlanID()
+	})
+}
+
+// ClearPlanID clears the value of the "plan_id" field.
+func (u *ArrFactUpsertBulk) ClearPlanID() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.ClearPlanID()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *ArrFactUpsertBulk) SetProductID(v string) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateProductID() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *ArrFactUpsertBulk) ClearProductID() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.ClearProductID()
+	})
+}
+
+// SetLineType sets the "line_type" field.
+func (u *ArrFactUpsertBulk) SetLineType(v types.ARRLineType) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetLineType(v)
+	})
+}
+
+// UpdateLineType sets the "line_type" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateLineType() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateLineType()
+	})
+}
+
+// SetLineID sets the "line_id" field.
+func (u *ArrFactUpsertBulk) SetLineID(v string) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetLineID(v)
+	})
+}
+
+// UpdateLineID sets the "line_id" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateLineID() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateLineID()
+	})
+}
+
+// SetSegStart sets the "seg_start" field.
+func (u *ArrFactUpsertBulk) SetSegStart(v time.Time) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetSegStart(v)
+	})
+}
+
+// UpdateSegStart sets the "seg_start" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateSegStart() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateSegStart()
+	})
+}
+
+// SetSegEnd sets the "seg_end" field.
+func (u *ArrFactUpsertBulk) SetSegEnd(v time.Time) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetSegEnd(v)
+	})
+}
+
+// UpdateSegEnd sets the "seg_end" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateSegEnd() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateSegEnd()
+	})
+}
+
+// ClearSegEnd clears the value of the "seg_end" field.
+func (u *ArrFactUpsertBulk) ClearSegEnd() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.ClearSegEnd()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *ArrFactUpsertBulk) SetCurrency(v string) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateCurrency() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetGrossArr sets the "gross_arr" field.
+func (u *ArrFactUpsertBulk) SetGrossArr(v decimal.Decimal) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetGrossArr(v)
+	})
+}
+
+// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateGrossArr() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateGrossArr()
+	})
+}
+
+// SetDiscountArr sets the "discount_arr" field.
+func (u *ArrFactUpsertBulk) SetDiscountArr(v decimal.Decimal) *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.SetDiscountArr(v)
+	})
+}
+
+// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateDiscountArr() *ArrFactUpsertBulk {
+	return u.Update(func(s *ArrFactUpsert) {
+		s.UpdateDiscountArr()
+	})
+}
+
+// Exec executes the query.
+func (u *ArrFactUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the ArrFactCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ArrFactCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ArrFactUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

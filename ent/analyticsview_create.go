@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/analyticsview"
@@ -19,6 +21,7 @@ type AnalyticsViewCreate struct {
 	config
 	mutation *AnalyticsViewMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -272,6 +275,7 @@ func (_c *AnalyticsViewCreate) createSpec() (*AnalyticsView, *sqlgraph.CreateSpe
 		_node = &AnalyticsView{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(analyticsview.Table, sqlgraph.NewFieldSpec(analyticsview.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -319,11 +323,341 @@ func (_c *AnalyticsViewCreate) createSpec() (*AnalyticsView, *sqlgraph.CreateSpe
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AnalyticsView.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AnalyticsViewUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AnalyticsViewCreate) OnConflict(opts ...sql.ConflictOption) *AnalyticsViewUpsertOne {
+	_c.conflict = opts
+	return &AnalyticsViewUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AnalyticsView.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AnalyticsViewCreate) OnConflictColumns(columns ...string) *AnalyticsViewUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AnalyticsViewUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// AnalyticsViewUpsertOne is the builder for "upsert"-ing
+	//  one AnalyticsView node.
+	AnalyticsViewUpsertOne struct {
+		create *AnalyticsViewCreate
+	}
+
+	// AnalyticsViewUpsert is the "OnConflict" setter.
+	AnalyticsViewUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *AnalyticsViewUpsert) SetStatus(v string) *AnalyticsViewUpsert {
+	u.Set(analyticsview.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AnalyticsViewUpsert) UpdateStatus() *AnalyticsViewUpsert {
+	u.SetExcluded(analyticsview.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AnalyticsViewUpsert) SetUpdatedAt(v time.Time) *AnalyticsViewUpsert {
+	u.Set(analyticsview.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AnalyticsViewUpsert) UpdateUpdatedAt() *AnalyticsViewUpsert {
+	u.SetExcluded(analyticsview.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AnalyticsViewUpsert) SetUpdatedBy(v string) *AnalyticsViewUpsert {
+	u.Set(analyticsview.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AnalyticsViewUpsert) UpdateUpdatedBy() *AnalyticsViewUpsert {
+	u.SetExcluded(analyticsview.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AnalyticsViewUpsert) ClearUpdatedBy() *AnalyticsViewUpsert {
+	u.SetNull(analyticsview.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *AnalyticsViewUpsert) SetName(v string) *AnalyticsViewUpsert {
+	u.Set(analyticsview.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *AnalyticsViewUpsert) UpdateName() *AnalyticsViewUpsert {
+	u.SetExcluded(analyticsview.FieldName)
+	return u
+}
+
+// SetVersion sets the "version" field.
+func (u *AnalyticsViewUpsert) SetVersion(v int) *AnalyticsViewUpsert {
+	u.Set(analyticsview.FieldVersion, v)
+	return u
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *AnalyticsViewUpsert) UpdateVersion() *AnalyticsViewUpsert {
+	u.SetExcluded(analyticsview.FieldVersion)
+	return u
+}
+
+// AddVersion adds v to the "version" field.
+func (u *AnalyticsViewUpsert) AddVersion(v int) *AnalyticsViewUpsert {
+	u.Add(analyticsview.FieldVersion, v)
+	return u
+}
+
+// SetDefinition sets the "definition" field.
+func (u *AnalyticsViewUpsert) SetDefinition(v analytics.ViewDefinition) *AnalyticsViewUpsert {
+	u.Set(analyticsview.FieldDefinition, v)
+	return u
+}
+
+// UpdateDefinition sets the "definition" field to the value that was provided on create.
+func (u *AnalyticsViewUpsert) UpdateDefinition() *AnalyticsViewUpsert {
+	u.SetExcluded(analyticsview.FieldDefinition)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.AnalyticsView.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(analyticsview.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AnalyticsViewUpsertOne) UpdateNewValues() *AnalyticsViewUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(analyticsview.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(analyticsview.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(analyticsview.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(analyticsview.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(analyticsview.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AnalyticsView.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *AnalyticsViewUpsertOne) Ignore() *AnalyticsViewUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AnalyticsViewUpsertOne) DoNothing() *AnalyticsViewUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AnalyticsViewCreate.OnConflict
+// documentation for more info.
+func (u *AnalyticsViewUpsertOne) Update(set func(*AnalyticsViewUpsert)) *AnalyticsViewUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AnalyticsViewUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AnalyticsViewUpsertOne) SetStatus(v string) *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertOne) UpdateStatus() *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AnalyticsViewUpsertOne) SetUpdatedAt(v time.Time) *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertOne) UpdateUpdatedAt() *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AnalyticsViewUpsertOne) SetUpdatedBy(v string) *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertOne) UpdateUpdatedBy() *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AnalyticsViewUpsertOne) ClearUpdatedBy() *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *AnalyticsViewUpsertOne) SetName(v string) *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertOne) UpdateName() *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetVersion sets the "version" field.
+func (u *AnalyticsViewUpsertOne) SetVersion(v int) *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetVersion(v)
+	})
+}
+
+// AddVersion adds v to the "version" field.
+func (u *AnalyticsViewUpsertOne) AddVersion(v int) *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.AddVersion(v)
+	})
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertOne) UpdateVersion() *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateVersion()
+	})
+}
+
+// SetDefinition sets the "definition" field.
+func (u *AnalyticsViewUpsertOne) SetDefinition(v analytics.ViewDefinition) *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetDefinition(v)
+	})
+}
+
+// UpdateDefinition sets the "definition" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertOne) UpdateDefinition() *AnalyticsViewUpsertOne {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateDefinition()
+	})
+}
+
+// Exec executes the query.
+func (u *AnalyticsViewUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AnalyticsViewCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AnalyticsViewUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *AnalyticsViewUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: AnalyticsViewUpsertOne.ID is not supported by MySQL driver. Use AnalyticsViewUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *AnalyticsViewUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // AnalyticsViewCreateBulk is the builder for creating many AnalyticsView entities in bulk.
 type AnalyticsViewCreateBulk struct {
 	config
 	err      error
 	builders []*AnalyticsViewCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the AnalyticsView entities in the database.
@@ -353,6 +687,7 @@ func (_c *AnalyticsViewCreateBulk) Save(ctx context.Context) ([]*AnalyticsView, 
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -399,6 +734,230 @@ func (_c *AnalyticsViewCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *AnalyticsViewCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AnalyticsView.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AnalyticsViewUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AnalyticsViewCreateBulk) OnConflict(opts ...sql.ConflictOption) *AnalyticsViewUpsertBulk {
+	_c.conflict = opts
+	return &AnalyticsViewUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AnalyticsView.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AnalyticsViewCreateBulk) OnConflictColumns(columns ...string) *AnalyticsViewUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AnalyticsViewUpsertBulk{
+		create: _c,
+	}
+}
+
+// AnalyticsViewUpsertBulk is the builder for "upsert"-ing
+// a bulk of AnalyticsView nodes.
+type AnalyticsViewUpsertBulk struct {
+	create *AnalyticsViewCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.AnalyticsView.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(analyticsview.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AnalyticsViewUpsertBulk) UpdateNewValues() *AnalyticsViewUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(analyticsview.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(analyticsview.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(analyticsview.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(analyticsview.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(analyticsview.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AnalyticsView.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *AnalyticsViewUpsertBulk) Ignore() *AnalyticsViewUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AnalyticsViewUpsertBulk) DoNothing() *AnalyticsViewUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AnalyticsViewCreateBulk.OnConflict
+// documentation for more info.
+func (u *AnalyticsViewUpsertBulk) Update(set func(*AnalyticsViewUpsert)) *AnalyticsViewUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AnalyticsViewUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AnalyticsViewUpsertBulk) SetStatus(v string) *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertBulk) UpdateStatus() *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AnalyticsViewUpsertBulk) SetUpdatedAt(v time.Time) *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertBulk) UpdateUpdatedAt() *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AnalyticsViewUpsertBulk) SetUpdatedBy(v string) *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertBulk) UpdateUpdatedBy() *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AnalyticsViewUpsertBulk) ClearUpdatedBy() *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *AnalyticsViewUpsertBulk) SetName(v string) *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertBulk) UpdateName() *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetVersion sets the "version" field.
+func (u *AnalyticsViewUpsertBulk) SetVersion(v int) *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetVersion(v)
+	})
+}
+
+// AddVersion adds v to the "version" field.
+func (u *AnalyticsViewUpsertBulk) AddVersion(v int) *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.AddVersion(v)
+	})
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertBulk) UpdateVersion() *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateVersion()
+	})
+}
+
+// SetDefinition sets the "definition" field.
+func (u *AnalyticsViewUpsertBulk) SetDefinition(v analytics.ViewDefinition) *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.SetDefinition(v)
+	})
+}
+
+// UpdateDefinition sets the "definition" field to the value that was provided on create.
+func (u *AnalyticsViewUpsertBulk) UpdateDefinition() *AnalyticsViewUpsertBulk {
+	return u.Update(func(s *AnalyticsViewUpsert) {
+		s.UpdateDefinition()
+	})
+}
+
+// Exec executes the query.
+func (u *AnalyticsViewUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the AnalyticsViewCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AnalyticsViewCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AnalyticsViewUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

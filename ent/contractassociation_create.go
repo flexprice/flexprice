@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/contractassociation"
@@ -18,6 +20,7 @@ type ContractAssociationCreate struct {
 	config
 	mutation *ContractAssociationMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -261,6 +264,7 @@ func (_c *ContractAssociationCreate) createSpec() (*ContractAssociation, *sqlgra
 		_node = &ContractAssociation{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(contractassociation.Table, sqlgraph.NewFieldSpec(contractassociation.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -308,11 +312,259 @@ func (_c *ContractAssociationCreate) createSpec() (*ContractAssociation, *sqlgra
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.ContractAssociation.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ContractAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ContractAssociationCreate) OnConflict(opts ...sql.ConflictOption) *ContractAssociationUpsertOne {
+	_c.conflict = opts
+	return &ContractAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.ContractAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ContractAssociationCreate) OnConflictColumns(columns ...string) *ContractAssociationUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ContractAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// ContractAssociationUpsertOne is the builder for "upsert"-ing
+	//  one ContractAssociation node.
+	ContractAssociationUpsertOne struct {
+		create *ContractAssociationCreate
+	}
+
+	// ContractAssociationUpsert is the "OnConflict" setter.
+	ContractAssociationUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *ContractAssociationUpsert) SetStatus(v string) *ContractAssociationUpsert {
+	u.Set(contractassociation.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ContractAssociationUpsert) UpdateStatus() *ContractAssociationUpsert {
+	u.SetExcluded(contractassociation.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ContractAssociationUpsert) SetUpdatedAt(v time.Time) *ContractAssociationUpsert {
+	u.Set(contractassociation.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ContractAssociationUpsert) UpdateUpdatedAt() *ContractAssociationUpsert {
+	u.SetExcluded(contractassociation.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ContractAssociationUpsert) SetUpdatedBy(v string) *ContractAssociationUpsert {
+	u.Set(contractassociation.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ContractAssociationUpsert) UpdateUpdatedBy() *ContractAssociationUpsert {
+	u.SetExcluded(contractassociation.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ContractAssociationUpsert) ClearUpdatedBy() *ContractAssociationUpsert {
+	u.SetNull(contractassociation.FieldUpdatedBy)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.ContractAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(contractassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ContractAssociationUpsertOne) UpdateNewValues() *ContractAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(contractassociation.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(contractassociation.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(contractassociation.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(contractassociation.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(contractassociation.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.ContractID(); exists {
+			s.SetIgnore(contractassociation.FieldContractID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(contractassociation.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(contractassociation.FieldEntityID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.ContractAssociation.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *ContractAssociationUpsertOne) Ignore() *ContractAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ContractAssociationUpsertOne) DoNothing() *ContractAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ContractAssociationCreate.OnConflict
+// documentation for more info.
+func (u *ContractAssociationUpsertOne) Update(set func(*ContractAssociationUpsert)) *ContractAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ContractAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *ContractAssociationUpsertOne) SetStatus(v string) *ContractAssociationUpsertOne {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ContractAssociationUpsertOne) UpdateStatus() *ContractAssociationUpsertOne {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ContractAssociationUpsertOne) SetUpdatedAt(v time.Time) *ContractAssociationUpsertOne {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ContractAssociationUpsertOne) UpdateUpdatedAt() *ContractAssociationUpsertOne {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ContractAssociationUpsertOne) SetUpdatedBy(v string) *ContractAssociationUpsertOne {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ContractAssociationUpsertOne) UpdateUpdatedBy() *ContractAssociationUpsertOne {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ContractAssociationUpsertOne) ClearUpdatedBy() *ContractAssociationUpsertOne {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// Exec executes the query.
+func (u *ContractAssociationUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ContractAssociationCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ContractAssociationUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *ContractAssociationUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: ContractAssociationUpsertOne.ID is not supported by MySQL driver. Use ContractAssociationUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *ContractAssociationUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // ContractAssociationCreateBulk is the builder for creating many ContractAssociation entities in bulk.
 type ContractAssociationCreateBulk struct {
 	config
 	err      error
 	builders []*ContractAssociationCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the ContractAssociation entities in the database.
@@ -342,6 +594,7 @@ func (_c *ContractAssociationCreateBulk) Save(ctx context.Context) ([]*ContractA
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -388,6 +641,190 @@ func (_c *ContractAssociationCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *ContractAssociationCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.ContractAssociation.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ContractAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ContractAssociationCreateBulk) OnConflict(opts ...sql.ConflictOption) *ContractAssociationUpsertBulk {
+	_c.conflict = opts
+	return &ContractAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.ContractAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ContractAssociationCreateBulk) OnConflictColumns(columns ...string) *ContractAssociationUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ContractAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// ContractAssociationUpsertBulk is the builder for "upsert"-ing
+// a bulk of ContractAssociation nodes.
+type ContractAssociationUpsertBulk struct {
+	create *ContractAssociationCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.ContractAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(contractassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ContractAssociationUpsertBulk) UpdateNewValues() *ContractAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(contractassociation.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(contractassociation.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(contractassociation.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(contractassociation.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(contractassociation.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.ContractID(); exists {
+				s.SetIgnore(contractassociation.FieldContractID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(contractassociation.FieldEntityType)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(contractassociation.FieldEntityID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.ContractAssociation.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *ContractAssociationUpsertBulk) Ignore() *ContractAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ContractAssociationUpsertBulk) DoNothing() *ContractAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ContractAssociationCreateBulk.OnConflict
+// documentation for more info.
+func (u *ContractAssociationUpsertBulk) Update(set func(*ContractAssociationUpsert)) *ContractAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ContractAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *ContractAssociationUpsertBulk) SetStatus(v string) *ContractAssociationUpsertBulk {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ContractAssociationUpsertBulk) UpdateStatus() *ContractAssociationUpsertBulk {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ContractAssociationUpsertBulk) SetUpdatedAt(v time.Time) *ContractAssociationUpsertBulk {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ContractAssociationUpsertBulk) UpdateUpdatedAt() *ContractAssociationUpsertBulk {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ContractAssociationUpsertBulk) SetUpdatedBy(v string) *ContractAssociationUpsertBulk {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ContractAssociationUpsertBulk) UpdateUpdatedBy() *ContractAssociationUpsertBulk {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ContractAssociationUpsertBulk) ClearUpdatedBy() *ContractAssociationUpsertBulk {
+	return u.Update(func(s *ContractAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// Exec executes the query.
+func (u *ContractAssociationUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the ContractAssociationCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ContractAssociationCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ContractAssociationUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

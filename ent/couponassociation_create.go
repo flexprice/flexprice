@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/coupon"
@@ -22,6 +24,7 @@ type CouponAssociationCreate struct {
 	config
 	mutation *CouponAssociationMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -356,6 +359,7 @@ func (_c *CouponAssociationCreate) createSpec() (*CouponAssociation, *sqlgraph.C
 		_node = &CouponAssociation{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(couponassociation.Table, sqlgraph.NewFieldSpec(couponassociation.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -474,11 +478,415 @@ func (_c *CouponAssociationCreate) createSpec() (*CouponAssociation, *sqlgraph.C
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CouponAssociation.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CouponAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CouponAssociationCreate) OnConflict(opts ...sql.ConflictOption) *CouponAssociationUpsertOne {
+	_c.conflict = opts
+	return &CouponAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CouponAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CouponAssociationCreate) OnConflictColumns(columns ...string) *CouponAssociationUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CouponAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CouponAssociationUpsertOne is the builder for "upsert"-ing
+	//  one CouponAssociation node.
+	CouponAssociationUpsertOne struct {
+		create *CouponAssociationCreate
+	}
+
+	// CouponAssociationUpsert is the "OnConflict" setter.
+	CouponAssociationUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CouponAssociationUpsert) SetStatus(v string) *CouponAssociationUpsert {
+	u.Set(couponassociation.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CouponAssociationUpsert) UpdateStatus() *CouponAssociationUpsert {
+	u.SetExcluded(couponassociation.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CouponAssociationUpsert) SetUpdatedAt(v time.Time) *CouponAssociationUpsert {
+	u.Set(couponassociation.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CouponAssociationUpsert) UpdateUpdatedAt() *CouponAssociationUpsert {
+	u.SetExcluded(couponassociation.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CouponAssociationUpsert) SetUpdatedBy(v string) *CouponAssociationUpsert {
+	u.Set(couponassociation.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CouponAssociationUpsert) UpdateUpdatedBy() *CouponAssociationUpsert {
+	u.SetExcluded(couponassociation.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CouponAssociationUpsert) ClearUpdatedBy() *CouponAssociationUpsert {
+	u.SetNull(couponassociation.FieldUpdatedBy)
+	return u
+}
+
+// SetSubscriptionLineItemID sets the "subscription_line_item_id" field.
+func (u *CouponAssociationUpsert) SetSubscriptionLineItemID(v string) *CouponAssociationUpsert {
+	u.Set(couponassociation.FieldSubscriptionLineItemID, v)
+	return u
+}
+
+// UpdateSubscriptionLineItemID sets the "subscription_line_item_id" field to the value that was provided on create.
+func (u *CouponAssociationUpsert) UpdateSubscriptionLineItemID() *CouponAssociationUpsert {
+	u.SetExcluded(couponassociation.FieldSubscriptionLineItemID)
+	return u
+}
+
+// ClearSubscriptionLineItemID clears the value of the "subscription_line_item_id" field.
+func (u *CouponAssociationUpsert) ClearSubscriptionLineItemID() *CouponAssociationUpsert {
+	u.SetNull(couponassociation.FieldSubscriptionLineItemID)
+	return u
+}
+
+// SetSubscriptionPhaseID sets the "subscription_phase_id" field.
+func (u *CouponAssociationUpsert) SetSubscriptionPhaseID(v string) *CouponAssociationUpsert {
+	u.Set(couponassociation.FieldSubscriptionPhaseID, v)
+	return u
+}
+
+// UpdateSubscriptionPhaseID sets the "subscription_phase_id" field to the value that was provided on create.
+func (u *CouponAssociationUpsert) UpdateSubscriptionPhaseID() *CouponAssociationUpsert {
+	u.SetExcluded(couponassociation.FieldSubscriptionPhaseID)
+	return u
+}
+
+// ClearSubscriptionPhaseID clears the value of the "subscription_phase_id" field.
+func (u *CouponAssociationUpsert) ClearSubscriptionPhaseID() *CouponAssociationUpsert {
+	u.SetNull(couponassociation.FieldSubscriptionPhaseID)
+	return u
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *CouponAssociationUpsert) SetEndDate(v time.Time) *CouponAssociationUpsert {
+	u.Set(couponassociation.FieldEndDate, v)
+	return u
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *CouponAssociationUpsert) UpdateEndDate() *CouponAssociationUpsert {
+	u.SetExcluded(couponassociation.FieldEndDate)
+	return u
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *CouponAssociationUpsert) ClearEndDate() *CouponAssociationUpsert {
+	u.SetNull(couponassociation.FieldEndDate)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CouponAssociationUpsert) SetMetadata(v map[string]string) *CouponAssociationUpsert {
+	u.Set(couponassociation.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CouponAssociationUpsert) UpdateMetadata() *CouponAssociationUpsert {
+	u.SetExcluded(couponassociation.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CouponAssociationUpsert) ClearMetadata() *CouponAssociationUpsert {
+	u.SetNull(couponassociation.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.CouponAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(couponassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CouponAssociationUpsertOne) UpdateNewValues() *CouponAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(couponassociation.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(couponassociation.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(couponassociation.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(couponassociation.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(couponassociation.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CouponID(); exists {
+			s.SetIgnore(couponassociation.FieldCouponID)
+		}
+		if _, exists := u.create.mutation.SubscriptionID(); exists {
+			s.SetIgnore(couponassociation.FieldSubscriptionID)
+		}
+		if _, exists := u.create.mutation.StartDate(); exists {
+			s.SetIgnore(couponassociation.FieldStartDate)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CouponAssociation.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CouponAssociationUpsertOne) Ignore() *CouponAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CouponAssociationUpsertOne) DoNothing() *CouponAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CouponAssociationCreate.OnConflict
+// documentation for more info.
+func (u *CouponAssociationUpsertOne) Update(set func(*CouponAssociationUpsert)) *CouponAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CouponAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CouponAssociationUpsertOne) SetStatus(v string) *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CouponAssociationUpsertOne) UpdateStatus() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CouponAssociationUpsertOne) SetUpdatedAt(v time.Time) *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CouponAssociationUpsertOne) UpdateUpdatedAt() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CouponAssociationUpsertOne) SetUpdatedBy(v string) *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CouponAssociationUpsertOne) UpdateUpdatedBy() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CouponAssociationUpsertOne) ClearUpdatedBy() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetSubscriptionLineItemID sets the "subscription_line_item_id" field.
+func (u *CouponAssociationUpsertOne) SetSubscriptionLineItemID(v string) *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetSubscriptionLineItemID(v)
+	})
+}
+
+// UpdateSubscriptionLineItemID sets the "subscription_line_item_id" field to the value that was provided on create.
+func (u *CouponAssociationUpsertOne) UpdateSubscriptionLineItemID() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateSubscriptionLineItemID()
+	})
+}
+
+// ClearSubscriptionLineItemID clears the value of the "subscription_line_item_id" field.
+func (u *CouponAssociationUpsertOne) ClearSubscriptionLineItemID() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearSubscriptionLineItemID()
+	})
+}
+
+// SetSubscriptionPhaseID sets the "subscription_phase_id" field.
+func (u *CouponAssociationUpsertOne) SetSubscriptionPhaseID(v string) *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetSubscriptionPhaseID(v)
+	})
+}
+
+// UpdateSubscriptionPhaseID sets the "subscription_phase_id" field to the value that was provided on create.
+func (u *CouponAssociationUpsertOne) UpdateSubscriptionPhaseID() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateSubscriptionPhaseID()
+	})
+}
+
+// ClearSubscriptionPhaseID clears the value of the "subscription_phase_id" field.
+func (u *CouponAssociationUpsertOne) ClearSubscriptionPhaseID() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearSubscriptionPhaseID()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *CouponAssociationUpsertOne) SetEndDate(v time.Time) *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *CouponAssociationUpsertOne) UpdateEndDate() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *CouponAssociationUpsertOne) ClearEndDate() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CouponAssociationUpsertOne) SetMetadata(v map[string]string) *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CouponAssociationUpsertOne) UpdateMetadata() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CouponAssociationUpsertOne) ClearMetadata() *CouponAssociationUpsertOne {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CouponAssociationUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CouponAssociationCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CouponAssociationUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CouponAssociationUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CouponAssociationUpsertOne.ID is not supported by MySQL driver. Use CouponAssociationUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CouponAssociationUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CouponAssociationCreateBulk is the builder for creating many CouponAssociation entities in bulk.
 type CouponAssociationCreateBulk struct {
 	config
 	err      error
 	builders []*CouponAssociationCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the CouponAssociation entities in the database.
@@ -508,6 +916,7 @@ func (_c *CouponAssociationCreateBulk) Save(ctx context.Context) ([]*CouponAssoc
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -554,6 +963,274 @@ func (_c *CouponAssociationCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CouponAssociationCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CouponAssociation.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CouponAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CouponAssociationCreateBulk) OnConflict(opts ...sql.ConflictOption) *CouponAssociationUpsertBulk {
+	_c.conflict = opts
+	return &CouponAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CouponAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CouponAssociationCreateBulk) OnConflictColumns(columns ...string) *CouponAssociationUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CouponAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// CouponAssociationUpsertBulk is the builder for "upsert"-ing
+// a bulk of CouponAssociation nodes.
+type CouponAssociationUpsertBulk struct {
+	create *CouponAssociationCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.CouponAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(couponassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CouponAssociationUpsertBulk) UpdateNewValues() *CouponAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(couponassociation.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(couponassociation.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(couponassociation.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(couponassociation.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(couponassociation.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CouponID(); exists {
+				s.SetIgnore(couponassociation.FieldCouponID)
+			}
+			if _, exists := b.mutation.SubscriptionID(); exists {
+				s.SetIgnore(couponassociation.FieldSubscriptionID)
+			}
+			if _, exists := b.mutation.StartDate(); exists {
+				s.SetIgnore(couponassociation.FieldStartDate)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CouponAssociation.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CouponAssociationUpsertBulk) Ignore() *CouponAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CouponAssociationUpsertBulk) DoNothing() *CouponAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CouponAssociationCreateBulk.OnConflict
+// documentation for more info.
+func (u *CouponAssociationUpsertBulk) Update(set func(*CouponAssociationUpsert)) *CouponAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CouponAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CouponAssociationUpsertBulk) SetStatus(v string) *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CouponAssociationUpsertBulk) UpdateStatus() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CouponAssociationUpsertBulk) SetUpdatedAt(v time.Time) *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CouponAssociationUpsertBulk) UpdateUpdatedAt() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CouponAssociationUpsertBulk) SetUpdatedBy(v string) *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CouponAssociationUpsertBulk) UpdateUpdatedBy() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CouponAssociationUpsertBulk) ClearUpdatedBy() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetSubscriptionLineItemID sets the "subscription_line_item_id" field.
+func (u *CouponAssociationUpsertBulk) SetSubscriptionLineItemID(v string) *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetSubscriptionLineItemID(v)
+	})
+}
+
+// UpdateSubscriptionLineItemID sets the "subscription_line_item_id" field to the value that was provided on create.
+func (u *CouponAssociationUpsertBulk) UpdateSubscriptionLineItemID() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateSubscriptionLineItemID()
+	})
+}
+
+// ClearSubscriptionLineItemID clears the value of the "subscription_line_item_id" field.
+func (u *CouponAssociationUpsertBulk) ClearSubscriptionLineItemID() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearSubscriptionLineItemID()
+	})
+}
+
+// SetSubscriptionPhaseID sets the "subscription_phase_id" field.
+func (u *CouponAssociationUpsertBulk) SetSubscriptionPhaseID(v string) *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetSubscriptionPhaseID(v)
+	})
+}
+
+// UpdateSubscriptionPhaseID sets the "subscription_phase_id" field to the value that was provided on create.
+func (u *CouponAssociationUpsertBulk) UpdateSubscriptionPhaseID() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateSubscriptionPhaseID()
+	})
+}
+
+// ClearSubscriptionPhaseID clears the value of the "subscription_phase_id" field.
+func (u *CouponAssociationUpsertBulk) ClearSubscriptionPhaseID() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearSubscriptionPhaseID()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *CouponAssociationUpsertBulk) SetEndDate(v time.Time) *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *CouponAssociationUpsertBulk) UpdateEndDate() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *CouponAssociationUpsertBulk) ClearEndDate() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CouponAssociationUpsertBulk) SetMetadata(v map[string]string) *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CouponAssociationUpsertBulk) UpdateMetadata() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CouponAssociationUpsertBulk) ClearMetadata() *CouponAssociationUpsertBulk {
+	return u.Update(func(s *CouponAssociationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CouponAssociationUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CouponAssociationCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CouponAssociationCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CouponAssociationUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

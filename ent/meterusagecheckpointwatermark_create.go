@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
@@ -18,6 +20,7 @@ type MeterUsageCheckpointWatermarkCreate struct {
 	config
 	mutation *MeterUsageCheckpointWatermarkMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -242,6 +245,7 @@ func (_c *MeterUsageCheckpointWatermarkCreate) createSpec() (*MeterUsageCheckpoi
 		_node = &MeterUsageCheckpointWatermark{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(meterusagecheckpointwatermark.Table, sqlgraph.NewFieldSpec(meterusagecheckpointwatermark.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -285,11 +289,279 @@ func (_c *MeterUsageCheckpointWatermarkCreate) createSpec() (*MeterUsageCheckpoi
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.MeterUsageCheckpointWatermark.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.MeterUsageCheckpointWatermarkUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *MeterUsageCheckpointWatermarkCreate) OnConflict(opts ...sql.ConflictOption) *MeterUsageCheckpointWatermarkUpsertOne {
+	_c.conflict = opts
+	return &MeterUsageCheckpointWatermarkUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpointWatermark.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *MeterUsageCheckpointWatermarkCreate) OnConflictColumns(columns ...string) *MeterUsageCheckpointWatermarkUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &MeterUsageCheckpointWatermarkUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// MeterUsageCheckpointWatermarkUpsertOne is the builder for "upsert"-ing
+	//  one MeterUsageCheckpointWatermark node.
+	MeterUsageCheckpointWatermarkUpsertOne struct {
+		create *MeterUsageCheckpointWatermarkCreate
+	}
+
+	// MeterUsageCheckpointWatermarkUpsert is the "OnConflict" setter.
+	MeterUsageCheckpointWatermarkUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *MeterUsageCheckpointWatermarkUpsert) SetStatus(v string) *MeterUsageCheckpointWatermarkUpsert {
+	u.Set(meterusagecheckpointwatermark.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsert) UpdateStatus() *MeterUsageCheckpointWatermarkUpsert {
+	u.SetExcluded(meterusagecheckpointwatermark.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUsageCheckpointWatermarkUpsert) SetUpdatedAt(v time.Time) *MeterUsageCheckpointWatermarkUpsert {
+	u.Set(meterusagecheckpointwatermark.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsert) UpdateUpdatedAt() *MeterUsageCheckpointWatermarkUpsert {
+	u.SetExcluded(meterusagecheckpointwatermark.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUsageCheckpointWatermarkUpsert) SetUpdatedBy(v string) *MeterUsageCheckpointWatermarkUpsert {
+	u.Set(meterusagecheckpointwatermark.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsert) UpdateUpdatedBy() *MeterUsageCheckpointWatermarkUpsert {
+	u.SetExcluded(meterusagecheckpointwatermark.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUsageCheckpointWatermarkUpsert) ClearUpdatedBy() *MeterUsageCheckpointWatermarkUpsert {
+	u.SetNull(meterusagecheckpointwatermark.FieldUpdatedBy)
+	return u
+}
+
+// SetAggregatedUntil sets the "aggregated_until" field.
+func (u *MeterUsageCheckpointWatermarkUpsert) SetAggregatedUntil(v time.Time) *MeterUsageCheckpointWatermarkUpsert {
+	u.Set(meterusagecheckpointwatermark.FieldAggregatedUntil, v)
+	return u
+}
+
+// UpdateAggregatedUntil sets the "aggregated_until" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsert) UpdateAggregatedUntil() *MeterUsageCheckpointWatermarkUpsert {
+	u.SetExcluded(meterusagecheckpointwatermark.FieldAggregatedUntil)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpointWatermark.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(meterusagecheckpointwatermark.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *MeterUsageCheckpointWatermarkUpsertOne) UpdateNewValues() *MeterUsageCheckpointWatermarkUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(meterusagecheckpointwatermark.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(meterusagecheckpointwatermark.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(meterusagecheckpointwatermark.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(meterusagecheckpointwatermark.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(meterusagecheckpointwatermark.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(meterusagecheckpointwatermark.FieldCustomerID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpointWatermark.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *MeterUsageCheckpointWatermarkUpsertOne) Ignore() *MeterUsageCheckpointWatermarkUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) DoNothing() *MeterUsageCheckpointWatermarkUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the MeterUsageCheckpointWatermarkCreate.OnConflict
+// documentation for more info.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) Update(set func(*MeterUsageCheckpointWatermarkUpsert)) *MeterUsageCheckpointWatermarkUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&MeterUsageCheckpointWatermarkUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) SetStatus(v string) *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) UpdateStatus() *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) SetUpdatedAt(v time.Time) *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) UpdateUpdatedAt() *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) SetUpdatedBy(v string) *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) UpdateUpdatedBy() *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) ClearUpdatedBy() *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetAggregatedUntil sets the "aggregated_until" field.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) SetAggregatedUntil(v time.Time) *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.SetAggregatedUntil(v)
+	})
+}
+
+// UpdateAggregatedUntil sets the "aggregated_until" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) UpdateAggregatedUntil() *MeterUsageCheckpointWatermarkUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.UpdateAggregatedUntil()
+	})
+}
+
+// Exec executes the query.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for MeterUsageCheckpointWatermarkCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: MeterUsageCheckpointWatermarkUpsertOne.ID is not supported by MySQL driver. Use MeterUsageCheckpointWatermarkUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *MeterUsageCheckpointWatermarkUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // MeterUsageCheckpointWatermarkCreateBulk is the builder for creating many MeterUsageCheckpointWatermark entities in bulk.
 type MeterUsageCheckpointWatermarkCreateBulk struct {
 	config
 	err      error
 	builders []*MeterUsageCheckpointWatermarkCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the MeterUsageCheckpointWatermark entities in the database.
@@ -319,6 +591,7 @@ func (_c *MeterUsageCheckpointWatermarkCreateBulk) Save(ctx context.Context) ([]
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -365,6 +638,198 @@ func (_c *MeterUsageCheckpointWatermarkCreateBulk) Exec(ctx context.Context) err
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *MeterUsageCheckpointWatermarkCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.MeterUsageCheckpointWatermark.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.MeterUsageCheckpointWatermarkUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *MeterUsageCheckpointWatermarkCreateBulk) OnConflict(opts ...sql.ConflictOption) *MeterUsageCheckpointWatermarkUpsertBulk {
+	_c.conflict = opts
+	return &MeterUsageCheckpointWatermarkUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpointWatermark.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *MeterUsageCheckpointWatermarkCreateBulk) OnConflictColumns(columns ...string) *MeterUsageCheckpointWatermarkUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &MeterUsageCheckpointWatermarkUpsertBulk{
+		create: _c,
+	}
+}
+
+// MeterUsageCheckpointWatermarkUpsertBulk is the builder for "upsert"-ing
+// a bulk of MeterUsageCheckpointWatermark nodes.
+type MeterUsageCheckpointWatermarkUpsertBulk struct {
+	create *MeterUsageCheckpointWatermarkCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpointWatermark.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(meterusagecheckpointwatermark.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) UpdateNewValues() *MeterUsageCheckpointWatermarkUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(meterusagecheckpointwatermark.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(meterusagecheckpointwatermark.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(meterusagecheckpointwatermark.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(meterusagecheckpointwatermark.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(meterusagecheckpointwatermark.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(meterusagecheckpointwatermark.FieldCustomerID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpointWatermark.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) Ignore() *MeterUsageCheckpointWatermarkUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) DoNothing() *MeterUsageCheckpointWatermarkUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the MeterUsageCheckpointWatermarkCreateBulk.OnConflict
+// documentation for more info.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) Update(set func(*MeterUsageCheckpointWatermarkUpsert)) *MeterUsageCheckpointWatermarkUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&MeterUsageCheckpointWatermarkUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) SetStatus(v string) *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) UpdateStatus() *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) SetUpdatedAt(v time.Time) *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) UpdateUpdatedAt() *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) SetUpdatedBy(v string) *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) UpdateUpdatedBy() *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) ClearUpdatedBy() *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetAggregatedUntil sets the "aggregated_until" field.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) SetAggregatedUntil(v time.Time) *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.SetAggregatedUntil(v)
+	})
+}
+
+// UpdateAggregatedUntil sets the "aggregated_until" field to the value that was provided on create.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) UpdateAggregatedUntil() *MeterUsageCheckpointWatermarkUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointWatermarkUpsert) {
+		s.UpdateAggregatedUntil()
+	})
+}
+
+// Exec executes the query.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the MeterUsageCheckpointWatermarkCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for MeterUsageCheckpointWatermarkCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *MeterUsageCheckpointWatermarkUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

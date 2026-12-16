@@ -80,6 +80,7 @@ import (
 	"github.com/flexprice/flexprice/internal/publisher"
 	"github.com/flexprice/flexprice/internal/pubsub"
 	"github.com/flexprice/flexprice/internal/rbac"
+	arrfactRepo "github.com/flexprice/flexprice/internal/repository/arrfact"
 	journalRepo "github.com/flexprice/flexprice/internal/repository/journal"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/security"
@@ -167,6 +168,7 @@ type ServiceParams struct {
 	AnalyticsViewRepo            domainAnalytics.Repository
 	ReportsRepo                  domainAnalytics.ReportsRepository
 	RevenueFactRepo              revenuefact.Repository
+	ARRFactRepo                  arrfactRepo.Repository
 	ActivityRepo                 domainActivity.Repository
 	SelfBillingClickHouseRepo    domainsb.ClickHouseRepository
 	SelfBillingPostgresRepo      domainsb.PostgresRepository
@@ -331,6 +333,7 @@ func NewServiceParams(
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 	customerDeletionRepo customerdeletion.Repository,
+	arrFactRepo arrfactRepo.Repository,
 ) ServiceParams {
 	return ServiceParams{
 		Logger:                       logger,
@@ -416,6 +419,7 @@ func NewServiceParams(
 		AnalyticsViewRepo:            analyticsViewRepo,
 		ReportsRepo:                  reportsRepo,
 		RevenueFactRepo:              revenueFactRepo,
+		ARRFactRepo:                  arrFactRepo,
 		ActivityRepo:                 activityRepo,
 		SelfBillingClickHouseRepo:    selfBillingClickHouseRepo,
 		SelfBillingPostgresRepo:      selfBillingPostgresRepo,

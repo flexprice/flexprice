@@ -245,6 +245,7 @@ func main() {
 			repository.NewAnalyticsViewRepository,
 			repository.NewReportsRepository,
 			repository.NewRevenueFactRepository,
+			repository.NewARRFactRepository,
 			repository.NewSelfBillingClickHouseRepository,
 			repository.NewSelfBillingPostgresRepository,
 			repository.NewEventDeletionRequestRepository,
