@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/group"
@@ -46,6 +47,7 @@ type usageAnalyticsTestEnv struct {
 	exporter        *UsageAnalyticsExporter
 	customerStore   *testutil.InMemoryCustomerStore
 	eventRepo       *testutil.InMemoryEventStore
+	commitmentStore *testutil.InMemoryCommitmentStore
 	lineItemStore   *testutil.InMemorySubscriptionLineItemStore
 	analyticsGetter *inMemoryUsageAnalyticsGetter
 	req             *dto.ExportRequest
@@ -72,6 +74,7 @@ func newUsageAnalyticsTestEnv(t *testing.T) *usageAnalyticsTestEnv {
 	analyticsGetter := newInMemoryUsageAnalyticsGetter()
 	log := logger.NewNoopLogger()
 
+	commitmentStore := testutil.NewInMemoryCommitmentStore()
 	exporter := NewUsageAnalyticsExporter(customerStore, eventRepo, lineItemStore, analyticsGetter, log)
 
 	now := time.Now().UTC()
@@ -89,6 +92,7 @@ func newUsageAnalyticsTestEnv(t *testing.T) *usageAnalyticsTestEnv {
 		customerStore:   customerStore,
 		eventRepo:       eventRepo,
 		lineItemStore:   lineItemStore,
+		commitmentStore: commitmentStore,
 		analyticsGetter: analyticsGetter,
 		req:             req,
 		ctx:             ctx,
@@ -159,6 +163,15 @@ func (e *usageAnalyticsTestEnv) addCommitmentTrueUpLineItem(t *testing.T, custom
 	}
 }
 
+func (e *usageAnalyticsTestEnv) addCommitment(t *testing.T, c *commitment.Commitment) {
+	t.Helper()
+	c.BaseModel = types.GetDefaultBaseModel(e.ctx)
+	c.EnvironmentID = e.envID
+	if _, err := e.commitmentStore.Create(e.ctx, c); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 	staticCols := []string{
 		string(UsageAnalyticsCSVHeadersCustomerName),
@@ -216,6 +229,32 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 			},
 			wantCount: 1,
 			wantRows:  1,
+		},
+		{
+			name: "binding per-period commitment exports a true-up without events",
+			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
+				c := env.addCustomer(t, "cust-v2", "ext-v2", "Idle", nil)
+				method := types.CommitmentCollectionPerPeriod
+				env.addCommitment(t, &commitment.Commitment{
+					ID:               "cmt-1",
+					CustomerID:       c.ID,
+					SubscriptionID:   "sub-1",
+					Binding:          true,
+					CollectionMethod: &method,
+					StartDate:        env.req.StartTime,
+					CommitmentStatus: types.CommitmentStatusActive,
+				})
+				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{
+					{FeatureID: "gpu", TotalCost: decimal.NewFromInt(100), Currency: "USD"},
+				})
+			},
+			wantCount: 1,
+			wantRows:  1,
+			assertRow: func(t *testing.T, headers []string, rows [][]string, _ *usageAnalyticsTestEnv) {
+				if got := colVal(t, headers, rows[0], "total_cost"); got != "100" {
+					t.Errorf("true-up cost = %s, want 100", got)
+				}
+			},
 		},
 		{
 			name: "customer without events or commitment true-up produces no rows",
