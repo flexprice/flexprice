@@ -33,7 +33,7 @@ func TestFormatOpened_FailureNamesSeverityPlaceAndIds(t *testing.T) {
 	if got[0] != ":rotating_light: *FAILING* · *usage · taxed* · staging-mumbai" {
 		t.Errorf("header = %q", got[0])
 	}
-	if got[len(got)-1] != "tenant tnt_1 · env env_1" {
+	if got[len(got)-1] != "tenant `tnt_1` · env `env_1`" {
 		t.Errorf("last line = %q, want the tenant and environment", got[len(got)-1])
 	}
 	for _, want := range []string{"• a: want 1, got 2", "• e: want 1, got 2", "• +2 more", "failing for 25m (4 runs)", "step `assert_usage`", "external_customer_id=e2eprobe-cust-persistent-0", "subscription_id=sub_1"} {
@@ -86,7 +86,7 @@ func TestFormatReminder_UsesNowAndListsEveryIncident(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	if got[len(got)-1] != "tenant tnt_1 · env env_1" {
+	if got[len(got)-1] != "tenant `tnt_1` · env `env_1`" {
 		t.Errorf("last line = %q", got[len(got)-1])
 	}
 	one := FormatReminder(Reminder{At: r.At, Incidents: r.Incidents[:1]}, testIdentity)
@@ -99,7 +99,7 @@ func TestFormatResolved_NamesTheBindingOrTheRollup(t *testing.T) {
 	opened := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
 	out := FormatResolved(Incident{Key: Key{Scenario: "usage", Persona: "taxed"}, Kind: KindFailure, OpenedAt: opened}, BindingState{}, opened.Add(95*time.Minute), testIdentity)
 	got := lines(out)
-	if got[0] != ":white_check_mark: *RECOVERED* · *usage · taxed* · staging-mumbai · after 1h35m" || got[len(got)-1] != "tenant tnt_1 · env env_1" {
+	if got[0] != ":white_check_mark: *RECOVERED* · *usage · taxed* · staging-mumbai · after 1h35m" || got[len(got)-1] != "tenant `tnt_1` · env `env_1`" {
 		t.Errorf("resolved text:\n%s", out)
 	}
 	infra := FormatResolved(Incident{Key: Key{Scenario: "api"}, Kind: KindInfra, OpenedAt: opened}, BindingState{}, opened.Add(time.Hour), testIdentity)
@@ -134,7 +134,7 @@ func TestSlackNotifier_PostsToWebhookWithIdentity(t *testing.T) {
 	}
 	for i, want := range []string{"*FAILING* · *usage · taxed* · staging-mumbai", "*STILL OPEN* · staging-mumbai"} {
 		text, _ := got[i]["text"].(string)
-		if !strings.Contains(text, want) || !strings.Contains(text, "tenant tnt_1 · env env_1") {
+		if !strings.Contains(text, want) || !strings.Contains(text, "tenant `tnt_1` · env `env_1`") {
 			t.Errorf("message %d = %q, want %q with the identity line", i, text, want)
 		}
 	}

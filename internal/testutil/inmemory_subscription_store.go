@@ -66,6 +66,18 @@ func subscriptionFilterFn(ctx context.Context, sub *subscription.Subscription, f
 		return false
 	}
 
+	if f.IDAfter != "" && sub.ID <= f.IDAfter {
+		return false
+	}
+
+	if len(f.SubscriptionIDs) > 0 && !lo.Contains(f.SubscriptionIDs, sub.ID) {
+		return false
+	}
+
+	if len(f.InvoicingCustomerIDs) > 0 && !lo.Contains(f.InvoicingCustomerIDs, lo.FromPtr(sub.InvoicingCustomerID)) {
+		return false
+	}
+
 	// Filter by parent subscription IDs
 	if len(f.ParentSubscriptionIDs) > 0 {
 		if sub.ParentSubscriptionID == nil || !lo.Contains(f.ParentSubscriptionIDs, *sub.ParentSubscriptionID) {
@@ -233,7 +245,11 @@ func (s *InMemorySubscriptionStore) GetForUpdate(ctx context.Context, id string)
 }
 
 func (s *InMemorySubscriptionStore) List(ctx context.Context, filter *types.SubscriptionFilter) ([]*subscription.Subscription, error) {
-	subs, err := s.InMemoryStore.List(ctx, filter, subscriptionFilterFn, subscriptionSortFn)
+	sortFn := subscriptionSortFn
+	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
+		sortFn = func(i, j *subscription.Subscription) bool { return i.ID < j.ID }
+	}
+	subs, err := s.InMemoryStore.List(ctx, filter, subscriptionFilterFn, sortFn)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list subscriptions").

@@ -38,6 +38,14 @@ func (b *invoiceBuilder) WithID(id string) *invoiceBuilder {
 	return b
 }
 
+func (b *invoiceBuilder) WithBillingEntityID(id *string) *invoiceBuilder {
+	if b == nil || b.inv == nil {
+		return b
+	}
+	b.inv.BillingEntityID = id
+	return b
+}
+
 func (b *invoiceBuilder) WithInvoiceStatus(status types.InvoiceStatus) *invoiceBuilder {
 	if b == nil || b.inv == nil {
 		return b

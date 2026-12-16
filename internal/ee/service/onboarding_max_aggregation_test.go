@@ -19,10 +19,13 @@ func TestCreateEventRequestMaxAggregation(t *testing.T) {
 		},
 	}
 
-	req := svc.createEventRequest(msg, meterInfo)
+	candidates, ok := onboardingCandidates(*meterInfo)
+	require.True(t, ok)
 
-	value, ok := req.Properties["peak_value"].(int64)
+	req := svc.createEventRequest(msg, meterInfo, candidates)
+
+	value, ok := req.Properties["peak_value"].(int)
 	require.True(t, ok, "expected numeric aggregation field property, got %T", req.Properties["peak_value"])
-	assert.GreaterOrEqual(t, value, int64(1))
-	assert.LessOrEqual(t, value, int64(100))
+	assert.GreaterOrEqual(t, value, 1)
+	assert.LessOrEqual(t, value, 100)
 }

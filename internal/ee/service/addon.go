@@ -695,6 +695,11 @@ func (s *addonService) SyncAddonPrices(ctx context.Context, addonID string) (*dt
 		associationsProcessed += stamped
 	}
 
+	// New line items can carry a meter the usage rollup cannot hold.
+	if lineItemsCreated+lineItemsTerminated > 0 {
+		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupAddon, addonID)
+	}
+
 	s.Logger.Info(ctx, "completed addon usage price synchronization",
 		"addon_id", addonID,
 		"target_sequence", targetSeq,

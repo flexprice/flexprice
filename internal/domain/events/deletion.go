@@ -148,6 +148,10 @@ type DeletionRequestRepository interface {
 
 	ListByRequestID(ctx context.Context, requestID string) ([]*DeletionRequest, error)
 
+	// ListRequests pages by request_id, newest first. It returns every leg of the
+	// page's requests, grouped in page order, and the total request count.
+	ListRequests(ctx context.Context, filter *types.EventDeletionRequestFilter) ([]*DeletionRequest, int, error)
+
 	UpdateProgress(ctx context.Context, requestID string, progress *DeletionProgress) error
 }
 
@@ -175,6 +179,16 @@ type DeletedEventsLogRepository interface {
 	OtherDeletionRunning(ctx context.Context, table DeletionTable, marker string) (bool, error)
 
 	CountSurvivors(ctx context.Context, scope *MeterUsageQueryParams, ref ManifestRef, ingestedAfter *time.Time) (*Survivors, error)
+
+	TableReplication(ctx context.Context, table string) (TableReplication, error)
+}
+
+const DeletedEventsLogsTable = "deleted_events_logs"
+
+// TableReplication: Replicas counts every replica of a Replicated table.
+type TableReplication struct {
+	Replicated bool
+	Replicas   uint64
 }
 
 type DeletionTable string

@@ -178,25 +178,6 @@ func TestDerive(t *testing.T) {
 	})
 }
 
-func TestNormalizeName(t *testing.T) {
-	tests := map[string]string{
-		"Northwind Health, Inc.": "northwind health",
-		"northwind health":       "northwind health",
-		"ACME Corp. Ltd":         "acme",
-		"Globex Private Limited": "globex",
-		"The Co":                 "the",
-		"  Initech, L.L.C.  ":    "initech",
-		"":                       "",
-		"Acme 東京":                "acme 東京",
-		"Müller & Söhne GmbH":    "müller söhne",
-	}
-	for in, want := range tests {
-		require.Equal(t, want, newCustomerDirectory(nil).normalizeName(in), in)
-	}
-	d := newCustomerDirectory(nil)
-	require.NotEqual(t, d.normalizeName("Acme 東京"), d.normalizeName("Acme 大阪"))
-}
-
 func TestNeedsCheck(t *testing.T) {
 	require.True(t, enricher().needsCheck(read("x", 89, 1, "q"), 90))
 	require.False(t, enricher().needsCheck(read("x", 90, 1, "q"), 90))

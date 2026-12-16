@@ -329,7 +329,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/addons/{id}": {
@@ -5945,6 +5946,71 @@ const docTemplate = `{
                 }
             }
         },
+        "/customers/{id}/billing-entity": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Requires billing entities to be enabled.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Customers"
+                ],
+                "summary": "Change customer billing entity",
+                "operationId": "changeCustomerBillingEntity",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Customer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Target billing entity",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ChangeCustomerBillingEntityRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ChangeCustomerBillingEntityResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Customer not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/customers/{id}/deletion-request": {
             "get": {
                 "security": [
@@ -6613,7 +6679,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/entitlements/{id}": {
@@ -6944,7 +7011,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/events/bulk": {
@@ -7009,6 +7077,102 @@ const docTemplate = `{
             }
         },
         "/events/delete": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Lists event deletion requests of the current environment, newest first, one item per request. A bulk request across several customers is one item.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Events"
+                ],
+                "summary": "List event deletions",
+                "operationId": "listEventDeletions",
+                "parameters": [
+                    {
+                        "enum": [
+                            "DELETING",
+                            "COMPLETED",
+                            "FAILED"
+                        ],
+                        "type": "string",
+                        "description": "Filter by status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requests that include this customer",
+                        "name": "external_customer_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Requests scoped to any of these features (max 100)",
+                        "name": "feature_ids",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requests started at or after this time (RFC3339)",
+                        "name": "start_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Requests started before this time (RFC3339)",
+                        "name": "end_time",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 50, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/types.ListResponse-dto_EventDeletionStatusResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid filter",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller lacks the capability, or is a service account",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            },
             "post": {
                 "security": [
                     {
@@ -7314,7 +7478,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/events/usage": {
@@ -7366,7 +7531,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/events/usage/meter": {
@@ -7424,7 +7590,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/features": {
@@ -7528,7 +7695,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/features/{id}": {
@@ -8492,7 +8660,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/invoices/search": {
@@ -8544,7 +8713,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/invoices/{id}": {
@@ -8736,6 +8906,72 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/invoices/{id}/compute": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a draft or skipped invoice needs its line items, discounts and totals brought up to date (e.g. after usage or subscription changes, before finalizing). Only draft or skipped invoices can be computed; any other status returns a validation error. Only subscription invoices are recomputed from current usage and prices: a one-off or credit invoice keeps its existing line items and amounts, and the compute still reports success. The invoice is not finalized and no payment is attempted. When a renewal invoice ends up skipped, the compute also tries to release the new period's held credit grants. This is best effort: if the release fails, the error is logged, the compute still succeeds and the grants can stay pending, so a successful compute does not confirm that they were applied.\nBy default the compute runs asynchronously: the response is 202 with workflow_id, run_id and message, and it confirms only that the workflow started, so fetch the invoice afterwards to see the result. Pass sync=true to compute within the request and get 200 with the invoice and a skipped flag.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Invoices"
+                ],
+                "summary": "Compute invoice",
+                "operationId": "computeInvoice",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invoice ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Compute within the request and return the invoice (default: false, runs asynchronously)",
+                        "name": "sync",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Computed within the request (sync=true)",
+                        "schema": {
+                            "$ref": "#/definitions/ComputeInvoiceResponse"
+                        }
+                    },
+                    "202": {
+                        "description": "Compute workflow started",
+                        "schema": {
+                            "$ref": "#/definitions/models.TemporalWorkflowResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or invoice not in draft or skipped status",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/invoices/{id}/email": {
@@ -9475,6 +9711,12 @@ const docTemplate = `{
                 "summary": "List payments",
                 "operationId": "listPayments",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "BankTransactionID keeps the payments a confirmed bank statement line wrote.",
+                        "name": "bank_transaction_id",
+                        "in": "query"
+                    },
                     {
                         "type": "string",
                         "name": "currency",
@@ -10218,7 +10460,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/plans/{id}": {
@@ -11106,7 +11349,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/prices/units": {
@@ -11346,7 +11590,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/prices/units/{id}": {
@@ -13547,7 +13792,56 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/subscriptions/temporal/{subscription_id}/draft-and-compute": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a subscription's invoice for its current billing period should be created and computed now, without waiting for the period-end run. Starts an asynchronous workflow that creates the draft invoice for the current period (idempotent: calling it again does not create a second draft for the same period) and then computes it. The invoice is not finalized and no payment is attempted.\nThe response is 202 with workflow_id, run_id and message, not the invoice: it confirms only that the workflow started. Look the invoice up afterwards by subscription to see the result.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Subscriptions"
+                ],
+                "summary": "Draft and compute subscription invoice",
+                "operationId": "draftAndComputeSubscription",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Subscription ID",
+                        "name": "subscription_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Draft-and-compute workflow started",
+                        "schema": {
+                            "$ref": "#/definitions/TriggerSubscriptionWorkflowResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
             }
         },
         "/subscriptions/usage": {
@@ -13599,7 +13893,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/subscriptions/{id}": {
@@ -14010,7 +14305,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/subscriptions/{id}/change/v2/execute": {
@@ -16302,6 +16598,611 @@ const docTemplate = `{
                 }
             }
         },
+        "/transactions": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to list bank statement lines, newest money first. view picks a tab: needs_review is every pending line, matched is confirmed lines, excluded is ignored lines. q searches the payer, narration and amount; file_sha256 (repeated, from GET /transactions/imports) keeps only those files' lines. expand=summary adds tab counts and per-currency totals, never summed across currencies.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "List transactions",
+                "operationId": "listTransactions",
+                "parameters": [
+                    {
+                        "type": "array",
+                        "items": {
+                            "enum": [
+                                "exact_match",
+                                "partial_payment",
+                                "multiple_invoices",
+                                "overpayment",
+                                "likely_match",
+                                "ambiguous_match",
+                                "unknown_customer",
+                                "customer_unclear",
+                                "no_matching_invoice",
+                                "double_payment",
+                                "currency_mismatch",
+                                "not_customer_payment"
+                            ],
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "name": "classification",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 10,
+                        "type": "string",
+                        "name": "currency",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 50,
+                        "type": "string",
+                        "name": "customer_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "expand",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "csv",
+                        "name": "file_sha256",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 1000,
+                        "minimum": 1,
+                        "type": "integer",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 0,
+                        "type": "integer",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "name": "order",
+                        "in": "query"
+                    },
+                    {
+                        "maxLength": 200,
+                        "type": "string",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "received_from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "received_to",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "pending",
+                            "confirmed",
+                            "ignored"
+                        ],
+                        "type": "string",
+                        "x-enum-varnames": [
+                            "BankTransactionStatusPending",
+                            "BankTransactionStatusConfirmed",
+                            "BankTransactionStatusIgnored"
+                        ],
+                        "name": "reconciliation_status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "published",
+                            "deleted",
+                            "archived",
+                            "suppressed"
+                        ],
+                        "type": "string",
+                        "x-enum-varnames": [
+                            "StatusPublished",
+                            "StatusDeleted",
+                            "StatusArchived",
+                            "StatusSuppressed"
+                        ],
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "all",
+                            "needs_review",
+                            "matched",
+                            "excluded"
+                        ],
+                        "type": "string",
+                        "x-enum-varnames": [
+                            "PaymentViewAll",
+                            "PaymentViewNeedsReview",
+                            "PaymentViewMatched",
+                            "PaymentViewExcluded"
+                        ],
+                        "name": "view",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListBankTransactionsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/imports": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to list the statement files imported in this environment, newest first, with their lines, the lines still pending and their currencies. Filter GET /transactions by a file with file_sha256.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "List statement imports",
+                "operationId": "listStatementImports",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Page size, default 50, at most 1000",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ListStatementImportsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/imports/commit": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to import a statement after its preview: reads it again with the choices sent and writes its new credits as pending bank transactions, then suggests a customer and invoices for them in the background (poll GET /transactions/imports/{file_sha256}/progress). Rows already imported are skipped. Nothing reaches payments or invoices until a line is confirmed.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Import a bank statement",
+                "operationId": "commitStatementImport",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "Statement, CSV or .xlsx, up to 10 MB",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Columns to set, as a JSON object of field to header name; fields not sent keep their detected column",
+                        "name": "mapping",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "day_first or month_first",
+                        "name": "date_order",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Currency of the statement's amounts, when it does not say",
+                        "name": "currency",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StatementImportResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/imports/preview": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use before importing, to show what importing a statement would do row by row. Reads CSV or .xlsx (the console converts other spreadsheets to .xlsx first), finds the header row, maps the columns and reads the bank account and currency. Rows already imported are marked already_imported. Nothing is stored: to change a choice, send the file again with it.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Preview a bank statement",
+                "operationId": "previewStatementImport",
+                "parameters": [
+                    {
+                        "type": "file",
+                        "description": "Statement, CSV or .xlsx, up to 10 MB",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Columns to set, as a JSON object of field to header name; fields not sent keep their detected column",
+                        "name": "mapping",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "day_first or month_first",
+                        "name": "date_order",
+                        "in": "formData"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Currency of the statement's amounts, when it does not say",
+                        "name": "currency",
+                        "in": "formData"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StatementImportResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/transactions/imports/{file_sha256}/progress": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use while an imported statement's lines are being classified, to drive a progress screen: total lines and how many are classified (lines a person already decided count as classified), with counts per classification.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Get a statement import's progress",
+                "operationId": "getStatementImportProgress",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The file's file_sha256, from the import response",
+                        "name": "file_sha256",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/StatementImportProgressResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to show one bank statement line: the line as read, what matching suggests, and once confirmed the customer and the split.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Get a bank transaction",
+                "operationId": "getBankTransaction",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bank transaction ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BankTransactionResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/{id}/confirm": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when a person settles which customer a pending line paid and how much goes to each invoice. Pays every invoice in lines through a succeeded offline payment, in one transaction; what the lines leave stays on the bank line as unapplied. Every invoice must be the customer's, finalized, in the line's currency and owe at least its amount. Confirming again with the same customer and lines returns the line; anything else on a confirmed or ignored line is a 409. Confirmed is final.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Confirm a bank transaction",
+                "operationId": "confirmBankTransaction",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bank transaction ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Customer and invoice amounts",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ConfirmBankTransactionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BankTransactionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/{id}/ignore": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use for money that is not a customer payment (a processor payout, a refund, interest): sets a pending line aside with a reason. Ignoring an ignored line returns it; a confirmed line is a 409.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Ignore a bank transaction",
+                "operationId": "ignoreBankTransaction",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bank transaction ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Why",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/BankTransactionReasonRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BankTransactionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/{id}/reopen": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use to return an ignored line to pending, with a reason. Reopening a pending line returns it; a confirmed line is a 409.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Reopen a bank transaction",
+                "operationId": "reopenBankTransaction",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Bank transaction ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Why",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/BankTransactionReasonRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BankTransactionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/usage-records/search": {
             "post": {
                 "security": [
@@ -16880,7 +17781,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/wallets/transactions/search": {
@@ -16932,7 +17834,8 @@ const docTemplate = `{
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
                     }
-                }
+                },
+                "x-scope": "read"
             }
         },
         "/wallets/{id}": {
@@ -17103,6 +18006,77 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/wallets/{id}/debit": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when taking credits out of a customer's wallet for something they did (e.g. a credit-based product charging credits per export or search). Debits the given number of credits from an active wallet; a wallet that is not active returns an error. transaction_reason must be MANUAL_BALANCE_DEBIT. Send a non-empty idempotency_key that is unique per debit: reusing a non-empty key returns a 409 and debits nothing. Keys are shared by every wallet transaction in the environment, including top-ups and other wallets, so a 409 alone does not prove that this debit went through before. An empty key is accepted but gives no protection, so a retry with it debits again.\nThe debit is not refused when the balance is too low. Read the balance first (GET /wallets/{id}/balance/real-time) and block the action when real_time_credit_balance does not cover the debit. Do not rely on a response where is_cached_fallback is true: that balance can be older than the latest debits. Even a fresh check is not atomic: two debits at the same time can both pass it and take the balance below zero.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Wallets"
+                ],
+                "summary": "Debit wallet",
+                "operationId": "debitWallet",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Wallet ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Debit request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ManualBalanceDebitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WalletResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or wallet not active",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Resource not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "idempotency_key was already used in this environment; this request debited nothing",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -19988,6 +20962,169 @@ const docTemplate = `{
                 }
             }
         },
+        "banktransaction.AutoMatch": {
+            "type": "object",
+            "properties": {
+                "confirmed": {
+                    "$ref": "#/definitions/banktransaction.MatchTally"
+                },
+                "customer_payments": {
+                    "$ref": "#/definitions/banktransaction.MatchTally"
+                },
+                "pending": {
+                    "$ref": "#/definitions/banktransaction.MatchTally"
+                }
+            }
+        },
+        "banktransaction.DetectedBankAccount": {
+            "type": "object",
+            "properties": {
+                "account_number_masked": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "source": {
+                    "$ref": "#/definitions/types.BankAccountSource"
+                }
+            }
+        },
+        "banktransaction.MatchTally": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "banktransaction.StatementFile": {
+            "type": "object",
+            "properties": {
+                "content_sha256": {
+                    "type": "string"
+                },
+                "currencies": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "file_name": {
+                    "type": "string"
+                },
+                "first_imported_at": {
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "integer"
+                },
+                "pending": {
+                    "type": "integer"
+                }
+            }
+        },
+        "banktransaction.StatementRow": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "balance": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "existing_bank_transaction_id": {
+                    "description": "ExistingBankTransactionID is the line an already imported row was imported as.",
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "description": "IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key.",
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "narration": {
+                    "type": "string"
+                },
+                "payer": {
+                    "type": "string"
+                },
+                "payer_account": {
+                    "description": "PayerAccount is the payer's account number, when the statement has a payer account column.",
+                    "type": "string"
+                },
+                "payer_guessed": {
+                    "description": "PayerGuessed is set when the payer was read out of the narration, not a payer column.",
+                    "type": "boolean"
+                },
+                "reference": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.StatementRowStatus"
+                },
+                "transaction_id": {
+                    "type": "string"
+                },
+                "value_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "banktransaction.Summary": {
+            "type": "object",
+            "properties": {
+                "auto_match": {
+                    "description": "AutoMatch says, per currency, how the customer payments among the bank lines were matched.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/banktransaction.AutoMatch"
+                    }
+                },
+                "available_currencies": {
+                    "description": "AvailableCurrencies are the currencies under every filter but currency, sorted.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "matched_in_range": {
+                    "description": "MatchedInRange is what confirmed lines applied to invoices; their unapplied amounts are left out.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "needs_review_amount": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "unmatched_cash": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "billingterm.Instalment": {
             "type": "object",
             "properties": {
@@ -21500,6 +22637,109 @@ const docTemplate = `{
                 }
             }
         },
+        "BankTransactionReasonRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "maxLength": 500
+                }
+            }
+        },
+        "BankTransactionResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "classification": {
+                    "$ref": "#/definitions/types.MatchClassification"
+                },
+                "classified_at": {
+                    "type": "string"
+                },
+                "confirmed_at": {
+                    "type": "string"
+                },
+                "confirmed_by": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "string"
+                },
+                "file_name": {
+                    "type": "string"
+                },
+                "file_sha256": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "description": "IdempotencyKey dedupes a line: the bank's transaction id within its account when the statement has one, else the row's content.",
+                    "type": "string"
+                },
+                "narration": {
+                    "type": "string"
+                },
+                "payer_name": {
+                    "type": "string"
+                },
+                "reconciliation_reason": {
+                    "description": "ReconciliationReason is the reason a person gave for the last ignore or reopen; the audit log keeps every one.",
+                    "type": "string"
+                },
+                "reconciliation_status": {
+                    "$ref": "#/definitions/types.BankTransactionStatus"
+                },
+                "source": {
+                    "description": "Source is how the line reached flexprice.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.BankTransactionSource"
+                        }
+                    ]
+                },
+                "split": {
+                    "$ref": "#/definitions/types.BankTransactionSplit"
+                },
+                "status": {
+                    "$ref": "#/definitions/types.Status"
+                },
+                "suggestions": {
+                    "description": "Suggestions is what matching suggests, one entry per type; CustomerID and Split hold only what a person chose.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/suggestion.Suggestion"
+                    }
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                },
+                "value_date": {
+                    "type": "string"
+                }
+            }
+        },
         "BillingCycleInfo": {
             "type": "object",
             "properties": {
@@ -21949,6 +23189,57 @@ const docTemplate = `{
                 },
                 "value": {
                     "type": "string"
+                }
+            }
+        },
+        "ChangeCustomerBillingEntityRequest": {
+            "type": "object",
+            "required": [
+                "billing_entity_id"
+            ],
+            "properties": {
+                "billing_entity_id": {
+                    "description": "billing_entity_id is the billing entity that bills the customer from now on",
+                    "type": "string"
+                },
+                "reassign_tax_rates": {
+                    "description": "reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false",
+                    "type": "boolean"
+                }
+            }
+        },
+        "ChangeCustomerBillingEntityResponse": {
+            "type": "object",
+            "properties": {
+                "changed": {
+                    "description": "changed is false when the customer already belongs to the target entity",
+                    "type": "boolean"
+                },
+                "child_customer_ids": {
+                    "description": "child_customer_ids are the customers billed through this one (grouped or invoicing children) that move with it",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "customer": {
+                    "$ref": "#/definitions/CustomerResponse"
+                },
+                "from_billing_entity_id": {
+                    "type": "string"
+                },
+                "moved_draft_invoice_count": {
+                    "description": "moved_draft_invoice_count counts the drafts, across the customer and its children, that move to the target entity",
+                    "type": "integer"
+                },
+                "to_billing_entity_id": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -22914,11 +24205,41 @@ const docTemplate = `{
                 }
             }
         },
+        "ComputeInvoiceResponse": {
+            "type": "object",
+            "properties": {
+                "invoice": {
+                    "$ref": "#/definitions/InvoiceResponse"
+                },
+                "skipped": {
+                    "type": "boolean"
+                }
+            }
+        },
         "ConfigurationDetails": {
             "type": "object",
             "properties": {
                 "plan_change": {
                     "$ref": "#/definitions/PlanChangeScheduleDetails"
+                }
+            }
+        },
+        "ConfirmBankTransactionRequest": {
+            "type": "object",
+            "required": [
+                "lines"
+            ],
+            "properties": {
+                "customer_id": {
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/types.BankTransactionSplitLine"
+                    }
                 }
             }
         },
@@ -27199,6 +28520,12 @@ const docTemplate = `{
                 "completed_at": {
                     "type": "string"
                 },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
                 "deleted_events": {
                     "type": "integer",
                     "x-nullable": true
@@ -27207,13 +28534,34 @@ const docTemplate = `{
                     "type": "integer",
                     "x-nullable": true
                 },
+                "event_ids_count": {
+                    "type": "integer"
+                },
+                "external_customer_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "failed_at": {
                     "type": "string"
                 },
                 "failure_reason": {
                     "type": "string"
                 },
+                "feature_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "last_error": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "type": "string"
+                },
+                "period_start": {
                     "type": "string"
                 },
                 "recheck": {
@@ -27221,6 +28569,9 @@ const docTemplate = `{
                 },
                 "request_id": {
                     "type": "string"
+                },
+                "skip_payload": {
+                    "type": "boolean"
                 },
                 "started_at": {
                     "type": "string"
@@ -27573,6 +28924,14 @@ const docTemplate = `{
                     "description": "-\u003e services.report's metricName (always \"{service_name}/usage_fee\")",
                     "type": "string"
                 },
+                "metric_value_type": {
+                    "description": "MetricValueType must match the metric's value type in the product's service configuration.\nOmitted means INT64. Stored on the plan mapping, so only the plan's first agreement sets it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.GCPMetricValueType"
+                        }
+                    ]
+                },
                 "service_name": {
                     "description": "-\u003e services.report URL's service_name; identifies the product",
                     "type": "string"
@@ -27731,6 +29090,16 @@ const docTemplate = `{
                 "event_name": {
                     "description": "Event name / Unique identifier for the event in your system",
                     "type": "string"
+                },
+                "excluded_property_filters": {
+                    "description": "Skip events matching any listed value on any of these properties. Missing properties pass.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
                 },
                 "external_customer_id": {
                     "description": "Customer ID in your system that was sent with the event",
@@ -29632,6 +31001,23 @@ const docTemplate = `{
                 }
             }
         },
+        "ListBankTransactionsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/BankTransactionResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                },
+                "summary": {
+                    "$ref": "#/definitions/banktransaction.Summary"
+                }
+            }
+        },
         "ListBillingEntitiesResponse": {
             "type": "object",
             "properties": {
@@ -29822,6 +31208,20 @@ const docTemplate = `{
                 }
             }
         },
+        "ListStatementImportsResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/banktransaction.StatementFile"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
         "ListTasksResponse": {
             "type": "object",
             "properties": {
@@ -29858,6 +31258,44 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/ViewResponse"
                     }
+                }
+            }
+        },
+        "ManualBalanceDebitRequest": {
+            "type": "object",
+            "required": [
+                "credits",
+                "idempotency_key",
+                "transaction_reason"
+            ],
+            "properties": {
+                "credits": {
+                    "description": "credits is the number of credits to debit from the wallet",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "description to add any specific details about the transaction",
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "description": "idempotency_key is a unique key for the transaction",
+                    "type": "string"
+                },
+                "metadata": {
+                    "description": "metadata is a map of key-value pairs to store any additional information about the transaction",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.Metadata"
+                        }
+                    ]
+                },
+                "transaction_reason": {
+                    "description": "transaction_reason is the reason for the transaction",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.TransactionReason"
+                        }
+                    ]
                 }
             }
         },
@@ -32472,6 +33910,81 @@ const docTemplate = `{
                 }
             }
         },
+        "StatementImportProgressResponse": {
+            "type": "object",
+            "properties": {
+                "classifications": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "classified": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "file_name": {
+                    "type": "string"
+                },
+                "file_sha256": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "StatementImportResponse": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "$ref": "#/definitions/banktransaction.DetectedBankAccount"
+                },
+                "counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "date_order": {
+                    "$ref": "#/definitions/types.StatementDateOrder"
+                },
+                "detected_currency": {
+                    "description": "DetectedCurrency is the currency the title block names (\"Currency: INR\"); rows with none of their own take it.",
+                    "type": "string"
+                },
+                "file_name": {
+                    "type": "string"
+                },
+                "file_sha256": {
+                    "type": "string"
+                },
+                "headers": {
+                    "description": "Headers are the cells of the header row, the values a mapping can name.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "line_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "mapping": {
+                    "$ref": "#/definitions/types.StatementMapping"
+                },
+                "rows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/banktransaction.StatementRow"
+                    }
+                }
+            }
+        },
         "StripePaymentGatewayOptions": {
             "type": "object",
             "properties": {
@@ -35075,6 +36588,20 @@ const docTemplate = `{
                 }
             }
         },
+        "TriggerSubscriptionWorkflowResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "workflow_id": {
+                    "type": "string"
+                }
+            }
+        },
         "UpdateAPIKeyRequest": {
             "type": "object",
             "required": [
@@ -35264,7 +36791,7 @@ const docTemplate = `{
                     "maxLength": 10
                 },
                 "billing_entity_id": {
-                    "description": "billing_entity_id cannot be changed; sending it is rejected",
+                    "description": "billing_entity_id cannot be changed here; sending it is rejected. Use POST /customers/{id}/billing-entity",
                     "type": "string"
                 },
                 "contact": {
@@ -39476,8 +41003,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 604800000000000,
-                7200000000000,
-                3600000000000
+                3600000000000,
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -39489,8 +41016,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "EntitlementGrantMinDuration",
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
@@ -42653,6 +44180,8 @@ const docTemplate = `{
                 "payment",
                 "credit_note",
                 "refund",
+                "bank_transaction",
+                "alias",
                 "wallet",
                 "entitlement",
                 "checkout_session",
@@ -42672,6 +44201,8 @@ const docTemplate = `{
                 "SystemEntityTypePayment",
                 "SystemEntityTypeCreditNote",
                 "SystemEntityTypeRefund",
+                "SystemEntityTypeBankTransaction",
+                "SystemEntityTypeAlias",
                 "SystemEntityTypeWallet",
                 "SystemEntityTypeEntitlement",
                 "SystemEntityTypeCheckoutSession",
@@ -44053,6 +45584,10 @@ const docTemplate = `{
         "meter.Filter": {
             "type": "object",
             "properties": {
+                "exclude": {
+                    "description": "Exclude skips this meter when the property matches any listed value.\nMissing properties pass exclusions. By default, every filter must match.",
+                    "type": "boolean"
+                },
                 "key": {
                     "description": "Key is the key for the filter from $event.properties\nCurrently we support only first level keys in the properties and not nested keys",
                     "type": "string"
@@ -44746,6 +46281,120 @@ const docTemplate = `{
                 }
             }
         },
+        "suggestion.CustomerCandidate": {
+            "type": "object",
+            "properties": {
+                "customer_id": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "evidence": {
+                    "$ref": "#/definitions/suggestion.SuggestionEvidence"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "suggestion.CustomerSuggestion": {
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/suggestion.CustomerCandidate"
+                    }
+                }
+            }
+        },
+        "suggestion.InvoiceCandidate": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "type": "string"
+                }
+            }
+        },
+        "suggestion.InvoiceSuggestion": {
+            "type": "object",
+            "properties": {
+                "evidence": {
+                    "$ref": "#/definitions/suggestion.SuggestionEvidence"
+                },
+                "invoices": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/suggestion.InvoiceCandidate"
+                    }
+                },
+                "unapplied_amount": {
+                    "type": "string"
+                }
+            }
+        },
+        "suggestion.Suggestion": {
+            "type": "object",
+            "properties": {
+                "customer": {
+                    "$ref": "#/definitions/suggestion.CustomerSuggestion"
+                },
+                "invoice": {
+                    "$ref": "#/definitions/suggestion.InvoiceSuggestion"
+                },
+                "type": {
+                    "$ref": "#/definitions/types.SuggestionType"
+                }
+            }
+        },
+        "suggestion.SuggestionEvidence": {
+            "type": "object",
+            "properties": {
+                "confidence": {
+                    "type": "integer"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "signals": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "$ref": "#/definitions/types.SuggestionSource"
+                },
+                "steps": {
+                    "type": "integer"
+                }
+            }
+        },
+        "types.BankAccountSource": {
+            "type": "string",
+            "enum": [
+                "statement",
+                "column",
+                "filename",
+                "none"
+            ],
+            "x-enum-varnames": [
+                "BankAccountSourceStatement",
+                "BankAccountSourceColumn",
+                "BankAccountSourceFilename",
+                "BankAccountSourceNone"
+            ]
+        },
         "types.BankDetails": {
             "type": "object",
             "properties": {
@@ -44765,6 +46414,64 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "types.BankTransactionSource": {
+            "type": "string",
+            "enum": [
+                "statement_upload"
+            ],
+            "x-enum-varnames": [
+                "BankTransactionSourceStatementUpload"
+            ]
+        },
+        "types.BankTransactionSplit": {
+            "type": "object",
+            "properties": {
+                "customer_name": {
+                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.BankTransactionSplitLine"
+                    }
+                },
+                "unapplied_amount": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.BankTransactionSplitLine": {
+            "type": "object",
+            "required": [
+                "invoice_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
+                    "type": "string"
+                }
+            }
+        },
+        "types.BankTransactionStatus": {
+            "type": "string",
+            "enum": [
+                "pending",
+                "confirmed",
+                "ignored"
+            ],
+            "x-enum-varnames": [
+                "BankTransactionStatusPending",
+                "BankTransactionStatusConfirmed",
+                "BankTransactionStatusIgnored"
+            ]
         },
         "types.CardDetails": {
             "type": "object",
@@ -45125,6 +46832,17 @@ const docTemplate = `{
                 }
             }
         },
+        "types.GCPMetricValueType": {
+            "type": "string",
+            "enum": [
+                "INT64",
+                "DOUBLE"
+            ],
+            "x-enum-varnames": [
+                "GCPMetricValueTypeInt64",
+                "GCPMetricValueTypeDouble"
+            ]
+        },
         "types.InstrumentDetails": {
             "type": "object",
             "properties": {
@@ -45155,6 +46873,20 @@ const docTemplate = `{
                 "JournalEntryStatusFinalized"
             ]
         },
+        "types.ListResponse-dto_EventDeletionStatusResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/EventDeletionStatusResponse"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/types.PaginationResponse"
+                }
+            }
+        },
         "types.ListResponse-dto_WalletResponse": {
             "type": "object",
             "properties": {
@@ -45168,6 +46900,37 @@ const docTemplate = `{
                     "$ref": "#/definitions/types.PaginationResponse"
                 }
             }
+        },
+        "types.MatchClassification": {
+            "type": "string",
+            "enum": [
+                "exact_match",
+                "partial_payment",
+                "multiple_invoices",
+                "overpayment",
+                "likely_match",
+                "ambiguous_match",
+                "unknown_customer",
+                "customer_unclear",
+                "no_matching_invoice",
+                "double_payment",
+                "currency_mismatch",
+                "not_customer_payment"
+            ],
+            "x-enum-varnames": [
+                "MatchClassificationExactMatch",
+                "MatchClassificationPartialPayment",
+                "MatchClassificationMultipleInvoices",
+                "MatchClassificationOverpayment",
+                "MatchClassificationLikelyMatch",
+                "MatchClassificationAmbiguousMatch",
+                "MatchClassificationUnknownCustomer",
+                "MatchClassificationCustomerUnclear",
+                "MatchClassificationNoMatchingInvoice",
+                "MatchClassificationDoublePayment",
+                "MatchClassificationCurrencyMismatch",
+                "MatchClassificationNotCustomerPayment"
+            ]
         },
         "types.OutboundOptions": {
             "type": "object",
@@ -45231,6 +46994,21 @@ const docTemplate = `{
                 "PaymentTermsTypeDueOnReceipt",
                 "PaymentTermsTypeEndOfMonth",
                 "PaymentTermsTypeEndOfNextMonth"
+            ]
+        },
+        "types.PaymentView": {
+            "type": "string",
+            "enum": [
+                "all",
+                "needs_review",
+                "matched",
+                "excluded"
+            ],
+            "x-enum-varnames": [
+                "PaymentViewAll",
+                "PaymentViewNeedsReview",
+                "PaymentViewMatched",
+                "PaymentViewExcluded"
             ]
         },
         "types.ReminderStatus": {
@@ -45320,6 +47098,60 @@ const docTemplate = `{
                     ]
                 }
             }
+        },
+        "types.StatementDateOrder": {
+            "type": "string",
+            "enum": [
+                "day_first",
+                "month_first"
+            ],
+            "x-enum-varnames": [
+                "StatementDateOrderDayFirst",
+                "StatementDateOrderMonthFirst"
+            ]
+        },
+        "types.StatementMapping": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "string"
+            }
+        },
+        "types.StatementRowStatus": {
+            "type": "string",
+            "enum": [
+                "new",
+                "already_imported",
+                "debit_ignored",
+                "unparseable"
+            ],
+            "x-enum-varnames": [
+                "StatementRowStatusNew",
+                "StatementRowStatusAlreadyImported",
+                "StatementRowStatusDebitIgnored",
+                "StatementRowStatusUnparseable"
+            ]
+        },
+        "types.SuggestionSource": {
+            "type": "string",
+            "enum": [
+                "ai",
+                "rules"
+            ],
+            "x-enum-varnames": [
+                "SuggestionSourceAI",
+                "SuggestionSourceRules"
+            ]
+        },
+        "types.SuggestionType": {
+            "type": "string",
+            "enum": [
+                "customer",
+                "invoice"
+            ],
+            "x-enum-varnames": [
+                "SuggestionTypeCustomer",
+                "SuggestionTypeInvoice"
+            ]
         },
         "types.UPIDetails": {
             "type": "object",

@@ -522,6 +522,34 @@ func (r *settingsRepository) DeleteCacheByKey(ctx context.Context, key types.Set
 	r.cache.Delete(ctx, cacheKey)
 }
 
+func (r *settingsRepository) ListByEnvironment(ctx context.Context) ([]*domainSettings.Setting, error) {
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+
+	span := StartRepositorySpan(ctx, "settings", "list_settings_by_environment", map[string]interface{}{
+		"tenant_id":      tenantID,
+		"environment_id": envID,
+	})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Reader(ctx).Settings.Query().
+		Where(
+			settings.TenantID(tenantID),
+			settings.EnvironmentID(envID),
+			settings.Status(string(types.StatusPublished)),
+		).
+		All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list settings").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return domainSettings.FromEntList(rows), nil
+}
+
 // ListAllTenantEnvSettingsByKey returns all settings for a given key across all tenants and environments
 func (r *settingsRepository) ListAllTenantEnvSettingsByKey(ctx context.Context, key types.SettingKey) ([]*types.TenantEnvConfig, error) {
 	if err := key.Validate(); err != nil {

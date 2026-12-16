@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/samber/lo"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -505,7 +506,6 @@ func (r *customerRepository) Update(ctx context.Context, c *domainCustomer.Custo
 	} else {
 		update.ClearSettings()
 	}
-
 	_, err := update.SaveReturning(ctx)
 
 	if err != nil {
@@ -531,6 +531,47 @@ func (r *customerRepository) Update(ctx context.Context, c *domainCustomer.Custo
 		return ierr.WithError(err).
 			WithHint("Failed to update customer").
 			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	r.DeleteCache(ctx, c)
+	return nil
+}
+
+// UpdateBillingEntity writes only the billing entity and metadata, so a concurrent ordinary
+// update holding an older copy of the customer cannot move it back.
+func (r *customerRepository) UpdateBillingEntity(ctx context.Context, c *domainCustomer.Customer) error {
+	span := StartRepositorySpan(ctx, "customer", "update_billing_entity", map[string]interface{}{
+		"customer_id":       c.ID,
+		"billing_entity_id": lo.FromPtr(c.BillingEntityID),
+	})
+	defer FinishSpan(span)
+
+	if lo.FromPtr(c.BillingEntityID) == "" {
+		return ierr.NewError("billing entity is required").Mark(ierr.ErrValidation)
+	}
+
+	rows, err := r.client.Writer(ctx).Customer.Update().
+		Where(
+			customer.ID(c.ID),
+			customer.TenantID(c.TenantID),
+			customer.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetBillingEntityID(*c.BillingEntityID).
+		SetMetadata(c.Metadata).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx)).
+		SaveReturning(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to change the customer's billing entity").
+			Mark(ierr.ErrDatabase)
+	}
+	if len(rows) == 0 {
+		return ierr.NewErrorf("customer %s was not found", c.ID).
+			WithReportableDetails(map[string]any{"customer_id": c.ID}).
+			Mark(ierr.ErrNotFound)
 	}
 
 	SetSpanSuccess(span)

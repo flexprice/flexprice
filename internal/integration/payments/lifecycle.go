@@ -63,6 +63,7 @@ func (l *PaymentLifecycle) InitiatePayment(ctx context.Context, params InitiateP
 
 	gatewayType := types.PaymentGatewayType(params.Gateway)
 	req := &apidto.CreatePaymentRequest{
+		IdempotencyKey:    params.IdempotencyKey,
 		DestinationType:   params.DestinationType,
 		DestinationID:     params.DestinationID,
 		PaymentMethodType: params.PaymentMethodType,
@@ -252,7 +253,7 @@ func (l *PaymentLifecycle) RecordPaymentSuccess(ctx context.Context, params Reco
 			"amount", existing.Amount.String(),
 		)
 
-		if err := l.invoiceService.ReconcilePaymentStatus(ctx, invoiceID, types.PaymentStatusSucceeded, &existing.Amount); err != nil {
+		if err := l.invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &existing.Amount}); err != nil {
 			l.logger.Error(ctx, "failed to reconcile invoice after payment success",
 				"flexprice_payment_id", params.FlexpricePaymentID,
 				"invoice_id", invoiceID,

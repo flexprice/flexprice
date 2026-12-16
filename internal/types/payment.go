@@ -33,6 +33,16 @@ func (s PaymentStatus) IsTerminal() bool {
 	return s == PaymentStatusVoided || s == PaymentStatusRefunded || s == PaymentStatusFailed
 }
 
+// IsCollectable reports whether an invoice can still be charged without risking a duplicate payment.
+func (s PaymentStatus) IsCollectable() bool {
+	return s == PaymentStatusPending || s == PaymentStatusFailed
+}
+
+// BlocksDraftChanges reports whether a payment is underway or has already paid part of a draft invoice.
+func (s PaymentStatus) BlocksDraftChanges() bool {
+	return s == PaymentStatusPending || s == PaymentStatusProcessing || s == PaymentStatusSucceeded
+}
+
 // IsDeletable reports whether a payment in this status may be deleted.
 // Statuses that record settled or in-flight money movement are not deletable:
 // removing one hides it from reconciliation while the money it records still
@@ -179,6 +189,11 @@ func (s PaymentMethodType) IsSavedMethod() bool {
 	return s == PaymentMethodTypeCard || s == PaymentMethodTypeUPI || s == PaymentMethodTypeENACH
 }
 
+// IsGatewayRefundable reports whether the original payment can be returned through its gateway.
+func (s PaymentMethodType) IsGatewayRefundable() bool {
+	return s.IsSavedMethod() || s == PaymentMethodTypePaymentLink
+}
+
 func (s PaymentMethodType) Validate() error {
 	allowed := []PaymentMethodType{
 		PaymentMethodTypeCard,
@@ -245,12 +260,16 @@ type PaymentFilter struct {
 	Currency          *string  `form:"currency"`
 	GatewayPaymentID  *string  `form:"gateway_payment_id"`
 	GatewayTrackingID *string  `form:"gateway_tracking_id"` // For filtering by gateway tracking ID
+	// BankTransactionID keeps the payments a confirmed bank statement line wrote.
+	BankTransactionID *string `form:"bank_transaction_id"`
 
 	// UpdatedAtGTE bounds updated_at, which every lifecycle change bumps.
 	UpdatedAtGTE *time.Time `form:"updated_at_gte"`
 
 	// PaymentStatuses matches any of these statuses; internal only.
 	PaymentStatuses []PaymentStatus `form:"-" json:"-"`
+	// BankTransactionIDs keeps the payments any of these bank lines wrote; internal only.
+	BankTransactionIDs []string `form:"-" json:"-"`
 }
 
 // NewNoLimitPaymentFilter creates a new payment filter with no limit
@@ -347,6 +366,11 @@ const (
 	RecurringPaymentStatusExpired   RecurringPaymentStatus = "EXPIRED"
 	RecurringPaymentStatusUnknown   RecurringPaymentStatus = "UNKNOWN"
 )
+
+// IsRejectedOrCancelled identifies mandates whose status takes precedence over expiry.
+func (s RecurringPaymentStatus) IsRejectedOrCancelled() bool {
+	return s == RecurringPaymentStatusRejected || s == RecurringPaymentStatusCancelled
+}
 
 func (s RecurringPaymentStatus) String() string {
 	return string(s)

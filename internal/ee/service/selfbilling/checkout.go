@@ -51,15 +51,21 @@ func (s *selfBillingService) StartCheckout(ctx context.Context, tenantID string,
 	}
 
 	// The tenant keeps the address too, so a later tenant update pushes it back rather than an older one.
-	t = tenant.NewBuilder(t).WithBillingAddress(tenant.TenantAddress{
-		Line1:      req.Line1,
-		Line2:      req.Line2,
-		City:       req.City,
-		State:      req.State,
-		PostalCode: req.PostalCode,
-		Country:    req.Country,
-	}).Build()
-	if err := s.TenantRepo.Update(ctx, t); err != nil {
+	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		fresh, err := s.TenantRepo.GetForUpdate(txCtx, tenantID)
+		if err != nil {
+			return err
+		}
+		t = tenant.NewBuilder(fresh).WithBillingAddress(tenant.TenantAddress{
+			Line1:      req.Line1,
+			Line2:      req.Line2,
+			City:       req.City,
+			State:      req.State,
+			PostalCode: req.PostalCode,
+			Country:    req.Country,
+		}).Build()
+		return s.TenantRepo.Update(txCtx, t)
+	}); err != nil {
 		return nil, err
 	}
 

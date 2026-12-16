@@ -127,6 +127,38 @@ func (h *CustomerHandler) ListCustomers(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+// @Summary Change customer billing entity
+// @ID changeCustomerBillingEntity
+// @Description Use when a customer was created under the wrong billing entity. Moves the customer, its grouped-invoicing children and their draft invoices to the given entity; finalized, voided and skipped invoices keep their entity. A customer billed through a parent is rejected; move the parent instead. Requires billing entities to be enabled.
+// @Tags Customers
+// @Accept json
+// @Produce json
+// @Security ApiKeyAuth
+// @Param id path string true "Customer ID"
+// @Param request body dto.ChangeCustomerBillingEntityRequest true "Target billing entity"
+// @Success 200 {object} dto.ChangeCustomerBillingEntityResponse
+// @Failure 400 {object} ierr.ErrorResponse "Invalid request"
+// @Failure 404 {object} ierr.ErrorResponse "Customer not found"
+// @Failure 500 {object} ierr.ErrorResponse "Server error"
+// @Router /customers/{id}/billing-entity [post]
+func (h *CustomerHandler) ChangeCustomerBillingEntity(c *gin.Context) {
+	var req dto.ChangeCustomerBillingEntityRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(ierr.WithError(err).
+			WithHint("Invalid request format").
+			Mark(ierr.ErrValidation))
+		return
+	}
+
+	resp, err := h.service.ChangeBillingEntity(c.Request.Context(), c.Param("id"), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
 // @Summary Update customer
 // @ID updateCustomer
 // @Description Use when updating customer details (e.g. name, email, or metadata). Identify by id or external_customer_id.

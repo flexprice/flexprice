@@ -363,7 +363,7 @@ func (s *meterUsageTrackingService) processBulkMessage(ctx context.Context, msg 
 
 		eventProducedRecord := false
 		for _, m := range meters {
-			if !s.checkMeterFilters(evt, m.Filters) {
+			if !checkMeterFilters(evt, m.Filters) {
 				continue
 			}
 			qty, err := s.extractQuantity(evt, m)
@@ -555,7 +555,7 @@ func (s *meterUsageTrackingService) processEvent(ctx context.Context, event *eve
 	// Step 2: Match meters by filters, dedup check, and build usage records
 	records := make([]*events.MeterUsage, 0, len(meters))
 	for _, m := range meters {
-		if !s.checkMeterFilters(event, m.Filters) {
+		if !checkMeterFilters(event, m.Filters) {
 			continue
 		}
 
@@ -747,24 +747,19 @@ func (s *meterUsageTrackingService) publishRejectedEventWebhook(ctx context.Cont
 	}
 }
 
-// checkMeterFilters validates that all meter filters match the event properties
-func (s *meterUsageTrackingService) checkMeterFilters(event *events.Event, filters []meter.Filter) bool {
-	if len(filters) == 0 {
-		return true
-	}
-
+func checkMeterFilters(event *events.Event, filters []meter.Filter) bool {
 	for _, filter := range filters {
-		propertyValue, exists := event.Properties[filter.Key]
-		if !exists {
-			return false
+		if filter.Exclude {
+			if event.MatchesExclusion(filter.Key, filter.Values) {
+				return false
+			}
+			continue
 		}
-
-		propStr := fmt.Sprintf("%v", propertyValue)
-		if !lo.Contains(filter.Values, propStr) {
+		value, exists := event.Properties[filter.Key]
+		if !exists || !lo.Contains(filter.Values, fmt.Sprint(value)) {
 			return false
 		}
 	}
-
 	return true
 }
 

@@ -148,8 +148,40 @@ type UpdateCustomerRequest struct {
 	// integration_entity_mapping contains provider integration mappings for this customer
 	IntegrationEntityMapping []*CreateEntityIntegrationMappingRequest `json:"integration_entity_mapping,omitempty"`
 
-	// billing_entity_id cannot be changed; sending it is rejected
+	// billing_entity_id cannot be changed here; sending it is rejected. Use POST /customers/{id}/billing-entity
 	BillingEntityID *string `json:"billing_entity_id,omitempty"`
+}
+
+// ChangeCustomerBillingEntityRequest moves a customer to another billing entity
+type ChangeCustomerBillingEntityRequest struct {
+	// billing_entity_id is the billing entity that bills the customer from now on
+	BillingEntityID string `json:"billing_entity_id" binding:"required" validate:"required"`
+
+	// reassign_tax_rates replaces the customer's tax rates with the new entity's auto-apply default rates; existing rates are kept when false
+	ReassignTaxRates bool `json:"reassign_tax_rates,omitempty"`
+}
+
+func (r *ChangeCustomerBillingEntityRequest) Validate() error {
+	return validator.ValidateRequest(r)
+}
+
+// ChangeCustomerBillingEntityResponse describes a billing entity move
+type ChangeCustomerBillingEntityResponse struct {
+	Customer *CustomerResponse `json:"customer"`
+
+	// changed is false when the customer already belongs to the target entity
+	Changed bool `json:"changed"`
+
+	FromBillingEntityID string `json:"from_billing_entity_id,omitempty"`
+	ToBillingEntityID   string `json:"to_billing_entity_id"`
+
+	// child_customer_ids are the customers billed through this one (grouped or invoicing children) that move with it
+	ChildCustomerIDs []string `json:"child_customer_ids"`
+
+	// moved_draft_invoice_count counts the drafts, across the customer and its children, that move to the target entity
+	MovedDraftInvoiceCount int `json:"moved_draft_invoice_count"`
+
+	Warnings []string `json:"warnings"`
 }
 
 // CustomerResponse represents the response for customer operations

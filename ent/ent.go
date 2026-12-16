@@ -17,8 +17,10 @@ import (
 	"github.com/flexprice/flexprice/ent/addonassociation"
 	"github.com/flexprice/flexprice/ent/alertlogs"
 	"github.com/flexprice/flexprice/ent/alertsettings"
+	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -59,6 +61,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -154,8 +157,10 @@ func checkColumn(t, c string) error {
 			addonassociation.Table:                 addonassociation.ValidColumn,
 			alertlogs.Table:                        alertlogs.ValidColumn,
 			alertsettings.Table:                    alertsettings.ValidColumn,
+			alias.Table:                            alias.ValidColumn,
 			analyticsview.Table:                    analyticsview.ValidColumn,
 			auth.Table:                             auth.ValidColumn,
+			banktransaction.Table:                  banktransaction.ValidColumn,
 			billingentity.Table:                    billingentity.ValidColumn,
 			billinginstalment.Table:                billinginstalment.ValidColumn,
 			billingsequence.Table:                  billingsequence.ValidColumn,
@@ -196,6 +201,7 @@ func checkColumn(t, c string) error {
 			meter.Table:                            meter.ValidColumn,
 			meterusagecheckpoint.Table:             meterusagecheckpoint.ValidColumn,
 			meterusagecheckpointwatermark.Table:    meterusagecheckpointwatermark.ValidColumn,
+			meterusagedailyrollup.Table:            meterusagedailyrollup.ValidColumn,
 			payment.Table:                          payment.ValidColumn,
 			paymentattempt.Table:                   paymentattempt.ValidColumn,
 			paymentmethod.Table:                    paymentmethod.ValidColumn,

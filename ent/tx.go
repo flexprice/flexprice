@@ -24,10 +24,14 @@ type Tx struct {
 	AlertLogs *AlertLogsClient
 	// AlertSettings is the client for interacting with the AlertSettings builders.
 	AlertSettings *AlertSettingsClient
+	// Alias is the client for interacting with the Alias builders.
+	Alias *AliasClient
 	// AnalyticsView is the client for interacting with the AnalyticsView builders.
 	AnalyticsView *AnalyticsViewClient
 	// Auth is the client for interacting with the Auth builders.
 	Auth *AuthClient
+	// BankTransaction is the client for interacting with the BankTransaction builders.
+	BankTransaction *BankTransactionClient
 	// BillingEntity is the client for interacting with the BillingEntity builders.
 	BillingEntity *BillingEntityClient
 	// BillingInstalment is the client for interacting with the BillingInstalment builders.
@@ -108,6 +112,8 @@ type Tx struct {
 	MeterUsageCheckpoint *MeterUsageCheckpointClient
 	// MeterUsageCheckpointWatermark is the client for interacting with the MeterUsageCheckpointWatermark builders.
 	MeterUsageCheckpointWatermark *MeterUsageCheckpointWatermarkClient
+	// MeterUsageDailyRollup is the client for interacting with the MeterUsageDailyRollup builders.
+	MeterUsageDailyRollup *MeterUsageDailyRollupClient
 	// Payment is the client for interacting with the Payment builders.
 	Payment *PaymentClient
 	// PaymentAttempt is the client for interacting with the PaymentAttempt builders.
@@ -304,8 +310,10 @@ func (tx *Tx) init() {
 	tx.AddonAssociation = NewAddonAssociationClient(tx.config)
 	tx.AlertLogs = NewAlertLogsClient(tx.config)
 	tx.AlertSettings = NewAlertSettingsClient(tx.config)
+	tx.Alias = NewAliasClient(tx.config)
 	tx.AnalyticsView = NewAnalyticsViewClient(tx.config)
 	tx.Auth = NewAuthClient(tx.config)
+	tx.BankTransaction = NewBankTransactionClient(tx.config)
 	tx.BillingEntity = NewBillingEntityClient(tx.config)
 	tx.BillingInstalment = NewBillingInstalmentClient(tx.config)
 	tx.BillingSequence = NewBillingSequenceClient(tx.config)
@@ -346,6 +354,7 @@ func (tx *Tx) init() {
 	tx.Meter = NewMeterClient(tx.config)
 	tx.MeterUsageCheckpoint = NewMeterUsageCheckpointClient(tx.config)
 	tx.MeterUsageCheckpointWatermark = NewMeterUsageCheckpointWatermarkClient(tx.config)
+	tx.MeterUsageDailyRollup = NewMeterUsageDailyRollupClient(tx.config)
 	tx.Payment = NewPaymentClient(tx.config)
 	tx.PaymentAttempt = NewPaymentAttemptClient(tx.config)
 	tx.PaymentMethod = NewPaymentMethodClient(tx.config)

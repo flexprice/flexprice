@@ -15,7 +15,6 @@ import (
 	"github.com/flexprice/flexprice/ent/predicate"
 	entSchema "github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/internal/activity"
-	"github.com/flexprice/flexprice/internal/cache"
 	domainPayment "github.com/flexprice/flexprice/internal/domain/payment"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -24,18 +23,16 @@ import (
 )
 
 type paymentRepository struct {
-	client     postgres.IClient
-	log        *logger.Logger
-	queryOpts  PaymentQueryOptions
-	redisCache cache.RedisCache
+	client    postgres.IClient
+	log       *logger.Logger
+	queryOpts PaymentQueryOptions
 }
 
-func NewPaymentRepository(client postgres.IClient, log *logger.Logger, redisCache cache.RedisCache) domainPayment.Repository {
+func NewPaymentRepository(client postgres.IClient, log *logger.Logger) domainPayment.Repository {
 	return &paymentRepository{
-		client:     client,
-		log:        log,
-		queryOpts:  PaymentQueryOptions{},
-		redisCache: redisCache,
+		client:    client,
+		log:       log,
+		queryOpts: PaymentQueryOptions{},
 	}
 }
 
@@ -76,6 +73,7 @@ func (r *paymentRepository) Create(ctx context.Context, p *domainPayment.Payment
 							SetNillableGatewayPaymentID(p.GatewayPaymentID).
 							SetNillableConnectionID(p.ConnectionID).
 							SetNillableGatewayTrackingID(p.GatewayTrackingID).
+							SetNillableBankTransactionID(p.BankTransactionID).
 							SetGatewayMetadata(p.GatewayMetadata).
 							SetAmount(p.Amount).
 							SetCurrency(p.Currency).
@@ -138,11 +136,6 @@ func (r *paymentRepository) Get(ctx context.Context, id string) (*domainPayment.
 	})
 	defer FinishSpan(span)
 
-	// Try to get from cache first
-	if cachedPayment := r.GetCache(ctx, id); cachedPayment != nil {
-		return cachedPayment, nil
-	}
-
 	client := r.client.Reader(ctx)
 
 	r.log.Debug(ctx, "getting payment",
@@ -177,9 +170,7 @@ func (r *paymentRepository) Get(ctx context.Context, id string) (*domainPayment.
 			Mark(ierr.ErrDatabase)
 	}
 
-	paymentData := domainPayment.FromEnt(p)
-	r.SetCache(ctx, paymentData)
-	return paymentData, nil
+	return domainPayment.FromEnt(p), nil
 }
 
 func (r *paymentRepository) List(ctx context.Context, filter *types.PaymentFilter) ([]*domainPayment.Payment, error) {
@@ -400,7 +391,6 @@ func (r *paymentRepository) update(ctx context.Context, p *domainPayment.Payment
 		return mutationErr
 	}
 
-	r.DeleteCache(ctx, p.ID)
 	return nil
 }
 
@@ -482,7 +472,6 @@ func (r *paymentRepository) delete(ctx context.Context, id string, expectedStatu
 		return mutationErr
 	}
 
-	r.DeleteCache(ctx, id)
 	return nil
 }
 
@@ -590,7 +579,6 @@ func (r *paymentRepository) CreateAttempt(ctx context.Context, a *domainPayment.
 	}
 
 	*a = *domainPayment.FromEntAttempt(attempt)
-	r.DeleteCache(ctx, a.PaymentID)
 	return nil
 }
 
@@ -692,7 +680,6 @@ func (r *paymentRepository) UpdateAttempt(ctx context.Context, a *domainPayment.
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.DeleteCache(ctx, a.PaymentID)
 	return nil
 }
 
@@ -874,6 +861,13 @@ func (o PaymentQueryOptions) applyEntityQueryOptions(_ context.Context, f *types
 		query = query.Where(payment.GatewayPaymentID(*f.GatewayPaymentID))
 	}
 
+	if f.BankTransactionID != nil {
+		query = query.Where(payment.BankTransactionID(*f.BankTransactionID))
+	}
+	if len(f.BankTransactionIDs) > 0 {
+		query = query.Where(payment.BankTransactionIDIn(f.BankTransactionIDs...))
+	}
+
 	// Apply gateway tracking ID filter if specified
 	if f.GatewayTrackingID != nil {
 		query = query.Where(payment.GatewayTrackingID(*f.GatewayTrackingID))
@@ -894,44 +888,6 @@ func (o PaymentQueryOptions) applyEntityQueryOptions(_ context.Context, f *types
 	}
 
 	return query
-}
-
-func (r *paymentRepository) SetCache(ctx context.Context, payment *domainPayment.Payment) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "payment", "set", map[string]interface{}{
-		"payment_id": payment.ID,
-	})
-	defer cache.FinishSpan(span)
-
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixPayment, payment.ID)
-	r.redisCache.Set(ctx, cacheKey, payment, cache.ExpiryDefaultRedis)
-}
-
-func (r *paymentRepository) GetCache(ctx context.Context, id string) *domainPayment.Payment {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "payment", "get", map[string]interface{}{
-		"payment_id": id,
-	})
-	defer cache.FinishSpan(span)
-
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixPayment, id)
-	value, found := r.redisCache.Get(ctx, cacheKey)
-	if !found {
-		return nil
-	}
-	p, ok := cache.UnmarshalCacheValue[domainPayment.Payment](value)
-	if !ok {
-		return nil
-	}
-	return p
-}
-
-func (r *paymentRepository) DeleteCache(ctx context.Context, paymentID string) {
-	span, ctx := cache.StartRedisCacheSpan(ctx, "payment", "delete", map[string]interface{}{
-		"payment_id": paymentID,
-	})
-	defer cache.FinishSpan(span)
-
-	cacheKey := cache.GenerateKey(ctx, cache.PrefixPayment, paymentID)
-	r.redisCache.Delete(ctx, cacheKey)
 }
 
 // GetLinkedCustomerID returns the paid invoice's customer, or the customer a payment is made for.

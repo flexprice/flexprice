@@ -3944,7 +3944,7 @@ func (s *InvoiceServiceSuite) TestHasMarketplaceMapping() {
 		want     bool
 	}{
 		{name: "published marketplace mapping", provider: types.SecretProviderAWSMarketplace, status: types.StatusPublished, want: true},
-		{name: "archived marketplace mapping", provider: types.SecretProviderGCPMarketplace, status: types.StatusArchived, want: true},
+		{name: "archived marketplace mapping", provider: types.SecretProviderGCPMarketplace, status: types.StatusArchived, want: false},
 		{name: "non-marketplace mapping", provider: types.SecretProviderStripe, status: types.StatusPublished, want: false},
 		{name: "no mapping", want: false},
 	}
@@ -4477,4 +4477,40 @@ func (s *InvoiceServiceSuite) TestGetInvoice_LinkedWalletTransactions() {
 	got, err = s.service.GetInvoice(ctx, plain.ID)
 	s.NoError(err)
 	s.Empty(got.LinkedWalletTransactions)
+}
+
+func (s *InvoiceServiceSuite) TestReconcilePaymentStatusSetsPaidAt() {
+	ctx := s.GetContext()
+	valueDate := time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		paidAt *time.Time
+	}{
+		{name: "defaults to now"},
+		{name: "from the request", paidAt: &valueDate},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := &invoice.Invoice{
+				ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE), CustomerID: s.testData.customer.ID,
+				InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+				Currency: "usd", AmountDue: decimal.NewFromInt(15), AmountRemaining: decimal.NewFromInt(15),
+				BaseModel: types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.invoiceRepo.Create(ctx, inv))
+
+			s.Require().NoError(s.service.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{
+				InvoiceID: inv.ID, PaymentStatus: types.PaymentStatusSucceeded, PaidAt: tt.paidAt,
+			}))
+
+			got, err := s.invoiceRepo.Get(ctx, inv.ID)
+			s.Require().NoError(err)
+			s.Require().NotNil(got.PaidAt)
+			if tt.paidAt != nil {
+				s.True(got.PaidAt.Equal(valueDate))
+			} else {
+				s.WithinDuration(time.Now(), *got.PaidAt, time.Minute)
+			}
+		})
+	}
 }

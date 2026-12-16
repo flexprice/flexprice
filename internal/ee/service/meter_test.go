@@ -5,11 +5,12 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/stretchr/testify/suite"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/stretchr/testify/suite"
 )
 
 type MeterServiceSuite struct {
@@ -323,7 +324,15 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 		Filters: []meter.Filter{{Key: "status", Values: []string{"active"}}},
 	}
 	err := s.store.CreateMeter(s.ctx, testMeter)
-	s.NoError(err)
+	s.Require().NoError(err)
+	s.Require().NoError(s.store.CreateMeter(s.ctx, &meter.Meter{
+		ID: "repeated",
+		Filters: []meter.Filter{
+			{Key: "region", Values: []string{"us", "eu"}},
+			{Key: "region", Values: []string{"us"}},
+			{Key: "region", Values: []string{"test"}, Exclude: true},
+		},
+	}))
 
 	testCases := []struct {
 		name            string
@@ -332,6 +341,16 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 		expectedError   bool
 		expectedFilters []meter.Filter
 	}{
+		{
+			name:    "extend every matching inclusion",
+			id:      "repeated",
+			filters: []meter.Filter{{Key: "region", Values: []string{"ca"}}},
+			expectedFilters: []meter.Filter{
+				{Key: "region", Values: []string{"us", "eu", "ca"}},
+				{Key: "region", Values: []string{"us", "ca"}},
+				{Key: "region", Values: []string{"test"}, Exclude: true},
+			},
+		},
 		{
 			name:          "add_new_filter",
 			id:            "test-meter-id",
@@ -363,6 +382,22 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 			},
 		},
 		{
+			name:          "reject exclusion without values",
+			id:            "test-meter-id",
+			filters:       []meter.Filter{{Key: "status", Exclude: true}},
+			expectedError: true,
+		},
+		{
+			name:    "keep exclusion separate on the same key",
+			id:      "test-meter-id",
+			filters: []meter.Filter{{Key: "status", Values: []string{"inactive"}, Exclude: true}},
+			expectedFilters: []meter.Filter{
+				{Key: "status", Values: []string{"active", "inactive"}},
+				{Key: "region", Values: []string{"us-east-1"}},
+				{Key: "status", Values: []string{"inactive"}, Exclude: true},
+			},
+		},
+		{
 			name:          "empty_id",
 			id:            "",
 			filters:       []meter.Filter{{Key: "status", Values: []string{"inactive"}}},
@@ -383,24 +418,13 @@ func (s *MeterServiceSuite) TestUpdateMeter() {
 				s.Error(err)
 				return
 			}
-			s.NoError(err)
-			s.NotNil(meter)
+			s.Require().NoError(err)
+			s.Equal(tc.expectedFilters, meter.Filters)
 
 			updatedMeter, err := s.store.GetMeter(s.ctx, tc.id)
 			s.NoError(err)
 
-			// Sort filters before comparison
-			sortFilters(tc.expectedFilters)
-			sortFilters(updatedMeter.Filters)
-
 			s.Equal(tc.expectedFilters, updatedMeter.Filters)
 		})
 	}
-}
-
-// Helper function to sort Filters by Key
-func sortFilters(filters []meter.Filter) {
-	sort.Slice(filters, func(i, j int) bool {
-		return filters[i].Key < filters[j].Key
-	})
 }

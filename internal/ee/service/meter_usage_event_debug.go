@@ -7,7 +7,6 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/events"
-	"github.com/flexprice/flexprice/internal/domain/meter"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -215,7 +214,7 @@ func (s *meterUsageService) runDebugTracker(ctx context.Context, event *events.E
 	}
 	matchedMeters := make([]dto.MatchedMeter, 0, len(meters))
 	for _, m := range meters {
-		if debugMeterMatches(event, m.Filters) {
+		if checkMeterFilters(event, m.Filters) {
 			matchedMeters = append(matchedMeters, dto.MatchedMeter{MeterID: m.ID, EventName: m.EventName, Meter: m})
 		}
 	}
@@ -381,28 +380,4 @@ func (s *meterUsageService) runDebugTracker(ctx context.Context, event *events.E
 	}
 	tracker.FailurePoint = nil
 	return tracker
-}
-
-// debugMeterMatches checks that every meter filter has a matching event property.
-// Kept local to this file — same shape as meterUsageTrackingService.checkMeterFilters
-// but decoupled so this file has no cross-service dependency.
-func debugMeterMatches(event *events.Event, filters []meter.Filter) bool {
-	for _, f := range filters {
-		val, ok := event.Properties[f.Key]
-		if !ok {
-			return false
-		}
-		vs := fmt.Sprintf("%v", val)
-		match := false
-		for _, allowed := range f.Values {
-			if allowed == vs {
-				match = true
-				break
-			}
-		}
-		if !match {
-			return false
-		}
-	}
-	return true
 }

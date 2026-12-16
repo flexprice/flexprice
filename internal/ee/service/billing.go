@@ -952,7 +952,7 @@ func (s *billingService) CalculateUsageCharges(
 					EndTime:             item.GetPeriodEnd(periodEnd),
 					WindowSize:          price.ResolveBucketSize(matchingCharge.Price, meter),
 					BillingAnchor:       &sub.BillingAnchor,
-					Filters:             meter.ToFilterMap(),
+					Filters:             meter.InclusionFilters(),
 					Meter:               meter,
 					Timezone:            sub.Timezone,
 				}
@@ -1032,7 +1032,7 @@ func (s *billingService) CalculateUsageCharges(
 							StartTime:           item.GetPeriodStart(periodStart),
 							EndTime:             item.GetPeriodEnd(periodEnd),
 							WindowSize:          types.WindowSizeDay, // Use daily window size
-							Filters:             meter.ToFilterMap(),
+							Filters:             meter.InclusionFilters(),
 							Meter:               meter,
 							Timezone:            sub.Timezone,
 						}
@@ -1096,7 +1096,7 @@ func (s *billingService) CalculateUsageCharges(
 							EndTime:             item.GetPeriodEnd(periodEnd),
 							BillingAnchor:       &sub.BillingAnchor,
 							WindowSize:          types.WindowSizeMonth, // Use monthly window size
-							Filters:             meter.ToFilterMap(),
+							Filters:             meter.InclusionFilters(),
 							Meter:               meter,
 							Timezone:            sub.Timezone,
 						}
@@ -1221,7 +1221,7 @@ func (s *billingService) CalculateUsageCharges(
 							WindowSize:          price.ResolveBucketSize(matchingCharge.Price, meter),
 							BillingAnchor:       &sub.BillingAnchor,
 							Meter:               meter,
-							Filters:             meter.ToFilterMap(),
+							Filters:             meter.InclusionFilters(),
 							Timezone:            sub.Timezone,
 						}
 
@@ -1688,10 +1688,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 	}
 
 	// Previews stay read-only and bill from the stored grant usage.
-	isPreview := lo.Contains([]types.InvoiceReferencePoint{
-		types.ReferencePointPreview, types.ReferencePointInternalPreview, types.ReferencePointRevenueFacts,
-	}, referencePoint)
-	if !isPreview && s.EntitlementGrantRepo != nil {
+	if !referencePoint.IsPreview() && s.EntitlementGrantRepo != nil {
 		if err := s.refreshEntitlementGrantsForInvoice(ctx, sub, periodStart, periodEnd, asOf); err != nil {
 			return nil, err
 		}

@@ -64,6 +64,7 @@ type Configuration struct {
 	BulkMeterUsageTracking BulkMeterUsageTrackingConfig `mapstructure:"bulk_meter_usage_tracking" validate:"required"`
 	UsageAlerts            UsageAlertsConfig            `mapstructure:"usage_alerts" validate:"omitempty"`
 	UsageRollup            UsageRollupConfig            `mapstructure:"usage_rollup" validate:"omitempty"`
+	UsageBenchmark         UsageBenchmarkConfig         `mapstructure:"usage_benchmark" validate:"omitempty"`
 	EntitlementGrants      EntitlementGrantsConfig      `mapstructure:"entitlement_grants" validate:"omitempty"`
 	EnvAccess              EnvAccessConfig              `mapstructure:"env_access" json:"env_access" validate:"omitempty"`
 	Email                  EmailConfig                  `mapstructure:"email" validate:"required"`
@@ -75,6 +76,7 @@ type Configuration struct {
 	Checkout               CheckoutConfig               `mapstructure:"checkout" validate:"omitempty"`
 	HostedInvoice          HostedInvoiceConfig          `mapstructure:"hosted_invoice" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
+	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
 	RawEventsReprocessing  RawEventsReprocessingConfig  `mapstructure:"raw_events_reprocessing" validate:"required"`
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
@@ -632,6 +634,7 @@ type KafkaConfig struct {
 	// — a broker behind an SNI-mismatched load balancer, typically.
 	TLSServerName string               `mapstructure:"tls_server_name"`
 	Compression   string               `mapstructure:"compression"`
+	RequiredAcks  string               `mapstructure:"required_acks"`
 	UseSASL       bool                 `mapstructure:"use_sasl"`
 	SASLMechanism sarama.SASLMechanism `mapstructure:"sasl_mechanism"`
 	SASLUser      string               `mapstructure:"sasl_user"`
@@ -1141,6 +1144,17 @@ type UsageRollupConfig struct {
 	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
 }
 
+// UsageBenchmarkConfig samples wallet balance reads of usage rollup tenants onto Kafka; a consumer computes each
+// sample on both paths and records whether the usage rollup balance matches the old one.
+type UsageBenchmarkConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"false"`
+	Topic         string `mapstructure:"topic" default:"usage_benchmark"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"v1_usage_benchmark_service"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"5"`
+	// SampleRate is the share of wallet balance reads published, from 0 to 1.
+	SampleRate float64 `mapstructure:"sample_rate" default:"0.02"`
+}
+
 // Usage rollup window defaults, used when a setting is unset.
 const (
 	DefaultUsageRollupLateWindow     = 3 * time.Hour
@@ -1195,14 +1209,11 @@ func (c UsageRollupConfig) Tenants() []string {
 	return tenants
 }
 
-// ValidateUsageRollup rejects an enabled usage rollup without Redis event dedup on both meter
-// usage consumers: without it a redelivered batch would be counted twice in real time.
+// ValidateUsageRollup rejects an enabled usage rollup whose Redis hours would expire before the checkpoint job
+// reads them.
 func (c *Configuration) ValidateUsageRollup() error {
 	if !c.UsageRollup.IsEnabledForAnyTenant() {
 		return nil
-	}
-	if !c.MeterUsageTracking.RedisDeduplicationEnabled || !c.BulkMeterUsageTracking.RedisDeduplicationEnabled {
-		return fmt.Errorf("usage_rollup is enabled but Redis event dedup is off: set meter_usage_tracking.redis_deduplication_enabled=true and bulk_meter_usage_tracking.redis_deduplication_enabled=true, or disable usage_rollup")
 	}
 	// The oldest hour still read from Redis started up to LateWindow + CutoffGrace + 1h ago.
 	usageRollup := c.UsageRollup
@@ -1432,6 +1443,21 @@ type BillingEntitiesConfig struct {
 	Enabled bool `mapstructure:"enabled" default:"false"`
 }
 
+type FeatureConfigs map[types.FeatureFlag]types.FeatureConfig
+
+func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
+	return c[flag].Enabled
+}
+
+func (c FeatureConfigs) Validate() error {
+	for flag := range c {
+		if err := flag.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // HostedInvoiceConfig holds the hosted invoice page base; empty returns no Flexprice hosted links.
 type HostedInvoiceConfig struct {
 	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
@@ -1515,6 +1541,9 @@ func NewConfig() (*Configuration, error) {
 	// forgotten. Runs once at startup; reflection cost is irrelevant. See bindEnvs below.
 	// clickhouse.protocol (FLEXPRICE_CLICKHOUSE_PROTOCOL) is bound automatically here.
 	bindEnvs(v, reflect.TypeOf(Configuration{}))
+	for _, flag := range types.AllFeatureFlags() {
+		_ = v.BindEnv("feature_configs." + string(flag) + ".enabled")
+	}
 
 	// Exception capture is on by default. Struct `default:` tags aren't applied at runtime
 	// here (defaults live in config.yaml), so guarantee default-on for deploys whose
@@ -1564,6 +1593,10 @@ func NewConfig() (*Configuration, error) {
 	}
 	cfg.Webhook.Tenants = tenantWebhookConfig
 	cfg.Webhook.normalizeTenantKeys()
+
+	if err := cfg.FeatureConfigs.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid feature_configs config: %w", err)
+	}
 
 	// Alternative: try to parse user_env_mapping directly
 	userEnvMappingJSON := v.GetString("user_env_mapping")

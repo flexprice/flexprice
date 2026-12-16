@@ -1,10 +1,12 @@
 package dto
 
 import (
+	"encoding/json"
 	"testing"
 
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/stretchr/testify/require"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
 func TestGetEventsRequest_ValidateEventIDRequiresCustomer(t *testing.T) {
@@ -29,4 +31,19 @@ func TestGetEventsRequest_ValidateEventIDRequiresCustomer(t *testing.T) {
 			require.True(t, ierr.IsValidation(err))
 		})
 	}
+}
+
+func TestGetUsageRequest_MeterExclusionsRemainInternal(t *testing.T) {
+	var req GetUsageRequest
+	err := json.Unmarshal([]byte(`{
+		"filters": {"region": ["us", "eu"]},
+		"excluded_property_filters": {"region": ["eu"]}
+	}`), &req)
+	require.NoError(t, err)
+	require.Empty(t, req.ExcludedPropertyFilters)
+
+	req.ExcludedPropertyFilters = map[string][]string{"region": {"us"}}
+	params := req.ToUsageParams()
+	require.Equal(t, []string{"us", "eu"}, params.Filters["region"])
+	require.Equal(t, []string{"us"}, params.ExcludedPropertyFilters["region"])
 }

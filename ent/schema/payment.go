@@ -69,6 +69,13 @@ func (Payment) Fields() []ent.Field {
 			}).
 			Optional().
 			Nillable(),
+		// bank_transaction_id is the bank statement line whose confirmation wrote this payment.
+		field.String("bank_transaction_id").
+			SchemaType(map[string]string{
+				"postgres": "varchar(50)",
+			}).
+			Optional().
+			Nillable(),
 		field.String("gateway_tracking_id").
 			SchemaType(map[string]string{
 				"postgres": "varchar(255)",

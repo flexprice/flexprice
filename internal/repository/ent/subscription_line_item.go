@@ -957,6 +957,10 @@ func (o *SubscriptionLineItemQueryOptions) applyEntityQueryOptions(_ context.Con
 	if len(f.EntityIDs) > 0 {
 		query = query.Where(subscriptionlineitem.EntityIDIn(f.EntityIDs...))
 	}
+
+	if f.IDAfter != "" {
+		query = query.Where(subscriptionlineitem.IDGT(f.IDAfter))
+	}
 	if f.EntityType != nil {
 		query = query.Where(subscriptionlineitem.EntityType(types.InvoiceLineItemEntityType(*f.EntityType)))
 	}

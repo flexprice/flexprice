@@ -214,6 +214,7 @@ func (h *EntitlementHandler) DeleteEntitlement(c *gin.Context) {
 // @ID queryEntitlement
 // @Description Use when listing or searching entitlements (e.g. plan editor or audit). Returns a paginated list; supports filtering by plan, addon, feature.
 // @Tags Entitlements
+// @x-scope "read"
 // @Accept json
 // @Produce json
 // @Security ApiKeyAuth

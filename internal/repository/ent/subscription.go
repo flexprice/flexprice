@@ -788,6 +788,10 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 		query = query.Where(subscription.PlanID(f.PlanID))
 	}
 
+	if f.IDAfter != "" {
+		query = query.Where(subscription.IDGT(f.IDAfter))
+	}
+
 	// Apply subscription status filter
 	if len(f.SubscriptionStatus) > 0 {
 		query = query.Where(subscription.SubscriptionStatusIn(f.SubscriptionStatus...))

@@ -7,7 +7,8 @@ type Action string
 
 // Customer
 const (
-	CustomerArchived Action = "customer.archived"
+	CustomerArchived             Action = "customer.archived"
+	CustomerBillingEntityChanged Action = "customer.billing_entity_changed"
 )
 
 // Subscription
@@ -48,6 +49,14 @@ const (
 	PaymentRefunded  Action = "payment.refunded"
 	PaymentFailed    Action = "payment.failed"
 	PaymentSucceeded Action = "payment.succeeded"
+)
+
+// BankTransaction: who confirmed, ignored or reopened a statement line, and when; the snapshot carries the reason
+// (reconciliation_reason) a person gave for an ignore or a reopen.
+const (
+	BankTransactionConfirmed Action = "bank_transaction.confirmed"
+	BankTransactionIgnored   Action = "bank_transaction.ignored"
+	BankTransactionReopened  Action = "bank_transaction.reopened"
 )
 
 // Refund

@@ -13,9 +13,12 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2/google/externalaccount"
+	"google.golang.org/api/option"
+	servicecontrol "google.golang.org/api/servicecontrol/v1"
 )
 
 func newFakeECSCredServer(t *testing.T, accessKey, secretKey, token string) *httptest.Server {
@@ -185,6 +188,82 @@ func TestAwsSecurityCredentials_StaticAndAmbientCaching(t *testing.T) {
 				"expected STS request signed by %q, got Authorization: %q", tt.wantCallerKeyID, lastAuthHeader)
 			assert.Equal(t, tt.wantCallerSession, lastToken)
 			assert.Equal(t, roleARN, lastRoleARN)
+		})
+	}
+}
+
+func TestReport_SendsValueAsTheMetricValueType(t *testing.T) {
+	tests := []struct {
+		name          string
+		valueType     types.GCPMetricValueType
+		wantMetric    map[string]any
+		wantErr       bool
+		wantNoRequest bool
+	}{
+		{
+			name:       "int64 metric gets int64Value",
+			valueType:  types.GCPMetricValueTypeInt64,
+			wantMetric: map[string]any{"int64Value": "288"},
+		},
+		{
+			name:       "double metric gets doubleValue",
+			valueType:  types.GCPMetricValueTypeDouble,
+			wantMetric: map[string]any{"doubleValue": float64(288)},
+		},
+		{
+			name:          "unknown value type is refused before sending",
+			valueType:     types.GCPMetricValueType("STRING"),
+			wantErr:       true,
+			wantNoRequest: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests atomic.Int32
+			var sentMetric map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				var body struct {
+					Operations []struct {
+						MetricValueSets []struct {
+							MetricValues []map[string]any `json:"metricValues"`
+						} `json:"metricValueSets"`
+					} `json:"operations"`
+				}
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				sentMetric = body.Operations[0].MetricValueSets[0].MetricValues[0]
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			svc, err := servicecontrol.NewService(context.Background(),
+				option.WithEndpoint(srv.URL), option.WithHTTPClient(srv.Client()))
+			require.NoError(t, err)
+
+			c := &client{}
+			res, err := c.Report(context.Background(), svc, UsageReportInput{
+				ServiceName: "svc.example.com",
+				ConsumerID:  "project_number:1",
+				MetricName:  "svc.example.com/usage_fee",
+				ValueType:   tt.valueType,
+				ValueCents:  288,
+				OperationID: "op-1",
+				StartTime:   time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+				EndTime:     time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC),
+			})
+
+			if tt.wantNoRequest {
+				assert.Zero(t, requests.Load())
+			}
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, res.Accepted)
+			assert.Equal(t, tt.wantMetric, sentMetric)
 		})
 	}
 }

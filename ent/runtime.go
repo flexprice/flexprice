@@ -10,8 +10,10 @@ import (
 	"github.com/flexprice/flexprice/ent/addonassociation"
 	"github.com/flexprice/flexprice/ent/alertlogs"
 	"github.com/flexprice/flexprice/ent/alertsettings"
+	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -52,6 +54,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -298,6 +301,55 @@ func init() {
 	alertsettingsDescEntityID := alertsettingsFields[3].Descriptor()
 	// alertsettings.EntityIDValidator is a validator for the "entity_id" field. It is called by the builders before save.
 	alertsettings.EntityIDValidator = alertsettingsDescEntityID.Validators[0].(func(string) error)
+	aliasMixin := schema.Alias{}.Mixin()
+	aliasMixinFields0 := aliasMixin[0].Fields()
+	_ = aliasMixinFields0
+	aliasMixinFields1 := aliasMixin[1].Fields()
+	_ = aliasMixinFields1
+	aliasFields := schema.Alias{}.Fields()
+	_ = aliasFields
+	// aliasDescTenantID is the schema descriptor for tenant_id field.
+	aliasDescTenantID := aliasMixinFields0[0].Descriptor()
+	// alias.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	alias.TenantIDValidator = aliasDescTenantID.Validators[0].(func(string) error)
+	// aliasDescStatus is the schema descriptor for status field.
+	aliasDescStatus := aliasMixinFields0[1].Descriptor()
+	// alias.DefaultStatus holds the default value on creation for the status field.
+	alias.DefaultStatus = aliasDescStatus.Default.(string)
+	// aliasDescCreatedAt is the schema descriptor for created_at field.
+	aliasDescCreatedAt := aliasMixinFields0[2].Descriptor()
+	// alias.DefaultCreatedAt holds the default value on creation for the created_at field.
+	alias.DefaultCreatedAt = aliasDescCreatedAt.Default.(func() time.Time)
+	// aliasDescUpdatedAt is the schema descriptor for updated_at field.
+	aliasDescUpdatedAt := aliasMixinFields0[3].Descriptor()
+	// alias.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	alias.DefaultUpdatedAt = aliasDescUpdatedAt.Default.(func() time.Time)
+	// alias.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	alias.UpdateDefaultUpdatedAt = aliasDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// aliasDescEnvironmentID is the schema descriptor for environment_id field.
+	aliasDescEnvironmentID := aliasMixinFields1[0].Descriptor()
+	// alias.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	alias.DefaultEnvironmentID = aliasDescEnvironmentID.Default.(string)
+	// aliasDescEntityID is the schema descriptor for entity_id field.
+	aliasDescEntityID := aliasFields[1].Descriptor()
+	// alias.EntityIDValidator is a validator for the "entity_id" field. It is called by the builders before save.
+	alias.EntityIDValidator = aliasDescEntityID.Validators[0].(func(string) error)
+	// aliasDescEntityType is the schema descriptor for entity_type field.
+	aliasDescEntityType := aliasFields[2].Descriptor()
+	// alias.EntityTypeValidator is a validator for the "entity_type" field. It is called by the builders before save.
+	alias.EntityTypeValidator = aliasDescEntityType.Validators[0].(func(string) error)
+	// aliasDescValueNormalized is the schema descriptor for value_normalized field.
+	aliasDescValueNormalized := aliasFields[3].Descriptor()
+	// alias.ValueNormalizedValidator is a validator for the "value_normalized" field. It is called by the builders before save.
+	alias.ValueNormalizedValidator = aliasDescValueNormalized.Validators[0].(func(string) error)
+	// aliasDescSourceType is the schema descriptor for source_type field.
+	aliasDescSourceType := aliasFields[4].Descriptor()
+	// alias.SourceTypeValidator is a validator for the "source_type" field. It is called by the builders before save.
+	alias.SourceTypeValidator = aliasDescSourceType.Validators[0].(func(string) error)
+	// aliasDescSourceID is the schema descriptor for source_id field.
+	aliasDescSourceID := aliasFields[5].Descriptor()
+	// alias.SourceIDValidator is a validator for the "source_id" field. It is called by the builders before save.
+	alias.SourceIDValidator = aliasDescSourceID.Validators[0].(func(string) error)
 	analyticsviewMixin := schema.AnalyticsView{}.Mixin()
 	analyticsviewMixinFields0 := analyticsviewMixin[0].Fields()
 	_ = analyticsviewMixinFields0
@@ -357,6 +409,71 @@ func init() {
 	auth.DefaultUpdatedAt = authDescUpdatedAt.Default.(func() time.Time)
 	// auth.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	auth.UpdateDefaultUpdatedAt = authDescUpdatedAt.UpdateDefault.(func() time.Time)
+	banktransactionMixin := schema.BankTransaction{}.Mixin()
+	banktransactionMixinFields0 := banktransactionMixin[0].Fields()
+	_ = banktransactionMixinFields0
+	banktransactionMixinFields1 := banktransactionMixin[1].Fields()
+	_ = banktransactionMixinFields1
+	banktransactionFields := schema.BankTransaction{}.Fields()
+	_ = banktransactionFields
+	// banktransactionDescTenantID is the schema descriptor for tenant_id field.
+	banktransactionDescTenantID := banktransactionMixinFields0[0].Descriptor()
+	// banktransaction.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	banktransaction.TenantIDValidator = banktransactionDescTenantID.Validators[0].(func(string) error)
+	// banktransactionDescStatus is the schema descriptor for status field.
+	banktransactionDescStatus := banktransactionMixinFields0[1].Descriptor()
+	// banktransaction.DefaultStatus holds the default value on creation for the status field.
+	banktransaction.DefaultStatus = banktransactionDescStatus.Default.(string)
+	// banktransactionDescCreatedAt is the schema descriptor for created_at field.
+	banktransactionDescCreatedAt := banktransactionMixinFields0[2].Descriptor()
+	// banktransaction.DefaultCreatedAt holds the default value on creation for the created_at field.
+	banktransaction.DefaultCreatedAt = banktransactionDescCreatedAt.Default.(func() time.Time)
+	// banktransactionDescUpdatedAt is the schema descriptor for updated_at field.
+	banktransactionDescUpdatedAt := banktransactionMixinFields0[3].Descriptor()
+	// banktransaction.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	banktransaction.DefaultUpdatedAt = banktransactionDescUpdatedAt.Default.(func() time.Time)
+	// banktransaction.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	banktransaction.UpdateDefaultUpdatedAt = banktransactionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// banktransactionDescEnvironmentID is the schema descriptor for environment_id field.
+	banktransactionDescEnvironmentID := banktransactionMixinFields1[0].Descriptor()
+	// banktransaction.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	banktransaction.DefaultEnvironmentID = banktransactionDescEnvironmentID.Default.(string)
+	// banktransactionDescFileSha256 is the schema descriptor for file_sha256 field.
+	banktransactionDescFileSha256 := banktransactionFields[2].Descriptor()
+	// banktransaction.FileSha256Validator is a validator for the "file_sha256" field. It is called by the builders before save.
+	banktransaction.FileSha256Validator = banktransactionDescFileSha256.Validators[0].(func(string) error)
+	// banktransactionDescFileName is the schema descriptor for file_name field.
+	banktransactionDescFileName := banktransactionFields[3].Descriptor()
+	// banktransaction.FileNameValidator is a validator for the "file_name" field. It is called by the builders before save.
+	banktransaction.FileNameValidator = banktransactionDescFileName.Validators[0].(func(string) error)
+	// banktransactionDescNarration is the schema descriptor for narration field.
+	banktransactionDescNarration := banktransactionFields[7].Descriptor()
+	// banktransaction.DefaultNarration holds the default value on creation for the narration field.
+	banktransaction.DefaultNarration = banktransactionDescNarration.Default.(string)
+	// banktransactionDescPayerName is the schema descriptor for payer_name field.
+	banktransactionDescPayerName := banktransactionFields[8].Descriptor()
+	// banktransaction.DefaultPayerName holds the default value on creation for the payer_name field.
+	banktransaction.DefaultPayerName = banktransactionDescPayerName.Default.(string)
+	// banktransactionDescSource is the schema descriptor for source field.
+	banktransactionDescSource := banktransactionFields[9].Descriptor()
+	// banktransaction.DefaultSource holds the default value on creation for the source field.
+	banktransaction.DefaultSource = types.BankTransactionSource(banktransactionDescSource.Default.(string))
+	// banktransactionDescReconciliationStatus is the schema descriptor for reconciliation_status field.
+	banktransactionDescReconciliationStatus := banktransactionFields[10].Descriptor()
+	// banktransaction.DefaultReconciliationStatus holds the default value on creation for the reconciliation_status field.
+	banktransaction.DefaultReconciliationStatus = types.BankTransactionStatus(banktransactionDescReconciliationStatus.Default.(string))
+	// banktransactionDescReconciliationReason is the schema descriptor for reconciliation_reason field.
+	banktransactionDescReconciliationReason := banktransactionFields[11].Descriptor()
+	// banktransaction.DefaultReconciliationReason holds the default value on creation for the reconciliation_reason field.
+	banktransaction.DefaultReconciliationReason = banktransactionDescReconciliationReason.Default.(string)
+	// banktransactionDescClassification is the schema descriptor for classification field.
+	banktransactionDescClassification := banktransactionFields[12].Descriptor()
+	// banktransaction.DefaultClassification holds the default value on creation for the classification field.
+	banktransaction.DefaultClassification = types.MatchClassification(banktransactionDescClassification.Default.(string))
+	// banktransactionDescConfirmedBy is the schema descriptor for confirmed_by field.
+	banktransactionDescConfirmedBy := banktransactionFields[17].Descriptor()
+	// banktransaction.DefaultConfirmedBy holds the default value on creation for the confirmed_by field.
+	banktransaction.DefaultConfirmedBy = banktransactionDescConfirmedBy.Default.(string)
 	billingentityMixin := schema.BillingEntity{}.Mixin()
 	billingentityMixinFields0 := billingentityMixin[0].Fields()
 	_ = billingentityMixinFields0
@@ -2305,6 +2422,47 @@ func init() {
 	meterusagecheckpointwatermarkDescCustomerID := meterusagecheckpointwatermarkFields[1].Descriptor()
 	// meterusagecheckpointwatermark.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
 	meterusagecheckpointwatermark.CustomerIDValidator = meterusagecheckpointwatermarkDescCustomerID.Validators[0].(func(string) error)
+	meterusagedailyrollupMixin := schema.MeterUsageDailyRollup{}.Mixin()
+	meterusagedailyrollupMixinFields0 := meterusagedailyrollupMixin[0].Fields()
+	_ = meterusagedailyrollupMixinFields0
+	meterusagedailyrollupMixinFields1 := meterusagedailyrollupMixin[1].Fields()
+	_ = meterusagedailyrollupMixinFields1
+	meterusagedailyrollupFields := schema.MeterUsageDailyRollup{}.Fields()
+	_ = meterusagedailyrollupFields
+	// meterusagedailyrollupDescTenantID is the schema descriptor for tenant_id field.
+	meterusagedailyrollupDescTenantID := meterusagedailyrollupMixinFields0[0].Descriptor()
+	// meterusagedailyrollup.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	meterusagedailyrollup.TenantIDValidator = meterusagedailyrollupDescTenantID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescStatus is the schema descriptor for status field.
+	meterusagedailyrollupDescStatus := meterusagedailyrollupMixinFields0[1].Descriptor()
+	// meterusagedailyrollup.DefaultStatus holds the default value on creation for the status field.
+	meterusagedailyrollup.DefaultStatus = meterusagedailyrollupDescStatus.Default.(string)
+	// meterusagedailyrollupDescCreatedAt is the schema descriptor for created_at field.
+	meterusagedailyrollupDescCreatedAt := meterusagedailyrollupMixinFields0[2].Descriptor()
+	// meterusagedailyrollup.DefaultCreatedAt holds the default value on creation for the created_at field.
+	meterusagedailyrollup.DefaultCreatedAt = meterusagedailyrollupDescCreatedAt.Default.(func() time.Time)
+	// meterusagedailyrollupDescUpdatedAt is the schema descriptor for updated_at field.
+	meterusagedailyrollupDescUpdatedAt := meterusagedailyrollupMixinFields0[3].Descriptor()
+	// meterusagedailyrollup.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	meterusagedailyrollup.DefaultUpdatedAt = meterusagedailyrollupDescUpdatedAt.Default.(func() time.Time)
+	// meterusagedailyrollup.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	meterusagedailyrollup.UpdateDefaultUpdatedAt = meterusagedailyrollupDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// meterusagedailyrollupDescEnvironmentID is the schema descriptor for environment_id field.
+	meterusagedailyrollupDescEnvironmentID := meterusagedailyrollupMixinFields1[0].Descriptor()
+	// meterusagedailyrollup.DefaultEnvironmentID holds the default value on creation for the environment_id field.
+	meterusagedailyrollup.DefaultEnvironmentID = meterusagedailyrollupDescEnvironmentID.Default.(string)
+	// meterusagedailyrollupDescCustomerID is the schema descriptor for customer_id field.
+	meterusagedailyrollupDescCustomerID := meterusagedailyrollupFields[1].Descriptor()
+	// meterusagedailyrollup.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	meterusagedailyrollup.CustomerIDValidator = meterusagedailyrollupDescCustomerID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescMeterID is the schema descriptor for meter_id field.
+	meterusagedailyrollupDescMeterID := meterusagedailyrollupFields[2].Descriptor()
+	// meterusagedailyrollup.MeterIDValidator is a validator for the "meter_id" field. It is called by the builders before save.
+	meterusagedailyrollup.MeterIDValidator = meterusagedailyrollupDescMeterID.Validators[0].(func(string) error)
+	// meterusagedailyrollupDescAggregationType is the schema descriptor for aggregation_type field.
+	meterusagedailyrollupDescAggregationType := meterusagedailyrollupFields[3].Descriptor()
+	// meterusagedailyrollup.AggregationTypeValidator is a validator for the "aggregation_type" field. It is called by the builders before save.
+	meterusagedailyrollup.AggregationTypeValidator = meterusagedailyrollupDescAggregationType.Validators[0].(func(string) error)
 	paymentMixin := schema.Payment{}.Mixin()
 	paymentMixinFields0 := paymentMixin[0].Fields()
 	_ = paymentMixinFields0
@@ -2347,19 +2505,19 @@ func init() {
 	// payment.PaymentMethodTypeValidator is a validator for the "payment_method_type" field. It is called by the builders before save.
 	payment.PaymentMethodTypeValidator = paymentDescPaymentMethodType.Validators[0].(func(string) error)
 	// paymentDescAmount is the schema descriptor for amount field.
-	paymentDescAmount := paymentFields[10].Descriptor()
+	paymentDescAmount := paymentFields[11].Descriptor()
 	// payment.DefaultAmount holds the default value on creation for the amount field.
 	payment.DefaultAmount = paymentDescAmount.Default.(decimal.Decimal)
 	// paymentDescCurrency is the schema descriptor for currency field.
-	paymentDescCurrency := paymentFields[11].Descriptor()
+	paymentDescCurrency := paymentFields[12].Descriptor()
 	// payment.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	payment.CurrencyValidator = paymentDescCurrency.Validators[0].(func(string) error)
 	// paymentDescPaymentStatus is the schema descriptor for payment_status field.
-	paymentDescPaymentStatus := paymentFields[12].Descriptor()
+	paymentDescPaymentStatus := paymentFields[13].Descriptor()
 	// payment.PaymentStatusValidator is a validator for the "payment_status" field. It is called by the builders before save.
 	payment.PaymentStatusValidator = paymentDescPaymentStatus.Validators[0].(func(string) error)
 	// paymentDescTrackAttempts is the schema descriptor for track_attempts field.
-	paymentDescTrackAttempts := paymentFields[13].Descriptor()
+	paymentDescTrackAttempts := paymentFields[14].Descriptor()
 	// payment.DefaultTrackAttempts holds the default value on creation for the track_attempts field.
 	payment.DefaultTrackAttempts = paymentDescTrackAttempts.Default.(bool)
 	paymentattemptMixin := schema.PaymentAttempt{}.Mixin()

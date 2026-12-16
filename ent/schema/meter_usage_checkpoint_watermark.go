@@ -7,8 +7,8 @@ import (
 	baseMixin "github.com/flexprice/flexprice/ent/schema/mixin"
 )
 
-// MeterUsageCheckpointWatermark is how far a customer's usage has been added to their period totals
-// (meter_usage_checkpoints rows with period_start).
+// MeterUsageCheckpointWatermark is how far a customer's usage has been added to their daily totals
+// (meter_usage_daily_rollup).
 type MeterUsageCheckpointWatermark struct {
 	ent.Schema
 }

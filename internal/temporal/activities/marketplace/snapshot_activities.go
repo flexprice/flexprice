@@ -16,13 +16,6 @@ import (
 	"go.temporal.io/sdk/activity"
 )
 
-// marketplaceProviderTypes are the marketplace SecretProviders both crons iterate.
-var marketplaceProviderTypes = []types.SecretProvider{
-	types.SecretProviderAWSMarketplace,
-	types.SecretProviderGCPMarketplace,
-	types.SecretProviderAzureMarketplace,
-}
-
 // SnapshotActivities creates the usage records that will later be reported to a marketplace. For
 // every published marketplace connection (AWS, GCP or Azure) it computes the usage of each subscription
 // holding an agreement on that marketplace
@@ -91,10 +84,10 @@ func (a *SnapshotActivities) MarketplaceUsageSnapshotActivity(
 		seen: make(map[string]bool),
 	}
 
-	for _, providerType := range marketplaceProviderTypes {
+	for _, providerType := range types.MarketplaceProviders {
 		conns, err := a.connectionRepo.ListPublishedByProvider(ctx, providerType)
 		if err != nil {
-			a.logger.Error(ctx, "marketplace usage snapshot: failed to list marketplace connections", "provider_type", providerType, "error", err, "stage", "list_connections")
+			a.logger.Error(ctx, "marketplace usage snapshot: failed to list marketplace connections", "marketplace", string(providerType), "error", err, "stage", "list_connections")
 			continue
 		}
 
@@ -189,6 +182,15 @@ func (a *SnapshotActivities) snapshotSubscription(
 
 	// Only report subscriptions whose customer also has a marketplace mapping for this connection's provider.
 	if !mappedCustomerIDs[sub.CustomerID] {
+		return
+	}
+
+	// The cancellation flush reports a cancelled subscription's usage up to its cancellation. A
+	// snapshot window over the same span would be reported a second time.
+	if sub.SubscriptionStatus == types.SubscriptionStatusCancelled {
+		a.logger.Info(ctx, "marketplace usage snapshot: skipping cancelled subscription",
+			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", sub.ID,
+			"period_start", input.PeriodStart, "period_end", input.PeriodEnd)
 		return
 	}
 

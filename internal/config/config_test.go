@@ -365,6 +365,9 @@ func TestValidateUsageRollupWindows(t *testing.T) {
 
 	cfg.UsageRollup.HourlyUsageTTL = 8 * time.Hour
 	assert.NoError(t, cfg.ValidateUsageRollup())
+
+	cfg.MeterUsageTracking.RedisDeduplicationEnabled = false
+	assert.NoError(t, cfg.ValidateUsageRollup(), "dedup off is warned about, not refused")
 }
 
 func TestDeduplicationTTLFromYAMLAndEnv(t *testing.T) {

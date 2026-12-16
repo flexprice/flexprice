@@ -207,14 +207,6 @@ ORDER BY i.id ASC`
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-var boardColumns = []types.CollectionsColumnKey{
-	types.CollectionsColumnNotDue,
-	types.CollectionsColumnOverdue,
-	types.CollectionsColumnChasing,
-	types.CollectionsColumnHeld,
-	types.CollectionsColumnPaidThisWeek,
-}
-
 type invoiceReminderRepository struct {
 	client postgres.IClient
 	log    *logger.Logger
@@ -450,7 +442,7 @@ func (r *collectionsRepository) board(ctx context.Context, db queryer, q collect
 	}
 
 	board := collections.NewBoardBuilder(nil)
-	for _, column := range boardColumns {
+	for _, column := range types.CollectionsBoardColumns() {
 		col := collections.NewBoardColumnBuilder(nil).WithSummary(summaries[column])
 
 		if limit > 0 {
@@ -508,7 +500,7 @@ func summarizeBoard(ctx context.Context, db queryer, q collections.Query) (map[t
 	}
 
 	summaries := map[types.CollectionsColumnKey]collections.ColumnSummary{}
-	for _, column := range boardColumns {
+	for _, column := range types.CollectionsBoardColumns() {
 		summaries[column] = *collections.NewColumnSummaryBuilder(nil).WithCount(counts[column]).WithTotals(totalsOf(totals[column])).Build()
 	}
 	return summaries, nil

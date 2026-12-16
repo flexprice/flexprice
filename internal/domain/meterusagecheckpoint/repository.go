@@ -16,27 +16,28 @@ type GetLatestBeforeParams struct {
 	Before          time.Time
 }
 
-// MeterUsageCheckpointWatermark is how far a customer's usage has been added to their period totals.
+// MeterUsageCheckpointWatermark is how far a customer's usage has been added to their daily totals.
 type MeterUsageCheckpointWatermark struct {
 	CustomerID      string
 	AggregatedUntil time.Time
 }
 
-// PeriodTotal is one meter's usage to add to one billing period's total.
-type PeriodTotal struct {
-	PeriodStart     time.Time
+// DailyTotal is a customer's usage of one meter over [StartTime, EndTime), one UTC day.
+type DailyTotal struct {
 	MeterID         string
 	AggregationType types.AggregationType
+	StartTime       time.Time
+	EndTime         time.Time
 	Quantity        decimal.Decimal
 }
 
-// CustomerCheckpointUpdate adds Totals to a customer's period totals and moves their watermark from From to To.
+// CustomerCheckpointUpdate adds Totals to a customer's daily totals and moves their watermark from From to To.
 type CustomerCheckpointUpdate struct {
 	CustomerID string
 	// From is the watermark the run read; zero for a customer with none.
 	From   time.Time
 	To     time.Time
-	Totals []PeriodTotal
+	Totals []DailyTotal
 }
 
 // DeleteAfterParams selects checkpoints whose running total spans instants after After.
@@ -47,8 +48,8 @@ type DeleteAfterParams struct {
 	After       time.Time
 }
 
-// Repository stores running totals, one per customer, meter and instant, and per-period
-// totals, one per customer, meter and billing period.
+// Repository stores running totals, one per customer, meter and instant, and the usage rollup's daily totals,
+// one per customer, meter and UTC day.
 type Repository interface {
 	// GetLatestBefore returns the newest running total with aggregated_until < params.Before,
 	// or nil when there is none. Checkpoints of another aggregation type are not returned.
@@ -59,18 +60,18 @@ type Repository interface {
 	// recomputing a period is idempotent.
 	Upsert(ctx context.Context, c *MeterUsageCheckpoint) (*MeterUsageCheckpoint, error)
 
-	// ListPeriodTotals returns the customer's per-period rows for one billing period.
-	ListPeriodTotals(ctx context.Context, customerID string, periodStart time.Time) ([]*MeterUsageCheckpoint, error)
+	// ListDailyTotals returns the customer's daily totals overlapping [from, to).
+	ListDailyTotals(ctx context.Context, customerID string, from, to time.Time) ([]DailyTotal, error)
 
 	// ListMeterUsageCheckpointWatermarks returns the watermarks of the given customers.
 	ListMeterUsageCheckpointWatermarks(ctx context.Context, customerIDs []string) ([]*MeterUsageCheckpointWatermark, error)
 
-	// UpdateCustomerCheckpoints applies every update in one transaction: SUM and COUNT totals add, MAX
+	// UpdateCustomerCheckpoints applies every update in one transaction: SUM and COUNT daily totals add, MAX
 	// keeps the higher value. An update whose watermark is no longer at From is skipped, so a retry or
 	// an overlapping run never adds usage twice. It returns the number of updates applied.
 	UpdateCustomerCheckpoints(ctx context.Context, updates []*CustomerCheckpointUpdate) (int, error)
 
-	// DeleteAfter removes the running totals (not period totals) with aggregated_until >
+	// DeleteAfter removes the running totals (not daily totals) with aggregated_until >
 	// params.After, so they are rebuilt from the usage that remains.
 	DeleteAfter(ctx context.Context, params DeleteAfterParams) error
 }

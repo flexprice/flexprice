@@ -9,7 +9,6 @@ synced_at: 2026-06-09T00:00:00Z
 # API Layer — v1 Handlers
 
 > HTTP only. No business logic. Parse → validate → delegate → respond.
-> Critique / improvement ideas → `.context/findings/api-v1.md`.
 
 ## Purpose
 Gin HTTP handlers: deserialize requests, validate input, call service layer, serialize responses. Nothing else.
@@ -50,5 +49,5 @@ Gin HTTP handlers: deserialize requests, validate input, call service layer, ser
 - Don't log sensitive fields (PII, amounts) at DEBUG level without redaction.
 
 ## Related layers
-- `internal/service/invoice.go` — all logic delegated here
+- `internal/ee/service/invoice.go` — all logic delegated here
 - `internal/api/router.go` — route registration

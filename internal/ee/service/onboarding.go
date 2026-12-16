@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"math/rand" // nosemgrep: go.lang.security.audit.crypto.math_random.math-random-used -- synthetic demo data, non-security
+	"strconv"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -187,8 +188,9 @@ func createMeterInfoFromMeter(m *dto.MeterResponse) types.MeterInfo {
 	filterInfos := make([]types.FilterInfo, len(m.Filters))
 	for j, f := range m.Filters {
 		filterInfos[j] = types.FilterInfo{
-			Key:    f.Key,
-			Values: f.Values,
+			Key:     f.Key,
+			Values:  f.Values,
+			Exclude: f.Exclude,
 		}
 	}
 
@@ -328,12 +330,19 @@ func (s *onboardingService) generateEvents(ctx context.Context, eventMsg *types.
 			"events_to_generate", eventsForThisMeter,
 		)
 
+		candidates, ok := onboardingCandidates(meter)
+		if !ok {
+			s.Logger.Info(ctx, "skipping onboarding meter with no matching values", "meter_id", meter.ID)
+			errorCount += eventsForThisMeter
+			continue
+		}
+
 		// Generate the allocated events for this meter
 		for i := 0; i < eventsForThisMeter; i++ {
 			select {
 			case <-ticker.C:
 				// Create event request
-				eventReq := s.createEventRequest(eventMsg, &meter)
+				eventReq := s.createEventRequest(eventMsg, &meter, candidates)
 
 				// Ingest the event
 				if err := eventService.CreateEvent(ctx, &eventReq); err != nil {
@@ -382,31 +391,46 @@ func (s *onboardingService) generateEvents(ctx context.Context, eventMsg *types.
 	)
 }
 
-// createEventRequest creates an event request for a meter
-func (s *onboardingService) createEventRequest(eventMsg *types.OnboardingEventsMessage, meter *types.MeterInfo) dto.IngestEventRequest {
-	// Generate properties based on meter configuration
-	properties := make(map[string]interface{})
-
-	// Handle properties based on meter aggregation and filters
-	if meter.Aggregation.Type == types.AggregationSum ||
-		meter.Aggregation.Type == types.AggregationCountUnique ||
-		meter.Aggregation.Type == types.AggregationAvg ||
-		meter.Aggregation.Type == types.AggregationMax {
-		// For sum/avg/max aggregation, we need to generate a value for the aggregation field
-		if meter.Aggregation.Field != "" {
-			// Generate a random value between 1 and 100
-			properties[meter.Aggregation.Field] = rand.Int63n(100) + 1 // #nosec G404 -- synthetic demo data, non-security
+// Prepare candidates once per meter so each generated event satisfies every rule.
+func onboardingCandidates(info types.MeterInfo) (map[string][]any, bool) {
+	m := meter.Meter{}
+	for _, rule := range info.Filters {
+		m.Filters = append(m.Filters, meter.Filter(rule))
+	}
+	excluded := m.ExclusionFilters()
+	candidates := make(map[string][]any)
+	for key, values := range m.InclusionFilters() {
+		for _, value := range values {
+			if !lo.Contains(excluded[key], value) {
+				candidates[key] = append(candidates[key], value)
+			}
+		}
+		if len(candidates[key]) == 0 {
+			return nil, false
 		}
 	}
-
-	// Apply filter values if available
-	for _, filter := range meter.Filters {
-		if len(filter.Values) > 0 {
-			// Select a random value from the filter values
-			properties[filter.Key] = filter.Values[rand.Intn(len(filter.Values))] // #nosec G404 -- synthetic demo data, non-security
+	field := info.Aggregation.Field
+	if field != "" && len(candidates[field]) == 0 {
+		switch info.Aggregation.Type {
+		case types.AggregationSum, types.AggregationCountUnique, types.AggregationAvg, types.AggregationMax:
+			for n := 1; n <= 100; n++ {
+				if !lo.Contains(excluded[field], strconv.Itoa(n)) {
+					candidates[field] = append(candidates[field], n)
+				}
+			}
+			if len(candidates[field]) == 0 {
+				return nil, false
+			}
 		}
 	}
+	return candidates, true
+}
 
+func (s *onboardingService) createEventRequest(eventMsg *types.OnboardingEventsMessage, meter *types.MeterInfo, candidates map[string][]any) dto.IngestEventRequest {
+	properties := make(map[string]any, len(candidates))
+	for key, values := range candidates {
+		properties[key] = values[rand.Intn(len(values))] // #nosec G404 -- synthetic demo data, non-security
+	}
 	return dto.IngestEventRequest{
 		EventID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_EVENT),
 		ExternalCustomerID: eventMsg.CustomerExtID,

@@ -108,11 +108,14 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 
 	// Offline and credit payments need no gateway, so they skip the billing entity's connection check.
 	if p.PaymentMethodType != types.PaymentMethodTypeOffline && p.PaymentMethodType != types.PaymentMethodTypeCredits {
-		customerID := p.DestinationID
+		// An invoice is paid through the gateway of the entity that issued it, which differs
+		// from the customer's after a billing entity change.
+		beService := NewBillingEntityService(s.ServiceParams)
 		if invoice != nil {
-			customerID = invoice.CustomerID
+			ctx, err = beService.ScopeToInvoice(ctx, invoice.ID)
+		} else {
+			ctx, err = beService.ScopeToCustomer(ctx, p.DestinationID)
 		}
-		ctx, err = NewBillingEntityService(s.ServiceParams).ScopeToCustomer(ctx, customerID)
 		if err != nil {
 			return nil, err
 		}
@@ -564,7 +567,7 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 			Mark(ierr.ErrValidation)
 	}
 
-	p, err := s.PaymentRepo.Get(ctx, id)
+	p, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), id)
 	if err != nil {
 		return nil, err // Repository already using ierr
 	}
@@ -578,6 +581,13 @@ func (s *paymentService) UpdatePayment(ctx context.Context, id string, req dto.U
 		// API would accept any status for any payment, including settling one
 		// without the gateway ever being involved.
 		target := types.PaymentStatus(*req.PaymentStatus)
+		// The line and the invoice it paid would no longer agree.
+		if target == types.PaymentStatusVoided && p.BankTransactionID != nil {
+			return nil, ierr.NewError("this payment came from a bank line").
+				WithHint("This payment came from a confirmed bank line and cannot be voided here").
+				WithReportableDetails(map[string]any{"payment_id": p.ID, "bank_transaction_id": lo.FromPtr(p.BankTransactionID)}).
+				Mark(ierr.ErrVersionConflict)
+		}
 		if err := p.PaymentStatus.ValidateTransitionTo(target); err != nil {
 			return nil, err
 		}
@@ -956,11 +966,10 @@ func (s *paymentService) DeletePayment(ctx context.Context, id string) error {
 			Mark(ierr.ErrValidation)
 	}
 
-	p, err := s.PaymentRepo.Get(ctx, id)
+	p, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), id)
 	if err != nil {
 		return err // Repository already using ierr
 	}
-
 	// Payments that represent settled money movement must not be deletable:
 	// deleting one removes it from reconciliation views while the money it
 	// records still moved. Void or refund such a payment instead, which keeps
@@ -1131,56 +1140,70 @@ func (s *paymentService) applyGatewayPaymentStatus(ctx context.Context, p *payme
 		return p, nil
 	}
 
+	// Re-read committed state from the writer so replica lag or a concurrent settlement cannot reconcile the invoice twice.
+	current, err := s.PaymentRepo.Get(types.WithForceWriter(ctx), p.ID)
+	if err != nil {
+		return p, err
+	}
+	observedStatus := current.PaymentStatus
+	if observedStatus == newStatus {
+		return current, nil
+	}
+	if err := observedStatus.ValidateTransitionTo(newStatus); err != nil {
+		return p, err
+	}
+
 	s.Logger.Info(ctx, "gateway status differs from DB, applying transition",
-		"payment_id", p.ID,
-		"gateway", lo.FromPtr(p.PaymentGateway),
-		"db_status", p.PaymentStatus,
+		"payment_id", current.ID,
+		"gateway", lo.FromPtr(current.PaymentGateway),
+		"db_status", observedStatus,
 		"new_status", newStatus,
 	)
 
 	now := clock.Now()
-	updateReq := dto.UpdatePaymentRequest{
-		PaymentStatus: lo.ToPtr(string(newStatus)),
-	}
+	current.PaymentStatus = newStatus
 	if backfillGatewayPaymentID != "" {
-		updateReq.GatewayPaymentID = lo.ToPtr(backfillGatewayPaymentID)
+		current.GatewayPaymentID = lo.ToPtr(backfillGatewayPaymentID)
 	}
 	switch newStatus {
 	case types.PaymentStatusSucceeded:
-		updateReq.SucceededAt = lo.ToPtr(now)
+		current.SucceededAt = &now
 	case types.PaymentStatusFailed:
-		updateReq.FailedAt = lo.ToPtr(now)
-		updateReq.ErrorMessage = lo.EmptyableToPtr(gatewayError)
+		current.FailedAt = &now
+		current.ErrorMessage = lo.EmptyableToPtr(gatewayError)
 	}
 
-	updatedPayment, err := s.UpdatePayment(ctx, p.ID, updateReq)
-	if err != nil {
+	ctx = withPaymentStatusAction(ctx, current.ID, observedStatus, current.PaymentStatus)
+	if err := s.PaymentRepo.UpdateWithExpectedStatus(ctx, current, observedStatus); err != nil {
 		s.Logger.Error(ctx, "failed to update payment status from gateway sync",
-			"payment_id", p.ID, "new_status", newStatus, "error", err)
+			"payment_id", current.ID, "new_status", newStatus, "error", err)
 		return p, err
 	}
+	s.recordPaymentTransition(ctx, current, observedStatus)
+	postPaymentJournal(ctx, s.ServiceParams, current.ID)
+	s.publishSystemEvent(ctx, types.WebhookEventPaymentUpdated, current.ID)
 
 	attemptID := lo.CoalesceOrEmpty(backfillGatewayPaymentID, lo.FromPtr(p.GatewayPaymentID))
 	if attemptID != "" && (newStatus == types.PaymentStatusSucceeded || newStatus == types.PaymentStatusFailed) {
-		if err := s.RecordAttempt(ctx, p.ID, dto.RecordAttemptRequest{
+		if err := s.RecordAttempt(ctx, current.ID, dto.RecordAttemptRequest{
 			PaymentStatus:    newStatus,
 			ErrorMessage:     gatewayError,
 			GatewayAttemptID: attemptID,
 		}); err != nil {
 			s.Logger.Error(ctx, "failed to record attempt from gateway sync",
-				"error", err, "payment_id", p.ID, "gateway_attempt_id", attemptID)
+				"error", err, "payment_id", current.ID, "gateway_attempt_id", attemptID)
 		}
 	}
 
-	if newStatus == types.PaymentStatusSucceeded && p.DestinationType == types.PaymentDestinationTypeInvoice {
+	if newStatus == types.PaymentStatusSucceeded && current.DestinationType == types.PaymentDestinationTypeInvoice {
 		invoiceSvc := NewInvoiceService(s.ServiceParams)
-		if err := invoiceSvc.ReconcilePaymentStatus(ctx, p.DestinationID, types.PaymentStatusSucceeded, &p.Amount); err != nil {
+		if err := invoiceSvc.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: current.DestinationID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &current.Amount}); err != nil {
 			s.Logger.Error(ctx, "failed to reconcile invoice after gateway sync",
-				"payment_id", p.ID, "invoice_id", p.DestinationID, "error", err)
+				"payment_id", current.ID, "invoice_id", current.DestinationID, "error", err)
 		}
 	}
 
-	return updatedPayment.ToPayment(), err
+	return current, nil
 }
 
 func (s *paymentService) fetchStripePaymentStatus(ctx context.Context, gatewayPaymentID string) (types.PaymentStatus, error) {

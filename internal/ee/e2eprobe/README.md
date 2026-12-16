@@ -236,7 +236,7 @@ line; the numbers and ids behind it; and the tenant and environment last.
 | `:rotating_light: FAILING · usage · taxed · staging-mumbai` | the product answered wrong past the thresholds; needs engineering |
 | `:fire: API ERRORS · staging-mumbai` | the region-level rollup: the API is erroring or unreachable |
 | `:white_check_mark: RECOVERED · usage · taxed · staging-mumbai · after 1h35m` | the next pass of a binding that paged |
-| `:clipboard: STARTED · staging-mumbai · 2026-12-08 04:10 UTC` | once every binding has run after a start: totals, setup needs with their fix, skipping bindings with reasons |
+| `:clipboard: STARTED · staging-mumbai · 2026-12-08 04:10 UTC` | once every binding has run after a start: totals, setup needs with their fix, and how many bindings skip per scenario (reasons are on the dashboard) |
 | `:clipboard: DIGEST · staging-mumbai · 2026-12-09 04:10 UTC` | every `digest.every` after the startup report: the same, plus open incidents by severity |
 | `:hourglass_flowing_sand: STILL OPEN · staging-mumbai · 3 incidents` | only with `renotify_every` set: one reminder per window listing every open failure |
 
@@ -352,12 +352,20 @@ by rolling the image tag. On a tenant the previous probe used:
 
 ## Live checks
 
+From the repository root, start `make local-backend` and run `make local-verify` in another terminal. The launcher creates a fresh tenant, passes its credentials to the tests and revokes the temporary key afterward. Use `LOCAL_SUITE=auth`, `events`, `temporal` or `billing` to select one suite.
+
+For a dedicated test tenant with an existing key, the following commands run the probe directly. The Temporal check requires a running price sync worker.
+
 ```bash
 # provisions the default suite against a live API and prints persona readiness
 E2EPROBE_API_HOST=http://localhost:8080/v1 E2EPROBE_API_KEY=sk_... \
   go test -C internal/ee/e2eprobe -tags e2eprobe_integration ./cmd/e2eprobe/
 
+# runs the wallet and Temporal checks against the configured tenant
+E2EPROBE_API_HOST=http://localhost:8080/v1 E2EPROBE_API_KEY=sk_... \
+  go test -C internal/ee/e2eprobe -tags e2eprobe_integration ./integration -run 'TestE2EProbe_Local(Smoke|Temporal)$' -count=1 -v
+
 # runs every billing-matrix scenario once
 E2EPROBE_API_HOST=http://localhost:8080/v1 E2EPROBE_API_KEY=sk_... \
-  go test -tags e2eprobe_integration ./internal/ee/e2eprobe/billingmatrix -run TestLiveMatrix -v -timeout 2h
+  go test -C internal/ee/e2eprobe -tags e2eprobe_integration ./billingmatrix -run TestLiveMatrix -v -timeout 2h
 ```

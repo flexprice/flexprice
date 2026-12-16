@@ -19,10 +19,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-var cachedEntityTypes = []types.EntitlementEntityType{
-	types.ENTITLEMENT_ENTITY_TYPE_PLAN,
-}
-
 type entitlementRepository struct {
 	client     postgres.IClient
 	log        *logger.Logger
@@ -918,7 +914,7 @@ func (r *entitlementRepository) DeleteCache(ctx context.Context, entitlementID s
 }
 
 func (r *entitlementRepository) entityCacheKey(ctx context.Context, entityType types.EntitlementEntityType, entityID string) string {
-	if r.redisCache == nil || entityID == "" || !lo.Contains(cachedEntityTypes, entityType) {
+	if r.redisCache == nil || entityID == "" || !entityType.IsCacheable() {
 		return ""
 	}
 

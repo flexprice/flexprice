@@ -1,6 +1,8 @@
 package activity
 
 import (
+	"github.com/flexprice/flexprice/internal/domain/alias"
+	"github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/billingterm"
 	"github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/creditnote"
@@ -24,7 +26,7 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypeCustomer, EntName: "Customer",
 			Snapshot: snapshotOf(customer.FromEnt),
 			Label:    []string{"external_id"},
-			Actions:  []Action{CustomerArchived},
+			Actions:  []Action{CustomerArchived, CustomerBillingEntityChanged},
 		},
 		Registration{
 			EntityType: types.SystemEntityTypeSubscription, EntName: "Subscription",
@@ -62,6 +64,17 @@ func Registrations() *Registry {
 			EntityType: types.SystemEntityTypeRefund, EntName: "Refund",
 			Snapshot: snapshotOf(refund.FromEnt),
 			Actions:  []Action{RefundFailed, RefundSucceeded},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypeBankTransaction, EntName: "BankTransaction",
+			Snapshot: snapshotOf(banktransaction.FromEnt),
+			Label:    []string{"file_name", "id"},
+			Actions:  []Action{BankTransactionConfirmed, BankTransactionIgnored, BankTransactionReopened},
+		},
+		Registration{
+			EntityType: types.SystemEntityTypeAlias, EntName: "Alias",
+			Snapshot: snapshotOf(alias.FromEnt),
+			Label:    []string{"entity_type"},
 		},
 		Registration{
 			EntityType: types.SystemEntityTypeCheckoutSession, EntName: "CheckoutSession",

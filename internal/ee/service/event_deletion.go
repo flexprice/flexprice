@@ -45,6 +45,9 @@ type EventDeletionService interface {
 
 	Get(ctx context.Context, requestID string) (*dto.EventDeletionStatusResponse, error)
 
+	// List pages requests newest first, one item per request.
+	List(ctx context.Context, req *dto.ListEventDeletionsRequest) (*types.ListResponse[*dto.EventDeletionStatusResponse], error)
+
 	// Retry requeues a failed DELETING request.
 	Retry(ctx context.Context, requestID string) (*dto.DeleteEventsResponse, error)
 
@@ -126,6 +129,44 @@ func (s *eventDeletionService) Get(ctx context.Context, requestID string) (*dto.
 		return nil, err
 	}
 
+	return statusResponse(rows), nil
+}
+
+func (s *eventDeletionService) List(
+	ctx context.Context,
+	req *dto.ListEventDeletionsRequest,
+) (*types.ListResponse[*dto.EventDeletionStatusResponse], error) {
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+
+	filter := req.Filter()
+
+	rows, total, err := s.EventDeletionRequestRepo.ListRequests(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	var requestIDs []string
+	legs := make(map[string][]*events.DeletionRequest)
+	for _, row := range rows {
+		if _, seen := legs[row.RequestID]; !seen {
+			requestIDs = append(requestIDs, row.RequestID)
+		}
+		legs[row.RequestID] = append(legs[row.RequestID], row)
+	}
+
+	items := make([]*dto.EventDeletionStatusResponse, 0, len(requestIDs))
+	for _, requestID := range requestIDs {
+		items = append(items, statusResponse(legs[requestID]))
+	}
+
+	resp := types.NewListResponse(items, total, filter.GetLimit(), filter.GetOffset())
+	return &resp, nil
+}
+
+// statusResponse aggregates the legs of one request; rows must be non-empty.
+func statusResponse(rows []*events.DeletionRequest) *dto.EventDeletionStatusResponse {
 	first := rows[0]
 
 	// Counts are final only once the deletes ran.
@@ -133,6 +174,14 @@ func (s *eventDeletionService) Get(ctx context.Context, requestID string) (*dto.
 	if first.Step.Deleted() {
 		deletedEvents = &first.ManifestEvents
 		deletedMeterUsageRows = &first.DeletedMeterUsageRows
+	}
+
+	externalCustomerIDs := first.ExternalCustomerIDs
+	if len(externalCustomerIDs) == 0 {
+		for _, row := range rows {
+			externalCustomerIDs = append(externalCustomerIDs, row.ExternalCustomerID)
+		}
+		externalCustomerIDs = lo.Uniq(externalCustomerIDs)
 	}
 
 	return &dto.EventDeletionStatusResponse{
@@ -147,7 +196,15 @@ func (s *eventDeletionService) Get(ctx context.Context, requestID string) (*dto.
 		StartedAt:             first.StartedAt,
 		CompletedAt:           first.CompletedAt,
 		FailedAt:              first.FailedAt,
-	}, nil
+		ExternalCustomerIDs:   externalCustomerIDs,
+		FeatureIDs:            first.FeatureIDs,
+		EventIDsCount:         len(first.EventIDs),
+		PeriodStart:           first.PeriodStart,
+		PeriodEnd:             first.PeriodEnd,
+		SkipPayload:           first.SkipPayload,
+		CreatedBy:             first.CreatedBy,
+		CreatedAt:             first.CreatedAt,
+	}
 }
 
 func (s *eventDeletionService) Retry(ctx context.Context, requestID string) (*dto.DeleteEventsResponse, error) {

@@ -7,10 +7,13 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/alias"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
-	"github.com/flexprice/flexprice/internal/ee/agents/services/customermatch"
+	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
+	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	pobsvc "github.com/flexprice/flexprice/internal/ee/service/pob"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -68,7 +71,7 @@ func TestStartTemporalWorkerStopsAfterScheduleFailure(t *testing.T) {
 	temporalSvc := &startupRollbackTemporalService{}
 	temporalClient := failingScheduleTemporalClient{}
 	lc := fxtest.NewLifecycle(t)
-	startTemporalWorker(lc, logger.NewNoopLogger(), temporalClient, temporalSvc, service.ServiceParams{}, nil, nil, nil)
+	startTemporalWorker(lc, logger.NewNoopLogger(), temporalClient, temporalSvc, service.ServiceParams{}, nil, nil, nil, nil)
 
 	err := lc.Start(context.Background())
 	if !errors.Is(err, errEnsureSchedules) {
@@ -140,11 +143,12 @@ func TestContractIngestServiceProviders(t *testing.T) {
 			func() interfaces.SubscriptionService { return nil },
 			func() postgres.IClient { return nil },
 			func() pobsvc.PerformanceObligationService { return nil },
+			func() alias.Repository { return testutil.NewInMemoryAliasStore() },
 			contractsvc.NewContractService,
 			reducto.NewClient,
 			openrouter.NewClient,
+			customersuggestion.NewCustomerSuggestionService,
 			provideContractExtractionService,
-			customermatch.NewCustomerMatchService,
 			contractsvc.NewContractIngestService,
 		),
 		fx.Populate(&ingest),
@@ -152,4 +156,23 @@ func TestContractIngestServiceProviders(t *testing.T) {
 	app.RequireStart().RequireStop()
 
 	assert.NotNil(t, ingest)
+}
+
+func TestBankTransactionServiceProviders(t *testing.T) {
+	var svc banktransactionsvc.BankTransactionService
+	app := fxtest.New(t,
+		fx.Supply(&config.Configuration{}, logger.NewNoopLogger(), service.ServiceParams{}),
+		fx.Provide(
+			func() interfaces.CustomerService { return nil },
+			func() alias.Repository { return testutil.NewInMemoryAliasStore() },
+			openrouter.NewClient,
+			customersuggestion.NewCustomerSuggestionService,
+			invoicesuggestion.NewInvoiceSuggestionService,
+			banktransactionsvc.NewBankTransactionService,
+		),
+		fx.Populate(&svc),
+	)
+	app.RequireStart().RequireStop()
+
+	assert.NotNil(t, svc)
 }

@@ -14,8 +14,10 @@ import (
 	"github.com/flexprice/flexprice/ent/addonassociation"
 	"github.com/flexprice/flexprice/ent/alertlogs"
 	"github.com/flexprice/flexprice/ent/alertsettings"
+	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
 	"github.com/flexprice/flexprice/ent/auth"
+	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
 	"github.com/flexprice/flexprice/ent/billingsequence"
@@ -56,6 +58,7 @@ import (
 	"github.com/flexprice/flexprice/ent/meter"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
+	"github.com/flexprice/flexprice/ent/meterusagedailyrollup"
 	"github.com/flexprice/flexprice/ent/payment"
 	"github.com/flexprice/flexprice/ent/paymentattempt"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -488,6 +491,68 @@ func scanReturningAlertSettings(rows *sql.Rows) ([]*AlertSettings, error) {
 	return out, rows.Err()
 }
 
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*Alias.
+func (_u *AliasUpdate) SaveReturning(ctx context.Context) ([]*Alias, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *AliasUpdate) sqlSaveReturning(ctx context.Context) ([]*Alias, error) {
+	var out []*Alias
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", alias.Table, alias.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAlias(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*Alias.
+func (_d *AliasDelete) ExecReturning(ctx context.Context) ([]*Alias, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *AliasDelete) sqlExecReturning(ctx context.Context) ([]*Alias, error) {
+	var out []*Alias
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", alias.Table, alias.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningAlias(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningAlias(rows *sql.Rows) ([]*Alias, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*Alias
+	for rows.Next() {
+		node := &Alias{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
 // SaveReturning is like Save but returns the updated rows. Hooks receive []*AnalyticsView.
 func (_u *AnalyticsViewUpdate) SaveReturning(ctx context.Context) ([]*AnalyticsView, error) {
 	_u.defaults()
@@ -597,6 +662,68 @@ func scanReturningAuth(rows *sql.Rows) ([]*Auth, error) {
 	var out []*Auth
 	for rows.Next() {
 		node := &Auth{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*BankTransaction.
+func (_u *BankTransactionUpdate) SaveReturning(ctx context.Context) ([]*BankTransaction, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *BankTransactionUpdate) sqlSaveReturning(ctx context.Context) ([]*BankTransaction, error) {
+	var out []*BankTransaction
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", banktransaction.Table, banktransaction.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningBankTransaction(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*BankTransaction.
+func (_d *BankTransactionDelete) ExecReturning(ctx context.Context) ([]*BankTransaction, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *BankTransactionDelete) sqlExecReturning(ctx context.Context) ([]*BankTransaction, error) {
+	var out []*BankTransaction
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", banktransaction.Table, banktransaction.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningBankTransaction(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningBankTransaction(rows *sql.Rows) ([]*BankTransaction, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*BankTransaction
+	for rows.Next() {
+		node := &BankTransaction{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err
@@ -3077,6 +3204,68 @@ func scanReturningMeterUsageCheckpointWatermark(rows *sql.Rows) ([]*MeterUsageCh
 	var out []*MeterUsageCheckpointWatermark
 	for rows.Next() {
 		node := &MeterUsageCheckpointWatermark{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*MeterUsageDailyRollup.
+func (_u *MeterUsageDailyRollupUpdate) SaveReturning(ctx context.Context) ([]*MeterUsageDailyRollup, error) {
+	_u.defaults()
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *MeterUsageDailyRollupUpdate) sqlSaveReturning(ctx context.Context) ([]*MeterUsageDailyRollup, error) {
+	var out []*MeterUsageDailyRollup
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", meterusagedailyrollup.Table, meterusagedailyrollup.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningMeterUsageDailyRollup(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*MeterUsageDailyRollup.
+func (_d *MeterUsageDailyRollupDelete) ExecReturning(ctx context.Context) ([]*MeterUsageDailyRollup, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *MeterUsageDailyRollupDelete) sqlExecReturning(ctx context.Context) ([]*MeterUsageDailyRollup, error) {
+	var out []*MeterUsageDailyRollup
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", meterusagedailyrollup.Table, meterusagedailyrollup.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningMeterUsageDailyRollup(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningMeterUsageDailyRollup(rows *sql.Rows) ([]*MeterUsageDailyRollup, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*MeterUsageDailyRollup
+	for rows.Next() {
+		node := &MeterUsageDailyRollup{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err

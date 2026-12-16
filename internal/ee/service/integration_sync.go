@@ -14,6 +14,8 @@ import (
 
 type IntegrationSyncService interface {
 	SyncEntity(ctx context.Context, req dto.IntegrationSyncRequest) error
+	// SyncCustomer pushes the customer to each connection of its billing entity that syncs customers.
+	SyncCustomer(ctx context.Context, customerID string) error
 }
 
 type integrationSyncService struct {
@@ -172,6 +174,10 @@ func (s *integrationSyncService) syncCreditNote(ctx context.Context, creditNoteI
 			Mark(ierr.ErrAlreadyExists)
 	}
 	return err
+}
+
+func (s *integrationSyncService) SyncCustomer(ctx context.Context, customerID string) error {
+	return s.syncCustomer(ctx, customerID)
 }
 
 func (s *integrationSyncService) syncCustomer(ctx context.Context, customerID string, opts ...integrationevents.DispatchOption) error {
