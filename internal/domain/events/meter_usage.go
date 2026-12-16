@@ -233,6 +233,20 @@ type MeterTotal struct {
 	Quantity decimal.Decimal
 }
 
+// MeterUsageRange is a half-open stretch [Start, End) of a customer's usage to total for these meters.
+type MeterUsageRange struct {
+	Start    time.Time
+	End      time.Time
+	MeterIDs []string
+}
+
+// MeterRangeTotal is a meter's usage within one requested range; Range indexes the requested ranges.
+type MeterRangeTotal struct {
+	MeterID  string
+	Range    int
+	Quantity decimal.Decimal
+}
+
 // MeterUsageRepository defines read/write operations on the meter_usage ClickHouse table
 type MeterUsageRepository interface {
 	// BulkInsertMeterUsage inserts multiple meter usage records in batches
@@ -271,6 +285,11 @@ type MeterUsageRepository interface {
 	// AggregationType (SUM, COUNT or MAX) for the params' ExternalCustomerIDs and window. With WindowSize DAY
 	// it returns one total per UTC day as well.
 	GetUsageByCustomerAndMeter(ctx context.Context, params *MeterUsageQueryParams) ([]*MeterTotal, error)
+
+	// GetUsageByRanges returns, in one query, the params' ExternalCustomerID's usage under AggregationType of each
+	// range's meters within that range. A row counts toward the first range holding both its meter and timestamp,
+	// so ranges of one meter must not overlap.
+	GetUsageByRanges(ctx context.Context, params *MeterUsageQueryParams, ranges []MeterUsageRange) ([]*MeterRangeTotal, error)
 
 	// GetDistinctMeterIDs returns the set of meter_ids that have data in the meter_usage table
 	// for the given customer(s) and time range. Used to skip meters with zero usage.

@@ -580,9 +580,9 @@ func checkpointedUsage(
 	return usage, clickHouseWindows
 }
 
-// readClickHouse reads the customer's usage in each window, cut at line item edges, one query per piece and
-// aggregation. It reads without FINAL: the result is read again on every request, so a duplicate not merged yet is
-// a short overcount.
+// readClickHouse reads the customer's usage in each window, cut at line item edges, in one query per aggregation:
+// every piece becomes a range of the query. It reads without FINAL: the result is read again on every request, so a
+// duplicate not merged yet is a short overcount.
 func (s *usageRollupService) readClickHouse(
 	ctx context.Context,
 	externalCustomerID string,
@@ -595,30 +595,38 @@ func (s *usageRollupService) readClickHouse(
 		boundaries = append(boundaries, liWindow.start, liWindow.end)
 	}
 
-	var usage []usageAt
+	rangesByAggregation := make(map[types.AggregationType][]events.MeterUsageRange)
 	for _, w := range clickHouseWindows {
 		meterIDsByAggregation := lo.GroupBy(w.meterIDs, func(meterID string) types.AggregationType {
 			return meters[meterID].Aggregation.Type
 		})
 		for _, piece := range splitWindow(w.window, boundaries) {
-			for aggregation, meterIDs := range meterIDsByAggregation {
-				metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
-				totals, err := s.MeterUsageRepo.GetUsageByCustomerAndMeter(ctx, &events.MeterUsageQueryParams{
-					TenantID:            types.GetTenantID(ctx),
-					EnvironmentID:       types.GetEnvironmentID(ctx),
-					ExternalCustomerIDs: []string{externalCustomerID},
-					MeterIDs:            meterIDs,
-					AggregationType:     aggregation,
-					StartTime:           piece.start,
-					EndTime:             piece.end,
-				})
-				if err != nil {
-					return nil, err
-				}
-				for _, total := range totals {
-					usage = append(usage, usageAt{meterID: total.MeterID, at: piece.start, quantity: total.Quantity})
-				}
+			// meter_usage timestamps are whole seconds and ClickHouse compares against whole seconds, so a piece
+			// within one second holds no usage.
+			if !piece.end.Truncate(time.Second).After(piece.start.Truncate(time.Second)) {
+				continue
 			}
+			for aggregation, meterIDs := range meterIDsByAggregation {
+				rangesByAggregation[aggregation] = append(rangesByAggregation[aggregation],
+					events.MeterUsageRange{Start: piece.start, End: piece.end, MeterIDs: meterIDs})
+			}
+		}
+	}
+
+	var usage []usageAt
+	for aggregation, ranges := range rangesByAggregation {
+		metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
+		totals, err := s.MeterUsageRepo.GetUsageByRanges(ctx, &events.MeterUsageQueryParams{
+			TenantID:           types.GetTenantID(ctx),
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+			ExternalCustomerID: externalCustomerID,
+			AggregationType:    aggregation,
+		}, ranges)
+		if err != nil {
+			return nil, err
+		}
+		for _, total := range totals {
+			usage = append(usage, usageAt{meterID: total.MeterID, at: ranges[total.Range].Start, quantity: total.Quantity})
 		}
 	}
 	return usage, nil

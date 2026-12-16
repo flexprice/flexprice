@@ -2,6 +2,7 @@ package clickhouse
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -163,4 +165,53 @@ func TestGetUsageMultiMeterBillingGroups_Integration(t *testing.T) {
 			t.Fatalf("unexpected meter %s", result.MeterID)
 		}
 	}
+}
+
+// Ranges carry their own meters and may overlap in time across meters. A row counts toward the first range holding
+// its meter and timestamp, and range edges compare at whole seconds, as meter_usage stores them.
+func TestGetUsageByRanges_Integration(t *testing.T) {
+	store := newRealClickHouseTestStore(t)
+	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
+	require.NoError(t, err)
+	repo := NewMeterUsageRepository(store, log)
+	ctx := context.Background()
+
+	tenantID, envID, customerID := "test_tenant_"+uuid.NewString(), "test_env_"+uuid.NewString(), "ext_"+uuid.NewString()
+	meterA, meterB, meterC := "meter_a_"+uuid.NewString(), "meter_b_"+uuid.NewString(), "meter_c_"+uuid.NewString()
+	base := time.Now().UTC().Truncate(time.Hour).Add(-6 * time.Hour)
+	row := func(meterID string, at time.Duration, qty int64) *events.MeterUsage {
+		return &events.MeterUsage{Event: events.Event{ID: uuid.NewString(), TenantID: tenantID, EnvironmentID: envID,
+			ExternalCustomerID: customerID, Timestamp: base.Add(at)}, MeterID: meterID, QtyTotal: decimal.NewFromInt(qty)}
+	}
+	require.NoError(t, repo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
+		row(meterA, time.Hour, 2), row(meterA, time.Hour+30*time.Second, 3), row(meterA, 2*time.Hour, 5),
+		row(meterB, time.Hour+30*time.Second, 7),
+		row(meterC, time.Hour+15*time.Minute, 1), row(meterC, time.Hour+16*time.Minute, 1),
+	}))
+
+	edge := base.Add(time.Hour + 30*time.Second + 400*time.Millisecond)
+	sums, err := repo.GetUsageByRanges(ctx, &events.MeterUsageQueryParams{TenantID: tenantID, EnvironmentID: envID,
+		ExternalCustomerID: customerID, AggregationType: types.AggregationSum}, []events.MeterUsageRange{
+		{Start: base, End: edge, MeterIDs: []string{meterA}},
+		{Start: edge, End: base.Add(3 * time.Hour), MeterIDs: []string{meterA, meterB}},
+		{Start: base, End: base.Add(3 * time.Hour), MeterIDs: []string{meterB}},
+	})
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, total := range sums {
+		got[fmt.Sprintf("%s/%d", total.MeterID, total.Range)] = total.Quantity.String()
+	}
+	require.Equal(t, map[string]string{
+		meterA + "/0": "2", // the 30s row is in the edge's second, which belongs to the later range
+		meterA + "/1": "8",
+		meterB + "/1": "7", // first range holding meter B wins; range 2 gets nothing
+	}, got)
+
+	counts, err := repo.GetUsageByRanges(ctx, &events.MeterUsageQueryParams{TenantID: tenantID, EnvironmentID: envID,
+		ExternalCustomerID: customerID, AggregationType: types.AggregationCount}, []events.MeterUsageRange{
+		{Start: base.Add(time.Hour), End: base.Add(2 * time.Hour), MeterIDs: []string{meterC}},
+	})
+	require.NoError(t, err)
+	require.Len(t, counts, 1)
+	require.Equal(t, "2", counts[0].Quantity.String())
 }

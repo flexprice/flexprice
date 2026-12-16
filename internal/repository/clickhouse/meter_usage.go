@@ -715,6 +715,70 @@ func (r *MeterUsageRepository) fetchBucketedComboPoints(
 	return pts, nil
 }
 
+func (r *MeterUsageRepository) GetUsageByRanges(
+	ctx context.Context,
+	params *events.MeterUsageQueryParams,
+	ranges []events.MeterUsageRange,
+) ([]*events.MeterRangeTotal, error) {
+	if params == nil || params.ExternalCustomerID == "" || len(ranges) == 0 {
+		return nil, ierr.NewError("an external customer id and at least one range are required").Mark(ierr.ErrValidation)
+	}
+	span := StartRepositorySpan(ctx, "meter_usage", "get_usage_by_ranges", map[string]interface{}{
+		"ranges":      len(ranges),
+		"aggregation": params.AggregationType,
+	})
+	defer FinishSpan(span)
+
+	// Each range's condition names its own meters: ranges of different meters may overlap in time.
+	cases := make([]string, 0, len(ranges))
+	timeClauses := make([]string, 0, len(ranges))
+	var caseArgs, timeArgs []interface{}
+	var meterIDs []string
+	for i, rg := range ranges {
+		cases = append(cases, fmt.Sprintf("meter_id IN (?) AND timestamp >= ? AND timestamp < ?, %d", i))
+		caseArgs = append(caseArgs, rg.MeterIDs, rg.Start.UTC(), rg.End.UTC())
+		timeClauses = append(timeClauses, "(timestamp >= ? AND timestamp < ?)")
+		timeArgs = append(timeArgs, rg.Start.UTC(), rg.End.UTC())
+		meterIDs = append(meterIDs, rg.MeterIDs...)
+	}
+
+	quantity := getMeterUsageAggExpr(GetMeterUsageAggregator(params.AggregationType))
+	query := fmt.Sprintf(`
+		SELECT meter_id, toInt32(multiIf(%s, -1)) AS range_index, %s
+		FROM meter_usage
+		WHERE tenant_id = ? AND environment_id = ? AND external_customer_id = ? AND meter_id IN (?) AND (%s)
+		GROUP BY meter_id, range_index
+		HAVING range_index >= 0
+		SETTINGS max_memory_usage = 96636764160
+	`, strings.Join(cases, ", "), quantity, strings.Join(timeClauses, " OR "))
+
+	args := append(caseArgs, params.TenantID, params.EnvironmentID, params.ExternalCustomerID, lo.Uniq(meterIDs))
+	args = append(args, timeArgs...)
+	rows, err := r.store.GetConn().Query(ctx, query, args...)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to query meter totals by range from meter_usage").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	var totals []*events.MeterRangeTotal
+	for rows.Next() {
+		var rangeIndex int32
+		t := &events.MeterRangeTotal{}
+		if err := rows.Scan(&t.MeterID, &rangeIndex, &t.Quantity); err != nil {
+			SetSpanError(span, err)
+			return nil, ierr.WithError(err).WithHint("Failed to scan meter range total row").Mark(ierr.ErrDatabase)
+		}
+		t.Range = int(rangeIndex)
+		totals = append(totals, t)
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Error iterating meter range totals").Mark(ierr.ErrDatabase)
+	}
+	return totals, nil
+}
+
 func (r *MeterUsageRepository) GetUsageByCustomerAndMeter(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterTotal, error) {
 	if params == nil || len(params.ExternalCustomerIDs) == 0 || len(params.MeterIDs) == 0 || params.StartTime.IsZero() || params.EndTime.IsZero() {
 		return nil, ierr.NewError("external customer ids, meter ids and a start and end time are required").Mark(ierr.ErrValidation)
