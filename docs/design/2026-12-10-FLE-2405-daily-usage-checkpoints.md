@@ -41,7 +41,7 @@ A row never mentions a price, a line item or a subscription. So a price change n
 
 ### Hourly job
 
-Every hour, for the customers who had usage in the hour being finalized, in batches of 500:
+Every hour, for the customers who had usage in the hour being finalized, plus up to 500 customers evaluated as eligible that have an active or trialing subscription and no watermark, in batches of 500:
 
 1. **Customer already has a watermark:** read usage from the watermark to the cutoff from ClickHouse, grouped by customer, meter and UTC day. Add it to the row covering that day. Move the watermark. This is one query per batch, because every customer reads the same hour.
 2. **Customer has no watermark (first checkpoint):** find their earliest period start among active and trialing subscriptions. Read from the earliest start in the batch to the cutoff, grouped by customer, meter and UTC day. Skip days before each customer's own start. Write one row per day and set the watermark. Still one query per batch.
@@ -49,6 +49,8 @@ Every hour, for the customers who had usage in the hour being finalized, in batc
 Every checkpointable meter is stored: SUM, COUNT and MAX. COUNT_UNIQUE, bucketed and never-reset meters are left out, as today. Subscriptions are only used to find where the first checkpoint starts.
 
 The watermark moves with the same compare-and-set as today, so a re-run never adds the same hour twice.
+
+Without the second group, an eligible customer with no usage since usage rollup started never gets a watermark, and every wallet read reads its whole period from ClickHouse. The cap spreads a backlog of them over several runs. They are found by paging eligible customers by id and dropping those with a watermark, about one page of 500 per 115k customers scanned.
 
 The job reads ClickHouse **with `FINAL`**. `meter_usage` is a ReplacingMergeTree: a redelivered event leaves a duplicate row until ClickHouse merges it. A total stored in Postgres stays forever, so it must not count a duplicate.
 

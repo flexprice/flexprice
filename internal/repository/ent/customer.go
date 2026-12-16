@@ -764,6 +764,10 @@ func (o CustomerQueryOptions) applyEntityQueryOptions(_ context.Context, f *type
 		query = query.Where(customer.ExternalIDIn(f.ExternalIDs...))
 	}
 
+	if f.UsageRollupEligible != nil {
+		query = query.Where(customer.UsageRollupEligible(*f.UsageRollupEligible))
+	}
+
 	query, err = dsl.ApplyMetadataFilter[CustomerQuery, predicate.Customer](
 		query,
 		f.MetadataFilter,

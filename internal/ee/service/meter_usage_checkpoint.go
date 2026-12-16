@@ -179,7 +179,8 @@ type UsageCheckpointService interface {
 	ActiveEnvironments(ctx context.Context) ([]UsageCheckpointEnvironment, error)
 
 	// UpdateCustomerCheckpoints brings the daily totals of the customers active in the hour before
-	// cutoff, in the tenant and environment in ctx, up to cutoff.
+	// cutoff, and of up to firstCheckpointsPerRun eligible customers never checkpointed, in the tenant and
+	// environment in ctx, up to cutoff.
 	UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error)
 }
 
@@ -214,6 +215,10 @@ const (
 // checkpointBatchSize caps the customers in one Postgres or ClickHouse IN list. At 500, even
 // 255-character IDs keep a ClickHouse query well under its 256 KiB max_query_size.
 const checkpointBatchSize = 500
+
+// firstCheckpointsPerRun caps the never-checkpointed customers a run adds, so a backlog of them is read from
+// ClickHouse over several runs.
+const firstCheckpointsPerRun = checkpointBatchSize
 
 type usageCheckpointService struct {
 	ServiceParams
@@ -268,18 +273,75 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
+	// An eligible customer with no usage since usage rollup started is never active, so it would never get a
+	// watermark and every read of it would go to ClickHouse from its period start.
+	uncheckpointed, err := s.uncheckpointedCustomers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	externalCustomerIDs := lo.Uniq(append(activity.ExternalCustomerIDs, uncheckpointed...))
+
 	aggregations, err := s.checkpointMeters(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	result := &UsageCheckpointResult{Customers: len(activity.ExternalCustomerIDs), Outcomes: make(map[string]int)}
-	for _, batch := range lo.Chunk(activity.ExternalCustomerIDs, checkpointBatchSize) {
+	result := &UsageCheckpointResult{Customers: len(externalCustomerIDs), Outcomes: make(map[string]int)}
+	for _, batch := range lo.Chunk(externalCustomerIDs, checkpointBatchSize) {
 		if err := s.updateCustomerCheckpoints(ctx, batch, cutoff, aggregations, result); err != nil {
 			return nil, err
 		}
 	}
 	return result, nil
+}
+
+// uncheckpointedCustomers returns the external IDs of up to firstCheckpointsPerRun eligible customers with an active
+// subscription and no watermark. A customer without a subscription is left out: it would get no watermark and be
+// picked again every run.
+func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context) ([]string, error) {
+	filter := types.NewNoLimitCustomerFilter()
+	filter.UsageRollupEligible = lo.ToPtr(true)
+
+	var externalIDs []string
+	after := ""
+	for len(externalIDs) < firstCheckpointsPerRun {
+		page, err := s.CustomerRepo.ListByFilterPage(ctx, filter, after, checkpointBatchSize)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			break
+		}
+		after = page[len(page)-1].ID
+
+		customerIDs := lo.Map(page, func(c *customer.Customer, _ int) string { return c.ID })
+		watermarks, err := s.MeterUsageCheckpointRepo.ListMeterUsageCheckpointWatermarks(ctx, customerIDs)
+		if err != nil {
+			return nil, err
+		}
+		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+			QueryFilter:        types.NewNoLimitQueryFilter(),
+			CustomerIDs:        customerIDs,
+			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		checkpointed := lo.SliceToMap(watermarks, func(w *meterusagecheckpoint.MeterUsageCheckpointWatermark) (string, bool) {
+			return w.CustomerID, true
+		})
+		subscribed := lo.SliceToMap(subs, func(sub *subscription.Subscription) (string, bool) { return sub.CustomerID, true })
+		for _, c := range page {
+			if !checkpointed[c.ID] && subscribed[c.ID] && len(externalIDs) < firstCheckpointsPerRun {
+				externalIDs = append(externalIDs, c.ExternalID)
+			}
+		}
+		if len(page) < checkpointBatchSize {
+			break
+		}
+	}
+	return externalIDs, nil
 }
 
 // checkpointMeters returns the aggregation of each meter a daily total holds, leaving out unsupported
