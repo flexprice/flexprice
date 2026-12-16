@@ -1475,11 +1475,7 @@ func (s *walletService) completePurchasedCreditTransaction(ctx context.Context, 
 			Mark(ierr.ErrInvalidOperation)
 	}
 
-	paidInvoice, err := s.InvoiceRepo.Get(ctx, invoiceID)
-	if err != nil {
-		return err
-	}
-	if err := validatePurchasedCreditInvoice(paidInvoice, tx); err != nil {
+	if err := s.checkPurchasedCreditInvoice(ctx, tx, invoiceID); err != nil {
 		return err
 	}
 

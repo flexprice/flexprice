@@ -5147,6 +5147,11 @@ func (s *WalletServiceSuite) TestCompletePurchasedCreditTransaction_RejectsInvoi
 			name:    "all purchase metadata but a smaller amount",
 			invoice: newUnrelatedInvoice(copiedMetadata, decimal.NewFromInt(1)),
 		},
+		{
+			// A copy stored before client metadata was rejected matches every attribute.
+			name:    "an exact copy of the issued invoice",
+			invoice: newUnrelatedInvoice(copiedMetadata, genuine.Subtotal),
+		},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -5180,4 +5185,42 @@ func (s *WalletServiceSuite) TestCompletePurchasedCreditTransaction_RejectsInvoi
 	s.Require().NoError(err)
 	s.Equal(types.TransactionStatusCompleted, tx.TxStatus)
 	s.Equal(genuine.ID, tx.SourceID)
+}
+
+// Voiding the issued invoice fails the purchase, so a replacement carrying the same
+// metadata, amount and idempotency key cannot grant its credits.
+func (s *WalletServiceSuite) TestCompletePurchasedCreditTransaction_RejectsReplacementOfVoidedInvoice() {
+	s.seedAutoComplete(false)
+	ctx := s.GetContext()
+
+	resp, err := s.service.TopUpWallet(ctx, s.testData.wallet.ID, &dto.TopUpWalletRequest{
+		CreditsToAdd:      decimal.NewFromInt(6),
+		TransactionReason: types.TransactionReasonPurchasedCreditInvoiced,
+		IdempotencyKey:    lo.ToPtr("purchase_with_replaced_invoice"),
+	})
+	s.Require().NoError(err)
+	txID := resp.WalletTransaction.ID
+
+	invoiceService := NewInvoiceService(s.service.(*walletService).ServiceParams)
+	_, err = invoiceService.VoidInvoice(ctx, lo.FromPtr(resp.InvoiceID), dto.InvoiceVoidRequest{})
+	s.Require().NoError(err)
+
+	voided, err := s.GetStores().InvoiceRepo.Get(ctx, lo.FromPtr(resp.InvoiceID))
+	s.Require().NoError(err)
+	replacement := *voided
+	replacement.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE)
+	replacement.InvoiceStatus = types.InvoiceStatusFinalized
+	replacement.PaymentStatus = types.PaymentStatusPending
+	replacement.LineItems = nil
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, &replacement))
+
+	s.Error(s.service.CompletePurchasedCreditTransactionWithRetry(ctx, txID, replacement.ID))
+
+	tx, err := s.GetStores().WalletRepo.GetTransactionByID(ctx, txID)
+	s.Require().NoError(err)
+	s.NotEqual(types.TransactionStatusCompleted, tx.TxStatus)
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(ctx, s.testData.wallet.ID)
+	s.Require().NoError(err)
+	s.True(s.testData.wallet.CreditBalance.Equal(w.CreditBalance), "balance must not move")
 }
