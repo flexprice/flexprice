@@ -7,7 +7,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/addon"
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/price"
-	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -911,7 +910,7 @@ func (s *SubscriptionServiceSuite) TestAddonAttach_Markup() {
 			ctx := s.GetContext()
 			sub := s.monthlyPeriodSubscription()
 			sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(25))
-			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub, subscription.WriteMarkupPercent()))
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
 
 			addonID := []string{"addon_markup", "addon_markup_override"}[i]
 			s.seedUsageAddon(addonID, decimal.RequireFromString("0.01"))

@@ -249,7 +249,7 @@ func (r *subscriptionRepository) GetForUpdate(ctx context.Context, id string) (*
 	return domainSub.GetSubscriptionFromEnt(sub), nil
 }
 
-func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subscription, opts ...domainSub.UpdateOption) error {
+func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subscription) error {
 	client := r.client.Writer(ctx)
 	now := clock.Now()
 
@@ -311,13 +311,10 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 	} else {
 		query.ClearSettings()
 	}
-	// Written only when asked: a caller holding an older read must not undo a markup change.
-	if domainSub.NewUpdateOptions(opts...).MarkupPercent {
-		if sub.MarkupPercent != nil {
-			query.SetMarkupPercent(*sub.MarkupPercent)
-		} else {
-			query.ClearMarkupPercent()
-		}
+	if sub.MarkupPercent != nil {
+		query.SetMarkupPercent(*sub.MarkupPercent)
+	} else {
+		query.ClearMarkupPercent()
 	}
 
 	// Handle nullable date fields - explicitly clear if nil

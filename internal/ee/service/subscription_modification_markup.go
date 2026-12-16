@@ -35,7 +35,7 @@ func (s *subscriptionModificationService) executeMarkupModification(
 		sub = resolved
 
 		sub.MarkupPercent = params.MarkupPercent
-		if err := sp.SubRepo.Update(ctx, sub, subscription.WriteMarkupPercent()); err != nil {
+		if err := sp.SubRepo.Update(ctx, sub); err != nil {
 			return err
 		}
 

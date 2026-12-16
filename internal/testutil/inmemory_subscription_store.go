@@ -331,7 +331,7 @@ func (s *InMemorySubscriptionStore) Count(ctx context.Context, filter *types.Sub
 	return count, nil
 }
 
-func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscription.Subscription, opts ...subscription.UpdateOption) error {
+func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscription.Subscription) error {
 	if sub == nil {
 		return ierr.NewError("subscription cannot be nil").
 			WithHint("Subscription data is required").
@@ -343,10 +343,6 @@ func (s *InMemorySubscriptionStore) Update(ctx context.Context, sub *subscriptio
 	stored := *sub
 	if existing, getErr := s.InMemoryStore.Get(ctx, sub.ID); getErr == nil && existing != nil {
 		stored.PlanID = existing.PlanID
-		// Like the ent repository, markup_percent is written only when asked.
-		if !subscription.NewUpdateOptions(opts...).MarkupPercent {
-			stored.MarkupPercent = existing.MarkupPercent
-		}
 	}
 
 	err := s.InMemoryStore.Update(ctx, sub.ID, &stored)
