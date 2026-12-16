@@ -17038,7 +17038,8 @@ const docTemplate = `{
                                 "no_matching_invoice",
                                 "double_payment",
                                 "currency_mismatch",
-                                "not_customer_payment"
+                                "not_customer_payment",
+                                "suggestion_failed"
                             ],
                             "type": "string"
                         },
@@ -47414,7 +47415,8 @@ const docTemplate = `{
                 "no_matching_invoice",
                 "double_payment",
                 "currency_mismatch",
-                "not_customer_payment"
+                "not_customer_payment",
+                "suggestion_failed"
             ],
             "x-enum-varnames": [
                 "MatchClassificationExactMatch",
@@ -47428,7 +47430,8 @@ const docTemplate = `{
                 "MatchClassificationNoMatchingInvoice",
                 "MatchClassificationDoublePayment",
                 "MatchClassificationCurrencyMismatch",
-                "MatchClassificationNotCustomerPayment"
+                "MatchClassificationNotCustomerPayment",
+                "MatchClassificationSuggestionFailed"
             ]
         },
         "types.OutboundOptions": {

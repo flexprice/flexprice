@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cockroacherrors "github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -32,8 +34,10 @@ func TestBankTransactionServiceSuite(t *testing.T) {
 func (s *BankTransactionServiceSuite) SetupTest() {
 	s.BaseServiceTestSuite.SetupTest()
 	st := s.GetStores()
+	cfg := s.GetConfig()
+	cfg.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagTransactions: {Enabled: true}}
 	params := service.ServiceParams{
-		Logger: s.GetLogger(), Config: s.GetConfig(), DB: s.GetDB(),
+		Logger: s.GetLogger(), Config: cfg, DB: s.GetDB(),
 		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, PaymentRepo: st.PaymentRepo,
 		BankTransactionRepo: st.BankTransactionRepo, AliasRepo: st.AliasRepo, SubRepo: st.SubscriptionRepo,
 		PlanRepo: st.PlanRepo, PriceRepo: st.PriceRepo, EventRepo: st.EventRepo, MeterRepo: st.MeterRepo,
@@ -338,6 +342,82 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 	}
 }
 
+// Every Cash application route is refused while the environment's transactions feature is off: an override in the
+// environment's settings wins, else the global default.
+func (s *BankTransactionServiceSuite) TestEveryRouteIsForbiddenWhileDisabled() {
+	ctx := s.GetContext()
+	line, _ := s.seed(100)
+	params := s.svc.(*bankTransactionService).ServiceParams
+	csv := []byte("Date,Description,Credit\n2026-11-20,WIRE IN HOOLI,100.00\n")
+	calls := map[string]func(BankTransactionService) error{
+		"list": func(svc BankTransactionService) error {
+			_, _, err := svc.List(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter()})
+			return err
+		},
+		"summary": func(svc BankTransactionService) error {
+			_, err := svc.Summary(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter()})
+			return err
+		},
+		"get": func(svc BankTransactionService) error { _, err := svc.Get(ctx, line.ID); return err },
+		"confirm": func(svc BankTransactionService) error {
+			_, err := svc.Confirm(ctx, line.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
+			return err
+		},
+		"ignore": func(svc BankTransactionService) error { _, err := svc.Ignore(ctx, line.ID, "dup"); return err },
+		"reopen": func(svc BankTransactionService) error { _, err := svc.Reopen(ctx, line.ID, "back"); return err },
+		"preview import": func(svc BankTransactionService) error {
+			_, err := svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: csv, Currency: "USD"})
+			return err
+		},
+		"commit import": func(svc BankTransactionService) error {
+			_, err := svc.ImportStatement(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: csv, Currency: "USD"})
+			return err
+		},
+		"list imports": func(svc BankTransactionService) error {
+			_, _, err := svc.ListImports(ctx, types.NewDefaultQueryFilter())
+			return err
+		},
+		"import progress": func(svc BankTransactionService) error { _, err := svc.ImportProgress(ctx, line.FileSHA256); return err },
+	}
+	withDefault := func(on bool) BankTransactionService {
+		cfg := *params.Config
+		cfg.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagTransactions: {Enabled: on}}
+		p := params
+		p.Config = &cfg
+		return NewBankTransactionService(p, nil, nil)
+	}
+	override := func(on bool) {
+		_, err := service.NewSettingsService(params).UpdateSettingByKey(ctx, types.SettingKeyTransactionsConfig,
+			&dto.UpdateSettingRequest{Value: map[string]interface{}{"enabled": on}})
+		s.Require().NoError(err)
+	}
+
+	off := withDefault(false)
+	for name, call := range calls {
+		err := call(off)
+		s.Require().True(ierr.IsPermissionDenied(err), "%s: %v", name, err)
+		s.Equal("Cash application is not enabled for this environment. Ask an administrator to turn it on in Settings.",
+			cockroacherrors.FlattenHints(err), name)
+		var payloads []string
+		for _, d := range cockroacherrors.GetAllSafeDetails(err) {
+			payloads = append(payloads, d.SafeDetails...)
+		}
+		s.Contains(strings.Join(payloads, " "), `"feature":"transactions"`, name)
+	}
+	got, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusPending, got.ReconciliationStatus, "nothing is written while disabled")
+
+	on := withDefault(true)
+	s.False(ierr.IsPermissionDenied(calls["list"](on)), "the global default turns it on")
+	override(false)
+	s.True(ierr.IsPermissionDenied(calls["list"](on)), "an environment's enabled false wins over the global default")
+	override(true)
+	for name, call := range calls {
+		s.False(ierr.IsPermissionDenied(call(off)), "an environment's enabled true wins over the global default: %s", name)
+	}
+}
+
 func (s *BankTransactionServiceSuite) seed(amount int64) (*bankline.BankTransaction, []*invoice.Invoice) {
 	ctx := s.GetContext()
 	base := types.GetDefaultBaseModel(ctx)
@@ -586,4 +666,47 @@ func (s *BankTransactionServiceSuite) TestClassifyFile() {
 	s.Require().NoError(err)
 	s.Equal(len(imp.LineIDs), progress.Total)
 	s.Equal(progress.Total, progress.Classified)
+}
+
+// When suggesting fails, the file's lines still unclassified are left to a person: marked suggestion_failed with no
+// suggestion, in Needs review, and the file reads as fully classified. A line already classified or set aside keeps
+// what it has.
+func (s *BankTransactionServiceSuite) TestMarkSuggestionFailed() {
+	ctx := s.GetContext()
+	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	s.Require().Greater(len(imp.LineIDs), 2)
+	ignored, classified := imp.LineIDs[0], imp.LineIDs[1]
+	_, err = s.svc.Ignore(ctx, ignored, "processor payout")
+	s.Require().NoError(err)
+	line, err := s.GetStores().BankTransactionRepo.Get(ctx, classified)
+	s.Require().NoError(err)
+	s.Require().NoError(s.GetStores().BankTransactionRepo.Update(ctx,
+		bankline.NewBuilder(line).Classify(types.MatchClassificationUnknownCustomer, line.CreatedAt).Build()))
+
+	s.Require().NoError(s.svc.MarkSuggestionFailed(ctx, imp.FileSHA256))
+
+	failed, total, err := s.svc.List(ctx, &types.BankTransactionFilter{
+		QueryFilter:     types.NewNoLimitQueryFilter(),
+		View:            types.PaymentViewNeedsReview,
+		Classifications: []types.MatchClassification{types.MatchClassificationSuggestionFailed},
+	})
+	s.Require().NoError(err)
+	s.Equal(len(imp.LineIDs)-2, total)
+	for _, l := range failed {
+		s.NotNil(l.ClassifiedAt, l.ID)
+		s.Empty(l.Suggestions, l.ID)
+		s.NotContains([]string{ignored, classified}, l.ID)
+	}
+	kept, err := s.svc.Get(ctx, classified)
+	s.Require().NoError(err)
+	s.Equal(types.MatchClassificationUnknownCustomer, kept.Classification)
+	setAside, err := s.svc.Get(ctx, ignored)
+	s.Require().NoError(err)
+	s.Nil(setAside.ClassifiedAt)
+
+	progress, err := s.svc.ImportProgress(ctx, imp.FileSHA256)
+	s.Require().NoError(err)
+	s.Equal(progress.Total, progress.Classified, "the file reads as done")
+	s.Equal(len(imp.LineIDs)-2, progress.Classifications[types.MatchClassificationSuggestionFailed])
 }
