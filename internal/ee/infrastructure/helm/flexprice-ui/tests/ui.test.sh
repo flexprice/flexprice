@@ -102,6 +102,22 @@ check "ttl on hook"          has ttlSecondsAfterFinished
 OUT="$(render --set source=front --set asHook=false)"
 check "no ttl without hook"  hasnt ttlSecondsAfterFinished
 
+echo "== gzip =="
+OUT="$(render --set source=front)"
+check "gzip in build"        has 'gzip -9 -n'
+check "gzip skips root index" has "! -path ./index.html"
+check "s3 gzip encoding"     has 'content-encoding gzip'
+GZN="$(grep -n -- 'content-encoding gzip' <<<"$OUT" | head -1 | cut -d: -f1)"
+CPN="$(grep -n "aws s3 cp index.html" <<<"$OUT" | cut -d: -f1)"
+check "gzip before index"    test "$GZN" -lt "$CPN"
+check "gzip changes name"    test "$(jobname --set source=front)" != "$(jobname --set source=front --set gzip=false)"
+OUT="$(render --set source=front --set cloud=gcp --set tokenAudience=p.svc.id.goog)"
+check "gcs gzip encoding"    has 'content-encoding=gzip'
+OUT="$(render --set source=front --set gzip=false)"
+check "gzip off"             hasnt 'gzip -9|content-encoding'
+OUT="$(render --set source=front --set cloud=gcp --set tokenAudience=p.svc.id.goog --set gzip=false)"
+check "gcs gzip off"         hasnt 'content-encoding'
+
 echo "== failures =="
 expect_fail "branch ref"    "40-char" --set ref=main --set bucket=b --set awsRegion=r --set source=front
 expect_fail "short ref"     "40-char" --set ref=abc1234 --set bucket=b --set awsRegion=r --set source=front

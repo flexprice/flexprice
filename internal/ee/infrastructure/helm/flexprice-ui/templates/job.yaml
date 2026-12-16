@@ -18,6 +18,16 @@
 {{- $region = required "awsRegion is required when cloud is aws" .Values.awsRegion }}
 {{- end }}
 {{- $sa := include "flexprice-ui.sa" . }}
+{{- $gzExt := list "js" "mjs" "css" "svg" "json" "txt" "map" "html" "xml" }}
+{{- $gzRe := join "|" $gzExt }}
+{{- $s3Gz := list }}
+{{- $s3NoGz := list }}
+{{- $findGz := list }}
+{{- range $gzExt }}
+{{- $s3Gz = append $s3Gz (printf "--include \"*.%s\"" .) }}
+{{- $s3NoGz = append $s3NoGz (printf "--exclude \"*.%s\"" .) }}
+{{- $findGz = append $findGz (printf "-name '*.%s'" .) }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -146,6 +156,12 @@ spec:
               test -f {{ $p.dist }}/index.html || { echo "no {{ $p.dist }}/index.html"; exit 1; }
               printf '{"repo":"%s","source":"%s","commit":"%s"}\n' "$REPO_URL" "$UI_SOURCE" "$SHA" > {{ $p.dist }}/build-info.json
               cp -r {{ $p.dist }} /workspace/dist
+              {{- if .Values.gzip }}
+              cd /workspace/dist
+              find . -type f \( {{ join " -o " $findGz }} \) \
+                ! -path ./index.html ! -path ./meta.json ! -path ./build-info.json \
+                -exec sh -c 'for f; do gzip -9 -n -c "$f" > "$f.gz" && mv "$f.gz" "$f"; done' _ {} +
+              {{- end }}
               echo "dist ready: $(find /workspace/dist -type f | wc -l) files"
       containers:
         - name: sync
@@ -178,8 +194,18 @@ spec:
               cd /workspace/dist
               {{- if $aws }}
               echo "identity: $(aws sts get-caller-identity --query Arn --output text)"
+              {{- if .Values.gzip }}
+              aws s3 sync . "s3://$BUCKET" \
+                --exclude "*" {{ join " " $s3Gz }} \
+                --exclude index.html --exclude meta.json --exclude build-info.json \
+                --content-encoding gzip \
+                --cache-control "public,max-age=31536000,immutable"
+              {{- end }}
               aws s3 sync . "s3://$BUCKET" \
                 --exclude index.html --exclude meta.json --exclude build-info.json \
+                {{- if .Values.gzip }}
+                {{ join " " $s3NoGz }} \
+                {{- end }}
                 --cache-control "public,max-age=31536000,immutable"
               aws s3 cp index.html "s3://$BUCKET/index.html" \
                 --cache-control "no-cache, must-revalidate" \
@@ -198,10 +224,22 @@ spec:
               echo "Synced dist/ -> s3://$BUCKET"
               {{- else }}
               echo "identity: $(gcloud auth list --filter=status:ACTIVE --format='value(account)')"
+              {{- if .Values.gzip }}
+              gcloud storage rsync . "gs://$BUCKET" \
+                --recursive \
+                --exclude '^(index\.html|meta\.json|build-info\.json)$|^(?!.*\.({{ $gzRe }})$)' \
+                --content-encoding=gzip \
+                --cache-control="public,max-age=31536000,immutable"
+              gcloud storage rsync . "gs://$BUCKET" \
+                --recursive \
+                --exclude '^(index\.html|meta\.json|build-info\.json)$|\.({{ $gzRe }})$' \
+                --cache-control="public,max-age=31536000,immutable"
+              {{- else }}
               gcloud storage rsync . "gs://$BUCKET" \
                 --recursive \
                 --exclude '^(index\.html|meta\.json|build-info\.json)$' \
                 --cache-control="public,max-age=31536000,immutable"
+              {{- end }}
               for f in index.html meta.json build-info.json; do
                 if [ -f "$f" ]; then
                   gcloud storage cp "$f" "gs://$BUCKET/$f" \
