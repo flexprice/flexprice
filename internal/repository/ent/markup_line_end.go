@@ -92,12 +92,14 @@ func endLinesOnMarkedUpCopies(
 	userID := types.GetUserID(ctx)
 	count := 0
 	for endDate, ids := range idsByEnd {
+		// Rechecked in the update: a removal that ended the line earlier since the read keeps its date.
 		updated, err := writer.SubscriptionLineItem.Update().
-			Where(
+			Where(append([]predicate.SubscriptionLineItem{
 				subscriptionlineitem.TenantID(tenantID),
 				subscriptionlineitem.EnvironmentID(environmentID),
 				subscriptionlineitem.IDIn(ids...),
-			).
+				subscriptionlineitem.Or(subscriptionlineitem.EndDateIsNil(), subscriptionlineitem.EndDateGT(endDate)),
+			}, lineFilter...)...).
 			SetEndDate(endDate).
 			SetUpdatedBy(userID).
 			SaveReturning(ctx)
