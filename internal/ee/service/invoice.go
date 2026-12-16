@@ -6023,10 +6023,9 @@ func (s *invoiceService) applyReportingUnits(ctx context.Context, invoices ...*d
 type invoiceMeterFeatures []*feature.Feature
 
 func (s *invoiceService) invoiceFeaturesByMeter(ctx context.Context, meterIDs []string) (map[string]invoiceMeterFeatures, error) {
-	// The meter cache holds a single feature. Reporting needs every published match.
+	// Historical breakdowns need archived features too. The meter cache holds only one match.
 	filter := types.NewNoLimitFeatureFilter()
 	filter.MeterIDs = meterIDs
-	filter.Status = lo.ToPtr(types.StatusPublished)
 	features, err := s.FeatureRepo.List(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -6045,10 +6044,19 @@ func (matches invoiceMeterFeatures) breakdownFeatureID() string {
 }
 
 func (matches invoiceMeterFeatures) reportingQuantity(quantity decimal.Decimal) string {
-	if len(matches) != 1 || matches[0].ReportingUnit == nil {
+	var f *feature.Feature
+	for _, candidate := range matches {
+		if candidate.Status != types.StatusPublished {
+			continue
+		}
+		if f != nil {
+			return ""
+		}
+		f = candidate
+	}
+	if f == nil || f.ReportingUnit == nil {
 		return ""
 	}
-	f := matches[0]
 	value, err := f.ToReportingValue(quantity)
 	if err != nil {
 		return ""
