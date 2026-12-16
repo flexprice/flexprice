@@ -711,18 +711,21 @@ func (f *PriceFilter) IsUnlimited() bool {
 	return f.QueryFilter.IsUnlimited()
 }
 
-// PriceOverrideSource says how a subscription price whose amounts are computed from another price was built.
-// A price with no override type is a plan or add-on price, or a subscription price set by hand.
+// PriceOverrideSource says how a subscription's override of a plan or add-on price was made. Empty on plan and
+// add-on prices, and on overrides made before the source was recorded.
 type PriceOverrideSource string
 
 const (
+	// PriceOverrideSourceManual is an override whose pricing was set by hand. It is not derived from a price
+	// version, so it has no overridden_price_id.
+	PriceOverrideSourceManual PriceOverrideSource = "MANUAL"
 	// PriceOverrideSourceMarkup is a copy of a plan or add-on price with every amount raised by the
-	// subscription's markup_percent.
+	// subscription's markup_percent; overridden_price_id is the version it was computed from.
 	PriceOverrideSourceMarkup PriceOverrideSource = "MARKUP"
 )
 
 func (t PriceOverrideSource) Validate() error {
-	allowed := []PriceOverrideSource{PriceOverrideSourceMarkup}
+	allowed := []PriceOverrideSource{PriceOverrideSourceManual, PriceOverrideSourceMarkup}
 	if t != "" && !lo.Contains(allowed, t) {
 		return ierr.NewError("invalid price override source").
 			WithHint("Invalid price override source").

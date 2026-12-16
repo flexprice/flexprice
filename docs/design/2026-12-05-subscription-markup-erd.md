@@ -54,15 +54,15 @@ erDiagram
     PRICE {
         string parent_price_id "existing"
         string overridden_price_id "new, nullable"
-        string override_source "new, nullable: MARKUP"
+        string override_source "new, nullable: MANUAL | MARKUP"
     }
 ```
 
 | Table | Column | Type | Null | Default | Why |
 |---|---|---|---|---|---|
 | `subscriptions` | `markup_percent` | `decimal(10,2)` | yes | none | The percentage added to the plan's and add-ons' usage prices, at most 1000. Fixed charges and overridden charges (with or without a typed rate) are not marked up. Null means the subscription has no markup. |
-| `prices` | `overridden_price_id` | `varchar(50)` | yes | none | The exact plan or add-on price version this subscription price's amounts were computed from. Set exactly when `override_source` is set. |
-| `prices` | `override_source` | `varchar(50)`, enum `types.PriceOverrideSource` | yes | none | How the amounts were computed from `overridden_price_id`. `MARKUP`: every amount × (1 + markup). Null on plan and add-on prices and on overrides set by hand, which have no computed amounts and so no version to point at. |
+| `prices` | `overridden_price_id` | `varchar(50)` | yes | none | The exact plan or add-on price version a `MARKUP` override's amounts were computed from. Null on every other price, including `MANUAL` overrides. |
+| `prices` | `override_source` | `varchar(50)`, enum `types.PriceOverrideSource` | yes | none | How a subscription's override was made. `MANUAL`: pricing set by hand (not derived, so no `overridden_price_id`). `MARKUP`: every amount of `overridden_price_id` × (1 + markup). Null on plan and add-on prices, and on overrides made before this column (not backfilled). |
 
 Line items get no new column. A marked-up charge is a line item that points at a price owned by the subscription, the same shape an override has today.
 
@@ -72,9 +72,9 @@ Line items get no new column. A marked-up charge is a line item that points at a
 |---|---|---|
 | `parent_price_id` (existing) | Which charge is this a price of? | The first version of the charge, as on every version and every override |
 | `overridden_price_id` (new) | Which version were the amounts computed from? | That exact version |
-| `override_source` (new) | How were they computed? | `MARKUP` |
+| `override_source` (new) | How was the override made? | `MARKUP` (a hand-typed override is `MANUAL`) |
 
-A hand-typed override sets its own amounts, so it has nothing to point at: both new columns stay null on it, and it is found as today through `parent_price_id`. A later kind of computed price (for example a currency conversion) adds an enum value, not a column.
+A hand-typed override sets its own pricing, so it is not derived from a version: it records `override_source = MANUAL` and no `overridden_price_id`, and is found as today through `parent_price_id`. Overrides made before this column keep both null; they are not backfilled, so readers tell a markup copy apart with `override_source = 'MARKUP'` and treat everything else as an override. A later kind of derived price (for example a currency conversion) adds an enum value, not a column.
 
 Example: the SMS charge after one reprice, with two subscriptions on the plan. Subscription A has a 25% markup. Subscription B negotiated its own rate.
 
@@ -84,7 +84,7 @@ Example: the SMS charge after one reprice, with two subscriptions on the plan. S
 | v2 | Plan | $0.012 | v1 | none | none |
 | P1 | Subscription A | $0.0125 | v1 | v1 | MARKUP |
 | P2 | Subscription A | $0.015 | v1 | v2 | MARKUP |
-| O1 | Subscription B | $0.011 | v1 | none | none |
+| O1 | Subscription B | $0.011 | v1 | none | MANUAL |
 
 What reads each column:
 
@@ -101,7 +101,7 @@ Why `parent_price_id` cannot carry the version: from the second version of a cha
 
 Both new columns are written once, when a marked-up price is created, and never updated. A line item can be ended, replaced or copied any number of times and the link holds, because it lives on the price the line item points at.
 
-**Migration notes.** All three columns are nullable with no default, so existing rows need no backfill. No CHECK constraint ties the two price columns together (the repo has none and the ent sync gate does not model one); the service sets them together and only on marked-up prices, and neither is accepted from the API. A partial index on `prices` (tenant, environment, owning subscription, `overridden_price_id`), limited to published subscription-owned rows that have it set, serves the price sync lookups and is built concurrently in its own migration.
+**Migration notes.** All three columns are nullable with no default, so existing rows need no backfill. No CHECK constraint ties the two price columns together (the repo has none and the ent sync gate does not model one); the service sets `override_source` on every override it builds (`MANUAL`, or `MARKUP` with `overridden_price_id`), and neither is accepted from the API. A partial index on `prices` (tenant, environment, owning subscription, `overridden_price_id`), limited to published subscription-owned rows that have it set, serves the price sync lookups and is built concurrently in its own migration.
 
 ## 10. Cross-cutting concerns
 <!-- erd:pending -->
