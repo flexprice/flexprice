@@ -68,12 +68,6 @@ func (s *meterUsageService) preparePeriodCharges(
 		}
 	}
 
-	if sharedMinimum {
-		if err := validateInheritedOwnership(usage, linesToRead, inherited, period.Start); err != nil {
-			return err
-		}
-	}
-
 	periodParams := *params
 	periodParams.StartTime = period.Start
 	billingUsage := *usage
@@ -95,14 +89,11 @@ func (s *meterUsageService) preparePeriodCharges(
 
 // Meter usage stores only external IDs. The last customer update is the earliest
 // point from which we can rely on current ownership, even for a non-ID edit.
-func validateInheritedOwnership(usage *SubscriptionMeterUsage, lines []*subscription.SubscriptionLineItem, windows []events.InheritedUsageWindow, start time.Time) error {
-	running := lo.ContainsBy(lines, func(item *subscription.SubscriptionLineItem) bool {
-		return keepsRunningAggregate(usage.MeterMap[item.MeterID])
-	})
+func validateInheritedOwnership(windows []events.InheritedUsageWindow, start, end time.Time) error {
 	for _, window := range windows {
 		from := maxTime(start, window.Start)
-		if running {
-			from = window.Start
+		if !from.Before(minTime(end, window.End)) {
+			continue
 		}
 		if window.LatestCustomerUpdate.After(from) {
 			return ierr.NewError("uncertain historical ownership of inherited usage").

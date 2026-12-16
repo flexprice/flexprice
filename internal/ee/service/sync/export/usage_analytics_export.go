@@ -132,10 +132,6 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	ctx = types.SetTenantID(ctx, request.TenantID)
 	ctx = types.SetEnvironmentID(ctx, request.EnvID)
 
-	// Selection, row hydration and analytics must see the same source of customer IDs.
-	if request.SourceConfig.GetCustomerFilter() != nil {
-		ctx = types.WithForceWriter(ctx)
-	}
 	metadataFields := request.JobConfig.GetExportMetadataFields()
 
 	var buf bytes.Buffer
@@ -147,7 +143,9 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			Mark(ierr.ErrInternal)
 	}
 
-	selection, err := e.resolveExportCustomers(ctx, request)
+	// Selection and analytics for committed customers must agree on the external ID.
+	writerCtx := types.WithForceWriter(ctx)
+	selection, err := e.resolveExportCustomers(writerCtx, request)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -179,7 +177,11 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	for _, c := range customers {
 		_, hasTrueUp := selection.commitmentCustomers[c.ID]
 		verifyScope = verifyScope || (hasTrueUp && selection.refsByID != nil)
-		response, err := e.usageAnalyticsGetter.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
+		analyticsCtx := ctx
+		if hasTrueUp || selection.refsByID != nil {
+			analyticsCtx = writerCtx
+		}
+		response, err := e.usageAnalyticsGetter.GetDetailedAnalytics(analyticsCtx, &events.MeterUsageDetailedAnalyticsParams{
 			TenantID:                       types.GetTenantID(ctx),
 			EnvironmentID:                  types.GetEnvironmentID(ctx),
 			IncludeInheritedUsageForTrueUp: hasTrueUp,

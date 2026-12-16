@@ -1049,6 +1049,11 @@ func (l *commitmentLoader) lineUsage(
 		return &events.AggregationResult{}, nil
 	}
 
+	// A continuing commitment can reread a complete bucket starting before the period.
+	if err := validateInheritedOwnership(l.inheritedWindows, line.Item.GetPeriodStart(start), line.Item.GetPeriodEnd(end)); err != nil {
+		return nil, err
+	}
+
 	if price.IsBucketed(line.Price, m) {
 		return l.billing.queryBucketedMeterUsageDirect(ctx, m, line.Price, line.Item, l.sub, extIDs, l.inheritedWindows, start, end, l.source)
 	}

@@ -3454,6 +3454,9 @@ func (s *meterUsageService) fetchLineItemCharges(
 
 	chargesByLine := make(map[string]*dto.SubscriptionUsageByMetersResponse, len(lineItems))
 	for batchKey, batch := range queryBatches {
+		if err := validateInheritedOwnership(usage.inheritedWindows, batchKey.Start, batchKey.End); err != nil {
+			return nil, false, err
+		}
 		meterIDs := lo.Uniq(lo.Map(batch, func(item *subscription.SubscriptionLineItem, _ int) string { return item.MeterID }))
 		query := &events.MeterUsageQueryParams{
 			TenantID:            types.GetTenantID(ctx),
@@ -3648,6 +3651,9 @@ func (s *meterUsageService) applyRunningTotals(
 		}
 
 		if len(usage.inheritedWindows) > 0 {
+			if err := validateInheritedOwnership(usage.inheritedWindows, time.Time{}, item.GetPeriodEnd(end)); err != nil {
+				return err
+			}
 			// Parent totals span several customers, so there is no single-customer checkpoint to reuse.
 			result, err := s.repo.GetUsage(ctx, &events.MeterUsageQueryParams{
 				TenantID:            types.GetTenantID(ctx),
