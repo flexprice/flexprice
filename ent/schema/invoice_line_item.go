@@ -129,7 +129,8 @@ func (InvoiceLineItem) Fields() []ent.Field {
 			Default(decimal.Zero),
 		field.Other("quantity", decimal.Decimal{}).
 			SchemaType(map[string]string{
-				"postgres": "numeric(20,8)",
+				// Token meters reach 10^12 units a month; numeric(20,8) caps just under that.
+				"postgres": "numeric(30,8)",
 			}).
 			Default(decimal.Zero),
 		// Not immutable: conversion at finalize rewrites the line into the billing currency (§3.6).
