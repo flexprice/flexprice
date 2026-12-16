@@ -5540,17 +5540,46 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 	}
 
 	for _, tc := range []struct {
-		name       string
-		units      float64
-		wantTrueUp string
+		name         string
+		units        float64
+		parentOnly   bool
+		cancelled    *time.Time
+		priorBalance bool
+		wantTrueUp   string
 	}{
 		{name: "partially used", units: 25, wantTrueUp: "0.75"},
 		{name: "fully used", units: 100, wantTrueUp: "0"},
 		{name: "overage stays on child", units: 150, wantTrueUp: "0"},
+		{name: "excluded child cannot affect parent", units: 25, parentOnly: true, wantTrueUp: "1"},
+		{name: "cancelled after export window", units: 25, cancelled: lo.ToPtr(s.periodEnd.AddDate(0, 0, 1)), wantTrueUp: "0.75"},
+		{name: "only usage during inheritance", units: 25, cancelled: lo.ToPtr(januaryNoon(8)), wantTrueUp: "0.75"},
+		{name: "running parent retains prior balance", priorBalance: true, wantTrueUp: "1"},
 	} {
 		s.Run(tc.name, func() {
 			s.meterUsageRepo.Clear()
-			s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(6), tc.units)
+			req.SourceConfig = nil
+			if tc.parentOnly {
+				req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{fx.parentCust.ID}}}
+			}
+			childSub := *fx.childSub
+			if tc.cancelled != nil {
+				childSub.SubscriptionStatus = types.SubscriptionStatusCancelled
+				childSub.CancelledAt = tc.cancelled
+				if tc.cancelled.Before(s.periodEnd) {
+					childSub.StartDate = januaryNoon(5)
+					s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(4), 75)
+					s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, *tc.cancelled, 75)
+				}
+			}
+			s.Require().NoError(stores.SubscriptionRepo.Update(ctx, &childSub))
+			if tc.priorBalance {
+				m := *s.meterAPI
+				m.ResetUsage = types.ResetUsageNever
+				s.Require().NoError(stores.MeterRepo.(*testutil.InMemoryMeterStore).Update(ctx, m.ID, &m))
+				s.insertMeterUsage(ctx, m.ID, fx.parentCust.ExternalID, s.periodStart.Add(-time.Hour), 25)
+			} else {
+				s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(6), tc.units)
+			}
 			data, _, err := exporter.PrepareData(ctx, req)
 			s.Require().NoError(err)
 			rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
@@ -5563,11 +5592,15 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 				s.Require().NotContains(byCustomer, row[customerID])
 				byCustomer[row[customerID]] = row
 			}
-			s.Require().Contains(byCustomer, fx.childCust.ID)
-			child := byCustomer[fx.childCust.ID]
-			units := decimal.NewFromFloat(tc.units)
-			s.Equal(units.String(), child[usage])
-			s.Equal(units.Mul(s.priceAPI.Amount).String(), child[cost])
+			if tc.parentOnly || tc.priorBalance {
+				s.NotContains(byCustomer, fx.childCust.ID)
+			} else if tc.cancelled == nil {
+				s.Require().Contains(byCustomer, fx.childCust.ID)
+				child := byCustomer[fx.childCust.ID]
+				units := decimal.NewFromFloat(tc.units)
+				s.Equal(units.String(), child[usage])
+				s.Equal(units.Mul(s.priceAPI.Amount).String(), child[cost])
+			}
 			s.Require().Contains(byCustomer, fx.parentCust.ID)
 			parent := byCustomer[fx.parentCust.ID]
 			s.Equal("0", parent[usage])
