@@ -268,8 +268,8 @@ func NewRouter(
 			events.POST("/raw/reprocess/all", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessRawEvents)
 			events.POST("/raw/reprocess/pending", write(types.EntityEvent, types.ActionWrite), handlers.Events.ReprocessUnprocessedRawEvents)
 			events.POST("/delete", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.DeleteEvents)
-			events.GET("/delete", permissionMW.RequirePermission(types.EntityEvent, types.ActionRead, middleware.Shadow(), superAdminOnly), handlers.Events.ListEventDeletions)
-			events.GET("/delete/:request_id", permissionMW.RequirePermission(types.EntityEvent, types.ActionRead, middleware.Shadow(), superAdminOnly), handlers.Events.GetEventDeletion)
+			events.GET("/delete", read(types.EntityEvent, types.ActionRead, superAdminOnly), handlers.Events.ListEventDeletions)
+			events.GET("/delete/:request_id", read(types.EntityEvent, types.ActionRead, superAdminOnly), handlers.Events.GetEventDeletion)
 			events.POST("/delete/:request_id/retry", write(types.EntityEvent, types.ActionWrite, superAdminOnly), handlers.Events.RetryEventDeletion)
 		}
 
@@ -570,13 +570,13 @@ func NewRouter(
 			invoices.POST("/:id/recalculate-v2", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.RecalculateInvoiceV2)
 			invoices.POST("/:id/comms/trigger", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.TriggerCommunication)
 			invoices.POST("/:id/email", write(types.EntityInvoice, types.ActionWrite), handlers.EmailNotification.SendInvoiceEmail)
-			invoices.GET("/:id/emails", observe(types.EntityInvoice), handlers.EmailNotification.ListInvoiceEmails)
+			invoices.GET("/:id/emails", read(types.EntityInvoice, types.ActionRead), handlers.EmailNotification.ListInvoiceEmails)
 			invoices.POST("/:id/webhook/trigger", write(types.EntityInvoice, types.ActionWrite), handlers.Invoice.TriggerWebhook)
 		}
 
 		emails := v1Private.Group("/emails")
 		{
-			emails.POST("/search", observe(types.EntityInvoice), handlers.EmailNotification.QueryEmails)
+			emails.POST("/search", read(types.EntityInvoice, types.ActionRead), handlers.EmailNotification.QueryEmails)
 		}
 
 		feature := v1Private.Group("/features")
@@ -642,11 +642,11 @@ func NewRouter(
 			actionBodyLimit := middleware.BodyLimitMiddleware(middleware.MaxBankTransactionActionBodyBytes)
 			transactions.POST("/imports/preview", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.PreviewImport)
 			transactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.CommitImport)
-			transactions.GET("/imports", observe(types.EntityPayment), handlers.BankTransaction.ListImports)
-			transactions.GET("/imports/:file_sha256/progress", observe(types.EntityPayment), handlers.BankTransaction.GetImportProgress)
+			transactions.GET("/imports", read(types.EntityPayment, types.ActionRead), handlers.BankTransaction.ListImports)
+			transactions.GET("/imports/:file_sha256/progress", read(types.EntityPayment, types.ActionRead), handlers.BankTransaction.GetImportProgress)
 			transactions.POST("/imports/:file_sha256/retry", middleware.BodyLimitMiddleware(middleware.MaxBankTransactionActionBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.RetryMatching)
-			transactions.GET("", observe(types.EntityPayment), handlers.BankTransaction.ListTransactions)
-			transactions.GET("/:id", observe(types.EntityPayment), handlers.BankTransaction.GetBankTransaction)
+			transactions.GET("", read(types.EntityPayment, types.ActionRead), handlers.BankTransaction.ListTransactions)
+			transactions.GET("/:id", read(types.EntityPayment, types.ActionRead), handlers.BankTransaction.GetBankTransaction)
 			transactions.POST("/:id/confirm", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBankTransaction)
 			transactions.POST("/:id/ignore", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.IgnoreBankTransaction)
 			transactions.POST("/:id/reopen", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ReopenBankTransaction)
@@ -665,7 +665,7 @@ func NewRouter(
 			{
 				custPaymentsGroup.GET("/:id/methods", read(types.EntityPayment, types.ActionRead), handlers.SetupIntent.ListCustomerPaymentMethods)
 				custPaymentsGroup.POST("/:id/setup/intent", write(types.EntityPayment, types.ActionWrite), handlers.SetupIntent.CreateSetupIntentSession)
-				custPaymentsGroup.GET("/:id/setup/intent", observe(types.EntityPayment), handlers.SetupIntent.GetSetupIntent)
+				custPaymentsGroup.GET("/:id/setup/intent", read(types.EntityPayment, types.ActionRead), handlers.SetupIntent.GetSetupIntent)
 				custPaymentsGroup.POST("/:id/setup/intent/cancel", write(types.EntityPayment, types.ActionWrite), handlers.SetupIntent.CancelSetupIntent)
 			}
 		}
@@ -721,7 +721,7 @@ func NewRouter(
 			billingEntities.POST("", write(types.EntityBillingEntity, types.ActionWrite), handlers.BillingEntity.CreateBillingEntity)
 			billingEntities.GET("/:id", read(types.EntityBillingEntity, types.ActionRead), handlers.BillingEntity.GetBillingEntity)
 			billingEntities.PUT("/:id", write(types.EntityBillingEntity, types.ActionWrite), handlers.BillingEntity.UpdateBillingEntity)
-			billingEntities.GET("/:id/branding", observe(types.EntityBillingEntity), handlers.BillingEntity.GetBranding)
+			billingEntities.GET("/:id/branding", read(types.EntityBillingEntity, types.ActionRead), handlers.BillingEntity.GetBranding)
 			billingEntities.PUT("/:id/branding/:asset", brandingBodyLimit, write(types.EntityBillingEntity, types.ActionWrite), handlers.BillingEntity.UploadBrandingAsset)
 			billingEntities.DELETE("/:id/branding/:asset", write(types.EntityBillingEntity, types.ActionWrite), handlers.BillingEntity.RemoveBrandingAsset)
 		}
