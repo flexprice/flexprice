@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -137,15 +138,15 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 	params *events.MeterUsageDetailedAnalyticsParams,
 	end time.Time,
 	periods []types.Period,
-) ([]events.InheritedUsageWindow, error) {
+) ([]events.InheritedUsageWindow, []customer.Ref, error) {
 	if !params.IncludeInheritedUsageForTrueUp || usage.Subscription.SubscriptionType != types.SubscriptionTypeParent {
-		return nil, nil
+		return nil, nil, nil
 	}
 	// Only a single matching period can use the export's event counts to skip family discovery.
 	if len(periods) == 1 && periods[0].Start.Equal(params.StartTime) && periods[0].End.Equal(end) {
 		for _, line := range usage.LineItemUsages {
 			if line.EventCount != 0 || !line.Usage.IsZero() {
-				return nil, nil
+				return nil, nil, nil
 			}
 		}
 	}
@@ -156,7 +157,7 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 	filter.SubscriptionStatus = billableSubscriptionStatuses()
 	children, err := s.SubRepo.List(ctx, filter)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	terms := make(map[string][]events.TimeRange)
@@ -174,11 +175,16 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 		terms[child.CustomerID] = append(terms[child.CustomerID], events.TimeRange{Start: child.StartDate, End: until})
 	}
 
+	var family []customer.Ref
 	externalIDs := params.ExportCustomerIDs
 	if externalIDs == nil {
-		externalIDs, err = s.inheritedExternalIDs(ctx, slices.Collect(maps.Keys(terms)))
+		family, err = s.inheritedCustomers(ctx, slices.Collect(maps.Keys(terms)))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		externalIDs = make(map[string]string, len(family))
+		for _, ref := range family {
+			externalIDs[ref.ID] = ref.ExternalID
 		}
 	}
 
@@ -196,13 +202,13 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 	for term, ids := range byTerm {
 		windows = append(windows, events.InheritedUsageWindow{TimeRange: term, ExternalCustomerIDs: ids})
 	}
-	return windows, nil
+	return windows, family, nil
 }
 
 // Each customer ID binds a PostgreSQL parameter, even when result rows are paged.
-func (s *meterUsageService) inheritedExternalIDs(ctx context.Context, ids []string) (map[string]string, error) {
+func (s *meterUsageService) inheritedCustomers(ctx context.Context, ids []string) ([]customer.Ref, error) {
 	const batchSize = 500
-	externalIDs := make(map[string]string, len(ids))
+	family := make([]customer.Ref, 0, len(ids))
 	for batch := range slices.Chunk(ids, batchSize) {
 		customers := types.NewNoLimitCustomerFilter()
 		customers.CustomerIDs = batch
@@ -213,14 +219,14 @@ func (s *meterUsageService) inheritedExternalIDs(ctx context.Context, ids []stri
 		}
 		for _, ref := range refs {
 			if ref.ExternalID != "" {
-				externalIDs[ref.ID] = ref.ExternalID
+				family = append(family, ref)
 			}
 		}
 	}
-	if len(externalIDs) != len(ids) {
+	if len(family) != len(ids) {
 		return nil, ierr.NewError("could not resolve all inherited customers").
 			WithHint("An inherited subscription has no resolvable customer.").
 			Mark(ierr.ErrInvalidOperation)
 	}
-	return externalIDs, nil
+	return family, nil
 }

@@ -132,6 +132,10 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	ctx = types.SetTenantID(ctx, request.TenantID)
 	ctx = types.SetEnvironmentID(ctx, request.EnvID)
 
+	// Selection, row hydration and analytics must see the same source of customer IDs.
+	if request.SourceConfig.GetCustomerFilter() != nil {
+		ctx = types.WithForceWriter(ctx)
+	}
 	metadataFields := request.JobConfig.GetExportMetadataFields()
 
 	var buf bytes.Buffer
@@ -243,7 +247,7 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	}
 
 	if verifyScope {
-		if err := e.verifyCustomerRefs(types.WithForceWriter(ctx), selection.refs, request.SourceConfig.GetCustomerFilter()); err != nil {
+		if err := VerifyCustomerRefs(ctx, e.customerRepo, selection.refs, request.SourceConfig.GetCustomerFilter()); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -278,11 +282,12 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	return csvBytes, recordCount, nil
 }
 
-// ClickHouse keys usage by mutable external ID. Check the row version too, since an
-// ID can change hands and return to its original owner while analytics are read.
-func (e *UsageAnalyticsExporter) verifyCustomerRefs(ctx context.Context, refs []customer.Ref, filter *types.CustomerFilter) error {
+// VerifyCustomerRefs checks the writer after usage reads. An external ID can change
+// hands and return to its original owner, so the row version must also match.
+func VerifyCustomerRefs(ctx context.Context, repo customer.Repository, refs []customer.Ref, filter *types.CustomerFilter) error {
+	ctx = types.WithForceWriter(ctx)
 	for batch := range slices.Chunk(refs, exportBatchSize) {
-		current, err := e.customerRepo.ListRefsByFilter(ctx, idListFilter(filter, refIDs(batch)), exportBatchSize)
+		current, err := repo.ListRefsByFilter(ctx, idListFilter(filter, refIDs(batch)), exportBatchSize)
 		if err != nil {
 			return err
 		}

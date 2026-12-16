@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/ee/service/sync/export"
 
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -3549,7 +3550,7 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		return nil, err
 	}
 
-	inherited, err := s.inheritedTrueUpWindows(ctx, usage, params, end, periods)
+	inherited, family, err := s.inheritedTrueUpWindows(ctx, usage, params, end, periods)
 	if err != nil {
 		return nil, err
 	}
@@ -3566,6 +3567,14 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		breakdownsByPeriod[i], windowsByPeriod[i] = breakdowns, windows
 		for lineID := range breakdowns {
 			covered[lineID] = true
+		}
+	}
+
+	if len(family) > 0 {
+		filter := types.NewNoLimitCustomerFilter()
+		filter.Filters = []*types.FilterCondition{}
+		if err := export.VerifyCustomerRefs(ctx, s.CustomerRepo, family, filter); err != nil {
+			return nil, err
 		}
 	}
 
