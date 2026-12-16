@@ -4926,8 +4926,7 @@ func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, fi
 		// Line items are reconciled after this call (update-in-place or delete+create).
 		billingService := NewBillingService(s.ServiceParams)
 
-		// Use period_end reference point to include both arrear and advance charges
-		referencePoint := types.ReferencePointPeriodEnd
+		referencePoint := subscriptionReferencePoint(types.InvoiceBillingReason(inv.BillingReason))
 
 		newInvoiceReq, err := billingService.PrepareSubscriptionInvoiceRequest(txCtx, &dto.PrepareSubscriptionInvoiceRequestParams{
 			Subscription:   sub,
@@ -5100,11 +5099,13 @@ func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dt
 		sub.GatewayPaymentMethodID,
 	).NormalizePaymentParameters()
 
+	billingReason := types.InvoiceBillingReason(inv.BillingReason)
 	newInv, _, err := s.CreateSubscriptionInvoice(ctx, &dto.CreateSubscriptionInvoiceRequest{
 		SubscriptionID: *inv.SubscriptionID,
 		PeriodStart:    *inv.PeriodStart,
 		PeriodEnd:      *inv.PeriodEnd,
-		ReferencePoint: types.ReferencePointPeriodEnd,
+		ReferencePoint: subscriptionReferencePoint(billingReason),
+		BillingReason:  billingReason,
 	}, paymentParams, types.InvoiceFlowManual, false)
 	if err != nil {
 		s.Logger.Error(ctx, "invoice recalculation failed after voiding, invoice left voided with no replacement",
