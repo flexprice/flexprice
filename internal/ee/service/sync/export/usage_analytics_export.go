@@ -176,7 +176,17 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	var verifyScope bool
 	for _, c := range customers {
 		_, hasTrueUp := selection.commitmentCustomers[c.ID]
-		verifyScope = verifyScope || (hasTrueUp && selection.refsByID != nil)
+		verifyScope = verifyScope || hasTrueUp
+		// A filtered selection already snapshots every eligible customer, including children.
+		if hasTrueUp && selection.refsByID == nil {
+			selection.refs = append(selection.refs, customer.Ref{
+				ID:         c.ID,
+				ExternalID: c.ExternalID,
+				UpdatedAt:  c.UpdatedAt.UTC(),
+				Status:     c.Status,
+			})
+		}
+
 		analyticsCtx := ctx
 		if hasTrueUp || selection.refsByID != nil {
 			analyticsCtx = writerCtx
