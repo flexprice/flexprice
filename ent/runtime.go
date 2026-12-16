@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
+	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/auth"
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
@@ -385,6 +386,32 @@ func init() {
 	analyticsviewDescVersion := analyticsviewFields[3].Descriptor()
 	// analyticsview.DefaultVersion holds the default value on creation for the version field.
 	analyticsview.DefaultVersion = analyticsviewDescVersion.Default.(int)
+	arrfactFields := schema.ArrFact{}.Fields()
+	_ = arrfactFields
+	// arrfactDescTenantID is the schema descriptor for tenant_id field.
+	arrfactDescTenantID := arrfactFields[1].Descriptor()
+	// arrfact.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	arrfact.TenantIDValidator = arrfactDescTenantID.Validators[0].(func(string) error)
+	// arrfactDescEnvironmentID is the schema descriptor for environment_id field.
+	arrfactDescEnvironmentID := arrfactFields[2].Descriptor()
+	// arrfact.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	arrfact.EnvironmentIDValidator = arrfactDescEnvironmentID.Validators[0].(func(string) error)
+	// arrfactDescCustomerID is the schema descriptor for customer_id field.
+	arrfactDescCustomerID := arrfactFields[3].Descriptor()
+	// arrfact.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	arrfact.CustomerIDValidator = arrfactDescCustomerID.Validators[0].(func(string) error)
+	// arrfactDescSubscriptionID is the schema descriptor for subscription_id field.
+	arrfactDescSubscriptionID := arrfactFields[4].Descriptor()
+	// arrfact.SubscriptionIDValidator is a validator for the "subscription_id" field. It is called by the builders before save.
+	arrfact.SubscriptionIDValidator = arrfactDescSubscriptionID.Validators[0].(func(string) error)
+	// arrfactDescLineID is the schema descriptor for line_id field.
+	arrfactDescLineID := arrfactFields[8].Descriptor()
+	// arrfact.LineIDValidator is a validator for the "line_id" field. It is called by the builders before save.
+	arrfact.LineIDValidator = arrfactDescLineID.Validators[0].(func(string) error)
+	// arrfactDescDiscountArr is the schema descriptor for discount_arr field.
+	arrfactDescDiscountArr := arrfactFields[13].Descriptor()
+	// arrfact.DefaultDiscountArr holds the default value on creation for the discount_arr field.
+	arrfact.DefaultDiscountArr = arrfactDescDiscountArr.Default.(decimal.Decimal)
 	authFields := schema.Auth{}.Fields()
 	_ = authFields
 	// authDescProvider is the schema descriptor for provider field.

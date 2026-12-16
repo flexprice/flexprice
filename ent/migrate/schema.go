@@ -255,6 +255,41 @@ var (
 			},
 		},
 	}
+	// ArrFactsColumns holds the columns for the "arr_facts" table.
+	ArrFactsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "subscription_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "plan_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "product_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "line_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "line_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "seg_start", Type: field.TypeTime, SchemaType: map[string]string{"postgres": "date"}},
+		{Name: "seg_end", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "date"}},
+		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "gross_arr", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
+		{Name: "discount_arr", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
+	}
+	// ArrFactsTable holds the schema information for the "arr_facts" table.
+	ArrFactsTable = &schema.Table{
+		Name:       "arr_facts",
+		Columns:    ArrFactsColumns,
+		PrimaryKey: []*schema.Column{ArrFactsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "arr_facts_segment",
+				Unique:  true,
+				Columns: []*schema.Column{ArrFactsColumns[1], ArrFactsColumns[2], ArrFactsColumns[8], ArrFactsColumns[9]},
+			},
+			{
+				Name:    "arr_facts_subscription",
+				Unique:  false,
+				Columns: []*schema.Column{ArrFactsColumns[1], ArrFactsColumns[2], ArrFactsColumns[4]},
+			},
+		},
+	}
 	// AuthsColumns holds the columns for the "auths" table.
 	AuthsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -4119,6 +4154,7 @@ var (
 		AlertSettingsTable,
 		AliasesTable,
 		AnalyticsViewsTable,
+		ArrFactsTable,
 		AuthsTable,
 		BankTransactionsTable,
 		BillingEntitiesTable,
