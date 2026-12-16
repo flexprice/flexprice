@@ -311,6 +311,11 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 	} else {
 		query.ClearSettings()
 	}
+	if sub.MarkupPercent != nil {
+		query.SetMarkupPercent(*sub.MarkupPercent)
+	} else {
+		query.ClearMarkupPercent()
+	}
 
 	// Handle nullable date fields - explicitly clear if nil
 	if sub.TrialStart != nil {
@@ -413,49 +418,6 @@ func (r *subscriptionRepository) UpdatePlan(ctx context.Context, id string, plan
 		r.logger.Error(ctx, "failed to update subscription plan", "error", err, "subscription_id", id, "plan_id", planID)
 		return ierr.WithError(err).
 			WithHint("Failed to change the subscription's plan").
-			Mark(ierr.ErrDatabase)
-	}
-	if len(affected) == 0 {
-		return ierr.NewError("subscription not found").
-			WithHint("Subscription not found").
-			WithReportableDetails(map[string]any{"subscription_id": id}).
-			Mark(ierr.ErrNotFound)
-	}
-
-	SetSpanSuccess(span)
-	r.invalidateCache(ctx, id)
-	return nil
-}
-
-// UpdateMarkupPercent writes markup_percent and nothing else, so the markup can never be reset
-// by an unrelated update carrying a stale subscription. A nil percent clears it.
-func (r *subscriptionRepository) UpdateMarkupPercent(ctx context.Context, id string, percent *decimal.Decimal) error {
-	span := StartRepositorySpan(ctx, "subscription", "update_markup_percent", map[string]interface{}{
-		"subscription_id": id,
-	})
-	defer FinishSpan(span)
-
-	update := r.client.Writer(ctx).Subscription.Update().
-		Where(
-			subscription.ID(id),
-			subscription.TenantID(types.GetTenantID(ctx)),
-			subscription.Status(string(types.StatusPublished)),
-			subscription.EnvironmentID(types.GetEnvironmentID(ctx)),
-		).
-		SetUpdatedAt(clock.Now()).
-		SetUpdatedBy(types.GetUserID(ctx))
-	if percent != nil {
-		update = update.SetMarkupPercent(*percent)
-	} else {
-		update = update.ClearMarkupPercent()
-	}
-
-	affected, err := update.SaveReturning(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		r.logger.Error(ctx, "failed to update subscription markup", "error", err, "subscription_id", id)
-		return ierr.WithError(err).
-			WithHint("Failed to change the subscription's markup").
 			Mark(ierr.ErrDatabase)
 	}
 	if len(affected) == 0 {

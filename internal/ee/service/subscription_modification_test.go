@@ -2747,7 +2747,7 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_PreviewWri
 	s.Equal(planPrice.ID, billed.ID)
 }
 
-func (s *SubscriptionModificationServiceSuite) TestMarkupModification_SamePercentageWritesNothing() {
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_SamePercentageRefused() {
 	ctx := s.GetContext()
 	sub := s.createActiveSub(s.createCustomer("markup-same").ID)
 	s.createUsageCharge(sub)
@@ -2755,13 +2755,12 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_SamePercen
 	_, err := s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "25"))
 	s.Require().NoError(err)
 	first, lines := s.markupOpenPrice(sub.ID)
-	s.Equal(2, lines)
 
-	resp, err := s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "25.00"))
-	s.Require().NoError(err)
-	s.Empty(resp.ChangedResources.LineItems)
-	billed, lines := s.markupOpenPrice(sub.ID)
-	s.Equal(2, lines)
+	_, err = s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "25.00"))
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err))
+	billed, after := s.markupOpenPrice(sub.ID)
+	s.Equal(lines, after)
 	s.Equal(first.ID, billed.ID)
 }
 
@@ -2791,29 +2790,29 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_HandTypedO
 	s.Equal(override.ID, billed.ID)
 }
 
-func (s *SubscriptionModificationServiceSuite) TestMarkupModification_NotStartedLineRepricedInPlace() {
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_NotStartedLineMovesFromItsStart() {
 	ctx := s.GetContext()
 	sub := s.createActiveSub(s.createCustomer("markup-future").ID)
 	planPrice := s.createUsageCharge(sub)
 	_, items, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, sub.ID)
 	s.Require().NoError(err)
-	items[0].StartDate = time.Now().UTC().Add(48 * time.Hour)
+	start := time.Now().UTC().Add(48 * time.Hour)
+	items[0].StartDate = start
 	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, items[0]))
 
 	resp, err := s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "25"))
 	s.Require().NoError(err)
-	s.Require().Len(resp.ChangedResources.LineItems, 1)
-	s.Equal(dto.ChangedLineItemActionUpdated, resp.ChangedResources.LineItems[0].ChangeAction)
-	billed, lines := s.markupOpenPrice(sub.ID)
-	s.Equal(1, lines)
+	s.Require().Len(resp.ChangedResources.LineItems, 2)
+	s.Equal(start, lo.FromPtr(resp.ChangedResources.LineItems[1].StartDate), "the new version starts where the line did")
+	billed, _ := s.markupOpenPrice(sub.ID)
 	s.Equal(planPrice.ID, billed.OverriddenPriceID)
 	s.Equal("1.25", billed.Amount.String())
 }
 
-func (s *SubscriptionModificationServiceSuite) TestMarkupModification_ScheduledVersionFollowsReplacement() {
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedWhileALineHasAScheduledVersion() {
 	ctx := s.GetContext()
 	sub := s.createActiveSub(s.createCustomer("markup-scheduled").ID)
-	planPrice := s.createUsageCharge(sub)
+	s.createUsageCharge(sub)
 	_, items, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, sub.ID)
 	s.Require().NoError(err)
 	current := items[0]
@@ -2827,22 +2826,11 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_ScheduledV
 	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, current))
 
 	_, err = s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "25"))
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err))
+	got, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
 	s.Require().NoError(err)
-
-	cut, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, current.ID)
-	s.Require().NoError(err)
-	s.Require().NotNil(cut.SuccessorLineItemID)
-	replacement, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, *cut.SuccessorLineItemID)
-	s.Require().NoError(err)
-	s.Equal(scheduled.ID, lo.FromPtr(replacement.SuccessorLineItemID))
-	s.Equal(scheduled.StartDate, replacement.EndDate)
-
-	next, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, scheduled.ID)
-	s.Require().NoError(err)
-	s.Equal(replacement.ID, lo.FromPtr(next.PredecessorLineItemID))
-	billed, err := s.GetStores().PriceRepo.Get(ctx, next.PriceID)
-	s.Require().NoError(err)
-	s.Equal(planPrice.ID, billed.OverriddenPriceID)
+	s.Nil(got.MarkupPercent, "the markup is not written when a line cannot move")
 }
 
 func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedWhilePlanIsAhead() {
