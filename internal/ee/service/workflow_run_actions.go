@@ -142,6 +142,7 @@ func (s *workflowRunService) subscriptionFacts(ctx context.Context, in workflowd
 
 	filter := types.NewNoLimitSubscriptionFilter()
 	filter.CustomerID = in.CustomerID
+	filter.Limit = lo.ToPtr(2)
 	filter.SubscriptionStatus = types.BillableSubscriptionStatuses()
 	filter.WithLineItems = true
 	subs, err := s.SubRepo.List(ctx, filter)
@@ -150,6 +151,10 @@ func (s *workflowRunService) subscriptionFacts(ctx context.Context, in workflowd
 	}
 
 	for _, sub := range subs {
+		if len(subs) > 1 {
+			facts.Subscriptions = append(facts.Subscriptions, workflowdef.SubscriptionFact{ID: sub.ID, Status: sub.SubscriptionStatus})
+			continue
+		}
 		fact, err := s.subscriptionFact(ctx, sub)
 		if err != nil {
 			return facts, err
