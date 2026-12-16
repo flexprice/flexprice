@@ -4,6 +4,7 @@ package banktransaction
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -263,4 +264,28 @@ func TestConfirmPG_MarkPaidWaitsForCommit(t *testing.T) {
 	_, err = NewBankTransactionService(params, nil, nil).Confirm(f.ctx, line.ID, customerID, pay)
 	require.NoError(t, err)
 	require.Equal(t, int32(1), lookups.calls.Load(), "a committed confirm dispatches mark-paid once")
+}
+
+// A retry whose run cannot start restores its lines even when the request was cancelled at that moment, so none is
+// left reset with no run.
+func TestRetryMatchingPG_RestoresAfterCancel(t *testing.T) {
+	f := newPGFixture(t)
+	imp, err := f.svc.ImportStatement(f.ctx, &bankline.StatementImportRequest{
+		FileName: "a.csv", Data: []byte("Date,Description,Credit\n15/11/2026,ACH CREDIT HOOLI,100.00\n16/11/2026,WIRE NIMBUS,50.00\n"), Currency: "usd",
+	})
+	require.NoError(t, err)
+	require.Len(t, imp.LineIDs, 2)
+	require.NoError(t, f.svc.MarkSuggestionFailed(f.ctx, imp.FileSHA256))
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	startErr, onStartErr = errors.New("temporal unavailable"), cancel
+	t.Cleanup(func() { startErr, onStartErr = nil, nil })
+
+	_, err = f.svc.RetryMatching(ctx, imp.FileSHA256, false)
+	require.True(t, ierr.IsServiceUnavailable(err), "%v", err)
+	for _, id := range imp.LineIDs {
+		line, err := f.params.BankTransactionRepo.Get(f.ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, types.MatchClassificationSuggestionFailed, line.Classification, id)
+	}
 }

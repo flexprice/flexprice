@@ -17394,6 +17394,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/transactions/imports/{file_sha256}/retry": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. With all_pending, every pending line no person has handled (no customer or split chosen, not confirmed or ignored) goes back to matching, whatever matching made of it. A call with nothing to reset while some lines are still unclassified returns reset 0 and starts a run for them. When the run cannot be started the call fails with 503 and every reset line goes back to what it was, so it can be retried.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Retry matching for a statement's failed lines",
+                "operationId": "retryStatementMatching",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The file's file_sha256, from the import response",
+                        "name": "file_sha256",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "all_pending: match again every pending line no person handled",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/RetryStatementMatchingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/RetryStatementMatchingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/transactions/{id}": {
             "get": {
                 "security": [
@@ -33426,6 +33496,44 @@ const docTemplate = `{
                 },
                 "subscription": {
                     "$ref": "#/definitions/SubscriptionResponse"
+                }
+            }
+        },
+        "RetryStatementMatchingRequest": {
+            "type": "object",
+            "properties": {
+                "all_pending": {
+                    "description": "AllPending resets every pending line no person has handled, whatever matching made of it.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "RetryStatementMatchingResponse": {
+            "type": "object",
+            "properties": {
+                "classifications": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "classified": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "file_name": {
+                    "type": "string"
+                },
+                "file_sha256": {
+                    "type": "string"
+                },
+                "reset": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         },
