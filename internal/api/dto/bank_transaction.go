@@ -41,6 +41,13 @@ type ListStatementImportsResponse struct {
 	Pagination types.PaginationResponse  `json:"pagination"`
 }
 
+// RetryStatementMatchingResponse is the file's progress right after a retry, and how many failed lines went back to
+// matching.
+type RetryStatementMatchingResponse struct {
+	*bankline.ImportProgress
+	Reset int `json:"reset"`
+}
+
 // StatementImportProgressResponse is how far a statement file's classification got.
 type StatementImportProgressResponse struct {
 	*bankline.ImportProgress

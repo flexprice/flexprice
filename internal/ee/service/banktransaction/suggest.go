@@ -9,6 +9,7 @@ import (
 	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -73,7 +74,55 @@ func (s *bankTransactionService) classify(ctx context.Context, lineIDs []string)
 }
 
 func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 string) (int, error) {
-	return 0, nil
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return 0, err
+	}
+	lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
+		QueryFilter:            types.NewNoLimitQueryFilter(),
+		FileSHA256:             []string{fileSHA256},
+		ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
+		Classifications:        []types.MatchClassification{types.MatchClassificationSuggestionFailed},
+	})
+	if err != nil {
+		return 0, err
+	}
+	if len(lines) == 0 {
+		progress, err := s.ImportProgress(ctx, fileSHA256)
+		if err != nil {
+			return 0, err
+		}
+		// Lines still unclassified wait on a run, such as an earlier retry's; start joins it.
+		if progress.Classified < progress.Total {
+			s.startClassification(ctx, fileSHA256)
+			return 0, nil
+		}
+		return 0, ierr.NewErrorf("no failed lines in statement file %s", fileSHA256).
+			WithHint("No line of this statement file failed matching, so there is nothing to retry.").
+			WithReportableDetails(map[string]any{"file_sha256": fileSHA256}).
+			Mark(ierr.ErrValidation)
+	}
+
+	now, reset := clock.Now(), 0
+	for _, line := range lines {
+		err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+			current, err := s.BankTransactionRepo.GetForUpdate(ctx, line.ID)
+			if err != nil {
+				return err
+			}
+			// Only a line still failed and untouched by a person goes back to matching.
+			if !current.IsPending() || current.Classification != types.MatchClassificationSuggestionFailed ||
+				current.CustomerID != nil || current.Split != nil {
+				return nil
+			}
+			reset++
+			return s.BankTransactionRepo.Update(ctx, bankline.NewBuilder(current).Unclassify(now).Build())
+		})
+		if err != nil {
+			return reset, err
+		}
+	}
+	s.startClassification(ctx, fileSHA256)
+	return reset, nil
 }
 
 func (s *bankTransactionService) MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error {

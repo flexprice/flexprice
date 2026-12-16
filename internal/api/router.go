@@ -648,6 +648,7 @@ func NewRouter(
 			transactions.POST("/imports/commit", middleware.BodyLimitMiddleware(middleware.MaxStatementImportBodyBytes), write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.CommitImport)
 			transactions.GET("/imports", observe(types.EntityPayment), handlers.BankTransaction.ListImports)
 			transactions.GET("/imports/:file_sha256/progress", observe(types.EntityPayment), handlers.BankTransaction.GetImportProgress)
+			transactions.POST("/imports/:file_sha256/retry", write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.RetryMatching)
 			transactions.GET("", observe(types.EntityPayment), handlers.BankTransaction.ListTransactions)
 			transactions.GET("/:id", observe(types.EntityPayment), handlers.BankTransaction.GetBankTransaction)
 			transactions.POST("/:id/confirm", actionBodyLimit, write(types.EntityPayment, types.ActionWrite), handlers.BankTransaction.ConfirmBankTransaction)

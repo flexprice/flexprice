@@ -288,6 +288,33 @@ func (h *BankTransactionHandler) ListImports(c *gin.Context) {
 	})
 }
 
+// @Summary Retry matching for a statement's failed lines
+// @ID retryStatementMatching
+// @Description Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. A second call while the run is matching returns reset 0 and starts nothing new.
+// @Tags Transactions
+// @Produce json
+// @Security ApiKeyAuth
+// @Param file_sha256 path string true "The file's file_sha256, from the import response"
+// @Success 202 {object} dto.RetryStatementMatchingResponse
+// @Failure 400 {object} ierr.ErrorResponse
+// @Failure 403 {object} ierr.ErrorResponse
+// @Failure 404 {object} ierr.ErrorResponse
+// @Router /transactions/imports/{file_sha256}/retry [post]
+func (h *BankTransactionHandler) RetryMatching(c *gin.Context) {
+	ctx, fileSHA256 := c.Request.Context(), c.Param("file_sha256")
+	reset, err := h.service.RetryMatching(ctx, fileSHA256)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	progress, err := h.service.ImportProgress(ctx, fileSHA256)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.JSON(http.StatusAccepted, &dto.RetryStatementMatchingResponse{ImportProgress: progress, Reset: reset})
+}
+
 // @Summary Get a statement import's progress
 // @ID getStatementImportProgress
 // @Description Use while an imported statement's lines are being classified, to drive a progress screen: total lines and how many are classified (lines a person already decided count as classified), with counts per classification.

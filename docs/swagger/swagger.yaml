@@ -9053,6 +9053,25 @@ definitions:
       subscription:
         $ref: '#/definitions/SubscriptionResponse'
     type: object
+  RetryStatementMatchingResponse:
+    properties:
+      classifications:
+        additionalProperties:
+          type: integer
+        type: object
+      classified:
+        type: integer
+      created_at:
+        type: string
+      file_name:
+        type: string
+      file_sha256:
+        type: string
+      reset:
+        type: integer
+      total:
+        type: integer
+    type: object
   RevenueAnalyticsRequest:
     properties:
       allocation_policy:
@@ -32410,6 +32429,45 @@ paths:
       security:
       - ApiKeyAuth: []
       summary: Get a statement import's progress
+      tags:
+      - Transactions
+  /transactions/imports/{file_sha256}/retry:
+    post:
+      description: Use when matching failed for some of an imported statement's lines
+        (classification suggestion_failed), for example because the AI provider was
+        out of credit or slow. Those lines go back to matching under the same 5-minute
+        budget; poll the import's progress until classified equals total. Confirmed,
+        ignored and person-edited lines are left alone. A second call while the run
+        is matching returns reset 0 and starts nothing new.
+      operationId: retryStatementMatching
+      parameters:
+      - description: The file's file_sha256, from the import response
+        in: path
+        name: file_sha256
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/RetryStatementMatchingResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Retry matching for a statement's failed lines
       tags:
       - Transactions
   /transactions/imports/commit:

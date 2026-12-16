@@ -21039,6 +21039,74 @@
         ]
       }
     },
+    "/transactions/imports/{file_sha256}/retry": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Retry matching for a statement's failed lines",
+        "description": "Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. A second call while the run is matching returns reset 0 and starts nothing new.",
+        "operationId": "retryStatementMatching",
+        "parameters": [
+          {
+            "name": "file_sha256",
+            "in": "path",
+            "description": "The file's file_sha256, from the import response",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryStatementMatchingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
     "/transactions/{id}": {
       "get": {
         "tags": [
@@ -35168,6 +35236,36 @@
           }
         },
         "description": "The resumed subscription and the pause it ended"
+      },
+      "RetryStatementMatchingResponse": {
+        "type": "object",
+        "properties": {
+          "classifications": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "classified": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_sha256": {
+            "type": "string"
+          },
+          "reset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
       },
       "RevenueAnalyticsRequest": {
         "required": [
