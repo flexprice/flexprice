@@ -11,13 +11,11 @@ import (
 	"strings"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // SchemaVersion is the definition format this release reads.
 const SchemaVersion = 1
-
-// TriggerTypeAPI starts runs from POST /v1/workflows/runs.
-const TriggerTypeAPI = "api"
 
 // InputType is the type of a run input.
 type InputType string
@@ -48,7 +46,7 @@ type Definition struct {
 
 // Trigger says how runs start.
 type Trigger struct {
-	Type string `json:"type"`
+	Type types.WorkflowTriggerType `json:"type"`
 }
 
 // InputSpec declares a run input.

@@ -159,7 +159,7 @@ func TestCatalogLookup(t *testing.T) {
 
 const exampleWorkflowDefinition = `{
   "schema_version": 1,
-  "trigger": {"type": "api"},
+  "trigger": {"type": "manual"},
   "inputs": {"external_customer_id": {"type": "string", "required": true}},
   "steps": [
     {"id": "customer", "kind": "action", "action": "find_or_create_customer",
@@ -186,7 +186,7 @@ func manyCustomers(n int) string {
 	for i := range steps {
 		steps[i] = fmt.Sprintf(`{"id": "c%d", "kind": "action", "action": "find_or_create_customer", "inputs": {"external_id": "x"}}`, i)
 	}
-	return `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [` + strings.Join(steps, ",") + `]}`
+	return `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [` + strings.Join(steps, ",") + `]}`
 }
 
 func withCreate(fields string) string {
@@ -202,7 +202,7 @@ func TestValidate(t *testing.T) {
 		{name: "example workflow", def: example(immediateChange, `"MONTHLY"`)},
 		{
 			name:      "if step is refused",
-			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "route", "kind": "if"}]}`,
+			def:       `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [{"id": "route", "kind": "if"}]}`,
 			wantPaths: []string{"steps.route.kind"},
 		},
 		{
@@ -224,12 +224,12 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:      "unknown action",
-			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "x", "kind": "action", "action": "nope"}]}`,
+			def:       `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [{"id": "x", "kind": "action", "action": "nope"}]}`,
 			wantPaths: []string{"steps.x.action"},
 		},
 		{
 			name:      "step id over 50 characters",
-			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [{"id": "` + strings.Repeat("a", 51) + `", "kind": "action", "action": "find_or_create_customer", "inputs": {"external_id": "x"}}]}`,
+			def:       `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [{"id": "` + strings.Repeat("a", 51) + `", "kind": "action", "action": "find_or_create_customer", "inputs": {"external_id": "x"}}]}`,
 			wantPaths: []string{"steps[0].id"},
 		},
 		{name: "ONETIME billing period", def: example(immediateChange, `"ONETIME"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
@@ -311,7 +311,7 @@ func TestParseDefinition(t *testing.T) {
 	}{
 		{
 			name:      "case-variant duplicate key",
-			def:       `{"schema_version": 1, "trigger": {"type": "api"}, "steps": [` + step("a") + `], "Steps": [` + step("b") + `]}`,
+			def:       `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [` + step("a") + `], "Steps": [` + step("b") + `]}`,
 			wantSteps: []string{"b"},
 		},
 		{name: "wrong type", def: `{"schema_version": "1"}`, wantPaths: []string{"schema_version"}},

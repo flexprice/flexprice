@@ -60,8 +60,8 @@ func (v *definitionValidator) checkShape() {
 	if v.def.SchemaVersion != SchemaVersion {
 		v.addError("schema_version", fmt.Sprintf("must be %d.", SchemaVersion))
 	}
-	if v.def.Trigger.Type != TriggerTypeAPI {
-		v.addError("trigger.type", "must be api.")
+	if v.def.Trigger.Type.Validate() != nil {
+		v.addError("trigger.type", "must be manual.")
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(v.def.Inputs)) {
