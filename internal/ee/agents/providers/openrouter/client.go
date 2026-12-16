@@ -44,8 +44,7 @@ func (c *Client) Complete(ctx context.Context, req *chat.Request) (*chat.Respons
 			WithHint("No AI model was selected").
 			Mark(ierr.ErrValidation)
 	}
-	body := &request{Request: req}
-	c.applyDefaults(body)
+	body := &request{Request: req, Provider: c.privacyProvider(c.config.ZDR, c.config.DataCollection)}
 
 	var resp chat.Completion
 	if err := c.doRequest(ctx, http.MethodPost, chatCompletionsEndpoint, body, &resp); err != nil {
@@ -60,12 +59,6 @@ func (c *Client) DefaultModel() string {
 
 func (c *Client) IsConfigured() bool {
 	return strings.TrimSpace(c.config.APIKey) != ""
-}
-
-func (c *Client) applyDefaults(req *request) {
-	if req.Provider == nil {
-		req.Provider = c.privacyProvider(c.config.ZDR, c.config.DataCollection)
-	}
 }
 
 func (c *Client) baseURL() string {
