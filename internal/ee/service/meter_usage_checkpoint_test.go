@@ -377,21 +377,16 @@ func TestUsageCheckpointReadsOnlyTheFinalizedHour(t *testing.T) {
 }
 
 // An eligible customer idle since usage rollup started is never active; a run still gives it its first checkpoint,
-// once. Customers not evaluated as eligible, or without a subscription, are left out.
+// once. Customers not evaluated as eligible are left out.
 func TestUsageCheckpointFirstCheckpointsIdleEligibleCustomers(t *testing.T) {
 	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
 	ctx := usageRollupCtx()
-	require.NoError(t, h.svc.CustomerRepo.Create(ctx, &customer.Customer{
-		ID: "cus_3", ExternalID: "cust_3", EnvironmentID: "env_1",
-		BaseModel: types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
-	}))
 	require.NoError(t, h.svc.CustomerRepo.SetUsageRollupEligible(ctx, "cus_1", true))
-	require.NoError(t, h.svc.CustomerRepo.SetUsageRollupEligible(ctx, "cus_3", true))
 	h.ingest(t, "cust_1", "e1", checkpointHour(5), 4)
 
 	result, err := h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
 	require.NoError(t, err)
-	require.Equal(t, map[string]int{"updated": 1}, result.Outcomes, "cus_1 only: cus_2 is not evaluated, cus_3 has no subscription")
+	require.Equal(t, map[string]int{"updated": 1}, result.Outcomes, "cus_1 only: cus_2 is not evaluated")
 	require.Equal(t, map[string]string{"m_sum": "4", "m_count": "1", "m_max": "4"}, h.totals(t, "cus_1", checkpointHour(7)),
 		"idle in [06:00, 07:00), still read from its period start")
 

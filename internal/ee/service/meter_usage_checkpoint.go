@@ -295,9 +295,7 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	return result, nil
 }
 
-// uncheckpointedCustomers returns the external IDs of up to firstCheckpointsPerRun eligible customers with an active
-// subscription and no watermark. A customer without a subscription is left out: it would get no watermark and be
-// picked again every run.
+// uncheckpointedCustomers returns the external IDs of up to firstCheckpointsPerRun eligible customers with no watermark.
 func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context) ([]string, error) {
 	filter := types.NewNoLimitCustomerFilter()
 	filter.UsageRollupEligible = lo.ToPtr(true)
@@ -319,21 +317,11 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context) ([
 		if err != nil {
 			return nil, err
 		}
-		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
-			QueryFilter:        types.NewNoLimitQueryFilter(),
-			CustomerIDs:        customerIDs,
-			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
-		})
-		if err != nil {
-			return nil, err
-		}
-
 		checkpointed := lo.SliceToMap(watermarks, func(w *meterusagecheckpoint.MeterUsageCheckpointWatermark) (string, bool) {
 			return w.CustomerID, true
 		})
-		subscribed := lo.SliceToMap(subs, func(sub *subscription.Subscription) (string, bool) { return sub.CustomerID, true })
 		for _, c := range page {
-			if !checkpointed[c.ID] && subscribed[c.ID] && len(externalIDs) < firstCheckpointsPerRun {
+			if !checkpointed[c.ID] && len(externalIDs) < firstCheckpointsPerRun {
 				externalIDs = append(externalIDs, c.ExternalID)
 			}
 		}
