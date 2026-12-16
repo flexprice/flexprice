@@ -832,3 +832,53 @@ func WebhookEventMandateSetupAttemptFailed() {}
 // @Success 200 {object} webhookDto.MandateWebhookPayload "Webhook payload"
 // @Router /webhook-events/mandate.setup_expired [post]
 func WebhookEventMandateSetupExpired() {}
+
+// WebhookEventMarketplaceConnectionAuthFailed godoc
+// @Summary marketplace.connection.auth_failed
+// @Description Fired when a marketplace connection fails to authenticate during a reporting run, for example an expired Azure client secret or an AWS role that can no longer be assumed. Carries connection_id and error. Doc-only for parsing.
+// @Tags Webhook Events
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.MarketplaceWebhookPayload "Webhook payload"
+// @Router /webhook-events/marketplace.connection.auth_failed [post]
+func WebhookEventMarketplaceConnectionAuthFailed() {}
+
+// WebhookEventMarketplaceUsageReportFailed godoc
+// @Summary marketplace.usage_report.failed
+// @Description Fired when the reporting cron fails to report a usage record to AWS, GCP or Azure Marketplace. Carries connection_id, subscription_id, agreement_id, usage_record, and error. Doc-only for parsing.
+// @Tags Webhook Events
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.MarketplaceWebhookPayload "Webhook payload"
+// @Router /webhook-events/marketplace.usage_report.failed [post]
+func WebhookEventMarketplaceUsageReportFailed() {}
+
+// WebhookEventMarketplaceUsageReportSucceeded godoc
+// @Summary marketplace.usage_report.succeeded
+// @Description Fired when AWS, GCP or Azure Marketplace accepts a usage record from the reporting cron. usage_record.syncs carries the marketplace's reporting id. Not fired when Azure's zero quantity is skipped. Doc-only for parsing.
+// @Tags Webhook Events
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.MarketplaceWebhookPayload "Webhook payload"
+// @Router /webhook-events/marketplace.usage_report.succeeded [post]
+func WebhookEventMarketplaceUsageReportSucceeded() {}
+
+// WebhookEventMarketplaceUsageFlushCompleted godoc
+// @Summary marketplace.usage_flush.completed
+// @Description Fired once a cancelled subscription's final usage has been reported. Delink the mapping or end the marketplace agreement only after this event. Doc-only for parsing.
+// @Tags Webhook Events
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.MarketplaceWebhookPayload "Webhook payload"
+// @Router /webhook-events/marketplace.usage_flush.completed [post]
+func WebhookEventMarketplaceUsageFlushCompleted() {}
+
+// WebhookEventMarketplaceUsageFlushFailed godoc
+// @Summary marketplace.usage_flush.failed
+// @Description Fired once the final usage flush for a cancelled subscription fails after its last retry. failed_usage_records lists every billable usage record still unreported after the last attempt, with each record's failure reason. Doc-only for parsing.
+// @Tags Webhook Events
+// @Accept json
+// @Produce json
+// @Success 200 {object} webhookDto.MarketplaceWebhookPayload "Webhook payload"
+// @Router /webhook-events/marketplace.usage_flush.failed [post]
+func WebhookEventMarketplaceUsageFlushFailed() {}

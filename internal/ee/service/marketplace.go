@@ -7,13 +7,18 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 )
 
 // MarketplaceService registers marketplace agreements, linking a Flexprice subscription, customer
-// and plan to their AWS identifiers.
+// and plan to their AWS identifiers, and publishes the marketplace reporting webhooks.
 type MarketplaceService interface {
 	RegisterAgreement(ctx context.Context, req dto.RegisterMarketplaceAgreementRequest) (*dto.RegisterMarketplaceAgreementResponse, error)
+
+	// PublishWebhook sends one marketplace event. Best effort: a failure is logged, never returned,
+	// because the report or flush it describes has already succeeded or failed on its own terms.
+	PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent)
 }
 
 type marketplaceService struct {
@@ -272,4 +277,26 @@ func (s *marketplaceService) createMappingIfAbsent(
 		return nil, err
 	}
 	return mapping, nil
+}
+
+func (s *marketplaceService) PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent) {
+	if s.WebhookPublisher == nil {
+		return
+	}
+
+	webhookEvent, err := types.NewWebhookEvent(eventName).
+		WithIdentityFromContext(ctx).
+		WithEntity(entityType, entityID).
+		WithPayload(event).
+		Build()
+	if err != nil {
+		s.Logger.Error(ctx, "failed to build marketplace webhook event",
+			"error", err, "event_name", eventName, "entity_id", entityID)
+		return
+	}
+
+	if err := s.WebhookPublisher.PublishWebhook(ctx, webhookEvent); err != nil {
+		s.Logger.Error(ctx, "failed to publish marketplace webhook event",
+			"error", err, "event_name", eventName, "event_id", webhookEvent.ID, "entity_id", entityID)
+	}
 }

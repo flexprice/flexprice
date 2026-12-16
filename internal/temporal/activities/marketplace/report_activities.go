@@ -2,6 +2,7 @@ package marketplace
 
 import (
 	"context"
+	"slices"
 
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/usagerecord"
@@ -133,7 +134,7 @@ func (a *ReportActivities) reportRecord(
 	if len(reportableConns) == 0 {
 		return // the subscription holds no agreement on any connected marketplace right now
 	}
-	reportedMarketplaces := a.reporter.reportRecordToMarketplaces(ctx, rec, reportableConns)
+	reportedMarketplaces, failures := a.reporter.reportRecordToMarketplaces(ctx, rec, reportableConns)
 
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
@@ -150,6 +151,18 @@ func (a *ReportActivities) reportRecord(
 			"tenant_id", tenantID, "environment_id", environmentID,
 			"subscription_id", rec.SubscriptionID, "usage_record_id", rec.ID, "error", err, "stage", "mark_synced")
 		rec.Synced = false
+	}
+
+	for _, marketplaceConn := range reportableConns {
+		marketplace := string(marketplaceConn.conn.ProviderType)
+		switch failure, failed := failures[marketplace]; {
+		case slices.Contains(reportedMarketplaces, marketplace):
+			a.reporter.publishUsageReportOutcome(ctx, types.WebhookEventMarketplaceUsageReportSucceeded, rec, marketplaceConn, nil)
+		case failed:
+			a.reporter.publishUsageReportOutcome(ctx, types.WebhookEventMarketplaceUsageReportFailed, rec, marketplaceConn, failure)
+		default:
+			// Already synced in an earlier run or skipped (e.g. Azure $0): no webhook.
+		}
 	}
 
 	// A record that reached every marketplace it has an agreement on but was skipped by all of them is not a

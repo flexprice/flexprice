@@ -3,6 +3,7 @@ package marketplace
 import (
 	"context"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -21,6 +22,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
 // marketplaceReportingCurrency is the currency all three marketplaces bill in; none offers
@@ -35,6 +37,7 @@ const marketplaceReportingCurrency = "usd"
 type MarketplaceReporter struct {
 	entityIntegrationMappingRepo entityintegrationmapping.Repository
 	encryptionService            security.EncryptionService
+	marketplaceService           service.MarketplaceService
 	awsClient                    awsmarketplace.Client
 	gcpClient                    gcpmarketplace.Client
 	azureClient                  azuremarketplace.Client
@@ -53,6 +56,7 @@ func NewMarketplaceReporter(
 	return &MarketplaceReporter{
 		entityIntegrationMappingRepo: params.EntityIntegrationMappingRepo,
 		encryptionService:            params.EncryptionService,
+		marketplaceService:           service.NewMarketplaceService(params),
 		awsClient:                    awsClient,
 		gcpClient:                    gcpClient,
 		azureClient:                  azureClient,
@@ -116,39 +120,44 @@ type marketplaceConnection struct {
 	azureMappings *azureConnectionMappings
 }
 
-// hasAgreementFor reports whether the subscription holds an agreement on this connection's
-// marketplace, which is what makes a usage record for it reportable here.
-//
-// An agreement reports through the connection it was registered under.
-func (marketplaceConn *marketplaceConnection) hasAgreementFor(subscriptionID string) bool {
+// agreementIDFor returns the subscription's marketplace agreement identifier on this connection,
+// or empty when it holds none.
+func (marketplaceConn *marketplaceConnection) agreementIDFor(subscriptionID string) string {
 	switch marketplaceConn.conn.ProviderType {
 	case types.SecretProviderAWSMarketplace:
-		return marketplaceConn.awsMappings != nil && marketplaceConn.awsMappings.licenseArnBySubscription[subscriptionID] != ""
+		if marketplaceConn.awsMappings != nil {
+			return marketplaceConn.awsMappings.licenseArnBySubscription[subscriptionID]
+		}
 	case types.SecretProviderGCPMarketplace:
-		return marketplaceConn.gcpMappings != nil && marketplaceConn.gcpMappings.usageReportingIDBySubscription[subscriptionID] != ""
+		if marketplaceConn.gcpMappings != nil {
+			return marketplaceConn.gcpMappings.usageReportingIDBySubscription[subscriptionID]
+		}
 	case types.SecretProviderAzureMarketplace:
-		return marketplaceConn.azureMappings != nil && marketplaceConn.azureMappings.resourceIDBySubscription[subscriptionID] != ""
+		if marketplaceConn.azureMappings != nil {
+			return marketplaceConn.azureMappings.resourceIDBySubscription[subscriptionID]
+		}
 	}
-	return false
+	return ""
 }
 
-// reportRecordToMarketplaces reports a record to every marketplace its subscription holds an
-// agreement on that does not already hold a sync entry, and marks it synced once all of them do.
-//
-// The record is updated in place but never persisted: the final flush record is reported before it
-// exists in the table, so storing the outcome is left to the caller.
-//
-// Returns the marketplaces that accepted the record on this call, for the caller to log; the entry
-// itself is on the record. Skips are excluded, since they are logged where the decision is made and
-// reporting one as accepted would claim something was sent when nothing was.
+// hasAgreementFor reports whether the subscription holds an agreement on this connection's
+// marketplace, which is what makes a usage record for it reportable here.
+func (marketplaceConn *marketplaceConnection) hasAgreementFor(subscriptionID string) bool {
+	return marketplaceConn.agreementIDFor(subscriptionID) != ""
+}
+
+// reportRecordToMarketplaces reports rec to every mapped marketplace without a sync entry and marks
+// rec.Synced once all of them have one, without persisting it. Returns accepted marketplaces and
+// per-marketplace failures; skips appear in neither.
 func (r *MarketplaceReporter) reportRecordToMarketplaces(
 	ctx context.Context,
 	rec *usagerecord.UsageRecord,
 	reportableConns []*marketplaceConnection,
-) (reportedMarketplaces []string) {
+) (reportedMarketplaces []string, failures map[string]*webhookDto.MarketplaceError) {
 	if rec.Syncs == nil {
 		rec.Syncs = map[string]types.UsageRecordSyncEntry{}
 	}
+	failures = map[string]*webhookDto.MarketplaceError{}
 
 	for _, marketplaceConn := range reportableConns {
 		marketplace := string(marketplaceConn.conn.ProviderType)
@@ -160,16 +169,17 @@ func (r *MarketplaceReporter) reportRecordToMarketplaces(
 
 		ctx := connection.WithOwner(ctx, marketplaceConn.conn)
 		var entry types.UsageRecordSyncEntry
-		var ok bool
+		var failure *webhookDto.MarketplaceError
 		switch marketplaceConn.conn.ProviderType {
 		case types.SecretProviderAWSMarketplace:
-			entry, ok = r.reportAWSRecord(ctx, rec, marketplaceConn)
+			entry, failure = r.reportAWSRecord(ctx, rec, marketplaceConn)
 		case types.SecretProviderGCPMarketplace:
-			entry, ok = r.reportGCPRecord(ctx, rec, marketplaceConn)
+			entry, failure = r.reportGCPRecord(ctx, rec, marketplaceConn)
 		case types.SecretProviderAzureMarketplace:
-			entry, ok = r.reportAzureRecord(ctx, rec, marketplaceConn)
+			entry, failure = r.reportAzureRecord(ctx, rec, marketplaceConn)
 		}
-		if !ok {
+		if failure != nil {
+			failures[marketplace] = failure
 			continue // already logged inside the provider method
 		}
 
@@ -190,7 +200,7 @@ func (r *MarketplaceReporter) reportRecordToMarketplaces(
 		}
 	}
 
-	return reportedMarketplaces
+	return reportedMarketplaces, failures
 }
 
 // prepareMarketplaceConnection authenticates one connection and loads its provider's entity mappings, returning
@@ -300,6 +310,7 @@ func (r *MarketplaceReporter) authAWSConnection(ctx context.Context, conn *conne
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID,
 			"region", region,
 			"error", err, "stage", "assume_role")
+		r.publishConnectionAuthFailed(ctx, conn, err)
 		return awssdk.Credentials{}, "", nil, err
 	}
 
@@ -308,7 +319,7 @@ func (r *MarketplaceReporter) authAWSConnection(ctx context.Context, conn *conne
 
 // reportAWSRecord reports a single usage record to AWS and returns the sync entry to persist on
 // success.
-func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerecord.UsageRecord, marketplaceConn *marketplaceConnection) (types.UsageRecordSyncEntry, bool) {
+func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerecord.UsageRecord, marketplaceConn *marketplaceConnection) (types.UsageRecordSyncEntry, *webhookDto.MarketplaceError) {
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 	mappings := marketplaceConn.awsMappings
@@ -321,7 +332,7 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing license_arn, customer_aws_account_id, or plan dimension mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError("missing license_arn, customer_aws_account_id, or plan dimension mapping")
 	}
 
 	// ProductCode is sent only for legacy products; for concurrent-agreements products the license
@@ -340,7 +351,7 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "amount", rec.Amount, "currency", rec.Currency, "quantity", quantity,
 			"error", "quantity out of the range aws accepts", "stage", "convert_quantity")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError("amount in cents is out of the range aws accepts")
 	}
 
 	res, err := r.awsClient.BatchMeterUsage(ctx, marketplaceConn.awsCreds, marketplaceConn.awsRegion, awsmarketplace.UsageRecordInput{
@@ -357,14 +368,14 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount,
 			"error", err, "stage", "batch_meter_usage")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newMarketplaceError(err)
 	}
 	if res == nil {
 		// AWS returned the record as unprocessed; leaving it unsynced retries it next run.
 		r.logger.Info(ctx, "marketplace usage report: aws did not process the usage record, will retry next run", "marketplace", string(marketplaceConn.conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount)
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError("aws returned the usage record as unprocessed")
 	}
 
 	// A present result is not the same as an accepted record — AWS's Status must be checked. Only
@@ -381,7 +392,7 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "customer_id", rec.CustomerID, "license_arn", licenseArn,
 			"dimension", plan.dimension, "amount", rec.Amount, "error", "customer_not_subscribed")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError(res.Status + ": the buyer has no active agreement for this product, or their aws account is suspended")
 	case awsmarketplace.StatusDuplicateRecord:
 		// NOT "AWS already has this exact record, safe to skip" — AWS has a DIFFERENT record for the
 		// same customer+dimension+timestamp already on file, and rejected this one. Retrying with the
@@ -390,13 +401,13 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "customer_id", rec.CustomerID, "license_arn", licenseArn,
 			"dimension", plan.dimension, "amount", rec.Amount, "period_end", rec.PeriodEnd, "error", "duplicate_record")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError(res.Status + ": aws already holds a different usage record for this customer, dimension and timestamp")
 	default:
 		r.logger.Error(ctx, "marketplace usage report: aws returned an unrecognized status, will retry next run", "marketplace", string(marketplaceConn.conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount,
 			"aws_status", res.Status, "error", "unrecognized_aws_status")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError(res.Status + ": aws returned an unrecognized status")
 	}
 
 	return types.UsageRecordSyncEntry{
@@ -404,7 +415,7 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 		ReportingID:  res.MeteringRecordID,
 		SyncedAt:     clock.Now(),
 		ConnectionID: marketplaceConn.conn.ID,
-	}, true
+	}, nil
 }
 
 // loadAWSMappings indexes the connection's subscription, customer and plan mappings.
@@ -499,6 +510,7 @@ func (r *MarketplaceReporter) authGCPConnection(ctx context.Context, conn *conne
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to establish the gcp workload identity session", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "wif_session")
+		r.publishConnectionAuthFailed(ctx, conn, err)
 		return nil, nil, err
 	}
 
@@ -507,7 +519,7 @@ func (r *MarketplaceReporter) authGCPConnection(ctx context.Context, conn *conne
 
 // reportGCPRecord reports a single usage record to GCP and returns the sync entry to persist on
 // success.
-func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerecord.UsageRecord, marketplaceConn *marketplaceConnection) (types.UsageRecordSyncEntry, bool) {
+func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerecord.UsageRecord, marketplaceConn *marketplaceConnection) (types.UsageRecordSyncEntry, *webhookDto.MarketplaceError) {
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 	mappings := marketplaceConn.gcpMappings
@@ -519,7 +531,7 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing usage_reporting_id or plan service_name/metric_name mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError("missing usage_reporting_id or plan service_name/metric_name mapping")
 	}
 
 	if err := plan.metricValueType.Validate(); err != nil {
@@ -527,7 +539,7 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"metric_value_type", plan.metricValueType, "error", err, "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newMarketplaceError(err)
 	}
 
 	// Only called for USD records (see isEligibleForReport). Always a whole number of cents, sent as
@@ -550,7 +562,7 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 		r.logger.Error(ctx, "marketplace usage report: gcp services report call failed", "marketplace", string(marketplaceConn.conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "error", err, "stage", "services_report")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newMarketplaceError(err)
 	}
 
 	// HTTP 200 is not the same as accepted — reportErrors must be checked. Common codes:
@@ -560,7 +572,7 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "error", "rejected_by_gcp", "error_code", reportResult.ErrorCode,
 			"error_message", reportResult.ErrorMessage)
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError(strconv.FormatInt(reportResult.ErrorCode, 10) + ": " + reportResult.ErrorMessage)
 	}
 
 	// GCP returns no per-record receipt; the operationId echoed back (== rec.ID) becomes this
@@ -570,7 +582,7 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 		ReportingID:  reportResult.OperationID,
 		SyncedAt:     clock.Now(),
 		ConnectionID: marketplaceConn.conn.ID,
-	}, true
+	}, nil
 }
 
 // loadGCPMappings indexes the connection's subscription and plan mappings.
@@ -667,6 +679,7 @@ func (r *MarketplaceReporter) authAzureConnection(ctx context.Context, conn *con
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to obtain an azure access token", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "get_token")
+		r.publishConnectionAuthFailed(ctx, conn, err)
 		return azuremarketplace.Token{}, nil, err
 	}
 
@@ -677,7 +690,7 @@ func (r *MarketplaceReporter) authAzureConnection(ctx context.Context, conn *con
 // success. A row whose reportable quantity is zero cents is never sent — Azure treats a quantity
 // of zero as invalid — and instead resolves this connection with Skipped=true, so a record is not
 // permanently blocked from reaching synced=true just because Azure cannot accept a zero quantity.
-func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usagerecord.UsageRecord, marketplaceConn *marketplaceConnection) (types.UsageRecordSyncEntry, bool) {
+func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usagerecord.UsageRecord, marketplaceConn *marketplaceConnection) (types.UsageRecordSyncEntry, *webhookDto.MarketplaceError) {
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 	mappings := marketplaceConn.azureMappings
@@ -689,7 +702,7 @@ func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usager
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing resource_id or plan plan_id/dimension mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newRejectionError("missing resource_id or plan plan_id/dimension mapping")
 	}
 
 	// Only called for USD records (see isEligibleForReport). Azure's quantity is a double, but is
@@ -709,7 +722,7 @@ func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usager
 			ConnectionID: marketplaceConn.conn.ID,
 			Skipped:      true,
 			SkipReason:   types.SkipReasonZeroAmountNotSupported,
-		}, true
+		}, nil
 	}
 
 	res, err := r.azureClient.ReportUsageEvent(ctx, marketplaceConn.azureToken, azuremarketplace.UsageEventInput{
@@ -731,7 +744,7 @@ func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usager
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "resource_id", resourceID, "dimension", plan.dimension, "amount", rec.Amount,
 			"error", err, "stage", "usage_event")
-		return types.UsageRecordSyncEntry{}, false
+		return types.UsageRecordSyncEntry{}, newMarketplaceError(err)
 	}
 
 	return types.UsageRecordSyncEntry{
@@ -739,7 +752,7 @@ func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usager
 		ReportingID:  res.UsageEventID,
 		SyncedAt:     clock.Now(),
 		ConnectionID: marketplaceConn.conn.ID,
-	}, true
+	}, nil
 }
 
 // loadAzureMappings indexes the connection's subscription and plan mappings.

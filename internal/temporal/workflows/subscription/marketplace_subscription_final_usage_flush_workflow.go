@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"errors"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/temporal/models"
@@ -13,6 +14,7 @@ const (
 	WorkflowMarketplaceSubscriptionFinalUsageFlush = "MarketplaceSubscriptionFinalUsageFlushWorkflow"
 	// Activity name - must match the registered method name
 	ActivityMarketplaceSubscriptionFinalUsageFlush = "MarketplaceSubscriptionFinalUsageFlushActivity"
+	ActivityPublishMarketplaceFlushWebhook         = "PublishMarketplaceFlushWebhookActivity"
 )
 
 // MarketplaceSubscriptionFinalUsageFlushWorkflow reports a cancelled subscription's outstanding
@@ -38,12 +40,14 @@ func MarketplaceSubscriptionFinalUsageFlushWorkflow(
 	ctx = workflow.WithActivityOptions(ctx, ao)
 
 	var result models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult
-	if err := workflow.ExecuteActivity(ctx, ActivityMarketplaceSubscriptionFinalUsageFlush, models.MarketplaceSubscriptionFinalUsageFlushActivityInput{
+	err := workflow.ExecuteActivity(ctx, ActivityMarketplaceSubscriptionFinalUsageFlush, models.MarketplaceSubscriptionFinalUsageFlushActivityInput{
 		SubscriptionID: input.SubscriptionID,
 		CancelAt:       input.CancelAt,
 		TenantID:       input.TenantID,
 		EnvironmentID:  input.EnvironmentID,
-	}).Get(ctx, &result); err != nil {
+	}).Get(ctx, &result)
+	publishMarketplaceFlushOutcome(ctx, input, result, err)
+	if err != nil {
 		log.Error("MarketplaceSubscriptionFinalUsageFlushWorkflow activity failed",
 			"subscription_id", input.SubscriptionID, "error", err)
 		return nil, err
@@ -55,4 +59,48 @@ func MarketplaceSubscriptionFinalUsageFlushWorkflow(
 		"records_succeeded", result.RecordsSucceeded,
 		"records_skipped", result.RecordsSkipped)
 	return &result, nil
+}
+
+// publishMarketplaceFlushOutcome reports the flush's outcome once, after every retry is spent; it
+// never fails the workflow. A failed attempt carries its result as error details, so a failure still
+// reports every record the last attempt could not send.
+func publishMarketplaceFlushOutcome(
+	ctx workflow.Context,
+	input models.MarketplaceSubscriptionFinalUsageFlushWorkflowInput,
+	result models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult,
+	flushErr error,
+) {
+	webhookInput := models.MarketplaceFlushWebhookInput{
+		TenantID:       input.TenantID,
+		EnvironmentID:  input.EnvironmentID,
+		SubscriptionID: input.SubscriptionID,
+		CancelAt:       input.CancelAt,
+		Result:         result,
+	}
+	if temporal.IsCanceledError(flushErr) {
+		return
+	}
+	var appErr *temporal.ApplicationError
+	if errors.As(flushErr, &appErr) {
+		webhookInput.Error = appErr.Message()
+	} else if flushErr != nil {
+		webhookInput.Error = flushErr.Error()
+	}
+	if appErr != nil && appErr.HasDetails() {
+		if err := appErr.Details(&webhookInput.Result); err != nil {
+			workflow.GetLogger(ctx).Error("failed to read the marketplace flush result from its error",
+				"error", err, "subscription_id", input.SubscriptionID)
+		}
+	}
+
+	ctx, _ = workflow.NewDisconnectedContext(ctx)
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
+	})
+
+	if err := workflow.ExecuteActivity(ctx, ActivityPublishMarketplaceFlushWebhook, webhookInput).Get(ctx, nil); err != nil {
+		workflow.GetLogger(ctx).Error("failed to publish marketplace flush webhook",
+			"error", err, "subscription_id", input.SubscriptionID)
+	}
 }

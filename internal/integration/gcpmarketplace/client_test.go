@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/assert"
@@ -93,6 +94,39 @@ func TestAwsSecurityCredentials_ConfigValidation(t *testing.T) {
 
 			_, err := c.AwsSecurityCredentials(context.Background(), externalaccount.SupplierOptions{})
 			require.Error(t, err)
+		})
+	}
+}
+
+func TestWifSession_PlatformCredentialFailureStaysSystem(t *testing.T) {
+	wifConfig := `{"type":"external_account","audience":"//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/p/providers/aws","service_account_impersonation_url":"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/sa@p.iam.gserviceaccount.com:generateAccessToken"}`
+
+	tests := []struct {
+		name    string
+		awsCfg  config.AWSMarketplaceConfig
+		roleArn string
+	}{
+		{
+			name:    "flexprice aws credentials missing",
+			awsCfg:  config.AWSMarketplaceConfig{},
+			roleArn: "arn:aws:iam::123456789012:role/flexprice-gcp-metering",
+		},
+		{
+			name: "flexprice gcp metering role missing",
+			awsCfg: config.AWSMarketplaceConfig{
+				Region:           "us-east-1",
+				CredentialSource: config.CredentialSourceAmbient,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &client{awsCfg: tt.awsCfg, roleArn: tt.roleArn, region: tt.awsCfg.Region, logger: logger.NewNoopLogger()}
+
+			_, err := c.WifSession(context.Background(), wifConfig)
+			require.Error(t, err)
+			assert.True(t, ierr.IsSystem(err), "a platform credential failure must not read as the tenant's: %v", err)
 		})
 	}
 }

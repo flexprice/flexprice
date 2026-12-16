@@ -238,6 +238,12 @@ func (c *client) WifSession(ctx context.Context, credentialsJSON string) (*servi
 			Mark(ierr.ErrValidation)
 	}
 
+	// Flexprice's own AWS identity is checked first: the token exchange below would flatten its
+	// failure into the tenant's error, and callers must tell the two apart (ErrSystem vs the tenant's).
+	if _, err := c.AwsSecurityCredentials(ctx, externalaccount.SupplierOptions{}); err != nil {
+		return nil, err
+	}
+
 	// Force the AWS -> GCP federated token -> service-account impersonation exchange now, so a
 	// misconfigured pool/provider/binding fails here with GCP's own error rather than later at
 	// report time.
