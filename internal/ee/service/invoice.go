@@ -647,6 +647,17 @@ func subscriptionReferencePoint(reason types.InvoiceBillingReason) types.Invoice
 	}
 }
 
+// zeroTrialStartInvoiceRequest strips instalments and zeroes amounts on trial-start preview invoices.
+func zeroTrialStartInvoiceRequest(reason types.InvoiceBillingReason, req *dto.CreateInvoiceRequest) {
+	if reason != types.InvoiceBillingReasonSubscriptionTrialStart {
+		return
+	}
+	req.LineItems = lo.Filter(req.LineItems, func(item dto.CreateInvoiceLineItemRequest, _ int) bool {
+		return item.BillingInstalmentID == nil
+	})
+	req.ZeroOutAmounts()
+}
+
 // ComputeInvoice computes a draft (or previously-skipped) invoice: computes line items (subscription),
 // applies credits/coupons/taxes, or marks SKIPPED if zero-dollar. Re-runnable on draft and skipped invoices.
 // Invoice number is NOT assigned here — it is assigned during FinalizeInvoice.
@@ -758,12 +769,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		// Trial start invoices preview the first period's charges at $0. Amounts are
 		// computed normally so line item structure is accurate, then forced to zero.
 		// Instalments wait for the first invoice after the trial, so they are dropped.
-		if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionTrialStart {
-			subInvReq.LineItems = lo.Filter(subInvReq.LineItems, func(item dto.CreateInvoiceLineItemRequest, _ int) bool {
-				return item.BillingInstalmentID == nil
-			})
-			subInvReq.ZeroOutAmounts()
-		}
+		zeroTrialStartInvoiceRequest(types.InvoiceBillingReason(inv.BillingReason), subInvReq)
 		computeReq := subInvReq.ToComputeRequest()
 		applyReq = &computeReq
 		applyReq.OpeningInvoiceAdjustmentAmount = params.OpeningInvoiceAdjustmentAmount
@@ -4943,6 +4949,7 @@ func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, fi
 		if err != nil {
 			return err
 		}
+		zeroTrialStartInvoiceRequest(types.InvoiceBillingReason(inv.BillingReason), newInvoiceReq)
 
 		// STEP 3: Update invoice totals, metadata, and customer ID
 		// Use invoicing customer ID from the new invoice request (which uses sub.GetInvoicingCustomerID())
@@ -5073,6 +5080,19 @@ func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dt
 			Mark(ierr.ErrValidation)
 	}
 
+	billingReason := types.InvoiceBillingReason(inv.BillingReason)
+	if billingReason == types.InvoiceBillingReasonSubscriptionPaused {
+		return nil, ierr.NewError("paused subscription invoice cannot be recalculated").
+			WithHint("Paused periods do not generate billable charges").
+			Mark(ierr.ErrValidation)
+	}
+	// Legacy or manually-created invoices may store a non-enum billing_reason;
+	// clear it so CreateSubscriptionInvoice defaults to SUBSCRIPTION_CYCLE instead
+	// of failing validation after VoidInvoice commits.
+	if billingReason != "" && billingReason.Validate() != nil {
+		billingReason = ""
+	}
+
 	// Fetch subscription with current line items (same as subscription billing flow).
 	sub, _, err := s.SubRepo.GetWithLineItems(ctx, *inv.SubscriptionID)
 	if err != nil {
@@ -5099,7 +5119,6 @@ func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dt
 		sub.GatewayPaymentMethodID,
 	).NormalizePaymentParameters()
 
-	billingReason := types.InvoiceBillingReason(inv.BillingReason)
 	newInv, _, err := s.CreateSubscriptionInvoice(ctx, &dto.CreateSubscriptionInvoiceRequest{
 		SubscriptionID: *inv.SubscriptionID,
 		PeriodStart:    *inv.PeriodStart,

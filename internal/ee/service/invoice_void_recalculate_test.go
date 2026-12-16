@@ -1154,8 +1154,8 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculate_PreservesBillingReasonAndA
 		sub.CurrentPeriodEnd = nov2
 		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
 		for _, li := range sub.LineItems {
-			li.StartDate = oct2
-			s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(s.GetContext(), li))
+			updated := subscription.NewSubscriptionLineItemBuilder(li).WithStartDate(oct2).Build()
+			s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(s.GetContext(), updated))
 		}
 		return sub
 	}
@@ -1186,6 +1186,13 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculate_PreservesBillingReasonAndA
 		{
 			name:              "subscription_cycle recalculates next-period advance charges",
 			billingReason:     types.InvoiceBillingReasonSubscriptionCycle,
+			wantLineStart:     nov2,
+			wantLineEnd:       dec2,
+			wantBillingReason: types.InvoiceBillingReasonSubscriptionCycle,
+		},
+		{
+			name:              "custom non-enum billing reason falls back to subscription_cycle",
+			billingReason:     types.InvoiceBillingReason("custom_legacy_reason"),
 			wantLineStart:     nov2,
 			wantLineEnd:       dec2,
 			wantBillingReason: types.InvoiceBillingReasonSubscriptionCycle,
@@ -1263,4 +1270,76 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculate_PreservesBillingReasonAndA
 			s.Equal(tt.wantLineEnd, lo.FromPtr(recalc.LineItems[0].PeriodEnd))
 		})
 	}
+}
+
+func (s *InvoiceVoidRecalculateSuite) TestRecalculate_EdgeCases() {
+	oct2 := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
+	nov2 := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+
+	s.Run("v1 rejects paused invoice without voiding it", func() {
+		s.BaseServiceTestSuite.ClearStores()
+		s.setupTestData()
+
+		paused := &invoice.Invoice{
+			ID:             "inv_paused_recalc",
+			CustomerID:     s.testData.customer.ID,
+			SubscriptionID: lo.ToPtr(s.testData.subscription.ID),
+			InvoiceType:    types.InvoiceTypeSubscription,
+			InvoiceStatus:  types.InvoiceStatusFinalized,
+			PaymentStatus:  types.PaymentStatusSucceeded,
+			BillingReason:  string(types.InvoiceBillingReasonSubscriptionPaused),
+			Currency:       "usd",
+			PeriodStart:    &oct2,
+			PeriodEnd:      &nov2,
+			BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
+		}
+		s.Require().NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), paused))
+
+		_, err := s.service.RecalculateInvoice(s.GetContext(), paused.ID)
+		s.Require().Error(err)
+		s.Contains(err.Error(), "paused")
+
+		stored, getErr := s.invoiceRepo.Get(s.GetContext(), paused.ID)
+		s.Require().NoError(getErr)
+		s.Equal(types.InvoiceStatusFinalized, stored.InvoiceStatus, "paused invoice must not be voided on rejection")
+	})
+
+	s.Run("v2 keeps trial-start draft at zero", func() {
+		s.BaseServiceTestSuite.ClearStores()
+		s.setupTestData()
+		sub, _, err := s.GetStores().SubscriptionRepo.GetWithLineItems(s.GetContext(), s.testData.subscription.ID)
+		s.Require().NoError(err)
+		sub.StartDate = oct2
+		sub.BillingAnchor = oct2
+		sub.CurrentPeriodStart = oct2
+		sub.CurrentPeriodEnd = nov2
+		s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
+		for _, li := range sub.LineItems {
+			updated := subscription.NewSubscriptionLineItemBuilder(li).WithStartDate(oct2).Build()
+			s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(s.GetContext(), updated))
+		}
+
+		trialDraft := &invoice.Invoice{
+			ID:             "inv_trial_start_v2",
+			CustomerID:     s.testData.customer.ID,
+			SubscriptionID: lo.ToPtr(sub.ID),
+			InvoiceType:    types.InvoiceTypeSubscription,
+			InvoiceStatus:  types.InvoiceStatusDraft,
+			PaymentStatus:  types.PaymentStatusPending,
+			BillingReason:  string(types.InvoiceBillingReasonSubscriptionTrialStart),
+			Currency:       "usd",
+			PeriodStart:    &oct2,
+			PeriodEnd:      &nov2,
+			BaseModel:      types.GetDefaultBaseModel(s.GetContext()),
+		}
+		s.Require().NoError(s.invoiceRepo.CreateWithLineItems(s.GetContext(), trialDraft))
+
+		recalc, err := s.service.RecalculateInvoiceV2(s.GetContext(), trialDraft.ID, false)
+		s.Require().NoError(err)
+		s.Require().NotNil(recalc)
+		s.True(recalc.AmountDue.IsZero(), "trial-start draft must remain $0 after recalculation, got %s", recalc.AmountDue)
+		s.True(recalc.Total.IsZero())
+		s.Require().Len(recalc.LineItems, 1)
+		s.True(recalc.LineItems[0].Amount.IsZero())
+	})
 }
