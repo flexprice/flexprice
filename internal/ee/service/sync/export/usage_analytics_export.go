@@ -173,18 +173,14 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 
 	recordCount := 0
 	failedCount := 0
+	var refs []customer.Ref
 	var verifyScope bool
 	for _, c := range customers {
 		_, hasTrueUp := selection.commitmentCustomers[c.ID]
 		verifyScope = verifyScope || hasTrueUp
-		// A filtered selection already snapshots every eligible customer, including children.
-		if hasTrueUp && selection.refsByID == nil {
-			selection.refs = append(selection.refs, customer.Ref{
-				ID:         c.ID,
-				ExternalID: c.ExternalID,
-				UpdatedAt:  c.UpdatedAt.UTC(),
-				Status:     c.Status,
-			})
+		var owner *customer.Ref
+		if hasTrueUp {
+			owner = &customer.Ref{ID: c.ID, ExternalID: c.ExternalID, UpdatedAt: c.UpdatedAt.UTC(), Status: c.Status}
 		}
 
 		analyticsCtx := ctx
@@ -192,14 +188,14 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			analyticsCtx = writerCtx
 		}
 		response, err := e.usageAnalyticsGetter.GetDetailedAnalytics(analyticsCtx, &events.MeterUsageDetailedAnalyticsParams{
-			TenantID:                       types.GetTenantID(ctx),
-			EnvironmentID:                  types.GetEnvironmentID(ctx),
-			IncludeInheritedUsageForTrueUp: hasTrueUp,
-			ExportCustomers:                selection.refsByID,
-			ExternalCustomerID:             c.ExternalID,
-			CustomerID:                     c.ID,
-			StartTime:                      request.StartTime,
-			EndTime:                        request.EndTime,
+			TenantID:              types.GetTenantID(ctx),
+			EnvironmentID:         types.GetEnvironmentID(ctx),
+			ExportCommitmentOwner: owner,
+			ExportCustomers:       selection.refsByID,
+			ExternalCustomerID:    c.ExternalID,
+			CustomerID:            c.ID,
+			StartTime:             request.StartTime,
+			EndTime:               request.EndTime,
 			// No "source": fanning by source applied the line item's
 			// commitment once per row, multi-counting the true-up.
 			GroupBy: []string{"feature_id"}, // TODO: remove feature_id from group by, we groupBy meter_id by default
@@ -216,6 +212,12 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 				"external_id", c.ExternalID,
 				"error", err)
 			continue
+		}
+
+		if selection.refsByID != nil && (hasTrueUp || len(response.Items) > 0) {
+			refs = append(refs, selection.refsByID[c.ID])
+		} else if owner != nil {
+			refs = append(refs, *owner)
 		}
 
 		for _, item := range response.Items {
@@ -259,7 +261,7 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	}
 
 	if verifyScope {
-		if err := VerifyCustomerRefs(ctx, e.customerRepo, selection.refs, request.SourceConfig.GetCustomerFilter()); err != nil {
+		if err := VerifyCustomerRefs(ctx, e.customerRepo, refs, request.SourceConfig.GetCustomerFilter()); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -313,7 +315,6 @@ func VerifyCustomerRefs(ctx context.Context, repo customer.Repository, refs []cu
 }
 
 type usageExportSelection struct {
-	refs                []customer.Ref
 	customers           []*customer.Customer
 	commitmentCustomers map[string]struct{}
 	refsByID            map[string]customer.Ref
@@ -347,7 +348,6 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 	trueUpCustomerIDs := lo.Union(lineItemCustomerIDs, commitmentCustomerIDs)
 
 	if scoped {
-		selection.refs = refs
 		withEvents := lo.Keyify(externalCustomerIDs)
 		withTrueUp := lo.Keyify(trueUpCustomerIDs)
 		var ids []string

@@ -43,7 +43,7 @@ func (s *meterUsageService) preparePeriodCharges(
 		}
 	}
 
-	if params.IncludeInheritedUsageForTrueUp || params.ExportCustomers != nil {
+	if params.ExportCommitmentOwner != nil || params.ExportCustomers != nil {
 		// Split terms and windowed prices can trigger another read inside the loader.
 		loader.cachedExternalIDs = usage.ExternalCustomerIDs
 		loader.inheritedWindows = inherited
@@ -157,7 +157,7 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 	end time.Time,
 	periods []types.Period,
 ) ([]events.InheritedUsageWindow, []customer.Ref, error) {
-	if !params.IncludeInheritedUsageForTrueUp || usage.Subscription.SubscriptionType != types.SubscriptionTypeParent {
+	if params.ExportCommitmentOwner == nil || usage.Subscription.SubscriptionType != types.SubscriptionTypeParent {
 		return nil, nil, nil
 	}
 	// Only a single matching period can use the export's event counts to skip family discovery.
@@ -209,6 +209,9 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 		if ref.ExternalID == "" {
 			continue
 		}
+		if params.ExportCustomers != nil {
+			family = append(family, ref)
+		}
 		for _, term := range periods {
 			window := byTerm[term]
 			window.TimeRange = term
@@ -246,4 +249,35 @@ func (s *meterUsageService) inheritedCustomers(ctx context.Context, ids []string
 			Mark(ierr.ErrInvalidOperation)
 	}
 	return family, nil
+}
+
+// A retained SUM can include events from a previous owner of the external ID.
+// Check the history actually read, grouping meters that share a cutoff.
+func (s *meterUsageService) verifyRunningOwner(ctx context.Context, owner *customer.Ref, usage *SubscriptionMeterUsage) error {
+	if owner.ID != usage.Subscription.CustomerID || owner.ExternalID == "" || len(usage.ExternalCustomerIDs) != 1 || usage.ExternalCustomerIDs[0] != owner.ExternalID {
+		return ierr.NewError("running balance owner changed during export").WithHint("Retry the export with the current customer ID.").Mark(ierr.ErrInvalidOperation)
+	}
+
+	byEnd := make(map[time.Time][]string)
+	for id, end := range usage.runningReadEnds {
+		byEnd[end] = append(byEnd[end], id)
+	}
+	for end, ids := range byEnd {
+		earliest, err := s.repo.GetEarliestUsageTimestamp(ctx, &events.MeterUsageQueryParams{
+			TenantID:           types.GetTenantID(ctx),
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+			ExternalCustomerID: owner.ExternalID,
+			MeterIDs:           ids,
+			EndTime:            end,
+		})
+		if err != nil {
+			return err
+		}
+		if earliest != nil && (owner.Status != types.StatusPublished || earliest.Before(owner.UpdatedAt)) {
+			return ierr.NewError("uncertain running balance ownership").
+				WithHint("Cannot verify the parent's external ID for historical usage in its running balance.").
+				Mark(ierr.ErrInvalidOperation)
+		}
+	}
+	return nil
 }

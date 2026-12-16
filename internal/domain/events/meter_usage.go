@@ -120,7 +120,7 @@ type MeterUsageDetailedAnalyticsParams struct {
 	// "price", "meter", "feature", "subscription_line_item", "plan", "addon", "source", "instalments".
 	Expand []string
 	// An idle parent's export shows only the true-up left after its inherited customers' usage.
-	IncludeInheritedUsageForTrueUp bool
+	ExportCommitmentOwner *customer.Ref
 	// ExportCustomers holds the saved customer selection by internal ID. Nil means unfiltered.
 	ExportCustomers map[string]customer.Ref
 	// IncludeChildren mirrors dto.GetUsageAnalyticsRequest.IncludeChildren.

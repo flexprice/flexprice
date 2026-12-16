@@ -255,6 +255,7 @@ type LineItemMeterUsage struct {
 // SubscriptionMeterUsage holds all meter usage for a single subscription,
 // including the resolved lookup maps needed by downstream consumers.
 type SubscriptionMeterUsage struct {
+	runningReadEnds     map[string]time.Time
 	inheritedWindows    []events.InheritedUsageWindow
 	Subscription        *subscription.Subscription
 	ExternalCustomerIDs []string
@@ -3553,6 +3554,10 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		return nil, err
 	}
 
+	if params.ExportCommitmentOwner != nil && sub.SubscriptionType == types.SubscriptionTypeParent {
+		usage.runningReadEnds = make(map[string]time.Time)
+	}
+
 	inherited, family, err := s.inheritedTrueUpWindows(ctx, usage, params, end, periods)
 	if err != nil {
 		return nil, err
@@ -3633,6 +3638,11 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		}
 	}
 
+	if len(usage.runningReadEnds) > 0 {
+		if err := s.verifyRunningOwner(ctx, params.ExportCommitmentOwner, usage); err != nil {
+			return nil, err
+		}
+	}
 	return byLine, nil
 }
 
@@ -3648,6 +3658,10 @@ func (s *meterUsageService) applyRunningTotals(
 		charge := charges[item.ID]
 		if charge == nil || charge.BucketedUsageResult != nil || !keepsRunningAggregate(usage.MeterMap[item.MeterID]) {
 			continue
+		}
+
+		if usage.runningReadEnds != nil {
+			usage.runningReadEnds[item.MeterID] = maxTime(usage.runningReadEnds[item.MeterID], item.GetPeriodEnd(end))
 		}
 
 		if len(usage.inheritedWindows) > 0 {

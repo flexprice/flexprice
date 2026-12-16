@@ -5550,6 +5550,7 @@ func (r changingExportCustomers) ListRefsByFilter(ctx context.Context, filter *t
 }
 
 func (s *MeterUsageServiceSuite) TestUsageExport_InheritedBucketOwnership() {
+	s.WithEnvironment("env_test")
 	ctx := s.GetContext()
 	stores := s.GetStores()
 	start := januaryNoon(5)
@@ -5592,14 +5593,14 @@ func (s *MeterUsageServiceSuite) TestUsageExport_InheritedBucketOwnership() {
 			s.Require().NoError(stores.MeterRepo.(*testutil.InMemoryMeterStore).Update(ctx, m.ID, &m))
 			s.insertMeterUsage(ctx, m.ID, child.ExternalID, start.Add(-10*time.Hour), 1)
 			resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-				TenantID:                       types.GetTenantID(ctx),
-				EnvironmentID:                  types.GetEnvironmentID(ctx),
-				ExternalCustomerID:             fx.parentCust.ExternalID,
-				CustomerID:                     fx.parentCust.ID,
-				IncludeInheritedUsageForTrueUp: true,
-				StartTime:                      from,
-				EndTime:                        januaryNoon(6).Add(-12 * time.Hour),
-				GroupBy:                        []string{"feature_id"},
+				TenantID:              types.GetTenantID(ctx),
+				EnvironmentID:         types.GetEnvironmentID(ctx),
+				ExternalCustomerID:    fx.parentCust.ExternalID,
+				CustomerID:            fx.parentCust.ID,
+				ExportCommitmentOwner: &customer.Ref{ID: fx.parentCust.ID, ExternalID: fx.parentCust.ExternalID, UpdatedAt: fx.parentCust.UpdatedAt, Status: fx.parentCust.Status},
+				StartTime:             from,
+				EndTime:               januaryNoon(6).Add(-12 * time.Hour),
+				GroupBy:               []string{"feature_id"},
 			})
 			if tc.wantError {
 				s.True(ierr.IsInvalidOperation(err), "expected uncertain ownership, got %v", err)
@@ -5707,6 +5708,7 @@ func (r limitedFamilyCustomers) ListRefsByFilter(ctx context.Context, f *types.C
 }
 
 func (s *MeterUsageServiceSuite) TestUsageExport_ParentActivityByPeriod() {
+	s.WithEnvironment("env_test")
 	ctx := s.GetContext()
 	stores := s.GetStores()
 	fx := s.newParentChildScopeFixture("periods")
@@ -5739,14 +5741,14 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentActivityByPeriod() {
 				s.Require().NoError(stores.MeterRepo.(*testutil.InMemoryMeterStore).Update(ctx, m.ID, &m))
 			}
 			resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
-				TenantID:                       types.GetTenantID(ctx),
-				EnvironmentID:                  types.GetEnvironmentID(ctx),
-				ExternalCustomerID:             fx.parentCust.ExternalID,
-				CustomerID:                     fx.parentCust.ID,
-				IncludeInheritedUsageForTrueUp: true,
-				StartTime:                      tc.start,
-				EndTime:                        end,
-				GroupBy:                        []string{"feature_id"},
+				TenantID:              types.GetTenantID(ctx),
+				EnvironmentID:         types.GetEnvironmentID(ctx),
+				ExternalCustomerID:    fx.parentCust.ExternalID,
+				CustomerID:            fx.parentCust.ID,
+				ExportCommitmentOwner: &customer.Ref{ID: fx.parentCust.ID, ExternalID: fx.parentCust.ExternalID, UpdatedAt: fx.parentCust.UpdatedAt, Status: fx.parentCust.Status},
+				StartTime:             tc.start,
+				EndTime:               end,
+				GroupBy:               []string{"feature_id"},
 			})
 			s.Require().NoError(err)
 			s.True(resp.TotalCost.Equal(dec(tc.want)), "cost %s, want %s", resp.TotalCost, tc.want)
@@ -5755,6 +5757,7 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentActivityByPeriod() {
 }
 
 func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
+	s.WithEnvironment("env_test")
 	ctx := s.GetContext()
 	stores := s.GetStores()
 	fx := s.newParentChildScopeFixture("export")
