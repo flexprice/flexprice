@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@flexprice/mcp-server?label=npm)](https://www.npmjs.com/package/@flexprice/mcp-server)
 [![Docs](https://img.shields.io/badge/docs-docs.flexprice.io-informational)](https://docs.flexprice.io/docs/connect/mcp-server)
 
-Connect AI assistants to [Flexprice](https://flexprice.io), the billing and monetization platform for AI-native and SaaS companies. This [Model Context Protocol](https://modelcontextprotocol.io) server turns the Flexprice API into tools, so Claude, Cursor, VS Code and other MCP clients can look up customers, manage plans and subscriptions, read invoices and send usage events for you.
+Connect AI assistants to [Flexprice](https://flexprice.io), the billing and monetization platform for AI-native and SaaS companies. This [Model Context Protocol](https://modelcontextprotocol.io) server turns the Flexprice API into tools, so Claude, Cursor, VS Code and other MCP clients can look up customers, set up features, plans and prices, manage subscriptions, wallets and invoices, and send usage events for you.
 
 The [Flexprice docs](https://docs.flexprice.io/docs/connect/mcp-server) have the full guide: setup for every client, API keys, working in more than one environment, and troubleshooting.
 
@@ -13,8 +13,10 @@ Flexprice hosts the server. Add the URL for the region your account was created 
 
 | Region | Dashboard | MCP server URL |
 | --- | --- | --- |
-| US | [us.flexprice.io](https://us.flexprice.io) | `https://mcp.us.flexprice.io/mcp` |
-| India | [admin.flexprice.io](https://admin.flexprice.io) | `https://mcp.in.flexprice.io/mcp` |
+| US | [us.app.flexprice.io](https://us.app.flexprice.io) | `https://mcp.us.flexprice.io/mcp` |
+| India | [in.app.flexprice.io](https://in.app.flexprice.io) | `https://mcp.in.flexprice.io/mcp` |
+
+There is no hosted server for Canada accounts yet. [Run the server locally](#run-the-server-locally) instead.
 
 In Claude Code:
 
@@ -42,9 +44,23 @@ In Cursor and most other clients that take a URL:
 
 For VS Code, Claude Desktop, Windsurf and other clients, or to connect with an API key, see the [docs](https://docs.flexprice.io/docs/connect/mcp-server).
 
+## Tools
+
+Most tools are named after a Flexprice API operation, for example `get-customer`, `query-invoice` or `create-subscription`. They cover:
+
+- **Catalog:** products, features, plans, prices, price units, entitlements, add-ons and credit grants
+- **Customers and billing:** customers, subscriptions, wallets and invoices
+- **Usage:** events and usage analytics
+
+With browser login you also get `get-current-environment`, which tells the assistant the name and type of the environment it works in.
+
+Tools that are risky or hard to undo, such as `void-invoice`, `cancel-subscription` and `debit-wallet`, are marked as destructive. Your client decides what to do with that mark, so keep its confirmation prompt on for every tool that changes data.
+
+The hosted server can run an older version than the npm package. Your client's tool list shows what your connection has.
+
 ## Run the server locally
 
-Run the server on your own machine when you use a self-hosted Flexprice, want to work on the server itself, want to limit its tools, or use a client that only runs local (stdio) servers. You need **Node.js 20 or later** and a Flexprice **API key**, created in the dashboard under **Developers**.
+Run the server on your own machine when you use a self-hosted Flexprice, have a Canada account, want to work on the server itself, want to limit its tools, or use a client that only runs local (stdio) servers. You need **Node.js 20 or later** and a Flexprice **API key**, created in the dashboard under **Developers**.
 
 ### With npx
 
@@ -77,6 +93,7 @@ node bin/mcp-server.js start --server-url https://us.api.flexprice.io/v1 --api-k
 | --- | --- |
 | US | `https://us.api.flexprice.io/v1` |
 | India | `https://api.cloud.flexprice.io/v1` |
+| Canada | `https://canada.api.flexprice.io/v1` |
 | Self-hosted | Your host, for example `http://localhost:8080/v1` |
 
 The server works in the environment the API key was created in.
@@ -114,7 +131,7 @@ More config files are in [examples/](https://github.com/flexprice/mcp-server/tre
 
 ### Useful flags
 
-- `--scope read` mounts only read-only tools. Repeat `--scope` to combine `read`, `write` and `delete`.
-- `--mode dynamic` exposes `list_tools`, `describe_tool_input` and `execute_tool` instead of one tool per operation, which keeps fewer tools in the assistant's context.
+- `--scope read` mounts only read-only tools. Repeat `--scope` to combine `read`, `write` and `delete`. `write` is not limited to safe changes: it includes voiding invoices, cancelling subscriptions and debiting wallets. Finalizing an invoice is in `delete`.
+- `--mode dynamic` exposes `list_tools`, `describe_tool_input`, `execute_tool` and `list_scopes` instead of one tool per operation, which keeps fewer tools in the assistant's context.
 
-Run `node bin/mcp-server.js start --help` to see every flag.
+Run `npx -y @flexprice/mcp-server start --help` to see every flag.
