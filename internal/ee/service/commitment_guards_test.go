@@ -362,7 +362,7 @@ func (s *CommitmentServiceSuite) TestPlanSync_MarkupSkipsPriceBreakingCommitment
 	s.Require().NoError(err)
 	sub.SubscriptionType = types.SubscriptionTypeStandalone
 	sub.MarkupPercent = lo.ToPtr(dec("25"))
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub, subscription.WriteMarkupPercent()))
 	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{
 		ID:            "plan_cmt",
 		Name:          "Plan",

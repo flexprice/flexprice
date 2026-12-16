@@ -248,7 +248,7 @@ func (s *PlanPriceSyncV2Suite) TestSync_ReplacesMarkupCopies() {
 		sub, err := subs.Get(ctx, id)
 		s.Require().NoError(err)
 		sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(25))
-		s.Require().NoError(subs.Update(ctx, sub))
+		s.Require().NoError(subs.Update(ctx, sub, subscription.WriteMarkupPercent()))
 	}
 
 	resp, err := s.svc.SyncPlanPricesV2(ctx, "plan_sync")

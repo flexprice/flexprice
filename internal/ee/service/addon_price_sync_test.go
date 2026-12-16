@@ -501,7 +501,7 @@ func (s *AddonPriceSyncSuite) TestMarkupCopy_ReplacedOnNewVersion() {
 	sub, err := stores.SubscriptionRepo.Get(ctx, "sub-m")
 	s.Require().NoError(err)
 	sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(25))
-	s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub))
+	s.Require().NoError(stores.SubscriptionRepo.Update(ctx, sub, subscription.WriteMarkupPercent()))
 	s.mkAssoc("aa-m", "addon-a", "sub-m", 1, types.AddonStatusActive, nil)
 	s.mkLineItem("li-m1", "addon-a", "sub-m", "aa-m", "copy-a1", tPast30, time.Time{})
 

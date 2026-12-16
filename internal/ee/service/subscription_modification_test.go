@@ -2833,6 +2833,25 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedWhi
 	s.Nil(got.MarkupPercent, "the markup is not written when a line cannot move")
 }
 
+// An update built from a read taken before a markup change (a renewal, a cancel) leaves the new markup alone.
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_StaleUpdateKeepsTheMarkup() {
+	ctx := s.GetContext()
+	sub := s.createActiveSub(s.createCustomer("markup-stale").ID)
+	s.createUsageCharge(sub)
+	_, err := s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "25"))
+	s.Require().NoError(err)
+	stale, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+
+	_, err = s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "30"))
+	s.Require().NoError(err)
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, stale))
+
+	got, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal("30", got.MarkupPercent.String())
+}
+
 func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedWhilePlanIsAhead() {
 	ctx := s.GetContext()
 	sub := s.createActiveSub(s.createCustomer("markup-behind").ID)

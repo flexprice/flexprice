@@ -14,7 +14,9 @@ type Repository interface {
 	GetTimezone(ctx context.Context, id string) (string, error)
 
 	GetForUpdate(ctx context.Context, id string) (*Subscription, error)
-	Update(ctx context.Context, subscription *Subscription) error
+	// Update writes the subscription. markup_percent is written only with WriteMarkupPercent, so an update
+	// built from an earlier read (a renewal, a cancel) cannot undo a markup change made in between.
+	Update(ctx context.Context, subscription *Subscription, opts ...UpdateOption) error
 	UpdatePlan(ctx context.Context, id string, planID string) error
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, filter *types.SubscriptionFilter) ([]*Subscription, error)
@@ -54,4 +56,26 @@ type Repository interface {
 	// renewal invoice due within their grace period before asOf to incomplete and returns their IDs.
 	// graceDays is the environment value; subscription and customer overrides take precedence.
 	MarkOverdueGatedSubscriptionsIncomplete(ctx context.Context, asOf time.Time, graceDays int) ([]string, error)
+}
+
+// UpdateOption asks Update to write a field it leaves alone by default.
+type UpdateOption func(*UpdateOptions)
+
+// UpdateOptions are the fields an Update call asked to write beyond its defaults.
+type UpdateOptions struct {
+	MarkupPercent bool
+}
+
+// WriteMarkupPercent makes Update write markup_percent, clearing it when the subscription has none.
+func WriteMarkupPercent() UpdateOption {
+	return func(o *UpdateOptions) { o.MarkupPercent = true }
+}
+
+// NewUpdateOptions applies opts.
+func NewUpdateOptions(opts ...UpdateOption) UpdateOptions {
+	var o UpdateOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
 }

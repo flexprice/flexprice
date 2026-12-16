@@ -432,7 +432,7 @@ func (s *SubscriptionChangeV2Suite) TestExecute_MarkupCarriesToTargetPlan() {
 	target := s.createUsagePriceWithSequence(s.td.pro.ID, 7)
 	sub := s.currentSub()
 	sub.MarkupPercent = lo.ToPtr(decimal.NewFromInt(25))
-	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub, subscription.WriteMarkupPercent()))
 
 	_, err := s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(s.td.pro.ID, types.ProrationBehaviorNone), time.Now().UTC())
 	s.Require().NoError(err)
