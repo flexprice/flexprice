@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cockroacherrors "github.com/cockroachdb/errors"
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -32,8 +34,10 @@ func TestBankTransactionServiceSuite(t *testing.T) {
 func (s *BankTransactionServiceSuite) SetupTest() {
 	s.BaseServiceTestSuite.SetupTest()
 	st := s.GetStores()
+	cfg := s.GetConfig()
+	cfg.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagTransactions: {Enabled: true}}
 	params := service.ServiceParams{
-		Logger: s.GetLogger(), Config: s.GetConfig(), DB: s.GetDB(),
+		Logger: s.GetLogger(), Config: cfg, DB: s.GetDB(),
 		CustomerRepo: st.CustomerRepo, InvoiceRepo: st.InvoiceRepo, PaymentRepo: st.PaymentRepo,
 		BankTransactionRepo: st.BankTransactionRepo, AliasRepo: st.AliasRepo, SubRepo: st.SubscriptionRepo,
 		PlanRepo: st.PlanRepo, PriceRepo: st.PriceRepo, EventRepo: st.EventRepo, MeterRepo: st.MeterRepo,
@@ -335,6 +339,82 @@ func (s *BankTransactionServiceSuite) TestPreviewImport_PartialMappingFillsFromD
 				s.Equal(other.Rows[0].IdempotencyKey, got.Rows[0].IdempotencyKey)
 			}
 		})
+	}
+}
+
+// Every Cash application route is refused while the environment's transactions feature is off: an override in the
+// environment's settings wins, else the global default.
+func (s *BankTransactionServiceSuite) TestEveryRouteIsForbiddenWhileDisabled() {
+	ctx := s.GetContext()
+	line, _ := s.seed(100)
+	params := s.svc.(*bankTransactionService).ServiceParams
+	csv := []byte("Date,Description,Credit\n2026-11-20,WIRE IN HOOLI,100.00\n")
+	calls := map[string]func(BankTransactionService) error{
+		"list": func(svc BankTransactionService) error {
+			_, _, err := svc.List(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter()})
+			return err
+		},
+		"summary": func(svc BankTransactionService) error {
+			_, err := svc.Summary(ctx, &types.BankTransactionFilter{QueryFilter: types.NewDefaultQueryFilter()})
+			return err
+		},
+		"get": func(svc BankTransactionService) error { _, err := svc.Get(ctx, line.ID); return err },
+		"confirm": func(svc BankTransactionService) error {
+			_, err := svc.Confirm(ctx, line.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(100)}})
+			return err
+		},
+		"ignore": func(svc BankTransactionService) error { _, err := svc.Ignore(ctx, line.ID, "dup"); return err },
+		"reopen": func(svc BankTransactionService) error { _, err := svc.Reopen(ctx, line.ID, "back"); return err },
+		"preview import": func(svc BankTransactionService) error {
+			_, err := svc.PreviewImport(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: csv, Currency: "USD"})
+			return err
+		},
+		"commit import": func(svc BankTransactionService) error {
+			_, err := svc.ImportStatement(ctx, &bankline.StatementImportRequest{FileName: "a.csv", Data: csv, Currency: "USD"})
+			return err
+		},
+		"list imports": func(svc BankTransactionService) error {
+			_, _, err := svc.ListImports(ctx, types.NewDefaultQueryFilter())
+			return err
+		},
+		"import progress": func(svc BankTransactionService) error { _, err := svc.ImportProgress(ctx, line.FileSHA256); return err },
+	}
+	withDefault := func(on bool) BankTransactionService {
+		cfg := *params.Config
+		cfg.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagTransactions: {Enabled: on}}
+		p := params
+		p.Config = &cfg
+		return NewBankTransactionService(p, nil, nil)
+	}
+	override := func(on bool) {
+		_, err := service.NewSettingsService(params).UpdateSettingByKey(ctx, types.SettingKeyTransactionsConfig,
+			&dto.UpdateSettingRequest{Value: map[string]interface{}{"enabled": on}})
+		s.Require().NoError(err)
+	}
+
+	off := withDefault(false)
+	for name, call := range calls {
+		err := call(off)
+		s.Require().True(ierr.IsPermissionDenied(err), "%s: %v", name, err)
+		s.Equal("Cash application is not enabled for this environment. Ask an administrator to turn it on in Settings.",
+			cockroacherrors.FlattenHints(err), name)
+		var payloads []string
+		for _, d := range cockroacherrors.GetAllSafeDetails(err) {
+			payloads = append(payloads, d.SafeDetails...)
+		}
+		s.Contains(strings.Join(payloads, " "), `"feature":"transactions"`, name)
+	}
+	got, err := s.GetStores().BankTransactionRepo.Get(ctx, line.ID)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusPending, got.ReconciliationStatus, "nothing is written while disabled")
+
+	on := withDefault(true)
+	s.False(ierr.IsPermissionDenied(calls["list"](on)), "the global default turns it on")
+	override(false)
+	s.True(ierr.IsPermissionDenied(calls["list"](on)), "an environment's enabled false wins over the global default")
+	override(true)
+	for name, call := range calls {
+		s.False(ierr.IsPermissionDenied(call(off)), "an environment's enabled true wins over the global default: %s", name)
 	}
 }
 
