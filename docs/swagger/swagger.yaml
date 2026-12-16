@@ -438,12 +438,38 @@ definitions:
       source:
         $ref: '#/definitions/types.BankAccountSource'
     type: object
+  banktransaction.Line:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
+          a request's value is ignored.
+        type: string
+    required:
+    - invoice_id
+    type: object
   banktransaction.MatchTally:
     properties:
       amount:
         type: string
       count:
         type: integer
+    type: object
+  banktransaction.Split:
+    properties:
+      customer_name:
+        description: CustomerName is the confirmed customer's name when the line was
+          confirmed.
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/schema.Line'
+        type: array
+      unapplied_amount:
+        type: string
     type: object
   banktransaction.StatementFile:
     properties:
@@ -1620,7 +1646,7 @@ definitions:
         - $ref: '#/definitions/types.BankTransactionSource'
         description: Source is how the line reached flexprice.
       split:
-        $ref: '#/definitions/types.BankTransactionSplit'
+        $ref: '#/definitions/banktransaction.Split'
       status:
         $ref: '#/definitions/types.Status'
       suggestions:
@@ -1777,6 +1803,17 @@ definitions:
         items:
           $ref: '#/definitions/billingterm.Instalment'
         type: array
+    type: object
+  BrandingResponse:
+    properties:
+      icon_url:
+        description: IconURL is omitted when no icon is uploaded or the deployment
+          has no assets.base_url.
+        type: string
+      logo_url:
+        description: LogoURL is omitted when no logo is uploaded or the deployment
+          has no assets.base_url.
+        type: string
     type: object
   BucketSummary:
     properties:
@@ -2678,7 +2715,7 @@ definitions:
         type: string
       lines:
         items:
-          $ref: '#/definitions/types.BankTransactionSplitLine'
+          $ref: '#/definitions/banktransaction.Line'
         maxItems: 100
         minItems: 1
         type: array
@@ -4451,6 +4488,11 @@ definitions:
     properties:
       connection_id:
         type: string
+      destinations:
+        description: Storage targets; excludes connection_id.
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         allOf:
         - $ref: '#/definitions/types.ExportEmailConfig'
@@ -9380,6 +9422,9 @@ definitions:
         type: boolean
       email:
         $ref: '#/definitions/ExportEmailCapability'
+      multi_destination:
+        description: MultiDestination enables several destinations.
+        type: boolean
     type: object
   ScheduledTaskResponse:
     properties:
@@ -9387,6 +9432,10 @@ definitions:
         type: string
       created_at:
         type: string
+      destinations:
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         $ref: '#/definitions/types.ExportEmailConfig'
       enabled:
@@ -12100,6 +12149,11 @@ definitions:
     type: object
   UpdateScheduledTaskRequest:
     properties:
+      destinations:
+        description: Nil keeps; empty uses Flexprice storage.
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         allOf:
         - $ref: '#/definitions/types.ExportEmailConfig'
@@ -14791,9 +14845,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
-    - 3600000000000
     - 7200000000000
+    - 3600000000000
+    - 604800000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14801,9 +14855,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
-    - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
+    - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
   types.DurationUnit:
     enum:
     - second
@@ -16677,20 +16731,16 @@ definitions:
   types.S3JobConfig:
     properties:
       bucket:
-        description: S3 bucket name
+        description: Bucket name.
         type: string
       compression:
         allOf:
         - $ref: '#/definitions/types.S3CompressionType'
         description: 'Compression type: "gzip", "none" (default: "none")'
       encryption:
-        allOf:
-        - $ref: '#/definitions/types.S3EncryptionType'
-        description: 'Encryption type: "AES256", "aws:kms", "aws:kms:dsse" (default:
-          "AES256")'
+        $ref: '#/definitions/types.S3EncryptionType'
       endpoint_url:
-        description: Custom S3-compatible endpoint URL; must be https on a publicly
-          routable host
+        description: Public https S3-compatible endpoint.
         type: string
       export_metadata_fields:
         description: Optional user-selected metadata columns
@@ -16698,17 +16748,17 @@ definitions:
           $ref: '#/definitions/types.ExportMetadataField'
         type: array
       key_prefix:
-        description: Optional prefix for S3 keys (e.g., "flexprice-exports/")
+        description: Optional object key prefix.
         type: string
       provider:
         allOf:
         - $ref: '#/definitions/types.SecretProvider'
         description: Empty means S3 for back-compat.
       region:
-        description: AWS region (e.g., "us-west-2")
+        description: Cloud region, e.g. us-west-2.
         type: string
       use_path_style:
-        description: Use path-style addressing (required for MinIO)
+        description: Path-style addressing, needed for MinIO.
         type: boolean
     type: object
   types.ScheduleStatus:
@@ -16736,6 +16786,7 @@ definitions:
   types.ScheduledTaskEntityType:
     enum:
     - events
+    - raw_events
     - invoice
     - credit_topups
     - wallet_debits
@@ -16749,6 +16800,7 @@ definitions:
     type: string
     x-enum-varnames:
     - ScheduledTaskEntityTypeEvents
+    - ScheduledTaskEntityTypeRawEvents
     - ScheduledTaskEntityTypeInvoice
     - ScheduledTaskEntityTypeCreditTopups
     - ScheduledTaskEntityTypeWalletDebits
@@ -18637,6 +18689,19 @@ definitions:
       status:
         $ref: '#/definitions/types.Status'
     type: object
+  schema.Line:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
+          a request's value is ignored.
+        type: string
+    required:
+    - invoice_id
+    type: object
   subscription.SubscriptionLineItem:
     properties:
       addon_association_id:
@@ -18928,32 +18993,6 @@ definitions:
     type: string
     x-enum-varnames:
     - BankTransactionSourceStatementUpload
-  types.BankTransactionSplit:
-    properties:
-      customer_name:
-        description: CustomerName is the confirmed customer's name when the line was
-          confirmed.
-        type: string
-      lines:
-        items:
-          $ref: '#/definitions/types.BankTransactionSplitLine'
-        type: array
-      unapplied_amount:
-        type: string
-    type: object
-  types.BankTransactionSplitLine:
-    properties:
-      amount:
-        type: string
-      invoice_id:
-        type: string
-      invoice_number:
-        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
-          a request's value is ignored.
-        type: string
-    required:
-    - invoice_id
-    type: object
   types.BankTransactionStatus:
     enum:
     - pending
@@ -19170,6 +19209,32 @@ definitions:
     - EventDeletionStepCompleting
     - EventDeletionStepRechecking
     - EventDeletionStepDone
+  types.ExportDestination:
+    properties:
+      bucket:
+        description: Bucket name.
+        type: string
+      connection_id:
+        type: string
+      encryption:
+        $ref: '#/definitions/types.S3EncryptionType'
+      endpoint_url:
+        description: Public https S3-compatible endpoint.
+        type: string
+      key_prefix:
+        description: Optional object key prefix.
+        type: string
+      provider:
+        allOf:
+        - $ref: '#/definitions/types.SecretProvider'
+        description: Empty means S3 for back-compat.
+      region:
+        description: Cloud region, e.g. us-west-2.
+        type: string
+      use_path_style:
+        description: Path-style addressing, needed for MinIO.
+        type: boolean
+    type: object
   types.ExportEmailConfig:
     properties:
       recipients:
@@ -19284,6 +19349,7 @@ definitions:
     - double_payment
     - currency_mismatch
     - not_customer_payment
+    - suggestion_failed
     type: string
     x-enum-varnames:
     - MatchClassificationExactMatch
@@ -19298,6 +19364,7 @@ definitions:
     - MatchClassificationDoublePayment
     - MatchClassificationCurrencyMismatch
     - MatchClassificationNotCustomerPayment
+    - MatchClassificationSuggestionFailed
   types.OutboundOptions:
     properties:
       sync_automatically:
@@ -21712,6 +21779,147 @@ paths:
       summary: Update a billing entity
       tags:
       - Billing Entities
+  /billing-entities/{id}/branding:
+    get:
+      description: Get the billing entity's own logo and icon URLs; a URL is omitted
+        when that asset is not uploaded. An entity with either asset uses only its
+        own; one with none uses its environment's.
+      operationId: getBillingEntityBranding
+      parameters:
+      - description: Billing entity ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Billing entities not enabled
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a billing entity's logo and icon
+      tags:
+      - Billing Entities
+      x-scope: read
+  /billing-entities/{id}/branding/{asset}:
+    delete:
+      description: Remove the billing entity's logo or icon. Image URLs handed out
+        earlier keep working.
+      operationId: removeBillingEntityBrandingAsset
+      parameters:
+      - description: Billing entity ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Asset
+        enum:
+        - logo
+        - icon
+        in: path
+        name: asset
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Invalid asset or billing entities not enabled
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Remove a billing entity logo or icon
+      tags:
+      - Billing Entities
+      x-scope: delete
+    put:
+      consumes:
+      - multipart/form-data
+      description: Upload the billing entity's logo or icon as a PNG or JPEG of at
+        most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least
+        128 px on each side; at most 4,000,000 pixels. An entity with either asset
+        uses only its own; one with none uses its environment's.
+      operationId: uploadBillingEntityBrandingAsset
+      parameters:
+      - description: Billing entity ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Asset
+        enum:
+        - logo
+        - icon
+        in: path
+        name: asset
+        required: true
+        type: string
+      - description: PNG or JPEG image
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Invalid image or billing entities not enabled
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Upload a billing entity logo or icon
+      tags:
+      - Billing Entities
+      x-scope: write
   /billing-entities/enable:
     post:
       consumes:
@@ -25126,6 +25334,145 @@ paths:
       tags:
       - Entitlements
       x-scope: read
+  /environments/{id}/branding:
+    get:
+      description: Get the environment's logo and icon URLs; a URL is omitted when
+        that asset is not uploaded.
+      operationId: getEnvironmentBranding
+      parameters:
+      - description: Environment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get an environment's logo and icon
+      tags:
+      - Environments
+      x-scope: read
+  /environments/{id}/branding/{asset}:
+    delete:
+      description: Remove the environment's logo or icon. Image URLs handed out earlier
+        keep working.
+      operationId: removeEnvironmentBrandingAsset
+      parameters:
+      - description: Environment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Asset
+        enum:
+        - logo
+        - icon
+        in: path
+        name: asset
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Remove an environment logo or icon
+      tags:
+      - Environments
+      x-scope: delete
+    put:
+      consumes:
+      - multipart/form-data
+      description: Upload the environment's logo or icon as a PNG or JPEG of at most
+        512 KB. An icon must be square and at least 128 x 128 px; a logo at least
+        128 px on each side; at most 4,000,000 pixels. Replaces the current asset.
+      operationId: uploadEnvironmentBrandingAsset
+      parameters:
+      - description: Environment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Asset
+        enum:
+        - logo
+        - icon
+        in: path
+        name: asset
+        required: true
+        type: string
+      - description: PNG or JPEG image
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Upload an environment logo or icon
+      tags:
+      - Environments
+      x-scope: write
   /environments/{id}/clone:
     post:
       consumes:
@@ -31754,6 +32101,7 @@ paths:
           - double_payment
           - currency_mismatch
           - not_customer_payment
+          - suggestion_failed
           type: string
         name: classification
         type: array

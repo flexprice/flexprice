@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
@@ -22,6 +23,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -158,31 +160,38 @@ func (s *ExportService) Export(ctx context.Context, request *dto.ExportRequest) 
 		"start_time", request.StartTime,
 		"end_time", request.EndTime)
 
+	ctx, exporter, err := s.prepareExport(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.executeExport(ctx, request, exporter)
+}
+
+// prepareExport scopes ctx and validates the request for every upload path.
+func (s *ExportService) prepareExport(ctx context.Context, request *dto.ExportRequest) (context.Context, Exporter, error) {
 	ctx = types.SetTenantID(ctx, request.TenantID)
 	ctx = types.SetEnvironmentID(ctx, request.EnvID)
 
 	if request.JobConfig == nil {
-		return nil, ierr.NewError("job configuration is required").
+		return ctx, nil, ierr.NewError("job configuration is required").
 			WithHint("job configuration must be provided for exports").
 			Mark(ierr.ErrValidation)
 	}
 
 	if len(request.JobConfig.GetExportMetadataFields()) > 0 {
 		if err := request.JobConfig.GetExportMetadataFields().ValidateAndDefault(request.EntityType); err != nil {
-			return nil, err
+			return ctx, nil, err
 		}
 	}
 
-	// Get the appropriate exporter for the entity type
 	exporter := s.getExporter(request.EntityType)
 	if exporter == nil {
-		return nil, ierr.NewError("unknown entity type").
+		return ctx, nil, ierr.NewError("unknown entity type").
 			WithHintf("entity type '%s' is not supported", request.EntityType).
 			Mark(ierr.ErrValidation)
 	}
-
-	// Execute the export workflow: PrepareData -> Upload to provider
-	return s.executeExport(ctx, request, exporter)
+	return ctx, exporter, nil
 }
 
 func (s *ExportService) executeExport(ctx context.Context, request *dto.ExportRequest, exporter Exporter) (*dto.ExportResponse, error) {
@@ -230,25 +239,38 @@ func (s *ExportService) executeExport(ctx context.Context, request *dto.ExportRe
 	return s.uploadToStorage(ctx, request, exporter, store, csvBytes, recordCount)
 }
 
-// streamToStorage stages CSV on disk for upload and removes the temporary file.
-func (s *ExportService) streamToStorage(ctx context.Context, request *dto.ExportRequest, exporter StreamingExporter, store storage.Storage) (*dto.ExportResponse, error) {
+// stageExportFile writes the CSV to disk.
+func (s *ExportService) stageExportFile(ctx context.Context, request *dto.ExportRequest, exporter StreamingExporter) (*os.File, int, int64, error) {
 	tmp, err := os.CreateTemp("", "flexprice-export-*.csv")
 	if err != nil {
-		return nil, ierr.WithError(err).
+		return nil, 0, 0, ierr.WithError(err).
 			WithHint("Failed to create temp file for export").
 			Mark(ierr.ErrSystem)
 	}
-	defer func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-	}()
 
 	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
 	recordCount, csvSize, err := writeExportCSV(ctx, request, exporter, tmp, gzipped)
 	if err != nil {
+		discardExportFile(tmp)
+		return nil, 0, 0, err
+	}
+	return tmp, recordCount, csvSize, nil
+}
+
+func discardExportFile(tmp *os.File) {
+	_ = tmp.Close()
+	_ = os.Remove(tmp.Name())
+}
+
+// streamToStorage uploads from a staged file.
+func (s *ExportService) streamToStorage(ctx context.Context, request *dto.ExportRequest, exporter StreamingExporter, store storage.Storage) (*dto.ExportResponse, error) {
+	tmp, recordCount, csvSize, err := s.stageExportFile(ctx, request, exporter)
+	if err != nil {
 		return nil, err
 	}
+	defer discardExportFile(tmp)
 
+	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
 	key := exportObjectKey(request, exporter)
 	s.logger.Info(ctx, "uploading export",
 		"connection_id", request.ConnectionID,
@@ -365,32 +387,8 @@ func (s *ExportService) resolveExportStore(ctx context.Context, request *dto.Exp
 		return s.resolvePlatformExportStore(ctx, request)
 	}
 
-	if err := s.checkManagedDestination(ctx, conn, request.JobConfig); err != nil {
-		return nil, err
-	}
-	return s.storageResolver.ForConnectionExport(ctx, request.ConnectionID, request.JobConfig)
-}
-
-// checkManagedDestination pins managed connections to the platform bucket.
-func (s *ExportService) checkManagedDestination(ctx context.Context, conn *connection.Connection, cfg *types.S3JobConfig) error {
-	if conn == nil || conn.SyncConfig == nil || conn.SyncConfig.Storage == nil || !conn.SyncConfig.Storage.IsFlexpriceManaged {
-		return nil
-	}
-	if s.config == nil {
-		return ierr.NewError("managed export destination unavailable").Mark(ierr.ErrValidation)
-	}
-	bucket := s.config.FlexpriceS3Exports.Bucket
-	if conn.ProviderType == types.SecretProviderGCS {
-		bucket = s.config.FlexpriceGCSExports.Bucket
-	}
-	scope := fmt.Sprintf("%s/%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx))
-	inScope := strings.HasPrefix(cfg.KeyPrefix, storage.ManagedExportPrefix(types.GetTenantID(ctx), types.GetEnvironmentID(ctx))) || cfg.KeyPrefix == scope || strings.HasPrefix(cfg.KeyPrefix, scope+"/")
-	if bucket == "" || cfg.Bucket != bucket || !inScope || !storage.IsCleanKey(cfg.KeyPrefix) {
-		return ierr.NewError("managed export destination mismatch").
-			WithHint("job config does not match the Flexprice export bucket or tenant prefix").
-			Mark(ierr.ErrValidation)
-	}
-	return nil
+	_, store, err := ResolveDestinationStorage(ctx, s.storageResolver, s.config, conn, request.JobConfig)
+	return store, err
 }
 
 // Platform store, validated against job config.
@@ -455,7 +453,9 @@ func (s *ExportService) uploadToStorage(ctx context.Context, request *dto.Export
 func (s *ExportService) getExporter(entityType types.ScheduledTaskEntityType) Exporter {
 	switch entityType {
 	case types.ScheduledTaskEntityTypeEvents:
-		return NewEventExporter(s.meterUsageRepo, s.priceRepo, s.integrationFactory, s.config, s.logger)
+		return NewMeterUsageEventsExporter(s.meterUsageRepo, s.priceRepo, s.integrationFactory, s.config, s.logger)
+	case types.ScheduledTaskEntityTypeRawEvents:
+		return NewEventsExporter(s.eventRepo, s.logger)
 	case types.ScheduledTaskEntityTypeInvoice:
 		return NewInvoiceExporter(s.invoiceRepo, s.customerRepo, s.integrationFactory, s.logger)
 	case types.ScheduledTaskEntityTypeCreditTopups:
@@ -529,4 +529,146 @@ func jsonDigest(v any) string {
 	encoded, _ := json.Marshal(v)
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:6])
+}
+
+// ExportToDestinations uploads one export everywhere.
+func (s *ExportService) ExportToDestinations(ctx context.Context, request *dto.ExportRequest, dests []types.ExportDestination) (*dto.ExportResponse, []types.ExportDelivery, error) {
+	ctx, exporter, err := s.prepareExport(ctx, request)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return s.exportToDestinations(ctx, request, exporter, dests)
+}
+
+func (s *ExportService) exportToDestinations(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dests []types.ExportDestination) (*dto.ExportResponse, []types.ExportDelivery, error) {
+	gzipped := request.JobConfig.Compression == types.S3CompressionTypeGzip
+
+	file, err := s.exportFile(ctx, request, exporter, gzipped)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer file.discard()
+	recordCount, csvSize, open := file.count, file.size, file.open
+
+	deliveries := make([]types.ExportDelivery, 0, len(dests))
+	var response *dto.ExportResponse
+
+	for _, dest := range dests {
+		delivery, upload := s.uploadToDestination(ctx, request, exporter, dest, open(), csvSize, gzipped)
+		deliveries = append(deliveries, delivery)
+		if upload != nil && response == nil {
+			response = s.exportResponse(ctx, request, exporter, recordCount, upload)
+		}
+	}
+
+	if response == nil {
+		return nil, deliveries, ierr.WithError(ErrDestinationWrite).
+			WithHint(DestinationWriteMessage).
+			Mark(ierr.ErrHTTPClient)
+	}
+	return response, deliveries, nil
+}
+
+// exportBody is one prepared export, reopened per destination.
+type exportBody struct {
+	count   int
+	size    int64
+	open    func() io.ReadSeeker
+	discard func()
+}
+
+// exportFile prepares the body once for every destination.
+func (s *ExportService) exportFile(ctx context.Context, request *dto.ExportRequest, exporter Exporter, gzipped bool) (*exportBody, error) {
+	if streaming, ok := exporter.(StreamingExporter); ok {
+		return s.stagedExportFile(ctx, request, streaming)
+	}
+
+	csvBytes, count, err := exporter.PrepareData(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+
+	body := csvBytes
+	if gzipped {
+		body, err = storagetypes.Gzip(csvBytes)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &exportBody{
+		count:   count,
+		size:    int64(len(csvBytes)),
+		open:    func() io.ReadSeeker { return bytes.NewReader(body) },
+		discard: func() {},
+	}, nil
+}
+
+// stagedExportFile streams the export to a temp file.
+func (s *ExportService) stagedExportFile(ctx context.Context, request *dto.ExportRequest, streaming StreamingExporter) (*exportBody, error) {
+	tmp, count, size, err := s.stageExportFile(ctx, request, streaming)
+	if err != nil {
+		return nil, err
+	}
+
+	info, err := tmp.Stat()
+	if err != nil {
+		discardExportFile(tmp)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read staged export").
+			Mark(ierr.ErrSystem)
+	}
+
+	return &exportBody{
+		count:   count,
+		size:    size,
+		open:    func() io.ReadSeeker { return io.NewSectionReader(tmp, 0, info.Size()) },
+		discard: func() { discardExportFile(tmp) },
+	}, nil
+}
+
+// uploadToDestination uploads to one destination.
+func (s *ExportService) uploadToDestination(ctx context.Context, request *dto.ExportRequest, exporter Exporter, dest types.ExportDestination, body io.ReadSeeker, csvSize int64, gzipped bool) (types.ExportDelivery, *storage.UploadResponse) {
+	destRequest := *request
+	destRequest.JobConfig = dest.JobConfig(request.JobConfig)
+	objectKey := exportObjectKey(&destRequest, exporter)
+
+	failed := func(detail string) (types.ExportDelivery, *storage.UploadResponse) {
+		return scheduledtask.NewDestinationDelivery(dest, objectKey, types.ExportDeliveryStatusFailed, detail, clock.Now()), nil
+	}
+
+	conn, err := s.connectionRepo.Get(ctx, dest.ConnectionID)
+	if err != nil {
+		if ierr.IsNotFound(err) {
+			return failed("Connection no longer exists")
+		}
+		s.logger.Error(ctx, "failed to load export destination connection", "error", err, "connection_id", dest.ConnectionID)
+		return failed(DestinationWriteMessage)
+	}
+
+	if err := destRequest.JobConfig.Validate(); err != nil {
+		s.logger.Error(ctx, "invalid export destination config", "error", err, "connection_id", dest.ConnectionID)
+		return failed(DestinationWriteMessage)
+	}
+
+	destCtx, store, err := ResolveDestinationStorage(ctx, s.storageResolver, s.config, conn, destRequest.JobConfig)
+	if err != nil {
+		s.logger.Error(ctx, "failed to resolve export destination storage", "error", err, "connection_id", dest.ConnectionID)
+		return failed(DestinationWriteMessage)
+	}
+
+	upload, err := store.UploadStream(destCtx, &storage.StreamUploadRequest{
+		Key:              objectKey,
+		Body:             body,
+		Format:           storage.UploadFormatCSV,
+		Gzipped:          gzipped,
+		UncompressedSize: csvSize,
+	})
+	if err != nil {
+		s.logger.Error(ctx, "failed to upload export to destination", "error", err, "connection_id", dest.ConnectionID)
+		return failed(DestinationWriteMessage)
+	}
+
+	return scheduledtask.NewDestinationDelivery(dest, objectKey, types.ExportDeliveryStatusDelivered, "", clock.Now()), upload
 }

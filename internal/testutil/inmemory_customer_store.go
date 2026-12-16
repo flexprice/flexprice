@@ -384,3 +384,16 @@ func (s *InMemoryCustomerStore) ClearUsageRollupEligible(ctx context.Context, id
 func (s *InMemoryCustomerStore) AssignDefaultBillingEntities(ctx context.Context, limit int) (int, error) {
 	return 0, ierr.NewError("not supported by the in-memory customer store").Mark(ierr.ErrNotImplemented)
 }
+
+// searchedIDs mirrors the ent repository's search subquery: this tenant and environment's published or archived
+// customers whose name or external id contains q.
+func (s *InMemoryCustomerStore) searchedIDs(ctx context.Context, q string) []string {
+	q = strings.ToLower(q)
+	matches := func(ctx context.Context, c *customer.Customer, _ interface{}) bool {
+		return c.TenantID == types.GetTenantID(ctx) && c.EnvironmentID == types.GetEnvironmentID(ctx) &&
+			types.IsCustomerStatusReadable(c.Status) &&
+			(strings.Contains(strings.ToLower(c.Name), q) || strings.Contains(strings.ToLower(c.ExternalID), q))
+	}
+	customers, _ := s.InMemoryStore.List(ctx, nil, matches, nil)
+	return lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
+}

@@ -257,7 +257,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 	couponStore := NewInMemoryCouponStore()
 	selfBillingStore := NewInMemorySelfBillingStore()
 	paymentStore := NewInMemoryPaymentStore()
-	bankTransactionStore := NewInMemoryBankTransactionStore()
+	bankTransactionStore := NewInMemoryBankTransactionStore(customerStore, invoiceStore)
 	s.stores = Stores{
 		SubscriptionRepo:             subStore,
 		SubscriptionLineItemRepo:     lineItemStore,

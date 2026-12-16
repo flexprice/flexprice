@@ -90,7 +90,6 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 	}
 
 	// A payment link already PENDING is out with the customer; any other payment moves to processing here.
-	// TODO: take a lock on the payment object here to avoid race conditions
 	statusBefore := paymentObj.PaymentStatus
 	starting := paymentObj.PaymentMethodType != types.PaymentMethodTypePaymentLink ||
 		paymentObj.PaymentStatus == types.PaymentStatusInitiated
@@ -129,9 +128,7 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 			return nil
 		}
 
-		paymentObj.PaymentStatus = types.PaymentStatusProcessing
-		paymentObj.UpdatedAt = clock.Now()
-		return p.PaymentRepo.Update(txCtx, paymentObj)
+		return p.claimPayment(txCtx, paymentObj, statusBefore)
 	})
 	if err != nil {
 		return paymentObj, err
@@ -283,6 +280,30 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 	}
 
 	return paymentObj, nil
+}
+
+// claimPayment moves the payment to PROCESSING only while it is still in the status this request read, so
+// concurrent requests for one payment cannot both go on to debit a wallet or charge a gateway.
+func (p *paymentProcessor) claimPayment(ctx context.Context, claimed *payment.Payment, statusBefore types.PaymentStatus) error {
+	claimed.PaymentStatus = types.PaymentStatusProcessing
+	claimed.UpdatedAt = clock.Now()
+
+	err := p.PaymentRepo.UpdateWithExpectedStatus(ctx, claimed, statusBefore)
+	if err == nil {
+		return nil
+	}
+
+	claimed.PaymentStatus = statusBefore
+	if !ierr.IsVersionConflict(err) {
+		return err
+	}
+	return ierr.NewError("payment is already being processed").
+		WithHint("This payment is already being processed").
+		WithReportableDetails(map[string]interface{}{
+			"payment_id": claimed.ID,
+			"status":     statusBefore,
+		}).
+		Mark(ierr.ErrInvalidOperation)
 }
 
 // closeLinkIfInvoiceSettled closes a link whose invoice was voided or paid while the link was being created.
@@ -1150,6 +1171,10 @@ func (p *paymentProcessor) dispatchZohoMarkPaid(ctx context.Context, invoiceID s
 // that are actually connected, instead of starting a workflow per provider blind and letting it
 // fail downstream with "connection not configured" for the ones that aren't.
 func (p *paymentProcessor) DispatchMarkPaid(ctx context.Context, invoiceID string) {
+	// Inside a transaction, providers are told only after it commits; the queued call finds the hooks closed and runs.
+	if types.RegisterPostCommit(ctx, func() { p.DispatchMarkPaid(types.WithoutDBTransaction(ctx), invoiceID) }) {
+		return
+	}
 	if p.ConnectionRepo == nil {
 		return
 	}

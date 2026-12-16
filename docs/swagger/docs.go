@@ -1902,6 +1902,210 @@ const docTemplate = `{
                 }
             }
         },
+        "/billing-entities/{id}/branding": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get the billing entity's own logo and icon URLs; a URL is omitted when that asset is not uploaded. An entity with either asset uses only its own; one with none uses its environment's.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing Entities"
+                ],
+                "summary": "Get a billing entity's logo and icon",
+                "operationId": "getBillingEntityBranding",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Billing entity ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/billing-entities/{id}/branding/{asset}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. An entity with either asset uses only its own; one with none uses its environment's.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing Entities"
+                ],
+                "summary": "Upload a billing entity logo or icon",
+                "operationId": "uploadBillingEntityBrandingAsset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Billing entity ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "logo",
+                            "icon"
+                        ],
+                        "type": "string",
+                        "description": "Asset",
+                        "name": "asset",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "PNG or JPEG image",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid image or billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Remove the billing entity's logo or icon. Image URLs handed out earlier keep working.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing Entities"
+                ],
+                "summary": "Remove a billing entity logo or icon",
+                "operationId": "removeBillingEntityBrandingAsset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Billing entity ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "logo",
+                            "icon"
+                        ],
+                        "type": "string",
+                        "description": "Asset",
+                        "name": "asset",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid asset or billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
+            }
+        },
         "/checkout/sessions": {
             "post": {
                 "security": [
@@ -6833,6 +7037,210 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/environments/{id}/branding": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get the environment's logo and icon URLs; a URL is omitted when that asset is not uploaded.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Environments"
+                ],
+                "summary": "Get an environment's logo and icon",
+                "operationId": "getEnvironmentBranding",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Environment ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/environments/{id}/branding/{asset}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. Replaces the current asset.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Environments"
+                ],
+                "summary": "Upload an environment logo or icon",
+                "operationId": "uploadEnvironmentBrandingAsset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Environment ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "logo",
+                            "icon"
+                        ],
+                        "type": "string",
+                        "description": "Asset",
+                        "name": "asset",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "PNG or JPEG image",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Remove the environment's logo or icon. Image URLs handed out earlier keep working.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Environments"
+                ],
+                "summary": "Remove an environment logo or icon",
+                "operationId": "removeEnvironmentBrandingAsset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Environment ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "logo",
+                            "icon"
+                        ],
+                        "type": "string",
+                        "description": "Asset",
+                        "name": "asset",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
             }
         },
         "/environments/{id}/clone": {
@@ -16630,7 +17038,8 @@ const docTemplate = `{
                                 "no_matching_invoice",
                                 "double_payment",
                                 "currency_mismatch",
-                                "not_customer_payment"
+                                "not_customer_payment",
+                                "suggestion_failed"
                             ],
                             "type": "string"
                         },
@@ -20990,6 +21399,24 @@ const docTemplate = `{
                 }
             }
         },
+        "banktransaction.Line": {
+            "type": "object",
+            "required": [
+                "invoice_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
+                    "type": "string"
+                }
+            }
+        },
         "banktransaction.MatchTally": {
             "type": "object",
             "properties": {
@@ -20998,6 +21425,24 @@ const docTemplate = `{
                 },
                 "count": {
                     "type": "integer"
+                }
+            }
+        },
+        "banktransaction.Split": {
+            "type": "object",
+            "properties": {
+                "customer_name": {
+                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.Line"
+                    }
+                },
+                "unapplied_amount": {
+                    "type": "string"
                 }
             }
         },
@@ -22714,7 +23159,7 @@ const docTemplate = `{
                     ]
                 },
                 "split": {
-                    "$ref": "#/definitions/types.BankTransactionSplit"
+                    "$ref": "#/definitions/banktransaction.Split"
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
@@ -22941,6 +23386,19 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/billingterm.Instalment"
                     }
+                }
+            }
+        },
+        "BrandingResponse": {
+            "type": "object",
+            "properties": {
+                "icon_url": {
+                    "description": "IconURL is omitted when no icon is uploaded or the deployment has no assets.base_url.",
+                    "type": "string"
+                },
+                "logo_url": {
+                    "description": "LogoURL is omitted when no logo is uploaded or the deployment has no assets.base_url.",
+                    "type": "string"
                 }
             }
         },
@@ -24238,7 +24696,7 @@ const docTemplate = `{
                     "maxItems": 100,
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/types.BankTransactionSplitLine"
+                        "$ref": "#/definitions/banktransaction.Line"
                     }
                 }
             }
@@ -26629,6 +27087,13 @@ const docTemplate = `{
             "properties": {
                 "connection_id": {
                     "type": "string"
+                },
+                "destinations": {
+                    "description": "Storage targets; excludes connection_id.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
                 },
                 "email_config": {
                     "description": "Run recipients; daily, weekly, monthly, manual only.",
@@ -33438,6 +33903,10 @@ const docTemplate = `{
                 },
                 "email": {
                     "$ref": "#/definitions/ExportEmailCapability"
+                },
+                "multi_destination": {
+                    "description": "MultiDestination enables several destinations.",
+                    "type": "boolean"
                 }
             }
         },
@@ -33449,6 +33918,12 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "destinations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
                 },
                 "email_config": {
                     "$ref": "#/definitions/types.ExportEmailConfig"
@@ -37216,6 +37691,13 @@ const docTemplate = `{
         "UpdateScheduledTaskRequest": {
             "type": "object",
             "properties": {
+                "destinations": {
+                    "description": "Nil keeps; empty uses Flexprice storage.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
+                },
                 "email_config": {
                     "description": "Absent keeps; empty clears; daily/weekly/monthly/manual only.",
                     "allOf": [
@@ -41002,9 +41484,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
+                7200000000000,
                 3600000000000,
-                7200000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -41015,9 +41497,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
+                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -43452,7 +43934,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "bucket": {
-                    "description": "S3 bucket name",
+                    "description": "Bucket name.",
                     "type": "string"
                 },
                 "compression": {
@@ -43464,15 +43946,10 @@ const docTemplate = `{
                     ]
                 },
                 "encryption": {
-                    "description": "Encryption type: \"AES256\", \"aws:kms\", \"aws:kms:dsse\" (default: \"AES256\")",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.S3EncryptionType"
-                        }
-                    ]
+                    "$ref": "#/definitions/types.S3EncryptionType"
                 },
                 "endpoint_url": {
-                    "description": "Custom S3-compatible endpoint URL; must be https on a publicly routable host",
+                    "description": "Public https S3-compatible endpoint.",
                     "type": "string"
                 },
                 "export_metadata_fields": {
@@ -43483,7 +43960,7 @@ const docTemplate = `{
                     }
                 },
                 "key_prefix": {
-                    "description": "Optional prefix for S3 keys (e.g., \"flexprice-exports/\")",
+                    "description": "Optional object key prefix.",
                     "type": "string"
                 },
                 "provider": {
@@ -43495,11 +43972,11 @@ const docTemplate = `{
                     ]
                 },
                 "region": {
-                    "description": "AWS region (e.g., \"us-west-2\")",
+                    "description": "Cloud region, e.g. us-west-2.",
                     "type": "string"
                 },
                 "use_path_style": {
-                    "description": "Use path-style addressing (required for MinIO)",
+                    "description": "Path-style addressing, needed for MinIO.",
                     "type": "boolean"
                 }
             }
@@ -43536,6 +44013,7 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "events",
+                "raw_events",
                 "invoice",
                 "credit_topups",
                 "wallet_debits",
@@ -43549,6 +44027,7 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "ScheduledTaskEntityTypeEvents",
+                "ScheduledTaskEntityTypeRawEvents",
                 "ScheduledTaskEntityTypeInvoice",
                 "ScheduledTaskEntityTypeCreditTopups",
                 "ScheduledTaskEntityTypeWalletDebits",
@@ -46002,6 +46481,24 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.Line": {
+            "type": "object",
+            "required": [
+                "invoice_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
+                    "type": "string"
+                }
+            }
+        },
         "subscription.SubscriptionLineItem": {
             "type": "object",
             "properties": {
@@ -46424,42 +46921,6 @@ const docTemplate = `{
                 "BankTransactionSourceStatementUpload"
             ]
         },
-        "types.BankTransactionSplit": {
-            "type": "object",
-            "properties": {
-                "customer_name": {
-                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
-                    "type": "string"
-                },
-                "lines": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/types.BankTransactionSplitLine"
-                    }
-                },
-                "unapplied_amount": {
-                    "type": "string"
-                }
-            }
-        },
-        "types.BankTransactionSplitLine": {
-            "type": "object",
-            "required": [
-                "invoice_id"
-            ],
-            "properties": {
-                "amount": {
-                    "type": "string"
-                },
-                "invoice_id": {
-                    "type": "string"
-                },
-                "invoice_number": {
-                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
-                    "type": "string"
-                }
-            }
-        },
         "types.BankTransactionStatus": {
             "type": "string",
             "enum": [
@@ -46755,6 +47216,45 @@ const docTemplate = `{
                 "EventDeletionStepDone"
             ]
         },
+        "types.ExportDestination": {
+            "type": "object",
+            "properties": {
+                "bucket": {
+                    "description": "Bucket name.",
+                    "type": "string"
+                },
+                "connection_id": {
+                    "type": "string"
+                },
+                "encryption": {
+                    "$ref": "#/definitions/types.S3EncryptionType"
+                },
+                "endpoint_url": {
+                    "description": "Public https S3-compatible endpoint.",
+                    "type": "string"
+                },
+                "key_prefix": {
+                    "description": "Optional object key prefix.",
+                    "type": "string"
+                },
+                "provider": {
+                    "description": "Empty means S3 for back-compat.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.SecretProvider"
+                        }
+                    ]
+                },
+                "region": {
+                    "description": "Cloud region, e.g. us-west-2.",
+                    "type": "string"
+                },
+                "use_path_style": {
+                    "description": "Path-style addressing, needed for MinIO.",
+                    "type": "boolean"
+                }
+            }
+        },
         "types.ExportEmailConfig": {
             "type": "object",
             "properties": {
@@ -46915,7 +47415,8 @@ const docTemplate = `{
                 "no_matching_invoice",
                 "double_payment",
                 "currency_mismatch",
-                "not_customer_payment"
+                "not_customer_payment",
+                "suggestion_failed"
             ],
             "x-enum-varnames": [
                 "MatchClassificationExactMatch",
@@ -46929,7 +47430,8 @@ const docTemplate = `{
                 "MatchClassificationNoMatchingInvoice",
                 "MatchClassificationDoublePayment",
                 "MatchClassificationCurrencyMismatch",
-                "MatchClassificationNotCustomerPayment"
+                "MatchClassificationNotCustomerPayment",
+                "MatchClassificationSuggestionFailed"
             ]
         },
         "types.OutboundOptions": {

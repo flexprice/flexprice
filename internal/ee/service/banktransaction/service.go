@@ -29,8 +29,11 @@ type BankTransactionService interface {
 	ImportStatement(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error)
 	// ClassifyFile suggests a customer and a split for every pending, unclassified line of a statement file.
 	ClassifyFile(ctx context.Context, fileSHA256 string) error
+	// MarkSuggestionFailed classifies the pending, unclassified lines of a statement file as suggestion_failed, with
+	// no suggestion, when suggesting for them failed: a person matches them from Needs review.
+	MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error
 	// Confirm pays split's invoices from a pending line for customerID and confirms the line. Confirmed is final.
-	Confirm(ctx context.Context, id, customerID string, split []types.BankTransactionSplitLine) (*bankline.BankTransaction, error)
+	Confirm(ctx context.Context, id, customerID string, split []bankline.Line) (*bankline.BankTransaction, error)
 	// Ignore sets a pending line aside for reason.
 	Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error)
 	// Reopen returns an ignored line to pending for reason.
@@ -60,6 +63,22 @@ func NewBankTransactionService(
 	invoices suggestion.SuggestionService[*invoicesuggestion.InvoiceRequest],
 ) BankTransactionService {
 	return &bankTransactionService{ServiceParams: params, customers: customers, invoices: invoices, parser: &statementParser{}}
+}
+
+// requireCashApplicationEnabled refuses Cash application requests in an environment where its transactions feature is
+// off: the environment's own setting wins, else the global default.
+func requireCashApplicationEnabled(ctx context.Context, params service.ServiceParams) error {
+	enabled, err := service.NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagTransactions)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return ierr.NewError("cash application is not enabled").
+			WithHint("Cash application is not enabled for this environment. Ask an administrator to turn it on in Settings.").
+			WithReportableDetails(map[string]any{"feature": types.FeatureFlagTransactions}).
+			Mark(ierr.ErrPermissionDenied)
+	}
+	return nil
 }
 
 func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 string) error {
@@ -95,6 +114,9 @@ func (s *bankTransactionService) startClassification(ctx context.Context, fileSH
 }
 
 func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	var out *bankline.BankTransaction
 	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)
@@ -122,6 +144,9 @@ func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) 
 }
 
 func (s *bankTransactionService) Reopen(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	var out *bankline.BankTransaction
 	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)

@@ -46,6 +46,9 @@ const (
 
 	// Caller type set by auth middleware; empty for JWT users and config API keys.
 	CtxUserType ContextKey = "ctx_user_type"
+
+	// Environment the credential is bound to; unset for credentials that pick one per request.
+	CtxBoundEnvironmentID ContextKey = "ctx_bound_environment_id"
 )
 
 func GetUserID(ctx context.Context) string {
@@ -85,6 +88,14 @@ func GetJWT(ctx context.Context) string {
 
 func GetEnvironmentID(ctx context.Context) string {
 	if environmentID, ok := ctx.Value(CtxEnvironmentID).(string); ok {
+		return environmentID
+	}
+	return ""
+}
+
+// GetBoundEnvironmentID returns the environment the credential is bound to, or "" when it has none.
+func GetBoundEnvironmentID(ctx context.Context) string {
+	if environmentID, ok := ctx.Value(CtxBoundEnvironmentID).(string); ok {
 		return environmentID
 	}
 	return ""

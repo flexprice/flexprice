@@ -55,12 +55,14 @@ Viper reads `internal/config/config.yaml`, then the environment: `FLEXPRICE_POST
 
 ## Everyday commands
 
+Set `LINT_BASE` to the actual PR target, for example `make check-changed LINT_BASE=upstream/develop` on a fork or `make check-changed LINT_BASE=origin/feature-base` for a stacked PR. CI uses the target commit from the PR event and skips changed-line checks on PRs into `main`.
+
 | Task | Command |
 |---|---|
 | Run one suite | `go test -race ./internal/ee/service -run TestWalletServiceSuite` |
 | Agent docs name real paths | `make check-agent-docs` |
 | Full test suite | `make test`, `make test-coverage` |
-| Branch-scoped pre-push checks: gofmt and goimports on changed files, codelint and golangci-lint on changed lines, loglint, agent docs, `go test -race` on changed packages | `make check-changed` (on a fork: `LINT_BASE=flexprice/develop`); migrations also need `make migrate-check` |
+| Branch-scoped pre-push checks: gofmt and goimports on changed files, codelint and golangci-lint on changed lines, loglint, agent docs, `go test -race` on changed packages | `make check-changed` and, for migrations, `make migrate-check` |
 | Logging lint, whole repo | `make lint-ci` |
 | Codelint on changed lines only | `make lint-changed` ([tools/lint/README.md](../../tools/lint/README.md)) |
 | golangci-lint on changed lines only | `make lint-go` (`.golangci.yml`; first run downloads the linter) |
@@ -106,3 +108,11 @@ The daemon uses `fuse-overlayfs` with the containerd snapshotter off (`/etc/dock
 ## Knowledge graph
 
 When `graphify-out/graph.json` exists, `graphify query "<question>"`, `graphify path "<A>" "<B>"` and `graphify explain "<concept>"` answer codebase questions faster than browsing; `graphify update .` refreshes it after structural changes. Orientation docs: [REPO_MAP.md](../REPO_MAP.md), [ARCHITECTURE.md](../ARCHITECTURE.md), [FLOWS/](../FLOWS/).
+
+## Agent workflows
+
+The optional [Harness](https://github.com/flexprice/harness) backend profile provides architecture discovery, local setup, API testing, contract generation, verification and PR review. Run `./tools/install-skills.py --profile backend` from a Harness checkout and start a new session. The commands in this guide work independently.
+
+For context maintenance, run `python3 .context/sync/sync.py --check` with PyYAML installed. The check compares each recorded `synced_sha` with `HEAD` and sees only committed changes. Commit changes first or review staged, unstaged and untracked files separately.
+
+Use `--sync` only when updating the manifest. Inspect each scoped diff, correct stale instructions, and use `--advance --file <path>` only for reviewed files. Finish with `make check-agent-docs`.

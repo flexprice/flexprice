@@ -1,6 +1,10 @@
 package typst
 
 import (
+	"bytes"
+	"encoding/json"
+	"image"
+	imagepng "image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -205,6 +209,34 @@ func (s *TypstCompilerSuite) TestInvoiceCompilation() {
 
 	// Ensure invoice compilation does not fail
 	s.NoError(err)
+}
+
+// Both templates must compile with a logo or an icon, the path a branded tenant takes.
+func (s *TypstCompilerSuite) TestInvoiceCompilationWithBranding() {
+	var png bytes.Buffer
+	s.Require().NoError(imagepng.Encode(&png, image.NewRGBA(image.Rect(0, 0, 400, 128))))
+	imagePath := filepath.Join(s.tempDir, "brand.png")
+	s.Require().NoError(os.WriteFile(imagePath, png.Bytes(), 0600))
+
+	for _, template := range []types.TemplateName{types.TemplateInvoiceDefault, types.TemplateInvoiceCostBreakdown} {
+		for _, field := range []string{"banner_image", "biller_icon"} {
+			s.Run(string(template)+" with "+field, func() {
+				invoiceJSON, err := json.Marshal(map[string]any{
+					"currency":       "USD",
+					"invoice_status": "FINALIZED",
+					"biller":         map[string]any{"name": "Company Inc."},
+					"recipient":      map[string]any{"name": "John Doe"},
+					"line_items":     []any{},
+					field:            imagePath,
+				})
+				s.Require().NoError(err)
+
+				pdf, err := s.compiler.CompileTemplate(template, invoiceJSON)
+				s.Require().NoError(err)
+				s.True(bytes.Contains(pdf, []byte("/Subtype/Image")), "branding image missing from the PDF")
+			})
+		}
+	}
 }
 
 // Go json.Marshal encodes nil slices as null; the invoice template must still compile (draft with no line items).

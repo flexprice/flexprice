@@ -19,6 +19,11 @@ type Connection struct {
 	types.BaseModel
 }
 
+// IsFlexpriceManagedStorage reports a Flexprice-managed storage connection.
+func (c *Connection) IsFlexpriceManagedStorage() bool {
+	return c != nil && c.SyncConfig != nil && c.SyncConfig.Storage != nil && c.SyncConfig.Storage.IsFlexpriceManaged
+}
+
 // StripeConnection represents Stripe-specific connection metadata
 type StripeConnection struct {
 	PublishableKey string `json:"publishable_key"`

@@ -1016,6 +1016,16 @@ func EmailConfigNotNil() predicate.ScheduledTask {
 	return predicate.ScheduledTask(sql.FieldNotNull(FieldEmailConfig))
 }
 
+// DestinationsIsNil applies the IsNil predicate on the "destinations" field.
+func DestinationsIsNil() predicate.ScheduledTask {
+	return predicate.ScheduledTask(sql.FieldIsNull(FieldDestinations))
+}
+
+// DestinationsNotNil applies the NotNil predicate on the "destinations" field.
+func DestinationsNotNil() predicate.ScheduledTask {
+	return predicate.ScheduledTask(sql.FieldNotNull(FieldDestinations))
+}
+
 // OriginEQ applies the EQ predicate on the "origin" field.
 func OriginEQ(v types.ExportOrigin) predicate.ScheduledTask {
 	vc := string(v)

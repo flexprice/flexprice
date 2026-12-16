@@ -12,7 +12,9 @@
   currency: invoice-data.at("currency", default: "$"),
   precision: invoice-data.at("precision", default: 2),
   banner-image: if "banner_image" in invoice-data {
-    image(invoice-data.banner_image, width: 30%)
+    template.brand-logo(invoice-data.banner_image)
+  } else if "biller_icon" in invoice-data {
+    template.brand-icon-and-name(invoice-data.biller_icon, invoice-data.at("biller", default: (:)).at("name", default: ""))
   },
   invoice-status: invoice-data.at("invoice_status", default: "DRAFT"),
   invoice-number: invoice-data.at("invoice_number", default: ""),

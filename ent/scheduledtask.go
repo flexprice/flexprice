@@ -53,6 +53,8 @@ type ScheduledTask struct {
 	SourceConfig *types.ExportSourceConfig `json:"source_config,omitempty"`
 	// Export email recipients
 	EmailConfig *types.ExportEmailConfig `json:"email_config,omitempty"`
+	// Storage destinations; NULL means legacy single destination
+	Destinations []types.ExportDestination `json:"destinations,omitempty"`
 	// Where the export was created
 	Origin       types.ExportOrigin `json:"origin,omitempty"`
 	selectValues sql.SelectValues
@@ -63,7 +65,7 @@ func (*ScheduledTask) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case scheduledtask.FieldJobConfig, scheduledtask.FieldSchedule, scheduledtask.FieldSourceConfig, scheduledtask.FieldEmailConfig:
+		case scheduledtask.FieldJobConfig, scheduledtask.FieldSchedule, scheduledtask.FieldSourceConfig, scheduledtask.FieldEmailConfig, scheduledtask.FieldDestinations:
 			values[i] = new([]byte)
 		case scheduledtask.FieldEnabled:
 			values[i] = new(sql.NullBool)
@@ -203,6 +205,14 @@ func (_m *ScheduledTask) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field email_config: %w", err)
 				}
 			}
+		case scheduledtask.FieldDestinations:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field destinations", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.Destinations); err != nil {
+					return fmt.Errorf("unmarshal field destinations: %w", err)
+				}
+			}
 		case scheduledtask.FieldOrigin:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field origin", values[i])
@@ -297,6 +307,9 @@ func (_m *ScheduledTask) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("email_config=")
 	builder.WriteString(fmt.Sprintf("%v", _m.EmailConfig))
+	builder.WriteString(", ")
+	builder.WriteString("destinations=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Destinations))
 	builder.WriteString(", ")
 	builder.WriteString("origin=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Origin))
