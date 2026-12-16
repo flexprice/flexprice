@@ -22,7 +22,7 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 	assert.Nil(t, nilFact.SegmentEnd())
 	assert.Empty(t, nilFact.Currency())
 	assert.True(t, nilFact.GrossAmount().Equal(decimal.Zero))
-	assert.True(t, nilFact.DiscountApplied().Equal(decimal.Zero))
+	assert.True(t, nilFact.Discount().Equal(decimal.Zero))
 
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
@@ -38,7 +38,7 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 		WithSegmentEnd(&end).
 		WithCurrency("USD").
 		WithGrossAmount(decimal.NewFromInt(1200)).
-		WithDiscountApplied(decimal.NewFromInt(200)).
+		WithDiscount(decimal.NewFromInt(200)).
 		Build()
 
 	copyFact := NewBuilder(orig).
@@ -57,7 +57,7 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 	assert.Nil(t, copyFact.SegmentEnd())
 	assert.Equal(t, "USD", copyFact.Currency())
 	assert.True(t, copyFact.GrossAmount().Equal(decimal.NewFromInt(2400)))
-	assert.True(t, copyFact.DiscountApplied().Equal(decimal.NewFromInt(200)))
+	assert.True(t, copyFact.Discount().Equal(decimal.NewFromInt(200)))
 
 	assert.True(t, orig.GrossAmount().Equal(decimal.NewFromInt(1200)))
 	assert.NotNil(t, orig.SegmentEnd())
@@ -76,7 +76,7 @@ func TestARRFact_SameRate(t *testing.T) {
 		WithSegmentEnd(&end1).
 		WithCurrency("USD").
 		WithGrossAmount(decimal.NewFromInt(1200)).
-		WithDiscountApplied(decimal.NewFromInt(100)).
+		WithDiscount(decimal.NewFromInt(100)).
 		Build()
 
 	tests := []struct {
@@ -109,7 +109,7 @@ func TestARRFact_SameRate(t *testing.T) {
 			b: NewBuilder(base).
 				WithID("arr_other").
 				WithGrossAmount(decimal.RequireFromString("1200.000000000")).
-				WithDiscountApplied(decimal.RequireFromString("100.00")).
+				WithDiscount(decimal.RequireFromString("100.00")).
 				Build(),
 			want: true,
 		},
@@ -138,9 +138,9 @@ func TestARRFact_SameRate(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "discountApplied differs",
+			name: "discount differs",
 			a:    base,
-			b:    NewBuilder(base).WithDiscountApplied(decimal.Zero).Build(),
+			b:    NewBuilder(base).WithDiscount(decimal.Zero).Build(),
 			want: false,
 		},
 		{

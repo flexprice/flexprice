@@ -7789,24 +7789,24 @@ func (m *AnalyticsViewMutation) ResetEdge(name string) error {
 // ArrFactMutation represents an operation that mutates the ArrFact nodes in the graph.
 type ArrFactMutation struct {
 	config
-	op               Op
-	typ              string
-	id               *string
-	tenant_id        *string
-	environment_id   *string
-	customer_id      *string
-	subscription_id  *string
-	plan_id          *string
-	product_id       *string
-	segment_start    *time.Time
-	segment_end      *time.Time
-	currency         *string
-	gross_amount     *decimal.Decimal
-	discount_applied *decimal.Decimal
-	clearedFields    map[string]struct{}
-	done             bool
-	oldValue         func(context.Context) (*ArrFact, error)
-	predicates       []predicate.ArrFact
+	op              Op
+	typ             string
+	id              *string
+	tenant_id       *string
+	environment_id  *string
+	customer_id     *string
+	subscription_id *string
+	plan_id         *string
+	product_id      *string
+	segment_start   *time.Time
+	segment_end     *time.Time
+	currency        *string
+	gross_amount    *decimal.Decimal
+	discount        *decimal.Decimal
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*ArrFact, error)
+	predicates      []predicate.ArrFact
 }
 
 var _ ent.Mutation = (*ArrFactMutation)(nil)
@@ -8299,40 +8299,40 @@ func (m *ArrFactMutation) ResetGrossAmount() {
 	m.gross_amount = nil
 }
 
-// SetDiscountApplied sets the "discount_applied" field.
-func (m *ArrFactMutation) SetDiscountApplied(d decimal.Decimal) {
-	m.discount_applied = &d
+// SetDiscount sets the "discount" field.
+func (m *ArrFactMutation) SetDiscount(d decimal.Decimal) {
+	m.discount = &d
 }
 
-// DiscountApplied returns the value of the "discount_applied" field in the mutation.
-func (m *ArrFactMutation) DiscountApplied() (r decimal.Decimal, exists bool) {
-	v := m.discount_applied
+// Discount returns the value of the "discount" field in the mutation.
+func (m *ArrFactMutation) Discount() (r decimal.Decimal, exists bool) {
+	v := m.discount
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldDiscountApplied returns the old "discount_applied" field's value of the ArrFact entity.
+// OldDiscount returns the old "discount" field's value of the ArrFact entity.
 // If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ArrFactMutation) OldDiscountApplied(ctx context.Context) (v decimal.Decimal, err error) {
+func (m *ArrFactMutation) OldDiscount(ctx context.Context) (v decimal.Decimal, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldDiscountApplied is only allowed on UpdateOne operations")
+		return v, errors.New("OldDiscount is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldDiscountApplied requires an ID field in the mutation")
+		return v, errors.New("OldDiscount requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldDiscountApplied: %w", err)
+		return v, fmt.Errorf("querying old value for OldDiscount: %w", err)
 	}
-	return oldValue.DiscountApplied, nil
+	return oldValue.Discount, nil
 }
 
-// ResetDiscountApplied resets all changes to the "discount_applied" field.
-func (m *ArrFactMutation) ResetDiscountApplied() {
-	m.discount_applied = nil
+// ResetDiscount resets all changes to the "discount" field.
+func (m *ArrFactMutation) ResetDiscount() {
+	m.discount = nil
 }
 
 // Where appends a list predicates to the ArrFactMutation builder.
@@ -8400,8 +8400,8 @@ func (m *ArrFactMutation) Fields() []string {
 	if m.gross_amount != nil {
 		fields = append(fields, arrfact.FieldGrossAmount)
 	}
-	if m.discount_applied != nil {
-		fields = append(fields, arrfact.FieldDiscountApplied)
+	if m.discount != nil {
+		fields = append(fields, arrfact.FieldDiscount)
 	}
 	return fields
 }
@@ -8431,8 +8431,8 @@ func (m *ArrFactMutation) Field(name string) (ent.Value, bool) {
 		return m.Currency()
 	case arrfact.FieldGrossAmount:
 		return m.GrossAmount()
-	case arrfact.FieldDiscountApplied:
-		return m.DiscountApplied()
+	case arrfact.FieldDiscount:
+		return m.Discount()
 	}
 	return nil, false
 }
@@ -8462,8 +8462,8 @@ func (m *ArrFactMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldCurrency(ctx)
 	case arrfact.FieldGrossAmount:
 		return m.OldGrossAmount(ctx)
-	case arrfact.FieldDiscountApplied:
-		return m.OldDiscountApplied(ctx)
+	case arrfact.FieldDiscount:
+		return m.OldDiscount(ctx)
 	}
 	return nil, fmt.Errorf("unknown ArrFact field %s", name)
 }
@@ -8543,12 +8543,12 @@ func (m *ArrFactMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetGrossAmount(v)
 		return nil
-	case arrfact.FieldDiscountApplied:
+	case arrfact.FieldDiscount:
 		v, ok := value.(decimal.Decimal)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetDiscountApplied(v)
+		m.SetDiscount(v)
 		return nil
 	}
 	return fmt.Errorf("unknown ArrFact field %s", name)
@@ -8644,8 +8644,8 @@ func (m *ArrFactMutation) ResetField(name string) error {
 	case arrfact.FieldGrossAmount:
 		m.ResetGrossAmount()
 		return nil
-	case arrfact.FieldDiscountApplied:
-		m.ResetDiscountApplied()
+	case arrfact.FieldDiscount:
+		m.ResetDiscount()
 		return nil
 	}
 	return fmt.Errorf("unknown ArrFact field %s", name)

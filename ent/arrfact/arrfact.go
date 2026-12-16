@@ -32,8 +32,8 @@ const (
 	FieldCurrency = "currency"
 	// FieldGrossAmount holds the string denoting the gross_amount field in the database.
 	FieldGrossAmount = "gross_amount"
-	// FieldDiscountApplied holds the string denoting the discount_applied field in the database.
-	FieldDiscountApplied = "discount_applied"
+	// FieldDiscount holds the string denoting the discount field in the database.
+	FieldDiscount = "discount"
 	// Table holds the table name of the arrfact in the database.
 	Table = "arr_facts"
 )
@@ -51,7 +51,7 @@ var Columns = []string{
 	FieldSegmentEnd,
 	FieldCurrency,
 	FieldGrossAmount,
-	FieldDiscountApplied,
+	FieldDiscount,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -75,8 +75,8 @@ var (
 	SubscriptionIDValidator func(string) error
 	// DefaultProductID holds the default value on creation for the "product_id" field.
 	DefaultProductID string
-	// DefaultDiscountApplied holds the default value on creation for the "discount_applied" field.
-	DefaultDiscountApplied decimal.Decimal
+	// DefaultDiscount holds the default value on creation for the "discount" field.
+	DefaultDiscount decimal.Decimal
 )
 
 // OrderOption defines the ordering options for the ArrFact queries.
@@ -137,7 +137,7 @@ func ByGrossAmount(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldGrossAmount, opts...).ToFunc()
 }
 
-// ByDiscountApplied orders the results by the discount_applied field.
-func ByDiscountApplied(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldDiscountApplied, opts...).ToFunc()
+// ByDiscount orders the results by the discount field.
+func ByDiscount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDiscount, opts...).ToFunc()
 }

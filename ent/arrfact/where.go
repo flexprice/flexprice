@@ -115,9 +115,9 @@ func GrossAmount(v decimal.Decimal) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldEQ(FieldGrossAmount, v))
 }
 
-// DiscountApplied applies equality check predicate on the "discount_applied" field. It's identical to DiscountAppliedEQ.
-func DiscountApplied(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldDiscountApplied, v))
+// Discount applies equality check predicate on the "discount" field. It's identical to DiscountEQ.
+func Discount(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldDiscount, v))
 }
 
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
@@ -715,44 +715,44 @@ func GrossAmountLTE(v decimal.Decimal) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldLTE(FieldGrossAmount, v))
 }
 
-// DiscountAppliedEQ applies the EQ predicate on the "discount_applied" field.
-func DiscountAppliedEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldDiscountApplied, v))
+// DiscountEQ applies the EQ predicate on the "discount" field.
+func DiscountEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldDiscount, v))
 }
 
-// DiscountAppliedNEQ applies the NEQ predicate on the "discount_applied" field.
-func DiscountAppliedNEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNEQ(FieldDiscountApplied, v))
+// DiscountNEQ applies the NEQ predicate on the "discount" field.
+func DiscountNEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNEQ(FieldDiscount, v))
 }
 
-// DiscountAppliedIn applies the In predicate on the "discount_applied" field.
-func DiscountAppliedIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIn(FieldDiscountApplied, vs...))
+// DiscountIn applies the In predicate on the "discount" field.
+func DiscountIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldIn(FieldDiscount, vs...))
 }
 
-// DiscountAppliedNotIn applies the NotIn predicate on the "discount_applied" field.
-func DiscountAppliedNotIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotIn(FieldDiscountApplied, vs...))
+// DiscountNotIn applies the NotIn predicate on the "discount" field.
+func DiscountNotIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNotIn(FieldDiscount, vs...))
 }
 
-// DiscountAppliedGT applies the GT predicate on the "discount_applied" field.
-func DiscountAppliedGT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGT(FieldDiscountApplied, v))
+// DiscountGT applies the GT predicate on the "discount" field.
+func DiscountGT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGT(FieldDiscount, v))
 }
 
-// DiscountAppliedGTE applies the GTE predicate on the "discount_applied" field.
-func DiscountAppliedGTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGTE(FieldDiscountApplied, v))
+// DiscountGTE applies the GTE predicate on the "discount" field.
+func DiscountGTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGTE(FieldDiscount, v))
 }
 
-// DiscountAppliedLT applies the LT predicate on the "discount_applied" field.
-func DiscountAppliedLT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLT(FieldDiscountApplied, v))
+// DiscountLT applies the LT predicate on the "discount" field.
+func DiscountLT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLT(FieldDiscount, v))
 }
 
-// DiscountAppliedLTE applies the LTE predicate on the "discount_applied" field.
-func DiscountAppliedLTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLTE(FieldDiscountApplied, v))
+// DiscountLTE applies the LTE predicate on the "discount" field.
+func DiscountLTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLTE(FieldDiscount, v))
 }
 
 // And groups predicates with the AND operator between them.

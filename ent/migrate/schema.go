@@ -268,7 +268,7 @@ var (
 		{Name: "segment_end", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "date"}},
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "gross_amount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
-		{Name: "discount_applied", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
+		{Name: "discount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
 	}
 	// ArrFactsTable holds the schema information for the "arr_facts" table.
 	ArrFactsTable = &schema.Table{

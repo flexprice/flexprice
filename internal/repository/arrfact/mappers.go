@@ -23,7 +23,7 @@ func FromEnt(e *ent.ArrFact) *domainARRFact.ARRFact {
 		WithSegmentEnd(e.SegmentEnd).
 		WithCurrency(e.Currency).
 		WithGrossAmount(e.GrossAmount).
-		WithDiscountApplied(e.DiscountApplied).
+		WithDiscount(e.Discount).
 		Build()
 }
 

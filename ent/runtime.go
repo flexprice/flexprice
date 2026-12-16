@@ -408,10 +408,10 @@ func init() {
 	arrfactDescProductID := arrfactFields[6].Descriptor()
 	// arrfact.DefaultProductID holds the default value on creation for the product_id field.
 	arrfact.DefaultProductID = arrfactDescProductID.Default.(string)
-	// arrfactDescDiscountApplied is the schema descriptor for discount_applied field.
-	arrfactDescDiscountApplied := arrfactFields[11].Descriptor()
-	// arrfact.DefaultDiscountApplied holds the default value on creation for the discount_applied field.
-	arrfact.DefaultDiscountApplied = arrfactDescDiscountApplied.Default.(decimal.Decimal)
+	// arrfactDescDiscount is the schema descriptor for discount field.
+	arrfactDescDiscount := arrfactFields[11].Descriptor()
+	// arrfact.DefaultDiscount holds the default value on creation for the discount field.
+	arrfact.DefaultDiscount = arrfactDescDiscount.Default.(decimal.Decimal)
 	authFields := schema.Auth{}.Fields()
 	_ = authFields
 	// authDescProvider is the schema descriptor for provider field.

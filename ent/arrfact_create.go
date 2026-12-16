@@ -108,16 +108,16 @@ func (_c *ArrFactCreate) SetGrossAmount(v decimal.Decimal) *ArrFactCreate {
 	return _c
 }
 
-// SetDiscountApplied sets the "discount_applied" field.
-func (_c *ArrFactCreate) SetDiscountApplied(v decimal.Decimal) *ArrFactCreate {
-	_c.mutation.SetDiscountApplied(v)
+// SetDiscount sets the "discount" field.
+func (_c *ArrFactCreate) SetDiscount(v decimal.Decimal) *ArrFactCreate {
+	_c.mutation.SetDiscount(v)
 	return _c
 }
 
-// SetNillableDiscountApplied sets the "discount_applied" field if the given value is not nil.
-func (_c *ArrFactCreate) SetNillableDiscountApplied(v *decimal.Decimal) *ArrFactCreate {
+// SetNillableDiscount sets the "discount" field if the given value is not nil.
+func (_c *ArrFactCreate) SetNillableDiscount(v *decimal.Decimal) *ArrFactCreate {
 	if v != nil {
-		_c.SetDiscountApplied(*v)
+		_c.SetDiscount(*v)
 	}
 	return _c
 }
@@ -167,9 +167,9 @@ func (_c *ArrFactCreate) defaults() {
 		v := arrfact.DefaultProductID
 		_c.mutation.SetProductID(v)
 	}
-	if _, ok := _c.mutation.DiscountApplied(); !ok {
-		v := arrfact.DefaultDiscountApplied
-		_c.mutation.SetDiscountApplied(v)
+	if _, ok := _c.mutation.Discount(); !ok {
+		v := arrfact.DefaultDiscount
+		_c.mutation.SetDiscount(v)
 	}
 }
 
@@ -219,8 +219,8 @@ func (_c *ArrFactCreate) check() error {
 	if _, ok := _c.mutation.GrossAmount(); !ok {
 		return &ValidationError{Name: "gross_amount", err: errors.New(`ent: missing required field "ArrFact.gross_amount"`)}
 	}
-	if _, ok := _c.mutation.DiscountApplied(); !ok {
-		return &ValidationError{Name: "discount_applied", err: errors.New(`ent: missing required field "ArrFact.discount_applied"`)}
+	if _, ok := _c.mutation.Discount(); !ok {
+		return &ValidationError{Name: "discount", err: errors.New(`ent: missing required field "ArrFact.discount"`)}
 	}
 	return nil
 }
@@ -298,9 +298,9 @@ func (_c *ArrFactCreate) createSpec() (*ArrFact, *sqlgraph.CreateSpec) {
 		_spec.SetField(arrfact.FieldGrossAmount, field.TypeOther, value)
 		_node.GrossAmount = value
 	}
-	if value, ok := _c.mutation.DiscountApplied(); ok {
-		_spec.SetField(arrfact.FieldDiscountApplied, field.TypeOther, value)
-		_node.DiscountApplied = value
+	if value, ok := _c.mutation.Discount(); ok {
+		_spec.SetField(arrfact.FieldDiscount, field.TypeOther, value)
+		_node.Discount = value
 	}
 	return _node, _spec
 }
@@ -438,15 +438,15 @@ func (u *ArrFactUpsert) UpdateGrossAmount() *ArrFactUpsert {
 	return u
 }
 
-// SetDiscountApplied sets the "discount_applied" field.
-func (u *ArrFactUpsert) SetDiscountApplied(v decimal.Decimal) *ArrFactUpsert {
-	u.Set(arrfact.FieldDiscountApplied, v)
+// SetDiscount sets the "discount" field.
+func (u *ArrFactUpsert) SetDiscount(v decimal.Decimal) *ArrFactUpsert {
+	u.Set(arrfact.FieldDiscount, v)
 	return u
 }
 
-// UpdateDiscountApplied sets the "discount_applied" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateDiscountApplied() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldDiscountApplied)
+// UpdateDiscount sets the "discount" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateDiscount() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldDiscount)
 	return u
 }
 
@@ -608,17 +608,17 @@ func (u *ArrFactUpsertOne) UpdateGrossAmount() *ArrFactUpsertOne {
 	})
 }
 
-// SetDiscountApplied sets the "discount_applied" field.
-func (u *ArrFactUpsertOne) SetDiscountApplied(v decimal.Decimal) *ArrFactUpsertOne {
+// SetDiscount sets the "discount" field.
+func (u *ArrFactUpsertOne) SetDiscount(v decimal.Decimal) *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetDiscountApplied(v)
+		s.SetDiscount(v)
 	})
 }
 
-// UpdateDiscountApplied sets the "discount_applied" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateDiscountApplied() *ArrFactUpsertOne {
+// UpdateDiscount sets the "discount" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateDiscount() *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateDiscountApplied()
+		s.UpdateDiscount()
 	})
 }
 
@@ -947,17 +947,17 @@ func (u *ArrFactUpsertBulk) UpdateGrossAmount() *ArrFactUpsertBulk {
 	})
 }
 
-// SetDiscountApplied sets the "discount_applied" field.
-func (u *ArrFactUpsertBulk) SetDiscountApplied(v decimal.Decimal) *ArrFactUpsertBulk {
+// SetDiscount sets the "discount" field.
+func (u *ArrFactUpsertBulk) SetDiscount(v decimal.Decimal) *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetDiscountApplied(v)
+		s.SetDiscount(v)
 	})
 }
 
-// UpdateDiscountApplied sets the "discount_applied" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateDiscountApplied() *ArrFactUpsertBulk {
+// UpdateDiscount sets the "discount" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateDiscount() *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateDiscountApplied()
+		s.UpdateDiscount()
 	})
 }
 

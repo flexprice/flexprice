@@ -38,9 +38,9 @@ type ArrFact struct {
 	Currency string `json:"currency,omitempty"`
 	// GrossAmount holds the value of the "gross_amount" field.
 	GrossAmount decimal.Decimal `json:"gross_amount,omitempty"`
-	// DiscountApplied holds the value of the "discount_applied" field.
-	DiscountApplied decimal.Decimal `json:"discount_applied,omitempty"`
-	selectValues    sql.SelectValues
+	// Discount holds the value of the "discount" field.
+	Discount     decimal.Decimal `json:"discount,omitempty"`
+	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -48,7 +48,7 @@ func (*ArrFact) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case arrfact.FieldGrossAmount, arrfact.FieldDiscountApplied:
+		case arrfact.FieldGrossAmount, arrfact.FieldDiscount:
 			values[i] = new(decimal.Decimal)
 		case arrfact.FieldID, arrfact.FieldTenantID, arrfact.FieldEnvironmentID, arrfact.FieldCustomerID, arrfact.FieldSubscriptionID, arrfact.FieldPlanID, arrfact.FieldProductID, arrfact.FieldCurrency:
 			values[i] = new(sql.NullString)
@@ -137,11 +137,11 @@ func (_m *ArrFact) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.GrossAmount = *value
 			}
-		case arrfact.FieldDiscountApplied:
+		case arrfact.FieldDiscount:
 			if value, ok := values[i].(*decimal.Decimal); !ok {
-				return fmt.Errorf("unexpected type %T for field discount_applied", values[i])
+				return fmt.Errorf("unexpected type %T for field discount", values[i])
 			} else if value != nil {
-				_m.DiscountApplied = *value
+				_m.Discount = *value
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -213,8 +213,8 @@ func (_m *ArrFact) String() string {
 	builder.WriteString("gross_amount=")
 	builder.WriteString(fmt.Sprintf("%v", _m.GrossAmount))
 	builder.WriteString(", ")
-	builder.WriteString("discount_applied=")
-	builder.WriteString(fmt.Sprintf("%v", _m.DiscountApplied))
+	builder.WriteString("discount=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Discount))
 	builder.WriteByte(')')
 	return builder.String()
 }

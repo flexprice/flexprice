@@ -34,7 +34,7 @@ func (ArrFact) Fields() []ent.Field {
 
 		field.String("currency").SchemaType(varchar("10")),
 		field.Other("gross_amount", decimal.Decimal{}).SchemaType(numeric),
-		field.Other("discount_applied", decimal.Decimal{}).SchemaType(numeric).Default(decimal.Zero),
+		field.Other("discount", decimal.Decimal{}).SchemaType(numeric).Default(decimal.Zero),
 	}
 }
 

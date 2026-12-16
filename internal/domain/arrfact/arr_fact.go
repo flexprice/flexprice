@@ -8,18 +8,18 @@ import (
 
 // ARRFact is one segment of a subscription's product with a constant annualized rate.
 type ARRFact struct {
-	id              string
-	tenantID        string
-	environmentID   string
-	customerID      string
-	subscriptionID  string
-	planID          *string
-	productID       string
-	segmentStart    time.Time
-	segmentEnd      *time.Time
-	currency        string
-	grossAmount     decimal.Decimal
-	discountApplied decimal.Decimal
+	id             string
+	tenantID       string
+	environmentID  string
+	customerID     string
+	subscriptionID string
+	planID         *string
+	productID      string
+	segmentStart   time.Time
+	segmentEnd     *time.Time
+	currency       string
+	grossAmount    decimal.Decimal
+	discount       decimal.Decimal
 }
 
 func (f *ARRFact) ID() string {
@@ -99,11 +99,11 @@ func (f *ARRFact) GrossAmount() decimal.Decimal {
 	return f.grossAmount
 }
 
-func (f *ARRFact) DiscountApplied() decimal.Decimal {
+func (f *ARRFact) Discount() decimal.Decimal {
 	if f == nil {
 		return decimal.Zero
 	}
-	return f.discountApplied
+	return f.discount
 }
 
 // SameRate reports whether two segments have identical mutable attributes for diffing.
@@ -120,7 +120,7 @@ func (f *ARRFact) SameRate(o *ARRFact) bool {
 	if !f.grossAmount.Equal(o.grossAmount) {
 		return false
 	}
-	if !f.discountApplied.Equal(o.discountApplied) {
+	if !f.discount.Equal(o.discount) {
 		return false
 	}
 	if (f.planID == nil) != (o.planID == nil) {
@@ -207,8 +207,8 @@ func (b *Builder) WithGrossAmount(grossAmount decimal.Decimal) *Builder {
 	return b
 }
 
-func (b *Builder) WithDiscountApplied(discountApplied decimal.Decimal) *Builder {
-	b.fact.discountApplied = discountApplied
+func (b *Builder) WithDiscount(discount decimal.Decimal) *Builder {
+	b.fact.discount = discount
 	return b
 }
 
