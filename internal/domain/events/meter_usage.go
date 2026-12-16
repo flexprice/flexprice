@@ -233,14 +233,7 @@ type MeterTotal struct {
 	Quantity decimal.Decimal
 }
 
-// MeterUsageRange is a half-open stretch [Start, End) of a customer's usage to total for these meters.
-type MeterUsageRange struct {
-	Start    time.Time
-	End      time.Time
-	MeterIDs []string
-}
-
-// MeterRangeTotal is a meter's usage within one requested range; Range indexes the requested ranges.
+// MeterRangeTotal is a meter's usage within one requested range; Range indexes the request's TimeRanges.
 type MeterRangeTotal struct {
 	MeterID  string
 	Range    int
@@ -286,10 +279,10 @@ type MeterUsageRepository interface {
 	// it returns one total per UTC day as well.
 	GetUsageByCustomerAndMeter(ctx context.Context, params *MeterUsageQueryParams) ([]*MeterTotal, error)
 
-	// GetUsageByRanges returns, in one query, the params' ExternalCustomerID's usage under AggregationType of each
-	// range's meters within that range. A row counts toward the first range holding both its meter and timestamp,
-	// so ranges of one meter must not overlap.
-	GetUsageByRanges(ctx context.Context, params *MeterUsageQueryParams, ranges []MeterUsageRange) ([]*MeterRangeTotal, error)
+	// GetUsageByRanges returns, in one query, the params' ExternalCustomerID's usage of MeterIDs under AggregationType
+	// within each of TimeRanges, which must not overlap. Range bounds compare at whole seconds, as meter_usage stores
+	// timestamps.
+	GetUsageByRanges(ctx context.Context, params *MeterUsageQueryParams) ([]*MeterRangeTotal, error)
 
 	// GetDistinctMeterIDs returns the set of meter_ids that have data in the meter_usage table
 	// for the given customer(s) and time range. Used to skip meters with zero usage.

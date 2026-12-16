@@ -167,8 +167,8 @@ func TestGetUsageMultiMeterBillingGroups_Integration(t *testing.T) {
 	}
 }
 
-// Ranges carry their own meters and may overlap in time across meters. A row counts toward the first range holding
-// its meter and timestamp, and range edges compare at whole seconds, as meter_usage stores them.
+// One query totals each meter over several time ranges. Range edges compare at whole seconds, as meter_usage
+// stores timestamps.
 func TestGetUsageByRanges_Integration(t *testing.T) {
 	store := newRealClickHouseTestStore(t)
 	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
@@ -185,17 +185,14 @@ func TestGetUsageByRanges_Integration(t *testing.T) {
 	}
 	require.NoError(t, repo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{
 		row(meterA, time.Hour, 2), row(meterA, time.Hour+30*time.Second, 3), row(meterA, 2*time.Hour, 5),
-		row(meterB, time.Hour+30*time.Second, 7),
+		row(meterB, time.Hour+30*time.Second, 7), row(meterB, 4*time.Hour, 11),
 		row(meterC, time.Hour+15*time.Minute, 1), row(meterC, time.Hour+16*time.Minute, 1),
 	}))
 
 	edge := base.Add(time.Hour + 30*time.Second + 400*time.Millisecond)
 	sums, err := repo.GetUsageByRanges(ctx, &events.MeterUsageQueryParams{TenantID: tenantID, EnvironmentID: envID,
-		ExternalCustomerID: customerID, AggregationType: types.AggregationSum}, []events.MeterUsageRange{
-		{Start: base, End: edge, MeterIDs: []string{meterA}},
-		{Start: edge, End: base.Add(3 * time.Hour), MeterIDs: []string{meterA, meterB}},
-		{Start: base, End: base.Add(3 * time.Hour), MeterIDs: []string{meterB}},
-	})
+		ExternalCustomerID: customerID, AggregationType: types.AggregationSum, MeterIDs: []string{meterA, meterB},
+		TimeRanges: []events.TimeRange{{Start: base, End: edge}, {Start: edge, End: base.Add(3 * time.Hour)}}})
 	require.NoError(t, err)
 	got := map[string]string{}
 	for _, total := range sums {
@@ -204,13 +201,12 @@ func TestGetUsageByRanges_Integration(t *testing.T) {
 	require.Equal(t, map[string]string{
 		meterA + "/0": "2", // the 30s row is in the edge's second, which belongs to the later range
 		meterA + "/1": "8",
-		meterB + "/1": "7", // first range holding meter B wins; range 2 gets nothing
+		meterB + "/1": "7", // the 4h row is outside every range
 	}, got)
 
 	counts, err := repo.GetUsageByRanges(ctx, &events.MeterUsageQueryParams{TenantID: tenantID, EnvironmentID: envID,
-		ExternalCustomerID: customerID, AggregationType: types.AggregationCount}, []events.MeterUsageRange{
-		{Start: base.Add(time.Hour), End: base.Add(2 * time.Hour), MeterIDs: []string{meterC}},
-	})
+		ExternalCustomerID: customerID, AggregationType: types.AggregationCount, MeterIDs: []string{meterC},
+		TimeRanges: []events.TimeRange{{Start: base.Add(time.Hour), End: base.Add(2 * time.Hour)}}})
 	require.NoError(t, err)
 	require.Len(t, counts, 1)
 	require.Equal(t, "2", counts[0].Quantity.String())

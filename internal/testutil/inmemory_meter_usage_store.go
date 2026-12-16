@@ -865,7 +865,7 @@ func (s *InMemoryMeterUsageStore) GetUsageByCustomerAndMeter(_ context.Context, 
 	return totals, nil
 }
 
-func (s *InMemoryMeterUsageStore) GetUsageByRanges(_ context.Context, params *events.MeterUsageQueryParams, ranges []events.MeterUsageRange) ([]*events.MeterRangeTotal, error) {
+func (s *InMemoryMeterUsageStore) GetUsageByRanges(_ context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterRangeTotal, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -873,12 +873,14 @@ func (s *InMemoryMeterUsageStore) GetUsageByRanges(_ context.Context, params *ev
 	seen := make(map[string]struct{})
 	for _, r := range s.records {
 		if !matchRecord(r, &events.MeterUsageQueryParams{TenantID: params.TenantID, EnvironmentID: params.EnvironmentID,
-			ExternalCustomerID: params.ExternalCustomerID}) {
+			ExternalCustomerID: params.ExternalCustomerID, MeterIDs: params.MeterIDs}) {
 			continue
 		}
+		// ClickHouse compares the whole-second timestamp column with whole-second bounds.
+		at := r.Timestamp.Truncate(time.Second)
 		rangeIndex := -1
-		for i, rg := range ranges {
-			if containsString(rg.MeterIDs, r.MeterID) && !r.Timestamp.Before(rg.Start) && r.Timestamp.Before(rg.End) {
+		for i, tr := range params.TimeRanges {
+			if !at.Before(tr.Start.Truncate(time.Second)) && at.Before(tr.End.Truncate(time.Second)) {
 				rangeIndex = i
 				break
 			}

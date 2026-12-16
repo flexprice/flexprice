@@ -179,7 +179,7 @@ type UsageCheckpointService interface {
 	ActiveEnvironments(ctx context.Context) ([]UsageCheckpointEnvironment, error)
 
 	// UpdateCustomerCheckpoints brings the daily totals of the customers active in the hour before
-	// cutoff, and of up to firstCheckpointsPerRun eligible customers never checkpointed, in the tenant and
+	// cutoff, and of up to checkpointBatchSize eligible customers never checkpointed, in the tenant and
 	// environment in ctx, up to cutoff.
 	UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error)
 }
@@ -215,10 +215,6 @@ const (
 // checkpointBatchSize caps the customers in one Postgres or ClickHouse IN list. At 500, even
 // 255-character IDs keep a ClickHouse query well under its 256 KiB max_query_size.
 const checkpointBatchSize = 500
-
-// firstCheckpointsPerRun caps the never-checkpointed customers a run adds, so a backlog of them is read from
-// ClickHouse over several runs.
-const firstCheckpointsPerRun = checkpointBatchSize
 
 type usageCheckpointService struct {
 	ServiceParams
@@ -295,14 +291,15 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	return result, nil
 }
 
-// uncheckpointedCustomers returns the external IDs of up to firstCheckpointsPerRun eligible customers with no watermark.
+// uncheckpointedCustomers returns the external IDs of up to checkpointBatchSize eligible customers with no watermark.
+// The cap spreads a backlog of them over several runs.
 func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context) ([]string, error) {
 	filter := types.NewNoLimitCustomerFilter()
 	filter.UsageRollupEligible = lo.ToPtr(true)
 
 	var externalIDs []string
 	after := ""
-	for len(externalIDs) < firstCheckpointsPerRun {
+	for len(externalIDs) < checkpointBatchSize {
 		page, err := s.CustomerRepo.ListByFilterPage(ctx, filter, after, checkpointBatchSize)
 		if err != nil {
 			return nil, err
@@ -321,7 +318,7 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context) ([
 			return w.CustomerID, true
 		})
 		for _, c := range page {
-			if !checkpointed[c.ID] && len(externalIDs) < firstCheckpointsPerRun {
+			if !checkpointed[c.ID] && len(externalIDs) < checkpointBatchSize {
 				externalIDs = append(externalIDs, c.ExternalID)
 			}
 		}

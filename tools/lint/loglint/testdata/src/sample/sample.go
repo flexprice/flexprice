@@ -44,15 +44,15 @@ func goodUsage(log *Logger, ctx context.Context) {
 	log.Info(ctx, "invoice finalized", "invoice_id", "inv_123")
 }
 
-// LL003: Warn outside bootstrap, unless a warn-ok comment with a reason sits on or above the line
+// LL003: Warn outside bootstrap, unless a warn-ok comment with a reason ends the call's own line
 func warnUsage(log *Logger, ctx context.Context) {
 	log.Warn(ctx, "cache stale", "key", "k") // want `LL003`
 
-	//loglint:warn-ok prod logs at warn; this diff must stay visible there
-	log.Warn(ctx, "balances differ", "wallet_id", "w")
+	log.Warn(ctx, "balances differ", "wallet_id", "w") //loglint:warn-ok prod logs at warn; this diff must stay visible
+	log.Warn(ctx, "next call", "wallet_id", "w")       // want `LL003`
 
-	log.Warn(ctx, "balances differ", "wallet_id", "w") //loglint:warn-ok same, trailing comment
+	//loglint:warn-ok a directive on the line above does not count
+	log.Warn(ctx, "below a directive", "wallet_id", "w") // want `LL003`
 
-	//loglint:warn-ok
-	log.Warn(ctx, "no reason given", "wallet_id", "w") // want `LL003`
+	log.Warn(ctx, "no reason given", "wallet_id", "w") /* want `LL003` */ //loglint:warn-ok
 }

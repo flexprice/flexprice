@@ -206,6 +206,12 @@ func (s *UsageRollupSuite) TestIneligibleReasons() {
 		{"parent subscription", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
 			sub.SubscriptionType = types.SubscriptionTypeParent
 		}, usageRollupIneligibleNotStandalone},
+		{"subscription created after its period's first day", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
+			sub.CreatedAt = s.periodStart.AddDate(0, 0, 3)
+		}, usageRollupIneligibleBackdated},
+		{"subscription created later on its period's first day", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
+			sub.CreatedAt = s.periodStart.UTC().Truncate(24 * time.Hour).Add(24*time.Hour - time.Second)
+		}, ""},
 		{"subscription commitment", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
 			sub.CommitmentAmount, sub.OverageFactor = lo.ToPtr(decimal.NewFromInt(100)), lo.ToPtr(decimal.NewFromFloat(1.5))
 		}, usageRollupIneligibleCommitment},
@@ -1030,15 +1036,15 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow, time.Now()))
 }
 
-// rangeRecordingMeterUsageRepo records the ranges of each GetUsageByRanges call.
+// rangeRecordingMeterUsageRepo records the time ranges of each GetUsageByRanges call.
 type rangeRecordingMeterUsageRepo struct {
 	events.MeterUsageRepository
-	calls [][]events.MeterUsageRange
+	calls [][]events.TimeRange
 }
 
-func (r *rangeRecordingMeterUsageRepo) GetUsageByRanges(ctx context.Context, params *events.MeterUsageQueryParams, ranges []events.MeterUsageRange) ([]*events.MeterRangeTotal, error) {
-	r.calls = append(r.calls, ranges)
-	return r.MeterUsageRepository.GetUsageByRanges(ctx, params, ranges)
+func (r *rangeRecordingMeterUsageRepo) GetUsageByRanges(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterRangeTotal, error) {
+	r.calls = append(r.calls, params.TimeRanges)
+	return r.MeterUsageRepository.GetUsageByRanges(ctx, params)
 }
 
 // recordMeterUsageRanges wraps the suite's meter usage store for the rest of the test.

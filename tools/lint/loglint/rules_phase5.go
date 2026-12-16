@@ -54,7 +54,8 @@ func runLL001(pass *analysis.Pass) {
 var warnBootstrapAllowlist = []string{"/cmd", "/scripts", "/config", "/logger", "/temporal"}
 var warnFuncPrefixes = []string{"New", "Init", "Setup", "Bootstrap", "init", "main"}
 
-// warnOptOut on the Warn call's line or the line above, followed by a reason, allows that one Warn call.
+// warnOptOut at the end of the Warn call's line, followed by a reason, allows that one Warn call. Only the call's own
+// line counts, so a directive never covers a neighbouring call.
 const warnOptOut = "//loglint:warn-ok "
 
 // hasWarnOptOut reports whether call carries a warnOptOut comment with a reason.
@@ -63,7 +64,7 @@ func hasWarnOptOut(pass *analysis.Pass, file *ast.File, call *ast.CallExpr) bool
 	for _, group := range file.Comments {
 		for _, c := range group.List {
 			commentLine := pass.Fset.Position(c.Pos()).Line
-			if (commentLine == line || commentLine == line-1) &&
+			if commentLine == line &&
 				strings.HasPrefix(c.Text, warnOptOut) && strings.TrimSpace(strings.TrimPrefix(c.Text, warnOptOut)) != "" {
 				return true
 			}

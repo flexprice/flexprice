@@ -718,28 +718,27 @@ func (r *MeterUsageRepository) fetchBucketedComboPoints(
 func (r *MeterUsageRepository) GetUsageByRanges(
 	ctx context.Context,
 	params *events.MeterUsageQueryParams,
-	ranges []events.MeterUsageRange,
 ) ([]*events.MeterRangeTotal, error) {
-	if params == nil || params.ExternalCustomerID == "" || len(ranges) == 0 {
-		return nil, ierr.NewError("an external customer id and at least one range are required").Mark(ierr.ErrValidation)
+	if params == nil || params.ExternalCustomerID == "" || len(params.MeterIDs) == 0 || len(params.TimeRanges) == 0 {
+		return nil, ierr.NewError("an external customer id, meters and at least one time range are required").
+			Mark(ierr.ErrValidation)
 	}
 	span := StartRepositorySpan(ctx, "meter_usage", "get_usage_by_ranges", map[string]interface{}{
-		"ranges":      len(ranges),
+		"ranges":      len(params.TimeRanges),
+		"meters":      len(params.MeterIDs),
 		"aggregation": params.AggregationType,
 	})
 	defer FinishSpan(span)
 
-	// Each range's condition names its own meters: ranges of different meters may overlap in time.
-	cases := make([]string, 0, len(ranges))
-	timeClauses := make([]string, 0, len(ranges))
+	// The meter list goes in once, in WHERE; each range is only a time condition, so the query stays small.
+	cases := make([]string, 0, len(params.TimeRanges))
+	timeClauses := make([]string, 0, len(params.TimeRanges))
 	var caseArgs, timeArgs []interface{}
-	var meterIDs []string
-	for i, rg := range ranges {
-		cases = append(cases, fmt.Sprintf("meter_id IN (?) AND timestamp >= ? AND timestamp < ?, %d", i))
-		caseArgs = append(caseArgs, rg.MeterIDs, rg.Start.UTC(), rg.End.UTC())
+	for i, tr := range params.TimeRanges {
+		cases = append(cases, fmt.Sprintf("timestamp >= ? AND timestamp < ?, %d", i))
+		caseArgs = append(caseArgs, tr.Start.UTC(), tr.End.UTC())
 		timeClauses = append(timeClauses, "(timestamp >= ? AND timestamp < ?)")
-		timeArgs = append(timeArgs, rg.Start.UTC(), rg.End.UTC())
-		meterIDs = append(meterIDs, rg.MeterIDs...)
+		timeArgs = append(timeArgs, tr.Start.UTC(), tr.End.UTC())
 	}
 
 	quantity := getMeterUsageAggExpr(GetMeterUsageAggregator(params.AggregationType))
@@ -752,7 +751,7 @@ func (r *MeterUsageRepository) GetUsageByRanges(
 		SETTINGS max_memory_usage = 96636764160
 	`, strings.Join(cases, ", "), quantity, strings.Join(timeClauses, " OR "))
 
-	args := append(caseArgs, params.TenantID, params.EnvironmentID, params.ExternalCustomerID, lo.Uniq(meterIDs))
+	args := append(caseArgs, params.TenantID, params.EnvironmentID, params.ExternalCustomerID, params.MeterIDs)
 	args = append(args, timeArgs...)
 	rows, err := r.store.GetConn().Query(ctx, query, args...)
 	if err != nil {

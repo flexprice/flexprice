@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -58,6 +59,7 @@ const (
 	usageRollupIneligibleMeter         usageRollupIneligibleReason = "meter"
 	usageRollupIneligiblePriceUnit     usageRollupIneligibleReason = "price_unit"
 	usageRollupIneligibleOverride      usageRollupIneligibleReason = "override"
+	usageRollupIneligibleBackdated     usageRollupIneligibleReason = "backdated"
 )
 
 const (
@@ -249,6 +251,11 @@ func (s *usageRollupService) ineligibleReason(ctx context.Context, customerID st
 func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, sub *subscription.Subscription) (usageRollupIneligibleReason, error) {
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone || lo.FromPtr(sub.ParentSubscriptionID) != "" {
 		return usageRollupIneligibleNotStandalone, nil
+	}
+	// A period that starts on a day before the subscription was created can start before the customer's first
+	// checkpointed day, so neither the daily rows nor the ClickHouse read after the watermark hold its earliest usage.
+	if sub.CurrentPeriodStart.UTC().Truncate(24 * time.Hour).Before(sub.CreatedAt.UTC().Truncate(24 * time.Hour)) {
+		return usageRollupIneligibleBackdated, nil
 	}
 	if reason, err := s.commitmentReason(ctx, sub); err != nil || reason != "" {
 		return reason, err
@@ -580,9 +587,9 @@ func checkpointedUsage(
 	return usage, clickHouseWindows
 }
 
-// readClickHouse reads the customer's usage in each window, cut at line item edges, in one query per aggregation:
-// every piece becomes a range of the query. It reads without FINAL: the result is read again on every request, so a
-// duplicate not merged yet is a short overcount.
+// readClickHouse reads the customer's usage in each window, cut at line item edges. Pieces with the same aggregation
+// and meters, which do not overlap, share one query with a time range per piece. It reads without FINAL: the result
+// is read again on every request, so a duplicate not merged yet is a short overcount.
 func (s *usageRollupService) readClickHouse(
 	ctx context.Context,
 	externalCustomerID string,
@@ -595,7 +602,7 @@ func (s *usageRollupService) readClickHouse(
 		boundaries = append(boundaries, liWindow.start, liWindow.end)
 	}
 
-	rangesByAggregation := make(map[types.AggregationType][]events.MeterUsageRange)
+	queries := make(map[string]*events.MeterUsageQueryParams)
 	for _, w := range clickHouseWindows {
 		meterIDsByAggregation := lo.GroupBy(w.meterIDs, func(meterID string) types.AggregationType {
 			return meters[meterID].Aggregation.Type
@@ -607,26 +614,31 @@ func (s *usageRollupService) readClickHouse(
 				continue
 			}
 			for aggregation, meterIDs := range meterIDsByAggregation {
-				rangesByAggregation[aggregation] = append(rangesByAggregation[aggregation],
-					events.MeterUsageRange{Start: piece.start, End: piece.end, MeterIDs: meterIDs})
+				sort.Strings(meterIDs)
+				key := string(aggregation) + "|" + strings.Join(meterIDs, ",")
+				if queries[key] == nil {
+					queries[key] = &events.MeterUsageQueryParams{
+						TenantID:           types.GetTenantID(ctx),
+						EnvironmentID:      types.GetEnvironmentID(ctx),
+						ExternalCustomerID: externalCustomerID,
+						MeterIDs:           meterIDs,
+						AggregationType:    aggregation,
+					}
+				}
+				queries[key].TimeRanges = append(queries[key].TimeRanges, events.TimeRange{Start: piece.start, End: piece.end})
 			}
 		}
 	}
 
 	var usage []usageAt
-	for aggregation, ranges := range rangesByAggregation {
+	for _, params := range queries {
 		metrics.RecordCounter(ctx, metrics.UsageRollupGapQueries, 1)
-		totals, err := s.MeterUsageRepo.GetUsageByRanges(ctx, &events.MeterUsageQueryParams{
-			TenantID:           types.GetTenantID(ctx),
-			EnvironmentID:      types.GetEnvironmentID(ctx),
-			ExternalCustomerID: externalCustomerID,
-			AggregationType:    aggregation,
-		}, ranges)
+		totals, err := s.MeterUsageRepo.GetUsageByRanges(ctx, params)
 		if err != nil {
 			return nil, err
 		}
 		for _, total := range totals {
-			usage = append(usage, usageAt{meterID: total.MeterID, at: ranges[total.Range].Start, quantity: total.Quantity})
+			usage = append(usage, usageAt{meterID: total.MeterID, at: params.TimeRanges[total.Range].Start, quantity: total.Quantity})
 		}
 	}
 	return usage, nil
