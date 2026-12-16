@@ -404,12 +404,12 @@ func init() {
 	arrfactDescSubscriptionID := arrfactFields[4].Descriptor()
 	// arrfact.SubscriptionIDValidator is a validator for the "subscription_id" field. It is called by the builders before save.
 	arrfact.SubscriptionIDValidator = arrfactDescSubscriptionID.Validators[0].(func(string) error)
-	// arrfactDescLineID is the schema descriptor for line_id field.
-	arrfactDescLineID := arrfactFields[8].Descriptor()
-	// arrfact.LineIDValidator is a validator for the "line_id" field. It is called by the builders before save.
-	arrfact.LineIDValidator = arrfactDescLineID.Validators[0].(func(string) error)
+	// arrfactDescProductID is the schema descriptor for product_id field.
+	arrfactDescProductID := arrfactFields[6].Descriptor()
+	// arrfact.DefaultProductID holds the default value on creation for the product_id field.
+	arrfact.DefaultProductID = arrfactDescProductID.Default.(string)
 	// arrfactDescDiscountArr is the schema descriptor for discount_arr field.
-	arrfactDescDiscountArr := arrfactFields[13].Descriptor()
+	arrfactDescDiscountArr := arrfactFields[11].Descriptor()
 	// arrfact.DefaultDiscountArr holds the default value on creation for the discount_arr field.
 	arrfact.DefaultDiscountArr = arrfactDescDiscountArr.Default.(decimal.Decimal)
 	authFields := schema.Auth{}.Fields()

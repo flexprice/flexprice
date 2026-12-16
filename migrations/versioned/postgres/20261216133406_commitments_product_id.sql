@@ -5,7 +5,7 @@ SET LOCAL lock_timeout = '3s';
 DO $$
 BEGIN
   IF to_regclass('commitments') IS NOT NULL THEN
-    ALTER TABLE "commitments" ADD COLUMN IF NOT EXISTS "product_id" text NULL;
+    ALTER TABLE "commitments" ADD COLUMN IF NOT EXISTS "product_id" character varying(50) NULL;
   END IF;
 END $$;
 

@@ -297,6 +297,68 @@ func (s *CommitmentServiceSuite) TestCreate_ProductID() {
 	}
 }
 
+func (s *CommitmentServiceSuite) TestUpdate_ProductID() {
+	ctx := s.GetContext()
+	for _, p := range []*product.Product{
+		product.NewBuilder(nil).WithID("prod_1").WithName("P1").WithLookupKey("p1").WithStatus(types.StatusPublished).Build(),
+		product.NewBuilder(nil).WithID("prod_2").WithName("P2").WithLookupKey("p2").WithStatus(types.StatusPublished).Build(),
+		product.NewBuilder(nil).WithID("prod_arch").WithName("Arch").WithLookupKey("arch").WithStatus(types.StatusArchived).Build(),
+	} {
+		s.Require().NoError(s.GetStores().ProductRepo.Create(ctx, p))
+	}
+
+	created, err := s.svc.Create(ctx, validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
+	s.Require().NoError(err)
+	s.Nil(created.ProductID)
+
+	tests := []struct {
+		name          string
+		productID     *string
+		wantProductID *string
+		wantErrSubstr string
+	}{
+		{
+			name:          "rejects unknown product when unset",
+			productID:     lo.ToPtr("prod_missing"),
+			wantErrSubstr: "product not found",
+		},
+		{
+			name:          "rejects archived product when unset",
+			productID:     lo.ToPtr("prod_arch"),
+			wantErrSubstr: "product not found",
+		},
+		{
+			name:          "sets product_id once when unset",
+			productID:     lo.ToPtr("prod_1"),
+			wantProductID: lo.ToPtr("prod_1"),
+		},
+		{
+			name:          "same product_id is idempotent",
+			productID:     lo.ToPtr("prod_1"),
+			wantProductID: lo.ToPtr("prod_1"),
+		},
+		{
+			name:          "rejects changing product_id once set",
+			productID:     lo.ToPtr("prod_2"),
+			wantErrSubstr: "product_id cannot be changed",
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			resp, err := s.svc.Update(ctx, created.ID, dto.UpdateCommitmentRequest{ProductID: tc.productID})
+			if tc.wantErrSubstr != "" {
+				s.Require().Error(err)
+				s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
+				s.Contains(err.Error(), tc.wantErrSubstr)
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(tc.wantProductID, resp.ProductID)
+		})
+	}
+}
+
 func (s *CommitmentServiceSuite) TestCreate_CommittedAndOveragePricesAreSubscriptionScoped() {
 	req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
 	req.OveragePrice = ratePrice("0.07")

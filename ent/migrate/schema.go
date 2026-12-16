@@ -257,18 +257,16 @@ var (
 	}
 	// ArrFactsColumns holds the columns for the "arr_facts" table.
 	ArrFactsColumns = []*schema.Column{
-		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "subscription_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "plan_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "product_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "line_type", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "line_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
-		{Name: "seg_start", Type: field.TypeTime, SchemaType: map[string]string{"postgres": "date"}},
-		{Name: "seg_end", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "date"}},
-		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "subscription_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "plan_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "product_id", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "segment_start", Type: field.TypeTime, SchemaType: map[string]string{"postgres": "date"}},
+		{Name: "segment_end", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "date"}},
+		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "gross_arr", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
 		{Name: "discount_arr", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
 	}
@@ -281,7 +279,7 @@ var (
 			{
 				Name:    "arr_facts_segment",
 				Unique:  true,
-				Columns: []*schema.Column{ArrFactsColumns[1], ArrFactsColumns[2], ArrFactsColumns[8], ArrFactsColumns[9]},
+				Columns: []*schema.Column{ArrFactsColumns[1], ArrFactsColumns[2], ArrFactsColumns[4], ArrFactsColumns[6], ArrFactsColumns[7]},
 			},
 			{
 				Name:    "arr_facts_subscription",
@@ -625,7 +623,7 @@ var (
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "subscription_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "product_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "product_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "invoice_label", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "invoice_description", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(500)"}},

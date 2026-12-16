@@ -323,6 +323,7 @@ type UpdateCommitmentRequest struct {
 	Name               *string        `json:"name,omitempty" validate:"omitempty,min=1,max=255"`
 	InvoiceLabel       *string        `json:"invoice_label,omitempty" validate:"omitempty,min=1,max=255"`
 	InvoiceDescription *string        `json:"invoice_description,omitempty" validate:"omitempty,max=500"`
+	ProductID          *string        `json:"product_id,omitempty"`
 	Metadata           types.Metadata `json:"metadata,omitempty"`
 
 	// EndDate can't be changed yet; terminate the commitment to end it.

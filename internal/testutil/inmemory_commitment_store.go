@@ -128,6 +128,9 @@ func (s *InMemoryCommitmentStore) Update(ctx context.Context, c *commitment.Comm
 	updated.Name = c.Name
 	updated.InvoiceLabel = c.InvoiceLabel
 	updated.InvoiceDescription = c.InvoiceDescription
+	if c.ProductID != nil {
+		updated.ProductID = clonePtr(c.ProductID)
+	}
 	updated.Metadata = c.Metadata
 	updated.TerminatedAt = c.TerminatedAt
 	updated.UpdatedAt = time.Now().UTC()

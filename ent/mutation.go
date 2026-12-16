@@ -7798,10 +7798,8 @@ type ArrFactMutation struct {
 	subscription_id *string
 	plan_id         *string
 	product_id      *string
-	line_type       *types.ARRLineType
-	line_id         *string
-	seg_start       *time.Time
-	seg_end         *time.Time
+	segment_start   *time.Time
+	segment_end     *time.Time
 	currency        *string
 	gross_arr       *decimal.Decimal
 	discount_arr    *decimal.Decimal
@@ -8125,7 +8123,7 @@ func (m *ArrFactMutation) ProductID() (r string, exists bool) {
 // OldProductID returns the old "product_id" field's value of the ArrFact entity.
 // If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ArrFactMutation) OldProductID(ctx context.Context) (v *string, err error) {
+func (m *ArrFactMutation) OldProductID(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
 	}
@@ -8139,179 +8137,94 @@ func (m *ArrFactMutation) OldProductID(ctx context.Context) (v *string, err erro
 	return oldValue.ProductID, nil
 }
 
-// ClearProductID clears the value of the "product_id" field.
-func (m *ArrFactMutation) ClearProductID() {
-	m.product_id = nil
-	m.clearedFields[arrfact.FieldProductID] = struct{}{}
-}
-
-// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
-func (m *ArrFactMutation) ProductIDCleared() bool {
-	_, ok := m.clearedFields[arrfact.FieldProductID]
-	return ok
-}
-
 // ResetProductID resets all changes to the "product_id" field.
 func (m *ArrFactMutation) ResetProductID() {
 	m.product_id = nil
-	delete(m.clearedFields, arrfact.FieldProductID)
 }
 
-// SetLineType sets the "line_type" field.
-func (m *ArrFactMutation) SetLineType(tlt types.ARRLineType) {
-	m.line_type = &tlt
+// SetSegmentStart sets the "segment_start" field.
+func (m *ArrFactMutation) SetSegmentStart(t time.Time) {
+	m.segment_start = &t
 }
 
-// LineType returns the value of the "line_type" field in the mutation.
-func (m *ArrFactMutation) LineType() (r types.ARRLineType, exists bool) {
-	v := m.line_type
+// SegmentStart returns the value of the "segment_start" field in the mutation.
+func (m *ArrFactMutation) SegmentStart() (r time.Time, exists bool) {
+	v := m.segment_start
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldLineType returns the old "line_type" field's value of the ArrFact entity.
+// OldSegmentStart returns the old "segment_start" field's value of the ArrFact entity.
 // If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ArrFactMutation) OldLineType(ctx context.Context) (v types.ARRLineType, err error) {
+func (m *ArrFactMutation) OldSegmentStart(ctx context.Context) (v time.Time, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLineType is only allowed on UpdateOne operations")
+		return v, errors.New("OldSegmentStart is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLineType requires an ID field in the mutation")
+		return v, errors.New("OldSegmentStart requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLineType: %w", err)
+		return v, fmt.Errorf("querying old value for OldSegmentStart: %w", err)
 	}
-	return oldValue.LineType, nil
+	return oldValue.SegmentStart, nil
 }
 
-// ResetLineType resets all changes to the "line_type" field.
-func (m *ArrFactMutation) ResetLineType() {
-	m.line_type = nil
+// ResetSegmentStart resets all changes to the "segment_start" field.
+func (m *ArrFactMutation) ResetSegmentStart() {
+	m.segment_start = nil
 }
 
-// SetLineID sets the "line_id" field.
-func (m *ArrFactMutation) SetLineID(s string) {
-	m.line_id = &s
+// SetSegmentEnd sets the "segment_end" field.
+func (m *ArrFactMutation) SetSegmentEnd(t time.Time) {
+	m.segment_end = &t
 }
 
-// LineID returns the value of the "line_id" field in the mutation.
-func (m *ArrFactMutation) LineID() (r string, exists bool) {
-	v := m.line_id
+// SegmentEnd returns the value of the "segment_end" field in the mutation.
+func (m *ArrFactMutation) SegmentEnd() (r time.Time, exists bool) {
+	v := m.segment_end
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldLineID returns the old "line_id" field's value of the ArrFact entity.
+// OldSegmentEnd returns the old "segment_end" field's value of the ArrFact entity.
 // If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ArrFactMutation) OldLineID(ctx context.Context) (v string, err error) {
+func (m *ArrFactMutation) OldSegmentEnd(ctx context.Context) (v *time.Time, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldLineID is only allowed on UpdateOne operations")
+		return v, errors.New("OldSegmentEnd is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldLineID requires an ID field in the mutation")
+		return v, errors.New("OldSegmentEnd requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldLineID: %w", err)
+		return v, fmt.Errorf("querying old value for OldSegmentEnd: %w", err)
 	}
-	return oldValue.LineID, nil
+	return oldValue.SegmentEnd, nil
 }
 
-// ResetLineID resets all changes to the "line_id" field.
-func (m *ArrFactMutation) ResetLineID() {
-	m.line_id = nil
+// ClearSegmentEnd clears the value of the "segment_end" field.
+func (m *ArrFactMutation) ClearSegmentEnd() {
+	m.segment_end = nil
+	m.clearedFields[arrfact.FieldSegmentEnd] = struct{}{}
 }
 
-// SetSegStart sets the "seg_start" field.
-func (m *ArrFactMutation) SetSegStart(t time.Time) {
-	m.seg_start = &t
-}
-
-// SegStart returns the value of the "seg_start" field in the mutation.
-func (m *ArrFactMutation) SegStart() (r time.Time, exists bool) {
-	v := m.seg_start
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSegStart returns the old "seg_start" field's value of the ArrFact entity.
-// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ArrFactMutation) OldSegStart(ctx context.Context) (v time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSegStart is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSegStart requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSegStart: %w", err)
-	}
-	return oldValue.SegStart, nil
-}
-
-// ResetSegStart resets all changes to the "seg_start" field.
-func (m *ArrFactMutation) ResetSegStart() {
-	m.seg_start = nil
-}
-
-// SetSegEnd sets the "seg_end" field.
-func (m *ArrFactMutation) SetSegEnd(t time.Time) {
-	m.seg_end = &t
-}
-
-// SegEnd returns the value of the "seg_end" field in the mutation.
-func (m *ArrFactMutation) SegEnd() (r time.Time, exists bool) {
-	v := m.seg_end
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSegEnd returns the old "seg_end" field's value of the ArrFact entity.
-// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ArrFactMutation) OldSegEnd(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSegEnd is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSegEnd requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSegEnd: %w", err)
-	}
-	return oldValue.SegEnd, nil
-}
-
-// ClearSegEnd clears the value of the "seg_end" field.
-func (m *ArrFactMutation) ClearSegEnd() {
-	m.seg_end = nil
-	m.clearedFields[arrfact.FieldSegEnd] = struct{}{}
-}
-
-// SegEndCleared returns if the "seg_end" field was cleared in this mutation.
-func (m *ArrFactMutation) SegEndCleared() bool {
-	_, ok := m.clearedFields[arrfact.FieldSegEnd]
+// SegmentEndCleared returns if the "segment_end" field was cleared in this mutation.
+func (m *ArrFactMutation) SegmentEndCleared() bool {
+	_, ok := m.clearedFields[arrfact.FieldSegmentEnd]
 	return ok
 }
 
-// ResetSegEnd resets all changes to the "seg_end" field.
-func (m *ArrFactMutation) ResetSegEnd() {
-	m.seg_end = nil
-	delete(m.clearedFields, arrfact.FieldSegEnd)
+// ResetSegmentEnd resets all changes to the "segment_end" field.
+func (m *ArrFactMutation) ResetSegmentEnd() {
+	m.segment_end = nil
+	delete(m.clearedFields, arrfact.FieldSegmentEnd)
 }
 
 // SetCurrency sets the "currency" field.
@@ -8456,7 +8369,7 @@ func (m *ArrFactMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ArrFactMutation) Fields() []string {
-	fields := make([]string, 0, 13)
+	fields := make([]string, 0, 11)
 	if m.tenant_id != nil {
 		fields = append(fields, arrfact.FieldTenantID)
 	}
@@ -8475,17 +8388,11 @@ func (m *ArrFactMutation) Fields() []string {
 	if m.product_id != nil {
 		fields = append(fields, arrfact.FieldProductID)
 	}
-	if m.line_type != nil {
-		fields = append(fields, arrfact.FieldLineType)
+	if m.segment_start != nil {
+		fields = append(fields, arrfact.FieldSegmentStart)
 	}
-	if m.line_id != nil {
-		fields = append(fields, arrfact.FieldLineID)
-	}
-	if m.seg_start != nil {
-		fields = append(fields, arrfact.FieldSegStart)
-	}
-	if m.seg_end != nil {
-		fields = append(fields, arrfact.FieldSegEnd)
+	if m.segment_end != nil {
+		fields = append(fields, arrfact.FieldSegmentEnd)
 	}
 	if m.currency != nil {
 		fields = append(fields, arrfact.FieldCurrency)
@@ -8516,14 +8423,10 @@ func (m *ArrFactMutation) Field(name string) (ent.Value, bool) {
 		return m.PlanID()
 	case arrfact.FieldProductID:
 		return m.ProductID()
-	case arrfact.FieldLineType:
-		return m.LineType()
-	case arrfact.FieldLineID:
-		return m.LineID()
-	case arrfact.FieldSegStart:
-		return m.SegStart()
-	case arrfact.FieldSegEnd:
-		return m.SegEnd()
+	case arrfact.FieldSegmentStart:
+		return m.SegmentStart()
+	case arrfact.FieldSegmentEnd:
+		return m.SegmentEnd()
 	case arrfact.FieldCurrency:
 		return m.Currency()
 	case arrfact.FieldGrossArr:
@@ -8551,14 +8454,10 @@ func (m *ArrFactMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldPlanID(ctx)
 	case arrfact.FieldProductID:
 		return m.OldProductID(ctx)
-	case arrfact.FieldLineType:
-		return m.OldLineType(ctx)
-	case arrfact.FieldLineID:
-		return m.OldLineID(ctx)
-	case arrfact.FieldSegStart:
-		return m.OldSegStart(ctx)
-	case arrfact.FieldSegEnd:
-		return m.OldSegEnd(ctx)
+	case arrfact.FieldSegmentStart:
+		return m.OldSegmentStart(ctx)
+	case arrfact.FieldSegmentEnd:
+		return m.OldSegmentEnd(ctx)
 	case arrfact.FieldCurrency:
 		return m.OldCurrency(ctx)
 	case arrfact.FieldGrossArr:
@@ -8616,33 +8515,19 @@ func (m *ArrFactMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetProductID(v)
 		return nil
-	case arrfact.FieldLineType:
-		v, ok := value.(types.ARRLineType)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLineType(v)
-		return nil
-	case arrfact.FieldLineID:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetLineID(v)
-		return nil
-	case arrfact.FieldSegStart:
+	case arrfact.FieldSegmentStart:
 		v, ok := value.(time.Time)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSegStart(v)
+		m.SetSegmentStart(v)
 		return nil
-	case arrfact.FieldSegEnd:
+	case arrfact.FieldSegmentEnd:
 		v, ok := value.(time.Time)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSegEnd(v)
+		m.SetSegmentEnd(v)
 		return nil
 	case arrfact.FieldCurrency:
 		v, ok := value.(string)
@@ -8698,11 +8583,8 @@ func (m *ArrFactMutation) ClearedFields() []string {
 	if m.FieldCleared(arrfact.FieldPlanID) {
 		fields = append(fields, arrfact.FieldPlanID)
 	}
-	if m.FieldCleared(arrfact.FieldProductID) {
-		fields = append(fields, arrfact.FieldProductID)
-	}
-	if m.FieldCleared(arrfact.FieldSegEnd) {
-		fields = append(fields, arrfact.FieldSegEnd)
+	if m.FieldCleared(arrfact.FieldSegmentEnd) {
+		fields = append(fields, arrfact.FieldSegmentEnd)
 	}
 	return fields
 }
@@ -8721,11 +8603,8 @@ func (m *ArrFactMutation) ClearField(name string) error {
 	case arrfact.FieldPlanID:
 		m.ClearPlanID()
 		return nil
-	case arrfact.FieldProductID:
-		m.ClearProductID()
-		return nil
-	case arrfact.FieldSegEnd:
-		m.ClearSegEnd()
+	case arrfact.FieldSegmentEnd:
+		m.ClearSegmentEnd()
 		return nil
 	}
 	return fmt.Errorf("unknown ArrFact nullable field %s", name)
@@ -8753,17 +8632,11 @@ func (m *ArrFactMutation) ResetField(name string) error {
 	case arrfact.FieldProductID:
 		m.ResetProductID()
 		return nil
-	case arrfact.FieldLineType:
-		m.ResetLineType()
+	case arrfact.FieldSegmentStart:
+		m.ResetSegmentStart()
 		return nil
-	case arrfact.FieldLineID:
-		m.ResetLineID()
-		return nil
-	case arrfact.FieldSegStart:
-		m.ResetSegStart()
-		return nil
-	case arrfact.FieldSegEnd:
-		m.ResetSegEnd()
+	case arrfact.FieldSegmentEnd:
+		m.ResetSegmentEnd()
 		return nil
 	case arrfact.FieldCurrency:
 		m.ResetCurrency()

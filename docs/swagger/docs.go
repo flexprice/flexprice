@@ -37278,6 +37278,9 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 255,
                     "minLength": 1
+                },
+                "product_id": {
+                    "type": "string"
                 }
             }
         },

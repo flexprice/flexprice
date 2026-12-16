@@ -24,14 +24,10 @@ const (
 	FieldPlanID = "plan_id"
 	// FieldProductID holds the string denoting the product_id field in the database.
 	FieldProductID = "product_id"
-	// FieldLineType holds the string denoting the line_type field in the database.
-	FieldLineType = "line_type"
-	// FieldLineID holds the string denoting the line_id field in the database.
-	FieldLineID = "line_id"
-	// FieldSegStart holds the string denoting the seg_start field in the database.
-	FieldSegStart = "seg_start"
-	// FieldSegEnd holds the string denoting the seg_end field in the database.
-	FieldSegEnd = "seg_end"
+	// FieldSegmentStart holds the string denoting the segment_start field in the database.
+	FieldSegmentStart = "segment_start"
+	// FieldSegmentEnd holds the string denoting the segment_end field in the database.
+	FieldSegmentEnd = "segment_end"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
 	// FieldGrossArr holds the string denoting the gross_arr field in the database.
@@ -51,10 +47,8 @@ var Columns = []string{
 	FieldSubscriptionID,
 	FieldPlanID,
 	FieldProductID,
-	FieldLineType,
-	FieldLineID,
-	FieldSegStart,
-	FieldSegEnd,
+	FieldSegmentStart,
+	FieldSegmentEnd,
 	FieldCurrency,
 	FieldGrossArr,
 	FieldDiscountArr,
@@ -79,8 +73,8 @@ var (
 	CustomerIDValidator func(string) error
 	// SubscriptionIDValidator is a validator for the "subscription_id" field. It is called by the builders before save.
 	SubscriptionIDValidator func(string) error
-	// LineIDValidator is a validator for the "line_id" field. It is called by the builders before save.
-	LineIDValidator func(string) error
+	// DefaultProductID holds the default value on creation for the "product_id" field.
+	DefaultProductID string
 	// DefaultDiscountArr holds the default value on creation for the "discount_arr" field.
 	DefaultDiscountArr decimal.Decimal
 )
@@ -123,24 +117,14 @@ func ByProductID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProductID, opts...).ToFunc()
 }
 
-// ByLineType orders the results by the line_type field.
-func ByLineType(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLineType, opts...).ToFunc()
+// BySegmentStart orders the results by the segment_start field.
+func BySegmentStart(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSegmentStart, opts...).ToFunc()
 }
 
-// ByLineID orders the results by the line_id field.
-func ByLineID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLineID, opts...).ToFunc()
-}
-
-// BySegStart orders the results by the seg_start field.
-func BySegStart(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSegStart, opts...).ToFunc()
-}
-
-// BySegEnd orders the results by the seg_end field.
-func BySegEnd(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSegEnd, opts...).ToFunc()
+// BySegmentEnd orders the results by the segment_end field.
+func BySegmentEnd(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSegmentEnd, opts...).ToFunc()
 }
 
 // ByCurrency orders the results by the currency field.

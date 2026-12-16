@@ -1,10 +1,10 @@
 -- migrate:up
--- One row per line segment over which a subscription line's or commitment's annualized rate doesn't change.
+-- One row per (subscription_id, product_id) segment over which its annualized rate doesn't change.
 SET lock_timeout = '3s';
 SET statement_timeout = '30s';
 
-CREATE TABLE IF NOT EXISTS "arr_facts" ("id" text NOT NULL, "tenant_id" text NOT NULL, "environment_id" text NOT NULL, "customer_id" text NOT NULL, "subscription_id" text NOT NULL, "plan_id" text NULL, "product_id" text NULL, "line_type" text NOT NULL, "line_id" text NOT NULL, "seg_start" date NOT NULL, "seg_end" date NULL, "currency" text NOT NULL, "gross_arr" numeric(38,9) NOT NULL, "discount_arr" numeric(38,9) NOT NULL, PRIMARY KEY ("id"));
-CREATE UNIQUE INDEX IF NOT EXISTS "arr_facts_segment" ON "arr_facts" ("tenant_id", "environment_id", "line_id", "seg_start");
+CREATE TABLE IF NOT EXISTS "arr_facts" ("id" character varying(50) NOT NULL, "tenant_id" character varying(50) NOT NULL, "environment_id" character varying(50) NOT NULL, "customer_id" character varying(50) NOT NULL, "subscription_id" character varying(50) NOT NULL, "plan_id" character varying(50) NULL, "product_id" character varying(50) NOT NULL DEFAULT '', "segment_start" date NOT NULL, "segment_end" date NULL, "currency" character varying(10) NOT NULL, "gross_arr" numeric(38,9) NOT NULL, "discount_arr" numeric(38,9) NOT NULL, PRIMARY KEY ("id"));
+CREATE UNIQUE INDEX IF NOT EXISTS "arr_facts_segment" ON "arr_facts" ("tenant_id", "environment_id", "subscription_id", "product_id", "segment_start");
 CREATE INDEX IF NOT EXISTS "arr_facts_subscription" ON "arr_facts" ("tenant_id", "environment_id", "subscription_id");
 
 -- migrate:down

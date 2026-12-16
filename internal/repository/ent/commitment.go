@@ -187,6 +187,7 @@ func (r *commitmentRepository) Update(ctx context.Context, c *domain.Commitment)
 		SetName(c.Name).
 		SetInvoiceLabel(c.InvoiceLabel).
 		SetMetadata(c.Metadata).
+		SetNillableProductID(c.ProductID).
 		SetNillableTerminatedAt(c.TerminatedAt).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))
