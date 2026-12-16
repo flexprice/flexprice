@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/csv"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -28,6 +30,7 @@ type UsageAnalyticsGetter interface {
 type UsageAnalyticsExporter struct {
 	customerRepo         customer.Repository
 	eventRepo            events.Repository
+	commitmentRepo       commitment.Repository
 	lineItemRepo         subscription.LineItemRepository
 	usageAnalyticsGetter UsageAnalyticsGetter
 	logger               *logger.Logger
@@ -39,6 +42,7 @@ func NewUsageAnalyticsExporter(
 	customerRepo customer.Repository,
 	eventRepo events.Repository,
 	lineItemRepo subscription.LineItemRepository,
+	commitmentRepo commitment.Repository,
 	usageAnalyticsGetter UsageAnalyticsGetter,
 	logger *logger.Logger,
 ) *UsageAnalyticsExporter {
@@ -46,6 +50,7 @@ func NewUsageAnalyticsExporter(
 		customerRepo:         customerRepo,
 		eventRepo:            eventRepo,
 		lineItemRepo:         lineItemRepo,
+		commitmentRepo:       commitmentRepo,
 		usageAnalyticsGetter: usageAnalyticsGetter,
 		logger:               logger,
 		scope:                newCustomerScope(customerRepo, types.MaxExportFilteredCustomers),
@@ -137,27 +142,9 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			Mark(ierr.ErrInternal)
 	}
 
-	refs, scoped, err := e.scope.resolve(ctx, request)
+	customers, err := e.resolveExportCustomers(ctx, request)
 	if err != nil {
 		return nil, 0, err
-	}
-	var customers []*customer.Customer
-	if !scoped || len(refs) > 0 {
-		var scope *types.CustomerFilter
-		if scoped {
-			scope = request.SourceConfig.GetCustomerFilter()
-		}
-		customers, err = e.resolveExportCustomers(ctx, request.StartTime, request.EndTime, scope)
-		if err != nil {
-			return nil, 0, err
-		}
-	}
-	if scoped {
-		allowed := lo.SliceToMap(refs, func(r customer.Ref) (string, struct{}) { return r.ID, struct{}{} })
-		customers = lo.Filter(customers, func(c *customer.Customer, _ int) bool {
-			_, ok := allowed[c.ID]
-			return ok
-		})
 	}
 
 	if len(customers) == 0 {
@@ -273,51 +260,69 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 }
 
 // resolveExportCustomers returns the union of customers that had events in the export window
-// and customers with published commitment true-up subscription line items.
-func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, startTime, endTime time.Time, scope *types.CustomerFilter) ([]*customer.Customer, error) {
-	newFilter := types.NewCustomerFilter
-	if scope != nil {
-		newFilter = func() *types.CustomerFilter { return statusFilter(scope) }
+// and customers who may owe a line-item or first-class commitment true-up.
+func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, request *dto.ExportRequest) ([]*customer.Customer, error) {
+	refs, scoped, err := e.scope.resolve(ctx, request)
+	if err != nil || (scoped && len(refs) == 0) {
+		return nil, err
 	}
 
+	startTime, endTime := request.StartTime, request.EndTime
 	externalCustomerIDs, err := e.eventRepo.GetDistinctExternalCustomerIDs(ctx, startTime, endTime)
 	if err != nil {
 		return nil, err
 	}
 
-	trueUpCustomerIDs, err := e.lineItemRepo.GetDistinctCustomerIDsWithCommitmentTrueUp(ctx)
+	lineItemCustomerIDs, err := e.lineItemRepo.GetDistinctCustomerIDsWithCommitmentTrueUp(ctx)
 	if err != nil {
 		return nil, err
 	}
 
+	commitmentCustomerIDs, err := e.commitmentRepo.ListTrueUpCustomerIDs(ctx, startTime, endTime)
+	if err != nil {
+		return nil, err
+	}
+	trueUpCustomerIDs := lo.Union(lineItemCustomerIDs, commitmentCustomerIDs)
+
+	if scoped {
+		withEvents := lo.Keyify(externalCustomerIDs)
+		withTrueUp := lo.Keyify(trueUpCustomerIDs)
+		var ids []string
+		for _, ref := range refs {
+			_, hasEvents := withEvents[ref.ExternalID]
+			_, hasTrueUp := withTrueUp[ref.ID]
+			if hasEvents || hasTrueUp {
+				ids = append(ids, ref.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return nil, nil
+		}
+		return e.customerRepo.ListAll(ctx, idListFilter(request.SourceConfig.GetCustomerFilter(), ids))
+	}
+
+	// ListAll pages the result rows, but every ID in the predicate consumes a PostgreSQL parameter.
 	var customers []*customer.Customer
-
-	if len(externalCustomerIDs) > 0 {
-		eventFilter := newFilter()
-		eventFilter.ExternalIDs = externalCustomerIDs
-		eventCustomers, err := e.customerRepo.ListAll(ctx, eventFilter)
+	for batch := range slices.Chunk(externalCustomerIDs, exportBatchSize) {
+		filter := types.NewCustomerFilter()
+		filter.ExternalIDs = batch
+		page, err := e.customerRepo.ListAll(ctx, filter)
 		if err != nil {
 			return nil, err
 		}
-		customers = append(customers, eventCustomers...)
+		customers = append(customers, page...)
 	}
 
-	remainingTrueUpCustomerIDs := trueUpCustomerIDs
-	if len(customers) > 0 {
-		fetchedCustomerIDs := lo.Map(customers, func(c *customer.Customer, _ int) string {
-			return c.ID
-		})
-		remainingTrueUpCustomerIDs = lo.Without(trueUpCustomerIDs, fetchedCustomerIDs...)
-	}
-
-	if len(remainingTrueUpCustomerIDs) > 0 {
-		trueUpFilter := newFilter()
-		trueUpFilter.CustomerIDs = remainingTrueUpCustomerIDs
-		trueUpCustomers, err := e.customerRepo.ListAll(ctx, trueUpFilter)
+	fetchedIDs := lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
+	remaining := lo.Without(trueUpCustomerIDs, fetchedIDs...)
+	for batch := range slices.Chunk(remaining, exportBatchSize) {
+		filter := types.NewCustomerFilter()
+		filter.CustomerIDs = batch
+		page, err := e.customerRepo.ListAll(ctx, filter)
 		if err != nil {
 			return nil, err
 		}
-		customers = append(customers, trueUpCustomers...)
+		customers = append(customers, page...)
 	}
 
 	return lo.UniqBy(customers, func(c *customer.Customer) string {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/revenuefact"
@@ -453,6 +454,8 @@ type stubLineItemRepo struct {
 	subscription.LineItemRepository
 }
 
+type stubCommitmentRepo struct{ commitment.Repository }
+
 type stubRevenueRepo struct{ revenuefact.Repository }
 
 func TestGetExporter_RequiresItsRepositories(t *testing.T) {
@@ -462,6 +465,7 @@ func TestGetExporter_RequiresItsRepositories(t *testing.T) {
 		customerRepo:             stubCustomerRepo{},
 		usageAnalyticsGetter:     stubUsageGetter{},
 		subscriptionLineItemRepo: stubLineItemRepo{},
+		commitmentRepo:           stubCommitmentRepo{},
 		revenueFactRepo:          stubRevenueRepo{},
 		reportRunner:             stubReportRunner{},
 		logger:                   logger.NewNoopLogger(),
@@ -487,15 +491,15 @@ func TestGetExporter_RequiresItsRepositories(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.entity), func(t *testing.T) {
-			exporter := full.getExporter(tt.entity)
+			exporter := full.getExporter(t.Context(), tt.entity)
 			require.NotNil(t, exporter)
 			if tt.wantPrefix != "" {
 				require.Equal(t, tt.wantPrefix, exporter.GetFilenamePrefix())
 			}
 			if tt.needsDeps {
-				require.Nil(t, empty.getExporter(tt.entity))
+				require.Nil(t, empty.getExporter(t.Context(), tt.entity))
 			}
 		})
 	}
-	require.Nil(t, full.getExporter("nope"))
+	require.Nil(t, full.getExporter(t.Context(), "nope"))
 }

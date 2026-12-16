@@ -17,6 +17,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -82,6 +83,7 @@ type ExportService struct {
 	logger                   *logger.Logger
 	eventRepo                events.Repository
 	subscriptionLineItemRepo subscription.LineItemRepository
+	commitmentRepo           commitment.Repository
 	revenueFactRepo          revenuefact.Repository
 	reportRunner             ReportRunner
 }
@@ -128,6 +130,7 @@ func NewExportServiceWithWallet(
 	usageAnalyticsGetter UsageAnalyticsGetter,
 	eventRepo events.Repository,
 	subscriptionLineItemRepo subscription.LineItemRepository,
+	commitmentRepo commitment.Repository,
 	revenueFactRepo revenuefact.Repository,
 	reportRunner ReportRunner,
 ) *ExportService {
@@ -146,6 +149,7 @@ func NewExportServiceWithWallet(
 		usageAnalyticsGetter:     usageAnalyticsGetter,
 		eventRepo:                eventRepo,
 		subscriptionLineItemRepo: subscriptionLineItemRepo,
+		commitmentRepo:           commitmentRepo,
 		revenueFactRepo:          revenueFactRepo,
 		reportRunner:             reportRunner,
 	}
@@ -185,7 +189,7 @@ func (s *ExportService) prepareExport(ctx context.Context, request *dto.ExportRe
 		}
 	}
 
-	exporter := s.getExporter(request.EntityType)
+	exporter := s.getExporter(ctx, request.EntityType)
 	if exporter == nil {
 		return ctx, nil, ierr.NewError("unknown entity type").
 			WithHintf("entity type '%s' is not supported", request.EntityType).
@@ -450,7 +454,7 @@ func (s *ExportService) uploadToStorage(ctx context.Context, request *dto.Export
 }
 
 // getExporter returns the appropriate exporter for the given entity type
-func (s *ExportService) getExporter(entityType types.ScheduledTaskEntityType) Exporter {
+func (s *ExportService) getExporter(ctx context.Context, entityType types.ScheduledTaskEntityType) Exporter {
 	switch entityType {
 	case types.ScheduledTaskEntityTypeEvents:
 		return NewMeterUsageEventsExporter(s.meterUsageRepo, s.priceRepo, s.integrationFactory, s.config, s.logger)
@@ -460,25 +464,25 @@ func (s *ExportService) getExporter(entityType types.ScheduledTaskEntityType) Ex
 		return NewInvoiceExporter(s.invoiceRepo, s.customerRepo, s.integrationFactory, s.logger)
 	case types.ScheduledTaskEntityTypeCreditTopups:
 		if s.walletRepo == nil {
-			s.logger.Info(context.Background(), "wallet repository not configured for credit topup export")
+			s.logger.Info(ctx, "wallet repository not configured for credit topup export")
 			return nil
 		}
 		return NewCreditTopupExporter(s.walletRepo, s.customerRepo, s.integrationFactory, s.logger)
 	case types.ScheduledTaskEntityTypeWalletDebits:
 		if s.walletRepo == nil {
-			s.logger.Info(context.Background(), "wallet repository not configured for wallet debit export")
+			s.logger.Info(ctx, "wallet repository not configured for wallet debit export")
 			return nil
 		}
 		return NewWalletDebitExporter(s.walletRepo, s.logger)
 	case types.ScheduledTaskEntityTypeWalletLedger:
 		if s.walletRepo == nil {
-			s.logger.Info(context.Background(), "wallet repository not configured for wallet ledger export")
+			s.logger.Info(ctx, "wallet repository not configured for wallet ledger export")
 			return nil
 		}
 		return NewWalletLedgerExporter(s.walletRepo, s.customerRepo, s.logger)
 	case types.ScheduledTaskEntityTypeCreditUsage:
 		if s.walletRepo == nil || s.walletBalanceGetter == nil || s.customerRepo == nil {
-			s.logger.Info(context.Background(), "wallet or customer repository not configured for credit usage export",
+			s.logger.Info(ctx, "wallet or customer repository not configured for credit usage export",
 				"wallet_repo_nil", s.walletRepo == nil,
 				"wallet_balance_getter_nil", s.walletBalanceGetter == nil,
 				"customer_repo_nil", s.customerRepo == nil)
@@ -487,27 +491,28 @@ func (s *ExportService) getExporter(entityType types.ScheduledTaskEntityType) Ex
 		return NewCreditUsageExporter(s.walletRepo, s.customerRepo, s.walletBalanceGetter, s.integrationFactory, s.logger)
 	case types.ScheduledTaskEntityTypeRevenueFacts:
 		if s.revenueFactRepo == nil {
-			s.logger.Info(context.Background(), "revenue fact repository not configured for revenue facts export")
+			s.logger.Info(ctx, "revenue fact repository not configured for revenue facts export")
 			return nil
 		}
 		return NewRevenueFactsExporter(s.revenueFactRepo, s.logger)
 	case types.ScheduledTaskEntityTypeUsageAnalytics:
-		if s.customerRepo == nil || s.subscriptionLineItemRepo == nil {
-			s.logger.Info(context.Background(), "customer or subscription line item repository not configured for usage analytics export",
+		if s.customerRepo == nil || s.subscriptionLineItemRepo == nil || s.commitmentRepo == nil {
+			s.logger.Info(ctx, "missing repository for usage analytics export",
 				"customer_repo_nil", s.customerRepo == nil,
-				"subscription_line_item_repo_nil", s.subscriptionLineItemRepo == nil)
+				"subscription_line_item_repo_nil", s.subscriptionLineItemRepo == nil,
+				"commitment_repo_nil", s.commitmentRepo == nil)
 			return nil
 		}
-		return NewUsageAnalyticsExporter(s.customerRepo, s.eventRepo, s.subscriptionLineItemRepo, s.usageAnalyticsGetter, s.logger)
+		return NewUsageAnalyticsExporter(s.customerRepo, s.eventRepo, s.subscriptionLineItemRepo, s.commitmentRepo, s.usageAnalyticsGetter, s.logger)
 	case types.ScheduledTaskEntityTypeReport, types.ScheduledTaskEntityTypeAnalyticsView:
 		if s.reportRunner == nil {
-			s.logger.Info(context.Background(), "report runner not configured for report export")
+			s.logger.Info(ctx, "report runner not configured for report export")
 			return nil
 		}
 		return NewReportExporter(s.reportRunner, entityType, s.customerRepo)
 	case types.ScheduledTaskEntityTypeCustomers:
 		if s.customerRepo == nil {
-			s.logger.Info(context.Background(), "customer repository not configured for customers export")
+			s.logger.Info(ctx, "customer repository not configured for customers export")
 			return nil
 		}
 		return NewCustomersExporter(s.customerRepo)

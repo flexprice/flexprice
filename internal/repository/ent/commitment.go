@@ -3,15 +3,16 @@ package ent
 import (
 	"context"
 	"errors"
+	"time"
 
-	"github.com/flexprice/flexprice/internal/clock"
-
+	"entgo.io/ent/dialect/sql"
 	"github.com/lib/pq"
 
 	"github.com/flexprice/flexprice/ent"
 	entcommitment "github.com/flexprice/flexprice/ent/commitment"
 	"github.com/flexprice/flexprice/ent/predicate"
 	entSchema "github.com/flexprice/flexprice/ent/schema"
+	"github.com/flexprice/flexprice/internal/clock"
 	domain "github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/dsl"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -297,6 +298,41 @@ func (r *commitmentRepository) List(ctx context.Context, filter *domain.Filter) 
 
 	SetSpanSuccess(span)
 	return domain.FromEntList(rows), nil
+}
+
+func (r *commitmentRepository) ListTrueUpCustomerIDs(ctx context.Context, start, end time.Time) ([]string, error) {
+	span := StartRepositorySpan(ctx, "commitment", "list_true_up_customer_ids", map[string]interface{}{
+		"tenant_id":      types.GetTenantID(ctx),
+		"environment_id": types.GetEnvironmentID(ctx),
+	})
+	defer FinishSpan(span)
+
+	ids, err := r.scoped(ctx).
+		Where(
+			entcommitment.Binding(true),
+			entcommitment.CollectionMethod(types.CommitmentCollectionPerPeriod),
+			entcommitment.CommitmentStatusIn(types.CommitmentStatusActive, types.CommitmentStatusTerminated),
+			entcommitment.StartDateLT(end),
+			entcommitment.Or(entcommitment.EndDateIsNil(), entcommitment.EndDateGT(start)),
+			entcommitment.Or(
+				entcommitment.TerminatedAtIsNil(),
+				entcommitment.And(
+					entcommitment.TerminatedAtGT(start),
+					sql.FieldsGT(entcommitment.FieldTerminatedAt, entcommitment.FieldStartDate),
+				),
+			),
+		).
+		GroupBy(entcommitment.FieldCustomerID).
+		Strings(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list customers with commitment true-ups").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return ids, nil
 }
 
 func (r *commitmentRepository) Count(ctx context.Context, filter *domain.Filter) (int, error) {
