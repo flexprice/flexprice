@@ -138,7 +138,8 @@ func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 s
 	// The lines are reset before the run starts, since a run lists its lines when it begins. A run that cannot start
 	// would leave them waiting forever, so each goes back to what it was, unless something wrote it since.
 	if err := s.startClassification(ctx, fileSHA256); err != nil {
-		s.restoreLines(ctx, reset)
+		// A request cancelled now must not leave the lines reset, so the restore outlives it.
+		s.restoreLines(context.WithoutCancel(ctx), reset)
 		return 0, ierr.WithError(err).
 			WithHint("Matching could not be started. Try again in a moment.").
 			Mark(ierr.ErrServiceUnavailable)
