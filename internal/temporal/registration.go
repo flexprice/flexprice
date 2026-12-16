@@ -560,6 +560,7 @@ func buildWorkerConfig(
 			contractExtractionActivities.MatchContractCustomer,
 			contractExtractionActivities.MarkCustomerMatchUnavailable,
 			bankStatementClassificationActivities.ClassifyBankStatement,
+			bankStatementClassificationActivities.MarkBankStatementSuggestionFailed,
 			invoiceActs.PublishInvoiceSyncWebhookActivity,
 			stripeCustomerSyncActivities.SyncCustomerToStripe,
 			razorpayCustomerSyncActivities.SyncCustomerToRazorpay,

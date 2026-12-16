@@ -48,6 +48,9 @@ the other two roles.
 
 The api needs:
 - S3 bucket for invoice PDF storage (if `s3.enabled=true`).
+- S3 bucket for tenant logos and icons (`s3.publicAsset.bucket`), read on
+  every image request and written on upload. `s3:ListBucket` lets a missing
+  image read as not found instead of access denied.
 - KMS decrypt for `secrets-manager` if you use IAM-auth Secrets Manager
   (otherwise the ESO controller's role handles that).
 - SES `SendEmail` if `email.enabled=true` (you use SES instead of Resend).
@@ -68,6 +71,15 @@ The api needs:
       "Resource": [
         "arn:aws:s3:::flexprice-invoices",
         "arn:aws:s3:::flexprice-invoices/*"
+      ]
+    },
+    {
+      "Sid": "PublicAssetBucket",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::flexprice-assets",
+        "arn:aws:s3:::flexprice-assets/*"
       ]
     },
     {
@@ -141,8 +153,11 @@ The consumer needs:
 ### `flexprice-worker`
 
 The worker mainly needs to talk to Temporal Cloud (API-key auth, no AWS
-IAM) and read/write data. If your workflows include AWS side-effects
-(SQS publish, S3 file generation, etc.), add them here:
+IAM) and read/write data. It also renders invoice PDFs for invoice emails,
+so it reads tenant logos and icons from `s3.publicAsset.bucket`; without
+that, branded tenants' invoice emails go out without the PDF. If your
+workflows include AWS side-effects (SQS publish, S3 file generation, etc.),
+add them here:
 
 ```json
 {
@@ -153,6 +168,15 @@ IAM) and read/write data. If your workflows include AWS side-effects
       "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject"],
       "Resource": "arn:aws:s3:::flexprice-invoices/*"
+    },
+    {
+      "Sid": "PublicAssetBucketRead",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:ListBucket"],
+      "Resource": [
+        "arn:aws:s3:::flexprice-assets",
+        "arn:aws:s3:::flexprice-assets/*"
+      ]
     },
     {
       "Sid": "SESForInvoiceEmail",

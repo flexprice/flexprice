@@ -10,7 +10,8 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/alias"
 	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -20,7 +21,7 @@ import (
 )
 
 type CustomerSuggestionService struct {
-	client       openrouter.OpenRouterClient
+	client       providers.Client
 	customers    interfaces.CustomerService
 	aliases      alias.Repository
 	logger       *logger.Logger
@@ -32,7 +33,7 @@ type CustomerSuggestionService struct {
 
 // NewCustomerSuggestionService matches against the published customers of the tenant and environment in ctx, and
 // the aliases people confirmed for them.
-func NewCustomerSuggestionService(client openrouter.OpenRouterClient, customers interfaces.CustomerService, aliases alias.Repository, cfg *config.Configuration, logger *logger.Logger) suggestion.SuggestionService[*CustomerRequest] {
+func NewCustomerSuggestionService(client providers.Client, customers interfaces.CustomerService, aliases alias.Repository, cfg *config.Configuration, logger *logger.Logger) suggestion.SuggestionService[*CustomerRequest] {
 	s := &CustomerSuggestionService{
 		client:       client,
 		customers:    customers,
@@ -240,17 +241,17 @@ func (s *CustomerSuggestionService) match(ctx context.Context, subject types.Sug
 	defer cancel()
 
 	run := &matchRun{
-		messages:     []openrouter.Message{s.textMessage(openrouter.RoleSystem, basePrompt+subjectPrompts[subject]), s.textMessage(openrouter.RoleUser, s.userPrompt(items))},
+		messages:     []chat.Message{s.textMessage(chat.RoleSystem, basePrompt+subjectPrompts[subject]), s.textMessage(chat.RoleUser, s.userPrompt(items))},
 		items:        len(items),
 		maxToolCalls: s.maxToolCalls * len(items),
 		seen:         map[string]*CustomerRecord{},
-		result:       &matchResult{Matches: map[int]*itemMatch{}, Usage: &openrouter.Usage{}},
+		result:       &matchResult{Matches: map[int]*itemMatch{}, Usage: &chat.Usage{}},
 	}
 
 	for run.result.Steps < s.maxSteps {
-		choice := openrouter.ToolChoice{Mode: openrouter.ToolChoiceRequired}
+		choice := chat.ToolChoice{Mode: chat.ToolChoiceRequired}
 		if run.result.ToolCalls >= run.maxToolCalls {
-			choice = openrouter.ToolChoice{Function: toolSubmitMatch}
+			choice = chat.ToolChoice{Function: toolSubmitMatch}
 		}
 		done, err := s.step(ctx, run, choice)
 		if err != nil {
@@ -261,7 +262,7 @@ func (s *CustomerSuggestionService) match(ctx context.Context, subject types.Sug
 		}
 	}
 
-	done, err := s.step(ctx, run, openrouter.ToolChoice{Function: toolSubmitMatch})
+	done, err := s.step(ctx, run, chat.ToolChoice{Function: toolSubmitMatch})
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +275,7 @@ func (s *CustomerSuggestionService) match(ctx context.Context, subject types.Sug
 }
 
 type matchRun struct {
-	messages     []openrouter.Message
+	messages     []chat.Message
 	items        int
 	maxToolCalls int
 	seen         map[string]*CustomerRecord
@@ -282,8 +283,8 @@ type matchRun struct {
 }
 
 // step sends one turn to the model and runs the tools it calls. It reports done once submit_match is called.
-func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, choice openrouter.ToolChoice) (bool, error) {
-	resp, err := s.client.Complete(ctx, &openrouter.Request{
+func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, choice chat.ToolChoice) (bool, error) {
+	resp, err := s.client.Complete(ctx, &chat.Request{
 		Model:      s.modelName(),
 		Messages:   run.messages,
 		Tools:      s.tools(),
@@ -298,12 +299,12 @@ func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, cho
 
 	if len(resp.ToolCalls) == 0 {
 		run.messages = append(run.messages,
-			s.textMessage(openrouter.RoleAssistant, resp.Content),
-			s.textMessage(openrouter.RoleUser, submitReminder))
+			s.textMessage(chat.RoleAssistant, resp.Content),
+			s.textMessage(chat.RoleUser, submitReminder))
 		return false, nil
 	}
 
-	run.messages = append(run.messages, openrouter.Message{Role: openrouter.RoleAssistant, ToolCalls: resp.ToolCalls})
+	run.messages = append(run.messages, chat.Message{Role: chat.RoleAssistant, ToolCalls: resp.ToolCalls})
 	for _, call := range resp.ToolCalls {
 		if call.Function.Name == toolSubmitMatch {
 			if err := s.applySubmission(run, call.Function.Arguments); err != nil {
@@ -318,10 +319,10 @@ func (s *CustomerSuggestionService) step(ctx context.Context, run *matchRun, cho
 				return false, err
 			}
 		}
-		run.messages = append(run.messages, openrouter.Message{
-			Role:       openrouter.RoleTool,
+		run.messages = append(run.messages, chat.Message{
+			Role:       chat.RoleTool,
 			ToolCallID: call.ID,
-			Content:    []openrouter.ContentPart{{Type: openrouter.ContentTypeText, Text: output}},
+			Content:    []chat.ContentPart{{Type: chat.ContentTypeText, Text: output}},
 		})
 	}
 	return false, nil
@@ -440,8 +441,8 @@ func (s *CustomerSuggestionService) userPrompt(items []*CustomerQuery) string {
 	return string(b)
 }
 
-func (s *CustomerSuggestionService) textMessage(role, text string) openrouter.Message {
-	return openrouter.Message{Role: role, Content: []openrouter.ContentPart{{Type: openrouter.ContentTypeText, Text: text}}}
+func (s *CustomerSuggestionService) textMessage(role, text string) chat.Message {
+	return chat.Message{Role: role, Content: []chat.ContentPart{{Type: chat.ContentTypeText, Text: text}}}
 }
 
 func (s *CustomerSuggestionService) modelName() string {
@@ -454,7 +455,7 @@ func (s *CustomerSuggestionService) modelName() string {
 	return s.client.DefaultModel()
 }
 
-func (s *CustomerSuggestionService) addUsage(total, u *openrouter.Usage) {
+func (s *CustomerSuggestionService) addUsage(total, u *chat.Usage) {
 	if u == nil {
 		return
 	}

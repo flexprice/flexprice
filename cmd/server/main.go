@@ -18,7 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/dynamodb"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
@@ -361,6 +361,7 @@ func main() {
 			provideBillingEntityScope,
 			service.NewHostedInvoiceTokenService,
 			service.NewHostedInvoiceService,
+			service.NewPublicAssetService,
 			service.NewEmailNotificationService,
 			service.NewCouponService,
 			service.NewCommitmentService,
@@ -369,7 +370,7 @@ func main() {
 			service.NewProductService,
 			contractsvc.NewContractService,
 			reducto.NewClient,
-			openrouter.NewClient,
+			providers.NewClient,
 			customersuggestion.NewCustomerSuggestionService,
 			provideContractExtractionService,
 			invoicesuggestion.NewInvoiceSuggestionService,
@@ -507,6 +508,7 @@ func provideHandlers(
 	costsheetUsageTrackingService service.CostSheetUsageTrackingService,
 	customerPortalService service.CustomerPortalService,
 	hostedInvoiceService service.HostedInvoiceService,
+	publicAssetService service.PublicAssetService,
 	emailNotificationService service.EmailNotificationService,
 	dashboardService service.DashboardService,
 	workflowService service.WorkflowService,
@@ -587,6 +589,7 @@ func provideHandlers(
 		CustomerPortal:           v1.NewCustomerPortalHandler(customerPortalService, logger),
 		SelfBilling:              v1.NewSelfBillingHandler(selfBillingService),
 		HostedInvoice:            v1.NewHostedInvoiceHandler(hostedInvoiceService, logger),
+		PublicAsset:              v1.NewPublicAssetHandler(publicAssetService, logger),
 		EmailNotification:        v1.NewEmailNotificationHandler(emailNotificationService, logger),
 		Dashboard:                v1.NewDashboardHandler(dashboardService, logger),
 		Workflow:                 v1.NewWorkflowHandler(workflowService, logger),
