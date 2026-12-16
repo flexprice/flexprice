@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -34,7 +35,8 @@ type TimeRange struct {
 // InheritedUsageWindow limits child usage to the time it belonged to the parent.
 type InheritedUsageWindow struct {
 	TimeRange
-	ExternalCustomerIDs []string
+	LatestCustomerUpdate time.Time
+	ExternalCustomerIDs  []string
 }
 
 // MeterUsageQueryParams defines filters for querying the meter_usage table.
@@ -118,8 +120,8 @@ type MeterUsageDetailedAnalyticsParams struct {
 	Expand []string
 	// An idle parent's export shows only the true-up left after its inherited customers' usage.
 	IncludeInheritedUsageForTrueUp bool
-	// ExportCustomerIDs maps the saved selection to external IDs. Nil means unfiltered.
-	ExportCustomerIDs map[string]string
+	// ExportCustomers holds the saved customer selection by internal ID. Nil means unfiltered.
+	ExportCustomers map[string]customer.Ref
 	// IncludeChildren mirrors dto.GetUsageAnalyticsRequest.IncludeChildren.
 	IncludeChildren bool
 	// BreakdownBucket mirrors dto.GetUsageAnalyticsRequest.BreakdownBucket: when

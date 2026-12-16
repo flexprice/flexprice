@@ -43,7 +43,7 @@ func (s *meterUsageService) preparePeriodCharges(
 		}
 	}
 
-	if params.IncludeInheritedUsageForTrueUp || params.ExportCustomerIDs != nil {
+	if params.IncludeInheritedUsageForTrueUp || params.ExportCustomers != nil {
 		// Split terms and windowed prices can trigger another read inside the loader.
 		loader.cachedExternalIDs = usage.ExternalCustomerIDs
 		loader.inheritedWindows = inherited
@@ -68,6 +68,12 @@ func (s *meterUsageService) preparePeriodCharges(
 		}
 	}
 
+	if sharedMinimum {
+		if err := validateInheritedOwnership(usage, linesToRead, inherited, period.Start); err != nil {
+			return err
+		}
+	}
+
 	periodParams := *params
 	periodParams.StartTime = period.Start
 	billingUsage := *usage
@@ -84,6 +90,26 @@ func (s *meterUsageService) preparePeriodCharges(
 		loader.charges[lineID] = []*dto.SubscriptionUsageByMetersResponse{charge}
 	}
 
+	return nil
+}
+
+// Meter usage stores only external IDs. The last customer update is the earliest
+// point from which we can rely on current ownership, even for a non-ID edit.
+func validateInheritedOwnership(usage *SubscriptionMeterUsage, lines []*subscription.SubscriptionLineItem, windows []events.InheritedUsageWindow, start time.Time) error {
+	running := lo.ContainsBy(lines, func(item *subscription.SubscriptionLineItem) bool {
+		return keepsRunningAggregate(usage.MeterMap[item.MeterID])
+	})
+	for _, window := range windows {
+		from := maxTime(start, window.Start)
+		if running {
+			from = window.Start
+		}
+		if window.LatestCustomerUpdate.After(from) {
+			return ierr.NewError("uncertain historical ownership of inherited usage").
+				WithHint("A child customer changed after the usage period began. Cannot verify historical external ID ownership.").
+				Mark(ierr.ErrInvalidOperation)
+		}
+	}
 	return nil
 }
 
@@ -176,32 +202,30 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 	}
 
 	var family []customer.Ref
-	externalIDs := params.ExportCustomerIDs
-	if externalIDs == nil {
+	refsByID := params.ExportCustomers
+	if refsByID == nil {
 		family, err = s.inheritedCustomers(ctx, slices.Collect(maps.Keys(terms)))
 		if err != nil {
 			return nil, nil, err
 		}
-		externalIDs = make(map[string]string, len(family))
-		for _, ref := range family {
-			externalIDs[ref.ID] = ref.ExternalID
-		}
+		refsByID = lo.KeyBy(family, func(ref customer.Ref) string { return ref.ID })
 	}
 
-	byTerm := make(map[events.TimeRange][]string)
+	byTerm := make(map[events.TimeRange]events.InheritedUsageWindow)
 	for id, periods := range terms {
-		externalID := externalIDs[id]
-		if externalID == "" {
+		ref := refsByID[id]
+		if ref.ExternalID == "" {
 			continue
 		}
 		for _, term := range periods {
-			byTerm[term] = append(byTerm[term], externalID)
+			window := byTerm[term]
+			window.TimeRange = term
+			window.LatestCustomerUpdate = maxTime(window.LatestCustomerUpdate, ref.UpdatedAt)
+			window.ExternalCustomerIDs = append(window.ExternalCustomerIDs, ref.ExternalID)
+			byTerm[term] = window
 		}
 	}
-	windows := make([]events.InheritedUsageWindow, 0, len(byTerm))
-	for term, ids := range byTerm {
-		windows = append(windows, events.InheritedUsageWindow{TimeRange: term, ExternalCustomerIDs: ids})
-	}
+	windows := slices.Collect(maps.Values(byTerm))
 	return windows, family, nil
 }
 

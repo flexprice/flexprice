@@ -178,12 +178,12 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	var verifyScope bool
 	for _, c := range customers {
 		_, hasTrueUp := selection.commitmentCustomers[c.ID]
-		verifyScope = verifyScope || (hasTrueUp && selection.externalIDs != nil)
+		verifyScope = verifyScope || (hasTrueUp && selection.refsByID != nil)
 		response, err := e.usageAnalyticsGetter.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
 			TenantID:                       types.GetTenantID(ctx),
 			EnvironmentID:                  types.GetEnvironmentID(ctx),
 			IncludeInheritedUsageForTrueUp: hasTrueUp,
-			ExportCustomerIDs:              selection.externalIDs,
+			ExportCustomers:                selection.refsByID,
 			ExternalCustomerID:             c.ExternalID,
 			CustomerID:                     c.ID,
 			StartTime:                      request.StartTime,
@@ -304,7 +304,7 @@ type usageExportSelection struct {
 	refs                []customer.Ref
 	customers           []*customer.Customer
 	commitmentCustomers map[string]struct{}
-	externalIDs         map[string]string
+	refsByID            map[string]customer.Ref
 }
 
 // resolveExportCustomers returns the union of customers that had events in the export window
@@ -339,9 +339,9 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 		withEvents := lo.Keyify(externalCustomerIDs)
 		withTrueUp := lo.Keyify(trueUpCustomerIDs)
 		var ids []string
-		selection.externalIDs = make(map[string]string, len(refs))
+		selection.refsByID = make(map[string]customer.Ref, len(refs))
 		for _, ref := range refs {
-			selection.externalIDs[ref.ID] = ref.ExternalID
+			selection.refsByID[ref.ID] = ref
 			_, hasEvents := withEvents[ref.ExternalID]
 			_, hasTrueUp := withTrueUp[ref.ID]
 			if hasEvents || hasTrueUp {
