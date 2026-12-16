@@ -5864,7 +5864,7 @@ func (s *invoiceService) mapFlexibleAnalyticsToLineItems(ctx context.Context, an
 		analyticsItems, exists := featureAnalyticsMap[featureID]
 
 		if !exists || len(analyticsItems) == 0 {
-			// No usage data for this line item
+			lineItem.QuantityDisplay = matches.reportingQuantity(lineItem.Quantity)
 			s.Logger.Debug(ctx, "no usage analytics found for line item",
 				"line_item_id", lineItemID,
 				"feature_id", featureID)
