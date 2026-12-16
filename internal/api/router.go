@@ -412,10 +412,10 @@ func NewRouter(
 
 		product := v1Private.Group("/products")
 		{
-			product.POST("/search", handlers.Product.QueryProducts)
+			product.POST("/search", read(types.EntityProduct, types.ActionRead), handlers.Product.QueryProducts)
 			product.POST("", write(types.EntityProduct, types.ActionWrite), handlers.Product.CreateProduct)
-			product.GET("", handlers.Product.ListProducts)
-			product.GET("/:id", handlers.Product.GetProduct)
+			product.GET("", read(types.EntityProduct, types.ActionRead), handlers.Product.ListProducts)
+			product.GET("/:id", read(types.EntityProduct, types.ActionRead), handlers.Product.GetProduct)
 			product.PUT("/:id", write(types.EntityProduct, types.ActionWrite), handlers.Product.UpdateProduct)
 			product.DELETE("/:id", write(types.EntityProduct, types.ActionWrite), handlers.Product.DeleteProduct)
 		}
@@ -423,9 +423,9 @@ func NewRouter(
 		contract := v1Private.Group("/contracts")
 		{
 			contract.POST("/upload", write(types.EntityContract, types.ActionWrite), handlers.Contract.UploadContract)
-			contract.POST("/search", handlers.Contract.QueryContracts)
-			contract.GET("/:id", handlers.Contract.GetContract)
-			contract.GET("/:id/review", handlers.Contract.GetContractReview)
+			contract.POST("/search", read(types.EntityContract, types.ActionRead), handlers.Contract.QueryContracts)
+			contract.GET("/:id", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContract)
+			contract.GET("/:id/review", read(types.EntityContract, types.ActionRead), handlers.Contract.GetContractReview)
 			contract.PUT("/:id/review/:step", write(types.EntityContract, types.ActionWrite), handlers.Contract.SaveContractReviewStep)
 			contract.POST("/:id/complete-draft", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.CompleteDraft)
 			contract.POST("/:id/activate", write(types.EntitySubscription, types.ActionWrite), handlers.Contract.Activate)
@@ -433,26 +433,26 @@ func NewRouter(
 
 		performanceObligation := v1Private.Group("/performance_obligations")
 		{
-			performanceObligation.POST("/search", handlers.PerformanceObligation.QueryPerformanceObligations)
-			performanceObligation.GET("/:id", handlers.PerformanceObligation.GetPerformanceObligation)
+			performanceObligation.POST("/search", read(types.EntityContract, types.ActionRead), handlers.PerformanceObligation.QueryPerformanceObligations)
+			performanceObligation.GET("/:id", read(types.EntityContract, types.ActionRead), handlers.PerformanceObligation.GetPerformanceObligation)
 		}
 
 		accountingPeriod := v1Private.Group("/accounting_periods")
 		{
-			accountingPeriod.POST("/search", handlers.AccountingPeriod.QueryAccountingPeriods)
+			accountingPeriod.POST("/search", read(types.EntityInvoice, types.ActionRead), handlers.AccountingPeriod.QueryAccountingPeriods)
 		}
 
 		journalEntry := v1Private.Group("/journal_entries")
 		{
-			journalEntry.POST("/search", handlers.JournalEntry.QueryJournalEntries)
-			journalEntry.GET("/:id", handlers.JournalEntry.GetJournalEntry)
+			journalEntry.POST("/search", read(types.EntityInvoice, types.ActionRead), handlers.JournalEntry.QueryJournalEntries)
+			journalEntry.GET("/:id", read(types.EntityInvoice, types.ActionRead), handlers.JournalEntry.GetJournalEntry)
 		}
 
 		revenueReport := v1Private.Group("/revenue_reports")
 		{
-			revenueReport.POST("/rollforward", handlers.RevenueReport.GetRollforward)
-			revenueReport.POST("/waterfall", handlers.RevenueReport.GetWaterfall)
-			revenueReport.POST("/invoicing_schedule", handlers.RevenueReport.GetInvoicingSchedule)
+			revenueReport.POST("/rollforward", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetRollforward)
+			revenueReport.POST("/waterfall", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetWaterfall)
+			revenueReport.POST("/invoicing_schedule", read(types.EntityInvoice, types.ActionRead), handlers.RevenueReport.GetInvoicingSchedule)
 		}
 
 		revenueRecognition := v1Private.Group("/revenue_recognition")

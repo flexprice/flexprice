@@ -404,24 +404,28 @@ func TestRequirePermission_Read(t *testing.T) {
 		{"allows an all_reader key", []string{types.RoleAllReader.String()}, http.StatusOK},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := gin.New()
-			r.Use(func(c *gin.Context) {
-				ctx := c.Request.Context()
-				if tt.roles != nil {
-					ctx = context.WithValue(ctx, types.CtxRoles, tt.roles)
-				}
-				c.Request = c.Request.WithContext(ctx)
-				c.Next()
-			})
-			r.GET("/customers/:id", pm.RequirePermission(types.EntityCustomer, types.ActionRead), func(c *gin.Context) {
-				c.Status(http.StatusOK)
-			})
+	entities := []types.Entity{types.EntityCustomer, types.EntityProduct, types.EntityContract, types.EntityInvoice}
 
-			w := httptest.NewRecorder()
-			r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/customers/c1", nil))
-			assert.Equal(t, tt.want, w.Code)
-		})
+	for _, entity := range entities {
+		for _, tt := range tests {
+			t.Run(string(entity)+"/"+tt.name, func(t *testing.T) {
+				r := gin.New()
+				r.Use(func(c *gin.Context) {
+					ctx := c.Request.Context()
+					if tt.roles != nil {
+						ctx = context.WithValue(ctx, types.CtxRoles, tt.roles)
+					}
+					c.Request = c.Request.WithContext(ctx)
+					c.Next()
+				})
+				r.GET("/customers/:id", pm.RequirePermission(entity, types.ActionRead), func(c *gin.Context) {
+					c.Status(http.StatusOK)
+				})
+
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/customers/c1", nil))
+				assert.Equal(t, tt.want, w.Code)
+			})
+		}
 	}
 }
