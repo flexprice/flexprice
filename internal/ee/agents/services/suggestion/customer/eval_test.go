@@ -13,7 +13,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -50,12 +51,12 @@ func evalCustomers(t *testing.T, ctx context.Context, records []*CustomerRecord)
 
 // evalClient adds up what the runs cost.
 type evalClient struct {
-	openrouter.OpenRouterClient
+	providers.Client
 	cost float64
 }
 
-func (c *evalClient) Complete(ctx context.Context, req *openrouter.Request) (*openrouter.Response, error) {
-	resp, err := c.OpenRouterClient.Complete(ctx, req)
+func (c *evalClient) Complete(ctx context.Context, req *chat.Request) (*chat.Response, error) {
+	resp, err := c.Client.Complete(ctx, req)
 	if err == nil && resp.Usage != nil {
 		c.cost += resp.Usage.CostUSD
 	}
@@ -78,7 +79,7 @@ func TestEval(t *testing.T) {
 		CustomerMatch: config.CustomerMatchConfig{Model: model, TimeoutSeconds: 120},
 	}
 	log := logger.NewNoopLogger()
-	client := &evalClient{OpenRouterClient: openrouter.NewClient(cfg, log)}
+	client := &evalClient{Client: providers.NewClient(cfg, log)}
 	ctx := testutil.SetupContext()
 	svc := NewCustomerSuggestionService(client, evalCustomers(t, ctx, set.Customers), testutil.NewInMemoryAliasStore(), cfg, log)
 

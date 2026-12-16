@@ -1,7 +1,6 @@
 package openrouter
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,66 +10,48 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/logger"
-	"github.com/flexprice/flexprice/internal/types"
 )
 
-type OpenRouterClient interface {
-	Complete(ctx context.Context, req *Request) (*Response, error)
-	DefaultModel() string
-	IsConfigured() bool
-}
-
-// Client speaks the chat completions API to OpenRouter or, when ai.provider is openai, to OpenAI.
 type Client struct {
-	provider   types.AIProvider
 	config     config.OpenRouterConfig
 	httpClient httpclient.Client
 	logger     *logger.Logger
 }
 
-// NewClient returns the client of the configured AI provider, OpenRouter unless ai.provider is openai. Every AI caller
-// gets it, so the setting switches them all.
-func NewClient(cfg *config.Configuration, logger *logger.Logger) OpenRouterClient {
+func NewClient(cfg *config.Configuration, logger *logger.Logger) *Client {
 	var orConfig config.OpenRouterConfig
-	provider := types.AIProviderOpenRouter
 	if cfg != nil {
 		orConfig = cfg.OpenRouter
-		if cfg.AI.Provider == types.AIProviderOpenAI {
-			provider = types.AIProviderOpenAI
-			orConfig = config.OpenRouterConfig{
-				APIKey: cfg.OpenAI.APIKey, BaseURL: cfg.OpenAI.BaseURL, Model: cfg.OpenAI.Model, TimeoutSeconds: cfg.OpenAI.TimeoutSeconds,
-			}
-		}
 	}
 	timeout := defaultTimeout
 	if orConfig.TimeoutSeconds > 0 {
 		timeout = time.Duration(orConfig.TimeoutSeconds) * time.Second
 	}
-	c := newClient(orConfig, httpclient.NewProviderClientWithTimeout(timeout, logger, string(provider)), logger)
-	c.provider = provider
-	return c
+	return newClient(orConfig, httpclient.NewProviderClientWithTimeout(timeout, logger, ProviderName), logger)
 }
 
 func newClient(cfg config.OpenRouterConfig, httpClient httpclient.Client, logger *logger.Logger) *Client {
-	return &Client{provider: types.AIProviderOpenRouter, config: cfg, httpClient: httpClient, logger: logger}
+	return &Client{config: cfg, httpClient: httpClient, logger: logger}
 }
 
-func (c *Client) Complete(ctx context.Context, req *Request) (*Response, error) {
+func (c *Client) Complete(ctx context.Context, req *chat.Request) (*chat.Response, error) {
 	if req == nil || strings.TrimSpace(req.Model) == "" {
 		return nil, ierr.NewError("model is required").
 			WithHint("No AI model was selected").
 			Mark(ierr.ErrValidation)
 	}
-	c.applyDefaults(req)
+	body := &request{Request: req}
+	c.applyDefaults(body)
 
-	var resp completionResponse
-	if err := c.doRequest(ctx, http.MethodPost, chatCompletionsEndpoint, req, &resp); err != nil {
+	var resp chat.Completion
+	if err := c.doRequest(ctx, http.MethodPost, chatCompletionsEndpoint, body, &resp); err != nil {
 		return nil, err
 	}
-	return resp.toResponse()
+	return resp.ToResponse(ProviderName)
 }
 
 func (c *Client) DefaultModel() string {
@@ -81,13 +62,7 @@ func (c *Client) IsConfigured() bool {
 	return strings.TrimSpace(c.config.APIKey) != ""
 }
 
-func (c *Client) applyDefaults(req *Request) {
-	// OpenAI names its models without the vendor prefix OpenRouter uses, and has no provider routing.
-	if c.provider == types.AIProviderOpenAI {
-		req.Model = strings.TrimPrefix(req.Model, openAIModelPrefix)
-		req.Provider = nil
-		return
-	}
+func (c *Client) applyDefaults(req *request) {
 	if req.Provider == nil {
 		req.Provider = c.privacyProvider(c.config.ZDR, c.config.DataCollection)
 	}
@@ -97,16 +72,13 @@ func (c *Client) baseURL() string {
 	if u := strings.TrimRight(strings.TrimSpace(c.config.BaseURL), "/"); u != "" {
 		return u
 	}
-	if c.provider == types.AIProviderOpenAI {
-		return defaultOpenAIBaseURL
-	}
 	return defaultBaseURL
 }
 
 func (c *Client) doRequest(ctx context.Context, method, endpoint string, body any, out any) error {
 	apiKey := strings.TrimSpace(c.config.APIKey)
 	if apiKey == "" {
-		return ierr.NewErrorf("%s api key not configured", c.provider).
+		return ierr.NewError("openrouter api key not configured").
 			WithHint("AI features are not configured on this server").
 			Mark(ierr.ErrServiceUnavailable)
 	}
@@ -130,12 +102,12 @@ func (c *Client) doRequest(ctx context.Context, method, endpoint string, body an
 	})
 	if err != nil {
 		if httpErr, ok := httpclient.IsHTTPError(err); ok {
-			return c.upstreamError(method, endpoint, httpErr.StatusCode, httpErr.Response)
+			return c.upstreamError(method, endpoint, httpErr.StatusCode)
 		}
 		return c.transportError(method, endpoint, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return c.upstreamError(method, endpoint, resp.StatusCode, resp.Body)
+		return c.upstreamError(method, endpoint, resp.StatusCode)
 	}
 
 	if out != nil && len(resp.Body) > 0 {
@@ -159,16 +131,12 @@ func (c *Client) privacyProvider(zdr bool, dataCollection string) *Provider {
 	return p
 }
 
-func (c *Client) upstreamError(method, endpoint string, status int, body []byte) error {
+func (c *Client) upstreamError(method, endpoint string, status int) error {
 	details := map[string]interface{}{"method": method, "endpoint": endpoint, "status": status}
-	b := ierr.NewErrorf("%s api request failed", c.provider).WithReportableDetails(details)
+	b := ierr.NewError("openrouter api request failed").WithReportableDetails(details)
 
 	switch status {
-	// OpenAI answers an account without credit with 429 insufficient_quota, which retrying cannot fix.
 	case http.StatusTooManyRequests:
-		if bytes.Contains(body, []byte(insufficientQuota)) {
-			return b.WithHint("AI provider credits are exhausted.").Mark(ierr.ErrServiceUnavailable)
-		}
 		return b.WithHint("AI provider rate limit exceeded. Wait and retry.").Mark(ierr.ErrTooManyRequests)
 	case http.StatusPaymentRequired:
 		return b.WithHint("AI provider credits are exhausted.").Mark(ierr.ErrServiceUnavailable)
@@ -188,12 +156,12 @@ func (c *Client) upstreamError(method, endpoint string, status int, body []byte)
 func (c *Client) transportError(method, endpoint string, err error) error {
 	details := map[string]interface{}{"method": method, "endpoint": endpoint, "cause": err.Error()}
 	if c.isTimeout(err) {
-		return ierr.NewErrorf("%s request timed out", c.provider).
+		return ierr.NewError("openrouter request timed out").
 			WithHint("The AI model took too long to respond. Try again, or use a faster model.").
 			WithReportableDetails(details).
 			Mark(ierr.ErrHTTPClient)
 	}
-	return ierr.NewErrorf("%s request failed", c.provider).
+	return ierr.NewError("openrouter request failed").
 		WithHint("Unable to reach the AI provider").
 		WithReportableDetails(details).
 		Mark(ierr.ErrHTTPClient)

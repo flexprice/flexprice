@@ -18,7 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/dynamodb"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
@@ -370,7 +370,7 @@ func main() {
 			service.NewProductService,
 			contractsvc.NewContractService,
 			reducto.NewClient,
-			openrouter.NewClient,
+			providers.NewClient,
 			customersuggestion.NewCustomerSuggestionService,
 			provideContractExtractionService,
 			invoicesuggestion.NewInvoiceSuggestionService,

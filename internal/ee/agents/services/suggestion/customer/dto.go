@@ -3,7 +3,7 @@ package customer
 import (
 	"time"
 
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -62,7 +62,7 @@ type matchResult struct {
 	Model     string             `json:"model"`
 	Steps     int                `json:"steps"`
 	ToolCalls int                `json:"tool_calls"`
-	Usage     *openrouter.Usage  `json:"usage,omitempty"`
+	Usage     *chat.Usage        `json:"usage,omitempty"`
 	// records are the customers the tools returned, by id.
 	records map[string]*CustomerRecord
 }

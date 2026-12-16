@@ -8,7 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/alias"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
@@ -146,7 +146,7 @@ func TestContractIngestServiceProviders(t *testing.T) {
 			func() alias.Repository { return testutil.NewInMemoryAliasStore() },
 			contractsvc.NewContractService,
 			reducto.NewClient,
-			openrouter.NewClient,
+			providers.NewClient,
 			customersuggestion.NewCustomerSuggestionService,
 			provideContractExtractionService,
 			contractsvc.NewContractIngestService,
@@ -165,7 +165,7 @@ func TestBankTransactionServiceProviders(t *testing.T) {
 		fx.Provide(
 			func() interfaces.CustomerService { return nil },
 			func() alias.Repository { return testutil.NewInMemoryAliasStore() },
-			openrouter.NewClient,
+			providers.NewClient,
 			customersuggestion.NewCustomerSuggestionService,
 			invoicesuggestion.NewInvoiceSuggestionService,
 			banktransactionsvc.NewBankTransactionService,
