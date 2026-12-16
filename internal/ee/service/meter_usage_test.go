@@ -8745,3 +8745,123 @@ func (s *MeterUsageServiceSuite) TestCommitments_ExpandedRequestsCarryTheTotalWi
 	s.Require().NotNil(resp.TotalCostWithInstalments)
 	s.True(resp.TotalCostWithInstalments.Equal(resp.TotalCost), "with instalments %s, cost %s", resp.TotalCostWithInstalments, resp.TotalCost)
 }
+
+type moveChildAfterPricing struct {
+	MeterUsageService
+	repo  customer.Repository
+	child *customer.Customer
+}
+
+func (m moveChildAfterPricing) GetDetailedAnalytics(ctx context.Context, params *events.MeterUsageDetailedAnalyticsParams) (*dto.GetUsageAnalyticsResponse, error) {
+	result, err := m.MeterUsageService.GetDetailedAnalytics(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	return result, m.repo.Update(ctx, m.child)
+}
+
+func (s *MeterUsageServiceSuite) TestUsageExport_ConsumedChildren() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	fx := s.newParentChildScopeFixture("consumed")
+	end := s.periodEnd.AddDate(0, 1, 0)
+	line, err := stores.SubscriptionLineItemRepo.Get(ctx, "li_parent_consumed")
+	s.Require().NoError(err)
+	line.EndDate = end
+	s.Require().NoError(stores.SubscriptionLineItemRepo.Update(ctx, line))
+	c := s.newCommitment("cmt_consumed", types.CommitmentScopePrice, s.priceAPI.ID, "1")
+	c.SubscriptionID, c.CustomerID = fx.parentSub.ID, fx.parentCust.ID
+	s.storeCommitment(c)
+	moved := *fx.childCust
+	moved.ExternalID = "moved"
+	for _, tc := range []struct {
+		name   string
+		active bool
+	}{
+		{name: "child used only in February changes after pricing"},
+		{name: "active parent ignores unused child change during pricing", active: true},
+	} {
+		s.Run(tc.name, func() {
+			s.Require().NoError(stores.CustomerRepo.Update(ctx, fx.childCust))
+			s.meterUsageRepo.Clear()
+			s.insertMeterUsage(ctx, s.meterAPI.ID, fx.parentCust.ExternalID, januaryNoon(5), 100)
+			s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, s.periodEnd.Add(time.Hour), 25)
+			req := &dto.ExportRequest{
+				TenantID: types.GetTenantID(ctx), EnvID: types.GetEnvironmentID(ctx),
+				StartTime: s.periodStart, EndTime: end,
+				EntityType: types.ScheduledTaskEntityTypeUsageAnalytics,
+				JobConfig:  &types.S3JobConfig{},
+			}
+			var svc MeterUsageService = moveChildAfterPricing{s.svc, stores.CustomerRepo, &moved}
+			if tc.active {
+				s.insertMeterUsage(ctx, s.meterAPI.ID, fx.parentCust.ExternalID, s.periodEnd.Add(time.Hour), 100)
+				params := s.svc.(*meterUsageService).ServiceParams
+				params.CustomerRepo = changingExportCustomers{Repository: stores.CustomerRepo, movedChild: &moved}
+				svc = NewMeterUsageService(params)
+			} else {
+				req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{fx.parentCust.ID, fx.childCust.ID}}}
+			}
+			exporter := export.NewUsageAnalyticsExporter(stores.CustomerRepo, stores.EventRepo, stores.SubscriptionLineItemRepo, stores.CommitmentRepo, svc, s.GetLogger())
+			data, count, err := exporter.PrepareData(ctx, req)
+			if tc.active {
+				s.Require().NoError(err)
+				s.Equal(1, count)
+				return
+			}
+			s.True(ierr.IsInvalidOperation(err), "got %v", err)
+			s.Empty(data)
+		})
+	}
+}
+
+func (s *MeterUsageServiceSuite) TestUsageExport_RunningOwnerSelection() {
+	s.WithEnvironment("env_test")
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	fx := s.newParentChildScopeFixture("running")
+	c := s.newCommitment("cmt_running", types.CommitmentScopePrice, s.priceAPI.ID, "1")
+	c.SubscriptionID, c.CustomerID = fx.parentSub.ID, fx.parentCust.ID
+	s.storeCommitment(c)
+	m := *s.meterAPI
+	m.ResetUsage = types.ResetUsageNever
+	s.Require().NoError(stores.MeterRepo.(*testutil.InMemoryMeterStore).Update(ctx, m.ID, &m))
+	owner := *fx.parentCust
+	owner.UpdatedAt = januaryNoon(10)
+	s.Require().NoError(stores.CustomerRepo.Update(ctx, &owner))
+	exporter := export.NewUsageAnalyticsExporter(stores.CustomerRepo, stores.EventRepo, stores.SubscriptionLineItemRepo, stores.CommitmentRepo, s.svc, s.GetLogger())
+	for _, tc := range []struct {
+		name  string
+		kind  types.SubscriptionType
+		event bool
+	}{
+		{name: "standalone commitment alone cannot authorize retained usage", kind: types.SubscriptionTypeStandalone},
+		{name: "event-selected parent still exports after a profile edit", kind: types.SubscriptionTypeParent, event: true},
+	} {
+		s.Run(tc.name, func() {
+			sub := *fx.parentSub
+			sub.SubscriptionType = tc.kind
+			s.Require().NoError(stores.SubscriptionRepo.Update(ctx, &sub))
+			s.meterUsageRepo.Clear()
+			s.insertMeterUsage(ctx, m.ID, owner.ExternalID, s.periodStart.Add(-time.Hour), 150)
+			if tc.event {
+				s.insertMeterUsage(ctx, m.ID, owner.ExternalID, januaryNoon(6), 25)
+				s.Require().NoError(stores.EventRepo.InsertEvent(ctx, &events.Event{
+					ID: "evt_running", TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+					ExternalCustomerID: owner.ExternalID, EventName: "api_call", Timestamp: januaryNoon(6),
+				}))
+			}
+			data, count, err := exporter.PrepareData(ctx, &dto.ExportRequest{
+				TenantID: types.GetTenantID(ctx), EnvID: types.GetEnvironmentID(ctx),
+				StartTime: s.periodStart, EndTime: s.periodEnd, EntityType: types.ScheduledTaskEntityTypeUsageAnalytics,
+				JobConfig: &types.S3JobConfig{},
+			})
+			if tc.event {
+				s.Require().NoError(err)
+				s.Equal(1, count)
+				return
+			}
+			s.True(ierr.IsInvalidOperation(err), "got %v", err)
+			s.Empty(data)
+		})
+	}
+}
