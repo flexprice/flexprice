@@ -75,6 +75,7 @@ type Configuration struct {
 	CustomerPortal         CustomerPortalConfig         `mapstructure:"customer_portal" validate:"required"`
 	Checkout               CheckoutConfig               `mapstructure:"checkout" validate:"omitempty"`
 	HostedInvoice          HostedInvoiceConfig          `mapstructure:"hosted_invoice" validate:"omitempty"`
+	Assets                 AssetsConfig                 `mapstructure:"assets" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
 	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
@@ -183,9 +184,15 @@ type RedisCacheConfig struct {
 }
 
 type S3Config struct {
-	Enabled             bool         `mapstructure:"enabled" validate:"required"`
-	Region              string       `mapstructure:"region" validate:"required"`
-	InvoiceBucketConfig BucketConfig `mapstructure:"invoice" validate:"required"`
+	Enabled                 bool                    `mapstructure:"enabled" validate:"required"`
+	Region                  string                  `mapstructure:"region" validate:"required"`
+	InvoiceBucketConfig     BucketConfig            `mapstructure:"invoice" validate:"required"`
+	PublicAssetBucketConfig PublicAssetBucketConfig `mapstructure:"public_asset" validate:"omitempty"`
+}
+
+// PublicAssetBucketConfig is the bucket for publicly served images (logos, icons). Objects sit at <tenant>/<sha256>.<ext>.
+type PublicAssetBucketConfig struct {
+	Bucket string `mapstructure:"bucket" validate:"omitempty"`
 }
 
 type BucketConfig struct {
@@ -317,8 +324,9 @@ type StorageConfig struct {
 }
 
 type GCSConfig struct {
-	Enabled             bool         `mapstructure:"enabled" default:"false"`
-	InvoiceBucketConfig BucketConfig `mapstructure:"invoice" validate:"omitempty"`
+	Enabled                 bool                    `mapstructure:"enabled" default:"false"`
+	InvoiceBucketConfig     BucketConfig            `mapstructure:"invoice" validate:"omitempty"`
+	PublicAssetBucketConfig PublicAssetBucketConfig `mapstructure:"public_asset" validate:"omitempty"`
 	// SignerServiceAccountEmail signs presigned GET URLs (Workload Identity can't
 	// self-sign; needs roles/iam.serviceAccountTokenCreator). The resolver rejects
 	// an empty value under GCS.
@@ -1462,6 +1470,11 @@ func (c FeatureConfigs) Validate() error {
 
 // HostedInvoiceConfig holds the hosted invoice page base; empty returns no Flexprice hosted links.
 type HostedInvoiceConfig struct {
+	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
+}
+
+// AssetsConfig holds the public address asset URLs are built on; empty returns no asset URLs.
+type AssetsConfig struct {
 	BaseURL string `mapstructure:"base_url" validate:"omitempty,url"`
 }
 

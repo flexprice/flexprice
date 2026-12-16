@@ -2,6 +2,7 @@ package service
 
 import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
@@ -142,4 +143,51 @@ func (s *BillingEntityServiceSuite) TestFreezeBillingEntityIdempotent() {
 	s.renameEntity("be_eu", "Renamed")
 	s.Require().NoError(svc.freezeBillingEntity(s.GetContext(), inv))
 	s.Equal("be_eu", inv.BillingEntity.Name)
+}
+
+func (s *BillingEntityServiceSuite) TestGetInvoiceIssuerBranding() {
+	ctx := s.GetContext()
+	env := types.GetEnvironmentID(ctx)
+	envLogo, envIcon, ownIcon := "t/env-logo.png", "t/env-icon.png", "t/own-icon.png"
+
+	s.ClearStores()
+	s.setMode(types.BillingEntityModeEnabled)
+	s.Require().NoError(s.GetStores().SettingsRepo.Create(ctx, &settings.Setting{
+		ID:            types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SETTING),
+		EnvironmentID: env,
+		Key:           types.SettingKeyBrandingConfig,
+		Value:         map[string]interface{}{"logo_key": envLogo, "icon_key": envIcon},
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+	s.addEntity("be_own", env, "OWN", false)
+	s.Require().NoError(s.GetStores().BillingEntityRepo.UpdateSettings(ctx, "be_own", &types.SettingsOverride{
+		BrandingConfig: &types.BrandingConfig{IconKey: lo.ToPtr(ownIcon)},
+	}))
+	s.addEntity("be_none", env, "NONE", false)
+
+	issuedBy := func(id, name string) *types.InvoiceBillingEntity {
+		return &types.InvoiceBillingEntity{BillingEntityID: id, Name: name}
+	}
+	tests := []struct {
+		name               string
+		issuer             *types.InvoiceBillingEntity
+		wantName           string
+		wantLogo, wantIcon *string
+	}{
+		{name: "tenant-billed invoice uses the environment pair", wantName: "Acme", wantLogo: &envLogo, wantIcon: &envIcon},
+		{name: "entity with its own icon never mixes in the environment logo", issuer: issuedBy("be_own", "Own B.V."), wantName: "Own B.V.", wantIcon: &ownIcon},
+		{name: "entity without assets falls back to the environment", issuer: issuedBy("be_none", "None B.V."), wantName: "None B.V.", wantLogo: &envLogo, wantIcon: &envIcon},
+		{name: "deleted entity falls back to the environment under its frozen name", issuer: issuedBy("be_gone", "Gone B.V."), wantName: "Gone B.V.", wantLogo: &envLogo, wantIcon: &envIcon},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := &invoice.Invoice{ID: "inv_1", CustomerID: "c1", EnvironmentID: env, InvoiceStatus: types.InvoiceStatusFinalized, BillingEntity: tt.issuer}
+
+			brand, err := s.invoiceSvc().GetInvoiceIssuerBranding(ctx, inv)
+			s.Require().NoError(err)
+			s.Equal(tt.wantName, brand.Name())
+			s.Equal(tt.wantLogo, brand.LogoKey())
+			s.Equal(tt.wantIcon, brand.IconKey())
+		})
+	}
 }
