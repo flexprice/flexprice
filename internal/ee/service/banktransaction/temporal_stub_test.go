@@ -13,6 +13,9 @@ import (
 // startErr is what the stub Temporal client answers a workflow start with; nil starts it.
 var startErr error
 
+// onStartErr runs when the stub refuses a start, such as to cancel the caller's request at that moment.
+var onStartErr func()
+
 type stubTemporalClient struct {
 	temporalclient.TemporalClient
 }
@@ -23,6 +26,9 @@ type stubWorkflowRun struct {
 
 func (stubTemporalClient) StartWorkflow(context.Context, models.StartWorkflowOptions, interface{}, ...interface{}) (models.WorkflowRun, error) {
 	if startErr != nil {
+		if onStartErr != nil {
+			onStartErr()
+		}
 		return nil, startErr
 	}
 	return stubWorkflowRun{}, nil
