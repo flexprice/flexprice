@@ -70,6 +70,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	accountingPeriodRepo "github.com/flexprice/flexprice/internal/repository/accountingperiod"
+	arrfactRepo "github.com/flexprice/flexprice/internal/repository/arrfact"
 	clickhouseRepo "github.com/flexprice/flexprice/internal/repository/clickhouse"
 	contractRepo "github.com/flexprice/flexprice/internal/repository/contract"
 	entRepo "github.com/flexprice/flexprice/internal/repository/ent"
@@ -419,6 +420,10 @@ func NewReportsRepository(cfg *config.Configuration, log *logger.Logger, rc cach
 
 func NewRevenueFactRepository(p RepositoryParams) revenuefact.Repository {
 	return entRepo.NewRevenueFactRepository(p.EntClient, p.Logger)
+}
+
+func NewARRFactRepository(p RepositoryParams) arrfactRepo.Repository {
+	return arrfactRepo.NewRepository(p.EntClient, p.Logger)
 }
 
 func NewSelfBillingClickHouseRepository(p RepositoryParams) domainsb.ClickHouseRepository {

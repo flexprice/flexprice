@@ -27,6 +27,8 @@ func TestAutoBindEnvCategories(t *testing.T) {
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_REGION", "us-east-1")
 	t.Setenv("FLEXPRICE_MARKETPLACE_AWS_CREDENTIAL_SOURCE", "ambient")
 	t.Setenv("FLEXPRICE_FEATURE_CONFIGS_DUNNING_ENABLED", "true")
+	t.Setenv("FLEXPRICE_AI_PROVIDER", "openai")
+	t.Setenv("FLEXPRICE_OPENAI_API_KEY", "sk-openai")
 
 	cfg, err := NewConfig()
 	if err != nil {
@@ -39,6 +41,8 @@ func TestAutoBindEnvCategories(t *testing.T) {
 		want string
 	}{
 		{"postgres.host", cfg.Postgres.Host, "rds.example.com"},
+		{"ai.provider", string(cfg.AI.Provider), string(types.AIProviderOpenAI)},
+		{"openai.api_key", cfg.OpenAI.APIKey, "sk-openai"},
 		{"auth.secret", cfg.Auth.Secret, "super-secret"},
 		{"otel.traces.endpoint", cfg.Otel.Traces.Endpoint, "ingest.example.com:443"},
 		{"deployment.mode", string(cfg.Deployment.Mode), string(types.ModeConsumer)},

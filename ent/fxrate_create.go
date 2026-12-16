@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/fxrate"
@@ -20,6 +22,7 @@ type FXRateCreate struct {
 	config
 	mutation *FXRateMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -346,6 +349,7 @@ func (_c *FXRateCreate) createSpec() (*FXRate, *sqlgraph.CreateSpec) {
 		_node = &FXRate{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(fxrate.Table, sqlgraph.NewFieldSpec(fxrate.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -417,11 +421,523 @@ func (_c *FXRateCreate) createSpec() (*FXRate, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.FXRate.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.FXRateUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *FXRateCreate) OnConflict(opts ...sql.ConflictOption) *FXRateUpsertOne {
+	_c.conflict = opts
+	return &FXRateUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.FXRate.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *FXRateCreate) OnConflictColumns(columns ...string) *FXRateUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &FXRateUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// FXRateUpsertOne is the builder for "upsert"-ing
+	//  one FXRate node.
+	FXRateUpsertOne struct {
+		create *FXRateCreate
+	}
+
+	// FXRateUpsert is the "OnConflict" setter.
+	FXRateUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *FXRateUpsert) SetStatus(v string) *FXRateUpsert {
+	u.Set(fxrate.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateStatus() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *FXRateUpsert) SetUpdatedAt(v time.Time) *FXRateUpsert {
+	u.Set(fxrate.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateUpdatedAt() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *FXRateUpsert) SetUpdatedBy(v string) *FXRateUpsert {
+	u.Set(fxrate.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateUpdatedBy() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *FXRateUpsert) ClearUpdatedBy() *FXRateUpsert {
+	u.SetNull(fxrate.FieldUpdatedBy)
+	return u
+}
+
+// SetScope sets the "scope" field.
+func (u *FXRateUpsert) SetScope(v types.FXRateScope) *FXRateUpsert {
+	u.Set(fxrate.FieldScope, v)
+	return u
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateScope() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldScope)
+	return u
+}
+
+// SetScopeID sets the "scope_id" field.
+func (u *FXRateUpsert) SetScopeID(v string) *FXRateUpsert {
+	u.Set(fxrate.FieldScopeID, v)
+	return u
+}
+
+// UpdateScopeID sets the "scope_id" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateScopeID() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldScopeID)
+	return u
+}
+
+// SetFromCurrency sets the "from_currency" field.
+func (u *FXRateUpsert) SetFromCurrency(v string) *FXRateUpsert {
+	u.Set(fxrate.FieldFromCurrency, v)
+	return u
+}
+
+// UpdateFromCurrency sets the "from_currency" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateFromCurrency() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldFromCurrency)
+	return u
+}
+
+// SetToCurrency sets the "to_currency" field.
+func (u *FXRateUpsert) SetToCurrency(v string) *FXRateUpsert {
+	u.Set(fxrate.FieldToCurrency, v)
+	return u
+}
+
+// UpdateToCurrency sets the "to_currency" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateToCurrency() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldToCurrency)
+	return u
+}
+
+// SetRate sets the "rate" field.
+func (u *FXRateUpsert) SetRate(v decimal.Decimal) *FXRateUpsert {
+	u.Set(fxrate.FieldRate, v)
+	return u
+}
+
+// UpdateRate sets the "rate" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateRate() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldRate)
+	return u
+}
+
+// SetSource sets the "source" field.
+func (u *FXRateUpsert) SetSource(v types.FXRateSource) *FXRateUpsert {
+	u.Set(fxrate.FieldSource, v)
+	return u
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateSource() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldSource)
+	return u
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *FXRateUpsert) SetStartDate(v time.Time) *FXRateUpsert {
+	u.Set(fxrate.FieldStartDate, v)
+	return u
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateStartDate() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldStartDate)
+	return u
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *FXRateUpsert) ClearStartDate() *FXRateUpsert {
+	u.SetNull(fxrate.FieldStartDate)
+	return u
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *FXRateUpsert) SetEndDate(v time.Time) *FXRateUpsert {
+	u.Set(fxrate.FieldEndDate, v)
+	return u
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateEndDate() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldEndDate)
+	return u
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *FXRateUpsert) ClearEndDate() *FXRateUpsert {
+	u.SetNull(fxrate.FieldEndDate)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *FXRateUpsert) SetMetadata(v map[string]string) *FXRateUpsert {
+	u.Set(fxrate.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *FXRateUpsert) UpdateMetadata() *FXRateUpsert {
+	u.SetExcluded(fxrate.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *FXRateUpsert) ClearMetadata() *FXRateUpsert {
+	u.SetNull(fxrate.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.FXRate.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(fxrate.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *FXRateUpsertOne) UpdateNewValues() *FXRateUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(fxrate.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(fxrate.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(fxrate.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(fxrate.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(fxrate.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.FXRate.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *FXRateUpsertOne) Ignore() *FXRateUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *FXRateUpsertOne) DoNothing() *FXRateUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the FXRateCreate.OnConflict
+// documentation for more info.
+func (u *FXRateUpsertOne) Update(set func(*FXRateUpsert)) *FXRateUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&FXRateUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *FXRateUpsertOne) SetStatus(v string) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateStatus() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *FXRateUpsertOne) SetUpdatedAt(v time.Time) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateUpdatedAt() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *FXRateUpsertOne) SetUpdatedBy(v string) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateUpdatedBy() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *FXRateUpsertOne) ClearUpdatedBy() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetScope sets the "scope" field.
+func (u *FXRateUpsertOne) SetScope(v types.FXRateScope) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetScope(v)
+	})
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateScope() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateScope()
+	})
+}
+
+// SetScopeID sets the "scope_id" field.
+func (u *FXRateUpsertOne) SetScopeID(v string) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetScopeID(v)
+	})
+}
+
+// UpdateScopeID sets the "scope_id" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateScopeID() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateScopeID()
+	})
+}
+
+// SetFromCurrency sets the "from_currency" field.
+func (u *FXRateUpsertOne) SetFromCurrency(v string) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetFromCurrency(v)
+	})
+}
+
+// UpdateFromCurrency sets the "from_currency" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateFromCurrency() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateFromCurrency()
+	})
+}
+
+// SetToCurrency sets the "to_currency" field.
+func (u *FXRateUpsertOne) SetToCurrency(v string) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetToCurrency(v)
+	})
+}
+
+// UpdateToCurrency sets the "to_currency" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateToCurrency() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateToCurrency()
+	})
+}
+
+// SetRate sets the "rate" field.
+func (u *FXRateUpsertOne) SetRate(v decimal.Decimal) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetRate(v)
+	})
+}
+
+// UpdateRate sets the "rate" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateRate() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateRate()
+	})
+}
+
+// SetSource sets the "source" field.
+func (u *FXRateUpsertOne) SetSource(v types.FXRateSource) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetSource(v)
+	})
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateSource() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateSource()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *FXRateUpsertOne) SetStartDate(v time.Time) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateStartDate() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *FXRateUpsertOne) ClearStartDate() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *FXRateUpsertOne) SetEndDate(v time.Time) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateEndDate() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *FXRateUpsertOne) ClearEndDate() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *FXRateUpsertOne) SetMetadata(v map[string]string) *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *FXRateUpsertOne) UpdateMetadata() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *FXRateUpsertOne) ClearMetadata() *FXRateUpsertOne {
+	return u.Update(func(s *FXRateUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *FXRateUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for FXRateCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *FXRateUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *FXRateUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: FXRateUpsertOne.ID is not supported by MySQL driver. Use FXRateUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *FXRateUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // FXRateCreateBulk is the builder for creating many FXRate entities in bulk.
 type FXRateCreateBulk struct {
 	config
 	err      error
 	builders []*FXRateCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the FXRate entities in the database.
@@ -451,6 +967,7 @@ func (_c *FXRateCreateBulk) Save(ctx context.Context) ([]*FXRate, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -497,6 +1014,328 @@ func (_c *FXRateCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *FXRateCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.FXRate.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.FXRateUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *FXRateCreateBulk) OnConflict(opts ...sql.ConflictOption) *FXRateUpsertBulk {
+	_c.conflict = opts
+	return &FXRateUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.FXRate.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *FXRateCreateBulk) OnConflictColumns(columns ...string) *FXRateUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &FXRateUpsertBulk{
+		create: _c,
+	}
+}
+
+// FXRateUpsertBulk is the builder for "upsert"-ing
+// a bulk of FXRate nodes.
+type FXRateUpsertBulk struct {
+	create *FXRateCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.FXRate.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(fxrate.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *FXRateUpsertBulk) UpdateNewValues() *FXRateUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(fxrate.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(fxrate.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(fxrate.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(fxrate.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(fxrate.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.FXRate.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *FXRateUpsertBulk) Ignore() *FXRateUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *FXRateUpsertBulk) DoNothing() *FXRateUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the FXRateCreateBulk.OnConflict
+// documentation for more info.
+func (u *FXRateUpsertBulk) Update(set func(*FXRateUpsert)) *FXRateUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&FXRateUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *FXRateUpsertBulk) SetStatus(v string) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateStatus() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *FXRateUpsertBulk) SetUpdatedAt(v time.Time) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateUpdatedAt() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *FXRateUpsertBulk) SetUpdatedBy(v string) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateUpdatedBy() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *FXRateUpsertBulk) ClearUpdatedBy() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetScope sets the "scope" field.
+func (u *FXRateUpsertBulk) SetScope(v types.FXRateScope) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetScope(v)
+	})
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateScope() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateScope()
+	})
+}
+
+// SetScopeID sets the "scope_id" field.
+func (u *FXRateUpsertBulk) SetScopeID(v string) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetScopeID(v)
+	})
+}
+
+// UpdateScopeID sets the "scope_id" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateScopeID() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateScopeID()
+	})
+}
+
+// SetFromCurrency sets the "from_currency" field.
+func (u *FXRateUpsertBulk) SetFromCurrency(v string) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetFromCurrency(v)
+	})
+}
+
+// UpdateFromCurrency sets the "from_currency" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateFromCurrency() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateFromCurrency()
+	})
+}
+
+// SetToCurrency sets the "to_currency" field.
+func (u *FXRateUpsertBulk) SetToCurrency(v string) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetToCurrency(v)
+	})
+}
+
+// UpdateToCurrency sets the "to_currency" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateToCurrency() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateToCurrency()
+	})
+}
+
+// SetRate sets the "rate" field.
+func (u *FXRateUpsertBulk) SetRate(v decimal.Decimal) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetRate(v)
+	})
+}
+
+// UpdateRate sets the "rate" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateRate() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateRate()
+	})
+}
+
+// SetSource sets the "source" field.
+func (u *FXRateUpsertBulk) SetSource(v types.FXRateSource) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetSource(v)
+	})
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateSource() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateSource()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *FXRateUpsertBulk) SetStartDate(v time.Time) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateStartDate() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *FXRateUpsertBulk) ClearStartDate() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *FXRateUpsertBulk) SetEndDate(v time.Time) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateEndDate() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *FXRateUpsertBulk) ClearEndDate() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *FXRateUpsertBulk) SetMetadata(v map[string]string) *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *FXRateUpsertBulk) UpdateMetadata() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *FXRateUpsertBulk) ClearMetadata() *FXRateUpsertBulk {
+	return u.Update(func(s *FXRateUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *FXRateUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the FXRateCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for FXRateCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *FXRateUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

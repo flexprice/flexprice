@@ -77,7 +77,7 @@ func TestExportDataToDestinations_ScopesEachConnection(t *testing.T) {
 		scopeResolver{owner: seenOwner, keys: &keys},
 		nil,
 		logger.NewNoopLogger(),
-		nil, nil, nil, nil,
+		nil, nil, nil, nil, nil,
 		stubReportRunner{},
 	)
 	in := export.ExportDataToDestinationsInput{

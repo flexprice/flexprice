@@ -17,7 +17,7 @@ We like small systems that make the correct behaviour unsurprising. Find the rea
 
 Use `discover` before adding an abstraction. Most of what you need already exists: a service method, a builder, a `testutil` store, a flow in `docs/FLOWS`. Search for it, read it, extend it. A wrapper around an existing method, a near-copy of an existing function, or a branch for a state the code cannot reach are the three things reviewers reject most.
 
-Write for the reader, not for the token count. A 20-line function with a guard clause and a named intermediate value beats a 6-line one that nests three calls. Never compress code to save output. Never widen a function because it is the one you happen to be in; `subscription.go` and `invoice.go` are already too long, and new behaviour goes in a file named for its concern.
+Write for the reader, not for the token count. A 20-line function with a guard clause and a named intermediate value beats a 6-line one that nests three calls. Never compress code to save output. Extract small helpers into the file that owns the behaviour, even in large files like `invoice.go` and `subscription.go`. Create a separate file when the logic has a distinct responsibility worth navigating to on its own.
 
 These are good defaults, not laws. The developer's preferences override them. If a rule here fights the task in front of you, say so plainly and get a human decision before breaking it.
 
@@ -53,7 +53,7 @@ Shared workflows live in [Flexprice Harness](https://github.com/flexprice/harnes
 |---|---|---|
 | `internal/domain/<entity>/` | Models, repository interfaces, builders, `FromEnt` | Depends on nothing above it |
 | `internal/repository/ent/`, `internal/repository/clickhouse/` | Repository implementations | The only packages that run queries; see `internal/repository/ent/AGENTS.md` |
-| `internal/ee/service/` | All business logic; `ServiceParams` in `factory.go` wires it | One file per concern, named for the concern |
+| `internal/ee/service/` | All business logic; `ServiceParams` in `factory.go` wires it | Keep related helpers with their service. Name new files for distinct responsibilities. |
 | `internal/ee/service/{admin,revenue,selfbilling}/` | Sub-domains with their own `AGENTS.md` | |
 | `internal/api/v1/`, `internal/api/dto/` | Public handlers and wire types | Parse, validate, delegate, respond |
 | `internal/api/admin/` | Operator handlers, admin mode only | Never mounted on the public router |

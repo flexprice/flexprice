@@ -93,6 +93,18 @@ func (f AnalyticsViewFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AnalyticsViewMutation", m)
 }
 
+// The ArrFactFunc type is an adapter to allow the use of ordinary
+// function as ArrFact mutator.
+type ArrFactFunc func(context.Context, *ent.ArrFactMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ArrFactFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ArrFactMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ArrFactMutation", m)
+}
+
 // The AuthFunc type is an adapter to allow the use of ordinary
 // function as Auth mutator.
 type AuthFunc func(context.Context, *ent.AuthMutation) (ent.Value, error)

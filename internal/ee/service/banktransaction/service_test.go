@@ -1,16 +1,19 @@
 package banktransaction
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	cockroacherrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -167,6 +170,23 @@ func (s *BankTransactionServiceSuite) TestImportStatement_SharedTransactionIDNam
 	existing, err := s.GetStores().BankTransactionRepo.Get(ctx, again.Rows[0].ExistingBankTransactionID)
 	s.Require().NoError(err)
 	s.True(decimal.NewFromInt(50).Equal(existing.Amount), "names the $50 line, not the $100 one: %s", existing.Amount)
+}
+
+// The same bytes read under another date order are other lines of the same file: they share its hash, so a
+// classification run for the file cannot be one per hash.
+func (s *BankTransactionServiceSuite) TestImportStatement_SameFileOtherDateOrderAddsLines() {
+	ctx := s.GetContext()
+	csv := []byte("Date,Description,Credit\n04/05/2026,ACH CREDIT NIMBUS LOGISTICS,100.00\n")
+	first, err := s.svc.ImportStatement(ctx, &bankline.StatementImportRequest{
+		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderMonthFirst, Currency: "USD",
+	})
+	s.Require().NoError(err)
+	again, err := s.svc.ImportStatement(ctx, &bankline.StatementImportRequest{
+		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderDayFirst, Currency: "USD",
+	})
+	s.Require().NoError(err)
+	s.Equal(first.FileSHA256, again.FileSHA256)
+	s.Len(again.LineIDs, 1, "the other reading is a new line")
 }
 
 func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {
@@ -378,6 +398,10 @@ func (s *BankTransactionServiceSuite) TestEveryRouteIsForbiddenWhileDisabled() {
 			return err
 		},
 		"import progress": func(svc BankTransactionService) error { _, err := svc.ImportProgress(ctx, line.FileSHA256); return err },
+		"retry matching": func(svc BankTransactionService) error {
+			_, err := svc.RetryMatching(ctx, line.FileSHA256, false)
+			return err
+		},
 	}
 	withDefault := func(on bool) BankTransactionService {
 		cfg := *params.Config
@@ -666,6 +690,162 @@ func (s *BankTransactionServiceSuite) TestClassifyFile() {
 	s.Require().NoError(err)
 	s.Equal(len(imp.LineIDs), progress.Total)
 	s.Equal(progress.Total, progress.Classified)
+}
+
+// A retry puts the file's suggestion_failed lines back to unclassified so matching runs for them again. Lines a
+// person decided, and lines with another classification, keep what they have. A second retry while those lines wait
+// on the run resets nothing; a file with nothing to retry is refused.
+func (s *BankTransactionServiceSuite) TestRetryMatching() {
+	s.WithEnvironment("env_retry")
+	ctx := s.GetContext()
+	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	s.Require().Greater(len(imp.LineIDs), 3)
+	ignored, classified, confirmed := imp.LineIDs[0], imp.LineIDs[1], imp.LineIDs[2]
+	_, err = s.svc.Ignore(ctx, ignored, "processor payout")
+	s.Require().NoError(err)
+	repo := s.GetStores().BankTransactionRepo
+	line, err := repo.Get(ctx, classified)
+	s.Require().NoError(err)
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(line).Classify(types.MatchClassificationUnknownCustomer, line.CreatedAt).Build()))
+	s.Require().NoError(s.svc.MarkSuggestionFailed(ctx, imp.FileSHA256))
+	line, err = repo.Get(ctx, confirmed)
+	s.Require().NoError(err)
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(line).Confirm("cust_1", &bankline.Split{}, "user_1", line.CreatedAt).Build()))
+
+	reset, err := s.svc.RetryMatching(ctx, imp.FileSHA256, false)
+	s.Require().NoError(err)
+	s.Equal(len(imp.LineIDs)-3, reset)
+	for _, id := range imp.LineIDs[3:] {
+		got, err := repo.Get(ctx, id)
+		s.Require().NoError(err)
+		s.Nil(got.ClassifiedAt, id)
+		s.Empty(got.Classification, id)
+	}
+	kept, err := repo.Get(ctx, classified)
+	s.Require().NoError(err)
+	s.Equal(types.MatchClassificationUnknownCustomer, kept.Classification)
+	decided, err := repo.Get(ctx, confirmed)
+	s.Require().NoError(err)
+	s.Equal(types.MatchClassificationSuggestionFailed, decided.Classification, "a confirmed line is never reset")
+	setAside, err := repo.Get(ctx, ignored)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusIgnored, setAside.ReconciliationStatus)
+
+	reset, err = s.svc.RetryMatching(ctx, imp.FileSHA256, false)
+	s.Require().NoError(err, "a second retry while the lines wait on the run is not an error")
+	s.Zero(reset)
+
+	s.Require().NoError(s.svc.ClassifyFile(ctx, imp.FileSHA256))
+	_, err = s.svc.RetryMatching(ctx, imp.FileSHA256, false)
+	s.True(ierr.IsValidation(err), "nothing failed matching: %v", err)
+	_, err = s.svc.RetryMatching(ctx, "no-such-file", false)
+	s.True(ierr.IsNotFound(err), "%v", err)
+}
+
+// Matching again with all_pending resets every pending line no person has handled, whatever matching made of it, and
+// leaves confirmed, ignored and person-edited lines as they are.
+func (s *BankTransactionServiceSuite) TestRetryMatching_AllPending() {
+	s.WithEnvironment("env_retry")
+	ctx := s.GetContext()
+	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	s.Require().Greater(len(imp.LineIDs), 4)
+	matched, edited, confirmed, ignored := imp.LineIDs[0], imp.LineIDs[1], imp.LineIDs[2], imp.LineIDs[3]
+	repo := s.GetStores().BankTransactionRepo
+	at := clock.Now()
+	candidate := &suggestion.Suggestion{Type: types.SuggestionTypeCustomer, Customer: &suggestion.CustomerSuggestion{}}
+	line, err := repo.Get(ctx, matched)
+	s.Require().NoError(err)
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(line).Classify(types.MatchClassificationCustomerUnclear, at, candidate).Build()))
+	line, err = repo.Get(ctx, edited)
+	s.Require().NoError(err)
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(line).Classify(types.MatchClassificationUnknownCustomer, at).WithCustomerID(lo.ToPtr("cust_1")).Build()))
+	line, err = repo.Get(ctx, confirmed)
+	s.Require().NoError(err)
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(line).Confirm("cust_1", &bankline.Split{}, "user_1", at).Build()))
+	_, err = s.svc.Ignore(ctx, ignored, "processor payout")
+	s.Require().NoError(err)
+	s.Require().NoError(s.svc.MarkSuggestionFailed(ctx, imp.FileSHA256))
+
+	reset, err := s.svc.RetryMatching(ctx, imp.FileSHA256, true)
+	s.Require().NoError(err)
+	s.Equal(len(imp.LineIDs)-3, reset, "the matched line and every failed one")
+	got, err := repo.Get(ctx, matched)
+	s.Require().NoError(err)
+	s.Empty(got.Classification)
+	s.Nil(got.ClassifiedAt)
+	s.Empty(got.Suggestions, "an old suggestion does not outlive the reset")
+	kept, err := repo.Get(ctx, edited)
+	s.Require().NoError(err)
+	s.Equal(types.MatchClassificationUnknownCustomer, kept.Classification, "a line a person edited is left alone")
+	decided, err := repo.Get(ctx, confirmed)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusConfirmed, decided.ReconciliationStatus, "a confirmed line is left alone")
+	s.Equal(lo.ToPtr("cust_1"), decided.CustomerID)
+	setAside, err := repo.Get(ctx, ignored)
+	s.Require().NoError(err)
+	s.Equal(types.BankTransactionStatusIgnored, setAside.ReconciliationStatus)
+
+	// Without all_pending only failed lines are reset: the matched line keeps what matching made of it.
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(got).Classify(types.MatchClassificationCustomerUnclear, at).Build()))
+	s.Require().NoError(s.svc.MarkSuggestionFailed(ctx, imp.FileSHA256))
+	reset, err = s.svc.RetryMatching(ctx, imp.FileSHA256, false)
+	s.Require().NoError(err)
+	s.Equal(len(imp.LineIDs)-4, reset)
+	got, err = repo.Get(ctx, matched)
+	s.Require().NoError(err)
+	s.Equal(types.MatchClassificationCustomerUnclear, got.Classification)
+}
+
+// A file whose every pending line a person handled has nothing to match again.
+func (s *BankTransactionServiceSuite) TestRetryMatching_AllPendingNothingToMatch() {
+	s.WithEnvironment("env_retry")
+	ctx := s.GetContext()
+	imp, err := s.svc.ImportStatement(ctx, &bankline.StatementImportRequest{
+		FileName: "one.csv", Data: []byte("Date,Description,Credit\n2026-11-20,WIRE IN HOOLI,100.00\n"), Currency: "USD",
+	})
+	s.Require().NoError(err)
+	s.Require().Len(imp.LineIDs, 1)
+	repo := s.GetStores().BankTransactionRepo
+	line, err := repo.Get(ctx, imp.LineIDs[0])
+	s.Require().NoError(err)
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(line).Classify(types.MatchClassificationUnknownCustomer, clock.Now()).WithCustomerID(lo.ToPtr("cust_1")).Build()))
+
+	_, err = s.svc.RetryMatching(ctx, imp.FileSHA256, true)
+	s.Require().True(ierr.IsValidation(err), "%v", err)
+	s.Equal([]string{"Every line of this statement was already handled by a person, so there is nothing to match again."}, cockroacherrors.GetAllHints(err))
+}
+
+// A retry whose run cannot start is refused, and every line it reset goes back to what it was, so none waits on a run
+// that never comes.
+func (s *BankTransactionServiceSuite) TestRetryMatching_StartFailure() {
+	s.WithEnvironment("env_retry")
+	ctx := s.GetContext()
+	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	repo := s.GetStores().BankTransactionRepo
+	line, err := repo.Get(ctx, imp.LineIDs[0])
+	s.Require().NoError(err)
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(line).Classify(types.MatchClassificationCustomerUnclear, clock.Now()).Build()))
+	s.Require().NoError(s.svc.MarkSuggestionFailed(ctx, imp.FileSHA256))
+	startErr = errors.New("temporal unavailable")
+	s.T().Cleanup(func() { startErr = nil })
+
+	for _, allPending := range []bool{false, true} {
+		_, err = s.svc.RetryMatching(ctx, imp.FileSHA256, allPending)
+		s.True(ierr.IsServiceUnavailable(err), "all_pending %v: %v", allPending, err)
+		for i, id := range imp.LineIDs {
+			got, err := repo.Get(ctx, id)
+			s.Require().NoError(err)
+			want := types.MatchClassificationSuggestionFailed
+			if i == 0 {
+				want = types.MatchClassificationCustomerUnclear
+			}
+			s.Equal(want, got.Classification, "all_pending %v: %s", allPending, id)
+			s.NotNil(got.ClassifiedAt, id)
+		}
+	}
 }
 
 // When suggesting fails, the file's lines still unclassified are left to a person: marked suggestion_failed with no

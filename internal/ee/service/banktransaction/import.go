@@ -57,7 +57,10 @@ func (s *bankTransactionService) ImportStatement(ctx context.Context, req *bankl
 	}
 	imp.LineIDs = lo.Map(lines, func(l *bankline.BankTransaction, _ int) string { return l.ID })
 	if len(lines) > 0 {
-		s.startClassification(ctx, imp.FileSHA256)
+		// A failure to start leaves the lines unclassified for a retry; the import stands.
+		if err := s.startClassification(ctx, imp.FileSHA256); err != nil {
+			s.Logger.Error(ctx, "failed to start statement classification", "error", err, "file_sha256", imp.FileSHA256)
+		}
 	}
 	return imp, nil
 }

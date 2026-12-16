@@ -183,5 +183,5 @@ func (s *walletService) logUsageRollupMismatch(
 	if err == nil && len(watermarks) > 0 {
 		fields = append(fields, "checkpointed_until", watermarks[0].AggregatedUntil)
 	}
-	s.Logger.Info(ctx, "usage rollup shadow balance differs", fields...)
+	s.Logger.Warn(ctx, "usage rollup shadow balance differs", fields...) //loglint:warn-ok shown where logs are at warn
 }

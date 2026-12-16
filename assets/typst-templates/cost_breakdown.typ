@@ -111,7 +111,7 @@
     (
       [#name],
       [#interval],
-      [#qty-str],
+      [#item.at("quantity_display", default: qty-str)],
       [#currency #format-currency(item.at("amount", default: 0), precision: precision)],
     )
   }).flatten(),

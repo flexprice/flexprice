@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/payment"
@@ -4511,6 +4512,185 @@ func (s *InvoiceServiceSuite) TestReconcilePaymentStatusSetsPaidAt() {
 			} else {
 				s.WithinDuration(time.Now(), *got.PaidAt, time.Minute)
 			}
+		})
+	}
+}
+
+func (s *InvoiceServiceSuite) TestInvoiceReportingUnits() {
+	ctx := s.GetContext()
+	f := &feature.Feature{
+		ID:            "logs",
+		MeterID:       "bytes",
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
+	}
+	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, f))
+	line := &dto.InvoiceLineItemResponse{InvoiceLineItem: invoice.InvoiceLineItem{
+		MeterID:   lo.ToPtr("bytes"),
+		PriceType: lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
+		Quantity:  decimal.NewFromInt(25000000000),
+		Amount:    decimal.NewFromInt(50),
+	}}
+	fixed := &dto.InvoiceLineItemResponse{InvoiceLineItem: line.InvoiceLineItem}
+	fixed.PriceType = lo.ToPtr(string(types.PRICE_TYPE_FIXED))
+	inv := &dto.InvoiceResponse{LineItems: []*dto.InvoiceLineItemResponse{line, fixed}}
+	svc := s.service.(*invoiceService)
+	svc.applyReportingUnits(ctx, inv)
+	s.Equal("25 GB", line.QuantityDisplay)
+	s.Equal("0.000000001 GB", invoiceMeterFeatures{f}.reportingQuantity(decimal.NewFromInt(1)))
+	s.Equal("25000000000", line.Quantity.String())
+	s.Equal("50", line.Amount.String())
+	s.Empty(fixed.QuantityDisplay)
+
+	archived := types.GetDefaultBaseModel(ctx)
+	archived.Status = types.StatusArchived
+	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, &feature.Feature{
+		ID: "old", MeterID: f.MeterID, BaseModel: archived,
+	}))
+	ambiguous := &dto.InvoiceLineItemResponse{InvoiceLineItem: line.InvoiceLineItem}
+	svc.applyReportingUnits(ctx, &dto.InvoiceResponse{LineItems: []*dto.InvoiceLineItemResponse{ambiguous}})
+	s.Empty(ambiguous.QuantityDisplay)
+}
+
+func (s *InvoiceServiceSuite) TestGroupedReportingUsesOriginalPrecision() {
+	svc := s.service.(*invoiceService)
+	f := &feature.Feature{ID: "duration", BaseModel: types.GetDefaultBaseModel(s.GetContext()), ReportingUnit: testutil.NewReportingUnit("ms", "ms", "0.001")}
+	line := &dto.InvoiceLineItemResponse{QuantityDisplay: "stale"}
+	analytics := &dto.GetUsageAnalyticsResponse{Items: []dto.UsageAnalyticItem{{
+		FeatureID: f.ID, TotalUsage: decimal.RequireFromString("0.123"), ReportingUnit: f.ReportingUnit,
+	}}}
+	groups, err := svc.mapFlexibleAnalyticsToLineItems(s.GetContext(), analytics, map[string]invoiceMeterFeatures{"line": {f}}, map[string]*dto.InvoiceLineItemResponse{"line": line}, false)
+	s.Require().NoError(err)
+	s.Require().Len(groups["line"], 1)
+	s.Equal("123 ms", groups["line"][0].UsageDisplay)
+	s.Equal("123 ms", line.QuantityDisplay)
+	s.Equal("0.12", lo.FromPtr(groups["line"][0].Usage))
+}
+
+// A warm meter cache can return just one of several published features.
+type singleFeatureMeterCache struct {
+	feature.Repository
+	cached *feature.Feature
+}
+
+func (r singleFeatureMeterCache) GetFeaturesByMeterIDs(context.Context, []string) ([]*feature.Feature, error) {
+	return []*feature.Feature{r.cached}, nil
+}
+
+func (s *InvoiceServiceSuite) TestSharedMeterReportingWithWarmCache() {
+	ctx := s.GetContext()
+	svc := s.service.(*invoiceService)
+	logs := &feature.Feature{
+		ID: "logs", MeterID: "bytes", BaseModel: types.GetDefaultBaseModel(ctx),
+		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
+	}
+	storage := &feature.Feature{
+		ID: "storage", MeterID: "bytes", BaseModel: types.GetDefaultBaseModel(ctx),
+		ReportingUnit: testutil.NewReportingUnit("MB", "MB", "1000000"),
+	}
+	s.Require().NoError(svc.FeatureRepo.Create(ctx, logs))
+	s.Require().NoError(svc.FeatureRepo.Create(ctx, storage))
+	repo := svc.FeatureRepo
+	for _, tc := range []struct {
+		name     string
+		features feature.Repository
+	}{
+		{"cold", repo},
+		{"warm GB", singleFeatureMeterCache{Repository: repo, cached: logs}},
+		{"warm MB", singleFeatureMeterCache{Repository: repo, cached: storage}},
+	} {
+		s.Run(tc.name, func() {
+			params := svc.ServiceParams
+			params.FeatureRepo = tc.features
+			reader := NewInvoiceService(params).(*invoiceService)
+			line := &dto.InvoiceLineItemResponse{InvoiceLineItem: invoice.InvoiceLineItem{
+				MeterID: lo.ToPtr("bytes"), PriceType: lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
+				Quantity: decimal.NewFromInt(25000000000),
+			}}
+			reader.applyReportingUnits(ctx, &dto.InvoiceResponse{LineItems: []*dto.InvoiceLineItemResponse{line}})
+			s.Empty(line.QuantityDisplay)
+			s.Equal("25000000000", line.Quantity.String())
+		})
+	}
+}
+
+func (s *InvoiceServiceSuite) TestMeterBreakdownPreservesRuntimeAmount() {
+	unit := testutil.NewReportingUnit("GB", "GB", "1000000000")
+	ctx := s.GetContext()
+	svc := s.service.(*invoiceService)
+	for _, tc := range []struct {
+		name         string
+		meter        string
+		ids          []string
+		oldestStatus types.Status
+	}{
+		{"shared published features", "bytes", []string{"older", "newer"}, types.StatusPublished},
+		{"archived then published", "reused", []string{"historical", "replacement"}, types.StatusArchived},
+		{"archived feature only", "legacy", []string{"archived"}, types.StatusArchived},
+	} {
+		s.Run(tc.name, func() {
+			for i, id := range tc.ids {
+				base := types.GetDefaultBaseModel(ctx)
+				if i == 0 {
+					base.Status = tc.oldestStatus
+				}
+				base.CreatedAt = time.Unix(int64(i), 0).UTC()
+				s.Require().NoError(svc.FeatureRepo.Create(ctx, &feature.Feature{
+					ID: id, MeterID: tc.meter, ReportingUnit: unit, BaseModel: base,
+				}))
+			}
+			byMeter, err := svc.invoiceFeaturesByMeter(ctx, []string{tc.meter})
+			s.Require().NoError(err)
+			s.Require().Contains(byMeter, tc.meter)
+			line := &dto.InvoiceLineItemResponse{QuantityDisplay: "stale"}
+			analytics := &dto.GetUsageAnalyticsResponse{Items: []dto.UsageAnalyticItem{
+				{FeatureID: "newer", TotalUsage: decimal.NewFromInt(999), TotalCost: decimal.NewFromInt(999)},
+				{FeatureID: tc.ids[0], TotalUsage: decimal.NewFromInt(25000000000), TotalCost: decimal.NewFromInt(50)},
+			}}
+			groups, err := svc.mapFlexibleAnalyticsToLineItems(ctx, analytics,
+				map[string]invoiceMeterFeatures{"line": byMeter[tc.meter]}, map[string]*dto.InvoiceLineItemResponse{"line": line}, true)
+			s.Require().NoError(err)
+			s.Require().Len(groups["line"], 1)
+			s.Equal("25000000000.00", lo.FromPtr(groups["line"][0].Usage))
+			s.Empty(groups["line"][0].UsageDisplay)
+			s.Equal("25000000000", line.Quantity.String())
+			s.Equal("50", line.Amount.String())
+			s.Empty(line.QuantityDisplay)
+		})
+	}
+}
+
+func (s *InvoiceServiceSuite) TestGroupedReportingWithoutAnalyticsRows() {
+	ctx := s.GetContext()
+	svc := s.service.(*invoiceService)
+	logs := &feature.Feature{
+		ID: "logs", BaseModel: types.GetDefaultBaseModel(ctx),
+		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
+	}
+	storage := &feature.Feature{ID: "storage", BaseModel: types.GetDefaultBaseModel(ctx)}
+	for _, tc := range []struct {
+		name    string
+		matches invoiceMeterFeatures
+		want    string
+	}{
+		{"meter still unique", invoiceMeterFeatures{logs}, "25 GB"},
+		{"meter now shared", invoiceMeterFeatures{storage, logs}, ""},
+	} {
+		s.Run(tc.name, func() {
+			line := &dto.InvoiceLineItemResponse{
+				InvoiceLineItem: invoice.InvoiceLineItem{
+					Quantity: decimal.NewFromInt(25000000000),
+					Amount:   decimal.NewFromInt(50),
+				},
+				QuantityDisplay: "25 GB",
+			}
+			groups, err := svc.mapFlexibleAnalyticsToLineItems(ctx, &dto.GetUsageAnalyticsResponse{},
+				map[string]invoiceMeterFeatures{"line": tc.matches}, map[string]*dto.InvoiceLineItemResponse{"line": line}, true)
+			s.Require().NoError(err)
+			s.Empty(groups["line"])
+			s.Equal(tc.want, line.QuantityDisplay)
+			s.Equal("25000000000", line.Quantity.String())
+			s.Equal("50", line.Amount.String())
 		})
 	}
 }

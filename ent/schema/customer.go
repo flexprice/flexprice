@@ -165,5 +165,8 @@ func (Customer) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id").
 			StorageKey("idx_customers_settings_override").
 			Annotations(entsql.IndexWhere("((settings IS NOT NULL) AND ((status)::text = 'published'::text))")),
+		index.Fields("tenant_id", "environment_id", "id").
+			StorageKey("idx_customers_usage_rollup_eligible").
+			Annotations(entsql.IndexWhere("(usage_rollup_eligible = true)")),
 	}
 }

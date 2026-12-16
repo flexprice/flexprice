@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/systemevent"
@@ -18,6 +20,7 @@ type SystemEventCreate struct {
 	config
 	mutation *SystemEventMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -342,6 +345,7 @@ func (_c *SystemEventCreate) createSpec() (*SystemEvent, *sqlgraph.CreateSpec) {
 		_node = &SystemEvent{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(systemevent.Table, sqlgraph.NewFieldSpec(systemevent.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -409,11 +413,562 @@ func (_c *SystemEventCreate) createSpec() (*SystemEvent, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.SystemEvent.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SystemEventUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SystemEventCreate) OnConflict(opts ...sql.ConflictOption) *SystemEventUpsertOne {
+	_c.conflict = opts
+	return &SystemEventUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.SystemEvent.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SystemEventCreate) OnConflictColumns(columns ...string) *SystemEventUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SystemEventUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// SystemEventUpsertOne is the builder for "upsert"-ing
+	//  one SystemEvent node.
+	SystemEventUpsertOne struct {
+		create *SystemEventCreate
+	}
+
+	// SystemEventUpsert is the "OnConflict" setter.
+	SystemEventUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *SystemEventUpsert) SetStatus(v string) *SystemEventUpsert {
+	u.Set(systemevent.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateStatus() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SystemEventUpsert) SetUpdatedAt(v time.Time) *SystemEventUpsert {
+	u.Set(systemevent.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateUpdatedAt() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SystemEventUpsert) SetUpdatedBy(v string) *SystemEventUpsert {
+	u.Set(systemevent.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateUpdatedBy() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SystemEventUpsert) ClearUpdatedBy() *SystemEventUpsert {
+	u.SetNull(systemevent.FieldUpdatedBy)
+	return u
+}
+
+// SetEventName sets the "event_name" field.
+func (u *SystemEventUpsert) SetEventName(v string) *SystemEventUpsert {
+	u.Set(systemevent.FieldEventName, v)
+	return u
+}
+
+// UpdateEventName sets the "event_name" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateEventName() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldEventName)
+	return u
+}
+
+// ClearEventName clears the value of the "event_name" field.
+func (u *SystemEventUpsert) ClearEventName() *SystemEventUpsert {
+	u.SetNull(systemevent.FieldEventName)
+	return u
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *SystemEventUpsert) SetEntityType(v string) *SystemEventUpsert {
+	u.Set(systemevent.FieldEntityType, v)
+	return u
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateEntityType() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldEntityType)
+	return u
+}
+
+// ClearEntityType clears the value of the "entity_type" field.
+func (u *SystemEventUpsert) ClearEntityType() *SystemEventUpsert {
+	u.SetNull(systemevent.FieldEntityType)
+	return u
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *SystemEventUpsert) SetEntityID(v string) *SystemEventUpsert {
+	u.Set(systemevent.FieldEntityID, v)
+	return u
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateEntityID() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldEntityID)
+	return u
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *SystemEventUpsert) ClearEntityID() *SystemEventUpsert {
+	u.SetNull(systemevent.FieldEntityID)
+	return u
+}
+
+// SetWebhookMessageID sets the "webhook_message_id" field.
+func (u *SystemEventUpsert) SetWebhookMessageID(v string) *SystemEventUpsert {
+	u.Set(systemevent.FieldWebhookMessageID, v)
+	return u
+}
+
+// UpdateWebhookMessageID sets the "webhook_message_id" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateWebhookMessageID() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldWebhookMessageID)
+	return u
+}
+
+// ClearWebhookMessageID clears the value of the "webhook_message_id" field.
+func (u *SystemEventUpsert) ClearWebhookMessageID() *SystemEventUpsert {
+	u.SetNull(systemevent.FieldWebhookMessageID)
+	return u
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (u *SystemEventUpsert) SetPublishedAt(v time.Time) *SystemEventUpsert {
+	u.Set(systemevent.FieldPublishedAt, v)
+	return u
+}
+
+// UpdatePublishedAt sets the "published_at" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdatePublishedAt() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldPublishedAt)
+	return u
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (u *SystemEventUpsert) ClearPublishedAt() *SystemEventUpsert {
+	u.SetNull(systemevent.FieldPublishedAt)
+	return u
+}
+
+// SetPayload sets the "payload" field.
+func (u *SystemEventUpsert) SetPayload(v map[string]interface{}) *SystemEventUpsert {
+	u.Set(systemevent.FieldPayload, v)
+	return u
+}
+
+// UpdatePayload sets the "payload" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdatePayload() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldPayload)
+	return u
+}
+
+// ClearPayload clears the value of the "payload" field.
+func (u *SystemEventUpsert) ClearPayload() *SystemEventUpsert {
+	u.SetNull(systemevent.FieldPayload)
+	return u
+}
+
+// SetFailureCount sets the "failure_count" field.
+func (u *SystemEventUpsert) SetFailureCount(v int) *SystemEventUpsert {
+	u.Set(systemevent.FieldFailureCount, v)
+	return u
+}
+
+// UpdateFailureCount sets the "failure_count" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateFailureCount() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldFailureCount)
+	return u
+}
+
+// AddFailureCount adds v to the "failure_count" field.
+func (u *SystemEventUpsert) AddFailureCount(v int) *SystemEventUpsert {
+	u.Add(systemevent.FieldFailureCount, v)
+	return u
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *SystemEventUpsert) SetFailureReason(v string) *SystemEventUpsert {
+	u.Set(systemevent.FieldFailureReason, v)
+	return u
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *SystemEventUpsert) UpdateFailureReason() *SystemEventUpsert {
+	u.SetExcluded(systemevent.FieldFailureReason)
+	return u
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *SystemEventUpsert) ClearFailureReason() *SystemEventUpsert {
+	u.SetNull(systemevent.FieldFailureReason)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.SystemEvent.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(systemevent.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SystemEventUpsertOne) UpdateNewValues() *SystemEventUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(systemevent.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(systemevent.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(systemevent.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(systemevent.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(systemevent.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.SystemEvent.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *SystemEventUpsertOne) Ignore() *SystemEventUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SystemEventUpsertOne) DoNothing() *SystemEventUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SystemEventCreate.OnConflict
+// documentation for more info.
+func (u *SystemEventUpsertOne) Update(set func(*SystemEventUpsert)) *SystemEventUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SystemEventUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SystemEventUpsertOne) SetStatus(v string) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateStatus() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SystemEventUpsertOne) SetUpdatedAt(v time.Time) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateUpdatedAt() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SystemEventUpsertOne) SetUpdatedBy(v string) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateUpdatedBy() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SystemEventUpsertOne) ClearUpdatedBy() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEventName sets the "event_name" field.
+func (u *SystemEventUpsertOne) SetEventName(v string) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetEventName(v)
+	})
+}
+
+// UpdateEventName sets the "event_name" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateEventName() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateEventName()
+	})
+}
+
+// ClearEventName clears the value of the "event_name" field.
+func (u *SystemEventUpsertOne) ClearEventName() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearEventName()
+	})
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *SystemEventUpsertOne) SetEntityType(v string) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetEntityType(v)
+	})
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateEntityType() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateEntityType()
+	})
+}
+
+// ClearEntityType clears the value of the "entity_type" field.
+func (u *SystemEventUpsertOne) ClearEntityType() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearEntityType()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *SystemEventUpsertOne) SetEntityID(v string) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateEntityID() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *SystemEventUpsertOne) ClearEntityID() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearEntityID()
+	})
+}
+
+// SetWebhookMessageID sets the "webhook_message_id" field.
+func (u *SystemEventUpsertOne) SetWebhookMessageID(v string) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetWebhookMessageID(v)
+	})
+}
+
+// UpdateWebhookMessageID sets the "webhook_message_id" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateWebhookMessageID() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateWebhookMessageID()
+	})
+}
+
+// ClearWebhookMessageID clears the value of the "webhook_message_id" field.
+func (u *SystemEventUpsertOne) ClearWebhookMessageID() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearWebhookMessageID()
+	})
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (u *SystemEventUpsertOne) SetPublishedAt(v time.Time) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetPublishedAt(v)
+	})
+}
+
+// UpdatePublishedAt sets the "published_at" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdatePublishedAt() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdatePublishedAt()
+	})
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (u *SystemEventUpsertOne) ClearPublishedAt() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearPublishedAt()
+	})
+}
+
+// SetPayload sets the "payload" field.
+func (u *SystemEventUpsertOne) SetPayload(v map[string]interface{}) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetPayload(v)
+	})
+}
+
+// UpdatePayload sets the "payload" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdatePayload() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdatePayload()
+	})
+}
+
+// ClearPayload clears the value of the "payload" field.
+func (u *SystemEventUpsertOne) ClearPayload() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearPayload()
+	})
+}
+
+// SetFailureCount sets the "failure_count" field.
+func (u *SystemEventUpsertOne) SetFailureCount(v int) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetFailureCount(v)
+	})
+}
+
+// AddFailureCount adds v to the "failure_count" field.
+func (u *SystemEventUpsertOne) AddFailureCount(v int) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.AddFailureCount(v)
+	})
+}
+
+// UpdateFailureCount sets the "failure_count" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateFailureCount() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateFailureCount()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *SystemEventUpsertOne) SetFailureReason(v string) *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *SystemEventUpsertOne) UpdateFailureReason() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *SystemEventUpsertOne) ClearFailureReason() *SystemEventUpsertOne {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// Exec executes the query.
+func (u *SystemEventUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SystemEventCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SystemEventUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *SystemEventUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: SystemEventUpsertOne.ID is not supported by MySQL driver. Use SystemEventUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *SystemEventUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // SystemEventCreateBulk is the builder for creating many SystemEvent entities in bulk.
 type SystemEventCreateBulk struct {
 	config
 	err      error
 	builders []*SystemEventCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the SystemEvent entities in the database.
@@ -443,6 +998,7 @@ func (_c *SystemEventCreateBulk) Save(ctx context.Context) ([]*SystemEvent, erro
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -489,6 +1045,349 @@ func (_c *SystemEventCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *SystemEventCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.SystemEvent.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SystemEventUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SystemEventCreateBulk) OnConflict(opts ...sql.ConflictOption) *SystemEventUpsertBulk {
+	_c.conflict = opts
+	return &SystemEventUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.SystemEvent.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SystemEventCreateBulk) OnConflictColumns(columns ...string) *SystemEventUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SystemEventUpsertBulk{
+		create: _c,
+	}
+}
+
+// SystemEventUpsertBulk is the builder for "upsert"-ing
+// a bulk of SystemEvent nodes.
+type SystemEventUpsertBulk struct {
+	create *SystemEventCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.SystemEvent.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(systemevent.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SystemEventUpsertBulk) UpdateNewValues() *SystemEventUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(systemevent.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(systemevent.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(systemevent.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(systemevent.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(systemevent.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.SystemEvent.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *SystemEventUpsertBulk) Ignore() *SystemEventUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SystemEventUpsertBulk) DoNothing() *SystemEventUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SystemEventCreateBulk.OnConflict
+// documentation for more info.
+func (u *SystemEventUpsertBulk) Update(set func(*SystemEventUpsert)) *SystemEventUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SystemEventUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SystemEventUpsertBulk) SetStatus(v string) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateStatus() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SystemEventUpsertBulk) SetUpdatedAt(v time.Time) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateUpdatedAt() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SystemEventUpsertBulk) SetUpdatedBy(v string) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateUpdatedBy() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SystemEventUpsertBulk) ClearUpdatedBy() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEventName sets the "event_name" field.
+func (u *SystemEventUpsertBulk) SetEventName(v string) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetEventName(v)
+	})
+}
+
+// UpdateEventName sets the "event_name" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateEventName() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateEventName()
+	})
+}
+
+// ClearEventName clears the value of the "event_name" field.
+func (u *SystemEventUpsertBulk) ClearEventName() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearEventName()
+	})
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *SystemEventUpsertBulk) SetEntityType(v string) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetEntityType(v)
+	})
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateEntityType() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateEntityType()
+	})
+}
+
+// ClearEntityType clears the value of the "entity_type" field.
+func (u *SystemEventUpsertBulk) ClearEntityType() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearEntityType()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *SystemEventUpsertBulk) SetEntityID(v string) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateEntityID() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *SystemEventUpsertBulk) ClearEntityID() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearEntityID()
+	})
+}
+
+// SetWebhookMessageID sets the "webhook_message_id" field.
+func (u *SystemEventUpsertBulk) SetWebhookMessageID(v string) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetWebhookMessageID(v)
+	})
+}
+
+// UpdateWebhookMessageID sets the "webhook_message_id" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateWebhookMessageID() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateWebhookMessageID()
+	})
+}
+
+// ClearWebhookMessageID clears the value of the "webhook_message_id" field.
+func (u *SystemEventUpsertBulk) ClearWebhookMessageID() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearWebhookMessageID()
+	})
+}
+
+// SetPublishedAt sets the "published_at" field.
+func (u *SystemEventUpsertBulk) SetPublishedAt(v time.Time) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetPublishedAt(v)
+	})
+}
+
+// UpdatePublishedAt sets the "published_at" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdatePublishedAt() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdatePublishedAt()
+	})
+}
+
+// ClearPublishedAt clears the value of the "published_at" field.
+func (u *SystemEventUpsertBulk) ClearPublishedAt() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearPublishedAt()
+	})
+}
+
+// SetPayload sets the "payload" field.
+func (u *SystemEventUpsertBulk) SetPayload(v map[string]interface{}) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetPayload(v)
+	})
+}
+
+// UpdatePayload sets the "payload" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdatePayload() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdatePayload()
+	})
+}
+
+// ClearPayload clears the value of the "payload" field.
+func (u *SystemEventUpsertBulk) ClearPayload() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearPayload()
+	})
+}
+
+// SetFailureCount sets the "failure_count" field.
+func (u *SystemEventUpsertBulk) SetFailureCount(v int) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetFailureCount(v)
+	})
+}
+
+// AddFailureCount adds v to the "failure_count" field.
+func (u *SystemEventUpsertBulk) AddFailureCount(v int) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.AddFailureCount(v)
+	})
+}
+
+// UpdateFailureCount sets the "failure_count" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateFailureCount() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateFailureCount()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *SystemEventUpsertBulk) SetFailureReason(v string) *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *SystemEventUpsertBulk) UpdateFailureReason() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *SystemEventUpsertBulk) ClearFailureReason() *SystemEventUpsertBulk {
+	return u.Update(func(s *SystemEventUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// Exec executes the query.
+func (u *SystemEventUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the SystemEventCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SystemEventCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SystemEventUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }
