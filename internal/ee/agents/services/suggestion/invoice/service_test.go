@@ -7,6 +7,7 @@ import (
 	"time"
 
 	cerrors "github.com/cockroachdb/errors"
+	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -31,6 +32,8 @@ func TestSuggest_Rules(t *testing.T) {
 		signal    string
 		applied   map[string]int64
 		unapplied int64
+		// candidates are the invoice sets that fit an ambiguous payment, by invoice id.
+		candidates [][]string
 	}{
 		{name: "reference that fits", amount: 100, narration: "NEFT CR INV-1001",
 			invoices: []*InvoiceRecord{inv("inv_1", "INV-1001", 100, "usd", 2), inv("inv_2", "INV-1002", 100, "usd", 1)},
@@ -76,13 +79,18 @@ func TestSuggest_Rules(t *testing.T) {
 			signal:   SignalExactAmount, applied: map[string]int64{"inv_2": 250}},
 		{name: "two exact amounts: no pick", amount: 250,
 			invoices: []*InvoiceRecord{inv("inv_1", "INV-1", 250, "usd", 1), inv("inv_2", "INV-2", 250, "usd", 2)},
-			signal:   SignalAmbiguous, unapplied: 250},
+			signal:   SignalAmbiguous, unapplied: 250, candidates: [][]string{{"inv_1"}, {"inv_2"}}},
+		{name: "many exact amounts: the five oldest fit", amount: 250, invoices: []*InvoiceRecord{
+			inv("inv_d7", "INV-7", 250, "usd", 7), inv("inv_d6", "INV-6", 250, "usd", 6), inv("inv_d5", "INV-5", 250, "usd", 5),
+			inv("inv_d4", "INV-4", 250, "usd", 4), inv("inv_d3", "INV-3", 250, "usd", 3), inv("inv_d2", "INV-2", 250, "usd", 2),
+			inv("inv_d1", "INV-1", 250, "usd", 1)},
+			signal: SignalAmbiguous, unapplied: 250, candidates: [][]string{{"inv_d1"}, {"inv_d2"}, {"inv_d3"}, {"inv_d4"}, {"inv_d5"}}},
 		{name: "one exact set", amount: 300,
 			invoices: []*InvoiceRecord{inv("inv_1", "INV-1", 100, "usd", 1), inv("inv_2", "INV-2", 200, "usd", 2), inv("inv_3", "INV-3", 50, "usd", 3)},
 			signal:   SignalExactSubset, applied: map[string]int64{"inv_1": 100, "inv_2": 200}},
 		{name: "two exact sets: no pick", amount: 300,
-			invoices: []*InvoiceRecord{inv("inv_1", "INV-1", 100, "usd", 1), inv("inv_2", "INV-2", 200, "usd", 2), inv("inv_3", "INV-3", 120, "usd", 3), inv("inv_4", "INV-4", 180, "usd", 4)},
-			signal:   SignalAmbiguous, unapplied: 300},
+			invoices: []*InvoiceRecord{inv("inv_1", "INV-1", 100, "usd", 3), inv("inv_2", "INV-2", 200, "usd", 4), inv("inv_3", "INV-3", 120, "usd", 1), inv("inv_4", "INV-4", 180, "usd", 2)},
+			signal:   SignalAmbiguous, unapplied: 300, candidates: [][]string{{"inv_3", "inv_4"}, {"inv_1", "inv_2"}}},
 		{name: "more open invoices than the set search covers: oldest first", amount: 14, invoices: manyInvoices,
 			signal: SignalOldestFirst, applied: map[string]int64{"inv_m00": 7, "inv_m01": 7}},
 		{name: "less than owed: oldest first", amount: 120,
@@ -106,11 +114,12 @@ func TestSuggest_Rules(t *testing.T) {
 		"a prefix with digits is never dropped":                             "Pays the oldest open invoices first: 2025-AB-5678",
 		"referenced invoice in another currency: no pick":                   "The invoice in the narration is in another currency",
 		"open invoices only in another currency: no pick":                   "No open invoice in USD",
-		"no open invoice":            "No open invoice",
-		"one exact amount":           "INV-2 owes exactly the payment",
-		"two exact amounts: no pick": "More than one open invoice has the exact amount",
-		"one exact set":              "INV-1, INV-2 add up to the payment",
-		"two exact sets: no pick":    "More than one set of invoices adds up to the payment",
+		"no open invoice":                         "No open invoice",
+		"one exact amount":                        "INV-2 owes exactly the payment",
+		"two exact amounts: no pick":              "More than one open invoice has the exact amount",
+		"many exact amounts: the five oldest fit": "More than one open invoice has the exact amount",
+		"one exact set":                           "INV-1, INV-2 add up to the payment",
+		"two exact sets: no pick":                 "More than one set of invoices adds up to the payment",
 		"more open invoices than the set search covers: oldest first": "Pays the oldest open invoices first: M-1000, M-1001",
 		"less than owed: oldest first":                                "Pays the oldest open invoices first: INV-1, INV-3",
 		"more than owed: the rest stays unapplied":                    "Pays the oldest open invoices first: INV-1, INV-2; the payment is more than they owe, 250 stays unapplied",
@@ -131,6 +140,15 @@ func TestSuggest_Rules(t *testing.T) {
 			}
 			require.Equal(t, lo.Ternary(tt.applied == nil, map[string]int64{}, tt.applied), applied)
 			require.Equal(t, tt.unapplied, s.UnappliedAmount.IntPart())
+			sets := lo.Map(s.Candidates, func(set []*suggestiondomain.InvoiceCandidate, _ int) []string {
+				return lo.Map(set, func(c *suggestiondomain.InvoiceCandidate, _ int) string { return c.InvoiceID })
+			})
+			require.Equal(t, tt.candidates, lo.Ternary(len(sets) == 0, nil, sets), "only an ambiguous payment lists the sets that fit")
+			for _, set := range s.Candidates {
+				for _, c := range set {
+					require.True(t, c.Amount.IsPositive(), "each invoice of a set carries what it would take")
+				}
+			}
 		})
 	}
 }
