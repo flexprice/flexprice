@@ -160,7 +160,7 @@ spec:
               cd /workspace/dist
               find . -type f \( {{ join " -o " $findGz }} \) \
                 ! -path ./index.html ! -path ./meta.json ! -path ./build-info.json \
-                -exec sh -c 'for f; do gzip -9 -n -c "$f" > "$f.gz" && mv "$f.gz" "$f"; done' _ {} +
+                -exec sh -c 'for f; do gzip -9 -n -c "$f" > "$f.gz" && mv "$f.gz" "$f" || exit 1; done' _ {} +
               {{- end }}
               echo "dist ready: $(find /workspace/dist -type f | wc -l) files"
       containers:
@@ -218,7 +218,7 @@ spec:
                 fi
               done
               {{- if .Values.prune }}
-              aws s3 sync . "s3://$BUCKET" --delete \
+              aws s3 sync . "s3://$BUCKET" --delete --size-only \
                 --exclude index.html --exclude meta.json --exclude build-info.json
               {{- end }}
               echo "Synced dist/ -> s3://$BUCKET"
@@ -249,7 +249,7 @@ spec:
               {{- if .Values.prune }}
               gcloud storage rsync . "gs://$BUCKET" \
                 --recursive \
-                --delete-unmatched-destination-objects \
+                --delete-unmatched-destination-objects --no-clobber \
                 --exclude '^(index\.html|meta\.json|build-info\.json)$'
               {{- end }}
               echo "Synced dist/ -> gs://$BUCKET"

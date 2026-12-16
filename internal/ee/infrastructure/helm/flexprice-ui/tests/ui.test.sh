@@ -117,6 +117,12 @@ OUT="$(render --set source=front --set gzip=false)"
 check "gzip off"             hasnt 'gzip -9|content-encoding'
 OUT="$(render --set source=front --set cloud=gcp --set tokenAudience=p.svc.id.goog --set gzip=false)"
 check "gcs gzip off"         hasnt 'content-encoding'
+OUT="$(render --set source=front)"
+check "gzip failure exits"   has 'mv "\$f.gz" "\$f" \|\| exit 1'
+OUT="$(render --set source=front --set prune=true)"
+check "s3 prune no reupload" has '[-][-]delete [-][-]size-only'
+OUT="$(render --set source=front --set cloud=gcp --set tokenAudience=p.svc.id.goog --set prune=true)"
+check "gcs prune no reupload" has 'delete-unmatched-destination-objects [-][-]no-clobber'
 
 echo "== failures =="
 expect_fail "branch ref"    "40-char" --set ref=main --set bucket=b --set awsRegion=r --set source=front
