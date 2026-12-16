@@ -91,7 +91,8 @@ func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 s
 		if err != nil {
 			return 0, err
 		}
-		// Lines still unclassified wait on a run, such as an earlier retry's; start joins it.
+		// Lines still unclassified have no failure to reset, yet may have no run either, such as when the import could
+		// not start one; a new run lists them.
 		if progress.Classified < progress.Total {
 			s.startClassification(ctx, fileSHA256)
 			return 0, nil

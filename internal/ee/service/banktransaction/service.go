@@ -112,8 +112,7 @@ func (s *bankTransactionService) startClassification(ctx context.Context, fileSH
 		input := models.BankStatementClassificationWorkflowInput{FileSHA256: fileSHA256}
 		_, err = temporal.ExecuteWorkflow(ctx, types.TemporalBankStatementClassificationWorkflow, input)
 	}
-	// A run already open for the file matches its lines; that is not a failure.
-	if err != nil && !ierr.IsAlreadyExists(err) {
+	if err != nil {
 		s.Logger.Error(ctx, "failed to start statement classification", "error", err, "file_sha256", fileSHA256)
 	}
 }

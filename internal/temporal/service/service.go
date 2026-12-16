@@ -490,8 +490,6 @@ var exclusiveWorkflowIDKeys = map[types.TemporalWorkflowType]string{
 	types.TemporalRazorpayInvoiceSyncWorkflow: "razorpay_invoice_sync",
 
 	types.TemporalZohoBooksCreditNoteSyncWorkflow: "zoho_credit_note_sync",
-
-	types.TemporalBankStatementClassificationWorkflow: "bank_statement_classification",
 }
 
 func (s *temporalService) generateWorkflowID(workflowType types.TemporalWorkflowType, params interface{}) string {
@@ -553,11 +551,6 @@ func (s *temporalService) extractWorkflowContextID(workflowType types.TemporalWo
 	case types.TemporalContractExtractionWorkflow:
 		if input, ok := params.(models.ContractExtractionWorkflowInput); ok {
 			return input.ContractID
-		}
-	case types.TemporalBankStatementClassificationWorkflow:
-		// A file's hash is the same in every environment that imports it, so the environment scopes the id.
-		if input, ok := params.(models.BankStatementClassificationWorkflowInput); ok && input.FileSHA256 != "" {
-			return input.EnvironmentID + "_" + input.FileSHA256
 		}
 	case types.TemporalHubSpotInvoiceSyncWorkflow:
 		if input, ok := params.(models.HubSpotInvoiceSyncWorkflowInput); ok {
