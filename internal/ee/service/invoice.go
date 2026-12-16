@@ -978,6 +978,15 @@ func (s *invoiceService) GetInvoiceWithoutLineItems(ctx context.Context, id stri
 }
 
 func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
+	response, err := s.getInvoiceResponse(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	s.applyReportingUnits(ctx, response)
+	return response, nil
+}
+
+func (s *invoiceService) getInvoiceResponse(ctx context.Context, id string) (*dto.InvoiceResponse, error) {
 	inv, err := s.getInvoiceWithLineItems(ctx, id)
 	if err != nil {
 		return nil, err
@@ -1404,6 +1413,7 @@ func (s *invoiceService) ListInvoices(ctx context.Context, filter *types.Invoice
 		return nil, err
 	}
 
+	s.applyReportingUnits(ctx, items...)
 	return &dto.ListInvoicesResponse{
 		Items: items,
 		Pagination: types.PaginationResponse{
@@ -3253,6 +3263,7 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
+	s.applyReportingUnits(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -3328,6 +3339,7 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
+	s.applyReportingUnits(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -4346,6 +4358,7 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 			Group:           groupName,
 			Amount:          amount, // Keep original sign
 			Quantity:        item.Quantity.InexactFloat64(),
+			QuantityDisplay: item.QuantityDisplay,
 			Currency:        types.GetCurrencySymbol(item.Currency),
 			Type:            itemType,
 		}
@@ -5960,7 +5973,7 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 	}
 
 	// Get the invoice first
-	invoice, err := s.GetInvoice(ctx, req.ID)
+	invoice, err := s.getInvoiceResponse(ctx, req.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -5996,6 +6009,7 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 		invoice.WithTaxes(taxes.Items)
 	}
 
+	s.applyReportingUnits(ctx, invoice)
 	return invoice, nil
 }
 

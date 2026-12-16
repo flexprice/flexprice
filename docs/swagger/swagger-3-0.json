@@ -32364,6 +32364,9 @@
       "InvoiceLineItemResponse": {
         "type": "object",
         "properties": {
+          "quantity_display": {
+            "type": "string"
+          },
           "adjusted_entitlement_quantity": {
             "type": "string",
             "description": "adjusted_entitlement_quantity is the entitlement-covered portion deducted from raw usage.\nNil when no entitlement was applied. Raw usage = Quantity + AdjustedEntitlementQuantity."
@@ -39778,6 +39781,9 @@
       "UsageBreakdownItem": {
         "type": "object",
         "properties": {
+          "usage_display": {
+            "type": "string"
+          },
           "cost": {
             "type": "string",
             "description": "cost is the cost attributed to this group for the line item"
@@ -45348,7 +45354,7 @@
         "properties": {
           "conversion_rate": {
             "type": "string",
-            "description": "Multiplier: reporting_unit_value = unit_value * conversion_rate; must be > 0"
+            "description": "Base units per reporting unit. Must be positive."
           },
           "unit_plural": {
             "type": "string",

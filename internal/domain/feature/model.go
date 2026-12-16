@@ -101,6 +101,9 @@ func (r *Feature) ToReportingValue(unitValue decimal.Decimal) (*decimal.Decimal,
 			WithHint("Reporting unit must have a conversion_rate to convert unit value to reporting value").
 			Mark(ierr.ErrValidation)
 	}
-	result := unitValue.Div(*r.ReportingUnit.ConversionRate).Round(2)
+	if !r.ReportingUnit.ConversionRate.IsPositive() {
+		return nil, ierr.NewError("conversion_rate must be positive").Mark(ierr.ErrValidation)
+	}
+	result := unitValue.DivRound(*r.ReportingUnit.ConversionRate, 2)
 	return lo.ToPtr(result), nil
 }

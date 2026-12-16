@@ -56,7 +56,7 @@ func (r *CreateFeatureRequest) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 
-	// Reporting (display) unit: when provided, all three must be set; conversion: reporting_unit = unit * conversion_rate
+	// Reporting (display) unit: when provided, all three must be set; conversion: reporting_unit = unit / conversion_rate
 	if r.ReportingUnit != nil {
 		if err := r.ReportingUnit.Validate(); err != nil {
 			return err
