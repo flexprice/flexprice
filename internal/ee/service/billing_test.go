@@ -2913,6 +2913,152 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithDailyReset() {
 	s.Equal("daily", lineItems[0].Metadata["usage_reset_period"])
 }
 
+// Reproduces https://github.com/flexprice/flexprice/issues/811: an entitlement's free
+// allowance must still be subtracted from a charge the commitment/overage split already
+// flagged IsOverage, not just from a charge still in the normal (non-overage) bucket.
+func (s *BillingServiceSuite) TestCalculateUsageChargesWithOverageIgnoresEntitlement() {
+	ctx := s.GetContext()
+
+	testFeature := &feature.Feature{
+		ID:          "feat_overage_entitlement",
+		Name:        "Overage Entitlement Feature",
+		Description: "Feature used to reproduce issue #811",
+		Type:        types.FeatureTypeMetered,
+		MeterID:     s.testData.meters.apiCalls.ID,
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().FeatureRepo.Create(ctx, testFeature))
+
+	entitlement := &entitlement.Entitlement{
+		ID:               "ent_overage_entitlement",
+		EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
+		EntityID:         s.testData.plan.ID,
+		FeatureID:        testFeature.ID,
+		FeatureType:      types.FeatureTypeMetered,
+		IsEnabled:        true,
+		UsageLimit:       lo.ToPtr(int64(100)),
+		UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+		IsSoftLimit:      false,
+		BaseModel:        types.GetDefaultBaseModel(ctx),
+	}
+	_, err := s.GetStores().EntitlementRepo.Create(ctx, entitlement)
+	s.NoError(err)
+
+	// Shaped the way GetUsageBySubscription produces it once a subscription has a
+	// commitment and an overage_factor: the whole charge already landed in the overage
+	// bucket, with its amount premultiplied by the overage factor.
+	// 500 raw units * $0.02/unit * 2x overage factor = $20.
+	usage := &dto.GetUsageBySubscriptionResponse{
+		StartTime: s.testData.subscription.CurrentPeriodStart,
+		EndTime:   s.testData.subscription.CurrentPeriodEnd,
+		Currency:  s.testData.subscription.Currency,
+		Charges: []*dto.SubscriptionUsageByMetersResponse{
+			{
+				Price:         s.testData.prices.apiCalls,
+				Quantity:      500,
+				Amount:        20,
+				IsOverage:     true,
+				OverageFactor: 2,
+				MeterID:       s.testData.meters.apiCalls.ID,
+			},
+		},
+	}
+
+	result, err := s.service.CalculateUsageCharges(ctx, &dto.CalculateUsageChargesParams{
+		Subscription: s.testData.subscription,
+		Usage:        usage,
+		PeriodStart:  s.testData.subscription.CurrentPeriodStart,
+		PeriodEnd:    s.testData.subscription.CurrentPeriodEnd,
+	})
+	s.NoError(err)
+	lineItems, totalAmount := result.LineItems, result.TotalAmount
+	s.Len(lineItems, 1)
+
+	// The 100 free units should still come off the overage charge, leaving 400
+	// billable units at the 2x overage rate: 400 * 0.02 * 2 = $16.
+	expectedQuantity := decimal.NewFromInt(400)
+	expectedAmount := decimal.NewFromFloat(16)
+
+	s.True(expectedQuantity.Equal(lineItems[0].Quantity),
+		"expected quantity %s, got %s", expectedQuantity, lineItems[0].Quantity)
+	s.True(expectedAmount.Equal(totalAmount),
+		"expected total %s, got %s", expectedAmount, totalAmount)
+}
+
+// Reproduces https://github.com/flexprice/flexprice/issues/811 with a split charge: the
+// entitlement's free allowance must be consumed by the normal fragment first, and
+// whatever's left over must carry into the overage fragment of the same line item.
+func (s *BillingServiceSuite) TestCalculateUsageChargesWithOverageCarriesOverRemainingEntitlement() {
+	ctx := s.GetContext()
+
+	testFeature := &feature.Feature{
+		ID:          "feat_overage_entitlement_split",
+		Name:        "Overage Entitlement Split Feature",
+		Description: "Feature used to reproduce issue #811 (split charge)",
+		Type:        types.FeatureTypeMetered,
+		MeterID:     s.testData.meters.apiCalls.ID,
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().FeatureRepo.Create(ctx, testFeature))
+
+	entitlement := &entitlement.Entitlement{
+		ID:               "ent_overage_entitlement_split",
+		EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
+		EntityID:         s.testData.plan.ID,
+		FeatureID:        testFeature.ID,
+		FeatureType:      types.FeatureTypeMetered,
+		IsEnabled:        true,
+		UsageLimit:       lo.ToPtr(int64(100)),
+		UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+		IsSoftLimit:      false,
+		BaseModel:        types.GetDefaultBaseModel(ctx),
+	}
+	_, err := s.GetStores().EntitlementRepo.Create(ctx, entitlement)
+	s.NoError(err)
+
+	// 300 units covered by the commitment (normal, $6) + 200 units of overage at
+	// 2x ($8) = 500 raw units total.
+	usage := &dto.GetUsageBySubscriptionResponse{
+		StartTime: s.testData.subscription.CurrentPeriodStart,
+		EndTime:   s.testData.subscription.CurrentPeriodEnd,
+		Currency:  s.testData.subscription.Currency,
+		Charges: []*dto.SubscriptionUsageByMetersResponse{
+			{
+				Price:     s.testData.prices.apiCalls,
+				Quantity:  300,
+				Amount:    6,
+				IsOverage: false,
+				MeterID:   s.testData.meters.apiCalls.ID,
+			},
+			{
+				Price:         s.testData.prices.apiCalls,
+				Quantity:      200,
+				Amount:        8,
+				IsOverage:     true,
+				OverageFactor: 2,
+				MeterID:       s.testData.meters.apiCalls.ID,
+			},
+		},
+	}
+
+	result, err := s.service.CalculateUsageCharges(ctx, &dto.CalculateUsageChargesParams{
+		Subscription: s.testData.subscription,
+		Usage:        usage,
+		PeriodStart:  s.testData.subscription.CurrentPeriodStart,
+		PeriodEnd:    s.testData.subscription.CurrentPeriodEnd,
+	})
+	s.NoError(err)
+	lineItems, totalAmount := result.LineItems, result.TotalAmount
+	s.Len(lineItems, 2)
+
+	// Normal fragment: 300 - 100 free = 200 billable, at $0.02 = $4.
+	// Overage fragment: no free allowance left over, so all 200 units bill at 2x = $8.
+	// Total: $4 + $8 = $12.
+	expectedTotal := decimal.NewFromFloat(12)
+	s.True(expectedTotal.Equal(totalAmount),
+		"expected total %s, got %s", expectedTotal, totalAmount)
+}
+
 func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregation() {
 	ctx := s.GetContext()
 
