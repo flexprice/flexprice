@@ -5543,6 +5543,68 @@ func (r changingExportCustomers) ListRefsByFilter(ctx context.Context, filter *t
 	return refs, err
 }
 
+func (s *MeterUsageServiceSuite) TestUsageExport_InheritedBucketOwnership() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	start := januaryNoon(5)
+	for _, tc := range []struct {
+		id        string
+		windowed  bool
+		bucketed  bool
+		updated   time.Time
+		wantError bool
+	}{
+		{id: "daily_sum_ignores_prior_edits", bucketed: true, updated: januaryNoon(3)},
+		{id: "running_sum_reads_prior_usage", updated: januaryNoon(3), wantError: true},
+		{id: "max_reads_from_midnight", bucketed: true, windowed: true, updated: start.Add(-6 * time.Hour), wantError: true},
+		{id: "max_accepts_update_at_midnight", bucketed: true, windowed: true, updated: start.Add(-12 * time.Hour)},
+	} {
+		s.Run(tc.id, func() {
+			fx := s.newParentChildScopeFixture(tc.id)
+			s.meterUsageRepo.Clear()
+			child := *fx.childCust
+			child.UpdatedAt = tc.updated
+			s.Require().NoError(stores.CustomerRepo.Update(ctx, &child))
+			m := *s.meterAPI
+			m.ResetUsage = types.ResetUsageNever
+			m.Aggregation.Type = types.AggregationSum
+			m.Aggregation.BucketSize = ""
+			if tc.bucketed {
+				m.Aggregation.BucketSize = types.WindowSizeDay
+			}
+			c := s.newCommitment("cmt_"+tc.id, types.CommitmentScopePrice, s.priceAPI.ID, "1")
+			c.SubscriptionID, c.CustomerID = fx.parentSub.ID, fx.parentCust.ID
+			from := start.Add(-12 * time.Hour)
+			if tc.windowed {
+				from = start
+				m.Aggregation.Type = types.AggregationMax
+				committed := s.createPriceForMeter(ctx, "price_"+tc.id, m.ID, dec("1"))
+				c.Type, c.Measurement = types.COMMITMENT_TYPE_QUANTITY, types.CommitmentMeasurementWindow
+				c.CommittedPriceID = lo.ToPtr(committed.ID)
+			}
+			s.storeCommitment(c)
+			s.Require().NoError(stores.MeterRepo.(*testutil.InMemoryMeterStore).Update(ctx, m.ID, &m))
+			s.insertMeterUsage(ctx, m.ID, child.ExternalID, start.Add(-10*time.Hour), 1)
+			resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
+				TenantID:                       types.GetTenantID(ctx),
+				EnvironmentID:                  types.GetEnvironmentID(ctx),
+				ExternalCustomerID:             fx.parentCust.ExternalID,
+				CustomerID:                     fx.parentCust.ID,
+				IncludeInheritedUsageForTrueUp: true,
+				StartTime:                      from,
+				EndTime:                        januaryNoon(6).Add(-12 * time.Hour),
+				GroupBy:                        []string{"feature_id"},
+			})
+			if tc.wantError {
+				s.True(ierr.IsInvalidOperation(err), "expected uncertain ownership, got %v", err)
+				return
+			}
+			s.Require().NoError(err)
+			s.Require().NotEmpty(resp.Items)
+		})
+	}
+}
+
 func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 	ctx := s.GetContext()
 	stores := s.GetStores()
@@ -5556,9 +5618,11 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 	for _, tc := range []struct {
 		name       string
 		filtered   bool
+		stale      bool
 		historical bool
 	}{
-		{name: "filtered export ignores stale parent ID", filtered: true},
+		{name: "filtered export ignores stale parent ID", filtered: true, stale: true},
+		{name: "unfiltered export ignores stale parent ID", stale: true},
 		{name: "unfiltered export rejects child ID change during read"},
 		{name: "filtered child acquired previous owner ID after usage", filtered: true, historical: true},
 		{name: "unfiltered child acquired previous owner ID after usage", historical: true},
@@ -5580,9 +5644,9 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 			repo := changingExportCustomers{Repository: stores.CustomerRepo}
 			if tc.filtered {
 				req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{fx.parentCust.ID, fx.childCust.ID}}}
-				if !tc.historical {
-					repo.staleParentID = fx.parentCust.ID
-				}
+			}
+			if tc.stale {
+				repo.staleParentID = fx.parentCust.ID
 			} else if !tc.historical {
 				moved := *fx.childCust
 				moved.ExternalID = "new-child"
@@ -5592,7 +5656,7 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 			params.CustomerRepo = repo
 			exporter := export.NewUsageAnalyticsExporter(stores.CustomerRepo, stores.EventRepo, stores.SubscriptionLineItemRepo, stores.CommitmentRepo, NewMeterUsageService(params), s.GetLogger())
 			data, count, err := exporter.PrepareData(ctx, req)
-			if !tc.filtered || tc.historical {
+			if !tc.stale {
 				s.Require().Error(err)
 				s.Empty(data)
 				return
