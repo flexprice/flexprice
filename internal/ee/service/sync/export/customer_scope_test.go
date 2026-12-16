@@ -361,11 +361,13 @@ func TestUsageAnalyticsExporter_ChangedCustomerIdentity(t *testing.T) {
 		name       string
 		restored   bool
 		unfiltered bool
+		unrelated  bool
 	}{
 		{name: "unfiltered commitment owner changes external ID", unfiltered: true},
 		{name: "unfiltered commitment owner regains external ID", unfiltered: true, restored: true},
-		{name: "excluded customer takes selected child's external ID"},
-		{name: "selected child regains external ID before publication", restored: true},
+		{name: "filtered parent changes external ID"},
+		{name: "unrelated filtered customer does not block publication", unrelated: true},
+		{name: "filtered parent regains external ID before publication", restored: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newUsageAnalyticsTestEnv(t)
@@ -373,7 +375,9 @@ func TestUsageAnalyticsExporter_ChangedCustomerIdentity(t *testing.T) {
 			child := env.addCustomer(t, "child", "ext-child", "Child", nil)
 			changed := parent
 			if !tc.unfiltered {
-				changed = child
+				if tc.unrelated {
+					changed = child
+				}
 				env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{parent.ID, child.ID}}}
 			}
 			env.addCommitment(t, &commitment.Commitment{
@@ -397,6 +401,13 @@ func TestUsageAnalyticsExporter_ChangedCustomerIdentity(t *testing.T) {
 				}
 			}
 			data, count, err := env.exporter.PrepareData(env.ctx, env.req)
+			if tc.unrelated {
+				require.NoError(t, err)
+				require.Equal(t, 1, count)
+				_, rows := parseCSVOutput(t, data)
+				require.Equal(t, parent.ID, rows[0][1])
+				return
+			}
 			require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
 			require.Nil(t, data)
 			require.Zero(t, count)

@@ -5403,6 +5403,8 @@ func (s *MeterUsageServiceSuite) newParentChildScopeFixture(id string) *parentCh
 		Name:       "Parent Co",
 		BaseModel:  types.GetDefaultBaseModel(ctx),
 	}
+	parentCust.CreatedAt = s.periodStart.Add(-24 * time.Hour)
+	parentCust.UpdatedAt = parentCust.CreatedAt
 	s.NoError(s.GetStores().CustomerRepo.Create(ctx, parentCust))
 
 	childCust := &customer.Customer{
@@ -5516,6 +5518,7 @@ func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_ChildCustomer_Excludes
 }
 
 type changingExportCustomers struct {
+	moveDuringList bool
 	customer.Repository
 	staleParentID string
 	movedChild    *customer.Customer
@@ -5531,6 +5534,9 @@ func (r changingExportCustomers) List(ctx context.Context, filter *types.Custome
 				rows[i] = &stale
 			}
 		}
+	}
+	if err == nil && r.movedChild != nil && r.moveDuringList {
+		err = r.Repository.Update(ctx, r.movedChild)
 	}
 	return rows, err
 }
@@ -5625,6 +5631,7 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 		{name: "filtered export ignores stale parent ID", filtered: true, stale: true},
 		{name: "unfiltered export ignores stale parent ID", stale: true},
 		{name: "unfiltered export rejects child ID change during read"},
+		{name: "filtered export rejects inherited child change without child row", filtered: true},
 		{name: "filtered child acquired previous owner ID after usage", filtered: true, historical: true},
 		{name: "unfiltered child acquired previous owner ID after usage", historical: true},
 		{name: "filtered archived child no longer owns external ID", archived: true, filtered: true},
@@ -5667,6 +5674,7 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 				moved := *fx.childCust
 				moved.ExternalID = "new-child"
 				repo.movedChild = &moved
+				repo.moveDuringList = tc.filtered
 			}
 			params := s.svc.(*meterUsageService).ServiceParams
 			params.CustomerRepo = repo
@@ -5778,6 +5786,7 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 		parentOnly   bool
 		cancelled    *time.Time
 		priorBalance bool
+		reassigned   bool
 		wantTrueUp   string
 	}{
 		{name: "partially used", units: 25, wantTrueUp: "0.75"},
@@ -5787,6 +5796,7 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 		{name: "cancelled after export window", units: 25, cancelled: lo.ToPtr(s.periodEnd.AddDate(0, 0, 1)), wantTrueUp: "0.75"},
 		{name: "only usage during inheritance", units: 25, cancelled: lo.ToPtr(januaryNoon(8)), wantTrueUp: "0.75"},
 		{name: "running parent retains prior balance", priorBalance: true, wantTrueUp: "1"},
+		{name: "running balance predates parent ownership", priorBalance: true, reassigned: true, units: 25},
 	} {
 		s.Run(tc.name, func() {
 			s.meterUsageRepo.Clear()
@@ -5805,6 +5815,12 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 				}
 			}
 			s.Require().NoError(stores.SubscriptionRepo.Update(ctx, &childSub))
+			if tc.reassigned {
+				parent := *fx.parentCust
+				parent.UpdatedAt = s.periodStart
+				s.Require().NoError(stores.CustomerRepo.Update(ctx, &parent))
+				s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(6), tc.units)
+			}
 			if tc.priorBalance {
 				m := *s.meterAPI
 				m.ResetUsage = types.ResetUsageNever
@@ -5814,6 +5830,11 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 				s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(6), tc.units)
 			}
 			data, _, err := exporter.PrepareData(ctx, req)
+			if tc.reassigned {
+				s.Require().True(ierr.IsInvalidOperation(err), "got %v", err)
+				s.Empty(data)
+				return
+			}
 			s.Require().NoError(err)
 			rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
 			s.Require().NoError(err)
