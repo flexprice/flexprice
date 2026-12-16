@@ -4659,3 +4659,38 @@ func (s *InvoiceServiceSuite) TestMeterBreakdownPreservesRuntimeAmount() {
 		})
 	}
 }
+
+func (s *InvoiceServiceSuite) TestGroupedReportingWithoutAnalyticsRows() {
+	ctx := s.GetContext()
+	svc := s.service.(*invoiceService)
+	logs := &feature.Feature{
+		ID: "logs", BaseModel: types.GetDefaultBaseModel(ctx),
+		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
+	}
+	storage := &feature.Feature{ID: "storage", BaseModel: types.GetDefaultBaseModel(ctx)}
+	for _, tc := range []struct {
+		name    string
+		matches invoiceMeterFeatures
+		want    string
+	}{
+		{"meter still unique", invoiceMeterFeatures{logs}, "25 GB"},
+		{"meter now shared", invoiceMeterFeatures{storage, logs}, ""},
+	} {
+		s.Run(tc.name, func() {
+			line := &dto.InvoiceLineItemResponse{
+				InvoiceLineItem: invoice.InvoiceLineItem{
+					Quantity: decimal.NewFromInt(25000000000),
+					Amount:   decimal.NewFromInt(50),
+				},
+				QuantityDisplay: "25 GB",
+			}
+			groups, err := svc.mapFlexibleAnalyticsToLineItems(ctx, &dto.GetUsageAnalyticsResponse{},
+				map[string]invoiceMeterFeatures{"line": tc.matches}, map[string]*dto.InvoiceLineItemResponse{"line": line}, true)
+			s.Require().NoError(err)
+			s.Empty(groups["line"])
+			s.Equal(tc.want, line.QuantityDisplay)
+			s.Equal("25000000000", line.Quantity.String())
+			s.Equal("50", line.Amount.String())
+		})
+	}
+}
