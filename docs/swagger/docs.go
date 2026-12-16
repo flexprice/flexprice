@@ -43591,6 +43591,7 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "events",
+                "raw_events",
                 "invoice",
                 "credit_topups",
                 "wallet_debits",
@@ -43604,6 +43605,7 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "ScheduledTaskEntityTypeEvents",
+                "ScheduledTaskEntityTypeRawEvents",
                 "ScheduledTaskEntityTypeInvoice",
                 "ScheduledTaskEntityTypeCreditTopups",
                 "ScheduledTaskEntityTypeWalletDebits",

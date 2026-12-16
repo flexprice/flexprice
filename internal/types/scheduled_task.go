@@ -79,6 +79,7 @@ type ScheduledTaskEntityType string
 
 const (
 	ScheduledTaskEntityTypeEvents         ScheduledTaskEntityType = "events"
+	ScheduledTaskEntityTypeRawEvents      ScheduledTaskEntityType = "raw_events"
 	ScheduledTaskEntityTypeInvoice        ScheduledTaskEntityType = "invoice"
 	ScheduledTaskEntityTypeCreditTopups   ScheduledTaskEntityType = "credit_topups"
 	ScheduledTaskEntityTypeWalletDebits   ScheduledTaskEntityType = "wallet_debits"
@@ -207,6 +208,7 @@ func (c *ExportSourceConfig) GetCustomerFilter() *CustomerFilter {
 func (e ScheduledTaskEntityType) Validate() error {
 	allowedTypes := []ScheduledTaskEntityType{
 		ScheduledTaskEntityTypeEvents,
+		ScheduledTaskEntityTypeRawEvents,
 		ScheduledTaskEntityTypeInvoice,
 		ScheduledTaskEntityTypeCreditTopups,
 		ScheduledTaskEntityTypeWalletDebits,
@@ -229,7 +231,7 @@ func (e ScheduledTaskEntityType) Validate() error {
 		}
 	}
 	return ierr.NewError("invalid entity type").
-		WithHint("Entity type must be one of: events, invoice, credit_topups, wallet_debits, wallet_ledger, credit_usage, usage_analytics, revenue_facts, report, analytics_view, customers").
+		WithHint("Entity type must be one of: events, raw_events, invoice, credit_topups, wallet_debits, wallet_ledger, credit_usage, usage_analytics, revenue_facts, report, analytics_view, customers").
 		Mark(ierr.ErrValidation)
 }
 
