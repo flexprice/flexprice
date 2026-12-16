@@ -32,6 +32,10 @@ type BankTransactionService interface {
 	// MarkSuggestionFailed classifies the pending, unclassified lines of a statement file as suggestion_failed, with
 	// no suggestion, when suggesting for them failed: a person matches them from Needs review.
 	MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error
+	// RetryMatching returns a statement file's suggestion_failed lines to matching and runs it for them again. It
+	// says how many lines it reset: none while a retry's run is still matching them. A file with nothing to retry is
+	// refused.
+	RetryMatching(ctx context.Context, fileSHA256 string) (int, error)
 	// Confirm pays split's invoices from a pending line for customerID and confirms the line. Confirmed is final.
 	Confirm(ctx context.Context, id, customerID string, split []bankline.Line) (*bankline.BankTransaction, error)
 	// Ignore sets a pending line aside for reason.

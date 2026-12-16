@@ -72,6 +72,10 @@ func (s *bankTransactionService) classify(ctx context.Context, lineIDs []string)
 	return nil
 }
 
+func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 string) (int, error) {
+	return 0, nil
+}
+
 func (s *bankTransactionService) MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error {
 	lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
 		QueryFilter:            types.NewNoLimitQueryFilter(),
