@@ -163,11 +163,14 @@ func (c CustomerPortalPlanChange) Validate() error {
 			Mark(ierr.ErrValidation)
 	}
 
+	offered := lo.Keyify(planIDs)
 	for _, exception := range c.Exceptions {
 		if err := exception.Rule.Validate(); err != nil {
 			return err
 		}
-		if !lo.Contains(planIDs, exception.FromPlanID) || !lo.Contains(planIDs, exception.ToPlanID) {
+		_, fromOffered := offered[exception.FromPlanID]
+		_, toOffered := offered[exception.ToPlanID]
+		if !fromOffered || !toOffered {
 			return ierr.NewError("plan_change exception names a plan that is not on offer").
 				WithHint("Add both plans of an exception to the plans on offer").
 				WithReportableDetails(map[string]any{
