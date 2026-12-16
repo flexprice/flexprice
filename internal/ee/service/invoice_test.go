@@ -4542,7 +4542,7 @@ func (s *InvoiceServiceSuite) TestInvoiceReportingUnits() {
 	svc := s.service.(*invoiceService)
 	svc.applyReportingUnits(ctx, inv)
 	s.Equal("25 GB", line.QuantityDisplay)
-	s.Equal("0.000000001 GB", reportingQuantity(f, decimal.NewFromInt(1)))
+	s.Equal("0.000000001 GB", invoiceMeterFeatures{f}.reportingQuantity(decimal.NewFromInt(1)))
 	s.Equal("25000000000", line.Quantity.String())
 	s.Equal("50", line.Amount.String())
 	s.Empty(fixed.QuantityDisplay)
@@ -4562,7 +4562,7 @@ func (s *InvoiceServiceSuite) TestGroupedReportingUsesOriginalPrecision() {
 	analytics := &dto.GetUsageAnalyticsResponse{Items: []dto.UsageAnalyticItem{{
 		FeatureID: f.ID, TotalUsage: decimal.RequireFromString("0.123"), ReportingUnit: f.ReportingUnit,
 	}}}
-	groups, err := svc.mapFlexibleAnalyticsToLineItems(s.GetContext(), analytics, map[string]*feature.Feature{"line": f}, map[string]*dto.InvoiceLineItemResponse{"line": line}, false)
+	groups, err := svc.mapFlexibleAnalyticsToLineItems(s.GetContext(), analytics, map[string]invoiceMeterFeatures{"line": {f}}, map[string]*dto.InvoiceLineItemResponse{"line": line}, false)
 	s.Require().NoError(err)
 	s.Require().Len(groups["line"], 1)
 	s.Equal("123 ms", groups["line"][0].UsageDisplay)
@@ -4619,20 +4619,25 @@ func (s *InvoiceServiceSuite) TestSharedMeterReportingWithWarmCache() {
 
 func (s *InvoiceServiceSuite) TestSharedMeterBreakdownPreservesRuntimeAmount() {
 	unit := testutil.NewReportingUnit("GB", "GB", "1000000000")
-	features := []*feature.Feature{
-		{ID: "newer", MeterID: "bytes", ReportingUnit: unit},
-		{ID: "older", MeterID: "bytes", ReportingUnit: unit},
+	ctx := s.GetContext()
+	svc := s.service.(*invoiceService)
+	for i, id := range []string{"older", "newer"} {
+		base := types.GetDefaultBaseModel(ctx)
+		base.CreatedAt = time.Unix(int64(i), 0).UTC()
+		s.Require().NoError(svc.FeatureRepo.Create(ctx, &feature.Feature{
+			ID: id, MeterID: "bytes", ReportingUnit: unit, BaseModel: base,
+		}))
 	}
-	byMeter := invoiceFeaturesByMeter(features)
+	byMeter, err := svc.invoiceFeaturesByMeter(ctx, []string{"bytes"})
+	s.Require().NoError(err)
 	s.Require().Contains(byMeter, "bytes")
 	line := &dto.InvoiceLineItemResponse{QuantityDisplay: "stale"}
 	analytics := &dto.GetUsageAnalyticsResponse{Items: []dto.UsageAnalyticItem{
 		{FeatureID: "newer", TotalUsage: decimal.NewFromInt(999), TotalCost: decimal.NewFromInt(999)},
 		{FeatureID: "older", TotalUsage: decimal.NewFromInt(25000000000), TotalCost: decimal.NewFromInt(50)},
 	}}
-	svc := s.service.(*invoiceService)
-	groups, err := svc.mapFlexibleAnalyticsToLineItems(s.GetContext(), analytics,
-		map[string]*feature.Feature{"line": byMeter["bytes"]}, map[string]*dto.InvoiceLineItemResponse{"line": line}, true)
+	groups, err := svc.mapFlexibleAnalyticsToLineItems(ctx, analytics,
+		map[string]invoiceMeterFeatures{"line": byMeter["bytes"]}, map[string]*dto.InvoiceLineItemResponse{"line": line}, true)
 	s.Require().NoError(err)
 	s.Require().Len(groups["line"], 1)
 	s.Equal("25000000000.00", lo.FromPtr(groups["line"][0].Usage))
