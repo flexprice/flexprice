@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -99,4 +100,65 @@ func TestCommitmentEnums_Validate(t *testing.T) {
 	require.Error(t, CommitmentCollectionMethod("x").Validate())
 	require.NoError(t, CommitmentTerminationBillRemaining.Validate())
 	require.Error(t, CommitmentEarlyTermination("refund").Validate())
+}
+
+func TestActiveWindows_CoveredMinutes(t *testing.T) {
+	window := func(sh, sm, eh, em int) ActiveWindow {
+		return ActiveWindow{
+			Start: Bucket{Hour: sh, Minute: sm},
+			End:   Bucket{Hour: eh, Minute: em},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		windows ActiveWindows
+		want    int
+	}{
+		{"empty means full day", nil, 1440},
+		{"8h daytime window", ActiveWindows{window(9, 0, 17, 0)}, 480},
+		{"8h midnight wrap", ActiveWindows{window(22, 0, 6, 0)}, 480},
+		{"full day explicit", ActiveWindows{window(0, 0, 24, 0)}, 1440},
+		{"disjoint ranges", ActiveWindows{window(9, 0, 12, 0), window(14, 0, 18, 0)}, 420},
+		{"half hour window", ActiveWindows{window(9, 0, 9, 30)}, 30},
+		{"invalid entry skipped", ActiveWindows{window(9, 0, 9, 0), window(10, 0, 12, 0)}, 120},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, tc.windows.CoveredMinutes())
+		})
+	}
+}
+
+func TestWindowSize_WindowsPerYear(t *testing.T) {
+	eightHours := ActiveWindows{{Start: Bucket{Hour: 9}, End: Bucket{Hour: 17}}}
+	midnightWrapEightHours := ActiveWindows{{Start: Bucket{Hour: 22}, End: Bucket{Hour: 6}}}
+
+	tests := []struct {
+		name   string
+		size   WindowSize
+		active ActiveWindows
+		want   string
+	}{
+		{"hour 8h/day (ERD example)", WindowSizeHour, eightHours, "2920"},
+		{"hour 8h/day midnight wrap", WindowSizeHour, midnightWrapEightHours, "2920"},
+		{"hour all day", WindowSizeHour, nil, "8760"},
+		{"minute all day", WindowSizeMinute, nil, "525600"},
+		{"15min 8h/day", WindowSize15Min, eightHours, "11680"},
+		{"30min 8h/day", WindowSize30Min, eightHours, "5840"},
+		{"3hour all day", WindowSize3Hour, nil, "2920"},
+		{"6hour all day", WindowSize6Hour, nil, "1460"},
+		{"12hour all day", WindowSize12Hour, nil, "730"},
+		{"day ignores active windows", WindowSizeDay, eightHours, "365"},
+		{"week ignores active windows", WindowSizeWeek, eightHours, "52"},
+		{"month ignores active windows", WindowSizeMonth, eightHours, "12"},
+		{"empty returns zero", WindowSize(""), nil, "0"},
+		{"unknown returns zero", WindowSize("QUARTER"), nil, "0"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.size.WindowsPerYear(tc.active)
+			require.True(t, got.Equal(decimal.RequireFromString(tc.want)), "got %s, want %s", got, tc.want)
+		})
+	}
 }
