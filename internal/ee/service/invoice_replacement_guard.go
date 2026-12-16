@@ -12,7 +12,9 @@ import (
 // or credited: the void would return that value to the customer's wallet while the
 // replacement asks for it again. Paid invoices are corrected with a credit note.
 func rejectFundedInvoiceReplacement(inv *invoice.Invoice) error {
-	if !inv.AmountPaid.IsPositive() && !inv.PaymentStatus.RecordsCollectedMoney() {
+	// Finalize marks a zero-total invoice SUCCEEDED without collecting anything.
+	collected := inv.PaymentStatus.RecordsCollectedMoney() && !inv.Total.IsZero()
+	if !inv.AmountPaid.IsPositive() && !collected {
 		return nil
 	}
 	return ierr.NewError("invoice has payments recorded and cannot be replaced").
