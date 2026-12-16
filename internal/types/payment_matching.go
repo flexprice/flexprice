@@ -25,7 +25,7 @@ func (c MatchClassification) Validate() error {
 		MatchClassificationOverpayment, MatchClassificationLikelyMatch, MatchClassificationAmbiguousMatch,
 		MatchClassificationUnknownCustomer, MatchClassificationCustomerUnclear, MatchClassificationNoMatchingInvoice,
 		MatchClassificationDoublePayment, MatchClassificationCurrencyMismatch,
-		MatchClassificationNotCustomerPayment,
+		MatchClassificationNotCustomerPayment, MatchClassificationSuggestionFailed,
 	})
 }
 

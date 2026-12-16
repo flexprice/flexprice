@@ -73,6 +73,33 @@ func (s *bankTransactionService) classify(ctx context.Context, lineIDs []string)
 }
 
 func (s *bankTransactionService) MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error {
+	lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
+		QueryFilter:            types.NewNoLimitQueryFilter(),
+		FileSHA256:             []string{fileSHA256},
+		ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
+		Unclassified:           true,
+	})
+	if err != nil {
+		return err
+	}
+	now := clock.Now()
+	for _, line := range lines {
+		err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+			current, err := s.BankTransactionRepo.GetForUpdate(ctx, line.ID)
+			if err != nil {
+				return err
+			}
+			// A line classified or decided since it was listed keeps what it has.
+			if !current.IsPending() || current.ClassifiedAt != nil {
+				return nil
+			}
+			return s.BankTransactionRepo.Update(ctx, bankline.NewBuilder(current).Classify(types.MatchClassificationSuggestionFailed, now).Build())
+		})
+		if err != nil {
+			return err
+		}
+	}
+	s.Logger.Info(ctx, "bank lines left for a person after suggestions failed", "file_sha256", fileSHA256, "lines", len(lines))
 	return nil
 }
 
