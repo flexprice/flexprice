@@ -95,9 +95,10 @@ func validateInheritedOwnership(windows []events.InheritedUsageWindow, start, en
 		if !from.Before(minTime(end, window.End)) {
 			continue
 		}
-		if window.LatestCustomerUpdate.After(from) {
+		// Only published customers have exclusive use of their external ID.
+		if window.HasUnpublishedCustomer || window.LatestCustomerUpdate.After(from) {
 			return ierr.NewError("uncertain historical ownership of inherited usage").
-				WithHint("A child customer changed after the usage period began. Cannot verify historical external ID ownership.").
+				WithHint("Cannot verify inherited usage for a child that was archived or changed after the usage period began.").
 				Mark(ierr.ErrInvalidOperation)
 		}
 	}
@@ -211,6 +212,7 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 		for _, term := range periods {
 			window := byTerm[term]
 			window.TimeRange = term
+			window.HasUnpublishedCustomer = window.HasUnpublishedCustomer || ref.Status != types.StatusPublished
 			window.LatestCustomerUpdate = maxTime(window.LatestCustomerUpdate, ref.UpdatedAt)
 			window.ExternalCustomerIDs = append(window.ExternalCustomerIDs, ref.ExternalID)
 			byTerm[term] = window

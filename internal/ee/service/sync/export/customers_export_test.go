@@ -141,7 +141,7 @@ func TestCustomersExporter_TenantAndEnvScoping(t *testing.T) {
 
 	refs, err := store.ListRefsByFilter(ctx, nil, 0)
 	require.NoError(t, err)
-	require.Equal(t, []customer.Ref{{ID: "mine", ExternalID: "ext-mine", UpdatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}}, refs)
+	require.Equal(t, []customer.Ref{{ID: "mine", ExternalID: "ext-mine", Status: types.StatusPublished, UpdatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}}, refs)
 }
 
 func TestListRefsByFilter_Cap(t *testing.T) {

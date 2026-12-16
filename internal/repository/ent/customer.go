@@ -291,18 +291,19 @@ func (r *customerRepository) ListRefsByFilter(ctx context.Context, filter *types
 		}
 
 		var rows []struct {
-			ID         string    `json:"id"`
-			ExternalID string    `json:"external_id"`
-			UpdatedAt  time.Time `json:"updated_at"`
+			ID         string       `json:"id"`
+			ExternalID string       `json:"external_id"`
+			UpdatedAt  time.Time    `json:"updated_at"`
+			Status     types.Status `json:"status"`
 		}
-		if err := query.Select(customer.FieldID, customer.FieldExternalID, customer.FieldUpdatedAt).Scan(ctx, &rows); err != nil {
+		if err := query.Select(customer.FieldID, customer.FieldExternalID, customer.FieldUpdatedAt, customer.FieldStatus).Scan(ctx, &rows); err != nil {
 			SetSpanError(span, err)
 			return nil, ierr.WithError(err).
 				WithHint("Failed to list customers").
 				Mark(ierr.ErrDatabase)
 		}
 		for _, row := range rows {
-			refs = append(refs, domainCustomer.Ref{ID: row.ID, ExternalID: row.ExternalID, UpdatedAt: row.UpdatedAt.UTC()})
+			refs = append(refs, domainCustomer.Ref{ID: row.ID, ExternalID: row.ExternalID, UpdatedAt: row.UpdatedAt.UTC(), Status: row.Status})
 		}
 		if max > 0 && len(refs) > max {
 			return nil, types.FilteredCustomersCapError(max)

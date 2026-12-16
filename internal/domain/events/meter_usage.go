@@ -35,8 +35,9 @@ type TimeRange struct {
 // InheritedUsageWindow limits child usage to the time it belonged to the parent.
 type InheritedUsageWindow struct {
 	TimeRange
-	LatestCustomerUpdate time.Time
-	ExternalCustomerIDs  []string
+	LatestCustomerUpdate   time.Time
+	HasUnpublishedCustomer bool
+	ExternalCustomerIDs    []string
 }
 
 // MeterUsageQueryParams defines filters for querying the meter_usage table.

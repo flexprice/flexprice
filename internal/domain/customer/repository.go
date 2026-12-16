@@ -12,6 +12,7 @@ type Ref struct {
 	ID         string
 	ExternalID string
 	UpdatedAt  time.Time
+	Status     types.Status
 }
 
 // Repository defines the interface for customer data access
