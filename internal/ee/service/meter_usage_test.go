@@ -5513,6 +5513,87 @@ func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_ChildCustomer_Excludes
 		s.totalUsageForMeter(resp, s.meterAPI.ID))
 }
 
+type changingExportCustomers struct {
+	customer.Repository
+	staleParentID string
+	movedChild    *customer.Customer
+}
+
+func (r changingExportCustomers) List(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
+	rows, err := r.Repository.List(ctx, filter)
+	if !types.ShouldForceWriter(ctx) {
+		for i, c := range rows {
+			if c.ID == r.staleParentID {
+				stale := *c
+				stale.ExternalID = "old-parent"
+				rows[i] = &stale
+			}
+		}
+	}
+	return rows, err
+}
+
+func (r changingExportCustomers) ListRefsByFilter(ctx context.Context, filter *types.CustomerFilter, max int) ([]customer.Ref, error) {
+	refs, err := r.Repository.ListRefsByFilter(ctx, filter, max)
+	if err == nil && r.movedChild != nil && slices.Contains(filter.CustomerIDs, r.movedChild.ID) {
+		err = r.Repository.Update(ctx, r.movedChild)
+	}
+	return refs, err
+}
+
+func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	fx := s.newParentChildScopeFixture("identity")
+	c := s.newCommitment("cmt_identity", types.CommitmentScopePrice, s.priceAPI.ID, "1")
+	c.SubscriptionID, c.CustomerID = fx.parentSub.ID, fx.parentCust.ID
+	s.storeCommitment(c)
+	s.meterUsageRepo.Clear()
+	s.insertMeterUsage(ctx, s.meterAPI.ID, "old-parent", januaryNoon(6), 200)
+	s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(6), 25)
+	for _, tc := range []struct {
+		name     string
+		filtered bool
+	}{
+		{name: "filtered export ignores stale parent ID", filtered: true},
+		{name: "unfiltered export rejects child ID change during read"},
+	} {
+		s.Run(tc.name, func() {
+			req := &dto.ExportRequest{
+				TenantID:   types.GetTenantID(ctx),
+				EnvID:      types.GetEnvironmentID(ctx),
+				StartTime:  s.periodStart,
+				EndTime:    s.periodEnd,
+				EntityType: types.ScheduledTaskEntityTypeUsageAnalytics,
+				JobConfig:  &types.S3JobConfig{},
+			}
+			repo := changingExportCustomers{Repository: stores.CustomerRepo}
+			if tc.filtered {
+				req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{fx.parentCust.ID, fx.childCust.ID}}}
+				repo.staleParentID = fx.parentCust.ID
+			} else {
+				moved := *fx.childCust
+				moved.ExternalID = "new-child"
+				repo.movedChild = &moved
+			}
+			params := s.svc.(*meterUsageService).ServiceParams
+			params.CustomerRepo = repo
+			exporter := export.NewUsageAnalyticsExporter(stores.CustomerRepo, stores.EventRepo, stores.SubscriptionLineItemRepo, stores.CommitmentRepo, NewMeterUsageService(params), s.GetLogger())
+			data, count, err := exporter.PrepareData(ctx, req)
+			if !tc.filtered {
+				s.Require().Error(err)
+				s.Empty(data)
+				return
+			}
+			s.Require().NoError(err)
+			s.Require().Equal(1, count)
+			rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+			s.Require().NoError(err)
+			s.Equal("0.75", rows[1][slices.Index(rows[0], "total_cost")])
+		})
+	}
+}
+
 type limitedFamilyCustomers struct {
 	customer.Repository
 	limit int
