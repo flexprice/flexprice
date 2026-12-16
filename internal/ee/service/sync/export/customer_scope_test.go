@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -353,6 +354,46 @@ func TestUsageAnalyticsExporter_CustomerBatches(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, exportBatchSize+1, n)
 	})
+}
+
+func TestUsageAnalyticsExporter_ChangedCustomerIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		restored bool
+	}{
+		{name: "excluded customer takes selected child's external ID"},
+		{name: "selected child regains external ID before publication", restored: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newUsageAnalyticsTestEnv(t)
+			parent := env.addCustomer(t, "parent", "ext-parent", "Parent", nil)
+			child := env.addCustomer(t, "child", "ext-child", "Child", nil)
+			env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{parent.ID, child.ID}}}
+			env.addCommitment(t, &commitment.Commitment{
+				ID: "cmt-parent", CustomerID: parent.ID, Binding: true,
+				CollectionMethod: lo.ToPtr(types.CommitmentCollectionPerPeriod),
+				StartDate:        env.req.StartTime, CommitmentStatus: types.CommitmentStatusActive,
+			})
+			env.setAnalytics(parent.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
+			env.analyticsGetter.beforeRead = func() {
+				child.ExternalID = "replacement"
+				child.UpdatedAt = env.now.Add(time.Second)
+				require.NoError(t, env.customerStore.Update(env.ctx, child))
+				other := env.addCustomer(t, "other", "ext-child", "Excluded", nil)
+				if tc.restored {
+					other.ExternalID = "ext-other"
+					require.NoError(t, env.customerStore.Update(env.ctx, other))
+					child.ExternalID = "ext-child"
+					child.UpdatedAt = env.now.Add(2 * time.Second)
+					require.NoError(t, env.customerStore.Update(env.ctx, child))
+				}
+			}
+			data, count, err := env.exporter.PrepareData(env.ctx, env.req)
+			require.ErrorIs(t, err, ierr.ErrInvalidOperation)
+			require.Nil(t, data)
+			require.Zero(t, count)
+		})
+	}
 }
 
 func TestUsageAnalyticsExporter_CustomerScope(t *testing.T) {

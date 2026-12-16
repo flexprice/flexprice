@@ -22,8 +22,9 @@ import (
 
 // inMemoryUsageAnalyticsGetter is a test double for UsageAnalyticsGetter.
 type inMemoryUsageAnalyticsGetter struct {
-	responses map[string]*dto.GetUsageAnalyticsResponse
-	requests  []*events.MeterUsageDetailedAnalyticsParams
+	beforeRead func()
+	responses  map[string]*dto.GetUsageAnalyticsResponse
+	requests   []*events.MeterUsageDetailedAnalyticsParams
 }
 
 func newInMemoryUsageAnalyticsGetter() *inMemoryUsageAnalyticsGetter {
@@ -35,6 +36,9 @@ func (m *inMemoryUsageAnalyticsGetter) set(externalCustomerID string, resp *dto.
 }
 
 func (m *inMemoryUsageAnalyticsGetter) GetDetailedAnalytics(_ context.Context, req *events.MeterUsageDetailedAnalyticsParams) (*dto.GetUsageAnalyticsResponse, error) {
+	if m.beforeRead != nil {
+		m.beforeRead()
+	}
 	m.requests = append(m.requests, req)
 	if resp, ok := m.responses[req.ExternalCustomerID]; ok {
 		return resp, nil
