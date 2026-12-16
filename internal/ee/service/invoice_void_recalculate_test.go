@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -980,6 +982,44 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_AutoVoidsNonVoidedI
 			s.Equal(types.InvoiceStatusVoided, original.InvoiceStatus)
 			s.NotNil(original.RecalculatedInvoiceID)
 			s.Equal(newInv.ID, *original.RecalculatedInvoiceID)
+		})
+	}
+}
+
+// TestRecalculateInvoice_RejectsPaidInvoice verifies that recalculation refuses an invoice
+// with money recorded against it, leaving it finalized and crediting no wallet.
+func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_RejectsPaidInvoice() {
+	tests := []struct {
+		name          string
+		amountPaid    decimal.Decimal
+		paymentStatus types.PaymentStatus
+	}{
+		{name: "partial payment still pending", amountPaid: decimal.NewFromInt(2), paymentStatus: types.PaymentStatusPending},
+		{name: "succeeded", amountPaid: decimal.NewFromInt(100), paymentStatus: types.PaymentStatusSucceeded},
+		{name: "overpaid", amountPaid: decimal.NewFromInt(120), paymentStatus: types.PaymentStatusOverpaid},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.BaseServiceTestSuite.ClearStores()
+			s.setupTestData()
+
+			inv := s.buildFinalizedInvoice("inv_paid_recalc", tt.amountPaid, decimal.Zero, tt.paymentStatus)
+
+			_, err := s.service.RecalculateInvoice(s.GetContext(), inv.ID)
+			s.Require().Error(err)
+			s.True(ierr.IsInvalidOperation(err), "want invalid operation, got %v", err)
+
+			original, err := s.invoiceRepo.Get(s.GetContext(), inv.ID)
+			s.Require().NoError(err)
+			s.Equal(types.InvoiceStatusFinalized, original.InvoiceStatus)
+			s.Equal(tt.paymentStatus, original.PaymentStatus)
+			s.True(original.RefundedAmount.IsZero())
+			s.Nil(original.RecalculatedInvoiceID)
+
+			wallets, err := s.walletRepo.GetWalletsByCustomerID(s.GetContext(), s.testData.customer.ID)
+			s.Require().NoError(err)
+			s.Empty(wallets)
 		})
 	}
 }
