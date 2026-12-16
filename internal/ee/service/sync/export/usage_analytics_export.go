@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -28,6 +29,7 @@ type UsageAnalyticsGetter interface {
 type UsageAnalyticsExporter struct {
 	customerRepo         customer.Repository
 	eventRepo            events.Repository
+	commitmentRepo       commitment.Repository
 	lineItemRepo         subscription.LineItemRepository
 	usageAnalyticsGetter UsageAnalyticsGetter
 	logger               *logger.Logger
@@ -39,6 +41,7 @@ func NewUsageAnalyticsExporter(
 	customerRepo customer.Repository,
 	eventRepo events.Repository,
 	lineItemRepo subscription.LineItemRepository,
+	commitmentRepo commitment.Repository,
 	usageAnalyticsGetter UsageAnalyticsGetter,
 	logger *logger.Logger,
 ) *UsageAnalyticsExporter {
@@ -46,6 +49,7 @@ func NewUsageAnalyticsExporter(
 		customerRepo:         customerRepo,
 		eventRepo:            eventRepo,
 		lineItemRepo:         lineItemRepo,
+		commitmentRepo:       commitmentRepo,
 		usageAnalyticsGetter: usageAnalyticsGetter,
 		logger:               logger,
 		scope:                newCustomerScope(customerRepo, types.MaxExportFilteredCustomers),
@@ -273,7 +277,7 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 }
 
 // resolveExportCustomers returns the union of customers that had events in the export window
-// and customers with published commitment true-up subscription line items.
+// and customers who may owe a line-item or first-class commitment true-up.
 func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, startTime, endTime time.Time, scope *types.CustomerFilter) ([]*customer.Customer, error) {
 	newFilter := types.NewCustomerFilter
 	if scope != nil {
@@ -285,10 +289,16 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, sta
 		return nil, err
 	}
 
-	trueUpCustomerIDs, err := e.lineItemRepo.GetDistinctCustomerIDsWithCommitmentTrueUp(ctx)
+	lineItemCustomerIDs, err := e.lineItemRepo.GetDistinctCustomerIDsWithCommitmentTrueUp(ctx)
 	if err != nil {
 		return nil, err
 	}
+
+	commitmentCustomerIDs, err := e.commitmentRepo.ListTrueUpCustomerIDs(ctx, startTime, endTime)
+	if err != nil {
+		return nil, err
+	}
+	trueUpCustomerIDs := lo.Union(lineItemCustomerIDs, commitmentCustomerIDs)
 
 	var customers []*customer.Customer
 

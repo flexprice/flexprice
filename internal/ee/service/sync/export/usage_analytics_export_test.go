@@ -75,7 +75,7 @@ func newUsageAnalyticsTestEnv(t *testing.T) *usageAnalyticsTestEnv {
 	log := logger.NewNoopLogger()
 
 	commitmentStore := testutil.NewInMemoryCommitmentStore()
-	exporter := NewUsageAnalyticsExporter(customerStore, eventRepo, lineItemStore, analyticsGetter, log)
+	exporter := NewUsageAnalyticsExporter(customerStore, eventRepo, lineItemStore, commitmentStore, analyticsGetter, log)
 
 	now := time.Now().UTC()
 	req := &dto.ExportRequest{
@@ -516,6 +516,62 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 
 			if tc.assertRow != nil {
 				tc.assertRow(t, headers, rows, env)
+			}
+		})
+	}
+}
+
+func TestUsageAnalyticsExporter_CommitmentWindow(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 0, 1)
+	before := start.Add(-time.Hour)
+	during := start.Add(time.Hour)
+	perPeriod := types.CommitmentCollectionPerPeriod
+	billingTerms := types.CommitmentCollectionBillingTerms
+
+	tests := []struct {
+		name       string
+		from       time.Time
+		until      *time.Time
+		terminated *time.Time
+		method     *types.CommitmentCollectionMethod
+		want       bool
+	}{
+		{name: "ended at start", from: before, until: &start, method: &perPeriod},
+		{name: "starts at end", from: end, method: &perPeriod},
+		{name: "terminated at start", from: before, terminated: &start, method: &perPeriod},
+		{name: "terminated before taking effect", from: during, terminated: &during, method: &perPeriod},
+		{name: "terminated during window", from: before, terminated: &during, method: &perPeriod, want: true},
+		{name: "nonbinding", from: before},
+		{name: "billing terms", from: before, method: &billingTerms},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newUsageAnalyticsTestEnv(t)
+			c := e.addCustomer(t, "cust-1", "ext-1", "Idle", nil)
+			status := types.CommitmentStatusActive
+			if tc.terminated != nil {
+				status = types.CommitmentStatusTerminated
+			}
+			e.addCommitment(t, &commitment.Commitment{
+				ID:               "cmt-1",
+				CustomerID:       c.ID,
+				SubscriptionID:   "sub-1",
+				Binding:          tc.method != nil,
+				CollectionMethod: tc.method,
+				StartDate:        tc.from,
+				EndDate:          tc.until,
+				TerminatedAt:     tc.terminated,
+				CommitmentStatus: status,
+			})
+
+			customers, err := e.exporter.resolveExportCustomers(e.ctx, start, end, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(customers) > 0) != tc.want {
+				t.Errorf("got %d customers, want inclusion = %t", len(customers), tc.want)
 			}
 		})
 	}

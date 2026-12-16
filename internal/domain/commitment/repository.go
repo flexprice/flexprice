@@ -2,6 +2,7 @@ package commitment
 
 import (
 	"context"
+	"time"
 )
 
 // Repository is the storage surface for commitments.
@@ -13,5 +14,7 @@ type Repository interface {
 	// Delete archives the commitment, which frees its idempotency key.
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, filter *Filter) ([]*Commitment, error)
+	// ListTrueUpCustomerIDs returns distinct customers with binding per-period commitments overlapping [start, end).
+	ListTrueUpCustomerIDs(ctx context.Context, start, end time.Time) ([]string, error)
 	Count(ctx context.Context, filter *Filter) (int, error)
 }
