@@ -317,7 +317,7 @@ func (s *workflowRunService) markFailedWorkflowClosed(ctx context.Context, run *
 		failed := *run
 		failed.RunStatus = types.WorkflowRunStatusFailed
 		if err := s.publishRunEvent(ctx, &failed); err != nil {
-			return run, err
+			s.Logger.Error(ctx, "failed to publish closed workflow run event", "error", err, "workflow_run_id", run.ID)
 		}
 	}
 
@@ -340,7 +340,7 @@ func (s *workflowRunService) GetRun(ctx context.Context, id string) (*dto.Workfl
 	if !run.RunStatus.IsFinal() && s.workflowClosed(ctx, run) {
 		updated, err := s.markFailedWorkflowClosed(ctx, run)
 		if err != nil {
-			s.Logger.Error(ctx, "failed to fail a closed workflow run", "error", err, "workflow_run_id", run.ID)
+			return nil, err
 		}
 		run = updated
 	}

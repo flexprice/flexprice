@@ -494,8 +494,8 @@ func NewRouter(
 		workflowRuns := v1Private.Group("/workflows/runs")
 		{
 			workflowRuns.POST("", middleware.BodyLimitMiddleware(64<<10), write(types.EntityWorkflowRun, types.ActionWrite), handlers.WorkflowRun.CreateWorkflowRun)
-			workflowRuns.GET("", observe(types.EntityWorkflowRun), handlers.WorkflowRun.ListWorkflowRuns)
-			workflowRuns.GET("/:id", observe(types.EntityWorkflowRun), handlers.WorkflowRun.GetWorkflowRun)
+			workflowRuns.GET("", read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.ListWorkflowRuns)
+			workflowRuns.GET("/:id", read(types.EntityWorkflowRun, types.ActionRead), handlers.WorkflowRun.GetWorkflowRun)
 		}
 
 		subscription := v1Private.Group("/subscriptions")
