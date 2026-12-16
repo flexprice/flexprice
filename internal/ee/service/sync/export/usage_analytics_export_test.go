@@ -537,36 +537,37 @@ func TestUsageAnalyticsExporter_AnalyticsFailure(t *testing.T) {
 		name     string
 		failID   string
 		filtered bool
+		wantIDs  []string
 	}{
-		{name: "missing v2 true-up prevents partial CSV", failID: "committed"},
-		{name: "filtered v2 true-up fails the export", failID: "committed", filtered: true},
-		{name: "ordinary usage failure still exports the commitment", failID: "usage"},
+		{name: "v2 timeout keeps other rows", failID: "v2", wantIDs: []string{"v1", "usage"}},
+		{name: "v1 timeout keeps other rows", failID: "v1", wantIDs: []string{"v2", "usage"}},
+		{name: "usage timeout keeps both commitments", failID: "usage", wantIDs: []string{"v1", "v2"}},
+		{name: "only selected customer times out leaving headers", failID: "v2", filtered: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := newUsageAnalyticsTestEnv(t)
-			usage := env.addCustomer(t, "usage", "ext-usage", "Usage", nil)
-			env.addEvent(t, usage.ExternalID, env.req.StartTime.Add(time.Minute))
-			env.setAnalytics(usage.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "api"}})
-			owner := env.addCustomer(t, "committed", "ext-committed", "Committed", nil)
-			env.addPerPeriodCommitment(t, owner.ID)
-			env.setAnalytics(owner.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "gpu"}})
+			for _, id := range []string{"usage", "v1", "v2"} {
+				c := env.addCustomer(t, id, "ext-"+id, id, nil)
+				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "api"}})
+			}
+			env.addEvent(t, "ext-usage", env.req.StartTime.Add(time.Minute))
+			env.addCommitmentTrueUpLineItem(t, "v1")
+			env.addPerPeriodCommitment(t, "v2")
 			env.analyticsGetter.failures = map[string]error{tc.failID: context.DeadlineExceeded}
 			if tc.filtered {
-				env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{owner.ID}}}
+				env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{tc.failID}}}
 			}
 
 			data, count, err := env.exporter.PrepareData(env.ctx, env.req)
-			if tc.failID == owner.ID {
-				require.ErrorIs(t, err, context.DeadlineExceeded)
-				require.Empty(t, data)
-				require.Zero(t, count)
-				return
-			}
-
 			require.NoError(t, err)
-			require.Equal(t, 1, count)
+			require.Equal(t, len(tc.wantIDs), count)
 			header, rows := parseCSVOutput(t, data)
-			require.Equal(t, owner.ID, colVal(t, header, rows[0], "customer_id"))
+			require.Contains(t, header, "customer_id")
+			var ids []string
+			for _, row := range rows {
+				ids = append(ids, colVal(t, header, row, "customer_id"))
+			}
+			require.ElementsMatch(t, tc.wantIDs, ids)
 		})
 	}
 }
