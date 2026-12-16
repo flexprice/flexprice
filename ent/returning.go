@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
+	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/auth"
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
@@ -600,6 +601,67 @@ func scanReturningAnalyticsView(rows *sql.Rows) ([]*AnalyticsView, error) {
 	var out []*AnalyticsView
 	for rows.Next() {
 		node := &AnalyticsView{}
+		values, err := node.scanValues(cols)
+		if err != nil {
+			return nil, err
+		}
+		if err := rows.Scan(values...); err != nil {
+			return nil, err
+		}
+		if err := node.assignValues(cols, values); err != nil {
+			return nil, err
+		}
+		out = append(out, node)
+	}
+	return out, rows.Err()
+}
+
+// SaveReturning is like Save but returns the updated rows. Hooks receive []*ArrFact.
+func (_u *ArrFactUpdate) SaveReturning(ctx context.Context) ([]*ArrFact, error) {
+	return withHooks(ctx, _u.sqlSaveReturning, _u.mutation, _u.hooks)
+}
+
+func (_u *ArrFactUpdate) sqlSaveReturning(ctx context.Context) ([]*ArrFact, error) {
+	var out []*ArrFact
+	c := *_u
+	c.driver = newReturning(_u.driver, "UPDATE", arrfact.Table, arrfact.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningArrFact(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlSave(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ExecReturning is like Exec but returns the deleted rows. Hooks receive []*ArrFact.
+func (_d *ArrFactDelete) ExecReturning(ctx context.Context) ([]*ArrFact, error) {
+	return withHooks(ctx, _d.sqlExecReturning, _d.mutation, _d.hooks)
+}
+
+func (_d *ArrFactDelete) sqlExecReturning(ctx context.Context) ([]*ArrFact, error) {
+	var out []*ArrFact
+	c := *_d
+	c.driver = newReturning(_d.driver, "DELETE FROM", arrfact.Table, arrfact.Columns, func(rows *sql.Rows) (int, error) {
+		var err error
+		out, err = scanReturningArrFact(rows)
+		return len(out), err
+	})
+	if _, err := c.sqlExec(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func scanReturningArrFact(rows *sql.Rows) ([]*ArrFact, error) {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	var out []*ArrFact
+	for rows.Next() {
+		node := &ArrFact{}
 		values, err := node.scanValues(cols)
 		if err != nil {
 			return nil, err

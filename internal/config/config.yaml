@@ -782,6 +782,8 @@ feature_configs:
     enabled: false
   transactions:
     enabled: false
+  arr:
+    enabled: false
 
 onboarding:
   default_tenant_name: "Flexprice"

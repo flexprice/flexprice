@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/addon"
@@ -23,6 +25,7 @@ type CreditGrantCreate struct {
 	config
 	mutation *CreditGrantMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -518,6 +521,7 @@ func (_c *CreditGrantCreate) createSpec() (*CreditGrant, *sqlgraph.CreateSpec) {
 		_node = &CreditGrant{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(creditgrant.Table, sqlgraph.NewFieldSpec(creditgrant.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -668,11 +672,533 @@ func (_c *CreditGrantCreate) createSpec() (*CreditGrant, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CreditGrant.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CreditGrantUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CreditGrantCreate) OnConflict(opts ...sql.ConflictOption) *CreditGrantUpsertOne {
+	_c.conflict = opts
+	return &CreditGrantUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CreditGrant.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CreditGrantCreate) OnConflictColumns(columns ...string) *CreditGrantUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CreditGrantUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CreditGrantUpsertOne is the builder for "upsert"-ing
+	//  one CreditGrant node.
+	CreditGrantUpsertOne struct {
+		create *CreditGrantCreate
+	}
+
+	// CreditGrantUpsert is the "OnConflict" setter.
+	CreditGrantUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CreditGrantUpsert) SetStatus(v string) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateStatus() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditGrantUpsert) SetUpdatedAt(v time.Time) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateUpdatedAt() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditGrantUpsert) SetUpdatedBy(v string) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateUpdatedBy() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditGrantUpsert) ClearUpdatedBy() *CreditGrantUpsert {
+	u.SetNull(creditgrant.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *CreditGrantUpsert) SetName(v string) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateName() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldName)
+	return u
+}
+
+// SetScope sets the "scope" field.
+func (u *CreditGrantUpsert) SetScope(v types.CreditGrantScope) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldScope, v)
+	return u
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateScope() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldScope)
+	return u
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *CreditGrantUpsert) SetPlanID(v string) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldPlanID, v)
+	return u
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdatePlanID() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldPlanID)
+	return u
+}
+
+// ClearPlanID clears the value of the "plan_id" field.
+func (u *CreditGrantUpsert) ClearPlanID() *CreditGrantUpsert {
+	u.SetNull(creditgrant.FieldPlanID)
+	return u
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *CreditGrantUpsert) SetSubscriptionID(v string) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldSubscriptionID, v)
+	return u
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateSubscriptionID() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldSubscriptionID)
+	return u
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *CreditGrantUpsert) ClearSubscriptionID() *CreditGrantUpsert {
+	u.SetNull(creditgrant.FieldSubscriptionID)
+	return u
+}
+
+// SetAddonID sets the "addon_id" field.
+func (u *CreditGrantUpsert) SetAddonID(v string) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldAddonID, v)
+	return u
+}
+
+// UpdateAddonID sets the "addon_id" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateAddonID() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldAddonID)
+	return u
+}
+
+// ClearAddonID clears the value of the "addon_id" field.
+func (u *CreditGrantUpsert) ClearAddonID() *CreditGrantUpsert {
+	u.SetNull(creditgrant.FieldAddonID)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditGrantUpsert) SetMetadata(v map[string]string) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateMetadata() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditGrantUpsert) ClearMetadata() *CreditGrantUpsert {
+	u.SetNull(creditgrant.FieldMetadata)
+	return u
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *CreditGrantUpsert) SetEndDate(v time.Time) *CreditGrantUpsert {
+	u.Set(creditgrant.FieldEndDate, v)
+	return u
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *CreditGrantUpsert) UpdateEndDate() *CreditGrantUpsert {
+	u.SetExcluded(creditgrant.FieldEndDate)
+	return u
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *CreditGrantUpsert) ClearEndDate() *CreditGrantUpsert {
+	u.SetNull(creditgrant.FieldEndDate)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.CreditGrant.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(creditgrant.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CreditGrantUpsertOne) UpdateNewValues() *CreditGrantUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(creditgrant.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(creditgrant.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(creditgrant.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(creditgrant.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(creditgrant.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.Credits(); exists {
+			s.SetIgnore(creditgrant.FieldCredits)
+		}
+		if _, exists := u.create.mutation.ConversionRate(); exists {
+			s.SetIgnore(creditgrant.FieldConversionRate)
+		}
+		if _, exists := u.create.mutation.TopupConversionRate(); exists {
+			s.SetIgnore(creditgrant.FieldTopupConversionRate)
+		}
+		if _, exists := u.create.mutation.Cadence(); exists {
+			s.SetIgnore(creditgrant.FieldCadence)
+		}
+		if _, exists := u.create.mutation.Period(); exists {
+			s.SetIgnore(creditgrant.FieldPeriod)
+		}
+		if _, exists := u.create.mutation.PeriodCount(); exists {
+			s.SetIgnore(creditgrant.FieldPeriodCount)
+		}
+		if _, exists := u.create.mutation.ExpirationType(); exists {
+			s.SetIgnore(creditgrant.FieldExpirationType)
+		}
+		if _, exists := u.create.mutation.ExpirationDuration(); exists {
+			s.SetIgnore(creditgrant.FieldExpirationDuration)
+		}
+		if _, exists := u.create.mutation.ExpirationDurationUnit(); exists {
+			s.SetIgnore(creditgrant.FieldExpirationDurationUnit)
+		}
+		if _, exists := u.create.mutation.Priority(); exists {
+			s.SetIgnore(creditgrant.FieldPriority)
+		}
+		if _, exists := u.create.mutation.StartDate(); exists {
+			s.SetIgnore(creditgrant.FieldStartDate)
+		}
+		if _, exists := u.create.mutation.CreditGrantAnchor(); exists {
+			s.SetIgnore(creditgrant.FieldCreditGrantAnchor)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CreditGrant.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CreditGrantUpsertOne) Ignore() *CreditGrantUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CreditGrantUpsertOne) DoNothing() *CreditGrantUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CreditGrantCreate.OnConflict
+// documentation for more info.
+func (u *CreditGrantUpsertOne) Update(set func(*CreditGrantUpsert)) *CreditGrantUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CreditGrantUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CreditGrantUpsertOne) SetStatus(v string) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateStatus() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditGrantUpsertOne) SetUpdatedAt(v time.Time) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateUpdatedAt() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditGrantUpsertOne) SetUpdatedBy(v string) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateUpdatedBy() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditGrantUpsertOne) ClearUpdatedBy() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *CreditGrantUpsertOne) SetName(v string) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateName() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetScope sets the "scope" field.
+func (u *CreditGrantUpsertOne) SetScope(v types.CreditGrantScope) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetScope(v)
+	})
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateScope() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateScope()
+	})
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *CreditGrantUpsertOne) SetPlanID(v string) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetPlanID(v)
+	})
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdatePlanID() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdatePlanID()
+	})
+}
+
+// ClearPlanID clears the value of the "plan_id" field.
+func (u *CreditGrantUpsertOne) ClearPlanID() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearPlanID()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *CreditGrantUpsertOne) SetSubscriptionID(v string) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateSubscriptionID() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *CreditGrantUpsertOne) ClearSubscriptionID() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearSubscriptionID()
+	})
+}
+
+// SetAddonID sets the "addon_id" field.
+func (u *CreditGrantUpsertOne) SetAddonID(v string) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetAddonID(v)
+	})
+}
+
+// UpdateAddonID sets the "addon_id" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateAddonID() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateAddonID()
+	})
+}
+
+// ClearAddonID clears the value of the "addon_id" field.
+func (u *CreditGrantUpsertOne) ClearAddonID() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearAddonID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditGrantUpsertOne) SetMetadata(v map[string]string) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateMetadata() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditGrantUpsertOne) ClearMetadata() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *CreditGrantUpsertOne) SetEndDate(v time.Time) *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *CreditGrantUpsertOne) UpdateEndDate() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *CreditGrantUpsertOne) ClearEndDate() *CreditGrantUpsertOne {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// Exec executes the query.
+func (u *CreditGrantUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CreditGrantCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CreditGrantUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CreditGrantUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CreditGrantUpsertOne.ID is not supported by MySQL driver. Use CreditGrantUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CreditGrantUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CreditGrantCreateBulk is the builder for creating many CreditGrant entities in bulk.
 type CreditGrantCreateBulk struct {
 	config
 	err      error
 	builders []*CreditGrantCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the CreditGrant entities in the database.
@@ -702,6 +1228,7 @@ func (_c *CreditGrantCreateBulk) Save(ctx context.Context) ([]*CreditGrant, erro
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -748,6 +1275,350 @@ func (_c *CreditGrantCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CreditGrantCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CreditGrant.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CreditGrantUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CreditGrantCreateBulk) OnConflict(opts ...sql.ConflictOption) *CreditGrantUpsertBulk {
+	_c.conflict = opts
+	return &CreditGrantUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CreditGrant.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CreditGrantCreateBulk) OnConflictColumns(columns ...string) *CreditGrantUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CreditGrantUpsertBulk{
+		create: _c,
+	}
+}
+
+// CreditGrantUpsertBulk is the builder for "upsert"-ing
+// a bulk of CreditGrant nodes.
+type CreditGrantUpsertBulk struct {
+	create *CreditGrantCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.CreditGrant.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(creditgrant.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CreditGrantUpsertBulk) UpdateNewValues() *CreditGrantUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(creditgrant.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(creditgrant.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(creditgrant.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(creditgrant.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(creditgrant.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.Credits(); exists {
+				s.SetIgnore(creditgrant.FieldCredits)
+			}
+			if _, exists := b.mutation.ConversionRate(); exists {
+				s.SetIgnore(creditgrant.FieldConversionRate)
+			}
+			if _, exists := b.mutation.TopupConversionRate(); exists {
+				s.SetIgnore(creditgrant.FieldTopupConversionRate)
+			}
+			if _, exists := b.mutation.Cadence(); exists {
+				s.SetIgnore(creditgrant.FieldCadence)
+			}
+			if _, exists := b.mutation.Period(); exists {
+				s.SetIgnore(creditgrant.FieldPeriod)
+			}
+			if _, exists := b.mutation.PeriodCount(); exists {
+				s.SetIgnore(creditgrant.FieldPeriodCount)
+			}
+			if _, exists := b.mutation.ExpirationType(); exists {
+				s.SetIgnore(creditgrant.FieldExpirationType)
+			}
+			if _, exists := b.mutation.ExpirationDuration(); exists {
+				s.SetIgnore(creditgrant.FieldExpirationDuration)
+			}
+			if _, exists := b.mutation.ExpirationDurationUnit(); exists {
+				s.SetIgnore(creditgrant.FieldExpirationDurationUnit)
+			}
+			if _, exists := b.mutation.Priority(); exists {
+				s.SetIgnore(creditgrant.FieldPriority)
+			}
+			if _, exists := b.mutation.StartDate(); exists {
+				s.SetIgnore(creditgrant.FieldStartDate)
+			}
+			if _, exists := b.mutation.CreditGrantAnchor(); exists {
+				s.SetIgnore(creditgrant.FieldCreditGrantAnchor)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CreditGrant.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CreditGrantUpsertBulk) Ignore() *CreditGrantUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CreditGrantUpsertBulk) DoNothing() *CreditGrantUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CreditGrantCreateBulk.OnConflict
+// documentation for more info.
+func (u *CreditGrantUpsertBulk) Update(set func(*CreditGrantUpsert)) *CreditGrantUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CreditGrantUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CreditGrantUpsertBulk) SetStatus(v string) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateStatus() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditGrantUpsertBulk) SetUpdatedAt(v time.Time) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateUpdatedAt() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditGrantUpsertBulk) SetUpdatedBy(v string) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateUpdatedBy() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditGrantUpsertBulk) ClearUpdatedBy() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *CreditGrantUpsertBulk) SetName(v string) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateName() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetScope sets the "scope" field.
+func (u *CreditGrantUpsertBulk) SetScope(v types.CreditGrantScope) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetScope(v)
+	})
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateScope() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateScope()
+	})
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *CreditGrantUpsertBulk) SetPlanID(v string) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetPlanID(v)
+	})
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdatePlanID() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdatePlanID()
+	})
+}
+
+// ClearPlanID clears the value of the "plan_id" field.
+func (u *CreditGrantUpsertBulk) ClearPlanID() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearPlanID()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *CreditGrantUpsertBulk) SetSubscriptionID(v string) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateSubscriptionID() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *CreditGrantUpsertBulk) ClearSubscriptionID() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearSubscriptionID()
+	})
+}
+
+// SetAddonID sets the "addon_id" field.
+func (u *CreditGrantUpsertBulk) SetAddonID(v string) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetAddonID(v)
+	})
+}
+
+// UpdateAddonID sets the "addon_id" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateAddonID() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateAddonID()
+	})
+}
+
+// ClearAddonID clears the value of the "addon_id" field.
+func (u *CreditGrantUpsertBulk) ClearAddonID() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearAddonID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditGrantUpsertBulk) SetMetadata(v map[string]string) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateMetadata() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditGrantUpsertBulk) ClearMetadata() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *CreditGrantUpsertBulk) SetEndDate(v time.Time) *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *CreditGrantUpsertBulk) UpdateEndDate() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *CreditGrantUpsertBulk) ClearEndDate() *CreditGrantUpsertBulk {
+	return u.Update(func(s *CreditGrantUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// Exec executes the query.
+func (u *CreditGrantUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CreditGrantCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CreditGrantCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CreditGrantUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

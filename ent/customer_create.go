@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/customer"
@@ -20,6 +22,7 @@ type CustomerCreate struct {
 	config
 	mutation *CustomerMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -465,6 +468,7 @@ func (_c *CustomerCreate) createSpec() (*Customer, *sqlgraph.CreateSpec) {
 		_node = &Customer{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(customer.Table, sqlgraph.NewFieldSpec(customer.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -572,11 +576,913 @@ func (_c *CustomerCreate) createSpec() (*Customer, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Customer.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CustomerUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CustomerCreate) OnConflict(opts ...sql.ConflictOption) *CustomerUpsertOne {
+	_c.conflict = opts
+	return &CustomerUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Customer.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CustomerCreate) OnConflictColumns(columns ...string) *CustomerUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CustomerUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CustomerUpsertOne is the builder for "upsert"-ing
+	//  one Customer node.
+	CustomerUpsertOne struct {
+		create *CustomerCreate
+	}
+
+	// CustomerUpsert is the "OnConflict" setter.
+	CustomerUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CustomerUpsert) SetStatus(v string) *CustomerUpsert {
+	u.Set(customer.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateStatus() *CustomerUpsert {
+	u.SetExcluded(customer.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerUpsert) SetUpdatedAt(v time.Time) *CustomerUpsert {
+	u.Set(customer.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateUpdatedAt() *CustomerUpsert {
+	u.SetExcluded(customer.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerUpsert) SetUpdatedBy(v string) *CustomerUpsert {
+	u.Set(customer.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateUpdatedBy() *CustomerUpsert {
+	u.SetExcluded(customer.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerUpsert) ClearUpdatedBy() *CustomerUpsert {
+	u.SetNull(customer.FieldUpdatedBy)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CustomerUpsert) SetMetadata(v map[string]string) *CustomerUpsert {
+	u.Set(customer.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateMetadata() *CustomerUpsert {
+	u.SetExcluded(customer.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CustomerUpsert) ClearMetadata() *CustomerUpsert {
+	u.SetNull(customer.FieldMetadata)
+	return u
+}
+
+// SetExternalID sets the "external_id" field.
+func (u *CustomerUpsert) SetExternalID(v string) *CustomerUpsert {
+	u.Set(customer.FieldExternalID, v)
+	return u
+}
+
+// UpdateExternalID sets the "external_id" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateExternalID() *CustomerUpsert {
+	u.SetExcluded(customer.FieldExternalID)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *CustomerUpsert) SetName(v string) *CustomerUpsert {
+	u.Set(customer.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateName() *CustomerUpsert {
+	u.SetExcluded(customer.FieldName)
+	return u
+}
+
+// SetEmail sets the "email" field.
+func (u *CustomerUpsert) SetEmail(v string) *CustomerUpsert {
+	u.Set(customer.FieldEmail, v)
+	return u
+}
+
+// UpdateEmail sets the "email" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateEmail() *CustomerUpsert {
+	u.SetExcluded(customer.FieldEmail)
+	return u
+}
+
+// ClearEmail clears the value of the "email" field.
+func (u *CustomerUpsert) ClearEmail() *CustomerUpsert {
+	u.SetNull(customer.FieldEmail)
+	return u
+}
+
+// SetContact sets the "contact" field.
+func (u *CustomerUpsert) SetContact(v string) *CustomerUpsert {
+	u.Set(customer.FieldContact, v)
+	return u
+}
+
+// UpdateContact sets the "contact" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateContact() *CustomerUpsert {
+	u.SetExcluded(customer.FieldContact)
+	return u
+}
+
+// ClearContact clears the value of the "contact" field.
+func (u *CustomerUpsert) ClearContact() *CustomerUpsert {
+	u.SetNull(customer.FieldContact)
+	return u
+}
+
+// SetBillingCurrency sets the "billing_currency" field.
+func (u *CustomerUpsert) SetBillingCurrency(v string) *CustomerUpsert {
+	u.Set(customer.FieldBillingCurrency, v)
+	return u
+}
+
+// UpdateBillingCurrency sets the "billing_currency" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateBillingCurrency() *CustomerUpsert {
+	u.SetExcluded(customer.FieldBillingCurrency)
+	return u
+}
+
+// ClearBillingCurrency clears the value of the "billing_currency" field.
+func (u *CustomerUpsert) ClearBillingCurrency() *CustomerUpsert {
+	u.SetNull(customer.FieldBillingCurrency)
+	return u
+}
+
+// SetAddressLine1 sets the "address_line1" field.
+func (u *CustomerUpsert) SetAddressLine1(v string) *CustomerUpsert {
+	u.Set(customer.FieldAddressLine1, v)
+	return u
+}
+
+// UpdateAddressLine1 sets the "address_line1" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateAddressLine1() *CustomerUpsert {
+	u.SetExcluded(customer.FieldAddressLine1)
+	return u
+}
+
+// ClearAddressLine1 clears the value of the "address_line1" field.
+func (u *CustomerUpsert) ClearAddressLine1() *CustomerUpsert {
+	u.SetNull(customer.FieldAddressLine1)
+	return u
+}
+
+// SetAddressLine2 sets the "address_line2" field.
+func (u *CustomerUpsert) SetAddressLine2(v string) *CustomerUpsert {
+	u.Set(customer.FieldAddressLine2, v)
+	return u
+}
+
+// UpdateAddressLine2 sets the "address_line2" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateAddressLine2() *CustomerUpsert {
+	u.SetExcluded(customer.FieldAddressLine2)
+	return u
+}
+
+// ClearAddressLine2 clears the value of the "address_line2" field.
+func (u *CustomerUpsert) ClearAddressLine2() *CustomerUpsert {
+	u.SetNull(customer.FieldAddressLine2)
+	return u
+}
+
+// SetAddressCity sets the "address_city" field.
+func (u *CustomerUpsert) SetAddressCity(v string) *CustomerUpsert {
+	u.Set(customer.FieldAddressCity, v)
+	return u
+}
+
+// UpdateAddressCity sets the "address_city" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateAddressCity() *CustomerUpsert {
+	u.SetExcluded(customer.FieldAddressCity)
+	return u
+}
+
+// ClearAddressCity clears the value of the "address_city" field.
+func (u *CustomerUpsert) ClearAddressCity() *CustomerUpsert {
+	u.SetNull(customer.FieldAddressCity)
+	return u
+}
+
+// SetAddressState sets the "address_state" field.
+func (u *CustomerUpsert) SetAddressState(v string) *CustomerUpsert {
+	u.Set(customer.FieldAddressState, v)
+	return u
+}
+
+// UpdateAddressState sets the "address_state" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateAddressState() *CustomerUpsert {
+	u.SetExcluded(customer.FieldAddressState)
+	return u
+}
+
+// ClearAddressState clears the value of the "address_state" field.
+func (u *CustomerUpsert) ClearAddressState() *CustomerUpsert {
+	u.SetNull(customer.FieldAddressState)
+	return u
+}
+
+// SetAddressPostalCode sets the "address_postal_code" field.
+func (u *CustomerUpsert) SetAddressPostalCode(v string) *CustomerUpsert {
+	u.Set(customer.FieldAddressPostalCode, v)
+	return u
+}
+
+// UpdateAddressPostalCode sets the "address_postal_code" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateAddressPostalCode() *CustomerUpsert {
+	u.SetExcluded(customer.FieldAddressPostalCode)
+	return u
+}
+
+// ClearAddressPostalCode clears the value of the "address_postal_code" field.
+func (u *CustomerUpsert) ClearAddressPostalCode() *CustomerUpsert {
+	u.SetNull(customer.FieldAddressPostalCode)
+	return u
+}
+
+// SetAddressCountry sets the "address_country" field.
+func (u *CustomerUpsert) SetAddressCountry(v string) *CustomerUpsert {
+	u.Set(customer.FieldAddressCountry, v)
+	return u
+}
+
+// UpdateAddressCountry sets the "address_country" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateAddressCountry() *CustomerUpsert {
+	u.SetExcluded(customer.FieldAddressCountry)
+	return u
+}
+
+// ClearAddressCountry clears the value of the "address_country" field.
+func (u *CustomerUpsert) ClearAddressCountry() *CustomerUpsert {
+	u.SetNull(customer.FieldAddressCountry)
+	return u
+}
+
+// SetTimezone sets the "timezone" field.
+func (u *CustomerUpsert) SetTimezone(v string) *CustomerUpsert {
+	u.Set(customer.FieldTimezone, v)
+	return u
+}
+
+// UpdateTimezone sets the "timezone" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateTimezone() *CustomerUpsert {
+	u.SetExcluded(customer.FieldTimezone)
+	return u
+}
+
+// ClearTimezone clears the value of the "timezone" field.
+func (u *CustomerUpsert) ClearTimezone() *CustomerUpsert {
+	u.SetNull(customer.FieldTimezone)
+	return u
+}
+
+// SetTaxTreatment sets the "tax_treatment" field.
+func (u *CustomerUpsert) SetTaxTreatment(v types.TaxTreatment) *CustomerUpsert {
+	u.Set(customer.FieldTaxTreatment, v)
+	return u
+}
+
+// UpdateTaxTreatment sets the "tax_treatment" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateTaxTreatment() *CustomerUpsert {
+	u.SetExcluded(customer.FieldTaxTreatment)
+	return u
+}
+
+// SetContactPersons sets the "contact_persons" field.
+func (u *CustomerUpsert) SetContactPersons(v []*schema.ContactPerson) *CustomerUpsert {
+	u.Set(customer.FieldContactPersons, v)
+	return u
+}
+
+// UpdateContactPersons sets the "contact_persons" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateContactPersons() *CustomerUpsert {
+	u.SetExcluded(customer.FieldContactPersons)
+	return u
+}
+
+// ClearContactPersons clears the value of the "contact_persons" field.
+func (u *CustomerUpsert) ClearContactPersons() *CustomerUpsert {
+	u.SetNull(customer.FieldContactPersons)
+	return u
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *CustomerUpsert) SetBillingEntityID(v string) *CustomerUpsert {
+	u.Set(customer.FieldBillingEntityID, v)
+	return u
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateBillingEntityID() *CustomerUpsert {
+	u.SetExcluded(customer.FieldBillingEntityID)
+	return u
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *CustomerUpsert) ClearBillingEntityID() *CustomerUpsert {
+	u.SetNull(customer.FieldBillingEntityID)
+	return u
+}
+
+// SetSettings sets the "settings" field.
+func (u *CustomerUpsert) SetSettings(v *types.SettingsOverride) *CustomerUpsert {
+	u.Set(customer.FieldSettings, v)
+	return u
+}
+
+// UpdateSettings sets the "settings" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateSettings() *CustomerUpsert {
+	u.SetExcluded(customer.FieldSettings)
+	return u
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (u *CustomerUpsert) ClearSettings() *CustomerUpsert {
+	u.SetNull(customer.FieldSettings)
+	return u
+}
+
+// SetUsageRollupEligible sets the "usage_rollup_eligible" field.
+func (u *CustomerUpsert) SetUsageRollupEligible(v bool) *CustomerUpsert {
+	u.Set(customer.FieldUsageRollupEligible, v)
+	return u
+}
+
+// UpdateUsageRollupEligible sets the "usage_rollup_eligible" field to the value that was provided on create.
+func (u *CustomerUpsert) UpdateUsageRollupEligible() *CustomerUpsert {
+	u.SetExcluded(customer.FieldUsageRollupEligible)
+	return u
+}
+
+// ClearUsageRollupEligible clears the value of the "usage_rollup_eligible" field.
+func (u *CustomerUpsert) ClearUsageRollupEligible() *CustomerUpsert {
+	u.SetNull(customer.FieldUsageRollupEligible)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Customer.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(customer.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CustomerUpsertOne) UpdateNewValues() *CustomerUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(customer.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(customer.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(customer.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(customer.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(customer.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Customer.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CustomerUpsertOne) Ignore() *CustomerUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CustomerUpsertOne) DoNothing() *CustomerUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CustomerCreate.OnConflict
+// documentation for more info.
+func (u *CustomerUpsertOne) Update(set func(*CustomerUpsert)) *CustomerUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CustomerUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CustomerUpsertOne) SetStatus(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateStatus() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerUpsertOne) SetUpdatedAt(v time.Time) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateUpdatedAt() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerUpsertOne) SetUpdatedBy(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateUpdatedBy() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerUpsertOne) ClearUpdatedBy() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CustomerUpsertOne) SetMetadata(v map[string]string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateMetadata() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CustomerUpsertOne) ClearMetadata() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetExternalID sets the "external_id" field.
+func (u *CustomerUpsertOne) SetExternalID(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetExternalID(v)
+	})
+}
+
+// UpdateExternalID sets the "external_id" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateExternalID() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateExternalID()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *CustomerUpsertOne) SetName(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateName() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetEmail sets the "email" field.
+func (u *CustomerUpsertOne) SetEmail(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetEmail(v)
+	})
+}
+
+// UpdateEmail sets the "email" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateEmail() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateEmail()
+	})
+}
+
+// ClearEmail clears the value of the "email" field.
+func (u *CustomerUpsertOne) ClearEmail() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearEmail()
+	})
+}
+
+// SetContact sets the "contact" field.
+func (u *CustomerUpsertOne) SetContact(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetContact(v)
+	})
+}
+
+// UpdateContact sets the "contact" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateContact() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateContact()
+	})
+}
+
+// ClearContact clears the value of the "contact" field.
+func (u *CustomerUpsertOne) ClearContact() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearContact()
+	})
+}
+
+// SetBillingCurrency sets the "billing_currency" field.
+func (u *CustomerUpsertOne) SetBillingCurrency(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetBillingCurrency(v)
+	})
+}
+
+// UpdateBillingCurrency sets the "billing_currency" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateBillingCurrency() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateBillingCurrency()
+	})
+}
+
+// ClearBillingCurrency clears the value of the "billing_currency" field.
+func (u *CustomerUpsertOne) ClearBillingCurrency() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearBillingCurrency()
+	})
+}
+
+// SetAddressLine1 sets the "address_line1" field.
+func (u *CustomerUpsertOne) SetAddressLine1(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressLine1(v)
+	})
+}
+
+// UpdateAddressLine1 sets the "address_line1" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateAddressLine1() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressLine1()
+	})
+}
+
+// ClearAddressLine1 clears the value of the "address_line1" field.
+func (u *CustomerUpsertOne) ClearAddressLine1() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressLine1()
+	})
+}
+
+// SetAddressLine2 sets the "address_line2" field.
+func (u *CustomerUpsertOne) SetAddressLine2(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressLine2(v)
+	})
+}
+
+// UpdateAddressLine2 sets the "address_line2" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateAddressLine2() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressLine2()
+	})
+}
+
+// ClearAddressLine2 clears the value of the "address_line2" field.
+func (u *CustomerUpsertOne) ClearAddressLine2() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressLine2()
+	})
+}
+
+// SetAddressCity sets the "address_city" field.
+func (u *CustomerUpsertOne) SetAddressCity(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressCity(v)
+	})
+}
+
+// UpdateAddressCity sets the "address_city" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateAddressCity() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressCity()
+	})
+}
+
+// ClearAddressCity clears the value of the "address_city" field.
+func (u *CustomerUpsertOne) ClearAddressCity() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressCity()
+	})
+}
+
+// SetAddressState sets the "address_state" field.
+func (u *CustomerUpsertOne) SetAddressState(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressState(v)
+	})
+}
+
+// UpdateAddressState sets the "address_state" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateAddressState() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressState()
+	})
+}
+
+// ClearAddressState clears the value of the "address_state" field.
+func (u *CustomerUpsertOne) ClearAddressState() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressState()
+	})
+}
+
+// SetAddressPostalCode sets the "address_postal_code" field.
+func (u *CustomerUpsertOne) SetAddressPostalCode(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressPostalCode(v)
+	})
+}
+
+// UpdateAddressPostalCode sets the "address_postal_code" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateAddressPostalCode() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressPostalCode()
+	})
+}
+
+// ClearAddressPostalCode clears the value of the "address_postal_code" field.
+func (u *CustomerUpsertOne) ClearAddressPostalCode() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressPostalCode()
+	})
+}
+
+// SetAddressCountry sets the "address_country" field.
+func (u *CustomerUpsertOne) SetAddressCountry(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressCountry(v)
+	})
+}
+
+// UpdateAddressCountry sets the "address_country" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateAddressCountry() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressCountry()
+	})
+}
+
+// ClearAddressCountry clears the value of the "address_country" field.
+func (u *CustomerUpsertOne) ClearAddressCountry() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressCountry()
+	})
+}
+
+// SetTimezone sets the "timezone" field.
+func (u *CustomerUpsertOne) SetTimezone(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetTimezone(v)
+	})
+}
+
+// UpdateTimezone sets the "timezone" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateTimezone() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateTimezone()
+	})
+}
+
+// ClearTimezone clears the value of the "timezone" field.
+func (u *CustomerUpsertOne) ClearTimezone() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearTimezone()
+	})
+}
+
+// SetTaxTreatment sets the "tax_treatment" field.
+func (u *CustomerUpsertOne) SetTaxTreatment(v types.TaxTreatment) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetTaxTreatment(v)
+	})
+}
+
+// UpdateTaxTreatment sets the "tax_treatment" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateTaxTreatment() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateTaxTreatment()
+	})
+}
+
+// SetContactPersons sets the "contact_persons" field.
+func (u *CustomerUpsertOne) SetContactPersons(v []*schema.ContactPerson) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetContactPersons(v)
+	})
+}
+
+// UpdateContactPersons sets the "contact_persons" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateContactPersons() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateContactPersons()
+	})
+}
+
+// ClearContactPersons clears the value of the "contact_persons" field.
+func (u *CustomerUpsertOne) ClearContactPersons() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearContactPersons()
+	})
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *CustomerUpsertOne) SetBillingEntityID(v string) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetBillingEntityID(v)
+	})
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateBillingEntityID() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateBillingEntityID()
+	})
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *CustomerUpsertOne) ClearBillingEntityID() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearBillingEntityID()
+	})
+}
+
+// SetSettings sets the "settings" field.
+func (u *CustomerUpsertOne) SetSettings(v *types.SettingsOverride) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetSettings(v)
+	})
+}
+
+// UpdateSettings sets the "settings" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateSettings() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateSettings()
+	})
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (u *CustomerUpsertOne) ClearSettings() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearSettings()
+	})
+}
+
+// SetUsageRollupEligible sets the "usage_rollup_eligible" field.
+func (u *CustomerUpsertOne) SetUsageRollupEligible(v bool) *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetUsageRollupEligible(v)
+	})
+}
+
+// UpdateUsageRollupEligible sets the "usage_rollup_eligible" field to the value that was provided on create.
+func (u *CustomerUpsertOne) UpdateUsageRollupEligible() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateUsageRollupEligible()
+	})
+}
+
+// ClearUsageRollupEligible clears the value of the "usage_rollup_eligible" field.
+func (u *CustomerUpsertOne) ClearUsageRollupEligible() *CustomerUpsertOne {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearUsageRollupEligible()
+	})
+}
+
+// Exec executes the query.
+func (u *CustomerUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CustomerCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CustomerUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CustomerUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CustomerUpsertOne.ID is not supported by MySQL driver. Use CustomerUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CustomerUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CustomerCreateBulk is the builder for creating many Customer entities in bulk.
 type CustomerCreateBulk struct {
 	config
 	err      error
 	builders []*CustomerCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Customer entities in the database.
@@ -606,6 +1512,7 @@ func (_c *CustomerCreateBulk) Save(ctx context.Context) ([]*Customer, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -652,6 +1559,538 @@ func (_c *CustomerCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CustomerCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Customer.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CustomerUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CustomerCreateBulk) OnConflict(opts ...sql.ConflictOption) *CustomerUpsertBulk {
+	_c.conflict = opts
+	return &CustomerUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Customer.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CustomerCreateBulk) OnConflictColumns(columns ...string) *CustomerUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CustomerUpsertBulk{
+		create: _c,
+	}
+}
+
+// CustomerUpsertBulk is the builder for "upsert"-ing
+// a bulk of Customer nodes.
+type CustomerUpsertBulk struct {
+	create *CustomerCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Customer.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(customer.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CustomerUpsertBulk) UpdateNewValues() *CustomerUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(customer.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(customer.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(customer.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(customer.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(customer.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Customer.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CustomerUpsertBulk) Ignore() *CustomerUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CustomerUpsertBulk) DoNothing() *CustomerUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CustomerCreateBulk.OnConflict
+// documentation for more info.
+func (u *CustomerUpsertBulk) Update(set func(*CustomerUpsert)) *CustomerUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CustomerUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CustomerUpsertBulk) SetStatus(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateStatus() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerUpsertBulk) SetUpdatedAt(v time.Time) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateUpdatedAt() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerUpsertBulk) SetUpdatedBy(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateUpdatedBy() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerUpsertBulk) ClearUpdatedBy() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CustomerUpsertBulk) SetMetadata(v map[string]string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateMetadata() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CustomerUpsertBulk) ClearMetadata() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetExternalID sets the "external_id" field.
+func (u *CustomerUpsertBulk) SetExternalID(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetExternalID(v)
+	})
+}
+
+// UpdateExternalID sets the "external_id" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateExternalID() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateExternalID()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *CustomerUpsertBulk) SetName(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateName() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetEmail sets the "email" field.
+func (u *CustomerUpsertBulk) SetEmail(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetEmail(v)
+	})
+}
+
+// UpdateEmail sets the "email" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateEmail() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateEmail()
+	})
+}
+
+// ClearEmail clears the value of the "email" field.
+func (u *CustomerUpsertBulk) ClearEmail() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearEmail()
+	})
+}
+
+// SetContact sets the "contact" field.
+func (u *CustomerUpsertBulk) SetContact(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetContact(v)
+	})
+}
+
+// UpdateContact sets the "contact" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateContact() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateContact()
+	})
+}
+
+// ClearContact clears the value of the "contact" field.
+func (u *CustomerUpsertBulk) ClearContact() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearContact()
+	})
+}
+
+// SetBillingCurrency sets the "billing_currency" field.
+func (u *CustomerUpsertBulk) SetBillingCurrency(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetBillingCurrency(v)
+	})
+}
+
+// UpdateBillingCurrency sets the "billing_currency" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateBillingCurrency() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateBillingCurrency()
+	})
+}
+
+// ClearBillingCurrency clears the value of the "billing_currency" field.
+func (u *CustomerUpsertBulk) ClearBillingCurrency() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearBillingCurrency()
+	})
+}
+
+// SetAddressLine1 sets the "address_line1" field.
+func (u *CustomerUpsertBulk) SetAddressLine1(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressLine1(v)
+	})
+}
+
+// UpdateAddressLine1 sets the "address_line1" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateAddressLine1() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressLine1()
+	})
+}
+
+// ClearAddressLine1 clears the value of the "address_line1" field.
+func (u *CustomerUpsertBulk) ClearAddressLine1() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressLine1()
+	})
+}
+
+// SetAddressLine2 sets the "address_line2" field.
+func (u *CustomerUpsertBulk) SetAddressLine2(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressLine2(v)
+	})
+}
+
+// UpdateAddressLine2 sets the "address_line2" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateAddressLine2() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressLine2()
+	})
+}
+
+// ClearAddressLine2 clears the value of the "address_line2" field.
+func (u *CustomerUpsertBulk) ClearAddressLine2() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressLine2()
+	})
+}
+
+// SetAddressCity sets the "address_city" field.
+func (u *CustomerUpsertBulk) SetAddressCity(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressCity(v)
+	})
+}
+
+// UpdateAddressCity sets the "address_city" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateAddressCity() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressCity()
+	})
+}
+
+// ClearAddressCity clears the value of the "address_city" field.
+func (u *CustomerUpsertBulk) ClearAddressCity() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressCity()
+	})
+}
+
+// SetAddressState sets the "address_state" field.
+func (u *CustomerUpsertBulk) SetAddressState(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressState(v)
+	})
+}
+
+// UpdateAddressState sets the "address_state" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateAddressState() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressState()
+	})
+}
+
+// ClearAddressState clears the value of the "address_state" field.
+func (u *CustomerUpsertBulk) ClearAddressState() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressState()
+	})
+}
+
+// SetAddressPostalCode sets the "address_postal_code" field.
+func (u *CustomerUpsertBulk) SetAddressPostalCode(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressPostalCode(v)
+	})
+}
+
+// UpdateAddressPostalCode sets the "address_postal_code" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateAddressPostalCode() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressPostalCode()
+	})
+}
+
+// ClearAddressPostalCode clears the value of the "address_postal_code" field.
+func (u *CustomerUpsertBulk) ClearAddressPostalCode() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressPostalCode()
+	})
+}
+
+// SetAddressCountry sets the "address_country" field.
+func (u *CustomerUpsertBulk) SetAddressCountry(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetAddressCountry(v)
+	})
+}
+
+// UpdateAddressCountry sets the "address_country" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateAddressCountry() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateAddressCountry()
+	})
+}
+
+// ClearAddressCountry clears the value of the "address_country" field.
+func (u *CustomerUpsertBulk) ClearAddressCountry() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearAddressCountry()
+	})
+}
+
+// SetTimezone sets the "timezone" field.
+func (u *CustomerUpsertBulk) SetTimezone(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetTimezone(v)
+	})
+}
+
+// UpdateTimezone sets the "timezone" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateTimezone() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateTimezone()
+	})
+}
+
+// ClearTimezone clears the value of the "timezone" field.
+func (u *CustomerUpsertBulk) ClearTimezone() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearTimezone()
+	})
+}
+
+// SetTaxTreatment sets the "tax_treatment" field.
+func (u *CustomerUpsertBulk) SetTaxTreatment(v types.TaxTreatment) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetTaxTreatment(v)
+	})
+}
+
+// UpdateTaxTreatment sets the "tax_treatment" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateTaxTreatment() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateTaxTreatment()
+	})
+}
+
+// SetContactPersons sets the "contact_persons" field.
+func (u *CustomerUpsertBulk) SetContactPersons(v []*schema.ContactPerson) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetContactPersons(v)
+	})
+}
+
+// UpdateContactPersons sets the "contact_persons" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateContactPersons() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateContactPersons()
+	})
+}
+
+// ClearContactPersons clears the value of the "contact_persons" field.
+func (u *CustomerUpsertBulk) ClearContactPersons() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearContactPersons()
+	})
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *CustomerUpsertBulk) SetBillingEntityID(v string) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetBillingEntityID(v)
+	})
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateBillingEntityID() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateBillingEntityID()
+	})
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *CustomerUpsertBulk) ClearBillingEntityID() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearBillingEntityID()
+	})
+}
+
+// SetSettings sets the "settings" field.
+func (u *CustomerUpsertBulk) SetSettings(v *types.SettingsOverride) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetSettings(v)
+	})
+}
+
+// UpdateSettings sets the "settings" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateSettings() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateSettings()
+	})
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (u *CustomerUpsertBulk) ClearSettings() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearSettings()
+	})
+}
+
+// SetUsageRollupEligible sets the "usage_rollup_eligible" field.
+func (u *CustomerUpsertBulk) SetUsageRollupEligible(v bool) *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.SetUsageRollupEligible(v)
+	})
+}
+
+// UpdateUsageRollupEligible sets the "usage_rollup_eligible" field to the value that was provided on create.
+func (u *CustomerUpsertBulk) UpdateUsageRollupEligible() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.UpdateUsageRollupEligible()
+	})
+}
+
+// ClearUsageRollupEligible clears the value of the "usage_rollup_eligible" field.
+func (u *CustomerUpsertBulk) ClearUsageRollupEligible() *CustomerUpsertBulk {
+	return u.Update(func(s *CustomerUpsert) {
+		s.ClearUsageRollupEligible()
+	})
+}
+
+// Exec executes the query.
+func (u *CustomerUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CustomerCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CustomerCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CustomerUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

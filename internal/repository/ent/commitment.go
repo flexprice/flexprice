@@ -55,6 +55,7 @@ func (r *commitmentRepository) Create(ctx context.Context, c *domain.Commitment)
 		SetID(c.ID).
 		SetSubscriptionID(c.SubscriptionID).
 		SetCustomerID(c.CustomerID).
+		SetNillableProductID(c.ProductID).
 		SetName(c.Name).
 		SetInvoiceLabel(c.InvoiceLabel).
 		SetNillableInvoiceDescription(c.InvoiceDescription).
@@ -186,6 +187,7 @@ func (r *commitmentRepository) Update(ctx context.Context, c *domain.Commitment)
 		SetName(c.Name).
 		SetInvoiceLabel(c.InvoiceLabel).
 		SetMetadata(c.Metadata).
+		SetNillableProductID(c.ProductID).
 		SetNillableTerminatedAt(c.TerminatedAt).
 		SetUpdatedAt(clock.Now()).
 		SetUpdatedBy(types.GetUserID(ctx))

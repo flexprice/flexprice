@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/billingterm"
@@ -20,6 +22,7 @@ type BillingTermCreate struct {
 	config
 	mutation *BillingTermMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -447,6 +450,7 @@ func (_c *BillingTermCreate) createSpec() (*BillingTerm, *sqlgraph.CreateSpec) {
 		_node = &BillingTerm{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(billingterm.Table, sqlgraph.NewFieldSpec(billingterm.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -542,11 +546,295 @@ func (_c *BillingTermCreate) createSpec() (*BillingTerm, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.BillingTerm.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.BillingTermUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *BillingTermCreate) OnConflict(opts ...sql.ConflictOption) *BillingTermUpsertOne {
+	_c.conflict = opts
+	return &BillingTermUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.BillingTerm.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *BillingTermCreate) OnConflictColumns(columns ...string) *BillingTermUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &BillingTermUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// BillingTermUpsertOne is the builder for "upsert"-ing
+	//  one BillingTerm node.
+	BillingTermUpsertOne struct {
+		create *BillingTermCreate
+	}
+
+	// BillingTermUpsert is the "OnConflict" setter.
+	BillingTermUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *BillingTermUpsert) SetStatus(v string) *BillingTermUpsert {
+	u.Set(billingterm.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BillingTermUpsert) UpdateStatus() *BillingTermUpsert {
+	u.SetExcluded(billingterm.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BillingTermUpsert) SetUpdatedAt(v time.Time) *BillingTermUpsert {
+	u.Set(billingterm.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BillingTermUpsert) UpdateUpdatedAt() *BillingTermUpsert {
+	u.SetExcluded(billingterm.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BillingTermUpsert) SetUpdatedBy(v string) *BillingTermUpsert {
+	u.Set(billingterm.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BillingTermUpsert) UpdateUpdatedBy() *BillingTermUpsert {
+	u.SetExcluded(billingterm.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BillingTermUpsert) ClearUpdatedBy() *BillingTermUpsert {
+	u.SetNull(billingterm.FieldUpdatedBy)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.BillingTerm.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(billingterm.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *BillingTermUpsertOne) UpdateNewValues() *BillingTermUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(billingterm.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(billingterm.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(billingterm.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(billingterm.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(billingterm.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.OwnerType(); exists {
+			s.SetIgnore(billingterm.FieldOwnerType)
+		}
+		if _, exists := u.create.mutation.OwnerID(); exists {
+			s.SetIgnore(billingterm.FieldOwnerID)
+		}
+		if _, exists := u.create.mutation.Kind(); exists {
+			s.SetIgnore(billingterm.FieldKind)
+		}
+		if _, exists := u.create.mutation.ValueType(); exists {
+			s.SetIgnore(billingterm.FieldValueType)
+		}
+		if _, exists := u.create.mutation.Value(); exists {
+			s.SetIgnore(billingterm.FieldValue)
+		}
+		if _, exists := u.create.mutation.BillTrigger(); exists {
+			s.SetIgnore(billingterm.FieldBillTrigger)
+		}
+		if _, exists := u.create.mutation.BillOn(); exists {
+			s.SetIgnore(billingterm.FieldBillOn)
+		}
+		if _, exists := u.create.mutation.StartDate(); exists {
+			s.SetIgnore(billingterm.FieldStartDate)
+		}
+		if _, exists := u.create.mutation.EndDate(); exists {
+			s.SetIgnore(billingterm.FieldEndDate)
+		}
+		if _, exists := u.create.mutation.PeriodCount(); exists {
+			s.SetIgnore(billingterm.FieldPeriodCount)
+		}
+		if _, exists := u.create.mutation.InvoiceCadence(); exists {
+			s.SetIgnore(billingterm.FieldInvoiceCadence)
+		}
+		if _, exists := u.create.mutation.Split(); exists {
+			s.SetIgnore(billingterm.FieldSplit)
+		}
+		if _, exists := u.create.mutation.InstalmentInvoicing(); exists {
+			s.SetIgnore(billingterm.FieldInstalmentInvoicing)
+		}
+		if _, exists := u.create.mutation.InvoiceLabel(); exists {
+			s.SetIgnore(billingterm.FieldInvoiceLabel)
+		}
+		if _, exists := u.create.mutation.Metadata(); exists {
+			s.SetIgnore(billingterm.FieldMetadata)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.BillingTerm.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *BillingTermUpsertOne) Ignore() *BillingTermUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *BillingTermUpsertOne) DoNothing() *BillingTermUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the BillingTermCreate.OnConflict
+// documentation for more info.
+func (u *BillingTermUpsertOne) Update(set func(*BillingTermUpsert)) *BillingTermUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&BillingTermUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *BillingTermUpsertOne) SetStatus(v string) *BillingTermUpsertOne {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BillingTermUpsertOne) UpdateStatus() *BillingTermUpsertOne {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BillingTermUpsertOne) SetUpdatedAt(v time.Time) *BillingTermUpsertOne {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BillingTermUpsertOne) UpdateUpdatedAt() *BillingTermUpsertOne {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BillingTermUpsertOne) SetUpdatedBy(v string) *BillingTermUpsertOne {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BillingTermUpsertOne) UpdateUpdatedBy() *BillingTermUpsertOne {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BillingTermUpsertOne) ClearUpdatedBy() *BillingTermUpsertOne {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// Exec executes the query.
+func (u *BillingTermUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for BillingTermCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *BillingTermUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *BillingTermUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: BillingTermUpsertOne.ID is not supported by MySQL driver. Use BillingTermUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *BillingTermUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // BillingTermCreateBulk is the builder for creating many BillingTerm entities in bulk.
 type BillingTermCreateBulk struct {
 	config
 	err      error
 	builders []*BillingTermCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the BillingTerm entities in the database.
@@ -576,6 +864,7 @@ func (_c *BillingTermCreateBulk) Save(ctx context.Context) ([]*BillingTerm, erro
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -622,6 +911,226 @@ func (_c *BillingTermCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *BillingTermCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.BillingTerm.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.BillingTermUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *BillingTermCreateBulk) OnConflict(opts ...sql.ConflictOption) *BillingTermUpsertBulk {
+	_c.conflict = opts
+	return &BillingTermUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.BillingTerm.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *BillingTermCreateBulk) OnConflictColumns(columns ...string) *BillingTermUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &BillingTermUpsertBulk{
+		create: _c,
+	}
+}
+
+// BillingTermUpsertBulk is the builder for "upsert"-ing
+// a bulk of BillingTerm nodes.
+type BillingTermUpsertBulk struct {
+	create *BillingTermCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.BillingTerm.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(billingterm.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *BillingTermUpsertBulk) UpdateNewValues() *BillingTermUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(billingterm.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(billingterm.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(billingterm.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(billingterm.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(billingterm.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.OwnerType(); exists {
+				s.SetIgnore(billingterm.FieldOwnerType)
+			}
+			if _, exists := b.mutation.OwnerID(); exists {
+				s.SetIgnore(billingterm.FieldOwnerID)
+			}
+			if _, exists := b.mutation.Kind(); exists {
+				s.SetIgnore(billingterm.FieldKind)
+			}
+			if _, exists := b.mutation.ValueType(); exists {
+				s.SetIgnore(billingterm.FieldValueType)
+			}
+			if _, exists := b.mutation.Value(); exists {
+				s.SetIgnore(billingterm.FieldValue)
+			}
+			if _, exists := b.mutation.BillTrigger(); exists {
+				s.SetIgnore(billingterm.FieldBillTrigger)
+			}
+			if _, exists := b.mutation.BillOn(); exists {
+				s.SetIgnore(billingterm.FieldBillOn)
+			}
+			if _, exists := b.mutation.StartDate(); exists {
+				s.SetIgnore(billingterm.FieldStartDate)
+			}
+			if _, exists := b.mutation.EndDate(); exists {
+				s.SetIgnore(billingterm.FieldEndDate)
+			}
+			if _, exists := b.mutation.PeriodCount(); exists {
+				s.SetIgnore(billingterm.FieldPeriodCount)
+			}
+			if _, exists := b.mutation.InvoiceCadence(); exists {
+				s.SetIgnore(billingterm.FieldInvoiceCadence)
+			}
+			if _, exists := b.mutation.Split(); exists {
+				s.SetIgnore(billingterm.FieldSplit)
+			}
+			if _, exists := b.mutation.InstalmentInvoicing(); exists {
+				s.SetIgnore(billingterm.FieldInstalmentInvoicing)
+			}
+			if _, exists := b.mutation.InvoiceLabel(); exists {
+				s.SetIgnore(billingterm.FieldInvoiceLabel)
+			}
+			if _, exists := b.mutation.Metadata(); exists {
+				s.SetIgnore(billingterm.FieldMetadata)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.BillingTerm.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *BillingTermUpsertBulk) Ignore() *BillingTermUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *BillingTermUpsertBulk) DoNothing() *BillingTermUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the BillingTermCreateBulk.OnConflict
+// documentation for more info.
+func (u *BillingTermUpsertBulk) Update(set func(*BillingTermUpsert)) *BillingTermUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&BillingTermUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *BillingTermUpsertBulk) SetStatus(v string) *BillingTermUpsertBulk {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BillingTermUpsertBulk) UpdateStatus() *BillingTermUpsertBulk {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BillingTermUpsertBulk) SetUpdatedAt(v time.Time) *BillingTermUpsertBulk {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BillingTermUpsertBulk) UpdateUpdatedAt() *BillingTermUpsertBulk {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BillingTermUpsertBulk) SetUpdatedBy(v string) *BillingTermUpsertBulk {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BillingTermUpsertBulk) UpdateUpdatedBy() *BillingTermUpsertBulk {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BillingTermUpsertBulk) ClearUpdatedBy() *BillingTermUpsertBulk {
+	return u.Update(func(s *BillingTermUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// Exec executes the query.
+func (u *BillingTermUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the BillingTermCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for BillingTermCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *BillingTermUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

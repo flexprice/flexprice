@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/entitlement"
@@ -20,6 +22,7 @@ type EntitlementCreate struct {
 	config
 	mutation *EntitlementMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -600,6 +603,7 @@ func (_c *EntitlementCreate) createSpec() (*Entitlement, *sqlgraph.CreateSpec) {
 		_node = &Entitlement{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(entitlement.Table, sqlgraph.NewFieldSpec(entitlement.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -719,11 +723,1043 @@ func (_c *EntitlementCreate) createSpec() (*Entitlement, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Entitlement.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EntitlementUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EntitlementCreate) OnConflict(opts ...sql.ConflictOption) *EntitlementUpsertOne {
+	_c.conflict = opts
+	return &EntitlementUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Entitlement.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EntitlementCreate) OnConflictColumns(columns ...string) *EntitlementUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EntitlementUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// EntitlementUpsertOne is the builder for "upsert"-ing
+	//  one Entitlement node.
+	EntitlementUpsertOne struct {
+		create *EntitlementCreate
+	}
+
+	// EntitlementUpsert is the "OnConflict" setter.
+	EntitlementUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *EntitlementUpsert) SetStatus(v string) *EntitlementUpsert {
+	u.Set(entitlement.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateStatus() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntitlementUpsert) SetUpdatedAt(v time.Time) *EntitlementUpsert {
+	u.Set(entitlement.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateUpdatedAt() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntitlementUpsert) SetUpdatedBy(v string) *EntitlementUpsert {
+	u.Set(entitlement.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateUpdatedBy() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntitlementUpsert) ClearUpdatedBy() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldUpdatedBy)
+	return u
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *EntitlementUpsert) SetEntityType(v types.EntitlementEntityType) *EntitlementUpsert {
+	u.Set(entitlement.FieldEntityType, v)
+	return u
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateEntityType() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldEntityType)
+	return u
+}
+
+// ClearEntityType clears the value of the "entity_type" field.
+func (u *EntitlementUpsert) ClearEntityType() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldEntityType)
+	return u
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *EntitlementUpsert) SetEntityID(v string) *EntitlementUpsert {
+	u.Set(entitlement.FieldEntityID, v)
+	return u
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateEntityID() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldEntityID)
+	return u
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *EntitlementUpsert) ClearEntityID() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldEntityID)
+	return u
+}
+
+// SetFeatureID sets the "feature_id" field.
+func (u *EntitlementUpsert) SetFeatureID(v string) *EntitlementUpsert {
+	u.Set(entitlement.FieldFeatureID, v)
+	return u
+}
+
+// UpdateFeatureID sets the "feature_id" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateFeatureID() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldFeatureID)
+	return u
+}
+
+// ClearFeatureID clears the value of the "feature_id" field.
+func (u *EntitlementUpsert) ClearFeatureID() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldFeatureID)
+	return u
+}
+
+// SetFeatureType sets the "feature_type" field.
+func (u *EntitlementUpsert) SetFeatureType(v types.FeatureType) *EntitlementUpsert {
+	u.Set(entitlement.FieldFeatureType, v)
+	return u
+}
+
+// UpdateFeatureType sets the "feature_type" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateFeatureType() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldFeatureType)
+	return u
+}
+
+// ClearFeatureType clears the value of the "feature_type" field.
+func (u *EntitlementUpsert) ClearFeatureType() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldFeatureType)
+	return u
+}
+
+// SetIsEnabled sets the "is_enabled" field.
+func (u *EntitlementUpsert) SetIsEnabled(v bool) *EntitlementUpsert {
+	u.Set(entitlement.FieldIsEnabled, v)
+	return u
+}
+
+// UpdateIsEnabled sets the "is_enabled" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateIsEnabled() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldIsEnabled)
+	return u
+}
+
+// SetUsageLimit sets the "usage_limit" field.
+func (u *EntitlementUpsert) SetUsageLimit(v int64) *EntitlementUpsert {
+	u.Set(entitlement.FieldUsageLimit, v)
+	return u
+}
+
+// UpdateUsageLimit sets the "usage_limit" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateUsageLimit() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldUsageLimit)
+	return u
+}
+
+// AddUsageLimit adds v to the "usage_limit" field.
+func (u *EntitlementUpsert) AddUsageLimit(v int64) *EntitlementUpsert {
+	u.Add(entitlement.FieldUsageLimit, v)
+	return u
+}
+
+// ClearUsageLimit clears the value of the "usage_limit" field.
+func (u *EntitlementUpsert) ClearUsageLimit() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldUsageLimit)
+	return u
+}
+
+// SetUsageResetPeriod sets the "usage_reset_period" field.
+func (u *EntitlementUpsert) SetUsageResetPeriod(v types.EntitlementUsageResetPeriod) *EntitlementUpsert {
+	u.Set(entitlement.FieldUsageResetPeriod, v)
+	return u
+}
+
+// UpdateUsageResetPeriod sets the "usage_reset_period" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateUsageResetPeriod() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldUsageResetPeriod)
+	return u
+}
+
+// ClearUsageResetPeriod clears the value of the "usage_reset_period" field.
+func (u *EntitlementUpsert) ClearUsageResetPeriod() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldUsageResetPeriod)
+	return u
+}
+
+// SetIsSoftLimit sets the "is_soft_limit" field.
+func (u *EntitlementUpsert) SetIsSoftLimit(v bool) *EntitlementUpsert {
+	u.Set(entitlement.FieldIsSoftLimit, v)
+	return u
+}
+
+// UpdateIsSoftLimit sets the "is_soft_limit" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateIsSoftLimit() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldIsSoftLimit)
+	return u
+}
+
+// SetStaticValue sets the "static_value" field.
+func (u *EntitlementUpsert) SetStaticValue(v string) *EntitlementUpsert {
+	u.Set(entitlement.FieldStaticValue, v)
+	return u
+}
+
+// UpdateStaticValue sets the "static_value" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateStaticValue() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldStaticValue)
+	return u
+}
+
+// ClearStaticValue clears the value of the "static_value" field.
+func (u *EntitlementUpsert) ClearStaticValue() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldStaticValue)
+	return u
+}
+
+// SetDisplayOrder sets the "display_order" field.
+func (u *EntitlementUpsert) SetDisplayOrder(v int) *EntitlementUpsert {
+	u.Set(entitlement.FieldDisplayOrder, v)
+	return u
+}
+
+// UpdateDisplayOrder sets the "display_order" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateDisplayOrder() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldDisplayOrder)
+	return u
+}
+
+// AddDisplayOrder adds v to the "display_order" field.
+func (u *EntitlementUpsert) AddDisplayOrder(v int) *EntitlementUpsert {
+	u.Add(entitlement.FieldDisplayOrder, v)
+	return u
+}
+
+// SetParentEntitlementID sets the "parent_entitlement_id" field.
+func (u *EntitlementUpsert) SetParentEntitlementID(v string) *EntitlementUpsert {
+	u.Set(entitlement.FieldParentEntitlementID, v)
+	return u
+}
+
+// UpdateParentEntitlementID sets the "parent_entitlement_id" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateParentEntitlementID() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldParentEntitlementID)
+	return u
+}
+
+// ClearParentEntitlementID clears the value of the "parent_entitlement_id" field.
+func (u *EntitlementUpsert) ClearParentEntitlementID() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldParentEntitlementID)
+	return u
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *EntitlementUpsert) SetStartDate(v time.Time) *EntitlementUpsert {
+	u.Set(entitlement.FieldStartDate, v)
+	return u
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateStartDate() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldStartDate)
+	return u
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *EntitlementUpsert) ClearStartDate() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldStartDate)
+	return u
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *EntitlementUpsert) SetEndDate(v time.Time) *EntitlementUpsert {
+	u.Set(entitlement.FieldEndDate, v)
+	return u
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateEndDate() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldEndDate)
+	return u
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *EntitlementUpsert) ClearEndDate() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldEndDate)
+	return u
+}
+
+// SetConfigValue sets the "config_value" field.
+func (u *EntitlementUpsert) SetConfigValue(v map[string]interface{}) *EntitlementUpsert {
+	u.Set(entitlement.FieldConfigValue, v)
+	return u
+}
+
+// UpdateConfigValue sets the "config_value" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateConfigValue() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldConfigValue)
+	return u
+}
+
+// ClearConfigValue clears the value of the "config_value" field.
+func (u *EntitlementUpsert) ClearConfigValue() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldConfigValue)
+	return u
+}
+
+// SetGrantMeasure sets the "grant_measure" field.
+func (u *EntitlementUpsert) SetGrantMeasure(v types.EntitlementGrantMeasure) *EntitlementUpsert {
+	u.Set(entitlement.FieldGrantMeasure, v)
+	return u
+}
+
+// UpdateGrantMeasure sets the "grant_measure" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateGrantMeasure() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldGrantMeasure)
+	return u
+}
+
+// ClearGrantMeasure clears the value of the "grant_measure" field.
+func (u *EntitlementUpsert) ClearGrantMeasure() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldGrantMeasure)
+	return u
+}
+
+// SetGrantDurationValue sets the "grant_duration_value" field.
+func (u *EntitlementUpsert) SetGrantDurationValue(v int) *EntitlementUpsert {
+	u.Set(entitlement.FieldGrantDurationValue, v)
+	return u
+}
+
+// UpdateGrantDurationValue sets the "grant_duration_value" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateGrantDurationValue() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldGrantDurationValue)
+	return u
+}
+
+// AddGrantDurationValue adds v to the "grant_duration_value" field.
+func (u *EntitlementUpsert) AddGrantDurationValue(v int) *EntitlementUpsert {
+	u.Add(entitlement.FieldGrantDurationValue, v)
+	return u
+}
+
+// ClearGrantDurationValue clears the value of the "grant_duration_value" field.
+func (u *EntitlementUpsert) ClearGrantDurationValue() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldGrantDurationValue)
+	return u
+}
+
+// SetGrantDurationUnit sets the "grant_duration_unit" field.
+func (u *EntitlementUpsert) SetGrantDurationUnit(v types.EntitlementGrantDurationUnit) *EntitlementUpsert {
+	u.Set(entitlement.FieldGrantDurationUnit, v)
+	return u
+}
+
+// UpdateGrantDurationUnit sets the "grant_duration_unit" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateGrantDurationUnit() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldGrantDurationUnit)
+	return u
+}
+
+// ClearGrantDurationUnit clears the value of the "grant_duration_unit" field.
+func (u *EntitlementUpsert) ClearGrantDurationUnit() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldGrantDurationUnit)
+	return u
+}
+
+// SetGrantAllocationBehavior sets the "grant_allocation_behavior" field.
+func (u *EntitlementUpsert) SetGrantAllocationBehavior(v types.EntitlementGrantAllocationBehavior) *EntitlementUpsert {
+	u.Set(entitlement.FieldGrantAllocationBehavior, v)
+	return u
+}
+
+// UpdateGrantAllocationBehavior sets the "grant_allocation_behavior" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateGrantAllocationBehavior() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldGrantAllocationBehavior)
+	return u
+}
+
+// ClearGrantAllocationBehavior clears the value of the "grant_allocation_behavior" field.
+func (u *EntitlementUpsert) ClearGrantAllocationBehavior() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldGrantAllocationBehavior)
+	return u
+}
+
+// SetGrantQuota sets the "grant_quota" field.
+func (u *EntitlementUpsert) SetGrantQuota(v decimal.Decimal) *EntitlementUpsert {
+	u.Set(entitlement.FieldGrantQuota, v)
+	return u
+}
+
+// UpdateGrantQuota sets the "grant_quota" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateGrantQuota() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldGrantQuota)
+	return u
+}
+
+// ClearGrantQuota clears the value of the "grant_quota" field.
+func (u *EntitlementUpsert) ClearGrantQuota() *EntitlementUpsert {
+	u.SetNull(entitlement.FieldGrantQuota)
+	return u
+}
+
+// SetAggregationMode sets the "aggregation_mode" field.
+func (u *EntitlementUpsert) SetAggregationMode(v types.EntitlementAggregationMode) *EntitlementUpsert {
+	u.Set(entitlement.FieldAggregationMode, v)
+	return u
+}
+
+// UpdateAggregationMode sets the "aggregation_mode" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateAggregationMode() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldAggregationMode)
+	return u
+}
+
+// SetGrantScope sets the "grant_scope" field.
+func (u *EntitlementUpsert) SetGrantScope(v types.EntitlementGrantScopeEntityType) *EntitlementUpsert {
+	u.Set(entitlement.FieldGrantScope, v)
+	return u
+}
+
+// UpdateGrantScope sets the "grant_scope" field to the value that was provided on create.
+func (u *EntitlementUpsert) UpdateGrantScope() *EntitlementUpsert {
+	u.SetExcluded(entitlement.FieldGrantScope)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Entitlement.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(entitlement.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EntitlementUpsertOne) UpdateNewValues() *EntitlementUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(entitlement.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(entitlement.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(entitlement.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(entitlement.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(entitlement.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Entitlement.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *EntitlementUpsertOne) Ignore() *EntitlementUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EntitlementUpsertOne) DoNothing() *EntitlementUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EntitlementCreate.OnConflict
+// documentation for more info.
+func (u *EntitlementUpsertOne) Update(set func(*EntitlementUpsert)) *EntitlementUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EntitlementUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EntitlementUpsertOne) SetStatus(v string) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateStatus() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntitlementUpsertOne) SetUpdatedAt(v time.Time) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateUpdatedAt() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntitlementUpsertOne) SetUpdatedBy(v string) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateUpdatedBy() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntitlementUpsertOne) ClearUpdatedBy() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *EntitlementUpsertOne) SetEntityType(v types.EntitlementEntityType) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetEntityType(v)
+	})
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateEntityType() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateEntityType()
+	})
+}
+
+// ClearEntityType clears the value of the "entity_type" field.
+func (u *EntitlementUpsertOne) ClearEntityType() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearEntityType()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *EntitlementUpsertOne) SetEntityID(v string) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateEntityID() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *EntitlementUpsertOne) ClearEntityID() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearEntityID()
+	})
+}
+
+// SetFeatureID sets the "feature_id" field.
+func (u *EntitlementUpsertOne) SetFeatureID(v string) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetFeatureID(v)
+	})
+}
+
+// UpdateFeatureID sets the "feature_id" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateFeatureID() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateFeatureID()
+	})
+}
+
+// ClearFeatureID clears the value of the "feature_id" field.
+func (u *EntitlementUpsertOne) ClearFeatureID() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearFeatureID()
+	})
+}
+
+// SetFeatureType sets the "feature_type" field.
+func (u *EntitlementUpsertOne) SetFeatureType(v types.FeatureType) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetFeatureType(v)
+	})
+}
+
+// UpdateFeatureType sets the "feature_type" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateFeatureType() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateFeatureType()
+	})
+}
+
+// ClearFeatureType clears the value of the "feature_type" field.
+func (u *EntitlementUpsertOne) ClearFeatureType() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearFeatureType()
+	})
+}
+
+// SetIsEnabled sets the "is_enabled" field.
+func (u *EntitlementUpsertOne) SetIsEnabled(v bool) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetIsEnabled(v)
+	})
+}
+
+// UpdateIsEnabled sets the "is_enabled" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateIsEnabled() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateIsEnabled()
+	})
+}
+
+// SetUsageLimit sets the "usage_limit" field.
+func (u *EntitlementUpsertOne) SetUsageLimit(v int64) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetUsageLimit(v)
+	})
+}
+
+// AddUsageLimit adds v to the "usage_limit" field.
+func (u *EntitlementUpsertOne) AddUsageLimit(v int64) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.AddUsageLimit(v)
+	})
+}
+
+// UpdateUsageLimit sets the "usage_limit" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateUsageLimit() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateUsageLimit()
+	})
+}
+
+// ClearUsageLimit clears the value of the "usage_limit" field.
+func (u *EntitlementUpsertOne) ClearUsageLimit() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearUsageLimit()
+	})
+}
+
+// SetUsageResetPeriod sets the "usage_reset_period" field.
+func (u *EntitlementUpsertOne) SetUsageResetPeriod(v types.EntitlementUsageResetPeriod) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetUsageResetPeriod(v)
+	})
+}
+
+// UpdateUsageResetPeriod sets the "usage_reset_period" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateUsageResetPeriod() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateUsageResetPeriod()
+	})
+}
+
+// ClearUsageResetPeriod clears the value of the "usage_reset_period" field.
+func (u *EntitlementUpsertOne) ClearUsageResetPeriod() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearUsageResetPeriod()
+	})
+}
+
+// SetIsSoftLimit sets the "is_soft_limit" field.
+func (u *EntitlementUpsertOne) SetIsSoftLimit(v bool) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetIsSoftLimit(v)
+	})
+}
+
+// UpdateIsSoftLimit sets the "is_soft_limit" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateIsSoftLimit() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateIsSoftLimit()
+	})
+}
+
+// SetStaticValue sets the "static_value" field.
+func (u *EntitlementUpsertOne) SetStaticValue(v string) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetStaticValue(v)
+	})
+}
+
+// UpdateStaticValue sets the "static_value" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateStaticValue() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateStaticValue()
+	})
+}
+
+// ClearStaticValue clears the value of the "static_value" field.
+func (u *EntitlementUpsertOne) ClearStaticValue() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearStaticValue()
+	})
+}
+
+// SetDisplayOrder sets the "display_order" field.
+func (u *EntitlementUpsertOne) SetDisplayOrder(v int) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetDisplayOrder(v)
+	})
+}
+
+// AddDisplayOrder adds v to the "display_order" field.
+func (u *EntitlementUpsertOne) AddDisplayOrder(v int) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.AddDisplayOrder(v)
+	})
+}
+
+// UpdateDisplayOrder sets the "display_order" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateDisplayOrder() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateDisplayOrder()
+	})
+}
+
+// SetParentEntitlementID sets the "parent_entitlement_id" field.
+func (u *EntitlementUpsertOne) SetParentEntitlementID(v string) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetParentEntitlementID(v)
+	})
+}
+
+// UpdateParentEntitlementID sets the "parent_entitlement_id" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateParentEntitlementID() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateParentEntitlementID()
+	})
+}
+
+// ClearParentEntitlementID clears the value of the "parent_entitlement_id" field.
+func (u *EntitlementUpsertOne) ClearParentEntitlementID() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearParentEntitlementID()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *EntitlementUpsertOne) SetStartDate(v time.Time) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateStartDate() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *EntitlementUpsertOne) ClearStartDate() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *EntitlementUpsertOne) SetEndDate(v time.Time) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateEndDate() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *EntitlementUpsertOne) ClearEndDate() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetConfigValue sets the "config_value" field.
+func (u *EntitlementUpsertOne) SetConfigValue(v map[string]interface{}) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetConfigValue(v)
+	})
+}
+
+// UpdateConfigValue sets the "config_value" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateConfigValue() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateConfigValue()
+	})
+}
+
+// ClearConfigValue clears the value of the "config_value" field.
+func (u *EntitlementUpsertOne) ClearConfigValue() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearConfigValue()
+	})
+}
+
+// SetGrantMeasure sets the "grant_measure" field.
+func (u *EntitlementUpsertOne) SetGrantMeasure(v types.EntitlementGrantMeasure) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantMeasure(v)
+	})
+}
+
+// UpdateGrantMeasure sets the "grant_measure" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateGrantMeasure() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantMeasure()
+	})
+}
+
+// ClearGrantMeasure clears the value of the "grant_measure" field.
+func (u *EntitlementUpsertOne) ClearGrantMeasure() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantMeasure()
+	})
+}
+
+// SetGrantDurationValue sets the "grant_duration_value" field.
+func (u *EntitlementUpsertOne) SetGrantDurationValue(v int) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantDurationValue(v)
+	})
+}
+
+// AddGrantDurationValue adds v to the "grant_duration_value" field.
+func (u *EntitlementUpsertOne) AddGrantDurationValue(v int) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.AddGrantDurationValue(v)
+	})
+}
+
+// UpdateGrantDurationValue sets the "grant_duration_value" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateGrantDurationValue() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantDurationValue()
+	})
+}
+
+// ClearGrantDurationValue clears the value of the "grant_duration_value" field.
+func (u *EntitlementUpsertOne) ClearGrantDurationValue() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantDurationValue()
+	})
+}
+
+// SetGrantDurationUnit sets the "grant_duration_unit" field.
+func (u *EntitlementUpsertOne) SetGrantDurationUnit(v types.EntitlementGrantDurationUnit) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantDurationUnit(v)
+	})
+}
+
+// UpdateGrantDurationUnit sets the "grant_duration_unit" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateGrantDurationUnit() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantDurationUnit()
+	})
+}
+
+// ClearGrantDurationUnit clears the value of the "grant_duration_unit" field.
+func (u *EntitlementUpsertOne) ClearGrantDurationUnit() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantDurationUnit()
+	})
+}
+
+// SetGrantAllocationBehavior sets the "grant_allocation_behavior" field.
+func (u *EntitlementUpsertOne) SetGrantAllocationBehavior(v types.EntitlementGrantAllocationBehavior) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantAllocationBehavior(v)
+	})
+}
+
+// UpdateGrantAllocationBehavior sets the "grant_allocation_behavior" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateGrantAllocationBehavior() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantAllocationBehavior()
+	})
+}
+
+// ClearGrantAllocationBehavior clears the value of the "grant_allocation_behavior" field.
+func (u *EntitlementUpsertOne) ClearGrantAllocationBehavior() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantAllocationBehavior()
+	})
+}
+
+// SetGrantQuota sets the "grant_quota" field.
+func (u *EntitlementUpsertOne) SetGrantQuota(v decimal.Decimal) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantQuota(v)
+	})
+}
+
+// UpdateGrantQuota sets the "grant_quota" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateGrantQuota() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantQuota()
+	})
+}
+
+// ClearGrantQuota clears the value of the "grant_quota" field.
+func (u *EntitlementUpsertOne) ClearGrantQuota() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantQuota()
+	})
+}
+
+// SetAggregationMode sets the "aggregation_mode" field.
+func (u *EntitlementUpsertOne) SetAggregationMode(v types.EntitlementAggregationMode) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetAggregationMode(v)
+	})
+}
+
+// UpdateAggregationMode sets the "aggregation_mode" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateAggregationMode() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateAggregationMode()
+	})
+}
+
+// SetGrantScope sets the "grant_scope" field.
+func (u *EntitlementUpsertOne) SetGrantScope(v types.EntitlementGrantScopeEntityType) *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantScope(v)
+	})
+}
+
+// UpdateGrantScope sets the "grant_scope" field to the value that was provided on create.
+func (u *EntitlementUpsertOne) UpdateGrantScope() *EntitlementUpsertOne {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantScope()
+	})
+}
+
+// Exec executes the query.
+func (u *EntitlementUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EntitlementCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EntitlementUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *EntitlementUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: EntitlementUpsertOne.ID is not supported by MySQL driver. Use EntitlementUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *EntitlementUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // EntitlementCreateBulk is the builder for creating many Entitlement entities in bulk.
 type EntitlementCreateBulk struct {
 	config
 	err      error
 	builders []*EntitlementCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Entitlement entities in the database.
@@ -753,6 +1789,7 @@ func (_c *EntitlementCreateBulk) Save(ctx context.Context) ([]*Entitlement, erro
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -799,6 +1836,608 @@ func (_c *EntitlementCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *EntitlementCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Entitlement.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EntitlementUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EntitlementCreateBulk) OnConflict(opts ...sql.ConflictOption) *EntitlementUpsertBulk {
+	_c.conflict = opts
+	return &EntitlementUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Entitlement.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EntitlementCreateBulk) OnConflictColumns(columns ...string) *EntitlementUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EntitlementUpsertBulk{
+		create: _c,
+	}
+}
+
+// EntitlementUpsertBulk is the builder for "upsert"-ing
+// a bulk of Entitlement nodes.
+type EntitlementUpsertBulk struct {
+	create *EntitlementCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Entitlement.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(entitlement.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EntitlementUpsertBulk) UpdateNewValues() *EntitlementUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(entitlement.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(entitlement.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(entitlement.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(entitlement.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(entitlement.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Entitlement.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *EntitlementUpsertBulk) Ignore() *EntitlementUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EntitlementUpsertBulk) DoNothing() *EntitlementUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EntitlementCreateBulk.OnConflict
+// documentation for more info.
+func (u *EntitlementUpsertBulk) Update(set func(*EntitlementUpsert)) *EntitlementUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EntitlementUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EntitlementUpsertBulk) SetStatus(v string) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateStatus() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntitlementUpsertBulk) SetUpdatedAt(v time.Time) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateUpdatedAt() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntitlementUpsertBulk) SetUpdatedBy(v string) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateUpdatedBy() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntitlementUpsertBulk) ClearUpdatedBy() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *EntitlementUpsertBulk) SetEntityType(v types.EntitlementEntityType) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetEntityType(v)
+	})
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateEntityType() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateEntityType()
+	})
+}
+
+// ClearEntityType clears the value of the "entity_type" field.
+func (u *EntitlementUpsertBulk) ClearEntityType() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearEntityType()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *EntitlementUpsertBulk) SetEntityID(v string) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateEntityID() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *EntitlementUpsertBulk) ClearEntityID() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearEntityID()
+	})
+}
+
+// SetFeatureID sets the "feature_id" field.
+func (u *EntitlementUpsertBulk) SetFeatureID(v string) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetFeatureID(v)
+	})
+}
+
+// UpdateFeatureID sets the "feature_id" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateFeatureID() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateFeatureID()
+	})
+}
+
+// ClearFeatureID clears the value of the "feature_id" field.
+func (u *EntitlementUpsertBulk) ClearFeatureID() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearFeatureID()
+	})
+}
+
+// SetFeatureType sets the "feature_type" field.
+func (u *EntitlementUpsertBulk) SetFeatureType(v types.FeatureType) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetFeatureType(v)
+	})
+}
+
+// UpdateFeatureType sets the "feature_type" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateFeatureType() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateFeatureType()
+	})
+}
+
+// ClearFeatureType clears the value of the "feature_type" field.
+func (u *EntitlementUpsertBulk) ClearFeatureType() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearFeatureType()
+	})
+}
+
+// SetIsEnabled sets the "is_enabled" field.
+func (u *EntitlementUpsertBulk) SetIsEnabled(v bool) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetIsEnabled(v)
+	})
+}
+
+// UpdateIsEnabled sets the "is_enabled" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateIsEnabled() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateIsEnabled()
+	})
+}
+
+// SetUsageLimit sets the "usage_limit" field.
+func (u *EntitlementUpsertBulk) SetUsageLimit(v int64) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetUsageLimit(v)
+	})
+}
+
+// AddUsageLimit adds v to the "usage_limit" field.
+func (u *EntitlementUpsertBulk) AddUsageLimit(v int64) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.AddUsageLimit(v)
+	})
+}
+
+// UpdateUsageLimit sets the "usage_limit" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateUsageLimit() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateUsageLimit()
+	})
+}
+
+// ClearUsageLimit clears the value of the "usage_limit" field.
+func (u *EntitlementUpsertBulk) ClearUsageLimit() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearUsageLimit()
+	})
+}
+
+// SetUsageResetPeriod sets the "usage_reset_period" field.
+func (u *EntitlementUpsertBulk) SetUsageResetPeriod(v types.EntitlementUsageResetPeriod) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetUsageResetPeriod(v)
+	})
+}
+
+// UpdateUsageResetPeriod sets the "usage_reset_period" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateUsageResetPeriod() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateUsageResetPeriod()
+	})
+}
+
+// ClearUsageResetPeriod clears the value of the "usage_reset_period" field.
+func (u *EntitlementUpsertBulk) ClearUsageResetPeriod() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearUsageResetPeriod()
+	})
+}
+
+// SetIsSoftLimit sets the "is_soft_limit" field.
+func (u *EntitlementUpsertBulk) SetIsSoftLimit(v bool) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetIsSoftLimit(v)
+	})
+}
+
+// UpdateIsSoftLimit sets the "is_soft_limit" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateIsSoftLimit() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateIsSoftLimit()
+	})
+}
+
+// SetStaticValue sets the "static_value" field.
+func (u *EntitlementUpsertBulk) SetStaticValue(v string) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetStaticValue(v)
+	})
+}
+
+// UpdateStaticValue sets the "static_value" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateStaticValue() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateStaticValue()
+	})
+}
+
+// ClearStaticValue clears the value of the "static_value" field.
+func (u *EntitlementUpsertBulk) ClearStaticValue() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearStaticValue()
+	})
+}
+
+// SetDisplayOrder sets the "display_order" field.
+func (u *EntitlementUpsertBulk) SetDisplayOrder(v int) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetDisplayOrder(v)
+	})
+}
+
+// AddDisplayOrder adds v to the "display_order" field.
+func (u *EntitlementUpsertBulk) AddDisplayOrder(v int) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.AddDisplayOrder(v)
+	})
+}
+
+// UpdateDisplayOrder sets the "display_order" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateDisplayOrder() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateDisplayOrder()
+	})
+}
+
+// SetParentEntitlementID sets the "parent_entitlement_id" field.
+func (u *EntitlementUpsertBulk) SetParentEntitlementID(v string) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetParentEntitlementID(v)
+	})
+}
+
+// UpdateParentEntitlementID sets the "parent_entitlement_id" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateParentEntitlementID() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateParentEntitlementID()
+	})
+}
+
+// ClearParentEntitlementID clears the value of the "parent_entitlement_id" field.
+func (u *EntitlementUpsertBulk) ClearParentEntitlementID() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearParentEntitlementID()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *EntitlementUpsertBulk) SetStartDate(v time.Time) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateStartDate() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *EntitlementUpsertBulk) ClearStartDate() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *EntitlementUpsertBulk) SetEndDate(v time.Time) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateEndDate() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *EntitlementUpsertBulk) ClearEndDate() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetConfigValue sets the "config_value" field.
+func (u *EntitlementUpsertBulk) SetConfigValue(v map[string]interface{}) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetConfigValue(v)
+	})
+}
+
+// UpdateConfigValue sets the "config_value" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateConfigValue() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateConfigValue()
+	})
+}
+
+// ClearConfigValue clears the value of the "config_value" field.
+func (u *EntitlementUpsertBulk) ClearConfigValue() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearConfigValue()
+	})
+}
+
+// SetGrantMeasure sets the "grant_measure" field.
+func (u *EntitlementUpsertBulk) SetGrantMeasure(v types.EntitlementGrantMeasure) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantMeasure(v)
+	})
+}
+
+// UpdateGrantMeasure sets the "grant_measure" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateGrantMeasure() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantMeasure()
+	})
+}
+
+// ClearGrantMeasure clears the value of the "grant_measure" field.
+func (u *EntitlementUpsertBulk) ClearGrantMeasure() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantMeasure()
+	})
+}
+
+// SetGrantDurationValue sets the "grant_duration_value" field.
+func (u *EntitlementUpsertBulk) SetGrantDurationValue(v int) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantDurationValue(v)
+	})
+}
+
+// AddGrantDurationValue adds v to the "grant_duration_value" field.
+func (u *EntitlementUpsertBulk) AddGrantDurationValue(v int) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.AddGrantDurationValue(v)
+	})
+}
+
+// UpdateGrantDurationValue sets the "grant_duration_value" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateGrantDurationValue() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantDurationValue()
+	})
+}
+
+// ClearGrantDurationValue clears the value of the "grant_duration_value" field.
+func (u *EntitlementUpsertBulk) ClearGrantDurationValue() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantDurationValue()
+	})
+}
+
+// SetGrantDurationUnit sets the "grant_duration_unit" field.
+func (u *EntitlementUpsertBulk) SetGrantDurationUnit(v types.EntitlementGrantDurationUnit) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantDurationUnit(v)
+	})
+}
+
+// UpdateGrantDurationUnit sets the "grant_duration_unit" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateGrantDurationUnit() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantDurationUnit()
+	})
+}
+
+// ClearGrantDurationUnit clears the value of the "grant_duration_unit" field.
+func (u *EntitlementUpsertBulk) ClearGrantDurationUnit() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantDurationUnit()
+	})
+}
+
+// SetGrantAllocationBehavior sets the "grant_allocation_behavior" field.
+func (u *EntitlementUpsertBulk) SetGrantAllocationBehavior(v types.EntitlementGrantAllocationBehavior) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantAllocationBehavior(v)
+	})
+}
+
+// UpdateGrantAllocationBehavior sets the "grant_allocation_behavior" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateGrantAllocationBehavior() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantAllocationBehavior()
+	})
+}
+
+// ClearGrantAllocationBehavior clears the value of the "grant_allocation_behavior" field.
+func (u *EntitlementUpsertBulk) ClearGrantAllocationBehavior() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantAllocationBehavior()
+	})
+}
+
+// SetGrantQuota sets the "grant_quota" field.
+func (u *EntitlementUpsertBulk) SetGrantQuota(v decimal.Decimal) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantQuota(v)
+	})
+}
+
+// UpdateGrantQuota sets the "grant_quota" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateGrantQuota() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantQuota()
+	})
+}
+
+// ClearGrantQuota clears the value of the "grant_quota" field.
+func (u *EntitlementUpsertBulk) ClearGrantQuota() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.ClearGrantQuota()
+	})
+}
+
+// SetAggregationMode sets the "aggregation_mode" field.
+func (u *EntitlementUpsertBulk) SetAggregationMode(v types.EntitlementAggregationMode) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetAggregationMode(v)
+	})
+}
+
+// UpdateAggregationMode sets the "aggregation_mode" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateAggregationMode() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateAggregationMode()
+	})
+}
+
+// SetGrantScope sets the "grant_scope" field.
+func (u *EntitlementUpsertBulk) SetGrantScope(v types.EntitlementGrantScopeEntityType) *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.SetGrantScope(v)
+	})
+}
+
+// UpdateGrantScope sets the "grant_scope" field to the value that was provided on create.
+func (u *EntitlementUpsertBulk) UpdateGrantScope() *EntitlementUpsertBulk {
+	return u.Update(func(s *EntitlementUpsert) {
+		s.UpdateGrantScope()
+	})
+}
+
+// Exec executes the query.
+func (u *EntitlementUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the EntitlementCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EntitlementCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EntitlementUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

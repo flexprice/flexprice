@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/meterusagecheckpoint"
@@ -20,6 +22,7 @@ type MeterUsageCheckpointCreate struct {
 	config
 	mutation *MeterUsageCheckpointMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -309,6 +312,7 @@ func (_c *MeterUsageCheckpointCreate) createSpec() (*MeterUsageCheckpoint, *sqlg
 		_node = &MeterUsageCheckpoint{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(meterusagecheckpoint.Table, sqlgraph.NewFieldSpec(meterusagecheckpoint.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -372,11 +376,376 @@ func (_c *MeterUsageCheckpointCreate) createSpec() (*MeterUsageCheckpoint, *sqlg
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.MeterUsageCheckpoint.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.MeterUsageCheckpointUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *MeterUsageCheckpointCreate) OnConflict(opts ...sql.ConflictOption) *MeterUsageCheckpointUpsertOne {
+	_c.conflict = opts
+	return &MeterUsageCheckpointUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpoint.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *MeterUsageCheckpointCreate) OnConflictColumns(columns ...string) *MeterUsageCheckpointUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &MeterUsageCheckpointUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// MeterUsageCheckpointUpsertOne is the builder for "upsert"-ing
+	//  one MeterUsageCheckpoint node.
+	MeterUsageCheckpointUpsertOne struct {
+		create *MeterUsageCheckpointCreate
+	}
+
+	// MeterUsageCheckpointUpsert is the "OnConflict" setter.
+	MeterUsageCheckpointUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *MeterUsageCheckpointUpsert) SetStatus(v string) *MeterUsageCheckpointUpsert {
+	u.Set(meterusagecheckpoint.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsert) UpdateStatus() *MeterUsageCheckpointUpsert {
+	u.SetExcluded(meterusagecheckpoint.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUsageCheckpointUpsert) SetUpdatedAt(v time.Time) *MeterUsageCheckpointUpsert {
+	u.Set(meterusagecheckpoint.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsert) UpdateUpdatedAt() *MeterUsageCheckpointUpsert {
+	u.SetExcluded(meterusagecheckpoint.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUsageCheckpointUpsert) SetUpdatedBy(v string) *MeterUsageCheckpointUpsert {
+	u.Set(meterusagecheckpoint.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsert) UpdateUpdatedBy() *MeterUsageCheckpointUpsert {
+	u.SetExcluded(meterusagecheckpoint.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUsageCheckpointUpsert) ClearUpdatedBy() *MeterUsageCheckpointUpsert {
+	u.SetNull(meterusagecheckpoint.FieldUpdatedBy)
+	return u
+}
+
+// SetAggregationType sets the "aggregation_type" field.
+func (u *MeterUsageCheckpointUpsert) SetAggregationType(v types.AggregationType) *MeterUsageCheckpointUpsert {
+	u.Set(meterusagecheckpoint.FieldAggregationType, v)
+	return u
+}
+
+// UpdateAggregationType sets the "aggregation_type" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsert) UpdateAggregationType() *MeterUsageCheckpointUpsert {
+	u.SetExcluded(meterusagecheckpoint.FieldAggregationType)
+	return u
+}
+
+// SetTotal sets the "total" field.
+func (u *MeterUsageCheckpointUpsert) SetTotal(v decimal.Decimal) *MeterUsageCheckpointUpsert {
+	u.Set(meterusagecheckpoint.FieldTotal, v)
+	return u
+}
+
+// UpdateTotal sets the "total" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsert) UpdateTotal() *MeterUsageCheckpointUpsert {
+	u.SetExcluded(meterusagecheckpoint.FieldTotal)
+	return u
+}
+
+// SetAggregatedUntil sets the "aggregated_until" field.
+func (u *MeterUsageCheckpointUpsert) SetAggregatedUntil(v time.Time) *MeterUsageCheckpointUpsert {
+	u.Set(meterusagecheckpoint.FieldAggregatedUntil, v)
+	return u
+}
+
+// UpdateAggregatedUntil sets the "aggregated_until" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsert) UpdateAggregatedUntil() *MeterUsageCheckpointUpsert {
+	u.SetExcluded(meterusagecheckpoint.FieldAggregatedUntil)
+	return u
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *MeterUsageCheckpointUpsert) SetInvoiceID(v string) *MeterUsageCheckpointUpsert {
+	u.Set(meterusagecheckpoint.FieldInvoiceID, v)
+	return u
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsert) UpdateInvoiceID() *MeterUsageCheckpointUpsert {
+	u.SetExcluded(meterusagecheckpoint.FieldInvoiceID)
+	return u
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *MeterUsageCheckpointUpsert) ClearInvoiceID() *MeterUsageCheckpointUpsert {
+	u.SetNull(meterusagecheckpoint.FieldInvoiceID)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpoint.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(meterusagecheckpoint.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *MeterUsageCheckpointUpsertOne) UpdateNewValues() *MeterUsageCheckpointUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(meterusagecheckpoint.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(meterusagecheckpoint.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(meterusagecheckpoint.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(meterusagecheckpoint.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(meterusagecheckpoint.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(meterusagecheckpoint.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.MeterID(); exists {
+			s.SetIgnore(meterusagecheckpoint.FieldMeterID)
+		}
+		if _, exists := u.create.mutation.PeriodStart(); exists {
+			s.SetIgnore(meterusagecheckpoint.FieldPeriodStart)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpoint.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *MeterUsageCheckpointUpsertOne) Ignore() *MeterUsageCheckpointUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *MeterUsageCheckpointUpsertOne) DoNothing() *MeterUsageCheckpointUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the MeterUsageCheckpointCreate.OnConflict
+// documentation for more info.
+func (u *MeterUsageCheckpointUpsertOne) Update(set func(*MeterUsageCheckpointUpsert)) *MeterUsageCheckpointUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&MeterUsageCheckpointUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *MeterUsageCheckpointUpsertOne) SetStatus(v string) *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertOne) UpdateStatus() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUsageCheckpointUpsertOne) SetUpdatedAt(v time.Time) *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertOne) UpdateUpdatedAt() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUsageCheckpointUpsertOne) SetUpdatedBy(v string) *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertOne) UpdateUpdatedBy() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUsageCheckpointUpsertOne) ClearUpdatedBy() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetAggregationType sets the "aggregation_type" field.
+func (u *MeterUsageCheckpointUpsertOne) SetAggregationType(v types.AggregationType) *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetAggregationType(v)
+	})
+}
+
+// UpdateAggregationType sets the "aggregation_type" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertOne) UpdateAggregationType() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateAggregationType()
+	})
+}
+
+// SetTotal sets the "total" field.
+func (u *MeterUsageCheckpointUpsertOne) SetTotal(v decimal.Decimal) *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetTotal(v)
+	})
+}
+
+// UpdateTotal sets the "total" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertOne) UpdateTotal() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateTotal()
+	})
+}
+
+// SetAggregatedUntil sets the "aggregated_until" field.
+func (u *MeterUsageCheckpointUpsertOne) SetAggregatedUntil(v time.Time) *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetAggregatedUntil(v)
+	})
+}
+
+// UpdateAggregatedUntil sets the "aggregated_until" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertOne) UpdateAggregatedUntil() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateAggregatedUntil()
+	})
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *MeterUsageCheckpointUpsertOne) SetInvoiceID(v string) *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetInvoiceID(v)
+	})
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertOne) UpdateInvoiceID() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateInvoiceID()
+	})
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *MeterUsageCheckpointUpsertOne) ClearInvoiceID() *MeterUsageCheckpointUpsertOne {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.ClearInvoiceID()
+	})
+}
+
+// Exec executes the query.
+func (u *MeterUsageCheckpointUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for MeterUsageCheckpointCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *MeterUsageCheckpointUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *MeterUsageCheckpointUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: MeterUsageCheckpointUpsertOne.ID is not supported by MySQL driver. Use MeterUsageCheckpointUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *MeterUsageCheckpointUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // MeterUsageCheckpointCreateBulk is the builder for creating many MeterUsageCheckpoint entities in bulk.
 type MeterUsageCheckpointCreateBulk struct {
 	config
 	err      error
 	builders []*MeterUsageCheckpointCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the MeterUsageCheckpoint entities in the database.
@@ -406,6 +775,7 @@ func (_c *MeterUsageCheckpointCreateBulk) Save(ctx context.Context) ([]*MeterUsa
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -452,6 +822,253 @@ func (_c *MeterUsageCheckpointCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *MeterUsageCheckpointCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.MeterUsageCheckpoint.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.MeterUsageCheckpointUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *MeterUsageCheckpointCreateBulk) OnConflict(opts ...sql.ConflictOption) *MeterUsageCheckpointUpsertBulk {
+	_c.conflict = opts
+	return &MeterUsageCheckpointUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpoint.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *MeterUsageCheckpointCreateBulk) OnConflictColumns(columns ...string) *MeterUsageCheckpointUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &MeterUsageCheckpointUpsertBulk{
+		create: _c,
+	}
+}
+
+// MeterUsageCheckpointUpsertBulk is the builder for "upsert"-ing
+// a bulk of MeterUsageCheckpoint nodes.
+type MeterUsageCheckpointUpsertBulk struct {
+	create *MeterUsageCheckpointCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpoint.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(meterusagecheckpoint.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *MeterUsageCheckpointUpsertBulk) UpdateNewValues() *MeterUsageCheckpointUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(meterusagecheckpoint.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(meterusagecheckpoint.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(meterusagecheckpoint.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(meterusagecheckpoint.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(meterusagecheckpoint.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(meterusagecheckpoint.FieldCustomerID)
+			}
+			if _, exists := b.mutation.MeterID(); exists {
+				s.SetIgnore(meterusagecheckpoint.FieldMeterID)
+			}
+			if _, exists := b.mutation.PeriodStart(); exists {
+				s.SetIgnore(meterusagecheckpoint.FieldPeriodStart)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.MeterUsageCheckpoint.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *MeterUsageCheckpointUpsertBulk) Ignore() *MeterUsageCheckpointUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *MeterUsageCheckpointUpsertBulk) DoNothing() *MeterUsageCheckpointUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the MeterUsageCheckpointCreateBulk.OnConflict
+// documentation for more info.
+func (u *MeterUsageCheckpointUpsertBulk) Update(set func(*MeterUsageCheckpointUpsert)) *MeterUsageCheckpointUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&MeterUsageCheckpointUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *MeterUsageCheckpointUpsertBulk) SetStatus(v string) *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertBulk) UpdateStatus() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUsageCheckpointUpsertBulk) SetUpdatedAt(v time.Time) *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertBulk) UpdateUpdatedAt() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUsageCheckpointUpsertBulk) SetUpdatedBy(v string) *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertBulk) UpdateUpdatedBy() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUsageCheckpointUpsertBulk) ClearUpdatedBy() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetAggregationType sets the "aggregation_type" field.
+func (u *MeterUsageCheckpointUpsertBulk) SetAggregationType(v types.AggregationType) *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetAggregationType(v)
+	})
+}
+
+// UpdateAggregationType sets the "aggregation_type" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertBulk) UpdateAggregationType() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateAggregationType()
+	})
+}
+
+// SetTotal sets the "total" field.
+func (u *MeterUsageCheckpointUpsertBulk) SetTotal(v decimal.Decimal) *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetTotal(v)
+	})
+}
+
+// UpdateTotal sets the "total" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertBulk) UpdateTotal() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateTotal()
+	})
+}
+
+// SetAggregatedUntil sets the "aggregated_until" field.
+func (u *MeterUsageCheckpointUpsertBulk) SetAggregatedUntil(v time.Time) *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetAggregatedUntil(v)
+	})
+}
+
+// UpdateAggregatedUntil sets the "aggregated_until" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertBulk) UpdateAggregatedUntil() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateAggregatedUntil()
+	})
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *MeterUsageCheckpointUpsertBulk) SetInvoiceID(v string) *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.SetInvoiceID(v)
+	})
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *MeterUsageCheckpointUpsertBulk) UpdateInvoiceID() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.UpdateInvoiceID()
+	})
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *MeterUsageCheckpointUpsertBulk) ClearInvoiceID() *MeterUsageCheckpointUpsertBulk {
+	return u.Update(func(s *MeterUsageCheckpointUpsert) {
+		s.ClearInvoiceID()
+	})
+}
+
+// Exec executes the query.
+func (u *MeterUsageCheckpointUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the MeterUsageCheckpointCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for MeterUsageCheckpointCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *MeterUsageCheckpointUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

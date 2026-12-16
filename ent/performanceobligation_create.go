@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/performanceobligation"
@@ -19,6 +21,7 @@ type PerformanceObligationCreate struct {
 	config
 	mutation *PerformanceObligationMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -348,6 +351,7 @@ func (_c *PerformanceObligationCreate) createSpec() (*PerformanceObligation, *sq
 		_node = &PerformanceObligation{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(performanceobligation.Table, sqlgraph.NewFieldSpec(performanceobligation.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -419,11 +423,451 @@ func (_c *PerformanceObligationCreate) createSpec() (*PerformanceObligation, *sq
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.PerformanceObligation.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PerformanceObligationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PerformanceObligationCreate) OnConflict(opts ...sql.ConflictOption) *PerformanceObligationUpsertOne {
+	_c.conflict = opts
+	return &PerformanceObligationUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.PerformanceObligation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PerformanceObligationCreate) OnConflictColumns(columns ...string) *PerformanceObligationUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PerformanceObligationUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// PerformanceObligationUpsertOne is the builder for "upsert"-ing
+	//  one PerformanceObligation node.
+	PerformanceObligationUpsertOne struct {
+		create *PerformanceObligationCreate
+	}
+
+	// PerformanceObligationUpsert is the "OnConflict" setter.
+	PerformanceObligationUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *PerformanceObligationUpsert) SetStatus(v string) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateStatus() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PerformanceObligationUpsert) SetUpdatedAt(v time.Time) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateUpdatedAt() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PerformanceObligationUpsert) SetUpdatedBy(v string) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateUpdatedBy() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PerformanceObligationUpsert) ClearUpdatedBy() *PerformanceObligationUpsert {
+	u.SetNull(performanceobligation.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *PerformanceObligationUpsert) SetName(v string) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateName() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldName)
+	return u
+}
+
+// SetRecognitionMethod sets the "recognition_method" field.
+func (u *PerformanceObligationUpsert) SetRecognitionMethod(v string) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldRecognitionMethod, v)
+	return u
+}
+
+// UpdateRecognitionMethod sets the "recognition_method" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateRecognitionMethod() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldRecognitionMethod)
+	return u
+}
+
+// SetAmortizationMethod sets the "amortization_method" field.
+func (u *PerformanceObligationUpsert) SetAmortizationMethod(v string) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldAmortizationMethod, v)
+	return u
+}
+
+// UpdateAmortizationMethod sets the "amortization_method" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateAmortizationMethod() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldAmortizationMethod)
+	return u
+}
+
+// SetServiceStart sets the "service_start" field.
+func (u *PerformanceObligationUpsert) SetServiceStart(v time.Time) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldServiceStart, v)
+	return u
+}
+
+// UpdateServiceStart sets the "service_start" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateServiceStart() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldServiceStart)
+	return u
+}
+
+// SetServiceEnd sets the "service_end" field.
+func (u *PerformanceObligationUpsert) SetServiceEnd(v time.Time) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldServiceEnd, v)
+	return u
+}
+
+// UpdateServiceEnd sets the "service_end" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateServiceEnd() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldServiceEnd)
+	return u
+}
+
+// ClearServiceEnd clears the value of the "service_end" field.
+func (u *PerformanceObligationUpsert) ClearServiceEnd() *PerformanceObligationUpsert {
+	u.SetNull(performanceobligation.FieldServiceEnd)
+	return u
+}
+
+// SetPobStatus sets the "pob_status" field.
+func (u *PerformanceObligationUpsert) SetPobStatus(v string) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldPobStatus, v)
+	return u
+}
+
+// UpdatePobStatus sets the "pob_status" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdatePobStatus() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldPobStatus)
+	return u
+}
+
+// SetAllocatedAmount sets the "allocated_amount" field.
+func (u *PerformanceObligationUpsert) SetAllocatedAmount(v decimal.Decimal) *PerformanceObligationUpsert {
+	u.Set(performanceobligation.FieldAllocatedAmount, v)
+	return u
+}
+
+// UpdateAllocatedAmount sets the "allocated_amount" field to the value that was provided on create.
+func (u *PerformanceObligationUpsert) UpdateAllocatedAmount() *PerformanceObligationUpsert {
+	u.SetExcluded(performanceobligation.FieldAllocatedAmount)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.PerformanceObligation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(performanceobligation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PerformanceObligationUpsertOne) UpdateNewValues() *PerformanceObligationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(performanceobligation.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(performanceobligation.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(performanceobligation.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(performanceobligation.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(performanceobligation.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.ContractID(); exists {
+			s.SetIgnore(performanceobligation.FieldContractID)
+		}
+		if _, exists := u.create.mutation.ProductID(); exists {
+			s.SetIgnore(performanceobligation.FieldProductID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.PerformanceObligation.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *PerformanceObligationUpsertOne) Ignore() *PerformanceObligationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PerformanceObligationUpsertOne) DoNothing() *PerformanceObligationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PerformanceObligationCreate.OnConflict
+// documentation for more info.
+func (u *PerformanceObligationUpsertOne) Update(set func(*PerformanceObligationUpsert)) *PerformanceObligationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PerformanceObligationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PerformanceObligationUpsertOne) SetStatus(v string) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateStatus() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PerformanceObligationUpsertOne) SetUpdatedAt(v time.Time) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateUpdatedAt() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PerformanceObligationUpsertOne) SetUpdatedBy(v string) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateUpdatedBy() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PerformanceObligationUpsertOne) ClearUpdatedBy() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *PerformanceObligationUpsertOne) SetName(v string) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateName() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetRecognitionMethod sets the "recognition_method" field.
+func (u *PerformanceObligationUpsertOne) SetRecognitionMethod(v string) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetRecognitionMethod(v)
+	})
+}
+
+// UpdateRecognitionMethod sets the "recognition_method" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateRecognitionMethod() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateRecognitionMethod()
+	})
+}
+
+// SetAmortizationMethod sets the "amortization_method" field.
+func (u *PerformanceObligationUpsertOne) SetAmortizationMethod(v string) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetAmortizationMethod(v)
+	})
+}
+
+// UpdateAmortizationMethod sets the "amortization_method" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateAmortizationMethod() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateAmortizationMethod()
+	})
+}
+
+// SetServiceStart sets the "service_start" field.
+func (u *PerformanceObligationUpsertOne) SetServiceStart(v time.Time) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetServiceStart(v)
+	})
+}
+
+// UpdateServiceStart sets the "service_start" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateServiceStart() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateServiceStart()
+	})
+}
+
+// SetServiceEnd sets the "service_end" field.
+func (u *PerformanceObligationUpsertOne) SetServiceEnd(v time.Time) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetServiceEnd(v)
+	})
+}
+
+// UpdateServiceEnd sets the "service_end" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateServiceEnd() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateServiceEnd()
+	})
+}
+
+// ClearServiceEnd clears the value of the "service_end" field.
+func (u *PerformanceObligationUpsertOne) ClearServiceEnd() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.ClearServiceEnd()
+	})
+}
+
+// SetPobStatus sets the "pob_status" field.
+func (u *PerformanceObligationUpsertOne) SetPobStatus(v string) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetPobStatus(v)
+	})
+}
+
+// UpdatePobStatus sets the "pob_status" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdatePobStatus() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdatePobStatus()
+	})
+}
+
+// SetAllocatedAmount sets the "allocated_amount" field.
+func (u *PerformanceObligationUpsertOne) SetAllocatedAmount(v decimal.Decimal) *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetAllocatedAmount(v)
+	})
+}
+
+// UpdateAllocatedAmount sets the "allocated_amount" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertOne) UpdateAllocatedAmount() *PerformanceObligationUpsertOne {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateAllocatedAmount()
+	})
+}
+
+// Exec executes the query.
+func (u *PerformanceObligationUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PerformanceObligationCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PerformanceObligationUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *PerformanceObligationUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: PerformanceObligationUpsertOne.ID is not supported by MySQL driver. Use PerformanceObligationUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *PerformanceObligationUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // PerformanceObligationCreateBulk is the builder for creating many PerformanceObligation entities in bulk.
 type PerformanceObligationCreateBulk struct {
 	config
 	err      error
 	builders []*PerformanceObligationCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the PerformanceObligation entities in the database.
@@ -453,6 +897,7 @@ func (_c *PerformanceObligationCreateBulk) Save(ctx context.Context) ([]*Perform
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -499,6 +944,292 @@ func (_c *PerformanceObligationCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *PerformanceObligationCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.PerformanceObligation.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PerformanceObligationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PerformanceObligationCreateBulk) OnConflict(opts ...sql.ConflictOption) *PerformanceObligationUpsertBulk {
+	_c.conflict = opts
+	return &PerformanceObligationUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.PerformanceObligation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PerformanceObligationCreateBulk) OnConflictColumns(columns ...string) *PerformanceObligationUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PerformanceObligationUpsertBulk{
+		create: _c,
+	}
+}
+
+// PerformanceObligationUpsertBulk is the builder for "upsert"-ing
+// a bulk of PerformanceObligation nodes.
+type PerformanceObligationUpsertBulk struct {
+	create *PerformanceObligationCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.PerformanceObligation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(performanceobligation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PerformanceObligationUpsertBulk) UpdateNewValues() *PerformanceObligationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(performanceobligation.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(performanceobligation.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(performanceobligation.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(performanceobligation.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(performanceobligation.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.ContractID(); exists {
+				s.SetIgnore(performanceobligation.FieldContractID)
+			}
+			if _, exists := b.mutation.ProductID(); exists {
+				s.SetIgnore(performanceobligation.FieldProductID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.PerformanceObligation.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *PerformanceObligationUpsertBulk) Ignore() *PerformanceObligationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PerformanceObligationUpsertBulk) DoNothing() *PerformanceObligationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PerformanceObligationCreateBulk.OnConflict
+// documentation for more info.
+func (u *PerformanceObligationUpsertBulk) Update(set func(*PerformanceObligationUpsert)) *PerformanceObligationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PerformanceObligationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PerformanceObligationUpsertBulk) SetStatus(v string) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateStatus() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PerformanceObligationUpsertBulk) SetUpdatedAt(v time.Time) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateUpdatedAt() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PerformanceObligationUpsertBulk) SetUpdatedBy(v string) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateUpdatedBy() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PerformanceObligationUpsertBulk) ClearUpdatedBy() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *PerformanceObligationUpsertBulk) SetName(v string) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateName() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetRecognitionMethod sets the "recognition_method" field.
+func (u *PerformanceObligationUpsertBulk) SetRecognitionMethod(v string) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetRecognitionMethod(v)
+	})
+}
+
+// UpdateRecognitionMethod sets the "recognition_method" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateRecognitionMethod() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateRecognitionMethod()
+	})
+}
+
+// SetAmortizationMethod sets the "amortization_method" field.
+func (u *PerformanceObligationUpsertBulk) SetAmortizationMethod(v string) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetAmortizationMethod(v)
+	})
+}
+
+// UpdateAmortizationMethod sets the "amortization_method" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateAmortizationMethod() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateAmortizationMethod()
+	})
+}
+
+// SetServiceStart sets the "service_start" field.
+func (u *PerformanceObligationUpsertBulk) SetServiceStart(v time.Time) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetServiceStart(v)
+	})
+}
+
+// UpdateServiceStart sets the "service_start" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateServiceStart() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateServiceStart()
+	})
+}
+
+// SetServiceEnd sets the "service_end" field.
+func (u *PerformanceObligationUpsertBulk) SetServiceEnd(v time.Time) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetServiceEnd(v)
+	})
+}
+
+// UpdateServiceEnd sets the "service_end" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateServiceEnd() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateServiceEnd()
+	})
+}
+
+// ClearServiceEnd clears the value of the "service_end" field.
+func (u *PerformanceObligationUpsertBulk) ClearServiceEnd() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.ClearServiceEnd()
+	})
+}
+
+// SetPobStatus sets the "pob_status" field.
+func (u *PerformanceObligationUpsertBulk) SetPobStatus(v string) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetPobStatus(v)
+	})
+}
+
+// UpdatePobStatus sets the "pob_status" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdatePobStatus() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdatePobStatus()
+	})
+}
+
+// SetAllocatedAmount sets the "allocated_amount" field.
+func (u *PerformanceObligationUpsertBulk) SetAllocatedAmount(v decimal.Decimal) *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.SetAllocatedAmount(v)
+	})
+}
+
+// UpdateAllocatedAmount sets the "allocated_amount" field to the value that was provided on create.
+func (u *PerformanceObligationUpsertBulk) UpdateAllocatedAmount() *PerformanceObligationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationUpsert) {
+		s.UpdateAllocatedAmount()
+	})
+}
+
+// Exec executes the query.
+func (u *PerformanceObligationUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the PerformanceObligationCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PerformanceObligationCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PerformanceObligationUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -24531,6 +24531,9 @@ const docTemplate = `{
                 "priority": {
                     "type": "integer"
                 },
+                "product_id": {
+                    "type": "string"
+                },
                 "scope_entity_id": {
                     "type": "string"
                 },
@@ -25796,6 +25799,9 @@ const docTemplate = `{
                 },
                 "priority": {
                     "type": "integer"
+                },
+                "product_id": {
+                    "type": "string"
                 },
                 "scope": {
                     "$ref": "#/definitions/CommitmentScopeInput"
@@ -37272,6 +37278,9 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 255,
                     "minLength": 1
+                },
+                "product_id": {
+                    "type": "string"
                 }
             }
         },

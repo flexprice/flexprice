@@ -2551,6 +2551,8 @@ definitions:
         type: string
       priority:
         type: integer
+      product_id:
+        type: string
       scope_entity_id:
         type: string
       scope_entity_type:
@@ -3435,6 +3437,8 @@ definitions:
         $ref: '#/definitions/CommitmentPriceInput'
       priority:
         type: integer
+      product_id:
+        type: string
       scope:
         $ref: '#/definitions/CommitmentScopeInput'
       start_date:
@@ -11787,6 +11791,8 @@ definitions:
       name:
         maxLength: 255
         minLength: 1
+        type: string
+      product_id:
         type: string
     type: object
   UpdateCostsheetRequest:
