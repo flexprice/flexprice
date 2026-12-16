@@ -89,7 +89,7 @@ func FromEntList(features []*ent.Feature) []*Feature {
 // ToReportingValue converts a value from base units to reporting (display) units.
 // Formula: unit value = reporting value * conversion_rate.
 // Returns error if reporting unit is nil or conversion_rate is not set; otherwise returns the converted value
-// rounded to 2 decimal places.
+// rounded to 2 decimal places unless that would hide nonzero usage.
 func (r *Feature) ToReportingValue(unitValue decimal.Decimal) (*decimal.Decimal, error) {
 	if r == nil || r.ReportingUnit == nil {
 		return nil, ierr.NewError("reporting_unit is required").
@@ -104,6 +104,12 @@ func (r *Feature) ToReportingValue(unitValue decimal.Decimal) (*decimal.Decimal,
 	if !r.ReportingUnit.ConversionRate.IsPositive() {
 		return nil, ierr.NewError("conversion_rate must be positive").Mark(ierr.ErrValidation)
 	}
-	result := unitValue.DivRound(*r.ReportingUnit.ConversionRate, 2)
+	rate := *r.ReportingUnit.ConversionRate
+	result := unitValue.DivRound(rate, 2)
+	if result.IsZero() && !unitValue.IsZero() {
+		// The stored rate has at most 20 significant digits. Keep even one byte visible in GB.
+		places := rate.Exponent() - unitValue.Exponent() + 20
+		result = unitValue.DivRound(rate, places)
+	}
 	return lo.ToPtr(result), nil
 }

@@ -4562,7 +4562,7 @@ func (s *InvoiceServiceSuite) TestGroupedReportingUsesOriginalPrecision() {
 	analytics := &dto.GetUsageAnalyticsResponse{Items: []dto.UsageAnalyticItem{{
 		FeatureID: f.ID, TotalUsage: decimal.RequireFromString("0.123"), ReportingUnit: f.ReportingUnit,
 	}}}
-	groups, err := svc.mapFlexibleAnalyticsToLineItems(analytics, map[string]string{"line": f.ID}, map[string]*dto.InvoiceLineItemResponse{"line": line}, nil, false)
+	groups, err := svc.mapFlexibleAnalyticsToLineItems(s.GetContext(), analytics, map[string]*feature.Feature{"line": f}, map[string]*dto.InvoiceLineItemResponse{"line": line}, false)
 	s.Require().NoError(err)
 	s.Require().Len(groups["line"], 1)
 	s.Equal("123 ms", groups["line"][0].UsageDisplay)
