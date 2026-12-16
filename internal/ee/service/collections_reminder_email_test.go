@@ -390,9 +390,9 @@ func TestReminderEmail_ReopenBetweenTheReadAndTheSendIsNotEmailed(t *testing.T) 
 	require.Len(t, queued, 1)
 
 	params := f.params(f.reminders)
-	svc := NewEmailNotificationService(params)
+	svc := NewReminderService(params).(*reminderService)
 	params.EmailLogRepo = &cancelsOnRead{Repository: params.EmailLogRepo, cancel: func() {
-		require.NoError(t, svc.CancelReminderEmail(ctx, lo.FromPtr(queued[0].IdempotencyKey)))
+		require.NoError(t, svc.cancelReminderEmail(ctx, lo.FromPtr(queued[0].IdempotencyKey)))
 	}}
 	require.NoError(t, NewEmailNotificationService(params).DeliverEmail(ctx, queued[0].ID, false))
 

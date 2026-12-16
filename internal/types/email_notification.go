@@ -81,8 +81,40 @@ const (
 	EmailTemplateInvoicePaymentReminder EmailTemplateKey = "invoice_payment_reminder"
 )
 
+// EmailTemplateKeys lists every email template.
+var EmailTemplateKeys = []EmailTemplateKey{EmailTemplateInvoiceFinalized, EmailTemplateInvoicePaymentReminder}
+
 func (k EmailTemplateKey) Validate() error {
-	return validateEnum("template_key", k, []EmailTemplateKey{EmailTemplateInvoiceFinalized, EmailTemplateInvoicePaymentReminder})
+	return validateEnum("template_key", k, EmailTemplateKeys)
+}
+
+// EmailSendClass orders queued emails: lower classes are sent first, oldest first within a class.
+type EmailSendClass int
+
+const (
+	// EmailSendClassRequested is a manual send: a person or API call is waiting for it.
+	EmailSendClassRequested EmailSendClass = iota
+	// EmailSendClassBilling is an automatic email about money owed or paid.
+	EmailSendClassBilling
+	// EmailSendClassInformational is an automatic email reporting a state the next one replaces.
+	EmailSendClassInformational
+)
+
+// emailTemplateSendClass is the class of each template's automatic emails; every template needs one.
+var emailTemplateSendClass = map[EmailTemplateKey]EmailSendClass{
+	EmailTemplateInvoiceFinalized:       EmailSendClassBilling,
+	EmailTemplateInvoicePaymentReminder: EmailSendClassBilling,
+}
+
+// EmailSendClassOf is the class of an email with this trigger and template.
+func EmailSendClassOf(trigger EmailTrigger, key EmailTemplateKey) EmailSendClass {
+	if trigger == EmailTriggerManual {
+		return EmailSendClassRequested
+	}
+	if class, ok := emailTemplateSendClass[key]; ok {
+		return class
+	}
+	return EmailSendClassInformational
 }
 
 // EmailProvider names the service that delivers an email.

@@ -36,7 +36,8 @@ func reminderEmailKey(invoiceID, reminderID string, approvedAt time.Time) string
 	return fmt.Sprintf("reminder:%s:%s:%d", invoiceID, reminderID, approvedAt.UnixMicro())
 }
 
-func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r ReminderEmail) (*emaillog.EmailLog, error) {
+// queueReminderEmail queues the email of an approved reminder with its text frozen at approval.
+func (s *reminderService) queueReminderEmail(ctx context.Context, r ReminderEmail) (*emaillog.EmailLog, error) {
 	key := reminderEmailKey(r.InvoiceID, r.ReminderID, r.ApprovedAt)
 	existing, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
 	if err == nil {
@@ -54,7 +55,7 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 	if err != nil {
 		return nil, err
 	}
-	return s.queue(ctx, outgoingEmail{
+	return NewEmailNotificationService(s.ServiceParams).Queue(ctx, OutgoingEmail{
 		entityType:     types.SystemEntityTypeInvoice,
 		entityID:       r.InvoiceID,
 		customerID:     r.CustomerID,
@@ -69,28 +70,10 @@ func (s *emailNotificationService) QueueReminderEmail(ctx context.Context, r Rem
 	})
 }
 
-func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key string) error {
-	e, err := s.EmailLogRepo.GetByIdempotencyKey(ctx, key)
-	if ierr.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-
-	emailed := false
-	err = s.transition(ctx, e.ID, func(cur *emaillog.EmailLog) *emaillog.EmailLog {
-		switch {
-		case cur.DeliveryStatus == types.EmailDeliveryStatusQueued:
-			return emaillog.NewEmailLogBuilder(cur).
-				WithDeliveryStatus(types.EmailDeliveryStatusSkipped).
-				WithStatusReason("The reminder was reopened before this email was sent").
-				Build()
-		case !cur.DeliveryStatus.IsFinal():
-			emailed = true
-		}
-		return nil
-	})
+// cancelReminderEmail withdraws the email of a reminder approval being undone. An email that already went
+// out cannot be withdrawn and returns a version conflict.
+func (s *reminderService) cancelReminderEmail(ctx context.Context, key string) error {
+	emailed, err := NewEmailNotificationService(s.ServiceParams).Withdraw(ctx, key, "The reminder was reopened before this email was sent")
 	if err != nil {
 		return err
 	}
@@ -103,7 +86,7 @@ func (s *emailNotificationService) CancelReminderEmail(ctx context.Context, key 
 }
 
 // composeReminderEmail lays the text frozen at approval into the shared layout; it never rewrites the text.
-func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog) (*composedEmail, error) {
+func (s *reminderService) composeReminderEmail(ctx context.Context, e *emaillog.EmailLog) (*composedEmail, error) {
 	body := e.Metadata[emailMetaReminderBody]
 	if body == "" {
 		return nil, ierr.NewError("reminder email has no text").
@@ -111,7 +94,7 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 			Mark(ierr.ErrValidation)
 	}
 
-	invoiceSvc := NewInvoiceService(s.ServiceParams)
+	invoiceSvc := NewInvoiceService(s.ServiceParams).(*invoiceService)
 	inv, err := invoiceSvc.GetInvoice(ctx, e.EntityID)
 	if err != nil {
 		return nil, err
@@ -131,7 +114,7 @@ func (s *emailNotificationService) composeReminderEmail(ctx context.Context, e *
 
 	view := render.Invoice{Number: invoiceNumber(&inv.Invoice), ViewURL: inv.HostedInvoiceURL}
 	composed := &composedEmail{metadata: map[string]string{}}
-	if err := s.attachInvoiceFile(ctx, e, invoiceSvc, inv, &view, composed, true); err != nil {
+	if err := invoiceSvc.attachInvoiceFile(ctx, e, inv, &view, composed, true); err != nil {
 		return nil, err
 	}
 

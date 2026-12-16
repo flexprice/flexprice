@@ -105,7 +105,7 @@ func TestApplyDeliveryEvent(t *testing.T) {
 
 type AutoInvoiceEmailSuite struct {
 	testutil.BaseServiceTestSuite
-	svc EmailNotificationService
+	svc InvoiceService
 }
 
 func TestAutoInvoiceEmail(t *testing.T) {
@@ -120,7 +120,7 @@ func (s *AutoInvoiceEmailSuite) SetupTest() {
 	cfg.Email.Enabled = true
 	cfg.Email.Provider = string(types.EmailProviderLocal)
 
-	s.svc = NewEmailNotificationService(ServiceParams{
+	s.svc = NewInvoiceService(ServiceParams{
 		Logger:        s.GetLogger(),
 		Config:        cfg,
 		DB:            s.GetDB(),

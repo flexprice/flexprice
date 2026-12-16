@@ -11,7 +11,6 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
 	"github.com/flexprice/flexprice/internal/types"
-	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
 func (s *emailNotificationService) RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration) {
@@ -38,20 +37,19 @@ func (s *emailNotificationService) RegisterHandler(router *pubsubRouter.Router, 
 	)
 }
 
-// processEmailEvent auto-sends the email for a finalized invoice; other events are acked and ignored.
+// processEmailEvent routes a system event to the service that emails for it; other events are acked and ignored.
 func (s *emailNotificationService) processEmailEvent(ctx context.Context, msg *message.Message) error {
 	var event types.WebhookEvent
 	if err := json.Unmarshal(msg.Payload, &event); err != nil {
 		s.Logger.Error(ctx, "failed to unmarshal email event, dropping message", "error", err, "message_uuid", msg.UUID)
 		return nil
 	}
-	if event.EventName != types.WebhookEventInvoiceUpdateFinalized {
-		return nil
-	}
 
-	var payload webhookDto.InternalInvoiceEvent
-	if err := json.Unmarshal(event.Payload, &payload); err != nil || payload.InvoiceID == "" {
-		s.Logger.Error(ctx, "invalid invoice payload, dropping auto email", "error", err, "message_uuid", msg.UUID)
+	var send func(ctx context.Context, event types.WebhookEvent) error
+	switch event.EventName {
+	case types.WebhookEventInvoiceUpdateFinalized:
+		send = NewInvoiceService(s.ServiceParams).(*invoiceService).emailFinalizedInvoice
+	default:
 		return nil
 	}
 
@@ -59,10 +57,10 @@ func (s *emailNotificationService) processEmailEvent(ctx context.Context, msg *m
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, event.EnvironmentID)
 	ctx = context.WithValue(ctx, types.CtxUserID, event.UserID)
 
-	err := s.SendAutoInvoiceEmail(ctx, payload.InvoiceID)
+	err := send(ctx, event)
 	if ierr.IsNotFound(err) {
 		s.Logger.Info(ctx, "auto email not sent, referenced data not found",
-			"invoice_id", payload.InvoiceID,
+			"event_name", event.EventName,
 			"message_uuid", msg.UUID,
 			"error", err,
 		)

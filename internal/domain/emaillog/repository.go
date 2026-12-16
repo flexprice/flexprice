@@ -29,6 +29,6 @@ type Repository interface {
 	// ListEnvironmentsWithQueuedEmails returns, across all tenants, every environment holding a queued email.
 	ListEnvironmentsWithQueuedEmails(ctx context.Context) ([]types.TenantEnvironment, error)
 
-	// ListQueued returns up to limit queued emails of the environment in ctx, manual sends first, then oldest first.
+	// ListQueued returns up to limit queued emails of the environment in ctx, lowest send class first, then oldest first.
 	ListQueued(ctx context.Context, limit int) ([]*EmailLog, error)
 }
