@@ -10,10 +10,16 @@ import (
 )
 
 func (s *bankTransactionService) Get(ctx context.Context, id string) (*bankline.BankTransaction, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	return s.BankTransactionRepo.Get(ctx, id)
 }
 
 func (s *bankTransactionService) List(ctx context.Context, filter *types.BankTransactionFilter) ([]*bankline.BankTransaction, int, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, 0, err
+	}
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, 0, err
 	}
@@ -29,6 +35,9 @@ func (s *bankTransactionService) List(ctx context.Context, filter *types.BankTra
 }
 
 func (s *bankTransactionService) Summary(ctx context.Context, filter *types.BankTransactionFilter) (*bankline.Summary, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, err
 	}
@@ -36,6 +45,9 @@ func (s *bankTransactionService) Summary(ctx context.Context, filter *types.Bank
 }
 
 func (s *bankTransactionService) ListImports(ctx context.Context, filter *types.QueryFilter) ([]*bankline.StatementFile, int, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, 0, err
+	}
 	if err := validator.ValidateRequest(filter); err != nil {
 		return nil, 0, err
 	}
@@ -43,6 +55,9 @@ func (s *bankTransactionService) ListImports(ctx context.Context, filter *types.
 }
 
 func (s *bankTransactionService) ImportProgress(ctx context.Context, fileSHA256 string) (*bankline.ImportProgress, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	progress, err := s.BankTransactionRepo.ImportProgress(ctx, fileSHA256)
 	if err != nil {
 		return nil, err

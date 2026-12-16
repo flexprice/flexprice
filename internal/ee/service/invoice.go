@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/domain/payment"
 	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/payment"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -84,6 +85,8 @@ type InvoiceService interface {
 	// GetInvoiceBillingEntity is the billing entity frozen at finalization, else the customer's entity now; nil means the tenant bills.
 	// An issued invoice without a frozen billing entity predates billing entities, so the tenant stays its biller.
 	GetInvoiceBillingEntity(ctx context.Context, inv *invoice.Invoice) (*types.InvoiceBillingEntity, error)
+	// GetInvoiceIssuerBranding is the invoice issuer's name and branding image keys, read live.
+	GetInvoiceIssuerBranding(ctx context.Context, inv *invoice.Invoice) (*issuerBrand, error)
 	RecalculateInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error)
 	RecalculateInvoiceV2(ctx context.Context, id string, finalize bool) (*dto.InvoiceResponse, error)
 	RecalculateInvoiceAmounts(ctx context.Context, invoiceID string) error
@@ -3928,7 +3931,7 @@ func (s *invoiceService) pdfSource(ctx context.Context, inv *invoice.Invoice, fo
 		}
 	}
 
-	src.data, err = s.GetInvoicePDF(ctx, dto.InvoicePDFRequest{InvoiceID: inv.ID})
+	src.data, err = s.renderStoredInvoicePDF(ctx, inv.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -4041,10 +4044,38 @@ func (s *invoiceService) providerInvoicePDFURL(ctx context.Context, provider typ
 	}
 }
 
-// GetInvoicePDF implements InvoiceService.
+// GetInvoicePDF renders the PDF without storing it, so a failed branding read only costs this
+// copy its logo.
 func (s *invoiceService) GetInvoicePDF(ctx context.Context, req dto.InvoicePDFRequest) ([]byte, error) {
-	id := req.InvoiceID
+	data, templateName, inv, err := s.invoicePDFData(ctx, req.InvoiceID)
+	if err != nil {
+		return nil, err
+	}
 
+	data.Logo, data.Icon, err = s.brandingImagesForPDF(ctx, inv)
+	if err != nil {
+		s.Logger.Error(ctx, "branding unavailable, rendering invoice pdf without it", "error", err, "invoice_id", inv.ID)
+	}
+	return s.PDFGenerator.RenderInvoicePdf(ctx, data, lo.ToPtr(templateName))
+}
+
+// renderStoredInvoicePDF renders the copy pdfSource stores. That copy is never re-rendered, so a
+// failed branding read fails the render and the next request retries.
+func (s *invoiceService) renderStoredInvoicePDF(ctx context.Context, invoiceID string) ([]byte, error) {
+	data, templateName, inv, err := s.invoicePDFData(ctx, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+
+	data.Logo, data.Icon, err = s.brandingImagesForPDF(ctx, inv)
+	if err != nil {
+		return nil, err
+	}
+	return s.PDFGenerator.RenderInvoicePdf(ctx, data, lo.ToPtr(templateName))
+}
+
+// invoicePDFData gathers everything the PDF shows except the issuer's images.
+func (s *invoiceService) invoicePDFData(ctx context.Context, invoiceID string) (*pdf.InvoiceData, types.TemplateName, *invoice.Invoice, error) {
 	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
 	pdfConfig, err := GetSetting[types.InvoicePDFConfig](
 		settingsSvc,
@@ -4052,45 +4083,43 @@ func (s *invoiceService) GetInvoicePDF(ctx context.Context, req dto.InvoicePDFRe
 		types.SettingKeyInvoicePDFConfig,
 	)
 	if err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
 
-	// validate request
-	breakdownReq := dto.GetInvoiceWithBreakdownRequest{ID: id}
-
-	// Use typed config directly
-	breakdownReq.GroupBy = pdfConfig.GroupBy
-	templateName := pdfConfig.TemplateName
+	breakdownReq := dto.GetInvoiceWithBreakdownRequest{ID: invoiceID, GroupBy: pdfConfig.GroupBy}
 	if err := breakdownReq.Validate(); err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
 
-	// get invoice by id
 	inv, err := s.GetInvoiceWithBreakdown(ctx, breakdownReq)
 	if err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
 
-	// fetch customer info
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
 	if err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
 
-	// fetch biller info - tenant info from tenant id
 	tenant, err := s.TenantRepo.GetByID(ctx, inv.TenantID)
 	if err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
 
-	invoiceData, err := s.getInvoiceDataForPDFGen(ctx, inv, customer, tenant)
+	data, err := s.getInvoiceDataForPDFGen(ctx, inv, customer, tenant)
 	if err != nil {
-		return nil, err
+		return nil, "", nil, err
 	}
+	return data, pdfConfig.TemplateName, &inv.Invoice, nil
+}
 
-	// generate pdf
-	return s.PDFGenerator.RenderInvoicePdf(ctx, invoiceData, lo.ToPtr(templateName))
-
+// brandingImagesForPDF returns the invoice issuer's logo, else its icon.
+func (s *invoiceService) brandingImagesForPDF(ctx context.Context, inv *invoice.Invoice) (logo, icon *pdf.Image, err error) {
+	brand, err := s.GetInvoiceIssuerBranding(ctx, inv)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pdfBrandingImages(ctx, s.ServiceParams, brand)
 }
 
 func (s *invoiceService) getInvoiceDataForPDFGen(

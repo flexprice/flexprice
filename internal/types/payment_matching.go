@@ -15,6 +15,7 @@ const (
 	MatchClassificationDoublePayment      MatchClassification = "double_payment"
 	MatchClassificationCurrencyMismatch   MatchClassification = "currency_mismatch"
 	MatchClassificationNotCustomerPayment MatchClassification = "not_customer_payment"
+	MatchClassificationSuggestionFailed   MatchClassification = "suggestion_failed"
 )
 
 // Validate accepts a known classification; empty means the line is not classified yet.
@@ -24,7 +25,7 @@ func (c MatchClassification) Validate() error {
 		MatchClassificationOverpayment, MatchClassificationLikelyMatch, MatchClassificationAmbiguousMatch,
 		MatchClassificationUnknownCustomer, MatchClassificationCustomerUnclear, MatchClassificationNoMatchingInvoice,
 		MatchClassificationDoublePayment, MatchClassificationCurrencyMismatch,
-		MatchClassificationNotCustomerPayment,
+		MatchClassificationNotCustomerPayment, MatchClassificationSuggestionFailed,
 	})
 }
 

@@ -193,6 +193,10 @@ func setContextValues(c *gin.Context, environmentRepo domainEnvironment.Reposito
 		ctx = context.WithValue(ctx, types.CtxUserType, userType)
 	}
 
+	if environmentID != "" {
+		ctx = context.WithValue(ctx, types.CtxBoundEnvironmentID, environmentID)
+	}
+
 	// Environment resolution needs the tenant already in context: the repository
 	// scopes its lookups to the tenant taken from ctx.
 	resolvedEnvironmentID, err := resolveEnvironmentID(ctx, c, environmentRepo, environmentID, tenantID)

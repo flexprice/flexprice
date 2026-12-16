@@ -43,6 +43,7 @@ func newPGFixture(t *testing.T) *pgFixture {
 	t.Helper()
 	cfg, err := config.NewConfig()
 	require.NoError(t, err)
+	cfg.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagTransactions: {Enabled: true}}
 	log, err := logger.NewLogger(cfg)
 	require.NoError(t, err)
 	clients, err := postgres.NewEntClients(cfg, log)

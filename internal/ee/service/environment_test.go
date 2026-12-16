@@ -8,8 +8,10 @@ import (
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -41,6 +43,7 @@ func (s *EnvironmentServiceSuite) SetupTest() {
 	settingsRepo := testutil.NewInMemorySettingsStore()
 	serviceParams := ServiceParams{
 		SettingsRepo: settingsRepo,
+		DB:           testutil.NewMockPostgresClient(logger.NewNoopLogger()),
 	}
 	realSettingsService := NewSettingsService(serviceParams)
 
@@ -163,4 +166,42 @@ func (s *EnvironmentServiceSuite) TestUpdateEnvironmentDeniesUnauthorisedTarget(
 	unchanged, err := s.environmentRepo.Get(ctx, "env_prod")
 	s.NoError(err)
 	s.Equal("Production", unchanged.Name)
+}
+
+// A credential bound to one environment must not reach another through the path id.
+func (s *EnvironmentServiceSuite) TestBoundCredentialDeniedOtherEnvironment() {
+	ctx := context.WithValue(context.Background(), types.CtxTenantID, "t_tenant1")
+	ctx = context.WithValue(ctx, types.CtxBoundEnvironmentID, "env_dev")
+
+	_ = s.environmentRepo.Create(ctx, &environment.Environment{ID: "env_dev", Name: "Development", Type: types.EnvironmentDevelopment})
+	_ = s.environmentRepo.Create(ctx, &environment.Environment{ID: "env_prod", Name: "Production", Type: types.EnvironmentProduction})
+
+	_, err := s.environmentService.UpdateEnvironment(ctx, "env_dev", dto.UpdateEnvironmentRequest{Name: "Renamed Dev"})
+	s.NoError(err)
+
+	_, err = s.environmentService.RemoveBrandingAsset(ctx, "env_prod", types.BrandingAssetLogo)
+	s.True(ierr.IsPermissionDenied(err))
+}
+
+func (s *EnvironmentServiceSuite) TestSaveBrandingKeyKeepsTheOtherAsset() {
+	env := &environment.Environment{ID: "env_branding", Name: "Sandbox", Type: types.EnvironmentDevelopment}
+	env.TenantID = "test-tenant-id"
+	ctx := types.SetEnvironmentID(s.ctx, env.ID)
+	logo, icon := lo.ToPtr("t/e/logo.png"), lo.ToPtr("t/e/icon.png")
+
+	_, err := s.environmentService.saveBrandingKey(ctx, env, types.BrandingAssetLogo, logo)
+	s.Require().NoError(err)
+	_, err = s.environmentService.saveBrandingKey(ctx, env, types.BrandingAssetIcon, icon)
+	s.Require().NoError(err)
+	cfg, err := environmentBranding(ctx, s.environmentService.SettingsRepo, env.ID)
+	s.Require().NoError(err)
+	s.Equal(logo, cfg.LogoKey)
+	s.Equal(icon, cfg.IconKey)
+
+	_, err = s.environmentService.saveBrandingKey(ctx, env, types.BrandingAssetLogo, nil)
+	s.Require().NoError(err)
+	cfg, err = environmentBranding(ctx, s.environmentService.SettingsRepo, env.ID)
+	s.Require().NoError(err)
+	s.Nil(cfg.LogoKey)
+	s.Equal(icon, cfg.IconKey)
 }

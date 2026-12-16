@@ -16,10 +16,16 @@ import (
 const importLookupBatch = 1000
 
 func (s *bankTransactionService) PreviewImport(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	return s.read(ctx, req)
 }
 
 func (s *bankTransactionService) ImportStatement(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	imp, err := s.read(ctx, req)
 	if err != nil {
 		return nil, err
