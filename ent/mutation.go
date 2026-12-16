@@ -18529,6 +18529,7 @@ type CommitmentMutation struct {
 	environment_id       *string
 	subscription_id      *string
 	customer_id          *string
+	product_id           *string
 	name                 *string
 	invoice_label        *string
 	invoice_description  *string
@@ -19027,6 +19028,55 @@ func (m *CommitmentMutation) OldCustomerID(ctx context.Context) (v string, err e
 // ResetCustomerID resets all changes to the "customer_id" field.
 func (m *CommitmentMutation) ResetCustomerID() {
 	m.customer_id = nil
+}
+
+// SetProductID sets the "product_id" field.
+func (m *CommitmentMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *CommitmentMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the Commitment entity.
+// If the Commitment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommitmentMutation) OldProductID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (m *CommitmentMutation) ClearProductID() {
+	m.product_id = nil
+	m.clearedFields[commitment.FieldProductID] = struct{}{}
+}
+
+// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
+func (m *CommitmentMutation) ProductIDCleared() bool {
+	_, ok := m.clearedFields[commitment.FieldProductID]
+	return ok
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *CommitmentMutation) ResetProductID() {
+	m.product_id = nil
+	delete(m.clearedFields, commitment.FieldProductID)
 }
 
 // SetName sets the "name" field.
@@ -20155,7 +20205,7 @@ func (m *CommitmentMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *CommitmentMutation) Fields() []string {
-	fields := make([]string, 0, 34)
+	fields := make([]string, 0, 35)
 	if m.tenant_id != nil {
 		fields = append(fields, commitment.FieldTenantID)
 	}
@@ -20182,6 +20232,9 @@ func (m *CommitmentMutation) Fields() []string {
 	}
 	if m.customer_id != nil {
 		fields = append(fields, commitment.FieldCustomerID)
+	}
+	if m.product_id != nil {
+		fields = append(fields, commitment.FieldProductID)
 	}
 	if m.name != nil {
 		fields = append(fields, commitment.FieldName)
@@ -20284,6 +20337,8 @@ func (m *CommitmentMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionID()
 	case commitment.FieldCustomerID:
 		return m.CustomerID()
+	case commitment.FieldProductID:
+		return m.ProductID()
 	case commitment.FieldName:
 		return m.Name()
 	case commitment.FieldInvoiceLabel:
@@ -20361,6 +20416,8 @@ func (m *CommitmentMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldSubscriptionID(ctx)
 	case commitment.FieldCustomerID:
 		return m.OldCustomerID(ctx)
+	case commitment.FieldProductID:
+		return m.OldProductID(ctx)
 	case commitment.FieldName:
 		return m.OldName(ctx)
 	case commitment.FieldInvoiceLabel:
@@ -20482,6 +20539,13 @@ func (m *CommitmentMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCustomerID(v)
+		return nil
+	case commitment.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
 		return nil
 	case commitment.FieldName:
 		v, ok := value.(string)
@@ -20712,6 +20776,9 @@ func (m *CommitmentMutation) ClearedFields() []string {
 	if m.FieldCleared(commitment.FieldEnvironmentID) {
 		fields = append(fields, commitment.FieldEnvironmentID)
 	}
+	if m.FieldCleared(commitment.FieldProductID) {
+		fields = append(fields, commitment.FieldProductID)
+	}
 	if m.FieldCleared(commitment.FieldInvoiceDescription) {
 		fields = append(fields, commitment.FieldInvoiceDescription)
 	}
@@ -20770,6 +20837,9 @@ func (m *CommitmentMutation) ClearField(name string) error {
 		return nil
 	case commitment.FieldEnvironmentID:
 		m.ClearEnvironmentID()
+		return nil
+	case commitment.FieldProductID:
+		m.ClearProductID()
 		return nil
 	case commitment.FieldInvoiceDescription:
 		m.ClearInvoiceDescription()
@@ -20841,6 +20911,9 @@ func (m *CommitmentMutation) ResetField(name string) error {
 		return nil
 	case commitment.FieldCustomerID:
 		m.ResetCustomerID()
+		return nil
+	case commitment.FieldProductID:
+		m.ResetProductID()
 		return nil
 	case commitment.FieldName:
 		m.ResetName()

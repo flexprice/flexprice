@@ -55,6 +55,7 @@ func (r *commitmentRepository) Create(ctx context.Context, c *domain.Commitment)
 		SetID(c.ID).
 		SetSubscriptionID(c.SubscriptionID).
 		SetCustomerID(c.CustomerID).
+		SetNillableProductID(c.ProductID).
 		SetName(c.Name).
 		SetInvoiceLabel(c.InvoiceLabel).
 		SetNillableInvoiceDescription(c.InvoiceDescription).

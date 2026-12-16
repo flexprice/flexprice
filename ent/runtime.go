@@ -771,35 +771,35 @@ func init() {
 	// commitment.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
 	commitment.CustomerIDValidator = commitmentDescCustomerID.Validators[0].(func(string) error)
 	// commitmentDescName is the schema descriptor for name field.
-	commitmentDescName := commitmentFields[3].Descriptor()
+	commitmentDescName := commitmentFields[4].Descriptor()
 	// commitment.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	commitment.NameValidator = commitmentDescName.Validators[0].(func(string) error)
 	// commitmentDescInvoiceLabel is the schema descriptor for invoice_label field.
-	commitmentDescInvoiceLabel := commitmentFields[4].Descriptor()
+	commitmentDescInvoiceLabel := commitmentFields[5].Descriptor()
 	// commitment.InvoiceLabelValidator is a validator for the "invoice_label" field. It is called by the builders before save.
 	commitment.InvoiceLabelValidator = commitmentDescInvoiceLabel.Validators[0].(func(string) error)
 	// commitmentDescCurrency is the schema descriptor for currency field.
-	commitmentDescCurrency := commitmentFields[6].Descriptor()
+	commitmentDescCurrency := commitmentFields[7].Descriptor()
 	// commitment.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	commitment.CurrencyValidator = commitmentDescCurrency.Validators[0].(func(string) error)
 	// commitmentDescScopeEntityType is the schema descriptor for scope_entity_type field.
-	commitmentDescScopeEntityType := commitmentFields[7].Descriptor()
+	commitmentDescScopeEntityType := commitmentFields[8].Descriptor()
 	// commitment.ScopeEntityTypeValidator is a validator for the "scope_entity_type" field. It is called by the builders before save.
 	commitment.ScopeEntityTypeValidator = commitmentDescScopeEntityType.Validators[0].(func(string) error)
 	// commitmentDescScopeEntityID is the schema descriptor for scope_entity_id field.
-	commitmentDescScopeEntityID := commitmentFields[8].Descriptor()
+	commitmentDescScopeEntityID := commitmentFields[9].Descriptor()
 	// commitment.ScopeEntityIDValidator is a validator for the "scope_entity_id" field. It is called by the builders before save.
 	commitment.ScopeEntityIDValidator = commitmentDescScopeEntityID.Validators[0].(func(string) error)
 	// commitmentDescType is the schema descriptor for type field.
-	commitmentDescType := commitmentFields[9].Descriptor()
+	commitmentDescType := commitmentFields[10].Descriptor()
 	// commitment.TypeValidator is a validator for the "type" field. It is called by the builders before save.
 	commitment.TypeValidator = commitmentDescType.Validators[0].(func(string) error)
 	// commitmentDescMeasurement is the schema descriptor for measurement field.
-	commitmentDescMeasurement := commitmentFields[13].Descriptor()
+	commitmentDescMeasurement := commitmentFields[14].Descriptor()
 	// commitment.MeasurementValidator is a validator for the "measurement" field. It is called by the builders before save.
 	commitment.MeasurementValidator = commitmentDescMeasurement.Validators[0].(func(string) error)
 	// commitmentDescTimezone is the schema descriptor for timezone field.
-	commitmentDescTimezone := commitmentFields[15].Descriptor()
+	commitmentDescTimezone := commitmentFields[16].Descriptor()
 	// commitment.TimezoneValidator is a validator for the "timezone" field. It is called by the builders before save.
 	commitment.TimezoneValidator = func() func(string) error {
 		validators := commitmentDescTimezone.Validators
@@ -817,19 +817,19 @@ func init() {
 		}
 	}()
 	// commitmentDescPriority is the schema descriptor for priority field.
-	commitmentDescPriority := commitmentFields[16].Descriptor()
+	commitmentDescPriority := commitmentFields[17].Descriptor()
 	// commitment.DefaultPriority holds the default value on creation for the priority field.
 	commitment.DefaultPriority = commitmentDescPriority.Default.(int)
 	// commitmentDescBinding is the schema descriptor for binding field.
-	commitmentDescBinding := commitmentFields[17].Descriptor()
+	commitmentDescBinding := commitmentFields[18].Descriptor()
 	// commitment.DefaultBinding holds the default value on creation for the binding field.
 	commitment.DefaultBinding = commitmentDescBinding.Default.(bool)
 	// commitmentDescCommitmentStatus is the schema descriptor for commitment_status field.
-	commitmentDescCommitmentStatus := commitmentFields[24].Descriptor()
+	commitmentDescCommitmentStatus := commitmentFields[25].Descriptor()
 	// commitment.DefaultCommitmentStatus holds the default value on creation for the commitment_status field.
 	commitment.DefaultCommitmentStatus = types.CommitmentStatus(commitmentDescCommitmentStatus.Default.(string))
 	// commitmentDescMetadata is the schema descriptor for metadata field.
-	commitmentDescMetadata := commitmentFields[27].Descriptor()
+	commitmentDescMetadata := commitmentFields[28].Descriptor()
 	// commitment.DefaultMetadata holds the default value on creation for the metadata field.
 	commitment.DefaultMetadata = commitmentDescMetadata.Default.(types.Metadata)
 	connectionMixin := schema.Connection{}.Mixin()

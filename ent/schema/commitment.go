@@ -46,6 +46,11 @@ func (Commitment) Fields() []ent.Field {
 			NotEmpty().
 			Immutable(),
 
+		field.String("product_id").
+			SchemaType(map[string]string{"postgres": "text"}).
+			Optional().
+			Nillable(),
+
 		field.String("name").
 			SchemaType(varchar("255")).
 			NotEmpty(),

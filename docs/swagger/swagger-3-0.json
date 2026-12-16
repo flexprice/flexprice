@@ -26608,6 +26608,9 @@
           "priority": {
             "type": "integer"
           },
+          "product_id": {
+            "type": "string"
+          },
           "scope_entity_id": {
             "type": "string"
           },
@@ -27850,6 +27853,9 @@
           },
           "priority": {
             "type": "integer"
+          },
+          "product_id": {
+            "type": "string"
           },
           "scope": {
             "$ref": "#/components/schemas/CommitmentScopeInput"

@@ -127,6 +127,20 @@ func (_c *CommitmentCreate) SetCustomerID(v string) *CommitmentCreate {
 	return _c
 }
 
+// SetProductID sets the "product_id" field.
+func (_c *CommitmentCreate) SetProductID(v string) *CommitmentCreate {
+	_c.mutation.SetProductID(v)
+	return _c
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_c *CommitmentCreate) SetNillableProductID(v *string) *CommitmentCreate {
+	if v != nil {
+		_c.SetProductID(*v)
+	}
+	return _c
+}
+
 // SetName sets the "name" field.
 func (_c *CommitmentCreate) SetName(v string) *CommitmentCreate {
 	_c.mutation.SetName(v)
@@ -667,6 +681,10 @@ func (_c *CommitmentCreate) createSpec() (*Commitment, *sqlgraph.CreateSpec) {
 		_spec.SetField(commitment.FieldCustomerID, field.TypeString, value)
 		_node.CustomerID = value
 	}
+	if value, ok := _c.mutation.ProductID(); ok {
+		_spec.SetField(commitment.FieldProductID, field.TypeString, value)
+		_node.ProductID = &value
+	}
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(commitment.FieldName, field.TypeString, value)
 		_node.Name = value
@@ -858,6 +876,24 @@ func (u *CommitmentUpsert) UpdateUpdatedBy() *CommitmentUpsert {
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (u *CommitmentUpsert) ClearUpdatedBy() *CommitmentUpsert {
 	u.SetNull(commitment.FieldUpdatedBy)
+	return u
+}
+
+// SetProductID sets the "product_id" field.
+func (u *CommitmentUpsert) SetProductID(v string) *CommitmentUpsert {
+	u.Set(commitment.FieldProductID, v)
+	return u
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateProductID() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldProductID)
+	return u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *CommitmentUpsert) ClearProductID() *CommitmentUpsert {
+	u.SetNull(commitment.FieldProductID)
 	return u
 }
 
@@ -1120,6 +1156,27 @@ func (u *CommitmentUpsertOne) UpdateUpdatedBy() *CommitmentUpsertOne {
 func (u *CommitmentUpsertOne) ClearUpdatedBy() *CommitmentUpsertOne {
 	return u.Update(func(s *CommitmentUpsert) {
 		s.ClearUpdatedBy()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *CommitmentUpsertOne) SetProductID(v string) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateProductID() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *CommitmentUpsertOne) ClearProductID() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearProductID()
 	})
 }
 
@@ -1564,6 +1621,27 @@ func (u *CommitmentUpsertBulk) UpdateUpdatedBy() *CommitmentUpsertBulk {
 func (u *CommitmentUpsertBulk) ClearUpdatedBy() *CommitmentUpsertBulk {
 	return u.Update(func(s *CommitmentUpsert) {
 		s.ClearUpdatedBy()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *CommitmentUpsertBulk) SetProductID(v string) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateProductID() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *CommitmentUpsertBulk) ClearProductID() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearProductID()
 	})
 }
 

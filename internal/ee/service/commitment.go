@@ -300,6 +300,18 @@ func (s *commitmentService) prepare(
 	}
 
 	c := req.ToCommitment(ctx, cc.Sub)
+	if c.ProductID != nil {
+		p, err := s.ProductRepo.GetByID(ctx, *c.ProductID)
+		if err != nil && !ierr.IsNotFound(err) {
+			return nil, nil, err
+		}
+		if p == nil || p.Status() != types.StatusPublished {
+			return nil, nil, ierr.NewError("product not found").
+				WithHint("Product not found").
+				WithReportableDetails(map[string]any{"product_id": *c.ProductID}).
+				Mark(ierr.ErrValidation)
+		}
+	}
 	if err := s.validateAgainstSubscription(ctx, c, req.OveragePrice, cc, opts); err != nil {
 		return nil, nil, err
 	}

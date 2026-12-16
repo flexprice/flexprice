@@ -625,6 +625,7 @@ var (
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "subscription_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "product_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "text"}},
 		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "invoice_label", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "invoice_description", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(500)"}},
@@ -660,12 +661,12 @@ var (
 			{
 				Name:    "commitment_tenant_id_environment_id_subscription_id_commitment_status",
 				Unique:  false,
-				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[8], CommitmentsColumns[31]},
+				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[8], CommitmentsColumns[32]},
 			},
 			{
 				Name:    "commitment_tenant_id_environment_id_scope_entity_type_scope_entity_id",
 				Unique:  false,
-				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[14], CommitmentsColumns[15]},
+				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[15], CommitmentsColumns[16]},
 			},
 			{
 				Name:    "commitment_tenant_id_environment_id_customer_id",
@@ -675,7 +676,7 @@ var (
 			{
 				Name:    "commitment_tenant_id_environment_id_idempotency_key",
 				Unique:  true,
-				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[33]},
+				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[34]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((status)::text = 'published'::text)",
 				},
