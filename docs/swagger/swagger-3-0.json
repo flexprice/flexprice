@@ -21045,7 +21045,7 @@
           "Transactions"
         ],
         "summary": "Retry matching for a statement's failed lines",
-        "description": "Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. A second call while the run is matching returns reset 0 and starts nothing new.",
+        "description": "Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. A call with no failed lines while some are still unclassified returns reset 0 and starts a run for them. When the run cannot be started the call fails with 503 and the lines stay suggestion_failed, so it can be retried.",
         "operationId": "retryStatementMatching",
         "parameters": [
           {
@@ -21091,6 +21091,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {

@@ -104,17 +104,16 @@ func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 st
 	return nil
 }
 
-// startClassification has the file's new lines classified in the background, after the import commits. A failure to
-// start leaves them unclassified for a retry; the import stands. Calling ClassifyFile here instead runs it inline.
-func (s *bankTransactionService) startClassification(ctx context.Context, fileSHA256 string) {
-	err := ierr.NewError("temporal service not available").Mark(ierr.ErrServiceUnavailable)
-	if temporal := temporalservice.GetGlobalTemporalService(); temporal != nil {
-		input := models.BankStatementClassificationWorkflowInput{FileSHA256: fileSHA256}
-		_, err = temporal.ExecuteWorkflow(ctx, types.TemporalBankStatementClassificationWorkflow, input)
+// startClassification has the file's unclassified lines classified in the background, after their writes commit.
+// Calling ClassifyFile here instead runs it inline.
+func (s *bankTransactionService) startClassification(ctx context.Context, fileSHA256 string) error {
+	temporal := temporalservice.GetGlobalTemporalService()
+	if temporal == nil {
+		return ierr.NewError("temporal service not available").Mark(ierr.ErrServiceUnavailable)
 	}
-	if err != nil {
-		s.Logger.Error(ctx, "failed to start statement classification", "error", err, "file_sha256", fileSHA256)
-	}
+	input := models.BankStatementClassificationWorkflowInput{FileSHA256: fileSHA256}
+	_, err := temporal.ExecuteWorkflow(ctx, types.TemporalBankStatementClassificationWorkflow, input)
+	return err
 }
 
 func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {

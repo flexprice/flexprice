@@ -94,7 +94,11 @@ func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 s
 		// Lines still unclassified have no failure to reset, yet may have no run either, such as when the import could
 		// not start one; a new run lists them.
 		if progress.Classified < progress.Total {
-			s.startClassification(ctx, fileSHA256)
+			if err := s.startClassification(ctx, fileSHA256); err != nil {
+				return 0, ierr.WithError(err).
+					WithHint("Matching could not be started. Try again in a moment.").
+					Mark(ierr.ErrServiceUnavailable)
+			}
 			return 0, nil
 		}
 		return 0, ierr.NewErrorf("no failed lines in statement file %s", fileSHA256).
@@ -122,7 +126,16 @@ func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 s
 			return reset, err
 		}
 	}
-	s.startClassification(ctx, fileSHA256)
+	// The lines are reset before the run starts, since a run lists its lines when it begins. A run that cannot start
+	// would leave them waiting forever, so they go back to suggestion_failed for the next try.
+	if err := s.startClassification(ctx, fileSHA256); err != nil {
+		if markErr := s.MarkSuggestionFailed(ctx, fileSHA256); markErr != nil {
+			s.Logger.Error(ctx, "failed to mark reset lines failed again", "error", markErr, "file_sha256", fileSHA256)
+		}
+		return 0, ierr.WithError(err).
+			WithHint("Matching could not be started. Try again in a moment.").
+			Mark(ierr.ErrServiceUnavailable)
+	}
 	return reset, nil
 }
 

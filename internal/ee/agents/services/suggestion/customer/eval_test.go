@@ -79,7 +79,9 @@ func TestEval(t *testing.T) {
 		CustomerMatch: config.CustomerMatchConfig{Model: model, TimeoutSeconds: 120},
 	}
 	log := logger.NewNoopLogger()
-	client := &evalClient{Client: providers.NewClient(cfg, log)}
+	inner, err := providers.NewClient(cfg, log)
+	require.NoError(t, err)
+	client := &evalClient{Client: inner}
 	ctx := testutil.SetupContext()
 	svc := NewCustomerSuggestionService(client, evalCustomers(t, ctx, set.Customers), testutil.NewInMemoryAliasStore(), cfg, log)
 

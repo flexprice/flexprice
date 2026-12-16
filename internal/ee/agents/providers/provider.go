@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 )
 
 // Client is a chat completions provider.
@@ -19,11 +20,18 @@ type Client interface {
 	IsConfigured() bool
 }
 
-// NewClient returns the client of the configured AI provider: OpenAI when ai.provider is openai, OpenRouter
-// otherwise. It is the one place the provider is chosen, so the setting switches every AI caller.
-func NewClient(cfg *config.Configuration, logger *logger.Logger) Client {
-	if cfg != nil && cfg.AI.Provider == types.AIProviderOpenAI {
-		return openai.NewClient(cfg, logger)
+// NewClient returns the client of the configured AI provider: OpenRouter unless ai.provider says openai. It is the
+// one place the provider is chosen, so the setting switches every AI caller. An unknown provider stops startup.
+func NewClient(cfg *config.Configuration, logger *logger.Logger) (Client, error) {
+	provider := types.AIProviderOpenRouter
+	if cfg != nil {
+		provider = lo.CoalesceOrEmpty(cfg.AI.Provider, provider)
 	}
-	return openrouter.NewClient(cfg, logger)
+	if err := provider.Validate(); err != nil {
+		return nil, err
+	}
+	if provider == types.AIProviderOpenAI {
+		return openai.NewClient(cfg, logger), nil
+	}
+	return openrouter.NewClient(cfg, logger), nil
 }
