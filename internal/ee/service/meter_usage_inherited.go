@@ -8,33 +8,72 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
+
+// Parent activity and running balances must be measured at the same boundaries as the minimum.
+func (s *meterUsageService) parentPeriodCharges(
+	ctx context.Context,
+	usage *SubscriptionMeterUsage,
+	selected map[string]*dto.SubscriptionUsageByMetersResponse,
+	params *events.MeterUsageDetailedAnalyticsParams,
+	anchor *time.Time,
+	period types.Period,
+	end time.Time,
+) (map[string]*dto.SubscriptionUsageByMetersResponse, bool, error) {
+	var active bool
+	charges := make(map[string]*dto.SubscriptionUsageByMetersResponse)
+	if period.Start.Equal(params.StartTime) && period.End.Equal(end) {
+		for id, charge := range selected {
+			copyCharge := *charge
+			charges[id] = &copyCharge
+		}
+	} else {
+		var lines []*subscription.SubscriptionLineItem
+		for _, item := range usage.Subscription.LineItems {
+			if selected[item.ID] != nil && item.GetPeriodStart(period.Start).Before(item.GetPeriodEnd(period.End)) {
+				lines = append(lines, item)
+			}
+		}
+		periodParams := *params
+		periodParams.StartTime = period.Start
+		var err error
+		charges, active, err = s.fetchLineItemCharges(ctx, usage, lines, &periodParams, anchor, period.End)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	if err := s.applyRunningTotals(ctx, usage, charges, period.End); err != nil {
+		return nil, false, err
+	}
+	for _, charge := range charges {
+		if !charge.QuantityDecimal().IsZero() {
+			active = true
+			break
+		}
+	}
+	return charges, active, nil
+}
 
 // inheritedTrueUpWindows keeps child usage off the parent's CSV row while pricing its unused minimum.
 func (s *meterUsageService) inheritedTrueUpWindows(
 	ctx context.Context,
 	usage *SubscriptionMeterUsage,
-	charges map[string]*dto.SubscriptionUsageByMetersResponse,
 	params *events.MeterUsageDetailedAnalyticsParams,
 	end time.Time,
+	periods []types.Period,
 ) ([]events.InheritedUsageWindow, error) {
 	if !params.IncludeInheritedUsageForTrueUp || usage.Subscription.SubscriptionType != types.SubscriptionTypeParent {
 		return nil, nil
 	}
-	for _, line := range usage.LineItemUsages {
-		if line.EventCount != 0 || !line.Usage.IsZero() {
-			return nil, nil
-		}
-	}
-	// A never-reset SUM can bill the parent even when there were no events in this window.
-	if err := s.applyRunningTotals(ctx, usage, charges, end); err != nil {
-		return nil, err
-	}
-	for _, charge := range charges {
-		if !charge.QuantityDecimal().IsZero() {
-			return nil, nil
+	// Only a single matching period can use the export's event counts to skip family discovery.
+	if len(periods) == 1 && periods[0].Start.Equal(params.StartTime) && periods[0].End.Equal(end) {
+		for _, line := range usage.LineItemUsages {
+			if line.EventCount != 0 || !line.Usage.IsZero() {
+				return nil, nil
+			}
 		}
 	}
 
