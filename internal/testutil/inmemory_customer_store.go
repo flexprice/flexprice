@@ -166,7 +166,7 @@ func (s *InMemoryCustomerStore) ListRefsByFilter(ctx context.Context, filter *ty
 			Mark(ierr.ErrValidation)
 	}
 	return lo.Map(items, func(c *customer.Customer, _ int) customer.Ref {
-		return customer.Ref{ID: c.ID, ExternalID: c.ExternalID}
+		return customer.Ref{ID: c.ID, ExternalID: c.ExternalID, UpdatedAt: c.UpdatedAt}
 	}), nil
 }
 

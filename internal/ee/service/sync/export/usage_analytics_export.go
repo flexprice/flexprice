@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -170,8 +171,10 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 
 	recordCount := 0
 	failedCount := 0
+	var verifyScope bool
 	for _, c := range customers {
 		_, hasTrueUp := selection.commitmentCustomers[c.ID]
+		verifyScope = verifyScope || (hasTrueUp && selection.externalIDs != nil)
 		response, err := e.usageAnalyticsGetter.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
 			TenantID:                       types.GetTenantID(ctx),
 			EnvironmentID:                  types.GetEnvironmentID(ctx),
@@ -239,6 +242,12 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 		}
 	}
 
+	if verifyScope {
+		if err := e.verifyCustomerRefs(types.WithForceWriter(ctx), selection.refs, request.SourceConfig.GetCustomerFilter()); err != nil {
+			return nil, 0, err
+		}
+	}
+
 	csvWriter.Flush()
 	if err := csvWriter.Error(); err != nil {
 		return nil, 0, ierr.WithError(err).
@@ -269,7 +278,25 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	return csvBytes, recordCount, nil
 }
 
+// ClickHouse keys usage by mutable external ID. Check the row version too, since an
+// ID can change hands and return to its original owner while analytics are read.
+func (e *UsageAnalyticsExporter) verifyCustomerRefs(ctx context.Context, refs []customer.Ref, filter *types.CustomerFilter) error {
+	for batch := range slices.Chunk(refs, exportBatchSize) {
+		current, err := e.customerRepo.ListRefsByFilter(ctx, idListFilter(filter, refIDs(batch)), exportBatchSize)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(lo.Keyify(batch), lo.Keyify(current)) {
+			return ierr.NewError("customer selection changed during usage export").
+				WithHint("A selected customer changed while reading usage. Retry the export.").
+				Mark(ierr.ErrInvalidOperation)
+		}
+	}
+	return nil
+}
+
 type usageExportSelection struct {
+	refs                []customer.Ref
 	customers           []*customer.Customer
 	commitmentCustomers map[string]struct{}
 	externalIDs         map[string]string
@@ -303,6 +330,7 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 	trueUpCustomerIDs := lo.Union(lineItemCustomerIDs, commitmentCustomerIDs)
 
 	if scoped {
+		selection.refs = refs
 		withEvents := lo.Keyify(externalCustomerIDs)
 		withTrueUp := lo.Keyify(trueUpCustomerIDs)
 		var ids []string

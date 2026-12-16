@@ -389,7 +389,7 @@ func TestUsageAnalyticsExporter_ChangedCustomerIdentity(t *testing.T) {
 				}
 			}
 			data, count, err := env.exporter.PrepareData(env.ctx, env.req)
-			require.ErrorIs(t, err, ierr.ErrInvalidOperation)
+			require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
 			require.Nil(t, data)
 			require.Zero(t, count)
 		})
