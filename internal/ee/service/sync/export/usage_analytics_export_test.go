@@ -567,12 +567,12 @@ func TestUsageAnalyticsExporter_CommitmentWindow(t *testing.T) {
 			})
 
 			e.req.StartTime, e.req.EndTime = start, end
-			customers, err := e.exporter.resolveExportCustomers(e.ctx, e.req)
+			selection, err := e.exporter.resolveExportCustomers(e.ctx, e.req)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (len(customers) > 0) != tc.want {
-				t.Errorf("got %d customers, want inclusion = %t", len(customers), tc.want)
+			if (len(selection.customers) > 0) != tc.want {
+				t.Errorf("got %d customers, want inclusion = %t", len(selection.customers), tc.want)
 			}
 		})
 	}

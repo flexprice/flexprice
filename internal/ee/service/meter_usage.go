@@ -254,6 +254,7 @@ type LineItemMeterUsage struct {
 // SubscriptionMeterUsage holds all meter usage for a single subscription,
 // including the resolved lookup maps needed by downstream consumers.
 type SubscriptionMeterUsage struct {
+	inheritedWindows    []events.InheritedUsageWindow
 	Subscription        *subscription.Subscription
 	ExternalCustomerIDs []string
 	LineItemUsages      []*LineItemMeterUsage
@@ -3454,6 +3455,7 @@ func (s *meterUsageService) fetchLineItemCharges(
 		query := &events.MeterUsageQueryParams{
 			TenantID:            types.GetTenantID(ctx),
 			EnvironmentID:       types.GetEnvironmentID(ctx),
+			InheritedWindows:    usage.inheritedWindows,
 			ExternalCustomerIDs: usage.ExternalCustomerIDs,
 			MeterIDs:            meterIDs,
 			StartTime:           batchKey.Start,
@@ -3544,24 +3546,16 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		return nil, err
 	}
 
-	billingCustomerIDs := usage.ExternalCustomerIDs
-	if params.IncludeInheritedUsageForTrueUp && sub.SubscriptionType == types.SubscriptionTypeParent {
-		idle := lo.EveryBy(usage.LineItemUsages, func(line *LineItemMeterUsage) bool {
-			return line.EventCount == 0 && line.Usage.IsZero()
-		})
-		if idle {
-			billingCustomerIDs, err = s.resolveExternalCustomerIDs(ctx, sub, true, params.CustomerID != "")
-			if err != nil {
-				return nil, err
-			}
-		}
+	inherited, err := s.inheritedTrueUpWindows(ctx, usage, selectedCharges, params, end)
+	if err != nil {
+		return nil, err
 	}
 
 	breakdownsByPeriod := make([]map[string]*types.CommitmentInfo, len(periods))
 	windowsByPeriod := make([]map[string][]billedWindow, len(periods))
 	covered := map[string]bool{}
 	for i, period := range periods {
-		breakdowns, windows, err := s.periodCommitments(ctx, usage, billingCustomerIDs, selectedCharges, params, billingAnchor, period, end, now)
+		breakdowns, windows, err := s.periodCommitments(ctx, usage, inherited, selectedCharges, params, billingAnchor, period, end, now)
 		if err != nil {
 			return nil, err
 		}
@@ -3641,6 +3635,25 @@ func (s *meterUsageService) applyRunningTotals(
 			continue
 		}
 
+		if len(usage.inheritedWindows) > 0 {
+			// Parent totals span several customers, so there is no single-customer checkpoint to reuse.
+			result, err := s.repo.GetUsage(ctx, &events.MeterUsageQueryParams{
+				TenantID:            types.GetTenantID(ctx),
+				EnvironmentID:       types.GetEnvironmentID(ctx),
+				ExternalCustomerIDs: usage.ExternalCustomerIDs,
+				InheritedWindows:    usage.inheritedWindows,
+				MeterID:             item.MeterID,
+				AggregationType:     types.AggregationSum,
+				EndTime:             item.GetPeriodEnd(end),
+				UseFinal:            true,
+			})
+			if err != nil {
+				return err
+			}
+			charge.SetQuantityDecimal(result.TotalValue)
+			continue
+		}
+
 		total, err := s.GetCheckpointedUsage(ctx, CheckpointedUsageRequest{
 			CustomerID:          usage.Subscription.CustomerID,
 			ExternalCustomerIDs: usage.ExternalCustomerIDs,
@@ -3692,7 +3705,7 @@ func billingPeriodsIn(sub *subscription.Subscription, span types.Period, now tim
 func (s *meterUsageService) periodCommitments(
 	ctx context.Context,
 	usage *SubscriptionMeterUsage,
-	billingCustomerIDs []string,
+	inherited []events.InheritedUsageWindow,
 	selectedCharges map[string]*dto.SubscriptionUsageByMetersResponse,
 	params *events.MeterUsageDetailedAnalyticsParams,
 	billingAnchor *time.Time,
@@ -3710,6 +3723,12 @@ func (s *meterUsageService) periodCommitments(
 		return nil, nil, err
 	}
 
+	if params.IncludeInheritedUsageForTrueUp || params.ExportCustomerIDs != nil {
+		// Split terms and windowed prices can trigger another read inside the loader.
+		loader.cachedExternalIDs = usage.ExternalCustomerIDs
+		loader.inheritedWindows = inherited
+	}
+
 	queried := make(map[string]bool, len(selectedCharges))
 	for lineID := range selectedCharges {
 		queried[lineID] = true
@@ -3722,7 +3741,7 @@ func (s *meterUsageService) periodCommitments(
 	affecting := loader.LinesAffecting(queried)
 
 	// Parent-only quantities cannot price a minimum shared with inherited children.
-	sharedMinimum := !slices.Equal(billingCustomerIDs, usage.ExternalCustomerIDs)
+	sharedMinimum := len(inherited) > 0
 	reuseSelected := !sharedMinimum && period.Start.Equal(params.StartTime) && period.End.Equal(end)
 	var linesToRead []*subscription.SubscriptionLineItem
 	for _, item := range usage.Subscription.LineItems {
@@ -3740,7 +3759,7 @@ func (s *meterUsageService) periodCommitments(
 	periodParams := *params
 	periodParams.StartTime = period.Start
 	billingUsage := *usage
-	billingUsage.ExternalCustomerIDs = billingCustomerIDs
+	billingUsage.inheritedWindows = inherited
 	readCharges, err := s.fetchLineItemCharges(ctx, &billingUsage, linesToRead, &periodParams, billingAnchor, period.End)
 	if err != nil {
 		return nil, nil, err

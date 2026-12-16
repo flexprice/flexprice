@@ -142,11 +142,12 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			Mark(ierr.ErrInternal)
 	}
 
-	customers, err := e.resolveExportCustomers(ctx, request)
+	selection, err := e.resolveExportCustomers(ctx, request)
 	if err != nil {
 		return nil, 0, err
 	}
 
+	customers := selection.customers
 	if len(customers) == 0 {
 		e.logger.Info(ctx, "no customers found for usage analytics export, uploading empty CSV with headers only",
 			"tenant_id", request.TenantID,
@@ -170,10 +171,12 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	recordCount := 0
 	failedCount := 0
 	for _, c := range customers {
+		_, hasTrueUp := selection.commitmentCustomers[c.ID]
 		response, err := e.usageAnalyticsGetter.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
 			TenantID:                       types.GetTenantID(ctx),
 			EnvironmentID:                  types.GetEnvironmentID(ctx),
-			IncludeInheritedUsageForTrueUp: true,
+			IncludeInheritedUsageForTrueUp: hasTrueUp,
+			ExportCustomerIDs:              selection.externalIDs,
 			ExternalCustomerID:             c.ExternalID,
 			CustomerID:                     c.ID,
 			StartTime:                      request.StartTime,
@@ -184,6 +187,10 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			// ForceApplyCommitment: true,
 		})
 		if err != nil {
+			if hasTrueUp {
+				// A partial file would silently drop a committed minimum.
+				return nil, 0, err
+			}
 			failedCount++
 			e.logger.Info(ctx, "failed to fetch usage analytics for customer, skipping",
 				"customer_id", c.ID,
@@ -262,12 +269,19 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	return csvBytes, recordCount, nil
 }
 
+type usageExportSelection struct {
+	customers           []*customer.Customer
+	commitmentCustomers map[string]struct{}
+	externalIDs         map[string]string
+}
+
 // resolveExportCustomers returns the union of customers that had events in the export window
 // and customers who may owe a line-item or first-class commitment true-up.
-func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, request *dto.ExportRequest) ([]*customer.Customer, error) {
+func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, request *dto.ExportRequest) (*usageExportSelection, error) {
+	selection := &usageExportSelection{}
 	refs, scoped, err := e.scope.resolve(ctx, request)
 	if err != nil || (scoped && len(refs) == 0) {
-		return nil, err
+		return selection, err
 	}
 
 	startTime, endTime := request.StartTime, request.EndTime
@@ -285,23 +299,26 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 	if err != nil {
 		return nil, err
 	}
+	selection.commitmentCustomers = lo.Keyify(commitmentCustomerIDs)
 	trueUpCustomerIDs := lo.Union(lineItemCustomerIDs, commitmentCustomerIDs)
 
 	if scoped {
 		withEvents := lo.Keyify(externalCustomerIDs)
 		withTrueUp := lo.Keyify(trueUpCustomerIDs)
 		var ids []string
+		selection.externalIDs = make(map[string]string, len(refs))
 		for _, ref := range refs {
+			selection.externalIDs[ref.ID] = ref.ExternalID
 			_, hasEvents := withEvents[ref.ExternalID]
 			_, hasTrueUp := withTrueUp[ref.ID]
 			if hasEvents || hasTrueUp {
 				ids = append(ids, ref.ID)
 			}
 		}
-		if len(ids) == 0 {
-			return nil, nil
+		if len(ids) > 0 {
+			selection.customers, err = e.customerRepo.ListAll(ctx, idListFilter(request.SourceConfig.GetCustomerFilter(), ids))
 		}
-		return e.customerRepo.ListAll(ctx, idListFilter(request.SourceConfig.GetCustomerFilter(), ids))
+		return selection, err
 	}
 
 	// ListAll pages the result rows, but every ID in the predicate consumes a PostgreSQL parameter.
@@ -328,9 +345,10 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 		customers = append(customers, page...)
 	}
 
-	return lo.UniqBy(customers, func(c *customer.Customer) string {
+	selection.customers = lo.UniqBy(customers, func(c *customer.Customer) string {
 		return c.ID
-	}), nil
+	})
+	return selection, nil
 }
 
 // resolveHeaders returns the full CSV header row: static columns followed by one column per

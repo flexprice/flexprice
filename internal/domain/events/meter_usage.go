@@ -25,19 +25,26 @@ type MeterUsage struct {
 	UniqueHash string `json:"unique_hash" ch:"unique_hash"`
 }
 
-// MeterUsageQueryParams defines filters for querying the meter_usage table
 // TimeRange is a half-open [Start, End) window.
 type TimeRange struct {
 	Start time.Time
 	End   time.Time
 }
 
+// InheritedUsageWindow limits child usage to the time it belonged to the parent.
+type InheritedUsageWindow struct {
+	TimeRange
+	ExternalCustomerIDs []string
+}
+
+// MeterUsageQueryParams defines filters for querying the meter_usage table.
 type MeterUsageQueryParams struct {
 	TenantID           string
 	EnvironmentID      string
 	ExternalCustomerID string
 	// ExternalCustomerIDs supports multi-customer queries (e.g. inherited subscriptions)
 	ExternalCustomerIDs []string
+	InheritedWindows    []InheritedUsageWindow
 	MeterID             string
 	MeterIDs            []string
 	// IDs restricts the query to these event ids. Empty means no id filter.
@@ -111,6 +118,8 @@ type MeterUsageDetailedAnalyticsParams struct {
 	Expand []string
 	// An idle parent's export shows only the true-up left after its inherited customers' usage.
 	IncludeInheritedUsageForTrueUp bool
+	// ExportCustomerIDs maps the saved selection to external IDs. Nil means unfiltered.
+	ExportCustomerIDs map[string]string
 	// IncludeChildren mirrors dto.GetUsageAnalyticsRequest.IncludeChildren.
 	IncludeChildren bool
 	// BreakdownBucket mirrors dto.GetUsageAnalyticsRequest.BreakdownBucket: when

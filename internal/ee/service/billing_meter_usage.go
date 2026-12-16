@@ -278,7 +278,7 @@ func (s *billingService) CalculateMeterUsageCharges(
 			if matchingCharge.Price != nil && (price.IsBucketedMax(matchingCharge.Price, m) || price.IsBucketedSum(matchingCharge.Price, m)) {
 				usageResult := matchingCharge.BucketedUsageResult
 				if usageResult == nil {
-					usageResult, err = s.queryBucketedMeterUsageDirect(ctx, m, matchingCharge.Price, item, sub, extCustomerIDs, periodStart, periodEnd, querySource)
+					usageResult, err = s.queryBucketedMeterUsageDirect(ctx, m, matchingCharge.Price, item, sub, extCustomerIDs, nil, periodStart, periodEnd, querySource)
 					if err != nil {
 						return nil, decimal.Zero, err
 					}
@@ -723,7 +723,7 @@ func (s *billingService) applyMeterUsageCommitment(
 	usageResult := cachedBucketedResult
 	if usageResult == nil {
 		var err error
-		usageResult, err = s.queryBucketedMeterUsageDirect(ctx, m, matchingCharge.Price, item, sub, extCustomerIDs, periodStart, periodEnd, querySource)
+		usageResult, err = s.queryBucketedMeterUsageDirect(ctx, m, matchingCharge.Price, item, sub, extCustomerIDs, nil, periodStart, periodEnd, querySource)
 		if err != nil {
 			return decimal.Zero, nil, err
 		}
@@ -752,6 +752,7 @@ func (s *billingService) queryBucketedMeterUsageDirect(
 	item *subscription.SubscriptionLineItem,
 	sub *subscription.Subscription,
 	extCustomerIDs []string,
+	inherited []events.InheritedUsageWindow,
 	periodStart, periodEnd time.Time,
 	querySource types.UsageSource,
 ) (*events.AggregationResult, error) {
@@ -771,6 +772,7 @@ func (s *billingService) queryBucketedMeterUsageDirect(
 		TenantID:            types.GetTenantID(ctx),
 		EnvironmentID:       types.GetEnvironmentID(ctx),
 		ExternalCustomerIDs: extCustomerIDs,
+		InheritedWindows:    inherited,
 		MeterID:             item.MeterID,
 		StartTime:           item.GetPeriodStart(periodStart),
 		EndTime:             item.GetPeriodEnd(periodEnd),

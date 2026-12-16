@@ -5513,6 +5513,18 @@ func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_ChildCustomer_Excludes
 		s.totalUsageForMeter(resp, s.meterAPI.ID))
 }
 
+type limitedFamilyCustomers struct {
+	customer.Repository
+	limit int
+}
+
+func (r limitedFamilyCustomers) ListRefsByFilter(ctx context.Context, f *types.CustomerFilter, max int) ([]customer.Ref, error) {
+	if len(f.CustomerIDs) > r.limit {
+		return nil, types.FilteredCustomersCapError(r.limit)
+	}
+	return r.Repository.ListRefsByFilter(ctx, f, max)
+}
+
 func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 	ctx := s.GetContext()
 	stores := s.GetStores()
@@ -5606,6 +5618,61 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 			s.Equal("0", parent[usage])
 			s.Equal("0", parent[slices.Index(rows[0], "event_count")])
 			s.Equal(tc.wantTrueUp, parent[cost])
+		})
+	}
+}
+
+func (s *MeterUsageServiceSuite) TestUsageExport_InheritedFamilyLookup() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	fx := s.newParentChildScopeFixture("family")
+	s.meterUsageRepo.Clear()
+	c := s.newCommitment("cmt_family", types.CommitmentScopePrice, s.priceAPI.ID, "10")
+	c.SubscriptionID, c.CustomerID = fx.parentSub.ID, fx.parentCust.ID
+	s.storeCommitment(c)
+	for i := range 500 {
+		child := *fx.childCust
+		child.ID = fmt.Sprintf("child-%d", i)
+		child.ExternalID = "ext-" + child.ID
+		s.Require().NoError(stores.CustomerRepo.Create(ctx, &child))
+		sub := *fx.childSub
+		sub.ID = "sub-" + child.ID
+		sub.CustomerID = child.ID
+		s.Require().NoError(stores.SubscriptionRepo.Create(ctx, &sub))
+		s.insertMeterUsage(ctx, s.meterAPI.ID, child.ExternalID, januaryNoon(6), 1)
+	}
+	s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(6), 1)
+	req := &dto.ExportRequest{
+		TenantID:   types.GetTenantID(ctx),
+		EnvID:      types.GetEnvironmentID(ctx),
+		StartTime:  s.periodStart,
+		EndTime:    s.periodEnd,
+		EntityType: types.ScheduledTaskEntityTypeUsageAnalytics,
+		JobConfig:  &types.S3JobConfig{},
+	}
+	for _, tc := range []struct {
+		name      string
+		limit     int
+		wantError bool
+	}{
+		{name: "all 501 children contribute", limit: 500},
+		{name: "failed lookup cannot publish a partial file", limit: 0, wantError: true},
+	} {
+		s.Run(tc.name, func() {
+			params := s.svc.(*meterUsageService).ServiceParams
+			params.CustomerRepo = limitedFamilyCustomers{Repository: stores.CustomerRepo, limit: tc.limit}
+			exporter := export.NewUsageAnalyticsExporter(stores.CustomerRepo, stores.EventRepo, stores.SubscriptionLineItemRepo, stores.CommitmentRepo, NewMeterUsageService(params), s.GetLogger())
+			data, count, err := exporter.PrepareData(ctx, req)
+			if tc.wantError {
+				s.Require().Error(err)
+				s.Empty(data)
+				return
+			}
+			s.Require().NoError(err)
+			s.Require().Equal(1, count)
+			rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+			s.Require().NoError(err)
+			s.Equal("4.99", rows[1][slices.Index(rows[0], "total_cost")])
 		})
 	}
 }

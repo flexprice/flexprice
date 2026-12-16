@@ -37,6 +37,7 @@ type commitmentLoader struct {
 	scopeByCommitment map[string]*loadedScope // keyed by commitment ID
 	handledLineIDs    map[string]bool
 	cachedExternalIDs []string
+	inheritedWindows  []events.InheritedUsageWindow
 }
 
 // loadedScope is what the loader resolves for a commitment beyond its stacked form.
@@ -1049,13 +1050,14 @@ func (l *commitmentLoader) lineUsage(
 	}
 
 	if price.IsBucketed(line.Price, m) {
-		return l.billing.queryBucketedMeterUsageDirect(ctx, m, line.Price, line.Item, l.sub, extIDs, start, end, l.source)
+		return l.billing.queryBucketedMeterUsageDirect(ctx, m, line.Price, line.Item, l.sub, extIDs, l.inheritedWindows, start, end, l.source)
 	}
 
 	result, err := l.billing.MeterUsageRepo.GetUsage(ctx, &events.MeterUsageQueryParams{
 		TenantID:            types.GetTenantID(ctx),
 		EnvironmentID:       types.GetEnvironmentID(ctx),
 		ExternalCustomerIDs: extIDs,
+		InheritedWindows:    l.inheritedWindows,
 		MeterID:             line.Item.MeterID,
 		StartTime:           line.Item.GetPeriodStart(start),
 		EndTime:             line.Item.GetPeriodEnd(end),
