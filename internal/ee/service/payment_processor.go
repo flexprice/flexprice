@@ -284,23 +284,23 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 
 // claimPayment moves the payment to PROCESSING only while it is still in the status this request read, so
 // concurrent requests for one payment cannot both go on to debit a wallet or charge a gateway.
-func (p *paymentProcessor) claimPayment(ctx context.Context, paymentObj *payment.Payment, statusBefore types.PaymentStatus) error {
-	paymentObj.PaymentStatus = types.PaymentStatusProcessing
-	paymentObj.UpdatedAt = clock.Now()
+func (p *paymentProcessor) claimPayment(ctx context.Context, claimed *payment.Payment, statusBefore types.PaymentStatus) error {
+	claimed.PaymentStatus = types.PaymentStatusProcessing
+	claimed.UpdatedAt = clock.Now()
 
-	err := p.PaymentRepo.UpdateWithExpectedStatus(ctx, paymentObj, statusBefore)
+	err := p.PaymentRepo.UpdateWithExpectedStatus(ctx, claimed, statusBefore)
 	if err == nil {
 		return nil
 	}
 
-	paymentObj.PaymentStatus = statusBefore
+	claimed.PaymentStatus = statusBefore
 	if !ierr.IsVersionConflict(err) {
 		return err
 	}
 	return ierr.NewError("payment is already being processed").
 		WithHint("This payment is already being processed").
 		WithReportableDetails(map[string]interface{}{
-			"payment_id": paymentObj.ID,
+			"payment_id": claimed.ID,
 			"status":     statusBefore,
 		}).
 		Mark(ierr.ErrInvalidOperation)
