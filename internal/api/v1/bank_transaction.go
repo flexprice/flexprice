@@ -3,6 +3,7 @@ package v1
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -290,11 +291,13 @@ func (h *BankTransactionHandler) ListImports(c *gin.Context) {
 
 // @Summary Retry matching for a statement's failed lines
 // @ID retryStatementMatching
-// @Description Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. A call with no failed lines while some are still unclassified returns reset 0 and starts a run for them. When the run cannot be started the call fails with 503 and the lines stay suggestion_failed, so it can be retried.
+// @Description Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. With all_pending, every pending line no person has handled (no customer or split chosen, not confirmed or ignored) goes back to matching, whatever matching made of it. A call with nothing to reset while some lines are still unclassified returns reset 0 and starts a run for them. When the run cannot be started the call fails with 503 and every reset line goes back to what it was, so it can be retried.
 // @Tags Transactions
 // @Produce json
 // @Security ApiKeyAuth
 // @Param file_sha256 path string true "The file's file_sha256, from the import response"
+// @Param request body dto.RetryStatementMatchingRequest false "all_pending: match again every pending line no person handled"
+// @Accept json
 // @Success 202 {object} dto.RetryStatementMatchingResponse
 // @Failure 400 {object} ierr.ErrorResponse
 // @Failure 403 {object} ierr.ErrorResponse
@@ -302,8 +305,14 @@ func (h *BankTransactionHandler) ListImports(c *gin.Context) {
 // @Failure 503 {object} ierr.ErrorResponse
 // @Router /transactions/imports/{file_sha256}/retry [post]
 func (h *BankTransactionHandler) RetryMatching(c *gin.Context) {
+	// The body is optional: none means failed lines only.
+	var req dto.RetryStatementMatchingRequest
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil && !errors.Is(err, io.EOF) {
+		c.Error(ierr.WithError(err).WithHint("Invalid request body").Mark(ierr.ErrValidation))
+		return
+	}
 	ctx, fileSHA256 := c.Request.Context(), c.Param("file_sha256")
-	reset, err := h.service.RetryMatching(ctx, fileSHA256)
+	reset, err := h.service.RetryMatching(ctx, fileSHA256, req.AllPending)
 	if err != nil {
 		c.Error(err)
 		return

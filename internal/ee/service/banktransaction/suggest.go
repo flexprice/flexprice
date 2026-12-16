@@ -73,25 +73,34 @@ func (s *bankTransactionService) classify(ctx context.Context, lineIDs []string)
 	return nil
 }
 
-func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 string) (int, error) {
+func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 string, allPending bool) (int, error) {
 	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
 		return 0, err
 	}
-	lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
+	filter := &types.BankTransactionFilter{
 		QueryFilter:            types.NewNoLimitQueryFilter(),
 		FileSHA256:             []string{fileSHA256},
 		ReconciliationStatuses: []types.BankTransactionStatus{types.BankTransactionStatusPending},
-		Classifications:        []types.MatchClassification{types.MatchClassificationSuggestionFailed},
-	})
+	}
+	if !allPending {
+		filter.Classifications = []types.MatchClassification{types.MatchClassificationSuggestionFailed}
+	}
+	// Only a classified line no person has touched goes back to matching; the same test runs again on the locked row.
+	resettable := func(line *bankline.BankTransaction) bool {
+		return line.IsPending() && line.ClassifiedAt != nil && line.CustomerID == nil && line.Split == nil &&
+			(allPending || line.Classification == types.MatchClassificationSuggestionFailed)
+	}
+	lines, err := s.BankTransactionRepo.List(ctx, filter)
 	if err != nil {
 		return 0, err
 	}
+	lines = lo.Filter(lines, func(line *bankline.BankTransaction, _ int) bool { return resettable(line) })
 	if len(lines) == 0 {
 		progress, err := s.ImportProgress(ctx, fileSHA256)
 		if err != nil {
 			return 0, err
 		}
-		// Lines still unclassified have no failure to reset, yet may have no run either, such as when the import could
+		// Lines still unclassified have nothing to reset, yet may have no run either, such as when the import could
 		// not start one; a new run lists them.
 		if progress.Classified < progress.Total {
 			if err := s.startClassification(ctx, fileSHA256); err != nil {
@@ -101,42 +110,57 @@ func (s *bankTransactionService) RetryMatching(ctx context.Context, fileSHA256 s
 			}
 			return 0, nil
 		}
-		return 0, ierr.NewErrorf("no failed lines in statement file %s", fileSHA256).
-			WithHint("No line of this statement file failed matching, so there is nothing to retry.").
-			WithReportableDetails(map[string]any{"file_sha256": fileSHA256}).
+		hint := "No line of this statement file failed matching, so there is nothing to retry."
+		if allPending {
+			hint = "Every line of this statement was already handled by a person, so there is nothing to match again."
+		}
+		return 0, ierr.NewErrorf("nothing to match again in statement file %s", fileSHA256).
+			WithHint(hint).
+			WithReportableDetails(map[string]any{"file_sha256": fileSHA256, "all_pending": allPending}).
 			Mark(ierr.ErrValidation)
 	}
 
-	now, reset := clock.Now(), 0
+	now := clock.Now()
+	var reset []*bankline.BankTransaction
 	for _, line := range lines {
 		err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 			current, err := s.BankTransactionRepo.GetForUpdate(ctx, line.ID)
-			if err != nil {
+			if err != nil || !resettable(current) {
 				return err
 			}
-			// Only a line still failed and untouched by a person goes back to matching.
-			if !current.IsPending() || current.Classification != types.MatchClassificationSuggestionFailed ||
-				current.CustomerID != nil || current.Split != nil {
-				return nil
-			}
-			reset++
+			reset = append(reset, current)
 			return s.BankTransactionRepo.Update(ctx, bankline.NewBuilder(current).Unclassify(now).Build())
 		})
 		if err != nil {
-			return reset, err
+			return len(reset), err
 		}
 	}
 	// The lines are reset before the run starts, since a run lists its lines when it begins. A run that cannot start
-	// would leave them waiting forever, so they go back to suggestion_failed for the next try.
+	// would leave them waiting forever, so each goes back to what it was, unless something wrote it since.
 	if err := s.startClassification(ctx, fileSHA256); err != nil {
-		if markErr := s.MarkSuggestionFailed(ctx, fileSHA256); markErr != nil {
-			s.Logger.Error(ctx, "failed to mark reset lines failed again", "error", markErr, "file_sha256", fileSHA256)
-		}
+		s.restoreLines(ctx, reset)
 		return 0, ierr.WithError(err).
 			WithHint("Matching could not be started. Try again in a moment.").
 			Mark(ierr.ErrServiceUnavailable)
 	}
-	return reset, nil
+	return len(reset), nil
+}
+
+// restoreLines puts lines a retry reset back to what they were before it, each under its lock, unless something
+// classified or a person edited the line since.
+func (s *bankTransactionService) restoreLines(ctx context.Context, lines []*bankline.BankTransaction) {
+	for _, before := range lines {
+		err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+			current, err := s.BankTransactionRepo.GetForUpdate(ctx, before.ID)
+			if err != nil || !current.IsPending() || current.ClassifiedAt != nil || current.CustomerID != nil || current.Split != nil {
+				return err
+			}
+			return s.BankTransactionRepo.Update(ctx, before)
+		})
+		if err != nil {
+			s.Logger.Error(ctx, "failed to restore a line after matching could not start", "error", err, "bank_transaction_id", before.ID)
+		}
+	}
 }
 
 func (s *bankTransactionService) MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error {

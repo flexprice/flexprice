@@ -17401,7 +17401,10 @@ const docTemplate = `{
                         "ApiKeyAuth": []
                     }
                 ],
-                "description": "Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. A call with no failed lines while some are still unclassified returns reset 0 and starts a run for them. When the run cannot be started the call fails with 503 and the lines stay suggestion_failed, so it can be retried.",
+                "description": "Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. With all_pending, every pending line no person has handled (no customer or split chosen, not confirmed or ignored) goes back to matching, whatever matching made of it. A call with nothing to reset while some lines are still unclassified returns reset 0 and starts a run for them. When the run cannot be started the call fails with 503 and every reset line goes back to what it was, so it can be retried.",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -17417,6 +17420,14 @@ const docTemplate = `{
                         "name": "file_sha256",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "all_pending: match again every pending line no person handled",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/RetryStatementMatchingRequest"
+                        }
                     }
                 ],
                 "responses": {
@@ -33479,6 +33490,15 @@ const docTemplate = `{
                 },
                 "subscription": {
                     "$ref": "#/definitions/SubscriptionResponse"
+                }
+            }
+        },
+        "RetryStatementMatchingRequest": {
+            "type": "object",
+            "properties": {
+                "all_pending": {
+                    "description": "AllPending resets every pending line no person has handled, whatever matching made of it.",
+                    "type": "boolean"
                 }
             }
         },

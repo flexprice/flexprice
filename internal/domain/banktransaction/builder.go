@@ -54,7 +54,7 @@ func (bb *Builder) Classify(classification types.MatchClassification, at time.Ti
 
 // Unclassify returns a pending line to matching: no classification yet.
 func (bb *Builder) Unclassify(at time.Time) *Builder {
-	bb.b.Classification, bb.b.ClassifiedAt = "", nil
+	bb.b.Classification, bb.b.ClassifiedAt, bb.b.Suggestions = "", nil, nil
 	bb.b.UpdatedAt = at
 	return bb
 }

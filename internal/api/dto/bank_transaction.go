@@ -41,8 +41,13 @@ type ListStatementImportsResponse struct {
 	Pagination types.PaginationResponse  `json:"pagination"`
 }
 
-// RetryStatementMatchingResponse is the file's progress right after a retry, and how many failed lines went back to
-// matching.
+// RetryStatementMatchingRequest is the optional body of a retry. Without all_pending only failed lines are reset.
+type RetryStatementMatchingRequest struct {
+	// AllPending resets every pending line no person has handled, whatever matching made of it.
+	AllPending bool `json:"all_pending,omitempty"`
+}
+
+// RetryStatementMatchingResponse is the file's progress right after a retry, and how many lines went back to matching.
 type RetryStatementMatchingResponse struct {
 	*bankline.ImportProgress
 	Reset int `json:"reset"`
