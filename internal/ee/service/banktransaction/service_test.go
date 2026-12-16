@@ -1,6 +1,7 @@
 package banktransaction
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -690,6 +691,7 @@ func (s *BankTransactionServiceSuite) TestClassifyFile() {
 // person decided, and lines with another classification, keep what they have. A second retry while those lines wait
 // on the run resets nothing; a file with nothing to retry is refused.
 func (s *BankTransactionServiceSuite) TestRetryMatching() {
+	s.WithEnvironment("env_retry")
 	ctx := s.GetContext()
 	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
 	s.Require().NoError(err)
@@ -704,8 +706,7 @@ func (s *BankTransactionServiceSuite) TestRetryMatching() {
 	s.Require().NoError(s.svc.MarkSuggestionFailed(ctx, imp.FileSHA256))
 	line, err = repo.Get(ctx, confirmed)
 	s.Require().NoError(err)
-	line.ReconciliationStatus = types.BankTransactionStatusConfirmed
-	s.Require().NoError(repo.Update(ctx, line))
+	s.Require().NoError(repo.Update(ctx, bankline.NewBuilder(line).Confirm("cust_1", &bankline.Split{}, "user_1", line.CreatedAt).Build()))
 
 	reset, err := s.svc.RetryMatching(ctx, imp.FileSHA256)
 	s.Require().NoError(err)
@@ -735,6 +736,26 @@ func (s *BankTransactionServiceSuite) TestRetryMatching() {
 	s.True(ierr.IsValidation(err), "nothing failed matching: %v", err)
 	_, err = s.svc.RetryMatching(ctx, "no-such-file")
 	s.True(ierr.IsNotFound(err), "%v", err)
+}
+
+// A retry whose run cannot start is refused, and its lines stay suggestion_failed for the next try instead of waiting
+// on a run that never comes.
+func (s *BankTransactionServiceSuite) TestRetryMatching_StartFailure() {
+	s.WithEnvironment("env_retry")
+	ctx := s.GetContext()
+	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	s.Require().NoError(s.svc.MarkSuggestionFailed(ctx, imp.FileSHA256))
+	startErr = errors.New("temporal unavailable")
+	s.T().Cleanup(func() { startErr = nil })
+
+	_, err = s.svc.RetryMatching(ctx, imp.FileSHA256)
+	s.True(ierr.IsServiceUnavailable(err), "%v", err)
+	for _, id := range imp.LineIDs {
+		got, err := s.GetStores().BankTransactionRepo.Get(ctx, id)
+		s.Require().NoError(err)
+		s.Equal(types.MatchClassificationSuggestionFailed, got.Classification, id)
+	}
 }
 
 // When suggesting fails, the file's lines still unclassified are left to a person: marked suggestion_failed with no
