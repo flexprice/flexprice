@@ -212,7 +212,8 @@ func (InvoiceLineItem) Fields() []ent.Field {
 
 		field.Other("adjusted_entitlement_quantity", decimal.Decimal{}).
 			SchemaType(map[string]string{
-				"postgres": "numeric(20,8)",
+				// Up to quantity, so as wide as quantity.
+				"postgres": "numeric(30,8)",
 			}).
 			Optional().
 			Nillable().
