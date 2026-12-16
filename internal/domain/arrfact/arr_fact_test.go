@@ -177,6 +177,12 @@ func TestARRFact_SameRate(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "lineType differs",
+			a:    base,
+			b:    NewBuilder(base).WithLineType(types.ARRLineTypeCommitment).Build(),
+			want: false,
+		},
+		{
 			name: "currency differs",
 			a:    base,
 			b:    NewBuilder(base).WithCurrency("EUR").Build(),

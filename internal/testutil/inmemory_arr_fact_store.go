@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/arrfact"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	arrfactRepo "github.com/flexprice/flexprice/internal/repository/arrfact"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -19,9 +20,9 @@ type arrFactSegmentKey struct {
 
 // InMemoryARRFactStore implements arrfactRepo.Repository.
 type InMemoryARRFactStore struct {
-	mu      sync.RWMutex
-	byID    map[string]*arrfact.ARRFact
-	byKey   map[arrFactSegmentKey]string
+	mu    sync.RWMutex
+	byID  map[string]*arrfact.ARRFact
+	byKey map[arrFactSegmentKey]string
 }
 
 var _ arrfactRepo.Repository = (*InMemoryARRFactStore)(nil)
@@ -48,7 +49,11 @@ func (s *InMemoryARRFactStore) ListBySubscription(ctx context.Context, subscript
 		if f.SubscriptionID() != subscriptionID {
 			continue
 		}
-		results = append(results, arrfact.NewBuilder(f).Build())
+		results = append(results, arrfact.NewBuilder(f).
+			WithPlanID(clonePtr(f.PlanID())).
+			WithProductID(clonePtr(f.ProductID())).
+			WithSegEnd(clonePtr(f.SegEnd())).
+			Build())
 	}
 
 	sort.Slice(results, func(i, j int) bool {
@@ -81,10 +86,10 @@ func (s *InMemoryARRFactStore) ApplyDiff(ctx context.Context, upserts []*arrfact
 		if existingID, ok := s.byKey[key]; ok {
 			existing := s.byID[existingID]
 			updated := arrfact.NewBuilder(existing).
-				WithPlanID(f.PlanID()).
-				WithProductID(f.ProductID()).
+				WithPlanID(clonePtr(f.PlanID())).
+				WithProductID(clonePtr(f.ProductID())).
 				WithLineType(f.LineType()).
-				WithSegEnd(f.SegEnd()).
+				WithSegEnd(clonePtr(f.SegEnd())).
 				WithCurrency(f.Currency()).
 				WithGrossARR(f.GrossARR()).
 				WithDiscountARR(f.DiscountARR()).
@@ -95,12 +100,20 @@ func (s *InMemoryARRFactStore) ApplyDiff(ctx context.Context, upserts []*arrfact
 
 		id := f.ID()
 		if id == "" {
-			id = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ARR_FACT)
+			id = types.GenerateUUIDWithPrefix(types.UUIDPrefixARRFact)
+		}
+		if _, exists := s.byID[id]; exists {
+			return ierr.NewErrorf("duplicate arr_fact id %s", id).
+				WithHint("Failed to upsert ARR facts").
+				Mark(ierr.ErrDatabase)
 		}
 		stored := arrfact.NewBuilder(f).
 			WithID(id).
 			WithTenantID(tenantID).
 			WithEnvironmentID(environmentID).
+			WithPlanID(clonePtr(f.PlanID())).
+			WithProductID(clonePtr(f.ProductID())).
+			WithSegEnd(clonePtr(f.SegEnd())).
 			Build()
 		s.byID[id] = stored
 		s.byKey[key] = id

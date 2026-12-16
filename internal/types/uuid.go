@@ -137,7 +137,7 @@ const (
 	UUID_PREFIX_INCOMING_WEBHOOK_EVENT           = "fp_webhook"
 	UUID_PREFIX_ANALYTICS_VIEW                   = "aview"
 	UUID_PREFIX_REVENUE_FACT                     = "revfact"
-	UUID_PREFIX_ARR_FACT                         = "arr"
+	UUIDPrefixARRFact                            = "arr"
 	UUID_PREFIX_FX_RATE                          = "fxr"
 	UUID_PREFIX_HOSTED_INVOICE_TOKEN             = "hit"
 	UUID_PREFIX_ACTIVITY                         = "act"

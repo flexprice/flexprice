@@ -152,6 +152,9 @@ func (f *ARRFact) SameRate(o *ARRFact) bool {
 	if f.productID != nil && *f.productID != *o.productID {
 		return false
 	}
+	if f.lineType != o.lineType {
+		return false
+	}
 	if f.currency != o.currency {
 		return false
 	}

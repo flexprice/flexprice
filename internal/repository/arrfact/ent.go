@@ -86,7 +86,7 @@ func (r *repository) ApplyDiff(ctx context.Context, upserts []*domainARRFact.ARR
 		for _, f := range chunk {
 			id := f.ID()
 			if id == "" {
-				id = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_ARR_FACT)
+				id = types.GenerateUUIDWithPrefix(types.UUIDPrefixARRFact)
 			}
 			bulk = append(bulk, writer.ArrFact.Create().
 				SetID(id).
