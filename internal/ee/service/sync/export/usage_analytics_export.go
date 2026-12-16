@@ -173,10 +173,11 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 
 	recordCount := 0
 	failedCount := 0
-	var refs []customer.Ref
+	refs := make(map[customer.Ref]struct{})
 	var verifyScope bool
 	for _, c := range customers {
 		_, hasTrueUp := selection.commitmentCustomers[c.ID]
+		_, commitmentOnly := selection.commitmentOnly[c.ID]
 		verifyScope = verifyScope || hasTrueUp
 		var owner *customer.Ref
 		if hasTrueUp {
@@ -191,6 +192,8 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			TenantID:              types.GetTenantID(ctx),
 			EnvironmentID:         types.GetEnvironmentID(ctx),
 			ExportCommitmentOwner: owner,
+			ExportCommitmentOnly:  commitmentOnly,
+			ExportRefs:            refs,
 			ExportCustomers:       selection.refsByID,
 			ExternalCustomerID:    c.ExternalID,
 			CustomerID:            c.ID,
@@ -215,9 +218,9 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 		}
 
 		if selection.refsByID != nil && (hasTrueUp || len(response.Items) > 0) {
-			refs = append(refs, selection.refsByID[c.ID])
+			refs[selection.refsByID[c.ID]] = struct{}{}
 		} else if owner != nil {
-			refs = append(refs, *owner)
+			refs[*owner] = struct{}{}
 		}
 
 		for _, item := range response.Items {
@@ -261,7 +264,7 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	}
 
 	if verifyScope {
-		if err := VerifyCustomerRefs(ctx, e.customerRepo, refs, request.SourceConfig.GetCustomerFilter()); err != nil {
+		if err := verifyCustomerRefs(ctx, e.customerRepo, slices.Collect(maps.Keys(refs)), request.SourceConfig.GetCustomerFilter()); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -296,9 +299,9 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	return csvBytes, recordCount, nil
 }
 
-// VerifyCustomerRefs checks the writer after usage reads. An external ID can change
+// verifyCustomerRefs checks the writer after usage reads. An external ID can change
 // hands and return to its original owner, so the row version must also match.
-func VerifyCustomerRefs(ctx context.Context, repo customer.Repository, refs []customer.Ref, filter *types.CustomerFilter) error {
+func verifyCustomerRefs(ctx context.Context, repo customer.Repository, refs []customer.Ref, filter *types.CustomerFilter) error {
 	ctx = types.WithForceWriter(ctx)
 	for batch := range slices.Chunk(refs, exportBatchSize) {
 		current, err := repo.ListRefsByFilter(ctx, idListFilter(filter, refIDs(batch)), exportBatchSize)
@@ -317,6 +320,7 @@ func VerifyCustomerRefs(ctx context.Context, repo customer.Repository, refs []cu
 type usageExportSelection struct {
 	customers           []*customer.Customer
 	commitmentCustomers map[string]struct{}
+	commitmentOnly      map[string]struct{}
 	refsByID            map[string]customer.Ref
 }
 
@@ -345,6 +349,7 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 		return nil, err
 	}
 	selection.commitmentCustomers = lo.Keyify(commitmentCustomerIDs)
+	selection.commitmentOnly = lo.Keyify(lo.Without(commitmentCustomerIDs, lineItemCustomerIDs...))
 	trueUpCustomerIDs := lo.Union(lineItemCustomerIDs, commitmentCustomerIDs)
 
 	if scoped {
@@ -355,6 +360,9 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 		for _, ref := range refs {
 			selection.refsByID[ref.ID] = ref
 			_, hasEvents := withEvents[ref.ExternalID]
+			if hasEvents {
+				delete(selection.commitmentOnly, ref.ID)
+			}
 			_, hasTrueUp := withTrueUp[ref.ID]
 			if hasEvents || hasTrueUp {
 				ids = append(ids, ref.ID)
@@ -379,6 +387,9 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 	}
 
 	fetchedIDs := lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
+	for _, id := range fetchedIDs {
+		delete(selection.commitmentOnly, id)
+	}
 	remaining := lo.Without(trueUpCustomerIDs, fetchedIDs...)
 	for batch := range slices.Chunk(remaining, exportBatchSize) {
 		filter := types.NewCustomerFilter()

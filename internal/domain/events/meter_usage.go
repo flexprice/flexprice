@@ -35,9 +35,9 @@ type TimeRange struct {
 // InheritedUsageWindow limits child usage to the time it belonged to the parent.
 type InheritedUsageWindow struct {
 	TimeRange
-	LatestCustomerUpdate   time.Time
-	HasUnpublishedCustomer bool
-	ExternalCustomerIDs    []string
+	Customers           []customer.Ref
+	ExportRefs          map[customer.Ref]struct{} `json:"-"`
+	ExternalCustomerIDs []string
 }
 
 // MeterUsageQueryParams defines filters for querying the meter_usage table.
@@ -119,7 +119,10 @@ type MeterUsageDetailedAnalyticsParams struct {
 	// Expand mirrors dto.GetUsageAnalyticsRequest.Expand. Allowed values:
 	// "price", "meter", "feature", "subscription_line_item", "plan", "addon", "source", "instalments".
 	Expand []string
-	// An idle parent's export shows only the true-up left after its inherited customers' usage.
+	// ExportCommitmentOnly marks customers absent from both event and line-item discovery.
+	ExportCommitmentOnly bool
+	// ExportRefs records customer versions used by pricing for the final writer check.
+	ExportRefs            map[customer.Ref]struct{} `json:"-"`
 	ExportCommitmentOwner *customer.Ref
 	// ExportCustomers holds the saved customer selection by internal ID. Nil means unfiltered.
 	ExportCustomers map[string]customer.Ref

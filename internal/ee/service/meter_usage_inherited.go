@@ -96,10 +96,15 @@ func validateInheritedOwnership(windows []events.InheritedUsageWindow, start, en
 			continue
 		}
 		// Only published customers have exclusive use of their external ID.
-		if window.HasUnpublishedCustomer || window.LatestCustomerUpdate.After(from) {
-			return ierr.NewError("uncertain historical ownership of inherited usage").
-				WithHint("Cannot verify inherited usage for a child that was archived or changed after the usage period began.").
-				Mark(ierr.ErrInvalidOperation)
+		for _, ref := range window.Customers {
+			if ref.Status != types.StatusPublished || ref.UpdatedAt.After(from) {
+				return ierr.NewError("uncertain historical ownership of inherited usage").
+					WithHint("Cannot verify inherited usage for a child that was archived or changed after the usage period began.").
+					Mark(ierr.ErrInvalidOperation)
+			}
+			if window.ExportRefs != nil {
+				window.ExportRefs[ref] = struct{}{}
+			}
 		}
 	}
 	return nil
@@ -156,15 +161,15 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 	params *events.MeterUsageDetailedAnalyticsParams,
 	end time.Time,
 	periods []types.Period,
-) ([]events.InheritedUsageWindow, []customer.Ref, error) {
+) ([]events.InheritedUsageWindow, error) {
 	if params.ExportCommitmentOwner == nil || usage.Subscription.SubscriptionType != types.SubscriptionTypeParent {
-		return nil, nil, nil
+		return nil, nil
 	}
 	// Only a single matching period can use the export's event counts to skip family discovery.
 	if len(periods) == 1 && periods[0].Start.Equal(params.StartTime) && periods[0].End.Equal(end) {
 		for _, line := range usage.LineItemUsages {
 			if line.EventCount != 0 || !line.Usage.IsZero() {
-				return nil, nil, nil
+				return nil, nil
 			}
 		}
 	}
@@ -175,7 +180,7 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 	filter.SubscriptionStatus = billableSubscriptionStatuses()
 	children, err := s.SubRepo.List(ctx, filter)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	terms := make(map[string][]events.TimeRange)
@@ -193,12 +198,11 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 		terms[child.CustomerID] = append(terms[child.CustomerID], events.TimeRange{Start: child.StartDate, End: until})
 	}
 
-	var family []customer.Ref
 	refsByID := params.ExportCustomers
 	if refsByID == nil {
-		family, err = s.inheritedCustomers(ctx, slices.Collect(maps.Keys(terms)))
+		family, err := s.inheritedCustomers(ctx, slices.Collect(maps.Keys(terms)))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		refsByID = lo.KeyBy(family, func(ref customer.Ref) string { return ref.ID })
 	}
@@ -209,20 +213,17 @@ func (s *meterUsageService) inheritedTrueUpWindows(
 		if ref.ExternalID == "" {
 			continue
 		}
-		if params.ExportCustomers != nil {
-			family = append(family, ref)
-		}
 		for _, term := range periods {
 			window := byTerm[term]
 			window.TimeRange = term
-			window.HasUnpublishedCustomer = window.HasUnpublishedCustomer || ref.Status != types.StatusPublished
-			window.LatestCustomerUpdate = maxTime(window.LatestCustomerUpdate, ref.UpdatedAt)
+			window.Customers = append(window.Customers, ref)
+			window.ExportRefs = params.ExportRefs
 			window.ExternalCustomerIDs = append(window.ExternalCustomerIDs, ref.ExternalID)
 			byTerm[term] = window
 		}
 	}
 	windows := slices.Collect(maps.Values(byTerm))
-	return windows, family, nil
+	return windows, nil
 }
 
 // Each customer ID binds a PostgreSQL parameter, even when result rows are paged.
@@ -275,7 +276,7 @@ func (s *meterUsageService) verifyRunningOwner(ctx context.Context, owner *custo
 		}
 		if earliest != nil && (owner.Status != types.StatusPublished || earliest.Before(owner.UpdatedAt)) {
 			return ierr.NewError("uncertain running balance ownership").
-				WithHint("Cannot verify the parent's external ID for historical usage in its running balance.").
+				WithHint("Cannot verify the customer's external ID for historical usage in its running balance.").
 				Mark(ierr.ErrInvalidOperation)
 		}
 	}
