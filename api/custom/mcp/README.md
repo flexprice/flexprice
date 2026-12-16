@@ -16,8 +16,6 @@ Flexprice hosts the server. Add the URL for the region your account was created 
 | US | [us.app.flexprice.io](https://us.app.flexprice.io) | `https://mcp.us.flexprice.io/mcp` |
 | India | [in.app.flexprice.io](https://in.app.flexprice.io) | `https://mcp.in.flexprice.io/mcp` |
 
-There is no hosted server for Canada accounts yet. [Run the server locally](#run-the-server-locally) instead.
-
 In Claude Code:
 
 ```bash
@@ -60,7 +58,7 @@ The hosted server can run an older version than the npm package. Your client's t
 
 ## Run the server locally
 
-Run the server on your own machine when you use a self-hosted Flexprice, have a Canada account, want to work on the server itself, want to limit its tools, or use a client that only runs local (stdio) servers. You need **Node.js 20 or later** and a Flexprice **API key**, created in the dashboard under **Developers**.
+Run the server on your own machine when you use a self-hosted Flexprice, want to work on the server itself, want to limit its tools, or use a client that only runs local (stdio) servers. You need **Node.js 20 or later** and a Flexprice **API key**, created in the dashboard under **Developers**.
 
 ### With npx
 
