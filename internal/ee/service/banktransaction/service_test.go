@@ -169,6 +169,23 @@ func (s *BankTransactionServiceSuite) TestImportStatement_SharedTransactionIDNam
 	s.True(decimal.NewFromInt(50).Equal(existing.Amount), "names the $50 line, not the $100 one: %s", existing.Amount)
 }
 
+// The same bytes read under another date order are other lines of the same file: they share its hash, so a
+// classification run for the file cannot be one per hash.
+func (s *BankTransactionServiceSuite) TestImportStatement_SameFileOtherDateOrderAddsLines() {
+	ctx := s.GetContext()
+	csv := []byte("Date,Description,Credit\n04/05/2026,ACH CREDIT NIMBUS LOGISTICS,100.00\n")
+	first, err := s.svc.ImportStatement(ctx, &bankline.StatementImportRequest{
+		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderMonthFirst, Currency: "USD",
+	})
+	s.Require().NoError(err)
+	again, err := s.svc.ImportStatement(ctx, &bankline.StatementImportRequest{
+		FileName: "a.csv", Data: csv, DateOrder: types.StatementDateOrderDayFirst, Currency: "USD",
+	})
+	s.Require().NoError(err)
+	s.Equal(first.FileSHA256, again.FileSHA256)
+	s.Len(again.LineIDs, 1, "the other reading is a new line")
+}
+
 func (s *BankTransactionServiceSuite) TestImportStatement_Refuses() {
 	ctx := s.GetContext()
 	nov1 := readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")

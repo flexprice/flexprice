@@ -204,14 +204,12 @@ func TestBuildBankStatementClassificationInput(t *testing.T) {
 	}
 }
 
-// A statement file has one classification run at a time per environment: the import and a retry share its id, so a
-// second start while it runs is refused instead of matching the same lines twice.
-func TestBankStatementClassificationWorkflowIDIsOnePerFile(t *testing.T) {
+// Every start of a statement file's classification gets its own run. The file's hash is not unique to one set of
+// lines: the same bytes imported again under another column mapping or date order add new lines, and a run already
+// open listed its lines when it began, so a start that joined it would leave the new lines unclassified.
+func TestBankStatementClassificationWorkflowIDIsPerStart(t *testing.T) {
 	s := &temporalService{}
 	in := models.BankStatementClassificationWorkflowInput{FileSHA256: "sha", TenantID: "tenant_1", EnvironmentID: "env_1"}
-	id := s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in)
-	require.Equal(t, "wf_bank_statement_classification_env_1_sha", id)
-	require.Equal(t, id, s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in))
-	in.EnvironmentID = "env_2"
-	require.NotEqual(t, id, s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in), "the same file in another environment runs apart")
+	first := s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in)
+	require.NotEqual(t, first, s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in))
 }
