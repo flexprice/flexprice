@@ -58,9 +58,9 @@ func TestTerminateEndedAddonLineItems(t *testing.T) {
 	}{{"copy", "price_ended" + runID}, {"override", nil}} {
 		exec(`INSERT INTO prices (id, tenant_id, environment_id, status, created_at, updated_at, amount, currency, type,
 		        billing_period, billing_period_count, billing_model, entity_type, entity_id, parent_price_id,
-		        overridden_price_id, override_type, start_date, sequence)
+		        overridden_price_id, override_source, start_date, sequence)
 		      VALUES ($1, $2, $3, 'published', now(), now(), 1.25, 'usd', 'USAGE', 'MONTHLY', 1, 'FLAT_FEE', 'SUBSCRIPTION', $4, $5, $6, $7, $8, 0)`,
-			"price_"+cp.id+runID, tenantID, envID, subID, "price_ended"+runID, cp.source, overrideTypeOf(cp.source), start)
+			"price_"+cp.id+runID, tenantID, envID, subID, "price_ended"+runID, cp.source, overrideSourceOf(cp.source), start)
 	}
 
 	// An active association and one cancelled at period end, which outlives the ended price.
@@ -100,7 +100,7 @@ func TestTerminateEndedAddonLineItems(t *testing.T) {
 	require.Equal(t, 2, n)
 
 	endDates := map[string]*time.Time{}
-	rows, err := db.QueryContext(ctx, `SELECT id, end_date FROM subscription_line_items WHERE environment_id = $1`, envID)
+	rows, err := db.QueryContext(ctx, `SELECT id, end_date FROM subscription_line_items WHERE tenant_id = $1 AND environment_id = $2`, tenantID, envID)
 	require.NoError(t, err)
 	defer rows.Close()
 	for rows.Next() {
