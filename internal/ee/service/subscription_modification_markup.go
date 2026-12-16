@@ -146,16 +146,20 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 			Mark(ierr.ErrValidation)
 	}
 
-	for _, li := range sub.LineItems {
-		if li.SubscriptionPhaseID != nil {
-			return nil, nil, nil, ierr.NewError("subscription has phases").
-				WithHint("A markup cannot be used on a subscription with phases").
-				WithReportableDetails(map[string]any{"subscription_id": sub.ID}).
-				Mark(ierr.ErrValidation)
-		}
+	phaseFilter := types.NewSubscriptionPhaseFilter()
+	phaseFilter.SubscriptionIDs = []string{sub.ID}
+	phaseCount, err := sp.SubscriptionPhaseRepo.Count(ctx, phaseFilter)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if phaseCount > 0 {
+		return nil, nil, nil, ierr.NewError("subscription has phases").
+			WithHint("A markup cannot be used on a subscription with phases").
+			WithReportableDetails(map[string]any{"subscription_id": sub.ID}).
+			Mark(ierr.ErrValidation)
 	}
 
-	if err := s.checkPricesSynced(ctx, sub); err != nil {
+	if err := s.checkPricesSynced(ctx, sub, effective); err != nil {
 		return nil, nil, nil, err
 	}
 
@@ -216,7 +220,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 
 // checkPricesSynced refuses a markup change while the subscription is behind on a plan or addon price
 // change: the new rates would be built on prices the subscription has not been moved to yet.
-func (s *subscriptionModificationService) checkPricesSynced(ctx context.Context, sub *subscription.Subscription) error {
+func (s *subscriptionModificationService) checkPricesSynced(ctx context.Context, sub *subscription.Subscription, effective time.Time) error {
 	sp := s.serviceParams
 	planSequence, err := sp.PlanPriceSyncRepo.CurrentPlanSequence(ctx, sub.PlanID)
 	if err != nil {
@@ -238,9 +242,8 @@ func (s *subscriptionModificationService) checkPricesSynced(ctx context.Context,
 	if err != nil {
 		return err
 	}
-	now := clock.Now()
 	for _, association := range associations {
-		if association.EndDate != nil && !association.EndDate.After(now) {
+		if association.EndDate != nil && !association.EndDate.After(effective) {
 			continue
 		}
 		addonSequence, err := sp.AddonPriceSyncRepo.CurrentAddonSequence(ctx, association.AddonID)

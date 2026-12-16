@@ -2833,6 +2833,26 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedWhi
 	s.Nil(got.MarkupPercent, "the markup is not written when a line cannot move")
 }
 
+// A phase with no line items linked to it still makes the subscription phased.
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedOnPhasedSubscription() {
+	ctx := s.GetContext()
+	sub := s.createActiveSub(s.createCustomer("markup-phased").ID)
+	planPrice := s.createUsageCharge(sub)
+	s.Require().NoError(s.GetStores().SubscriptionPhaseRepo.Create(ctx, &subscription.SubscriptionPhase{
+		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_PHASE),
+		SubscriptionID: sub.ID,
+		StartDate:      sub.StartDate,
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}))
+
+	_, err := s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "25"))
+	s.Require().Error(err)
+	s.Contains(err.Error(), "subscription has phases")
+	billed, _ := s.markupOpenPrice(sub.ID)
+	s.Equal(planPrice.ID, billed.ID)
+}
+
 func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedWhilePlanIsAhead() {
 	ctx := s.GetContext()
 	sub := s.createActiveSub(s.createCustomer("markup-behind").ID)
