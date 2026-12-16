@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/taxapplied"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -367,6 +368,32 @@ func TestCreateInvoiceRequest_ValidateBillingReason(t *testing.T) {
 			err := req.Validate()
 			if tt.wantErr {
 				require.ErrorContains(t, err, "billing_reason is required for subscription invoice")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCreateInvoiceRequest_ValidateClientMetadata(t *testing.T) {
+	tests := []struct {
+		name     string
+		metadata types.Metadata
+		wantErr  bool
+	}{
+		{name: "nil metadata", metadata: nil},
+		{name: "custom keys", metadata: types.Metadata{"po_number": "42"}},
+		{name: "wallet transaction id", metadata: types.Metadata{types.InvoiceMetadataKeyWalletTransactionID: "wtxn_1"}, wantErr: true},
+		{name: "wallet id", metadata: types.Metadata{types.InvoiceMetadataKeyWalletID: "wallet_1"}, wantErr: true},
+		{name: "credits amount", metadata: types.Metadata{types.InvoiceMetadataKeyCreditsAmount: "6"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := CreateInvoiceRequest{Metadata: tt.metadata}
+			err := req.ValidateClientMetadata()
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.True(t, ierr.IsValidation(err))
 				return
 			}
 			require.NoError(t, err)

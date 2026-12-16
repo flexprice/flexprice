@@ -2,9 +2,10 @@ package dto
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/domain/payment"
 	"strings"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/payment"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -551,6 +552,20 @@ func (r *CreateInvoiceRequest) validateIssueDate() error {
 			WithHint("Issue date cannot be in the future").
 			WithReportableDetails(map[string]any{"issue_date": r.IssueDate}).
 			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
+// ValidateClientMetadata rejects server-owned keys in metadata a client sent, since they
+// would bind the invoice to another invoice's pending credit purchase.
+func (r *CreateInvoiceRequest) ValidateClientMetadata() error {
+	for key := range r.Metadata {
+		if types.IsServerOwnedInvoiceMetadataKey(key) {
+			return ierr.NewError("metadata key is reserved").
+				WithHintf("metadata key %q is set by the server and cannot be provided", key).
+				WithReportableDetails(map[string]any{"metadata_key": key}).
+				Mark(ierr.ErrValidation)
+		}
 	}
 	return nil
 }

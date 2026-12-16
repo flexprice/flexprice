@@ -1202,9 +1202,9 @@ func (s *walletService) handlePurchasedCreditInvoicedTransaction(ctx context.Con
 		invoiceMetadata["auto_topup"] = lo.Ternary(req.Metadata != nil && req.Metadata["auto_topup"] == "true", "true", invoiceMetadata["auto_topup"])
 
 		// Add required fields
-		invoiceMetadata["wallet_transaction_id"] = walletTransactionID
-		invoiceMetadata["wallet_id"] = walletID
-		invoiceMetadata["credits_amount"] = req.CreditsToAdd.String()
+		invoiceMetadata[types.InvoiceMetadataKeyWalletTransactionID] = walletTransactionID
+		invoiceMetadata[types.InvoiceMetadataKeyWalletID] = walletID
+		invoiceMetadata[types.InvoiceMetadataKeyCreditsAmount] = req.CreditsToAdd.String()
 		invoiceMetadata["auto_completed"] = fmt.Sprintf("%v", autoCompleteEnabled)
 
 		// Add description to invoice metadata if provided
@@ -1473,6 +1473,14 @@ func (s *walletService) completePurchasedCreditTransaction(ctx context.Context, 
 				"transaction_type":      tx.Type,
 			}).
 			Mark(ierr.ErrInvalidOperation)
+	}
+
+	paidInvoice, err := s.InvoiceRepo.Get(ctx, invoiceID)
+	if err != nil {
+		return err
+	}
+	if err := validatePurchasedCreditInvoice(paidInvoice, tx); err != nil {
+		return err
 	}
 
 	var w *wallet.Wallet
