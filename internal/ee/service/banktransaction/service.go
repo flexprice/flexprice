@@ -32,6 +32,10 @@ type BankTransactionService interface {
 	// MarkSuggestionFailed classifies the pending, unclassified lines of a statement file as suggestion_failed, with
 	// no suggestion, when suggesting for them failed: a person matches them from Needs review.
 	MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error
+	// RetryMatching returns a statement file's suggestion_failed lines to matching and runs it for them again; with
+	// allPending, every pending line no person handled, whatever matching made of it. It says how many lines it reset:
+	// none while a run is still matching them. A file with nothing to match again is refused.
+	RetryMatching(ctx context.Context, fileSHA256 string, allPending bool) (int, error)
 	// Confirm pays split's invoices from a pending line for customerID and confirms the line. Confirmed is final.
 	Confirm(ctx context.Context, id, customerID string, split []bankline.Line) (*bankline.BankTransaction, error)
 	// Ignore sets a pending line aside for reason.
@@ -100,17 +104,16 @@ func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 st
 	return nil
 }
 
-// startClassification has the file's new lines classified in the background, after the import commits. A failure to
-// start leaves them unclassified for a retry; the import stands. Calling ClassifyFile here instead runs it inline.
-func (s *bankTransactionService) startClassification(ctx context.Context, fileSHA256 string) {
-	err := ierr.NewError("temporal service not available").Mark(ierr.ErrServiceUnavailable)
-	if temporal := temporalservice.GetGlobalTemporalService(); temporal != nil {
-		input := models.BankStatementClassificationWorkflowInput{FileSHA256: fileSHA256}
-		_, err = temporal.ExecuteWorkflow(ctx, types.TemporalBankStatementClassificationWorkflow, input)
+// startClassification has the file's unclassified lines classified in the background, after their writes commit.
+// Calling ClassifyFile here instead runs it inline.
+func (s *bankTransactionService) startClassification(ctx context.Context, fileSHA256 string) error {
+	temporal := temporalservice.GetGlobalTemporalService()
+	if temporal == nil {
+		return ierr.NewError("temporal service not available").Mark(ierr.ErrServiceUnavailable)
 	}
-	if err != nil {
-		s.Logger.Error(ctx, "failed to start statement classification", "error", err, "file_sha256", fileSHA256)
-	}
+	input := models.BankStatementClassificationWorkflowInput{FileSHA256: fileSHA256}
+	_, err := temporal.ExecuteWorkflow(ctx, types.TemporalBankStatementClassificationWorkflow, input)
+	return err
 }
 
 func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {

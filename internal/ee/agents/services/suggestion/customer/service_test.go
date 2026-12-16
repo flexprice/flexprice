@@ -14,7 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/alias"
 	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -26,21 +26,21 @@ import (
 )
 
 type fakeLLM struct {
-	replies    []*openrouter.Response
-	requests   []*openrouter.Request
+	replies    []*chat.Response
+	requests   []*chat.Request
 	configured bool
 	err        error
 }
 
-func (f *fakeLLM) Complete(_ context.Context, req *openrouter.Request) (*openrouter.Response, error) {
+func (f *fakeLLM) Complete(_ context.Context, req *chat.Request) (*chat.Response, error) {
 	snapshot := *req
-	snapshot.Messages = append([]openrouter.Message{}, req.Messages...)
+	snapshot.Messages = append([]chat.Message{}, req.Messages...)
 	f.requests = append(f.requests, &snapshot)
 	if f.err != nil {
 		return nil, f.err
 	}
 	if len(f.replies) == 0 {
-		return &openrouter.Response{Model: "test/model", Content: "thinking"}, nil
+		return &chat.Response{Model: "test/model", Content: "thinking"}, nil
 	}
 	r := f.replies[0]
 	f.replies = f.replies[1:]
@@ -95,17 +95,17 @@ func customers(t *testing.T) *fakeCustomers {
 	return &fakeCustomers{StoreCustomerService: testutil.NewStoreCustomerService(store), aliases: testutil.NewInMemoryAliasStore()}
 }
 
-func call(id, name string, args any) openrouter.ToolCall {
+func call(id, name string, args any) chat.ToolCall {
 	b, _ := json.Marshal(args)
-	return openrouter.ToolCall{ID: id, Type: openrouter.ToolTypeFunction, Function: openrouter.ToolCallFunction{Name: name, Arguments: string(b)}}
+	return chat.ToolCall{ID: id, Type: chat.ToolTypeFunction, Function: chat.ToolCallFunction{Name: name, Arguments: string(b)}}
 }
 
-func toolReply(calls ...openrouter.ToolCall) *openrouter.Response {
-	return &openrouter.Response{Model: "test/model", ToolCalls: calls, FinishReason: openrouter.FinishReasonToolCalls,
-		Usage: &openrouter.Usage{PromptTokens: 100, CompletionTokens: 10, CostUSD: 0.001}}
+func toolReply(calls ...chat.ToolCall) *chat.Response {
+	return &chat.Response{Model: "test/model", ToolCalls: calls, FinishReason: chat.FinishReasonToolCalls,
+		Usage: &chat.Usage{PromptTokens: 100, CompletionTokens: 10, CostUSD: 0.001}}
 }
 
-func submit(results ...*itemSubmission) openrouter.ToolCall {
+func submit(results ...*itemSubmission) chat.ToolCall {
 	return call("call_submit", toolSubmitMatch, submission{Results: results})
 }
 
@@ -129,7 +129,7 @@ func items() []*CustomerQuery {
 }
 
 func TestMatch_SearchesThenSubmits(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(call("c2", toolGetCustomer, getCustomerArgs{CustomerID: "cust_supp"})),
 		toolReply(submit(result(0, strPtr("cust_supp"),
@@ -152,13 +152,13 @@ func TestMatch_SearchesThenSubmits(t *testing.T) {
 	first := llm.requests[0]
 	require.Equal(t, "match/model", first.Model)
 	require.Len(t, first.Tools, 4)
-	require.Equal(t, openrouter.ToolChoiceRequired, first.ToolChoice.Mode)
+	require.Equal(t, chat.ToolChoiceRequired, first.ToolChoice.Mode)
 	require.Equal(t, basePrompt+subjectPrompts[types.SuggestionSubjectContract], first.Messages[0].Content[0].Text)
 	require.JSONEq(t, `[{"item":0,"name":"Süppmayer GmbH","email":"finance@suppmayer.de"}]`, first.Messages[1].Content[0].Text)
 
 	last := llm.requests[2].Messages
 	toolMsg := last[len(last)-1]
-	require.Equal(t, openrouter.RoleTool, toolMsg.Role)
+	require.Equal(t, chat.RoleTool, toolMsg.Role)
 	require.Equal(t, "c2", toolMsg.ToolCallID)
 	require.Contains(t, toolMsg.Content[0].Text, `"id":"cust_supp"`)
 }
@@ -166,7 +166,7 @@ func TestMatch_SearchesThenSubmits(t *testing.T) {
 // Suggest returns the agent's candidates with the names and emails the tools returned, the run's model and steps on
 // each, best first.
 func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(submit(result(0, strPtr("cust_supp"),
 			&matchCandidate{CustomerID: "cust_supp", Confidence: 93, Signals: []string{SignalEmailDomain}, Reason: "Name and domain match"},
@@ -191,7 +191,7 @@ func TestSuggest_ReturnsTheCustomerSuggestion(t *testing.T) {
 // Names one customer has exactly are resolved by rule; only the rest reach the agent, keyed by their index in the
 // chunk, and an item the agent leaves out gets no pick. Suggestions come back one per item, in item order.
 func TestSuggest_ResolvesExactNamesWithoutTheAgent(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Northwind"})),
 		toolReply(submit(result(0, strPtr("cust_other"), &matchCandidate{CustomerID: "cust_other", Confidence: 80, Reason: "Name variant"}))),
 	}}
@@ -225,7 +225,7 @@ func TestSuggest_ResolvesExactNamesWithoutTheAgent(t *testing.T) {
 }
 
 func TestSuggest_SendsUnresolvedItemsInChunks(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit()), toolReply(submit())}}
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{toolReply(submit()), toolReply(submit())}}
 	req := &CustomerRequest{Subject: types.SuggestionSubjectBankPayment}
 	for i := range chunkSize + 1 {
 		req.Items = append(req.Items, &CustomerQuery{Name: fmt.Sprintf("Payer %d", i)})
@@ -315,7 +315,7 @@ func TestAliasKey_BankPrefixes(t *testing.T) {
 }
 
 func TestMatch_KeepsOnlyItemsFromTheChunk(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 		toolReply(submit(
 			result(0, strPtr("cust_supp"), &matchCandidate{CustomerID: "cust_supp", Confidence: 90}),
@@ -336,7 +336,7 @@ func TestMatch_KeepsOnlyItemsFromTheChunk(t *testing.T) {
 // below. With no best pick, the top is held level with the runner-up, so no candidate is picked.
 func TestMatch_TheAgentsBestPickStaysOnTop(t *testing.T) {
 	answer := func(best *string, candidates ...*matchCandidate) []*matchCandidate {
-		llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+		llm := &fakeLLM{configured: true, replies: []*chat.Response{
 			toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Suppmayer"})),
 			toolReply(submit(result(0, best, candidates...))),
 		}}
@@ -366,7 +366,7 @@ func TestMatch_TheAgentsBestPickStaysOnTop(t *testing.T) {
 }
 
 func TestMatch_DropsIDsTheToolsNeverReturned(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Northwind"})),
 		toolReply(submit(result(0, strPtr("cust_invented"),
 			&matchCandidate{CustomerID: "cust_invented", Confidence: 99},
@@ -382,7 +382,7 @@ func TestMatch_DropsIDsTheToolsNeverReturned(t *testing.T) {
 }
 
 func TestMatch_NoMatchIsAValidAnswer(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByEmail, emailSearchArgs{EmailOrDomain: "nobody.io"})),
 		toolReply(submit(result(0, nil))),
 	}}
@@ -393,7 +393,7 @@ func TestMatch_NoMatchIsAValidAnswer(t *testing.T) {
 }
 
 func TestMatch_ForcesSubmitWhenToolBudgetIsSpent(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Supp"}), call("c2", toolSearchByName, nameSearchArgs{Query: "mayer"})),
 		toolReply(submit()),
 	}}
@@ -415,7 +415,7 @@ func TestMatch_StopsAfterMaxStepsWithOneForcedSubmit(t *testing.T) {
 }
 
 func TestMatch_ForcedSubmitAfterMaxStepsIsKept(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		{Model: "test/model", Content: "thinking"},
 		toolReply(submit()),
 	}}
@@ -427,8 +427,8 @@ func TestMatch_ForcedSubmitAfterMaxStepsIsKept(t *testing.T) {
 }
 
 func TestMatch_MalformedSubmissionIsAnError(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
-		toolReply(openrouter.ToolCall{ID: "s", Function: openrouter.ToolCallFunction{Name: toolSubmitMatch, Arguments: "{not json"}}),
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
+		toolReply(chat.ToolCall{ID: "s", Function: chat.ToolCallFunction{Name: toolSubmitMatch, Arguments: "{not json"}}),
 	}}
 
 	_, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).match(testutil.SetupContext(), types.SuggestionSubjectContract, items())
@@ -436,7 +436,7 @@ func TestMatch_MalformedSubmissionIsAnError(t *testing.T) {
 }
 
 func TestMatch_ParallelCallsStayWithinTheLookupBudget(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(
 			call("c1", toolSearchByName, nameSearchArgs{Query: "Supp"}),
 			call("c2", toolSearchByName, nameSearchArgs{Query: "mayer"}),
@@ -452,7 +452,7 @@ func TestMatch_ParallelCallsStayWithinTheLookupBudget(t *testing.T) {
 	require.Equal(t, []string{"Supp"}, dir.nameCalls)
 	results := map[string]string{}
 	for _, m := range llm.requests[1].Messages {
-		if m.Role == openrouter.RoleTool {
+		if m.Role == chat.RoleTool {
 			results[m.ToolCallID] = m.Content[0].Text
 		}
 	}
@@ -462,11 +462,11 @@ func TestMatch_ParallelCallsStayWithinTheLookupBudget(t *testing.T) {
 }
 
 func TestMatch_ToolProblemsGoBackToTheModel(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(
 			call("c1", toolSearchByName, nameSearchArgs{Query: "a"}),
 			call("c2", toolGetCustomer, getCustomerArgs{CustomerID: "cust_missing"}),
-			openrouter.ToolCall{ID: "c3", Function: openrouter.ToolCallFunction{Name: toolSearchByEmail, Arguments: "{not json"}},
+			chat.ToolCall{ID: "c3", Function: chat.ToolCallFunction{Name: toolSearchByEmail, Arguments: "{not json"}},
 			call("c4", "drop_table", map[string]string{}),
 		),
 		toolReply(submit()),
@@ -477,7 +477,7 @@ func TestMatch_ToolProblemsGoBackToTheModel(t *testing.T) {
 	msgs := llm.requests[1].Messages
 	results := map[string]string{}
 	for _, m := range msgs {
-		if m.Role == openrouter.RoleTool {
+		if m.Role == chat.RoleTool {
 			results[m.ToolCallID] = m.Content[0].Text
 		}
 	}
@@ -488,7 +488,7 @@ func TestMatch_ToolProblemsGoBackToTheModel(t *testing.T) {
 }
 
 func TestMatch_SearchFailureAbortsTheRun(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByName, nameSearchArgs{Query: "Supp"})),
 		toolReply(submit()),
 	}}
@@ -502,7 +502,7 @@ func TestMatch_SearchFailureAbortsTheRun(t *testing.T) {
 }
 
 func TestMatch_RefusedSearchGoesBackToTheModel(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{
 		toolReply(call("c1", toolSearchByEmail, emailSearchArgs{EmailOrDomain: "gmail.com"})),
 		toolReply(submit()),
 	}}
@@ -519,7 +519,7 @@ func TestMatch_ProviderErrorIsReturned(t *testing.T) {
 }
 
 func TestMatch_FallsBackToClientDefaultModel(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit())}}
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{toolReply(submit())}}
 	_, err := newService(llm, customers(t), config.CustomerMatchConfig{}).match(testutil.SetupContext(), types.SuggestionSubjectContract, items())
 	require.NoError(t, err)
 	require.Equal(t, "default/model", llm.requests[0].Model)
@@ -567,7 +567,7 @@ func TestSuggest_AliasHitSkipsTheAgent(t *testing.T) {
 
 // A contract's name never resolves by the exact-name rule: it goes to the agent even when one customer has it.
 func TestSuggest_ContractNamesSkipTheExactNameRule(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit())}}
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{toolReply(submit())}}
 
 	got, err := newService(llm, customers(t), config.CustomerMatchConfig{Model: "m"}).Suggest(testutil.SetupContext(),
 		&CustomerRequest{Subject: types.SuggestionSubjectContract, Items: []*CustomerQuery{{Name: "Northwind Traders"}}})
@@ -578,7 +578,7 @@ func TestSuggest_ContractNamesSkipTheExactNameRule(t *testing.T) {
 
 // An alias of a customer that is no longer published resolves nothing: the item goes on to the agent.
 func TestSuggest_AliasOfAnUnpublishedCustomerFallsBack(t *testing.T) {
-	llm := &fakeLLM{configured: true, replies: []*openrouter.Response{toolReply(submit())}}
+	llm := &fakeLLM{configured: true, replies: []*chat.Response{toolReply(submit())}}
 	f := customers(t)
 	f.learn(t, "Oldco", types.SuggestionSubjectContract, "cust_old")
 

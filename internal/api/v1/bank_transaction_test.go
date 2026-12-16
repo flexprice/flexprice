@@ -81,6 +81,8 @@ func TestBankTransactionActionRefusals(t *testing.T) {
 		{"confirm over the body cap", h.ConfirmBankTransaction, confirm(1) + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
 		{"ignore over the body cap", h.IgnoreBankTransaction, `{"reason":"payout"}` + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
 		{"reopen over the body cap", h.ReopenBankTransaction, `{"reason":"mistake"}` + strings.Repeat(" ", int(middleware.MaxBankTransactionActionBodyBytes))},
+		{"retry body that is not JSON", h.RetryMatching, `{"all_pending":`},
+		{"retry with all_pending not a boolean", h.RetryMatching, `{"all_pending":"yes"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

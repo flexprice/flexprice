@@ -203,3 +203,13 @@ func TestBuildBankStatementClassificationInput(t *testing.T) {
 		})
 	}
 }
+
+// Every start of a statement file's classification gets its own run. The file's hash is not unique to one set of
+// lines: the same bytes imported again under another column mapping or date order add new lines, and a run already
+// open listed its lines when it began, so a start that joined it would leave the new lines unclassified.
+func TestBankStatementClassificationWorkflowIDIsPerStart(t *testing.T) {
+	s := &temporalService{}
+	in := models.BankStatementClassificationWorkflowInput{FileSHA256: "sha", TenantID: "tenant_1", EnvironmentID: "env_1"}
+	first := s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in)
+	require.NotEqual(t, first, s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in))
+}
