@@ -433,7 +433,8 @@ func (s *selfBillingService) ensureProductionEnv(ctx context.Context) error {
 		return err
 	}
 
-	_, err = s.envs.CreateEnvironment(ctx, dto.CreateEnvironmentRequest{
+	// System provisioning, not the caller's action.
+	_, err = s.envs.CreateEnvironment(types.SetBoundEnvironmentID(ctx, ""), dto.CreateEnvironmentRequest{
 		Name: types.EnvironmentProduction.DisplayTitle(),
 		Type: string(types.EnvironmentProduction),
 	})

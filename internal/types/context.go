@@ -25,6 +25,9 @@ const (
 	CtxRequestMeta   ContextKey = "ctx_request_meta" // Client IP and user agent of the request
 	CtxTxStore       ContextKey = "ctx_tx_store"     // Per-transaction key/value store, installed per transaction
 
+	// Environment the credential is pinned to.
+	CtxBoundEnvironmentID ContextKey = "ctx_bound_environment_id"
+
 	// Default values
 	DefaultTenantID = "00000000-0000-0000-0000-000000000000"
 	DefaultUserID   = "00000000-0000-0000-0000-000000000000"
@@ -167,6 +170,18 @@ func SetExternalCustomerID(ctx context.Context, externalCustomerID string) conte
 // SetCustomerID sets the customer ID in context
 func SetCustomerID(ctx context.Context, customerID string) context.Context {
 	return context.WithValue(ctx, CtxCustomerID, customerID)
+}
+
+func SetBoundEnvironmentID(ctx context.Context, environmentID string) context.Context {
+	return context.WithValue(ctx, CtxBoundEnvironmentID, environmentID)
+}
+
+// Empty when caller selects per request.
+func GetBoundEnvironmentID(ctx context.Context) string {
+	if id, ok := ctx.Value(CtxBoundEnvironmentID).(string); ok {
+		return id
+	}
+	return ""
 }
 
 // IsServiceAccount reports whether the request was made by a service account API key.
