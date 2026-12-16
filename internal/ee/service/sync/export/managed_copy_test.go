@@ -75,7 +75,7 @@ func (r managedResolver) ForPlatform(context.Context, storage.Purpose) (storage.
 	return r.platform, r.platformErr
 }
 
-func (r managedResolver) ForConnectionExport(context.Context, string, *types.S3JobConfig) (storage.Storage, error) {
+func (r managedResolver) ForConnectionExport(context.Context, *connection.Connection, *types.S3JobConfig) (storage.Storage, error) {
 	return r.connection, r.connectionErr
 }
 
@@ -141,7 +141,7 @@ func managedService(platform, conn storage.Storage, repo *panicConnRepo) *Export
 }
 
 func platformCfg(prefix string) *types.S3JobConfig {
-	return &types.S3JobConfig{Bucket: "platform-bucket", Region: "ap-south-1", Provider: types.SecretProviderS3, KeyPrefix: prefix}
+	return &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", Region: "ap-south-1", Provider: types.SecretProviderS3, KeyPrefix: prefix}}
 }
 
 func TestExport_ManagedCopyWritesPlatformBucket(t *testing.T) {
@@ -164,8 +164,8 @@ func TestExport_GzipConfigUploadsGzippedBody(t *testing.T) {
 		managed bool
 		cfg     *types.S3JobConfig
 	}{
-		{"platform bucket", true, &types.S3JobConfig{Bucket: "platform-bucket", Provider: types.SecretProviderS3, KeyPrefix: "exports/t1/e1/st_1", Compression: types.S3CompressionTypeGzip}},
-		{"customer bucket", false, &types.S3JobConfig{Bucket: "customer-bucket", KeyPrefix: "mine", Compression: types.S3CompressionTypeGzip}},
+		{"platform bucket", true, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", Provider: types.SecretProviderS3, KeyPrefix: "exports/t1/e1/st_1"}, Compression: types.S3CompressionTypeGzip}},
+		{"customer bucket", false, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer-bucket", KeyPrefix: "mine"}, Compression: types.S3CompressionTypeGzip}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -210,8 +210,8 @@ func TestExport_ManagedCopyRejectsForeignPrefix(t *testing.T) {
 		{"no exports root", platformCfg("t1/e1/st_1")},
 		{"prefix without trailing scope", platformCfg("exports/t1/e1")},
 		{"dot-dot traversal", platformCfg("exports/t1/e1/../e2/st_1")},
-		{"foreign bucket", &types.S3JobConfig{Bucket: "customer-bucket", Provider: types.SecretProviderS3, KeyPrefix: "exports/t1/e1/st_1"}},
-		{"provider mismatch", &types.S3JobConfig{Bucket: "platform-bucket", Provider: types.SecretProviderGCS, KeyPrefix: "exports/t1/e1/st_1"}},
+		{"foreign bucket", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer-bucket", Provider: types.SecretProviderS3, KeyPrefix: "exports/t1/e1/st_1"}}},
+		{"provider mismatch", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", Provider: types.SecretProviderGCS, KeyPrefix: "exports/t1/e1/st_1"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -233,7 +233,7 @@ func TestExport_ConnectionPathUnchanged(t *testing.T) {
 	repo := &panicConnRepo{}
 	svc := managedService(platform, customer, repo)
 
-	resp, err := svc.executeExport(context.Background(), managedRequest(false, &types.S3JobConfig{Bucket: "customer-bucket", KeyPrefix: "mine"}), csvExporter{})
+	resp, err := svc.executeExport(context.Background(), managedRequest(false, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer-bucket", KeyPrefix: "mine"}}), csvExporter{})
 
 	require.NoError(t, err)
 	require.Equal(t, 1, repo.calls)
@@ -243,7 +243,7 @@ func TestExport_ConnectionPathUnchanged(t *testing.T) {
 }
 
 func TestExportObjectKey_ConnectionKeyHasNoRunSuffix(t *testing.T) {
-	cfg := &types.S3JobConfig{Bucket: "customer-bucket", KeyPrefix: "mine"}
+	cfg := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer-bucket", KeyPrefix: "mine"}}
 	first, second := managedRequest(false, cfg), managedRequest(false, cfg)
 	first.TaskID, second.TaskID = "export-wf/run:aaaa1111", "export-wf/run:bbbb2222"
 
@@ -292,11 +292,11 @@ func TestExport_ManagedConnectionRechecksDestination(t *testing.T) {
 		cfg     *types.S3JobConfig
 		wantErr bool
 	}{
-		{"platform scope", &types.S3JobConfig{Bucket: "platform-bucket", KeyPrefix: "t1/e1"}, false},
+		{"platform scope", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", KeyPrefix: "t1/e1"}}, false},
 		{"exports scope", platformCfg("exports/t1/e1/st_1"), false},
-		{"foreign bucket", &types.S3JobConfig{Bucket: "customer-bucket", KeyPrefix: "t1/e1"}, true},
-		{"other tenant", &types.S3JobConfig{Bucket: "platform-bucket", KeyPrefix: "t2/e1"}, true},
-		{"traversal", &types.S3JobConfig{Bucket: "platform-bucket", KeyPrefix: "t1/e1/../e2"}, true},
+		{"foreign bucket", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer-bucket", KeyPrefix: "t1/e1"}}, true},
+		{"other tenant", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", KeyPrefix: "t2/e1"}}, true},
+		{"traversal", &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", KeyPrefix: "t1/e1/../e2"}}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -354,7 +354,7 @@ func TestExecuteExport_Failures(t *testing.T) {
 		},
 		{
 			name: "managed gcs connection checks gcs bucket", repo: &panicConnRepo{managed: true, provider: types.SecretProviderGCS},
-			cfg:      &types.S3JobConfig{Bucket: "platform-bucket", KeyPrefix: "t1/e1"},
+			cfg:      &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "platform-bucket", KeyPrefix: "t1/e1"}},
 			resolver: managedResolver{connection: &recordingStore{provider: storage.ProviderGCS, bucket: "platform-bucket"}},
 			appCfg: &config.Configuration{
 				FlexpriceS3Exports:  config.FlexpriceS3ExportsConfig{Bucket: "platform-bucket"},
@@ -419,7 +419,7 @@ func TestUploadFailure_TagsOnlyCustomerConnections(t *testing.T) {
 }
 
 func TestExportObjectKey_CustomerSelectionsGetOwnKeys(t *testing.T) {
-	cfg := &types.S3JobConfig{Bucket: "customer-bucket", KeyPrefix: "mine"}
+	cfg := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer-bucket", KeyPrefix: "mine"}}
 	full := exportObjectKey(managedRequest(false, cfg), csvExporter{})
 
 	byIDs := managedRequest(false, cfg)

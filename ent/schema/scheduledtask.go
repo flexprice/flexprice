@@ -77,6 +77,10 @@ func (ScheduledTask) Fields() []ent.Field {
 		field.JSON("email_config", &types.ExportEmailConfig{}).
 			Optional().
 			Comment("Export email recipients"),
+		field.JSON("destinations", []types.ExportDestination{}).
+			Optional().
+			SchemaType(map[string]string{"postgres": "jsonb"}).
+			Comment("Storage destinations; NULL means legacy single destination"),
 		field.String("origin").
 			SchemaType(map[string]string{
 				"postgres": "text",

@@ -89411,6 +89411,8 @@ type ScheduledTaskMutation struct {
 	schedule             **types.ExportSchedule
 	source_config        **types.ExportSourceConfig
 	email_config         **types.ExportEmailConfig
+	destinations         *[]types.ExportDestination
+	appenddestinations   []types.ExportDestination
 	origin               *types.ExportOrigin
 	clearedFields        map[string]struct{}
 	done                 bool
@@ -90264,6 +90266,71 @@ func (m *ScheduledTaskMutation) ResetEmailConfig() {
 	delete(m.clearedFields, scheduledtask.FieldEmailConfig)
 }
 
+// SetDestinations sets the "destinations" field.
+func (m *ScheduledTaskMutation) SetDestinations(td []types.ExportDestination) {
+	m.destinations = &td
+	m.appenddestinations = nil
+}
+
+// Destinations returns the value of the "destinations" field in the mutation.
+func (m *ScheduledTaskMutation) Destinations() (r []types.ExportDestination, exists bool) {
+	v := m.destinations
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDestinations returns the old "destinations" field's value of the ScheduledTask entity.
+// If the ScheduledTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ScheduledTaskMutation) OldDestinations(ctx context.Context) (v []types.ExportDestination, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDestinations is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDestinations requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDestinations: %w", err)
+	}
+	return oldValue.Destinations, nil
+}
+
+// AppendDestinations adds td to the "destinations" field.
+func (m *ScheduledTaskMutation) AppendDestinations(td []types.ExportDestination) {
+	m.appenddestinations = append(m.appenddestinations, td...)
+}
+
+// AppendedDestinations returns the list of values that were appended to the "destinations" field in this mutation.
+func (m *ScheduledTaskMutation) AppendedDestinations() ([]types.ExportDestination, bool) {
+	if len(m.appenddestinations) == 0 {
+		return nil, false
+	}
+	return m.appenddestinations, true
+}
+
+// ClearDestinations clears the value of the "destinations" field.
+func (m *ScheduledTaskMutation) ClearDestinations() {
+	m.destinations = nil
+	m.appenddestinations = nil
+	m.clearedFields[scheduledtask.FieldDestinations] = struct{}{}
+}
+
+// DestinationsCleared returns if the "destinations" field was cleared in this mutation.
+func (m *ScheduledTaskMutation) DestinationsCleared() bool {
+	_, ok := m.clearedFields[scheduledtask.FieldDestinations]
+	return ok
+}
+
+// ResetDestinations resets all changes to the "destinations" field.
+func (m *ScheduledTaskMutation) ResetDestinations() {
+	m.destinations = nil
+	m.appenddestinations = nil
+	delete(m.clearedFields, scheduledtask.FieldDestinations)
+}
+
 // SetOrigin sets the "origin" field.
 func (m *ScheduledTaskMutation) SetOrigin(to types.ExportOrigin) {
 	m.origin = &to
@@ -90334,7 +90401,7 @@ func (m *ScheduledTaskMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ScheduledTaskMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, scheduledtask.FieldTenantID)
 	}
@@ -90386,6 +90453,9 @@ func (m *ScheduledTaskMutation) Fields() []string {
 	if m.email_config != nil {
 		fields = append(fields, scheduledtask.FieldEmailConfig)
 	}
+	if m.destinations != nil {
+		fields = append(fields, scheduledtask.FieldDestinations)
+	}
 	if m.origin != nil {
 		fields = append(fields, scheduledtask.FieldOrigin)
 	}
@@ -90431,6 +90501,8 @@ func (m *ScheduledTaskMutation) Field(name string) (ent.Value, bool) {
 		return m.SourceConfig()
 	case scheduledtask.FieldEmailConfig:
 		return m.EmailConfig()
+	case scheduledtask.FieldDestinations:
+		return m.Destinations()
 	case scheduledtask.FieldOrigin:
 		return m.Origin()
 	}
@@ -90476,6 +90548,8 @@ func (m *ScheduledTaskMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldSourceConfig(ctx)
 	case scheduledtask.FieldEmailConfig:
 		return m.OldEmailConfig(ctx)
+	case scheduledtask.FieldDestinations:
+		return m.OldDestinations(ctx)
 	case scheduledtask.FieldOrigin:
 		return m.OldOrigin(ctx)
 	}
@@ -90606,6 +90680,13 @@ func (m *ScheduledTaskMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEmailConfig(v)
 		return nil
+	case scheduledtask.FieldDestinations:
+		v, ok := value.([]types.ExportDestination)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDestinations(v)
+		return nil
 	case scheduledtask.FieldOrigin:
 		v, ok := value.(types.ExportOrigin)
 		if !ok {
@@ -90673,6 +90754,9 @@ func (m *ScheduledTaskMutation) ClearedFields() []string {
 	if m.FieldCleared(scheduledtask.FieldEmailConfig) {
 		fields = append(fields, scheduledtask.FieldEmailConfig)
 	}
+	if m.FieldCleared(scheduledtask.FieldDestinations) {
+		fields = append(fields, scheduledtask.FieldDestinations)
+	}
 	return fields
 }
 
@@ -90716,6 +90800,9 @@ func (m *ScheduledTaskMutation) ClearField(name string) error {
 		return nil
 	case scheduledtask.FieldEmailConfig:
 		m.ClearEmailConfig()
+		return nil
+	case scheduledtask.FieldDestinations:
+		m.ClearDestinations()
 		return nil
 	}
 	return fmt.Errorf("unknown ScheduledTask nullable field %s", name)
@@ -90775,6 +90862,9 @@ func (m *ScheduledTaskMutation) ResetField(name string) error {
 		return nil
 	case scheduledtask.FieldEmailConfig:
 		m.ResetEmailConfig()
+		return nil
+	case scheduledtask.FieldDestinations:
+		m.ResetDestinations()
 		return nil
 	case scheduledtask.FieldOrigin:
 		m.ResetOrigin()

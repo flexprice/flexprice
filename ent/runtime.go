@@ -3083,7 +3083,7 @@ func init() {
 	// scheduledtask.DefaultEnabled holds the default value on creation for the enabled field.
 	scheduledtask.DefaultEnabled = scheduledtaskDescEnabled.Default.(bool)
 	// scheduledtaskDescOrigin is the schema descriptor for origin field.
-	scheduledtaskDescOrigin := scheduledtaskFields[11].Descriptor()
+	scheduledtaskDescOrigin := scheduledtaskFields[12].Descriptor()
 	// scheduledtask.DefaultOrigin holds the default value on creation for the origin field.
 	scheduledtask.DefaultOrigin = types.ExportOrigin(scheduledtaskDescOrigin.Default.(string))
 	secretMixin := schema.Secret{}.Mixin()
