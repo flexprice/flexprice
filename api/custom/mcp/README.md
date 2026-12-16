@@ -54,7 +54,7 @@ With browser login you also get `get-current-environment`, which tells the assis
 
 Tools that are risky or hard to undo, such as `void-invoice`, `cancel-subscription` and `debit-wallet`, are marked as destructive. Your client decides what to do with that mark, so keep its confirmation prompt on for every tool that changes data.
 
-The hosted server can run an older version than the npm package. Your client's tool list shows what your connection has.
+Your client's tool list shows what your connection has.
 
 ## Run the server locally
 
