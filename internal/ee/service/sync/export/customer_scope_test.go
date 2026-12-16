@@ -333,12 +333,22 @@ func TestUsageAnalyticsExporter_CustomerBatches(t *testing.T) {
 	t.Run("unfiltered lookup includes customers beyond the first ID batch", func(t *testing.T) {
 		env := newUsageAnalyticsTestEnv(t)
 		env.exporter.customerRepo = boundedCustomerStore{Repository: env.customerStore, limit: exportBatchSize}
-		for i := range exportBatchSize + 1 {
+		for i := range exportBatchSize {
 			id := fmt.Sprintf("customer-%d", i)
 			c := env.addCustomer(t, id, "ext-"+id, id, nil)
 			env.addCommitmentTrueUpLineItem(t, id)
 			env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
 		}
+		c := env.addCustomer(t, "v2", "ext-v2", "V2", nil)
+		env.addCommitment(t, &commitment.Commitment{
+			ID:               "cmt-v2",
+			CustomerID:       c.ID,
+			Binding:          true,
+			CollectionMethod: lo.ToPtr(types.CommitmentCollectionPerPeriod),
+			StartDate:        env.req.StartTime,
+			CommitmentStatus: types.CommitmentStatusActive,
+		})
+		env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
 		_, n, err := env.exporter.PrepareData(env.ctx, env.req)
 		require.NoError(t, err)
 		require.Equal(t, exportBatchSize+1, n)
@@ -380,6 +390,11 @@ func TestUsageAnalyticsExporter_CustomerScope(t *testing.T) {
 		require.Equal(t, 1, n)
 		h, rows := parseCSVOutput(t, out)
 		require.Equal(t, "idle", colVal(t, h, rows[0], "customer_id"))
+
+		env.addCustomer(t, "ineligible", "ext-ineligible", "No usage or commitment", nil)
+		_, n, err = env.exporter.PrepareData(env.ctx, scoped(env, "ineligible"))
+		require.NoError(t, err)
+		require.Zero(t, n)
 	})
 	t.Run("filtered rows only", func(t *testing.T) {
 		env := setup(t)

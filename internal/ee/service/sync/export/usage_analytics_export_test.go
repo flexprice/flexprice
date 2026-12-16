@@ -566,7 +566,8 @@ func TestUsageAnalyticsExporter_CommitmentWindow(t *testing.T) {
 				CommitmentStatus: status,
 			})
 
-			customers, err := e.exporter.resolveExportCustomers(e.ctx, start, end, nil)
+			e.req.StartTime, e.req.EndTime = start, end
+			customers, err := e.exporter.resolveExportCustomers(e.ctx, e.req)
 			if err != nil {
 				t.Fatal(err)
 			}
