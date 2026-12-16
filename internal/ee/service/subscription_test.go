@@ -11965,7 +11965,7 @@ func TestBuildMarkupPriceRequest(t *testing.T) {
 	require.Equal(t, "subs_1", req.EntityID)
 	require.Equal(t, "price_v1", req.ParentPriceID)
 	require.Equal(t, "price_v2", req.OverriddenPriceID)
-	require.Equal(t, types.PriceOverrideTypeMarkup, req.OverrideType)
+	require.Equal(t, types.PriceOverrideSourceMarkup, req.OverrideSource)
 	require.Equal(t, "0.015", req.Amount.String())
 	require.Equal(t, 100, req.TransformQuantity.DivideBy)
 	require.Equal(t, "meter_1", req.MeterID)

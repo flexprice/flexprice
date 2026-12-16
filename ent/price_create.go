@@ -485,16 +485,16 @@ func (_c *PriceCreate) SetNillableOverriddenPriceID(v *string) *PriceCreate {
 	return _c
 }
 
-// SetOverrideType sets the "override_type" field.
-func (_c *PriceCreate) SetOverrideType(v types.PriceOverrideType) *PriceCreate {
-	_c.mutation.SetOverrideType(v)
+// SetOverrideSource sets the "override_source" field.
+func (_c *PriceCreate) SetOverrideSource(v types.PriceOverrideSource) *PriceCreate {
+	_c.mutation.SetOverrideSource(v)
 	return _c
 }
 
-// SetNillableOverrideType sets the "override_type" field if the given value is not nil.
-func (_c *PriceCreate) SetNillableOverrideType(v *types.PriceOverrideType) *PriceCreate {
+// SetNillableOverrideSource sets the "override_source" field if the given value is not nil.
+func (_c *PriceCreate) SetNillableOverrideSource(v *types.PriceOverrideSource) *PriceCreate {
 	if v != nil {
-		_c.SetOverrideType(*v)
+		_c.SetOverrideSource(*v)
 	}
 	return _c
 }
@@ -813,9 +813,9 @@ func (_c *PriceCreate) check() error {
 			return &ValidationError{Name: "entity_id", err: fmt.Errorf(`ent: validator failed for field "Price.entity_id": %w`, err)}
 		}
 	}
-	if v, ok := _c.mutation.OverrideType(); ok {
+	if v, ok := _c.mutation.OverrideSource(); ok {
 		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "override_type", err: fmt.Errorf(`ent: validator failed for field "Price.override_type": %w`, err)}
+			return &ValidationError{Name: "override_source", err: fmt.Errorf(`ent: validator failed for field "Price.override_source": %w`, err)}
 		}
 	}
 	switch _c.driver.Dialect() {
@@ -1012,9 +1012,9 @@ func (_c *PriceCreate) createSpec() (*Price, *sqlgraph.CreateSpec) {
 		_spec.SetField(price.FieldOverriddenPriceID, field.TypeString, value)
 		_node.OverriddenPriceID = &value
 	}
-	if value, ok := _c.mutation.OverrideType(); ok {
-		_spec.SetField(price.FieldOverrideType, field.TypeString, value)
-		_node.OverrideType = &value
+	if value, ok := _c.mutation.OverrideSource(); ok {
+		_spec.SetField(price.FieldOverrideSource, field.TypeString, value)
+		_node.OverrideSource = &value
 	}
 	if value, ok := _c.mutation.StartDate(); ok {
 		_spec.SetField(price.FieldStartDate, field.TypeTime, value)

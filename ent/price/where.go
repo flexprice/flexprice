@@ -246,10 +246,10 @@ func OverriddenPriceID(v string) predicate.Price {
 	return predicate.Price(sql.FieldEQ(FieldOverriddenPriceID, v))
 }
 
-// OverrideType applies equality check predicate on the "override_type" field. It's identical to OverrideTypeEQ.
-func OverrideType(v types.PriceOverrideType) predicate.Price {
+// OverrideSource applies equality check predicate on the "override_source" field. It's identical to OverrideSourceEQ.
+func OverrideSource(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldEQ(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldEQ(FieldOverrideSource, vc))
 }
 
 // StartDate applies equality check predicate on the "start_date" field. It's identical to StartDateEQ.
@@ -2698,98 +2698,98 @@ func OverriddenPriceIDContainsFold(v string) predicate.Price {
 	return predicate.Price(sql.FieldContainsFold(FieldOverriddenPriceID, v))
 }
 
-// OverrideTypeEQ applies the EQ predicate on the "override_type" field.
-func OverrideTypeEQ(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceEQ applies the EQ predicate on the "override_source" field.
+func OverrideSourceEQ(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldEQ(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldEQ(FieldOverrideSource, vc))
 }
 
-// OverrideTypeNEQ applies the NEQ predicate on the "override_type" field.
-func OverrideTypeNEQ(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceNEQ applies the NEQ predicate on the "override_source" field.
+func OverrideSourceNEQ(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldNEQ(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldNEQ(FieldOverrideSource, vc))
 }
 
-// OverrideTypeIn applies the In predicate on the "override_type" field.
-func OverrideTypeIn(vs ...types.PriceOverrideType) predicate.Price {
+// OverrideSourceIn applies the In predicate on the "override_source" field.
+func OverrideSourceIn(vs ...types.PriceOverrideSource) predicate.Price {
 	v := make([]any, len(vs))
 	for i := range v {
 		v[i] = string(vs[i])
 	}
-	return predicate.Price(sql.FieldIn(FieldOverrideType, v...))
+	return predicate.Price(sql.FieldIn(FieldOverrideSource, v...))
 }
 
-// OverrideTypeNotIn applies the NotIn predicate on the "override_type" field.
-func OverrideTypeNotIn(vs ...types.PriceOverrideType) predicate.Price {
+// OverrideSourceNotIn applies the NotIn predicate on the "override_source" field.
+func OverrideSourceNotIn(vs ...types.PriceOverrideSource) predicate.Price {
 	v := make([]any, len(vs))
 	for i := range v {
 		v[i] = string(vs[i])
 	}
-	return predicate.Price(sql.FieldNotIn(FieldOverrideType, v...))
+	return predicate.Price(sql.FieldNotIn(FieldOverrideSource, v...))
 }
 
-// OverrideTypeGT applies the GT predicate on the "override_type" field.
-func OverrideTypeGT(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceGT applies the GT predicate on the "override_source" field.
+func OverrideSourceGT(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldGT(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldGT(FieldOverrideSource, vc))
 }
 
-// OverrideTypeGTE applies the GTE predicate on the "override_type" field.
-func OverrideTypeGTE(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceGTE applies the GTE predicate on the "override_source" field.
+func OverrideSourceGTE(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldGTE(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldGTE(FieldOverrideSource, vc))
 }
 
-// OverrideTypeLT applies the LT predicate on the "override_type" field.
-func OverrideTypeLT(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceLT applies the LT predicate on the "override_source" field.
+func OverrideSourceLT(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldLT(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldLT(FieldOverrideSource, vc))
 }
 
-// OverrideTypeLTE applies the LTE predicate on the "override_type" field.
-func OverrideTypeLTE(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceLTE applies the LTE predicate on the "override_source" field.
+func OverrideSourceLTE(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldLTE(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldLTE(FieldOverrideSource, vc))
 }
 
-// OverrideTypeContains applies the Contains predicate on the "override_type" field.
-func OverrideTypeContains(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceContains applies the Contains predicate on the "override_source" field.
+func OverrideSourceContains(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldContains(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldContains(FieldOverrideSource, vc))
 }
 
-// OverrideTypeHasPrefix applies the HasPrefix predicate on the "override_type" field.
-func OverrideTypeHasPrefix(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceHasPrefix applies the HasPrefix predicate on the "override_source" field.
+func OverrideSourceHasPrefix(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldHasPrefix(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldHasPrefix(FieldOverrideSource, vc))
 }
 
-// OverrideTypeHasSuffix applies the HasSuffix predicate on the "override_type" field.
-func OverrideTypeHasSuffix(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceHasSuffix applies the HasSuffix predicate on the "override_source" field.
+func OverrideSourceHasSuffix(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldHasSuffix(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldHasSuffix(FieldOverrideSource, vc))
 }
 
-// OverrideTypeIsNil applies the IsNil predicate on the "override_type" field.
-func OverrideTypeIsNil() predicate.Price {
-	return predicate.Price(sql.FieldIsNull(FieldOverrideType))
+// OverrideSourceIsNil applies the IsNil predicate on the "override_source" field.
+func OverrideSourceIsNil() predicate.Price {
+	return predicate.Price(sql.FieldIsNull(FieldOverrideSource))
 }
 
-// OverrideTypeNotNil applies the NotNil predicate on the "override_type" field.
-func OverrideTypeNotNil() predicate.Price {
-	return predicate.Price(sql.FieldNotNull(FieldOverrideType))
+// OverrideSourceNotNil applies the NotNil predicate on the "override_source" field.
+func OverrideSourceNotNil() predicate.Price {
+	return predicate.Price(sql.FieldNotNull(FieldOverrideSource))
 }
 
-// OverrideTypeEqualFold applies the EqualFold predicate on the "override_type" field.
-func OverrideTypeEqualFold(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceEqualFold applies the EqualFold predicate on the "override_source" field.
+func OverrideSourceEqualFold(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldEqualFold(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldEqualFold(FieldOverrideSource, vc))
 }
 
-// OverrideTypeContainsFold applies the ContainsFold predicate on the "override_type" field.
-func OverrideTypeContainsFold(v types.PriceOverrideType) predicate.Price {
+// OverrideSourceContainsFold applies the ContainsFold predicate on the "override_source" field.
+func OverrideSourceContainsFold(v types.PriceOverrideSource) predicate.Price {
 	vc := string(v)
-	return predicate.Price(sql.FieldContainsFold(FieldOverrideType, vc))
+	return predicate.Price(sql.FieldContainsFold(FieldOverrideSource, vc))
 }
 
 // StartDateEQ applies the EQ predicate on the "start_date" field.

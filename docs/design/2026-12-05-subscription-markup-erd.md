@@ -54,15 +54,15 @@ erDiagram
     PRICE {
         string parent_price_id "existing"
         string overridden_price_id "new, nullable"
-        string override_type "new, nullable: MARKUP"
+        string override_source "new, nullable: MARKUP"
     }
 ```
 
 | Table | Column | Type | Null | Default | Why |
 |---|---|---|---|---|---|
 | `subscriptions` | `markup_percent` | `decimal(10,2)` | yes | none | The percentage added to the plan's and add-ons' usage prices, at most 1000. Fixed charges and overridden charges (with or without a typed rate) are not marked up. Null means the subscription has no markup. |
-| `prices` | `overridden_price_id` | `varchar(50)` | yes | none | The exact plan or add-on price version this subscription price's amounts were computed from. Set exactly when `override_type` is set. |
-| `prices` | `override_type` | `varchar(50)`, enum `types.PriceOverrideType` | yes | none | How the amounts were computed from `overridden_price_id`. `MARKUP`: every amount × (1 + markup). Null on plan and add-on prices and on overrides set by hand, which have no computed amounts and so no version to point at. |
+| `prices` | `overridden_price_id` | `varchar(50)` | yes | none | The exact plan or add-on price version this subscription price's amounts were computed from. Set exactly when `override_source` is set. |
+| `prices` | `override_source` | `varchar(50)`, enum `types.PriceOverrideSource` | yes | none | How the amounts were computed from `overridden_price_id`. `MARKUP`: every amount × (1 + markup). Null on plan and add-on prices and on overrides set by hand, which have no computed amounts and so no version to point at. |
 
 Line items get no new column. A marked-up charge is a line item that points at a price owned by the subscription, the same shape an override has today.
 
@@ -72,13 +72,13 @@ Line items get no new column. A marked-up charge is a line item that points at a
 |---|---|---|
 | `parent_price_id` (existing) | Which charge is this a price of? | The first version of the charge, as on every version and every override |
 | `overridden_price_id` (new) | Which version were the amounts computed from? | That exact version |
-| `override_type` (new) | How were they computed? | `MARKUP` |
+| `override_source` (new) | How were they computed? | `MARKUP` |
 
 A hand-typed override sets its own amounts, so it has nothing to point at: both new columns stay null on it, and it is found as today through `parent_price_id`. A later kind of computed price (for example a currency conversion) adds an enum value, not a column.
 
 Example: the SMS charge after one reprice, with two subscriptions on the plan. Subscription A has a 25% markup. Subscription B negotiated its own rate.
 
-| Price | Owner | Amount | `parent_price_id` | `overridden_price_id` | `override_type` |
+| Price | Owner | Amount | `parent_price_id` | `overridden_price_id` | `override_source` |
 |---|---|---|---|---|---|
 | v1 | Plan | $0.010, ended | none | none | none |
 | v2 | Plan | $0.012 | v1 | none | none |
@@ -92,9 +92,9 @@ What reads each column:
 |---|---|---|
 | `parent_price_id` | Plan and add-on price sync | "B has its own SMS price, O1, so skip SMS for B" |
 | `parent_price_id` | Price version history, Stripe price mapping, Zoho tax code fallback, usage reporting | The charge a price belongs to |
-| `override_type` | Price sync, finding work | "P1 is a MARKUP price, not an override: do not skip A" (`override_type IS DISTINCT FROM 'MARKUP'` marks an override) |
-| `overridden_price_id` + `override_type` | Price sync, ending the old line item | "v1 has ended and P1 is a MARKUP of v1: end the line item on P1" |
-| `overridden_price_id` + `override_type` | Price sync, on a re-run | "A MARKUP of v2 exists, P2: write nothing" |
+| `override_source` | Price sync, finding work | "P1 is a MARKUP price, not an override: do not skip A" (`override_source IS DISTINCT FROM 'MARKUP'` marks an override) |
+| `overridden_price_id` + `override_source` | Price sync, ending the old line item | "v1 has ended and P1 is a MARKUP of v1: end the line item on P1" |
+| `overridden_price_id` + `override_source` | Price sync, on a re-run | "A MARKUP of v2 exists, P2: write nothing" |
 | `overridden_price_id` | Markup change | "Rebuild the rate from v2 at the new percentage, not from P2" |
 
 Why `parent_price_id` cannot carry the version: from the second version of a charge onward the two values differ on the same row (v1 and v2 on P2), and `parent_price_id` must stay the charge, because Stripe products, version history and the override check read it that way. A type alone (without the version) cannot end the right line item, keep a re-run idempotent, or rebuild a line already on a scheduled later version.

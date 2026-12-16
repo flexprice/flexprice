@@ -194,23 +194,23 @@ func (_u *PriceUpdate) ClearOverriddenPriceID() *PriceUpdate {
 	return _u
 }
 
-// SetOverrideType sets the "override_type" field.
-func (_u *PriceUpdate) SetOverrideType(v types.PriceOverrideType) *PriceUpdate {
-	_u.mutation.SetOverrideType(v)
+// SetOverrideSource sets the "override_source" field.
+func (_u *PriceUpdate) SetOverrideSource(v types.PriceOverrideSource) *PriceUpdate {
+	_u.mutation.SetOverrideSource(v)
 	return _u
 }
 
-// SetNillableOverrideType sets the "override_type" field if the given value is not nil.
-func (_u *PriceUpdate) SetNillableOverrideType(v *types.PriceOverrideType) *PriceUpdate {
+// SetNillableOverrideSource sets the "override_source" field if the given value is not nil.
+func (_u *PriceUpdate) SetNillableOverrideSource(v *types.PriceOverrideSource) *PriceUpdate {
 	if v != nil {
-		_u.SetOverrideType(*v)
+		_u.SetOverrideSource(*v)
 	}
 	return _u
 }
 
-// ClearOverrideType clears the value of the "override_type" field.
-func (_u *PriceUpdate) ClearOverrideType() *PriceUpdate {
-	_u.mutation.ClearOverrideType()
+// ClearOverrideSource clears the value of the "override_source" field.
+func (_u *PriceUpdate) ClearOverrideSource() *PriceUpdate {
+	_u.mutation.ClearOverrideSource()
 	return _u
 }
 
@@ -480,11 +480,11 @@ func (_u *PriceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.OverriddenPriceIDCleared() {
 		_spec.ClearField(price.FieldOverriddenPriceID, field.TypeString)
 	}
-	if value, ok := _u.mutation.OverrideType(); ok {
-		_spec.SetField(price.FieldOverrideType, field.TypeString, value)
+	if value, ok := _u.mutation.OverrideSource(); ok {
+		_spec.SetField(price.FieldOverrideSource, field.TypeString, value)
 	}
-	if _u.mutation.OverrideTypeCleared() {
-		_spec.ClearField(price.FieldOverrideType, field.TypeString)
+	if _u.mutation.OverrideSourceCleared() {
+		_spec.ClearField(price.FieldOverrideSource, field.TypeString)
 	}
 	if _u.mutation.StartDateCleared() {
 		_spec.ClearField(price.FieldStartDate, field.TypeTime)
@@ -742,23 +742,23 @@ func (_u *PriceUpdateOne) ClearOverriddenPriceID() *PriceUpdateOne {
 	return _u
 }
 
-// SetOverrideType sets the "override_type" field.
-func (_u *PriceUpdateOne) SetOverrideType(v types.PriceOverrideType) *PriceUpdateOne {
-	_u.mutation.SetOverrideType(v)
+// SetOverrideSource sets the "override_source" field.
+func (_u *PriceUpdateOne) SetOverrideSource(v types.PriceOverrideSource) *PriceUpdateOne {
+	_u.mutation.SetOverrideSource(v)
 	return _u
 }
 
-// SetNillableOverrideType sets the "override_type" field if the given value is not nil.
-func (_u *PriceUpdateOne) SetNillableOverrideType(v *types.PriceOverrideType) *PriceUpdateOne {
+// SetNillableOverrideSource sets the "override_source" field if the given value is not nil.
+func (_u *PriceUpdateOne) SetNillableOverrideSource(v *types.PriceOverrideSource) *PriceUpdateOne {
 	if v != nil {
-		_u.SetOverrideType(*v)
+		_u.SetOverrideSource(*v)
 	}
 	return _u
 }
 
-// ClearOverrideType clears the value of the "override_type" field.
-func (_u *PriceUpdateOne) ClearOverrideType() *PriceUpdateOne {
-	_u.mutation.ClearOverrideType()
+// ClearOverrideSource clears the value of the "override_source" field.
+func (_u *PriceUpdateOne) ClearOverrideSource() *PriceUpdateOne {
+	_u.mutation.ClearOverrideSource()
 	return _u
 }
 
@@ -1058,11 +1058,11 @@ func (_u *PriceUpdateOne) sqlSave(ctx context.Context) (_node *Price, err error)
 	if _u.mutation.OverriddenPriceIDCleared() {
 		_spec.ClearField(price.FieldOverriddenPriceID, field.TypeString)
 	}
-	if value, ok := _u.mutation.OverrideType(); ok {
-		_spec.SetField(price.FieldOverrideType, field.TypeString, value)
+	if value, ok := _u.mutation.OverrideSource(); ok {
+		_spec.SetField(price.FieldOverrideSource, field.TypeString, value)
 	}
-	if _u.mutation.OverrideTypeCleared() {
-		_spec.ClearField(price.FieldOverrideType, field.TypeString)
+	if _u.mutation.OverrideSourceCleared() {
+		_spec.ClearField(price.FieldOverrideSource, field.TypeString)
 	}
 	if _u.mutation.StartDateCleared() {
 		_spec.ClearField(price.FieldStartDate, field.TypeTime)
