@@ -13,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/payment"
@@ -4513,4 +4514,39 @@ func (s *InvoiceServiceSuite) TestReconcilePaymentStatusSetsPaidAt() {
 			}
 		})
 	}
+}
+
+func (s *InvoiceServiceSuite) TestInvoiceReportingUnits() {
+	ctx := s.GetContext()
+	f := &feature.Feature{
+		ID:            "logs",
+		MeterID:       "bytes",
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
+	}
+	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, f))
+	line := &dto.InvoiceLineItemResponse{InvoiceLineItem: invoice.InvoiceLineItem{
+		MeterID:   lo.ToPtr("bytes"),
+		PriceType: lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
+		Quantity:  decimal.NewFromInt(25000000000),
+		Amount:    decimal.NewFromInt(50),
+	}, UsageBreakdown: []dto.UsageBreakdownItem{{Usage: lo.ToPtr("1250000000")}}}
+	fixed := &dto.InvoiceLineItemResponse{InvoiceLineItem: line.InvoiceLineItem}
+	fixed.PriceType = lo.ToPtr(string(types.PRICE_TYPE_FIXED))
+	inv := &dto.InvoiceResponse{LineItems: []*dto.InvoiceLineItemResponse{line, fixed}}
+	svc := s.service.(*invoiceService)
+	svc.applyReportingUnits(ctx, inv)
+	s.Equal("25 GB", line.QuantityDisplay)
+	s.Equal("1.25 GB", line.UsageBreakdown[0].UsageDisplay)
+	s.Equal("1250000000", *line.UsageBreakdown[0].Usage)
+	s.Equal("25000000000", line.Quantity.String())
+	s.Equal("50", line.Amount.String())
+	s.Empty(fixed.QuantityDisplay)
+
+	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, &feature.Feature{
+		ID: "other", MeterID: f.MeterID, BaseModel: types.GetDefaultBaseModel(ctx),
+	}))
+	ambiguous := &dto.InvoiceLineItemResponse{InvoiceLineItem: line.InvoiceLineItem}
+	svc.applyReportingUnits(ctx, &dto.InvoiceResponse{LineItems: []*dto.InvoiceLineItemResponse{ambiguous}})
+	s.Empty(ambiguous.QuantityDisplay)
 }
