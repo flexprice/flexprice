@@ -27,6 +27,7 @@ class DocsSpecTest(unittest.TestCase):
         }
         self.hosted = copy.deepcopy(self.base)
         self.hosted["info"]["x-speakeasy-name-override"] = "Fixture"
+        self.hosted["info"]["x-speakeasy-unknown-values"] = "allow"
         self.hosted["paths"]["/events"]["post"]["x-codeSamples"] = [
             {"lang": lang, "source": f"current {lang} sample"}
             for lang in ("go", "python", "typescript")
