@@ -58,7 +58,7 @@ type CreatePriceRequest struct {
 	// ParentPriceID is the id of the parent price for this price
 	ParentPriceID string `json:"-"`
 
-	// OverriddenPriceID and OverrideSource are set by the service on a subscription's marked-up copy.
+	// OverriddenPriceID and OverrideSource are set by the service on a subscription's override.
 	OverriddenPriceID string                    `json:"-"`
 	OverrideSource    types.PriceOverrideSource `json:"-"`
 

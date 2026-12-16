@@ -11849,20 +11849,24 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_Markup() {
 		name       string
 		source     *price.Price
 		markedUp   bool
+		wantOrigin types.PriceOverrideSource
 		wantAmount string
 		wantTier   string
 	}{
-		{name: "plan usage price is billed from a marked-up copy", source: prices.apiCalls, markedUp: true, wantTier: "0.025"},
+		{name: "plan usage price is billed from a marked-up copy", source: prices.apiCalls, markedUp: true, wantOrigin: types.PriceOverrideSourceMarkup, wantTier: "0.025"},
 		{name: "fixed price stays on the plan price", source: prices.fixedMonthly, wantAmount: "10"},
-		{name: "override with a rate keeps the hand-typed rate", source: prices.storage, wantAmount: "0.5"},
-		{name: "override without a rate keeps the plan rate", source: prices.storageArchive, wantAmount: "0.03"},
-		{name: "plan usage price added as a line item is marked up", source: prices.storageArchiveAnnual, markedUp: true, wantAmount: "0.3125"},
+		{name: "override with a rate keeps the hand-typed rate", source: prices.storage, wantOrigin: types.PriceOverrideSourceManual, wantAmount: "0.5"},
+		{name: "override without a rate keeps the plan rate", source: prices.storageArchive, wantOrigin: types.PriceOverrideSourceManual, wantAmount: "0.03"},
+		{name: "plan usage price added as a line item is marked up", source: prices.storageArchiveAnnual, markedUp: true, wantOrigin: types.PriceOverrideSourceMarkup, wantAmount: "0.3125"},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			p, ok := billed[tt.source.ID]
 			s.Require().True(ok, "no line item bills %s", tt.source.ID)
 			s.Equal(tt.markedUp, p.IsMarkedUp())
+			s.Equal(tt.wantOrigin, p.OverrideSource)
+			// Only a marked-up copy is derived from a price version; a manual override has none.
+			s.Equal(tt.markedUp, p.OverriddenPriceID != "")
 			if tt.wantAmount != "" {
 				s.True(p.Amount.Equal(decimal.RequireFromString(tt.wantAmount)), "amount %s", p.Amount)
 			}

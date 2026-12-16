@@ -137,11 +137,12 @@ type Price struct {
 	ParentPriceID string `db:"parent_price_id" json:"parent_price_id,omitempty"`
 
 	// OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
-	// from. Set only when override_source is set.
+	// from. Set only when override_source is MARKUP.
 	OverriddenPriceID string `db:"overridden_price_id" json:"overridden_price_id,omitempty"`
 
-	// OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on
-	// price plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.
+	// OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing
+	// set by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on
+	// prices.
 	OverrideSource types.PriceOverrideSource `db:"override_source" json:"override_source,omitempty"`
 
 	// GroupID references the group this price belongs to
