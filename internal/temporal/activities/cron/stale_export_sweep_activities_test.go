@@ -45,7 +45,7 @@ func TestSweepStaleExportRuns(t *testing.T) {
 	s3.CreatedAt = clock.Now().Add(-3 * time.Hour)
 	require.NoError(t, store.Create(context.Background(), s3))
 
-	exports := fakeScheduledTasks{rows: map[string]*scheduledtask.ScheduledTask{"st_s3": {ID: "st_s3", ConnectionID: "conn_1", JobConfig: &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/"}}}}
+	exports := fakeScheduledTasks{rows: map[string]*scheduledtask.ScheduledTask{"st_s3": {ID: "st_s3", ConnectionID: "conn_1", JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}}}}}
 	a := NewStaleExportSweepActivities(store, exports, logger.NewNoopLogger())
 	a.batchSize = 1
 	n, err := a.SweepStaleExportRunsActivity(context.Background())
@@ -70,7 +70,7 @@ func TestSweepStaleExportRuns(t *testing.T) {
 	require.Equal(t, "The run stopped before finishing. Run it again.", *failed.ErrorSummary)
 	require.NotNil(t, failed.FailedAt)
 	require.Equal(t, types.DefaultUserID, failed.UpdatedBy)
-	ds := failed.Metadata["deliveries"].([]types.ExportDelivery)
+	ds := failed.Metadata[task.MetadataKeyDeliveries].([]types.ExportDelivery)
 	require.Len(t, ds, 1)
 	require.Equal(t, types.ExportDeliveryTypeFlexprice, ds[0].Type)
 	require.Equal(t, types.ExportDeliveryStatusFailed, ds[0].Status)
@@ -78,14 +78,14 @@ func TestSweepStaleExportRuns(t *testing.T) {
 
 	viaS3, err := store.Get(context.Background(), "old_s3")
 	require.NoError(t, err)
-	ds = viaS3.Metadata["deliveries"].([]types.ExportDelivery)
+	ds = viaS3.Metadata[task.MetadataKeyDeliveries].([]types.ExportDelivery)
 	require.Equal(t, types.ExportDeliveryTypeS3, ds[0].Type)
 	require.Equal(t, "b/p/", ds[0].Target)
 	require.Equal(t, types.ExportDeliveryStatusFailed, ds[0].Status)
 
 	done, err := store.Get(context.Background(), "old_completed")
 	require.NoError(t, err)
-	require.NotContains(t, done.Metadata, "deliveries")
+	require.NotContains(t, done.Metadata, task.MetadataKeyDeliveries)
 }
 
 type flakyFailStore struct {
@@ -147,16 +147,16 @@ func TestSweepStaleExportRuns_DeliveryErrorKeepsRowRetryable(t *testing.T) {
 	got, err := store.Get(ctx, "stuck")
 	require.NoError(t, err)
 	require.Equal(t, types.TaskStatusProcessing, got.TaskStatus)
-	require.NotContains(t, got.Metadata, "deliveries")
+	require.NotContains(t, got.Metadata, task.MetadataKeyDeliveries)
 
-	a.scheduledTaskRepo = fakeScheduledTasks{rows: map[string]*scheduledtask.ScheduledTask{"st_s3": {ID: "st_s3", ConnectionID: "conn_1", JobConfig: &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/"}}}}
+	a.scheduledTaskRepo = fakeScheduledTasks{rows: map[string]*scheduledtask.ScheduledTask{"st_s3": {ID: "st_s3", ConnectionID: "conn_1", JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}}}}}
 	n, err = a.SweepStaleExportRunsActivity(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	got, err = store.Get(ctx, "stuck")
 	require.NoError(t, err)
 	require.Equal(t, types.TaskStatusFailed, got.TaskStatus)
-	ds := got.Metadata["deliveries"].([]types.ExportDelivery)
+	ds := got.Metadata[task.MetadataKeyDeliveries].([]types.ExportDelivery)
 	require.Equal(t, types.ExportDeliveryTypeS3, ds[0].Type)
 	require.Equal(t, types.ExportDeliveryStatusFailed, ds[0].Status)
 }
@@ -176,7 +176,7 @@ func TestSweepStaleExportRuns_DeletedExportStillFails(t *testing.T) {
 	got, err := store.Get(types.SetEnvironmentID(types.SetTenantID(context.Background(), "t1"), "e1"), "orphan")
 	require.NoError(t, err)
 	require.Equal(t, types.TaskStatusFailed, got.TaskStatus)
-	require.Len(t, got.Metadata["deliveries"], 1)
+	require.Len(t, got.Metadata[task.MetadataKeyDeliveries], 1)
 }
 
 func TestSweepStaleExportRuns_KeepsExistingDeliveries(t *testing.T) {
@@ -192,7 +192,7 @@ func TestSweepStaleExportRuns_KeepsExistingDeliveries(t *testing.T) {
 		{Type: types.ExportDeliveryTypeS3, Status: types.ExportDeliveryStatusDelivered},
 		{Type: types.ExportDeliveryTypeEmail, Status: types.ExportDeliveryStatusDelivered},
 	}
-	require.NoError(t, store.SetTaskMetadataKey(ctx, "stuck", "deliveries", existing))
+	require.NoError(t, store.SetTaskMetadataKey(ctx, "stuck", task.MetadataKeyDeliveries, existing))
 
 	a := NewStaleExportSweepActivities(store, fakeScheduledTasks{}, logger.NewNoopLogger())
 	n, err := a.SweepStaleExportRunsActivity(context.Background())
@@ -202,7 +202,7 @@ func TestSweepStaleExportRuns_KeepsExistingDeliveries(t *testing.T) {
 	got, err := store.Get(ctx, "stuck")
 	require.NoError(t, err)
 	require.Equal(t, types.TaskStatusFailed, got.TaskStatus)
-	require.Equal(t, existing, got.Metadata["deliveries"])
+	require.Equal(t, existing, got.Metadata[task.MetadataKeyDeliveries])
 	require.Equal(t, "x", got.Metadata["view_updated_at"])
 }
 

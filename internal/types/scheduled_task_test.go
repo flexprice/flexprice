@@ -1,6 +1,7 @@
 package types
 
 import (
+	"encoding/json"
 	"net"
 	"strings"
 	"testing"
@@ -93,10 +94,7 @@ func TestS3JobConfig_Validate_VirtualHostedBucketHost(t *testing.T) {
 
 	newConfig := func(bucket string, usePathStyle bool) *S3JobConfig {
 		return &S3JobConfig{
-			Bucket:       bucket,
-			Region:       "us-east-1",
-			EndpointURL:  "https://nip.io",
-			UsePathStyle: usePathStyle,
+			ExportStorage: ExportStorage{Bucket: bucket, Region: "us-east-1", EndpointURL: "https://nip.io", UsePathStyle: usePathStyle},
 		}
 	}
 
@@ -130,4 +128,56 @@ func TestS3JobConfig_Validate_VirtualHostedBucketHost(t *testing.T) {
 		require.Error(t, err)
 		assert.True(t, ierr.IsValidation(err))
 	})
+}
+
+func TestExportStorage_WireShape(t *testing.T) {
+	const storageJSON = `"bucket":"b","region":"r","key_prefix":"p/","encryption":"AES256","endpoint_url":"https://s3.example.com","use_path_style":true,"provider":"s3"`
+	tests := []struct {
+		name string
+		raw  string
+		into any
+		want any
+	}{
+		{
+			name: "stored job config",
+			raw:  `{` + storageJSON + `,"compression":"gzip","export_metadata_fields":[{"entity_type":"customer","field_key":"k","column_name":"c"}]}`,
+			into: &S3JobConfig{},
+			want: &S3JobConfig{
+				ExportStorage: ExportStorage{
+					Bucket: "b", Region: "r", KeyPrefix: "p/", Encryption: S3EncryptionTypeAES256,
+					EndpointURL: "https://s3.example.com", UsePathStyle: true, Provider: SecretProviderS3,
+				},
+				Compression:          S3CompressionTypeGzip,
+				ExportMetadataFields: ExportMetadataFields{{EntityType: ExportMetadataEntityTypeCustomer, FieldKey: "k", ColumnName: "c"}},
+			},
+		},
+		{
+			name: "legacy job config",
+			raw:  `{"bucket":"b","region":"r"}`,
+			into: &S3JobConfig{},
+			want: &S3JobConfig{ExportStorage: ExportStorage{Bucket: "b", Region: "r"}},
+		},
+		{
+			name: "destination",
+			raw:  `{"connection_id":"c1",` + storageJSON + `}`,
+			into: &ExportDestination{},
+			want: &ExportDestination{
+				ConnectionID: "c1",
+				ExportStorage: ExportStorage{
+					Bucket: "b", Region: "r", KeyPrefix: "p/", Encryption: S3EncryptionTypeAES256,
+					EndpointURL: "https://s3.example.com", UsePathStyle: true, Provider: SecretProviderS3,
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, json.Unmarshal([]byte(tt.raw), tt.into))
+			assert.Equal(t, tt.want, tt.into)
+
+			encoded, err := json.Marshal(tt.into)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.raw, string(encoded))
+		})
+	}
 }

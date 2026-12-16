@@ -31,6 +31,7 @@ type ScheduledTaskService interface {
 	ListScheduledTasks(ctx context.Context, filter *types.QueryFilter, connectionID string, entityType types.ScheduledTaskEntityType, interval types.ScheduledTaskInterval, enabled string, origin, excludeOrigin types.ExportOrigin) (*dto.ListScheduledTasksResponse, error)
 	UpdateScheduledTask(ctx context.Context, id string, req dto.UpdateScheduledTaskRequest) (*dto.ScheduledTaskResponse, error)
 	DeleteScheduledTask(ctx context.Context, id string) error
+	RemoveConnection(ctx context.Context, connectionID string) error
 	TriggerForceRun(ctx context.Context, id string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error)
 	GetCapabilities(ctx context.Context) *dto.ScheduledTaskCapabilitiesResponse
 }
@@ -327,13 +328,7 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 
 	taskID := types.GenerateUUIDWithPrefix("schtask")
 
-	var jobConfig *types.S3JobConfig
-	var err error
-	if req.ConnectionID == "" {
-		jobConfig, err = s.flexpriceJobConfig(ctx, req, taskID)
-	} else {
-		jobConfig, err = s.connectionJobConfig(ctx, req)
-	}
+	jobConfig, destinations, err := s.createStorage(ctx, req, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -357,6 +352,10 @@ func (s *scheduledTaskService) CreateScheduledTask(ctx context.Context, req dto.
 		UpdatedAt:     now,
 		CreatedBy:     types.GetUserID(ctx),
 		UpdatedBy:     types.GetUserID(ctx),
+	}
+
+	if destinations != nil {
+		task.SetDestinations(destinations, jobConfig)
 	}
 
 	if req.Enabled && s.scheduler != nil && task.UsesTemporal() {
@@ -529,9 +528,12 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 		if err := task.Interval.Validate(); err != nil {
 			return nil, err
 		}
+		if task.IsOrphaned() && req.Destinations == nil {
+			return nil, scheduledtask.NewOrphanedError().Mark(ierr.ErrValidation)
+		}
 	}
 
-	if req.Name != nil || req.Schedule != nil || req.EmailConfig != nil {
+	if req.Name != nil || req.Schedule != nil || req.EmailConfig != nil || req.Destinations != nil {
 		if err := s.updateExportSettings(ctx, task, req); err != nil {
 			return nil, err
 		}
@@ -544,21 +546,24 @@ func (s *scheduledTaskService) UpdateScheduledTask(ctx context.Context, id strin
 	wasEnabled := task.Enabled
 	newEnabled := *req.Enabled
 
-	// Check if there's actually a change
 	if wasEnabled == newEnabled {
 		s.logger.Info(ctx, "no change in enabled status", "id", id, "enabled", newEnabled)
+		if newEnabled {
+			return s.ensureResumed(ctx, task)
+		}
 		return dto.ToScheduledTaskResponse(task), nil
 	}
 
 	// Update enabled status
 	task.Enabled = newEnabled
-	task.UpdatedAt = clock.Now()
 	task.UpdatedBy = types.GetUserID(ctx)
 
-	// Save updated task
-	err = s.repo.Update(ctx, task)
+	err = s.repo.UpdateSettings(ctx, task)
 	if err != nil {
 		s.logger.Error(ctx, "failed to update scheduled task", "id", id, "error", err)
+		if ierr.IsVersionConflict(err) {
+			return nil, err
+		}
 		return nil, ierr.WithError(err).
 			WithHint("Failed to update scheduled task").
 			Mark(ierr.ErrDatabase)
@@ -670,6 +675,78 @@ func (s *scheduledTaskService) DeleteScheduledTask(ctx context.Context, id strin
 	return nil
 }
 
+// RemoveConnection detaches a deleted connection.
+func (s *scheduledTaskService) RemoveConnection(ctx context.Context, connectionID string) error {
+	tasks, err := s.repo.GetByConnection(ctx, connectionID)
+	if err != nil {
+		return err
+	}
+
+	for _, task := range tasks {
+		err := s.removeConnectionFromTask(ctx, task, connectionID)
+		if !ierr.IsVersionConflict(err) {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+
+		fresh, getErr := s.repo.Get(types.WithForceWriter(ctx), task.ID)
+		if getErr != nil {
+			return getErr
+		}
+		if err := s.removeConnectionFromTask(ctx, fresh, connectionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *scheduledTaskService) removeConnectionFromTask(ctx context.Context, task *scheduledtask.ScheduledTask, connectionID string) error {
+	var remaining []types.ExportDestination
+	removed := false
+	for _, dest := range task.ResolvedDestinations() {
+		if dest.ConnectionID == connectionID {
+			removed = true
+			continue
+		}
+		remaining = append(remaining, dest)
+	}
+	retryOrphaned := task.IsOrphaned() && task.ConnectionID == connectionID
+	if !removed && !retryOrphaned {
+		return nil
+	}
+
+	task.UpdatedBy = types.GetUserID(ctx)
+	if len(remaining) > 0 {
+		task.SetDestinations(remaining, nil)
+		return s.repo.UpdateSettings(ctx, task)
+	}
+
+	task.Orphan()
+	if err := s.repo.UpdateSettings(ctx, task); err != nil {
+		return err
+	}
+
+	if s.scheduler != nil && task.UsesTemporal() {
+		// Pause only if still orphaned.
+		current, err := s.repo.Get(types.WithForceWriter(ctx), task.ID)
+		if err != nil {
+			return err
+		}
+		if !current.IsOrphaned() || current.Enabled {
+			return nil
+		}
+		if err := s.scheduler.Pause(ctx, task); err != nil {
+			s.logger.Error(ctx, "failed to pause orphaned export", "task_id", task.ID, "error", err)
+			return ierr.WithError(err).
+				WithHint("Failed to pause schedule in Temporal").
+				Mark(ierr.ErrInternal)
+		}
+	}
+	return nil
+}
+
 // TriggerForceRun starts an export run now, bypassing the schedule.
 func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID string, req dto.TriggerForceRunRequest) (*dto.TriggerForceRunResponse, error) {
 	if s.scheduler == nil {
@@ -688,12 +765,38 @@ func (s *scheduledTaskService) TriggerForceRun(ctx context.Context, taskID strin
 
 // ===== PRIVATE HELPER METHODS =====
 
+// ensureResumed unpauses the schedule of an already enabled export.
+func (s *scheduledTaskService) ensureResumed(ctx context.Context, task *scheduledtask.ScheduledTask) (*dto.ScheduledTaskResponse, error) {
+	if s.scheduler != nil && task.UsesTemporal() {
+		if err := s.resumeSchedule(ctx, task); err != nil {
+			s.logger.Error(ctx, "failed to resume temporal schedule", "task_id", task.ID, "error", err)
+			return nil, ierr.WithError(err).
+				WithHint("Failed to resume schedule in Temporal").
+				Mark(ierr.ErrInternal)
+		}
+	}
+	return dto.ToScheduledTaskResponse(task), nil
+}
+
 // rollbackEnabled restores enabled after a Temporal failure.
 func (s *scheduledTaskService) rollbackEnabled(ctx context.Context, task *scheduledtask.ScheduledTask, wasEnabled bool) {
 	task.Enabled = wasEnabled
-	if err := s.repo.Update(ctx, task); err != nil {
-		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
+	err := s.repo.UpdateSettings(ctx, task)
+	if err == nil {
+		return
 	}
+	if !ierr.IsVersionConflict(err) {
+		s.logger.Error(ctx, "failed to roll back scheduled task", "task_id", task.ID, "error", err)
+		return
+	}
+
+	current, getErr := s.repo.Get(types.WithForceWriter(ctx), task.ID)
+	if getErr != nil {
+		s.logger.Error(ctx, "rollback conflicted and reload failed", "task_id", task.ID, "error", getErr)
+		return
+	}
+	s.logger.Error(ctx, "rollback conflicted with a newer write",
+		"task_id", task.ID, "enabled", current.Enabled, "error", err)
 }
 
 // resumeSchedule also records the schedule ID.
@@ -705,7 +808,7 @@ func (s *scheduledTaskService) resumeSchedule(ctx context.Context, task *schedul
 		return nil
 	}
 	task.TemporalScheduleID = task.ID
-	return s.repo.Update(ctx, task)
+	return s.repo.SetTemporalScheduleID(ctx, task.ID, task.ID)
 }
 
 // startForceRun starts the export workflow for a loaded task.
@@ -730,6 +833,12 @@ func (s *scheduledTaskService) startForceRun(ctx context.Context, task *schedule
 
 	if err := s.rbac.RequireExportSource(types.GetRoles(ctx), task.EntityType); err != nil {
 		return nil, err
+	}
+
+	if task.IsOrphaned() {
+		return nil, scheduledtask.NewOrphanedError().
+			WithReportableDetails(map[string]interface{}{"task_id": taskID}).
+			Mark(ierr.ErrValidation)
 	}
 
 	if !task.Enabled && task.Interval != types.ScheduledTaskIntervalManual {
@@ -837,6 +946,7 @@ func (s *scheduledTaskService) GetCapabilities(_ context.Context) *dto.Scheduled
 			Available:     s.config.ExportEmailAvailable(),
 			MaxRecipients: types.MaxExportEmailRecipients,
 		},
-		CustomerFilter: s.config.Exports.CustomerFilterEnabled,
+		CustomerFilter:   s.config.Exports.CustomerFilterEnabled,
+		MultiDestination: s.config.Exports.MultiDestinationEnabled,
 	}
 }

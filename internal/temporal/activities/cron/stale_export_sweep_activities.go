@@ -91,7 +91,7 @@ func (a *StaleExportSweepActivities) recordFailedDelivery(ctx context.Context, t
 	if err != nil {
 		return err
 	}
-	if existing, ok := run.Metadata["deliveries"]; ok && existing != nil {
+	if existing, ok := run.Metadata[task.MetadataKeyDeliveries]; ok && existing != nil {
 		return nil
 	}
 	var connectionID string
@@ -109,5 +109,5 @@ func (a *StaleExportSweepActivities) recordFailedDelivery(ctx context.Context, t
 	d := types.NewFileDelivery(connectionID, cfg, clock.Now())
 	d.Status = types.ExportDeliveryStatusFailed
 	d.Detail = staleExportReason
-	return a.taskRepo.SetTaskMetadataKey(ctx, taskID, "deliveries", []types.ExportDelivery{d})
+	return a.taskRepo.SetTaskMetadataKey(ctx, taskID, task.MetadataKeyDeliveries, []types.ExportDelivery{d})
 }

@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/banktransaction"
+	"github.com/flexprice/flexprice/ent/schema"
 	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
@@ -268,7 +269,7 @@ func (_c *BankTransactionCreate) SetNillableCustomerID(v *string) *BankTransacti
 }
 
 // SetSplit sets the "split" field.
-func (_c *BankTransactionCreate) SetSplit(v *types.BankTransactionSplit) *BankTransactionCreate {
+func (_c *BankTransactionCreate) SetSplit(v *schema.Split) *BankTransactionCreate {
 	_c.mutation.SetSplit(v)
 	return _c
 }

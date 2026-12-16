@@ -374,14 +374,24 @@ func (s *StorageExportConfig) ValidateForProvider(providerType SecretProvider) e
 // S3JobConfig represents the configuration for an S3 export job
 // This is stored in the job_config JSON field of scheduled_tasks table
 type S3JobConfig struct {
-	Bucket               string               `json:"bucket,omitempty"`                 // S3 bucket name
-	Region               string               `json:"region,omitempty"`                 // AWS region (e.g., "us-west-2")
-	KeyPrefix            string               `json:"key_prefix,omitempty"`             // Optional prefix for S3 keys (e.g., "flexprice-exports/")
+	ExportStorage
 	Compression          S3CompressionType    `json:"compression,omitempty"`            // Compression type: "gzip", "none" (default: "none")
-	Encryption           S3EncryptionType     `json:"encryption,omitempty"`             // Encryption type: "AES256", "aws:kms", "aws:kms:dsse" (default: "AES256")
-	EndpointURL          string               `json:"endpoint_url,omitempty"`           // Custom S3-compatible endpoint URL; must be https on a publicly routable host
-	UsePathStyle         bool                 `json:"use_path_style,omitempty"`         // Use path-style addressing (required for MinIO)
 	ExportMetadataFields ExportMetadataFields `json:"export_metadata_fields,omitempty"` // Optional user-selected metadata columns
+}
+
+// ExportStorage is the bucket a job config or destination writes to.
+type ExportStorage struct {
+	// Bucket name.
+	Bucket string `json:"bucket,omitempty"`
+	// Cloud region, e.g. us-west-2.
+	Region string `json:"region,omitempty"`
+	// Optional object key prefix.
+	KeyPrefix  string           `json:"key_prefix,omitempty"`
+	Encryption S3EncryptionType `json:"encryption,omitempty"`
+	// Public https S3-compatible endpoint.
+	EndpointURL string `json:"endpoint_url,omitempty"`
+	// Path-style addressing, needed for MinIO.
+	UsePathStyle bool `json:"use_path_style,omitempty"`
 	// Empty means S3 for back-compat.
 	Provider SecretProvider `json:"provider,omitempty"`
 }
@@ -670,6 +680,27 @@ func (s *S3JobConfig) GetExportMetadataFields() ExportMetadataFields {
 	return s.ExportMetadataFields
 }
 
+// MaxExportDestinations caps destinations per export.
+const MaxExportDestinations = 10
+
+// ExportDestination is one storage target.
+type ExportDestination struct {
+	ConnectionID string `json:"connection_id"`
+	ExportStorage
+}
+
+// JobConfig builds the destination's storage config.
+func (d ExportDestination) JobConfig(file *S3JobConfig) *S3JobConfig {
+	cfg := &S3JobConfig{ExportStorage: d.ExportStorage}
+	if file == nil {
+		return cfg
+	}
+
+	cfg.Compression = file.Compression
+	cfg.ExportMetadataFields = file.ExportMetadataFields
+	return cfg
+}
+
 // Export delivery types and statuses.
 const (
 	ExportDeliveryTypeFlexprice = "flexprice"
@@ -685,11 +716,14 @@ const (
 
 // ExportDelivery is one destination result.
 type ExportDelivery struct {
-	Type   string    `json:"type"`
-	Target string    `json:"target"`
-	Status string    `json:"status"`
-	Detail string    `json:"detail,omitempty"`
-	At     time.Time `json:"at"`
+	Type         string             `json:"type"`
+	Target       string             `json:"target"`
+	Status       string             `json:"status"`
+	Detail       string             `json:"detail,omitempty"`
+	At           time.Time          `json:"at"`
+	ConnectionID string             `json:"connection_id,omitempty"`
+	ObjectKey    string             `json:"object_key,omitempty"`
+	Destination  *ExportDestination `json:"destination,omitempty"`
 }
 
 // NewFileDelivery returns a delivered entry for the run's file destination.

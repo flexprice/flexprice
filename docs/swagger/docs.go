@@ -20990,6 +20990,24 @@ const docTemplate = `{
                 }
             }
         },
+        "banktransaction.Line": {
+            "type": "object",
+            "required": [
+                "invoice_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
+                    "type": "string"
+                }
+            }
+        },
         "banktransaction.MatchTally": {
             "type": "object",
             "properties": {
@@ -20998,6 +21016,24 @@ const docTemplate = `{
                 },
                 "count": {
                     "type": "integer"
+                }
+            }
+        },
+        "banktransaction.Split": {
+            "type": "object",
+            "properties": {
+                "customer_name": {
+                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
+                    "type": "string"
+                },
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/schema.Line"
+                    }
+                },
+                "unapplied_amount": {
+                    "type": "string"
                 }
             }
         },
@@ -22714,7 +22750,7 @@ const docTemplate = `{
                     ]
                 },
                 "split": {
-                    "$ref": "#/definitions/types.BankTransactionSplit"
+                    "$ref": "#/definitions/banktransaction.Split"
                 },
                 "status": {
                     "$ref": "#/definitions/types.Status"
@@ -24238,7 +24274,7 @@ const docTemplate = `{
                     "maxItems": 100,
                     "minItems": 1,
                     "items": {
-                        "$ref": "#/definitions/types.BankTransactionSplitLine"
+                        "$ref": "#/definitions/banktransaction.Line"
                     }
                 }
             }
@@ -26629,6 +26665,13 @@ const docTemplate = `{
             "properties": {
                 "connection_id": {
                     "type": "string"
+                },
+                "destinations": {
+                    "description": "Storage targets; excludes connection_id.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
                 },
                 "email_config": {
                     "description": "Run recipients; daily, weekly, monthly, manual only.",
@@ -33438,6 +33481,10 @@ const docTemplate = `{
                 },
                 "email": {
                     "$ref": "#/definitions/ExportEmailCapability"
+                },
+                "multi_destination": {
+                    "description": "MultiDestination enables several destinations.",
+                    "type": "boolean"
                 }
             }
         },
@@ -33449,6 +33496,12 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "destinations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
                 },
                 "email_config": {
                     "$ref": "#/definitions/types.ExportEmailConfig"
@@ -37216,6 +37269,13 @@ const docTemplate = `{
         "UpdateScheduledTaskRequest": {
             "type": "object",
             "properties": {
+                "destinations": {
+                    "description": "Nil keeps; empty uses Flexprice storage.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/types.ExportDestination"
+                    }
+                },
                 "email_config": {
                     "description": "Absent keeps; empty clears; daily/weekly/monthly/manual only.",
                     "allOf": [
@@ -43452,7 +43512,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "bucket": {
-                    "description": "S3 bucket name",
+                    "description": "Bucket name.",
                     "type": "string"
                 },
                 "compression": {
@@ -43464,15 +43524,10 @@ const docTemplate = `{
                     ]
                 },
                 "encryption": {
-                    "description": "Encryption type: \"AES256\", \"aws:kms\", \"aws:kms:dsse\" (default: \"AES256\")",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/types.S3EncryptionType"
-                        }
-                    ]
+                    "$ref": "#/definitions/types.S3EncryptionType"
                 },
                 "endpoint_url": {
-                    "description": "Custom S3-compatible endpoint URL; must be https on a publicly routable host",
+                    "description": "Public https S3-compatible endpoint.",
                     "type": "string"
                 },
                 "export_metadata_fields": {
@@ -43483,7 +43538,7 @@ const docTemplate = `{
                     }
                 },
                 "key_prefix": {
-                    "description": "Optional prefix for S3 keys (e.g., \"flexprice-exports/\")",
+                    "description": "Optional object key prefix.",
                     "type": "string"
                 },
                 "provider": {
@@ -43495,11 +43550,11 @@ const docTemplate = `{
                     ]
                 },
                 "region": {
-                    "description": "AWS region (e.g., \"us-west-2\")",
+                    "description": "Cloud region, e.g. us-west-2.",
                     "type": "string"
                 },
                 "use_path_style": {
-                    "description": "Use path-style addressing (required for MinIO)",
+                    "description": "Path-style addressing, needed for MinIO.",
                     "type": "boolean"
                 }
             }
@@ -46004,6 +46059,24 @@ const docTemplate = `{
                 }
             }
         },
+        "schema.Line": {
+            "type": "object",
+            "required": [
+                "invoice_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "invoice_id": {
+                    "type": "string"
+                },
+                "invoice_number": {
+                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
+                    "type": "string"
+                }
+            }
+        },
         "subscription.SubscriptionLineItem": {
             "type": "object",
             "properties": {
@@ -46426,42 +46499,6 @@ const docTemplate = `{
                 "BankTransactionSourceStatementUpload"
             ]
         },
-        "types.BankTransactionSplit": {
-            "type": "object",
-            "properties": {
-                "customer_name": {
-                    "description": "CustomerName is the confirmed customer's name when the line was confirmed.",
-                    "type": "string"
-                },
-                "lines": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/types.BankTransactionSplitLine"
-                    }
-                },
-                "unapplied_amount": {
-                    "type": "string"
-                }
-            }
-        },
-        "types.BankTransactionSplitLine": {
-            "type": "object",
-            "required": [
-                "invoice_id"
-            ],
-            "properties": {
-                "amount": {
-                    "type": "string"
-                },
-                "invoice_id": {
-                    "type": "string"
-                },
-                "invoice_number": {
-                    "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.",
-                    "type": "string"
-                }
-            }
-        },
         "types.BankTransactionStatus": {
             "type": "string",
             "enum": [
@@ -46756,6 +46793,45 @@ const docTemplate = `{
                 "EventDeletionStepRechecking",
                 "EventDeletionStepDone"
             ]
+        },
+        "types.ExportDestination": {
+            "type": "object",
+            "properties": {
+                "bucket": {
+                    "description": "Bucket name.",
+                    "type": "string"
+                },
+                "connection_id": {
+                    "type": "string"
+                },
+                "encryption": {
+                    "$ref": "#/definitions/types.S3EncryptionType"
+                },
+                "endpoint_url": {
+                    "description": "Public https S3-compatible endpoint.",
+                    "type": "string"
+                },
+                "key_prefix": {
+                    "description": "Optional object key prefix.",
+                    "type": "string"
+                },
+                "provider": {
+                    "description": "Empty means S3 for back-compat.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.SecretProvider"
+                        }
+                    ]
+                },
+                "region": {
+                    "description": "Cloud region, e.g. us-west-2.",
+                    "type": "string"
+                },
+                "use_path_style": {
+                    "description": "Path-style addressing, needed for MinIO.",
+                    "type": "boolean"
+                }
+            }
         },
         "types.ExportEmailConfig": {
             "type": "object",

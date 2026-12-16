@@ -438,12 +438,38 @@ definitions:
       source:
         $ref: '#/definitions/types.BankAccountSource'
     type: object
+  banktransaction.Line:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
+          a request's value is ignored.
+        type: string
+    required:
+    - invoice_id
+    type: object
   banktransaction.MatchTally:
     properties:
       amount:
         type: string
       count:
         type: integer
+    type: object
+  banktransaction.Split:
+    properties:
+      customer_name:
+        description: CustomerName is the confirmed customer's name when the line was
+          confirmed.
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/schema.Line'
+        type: array
+      unapplied_amount:
+        type: string
     type: object
   banktransaction.StatementFile:
     properties:
@@ -1620,7 +1646,7 @@ definitions:
         - $ref: '#/definitions/types.BankTransactionSource'
         description: Source is how the line reached flexprice.
       split:
-        $ref: '#/definitions/types.BankTransactionSplit'
+        $ref: '#/definitions/banktransaction.Split'
       status:
         $ref: '#/definitions/types.Status'
       suggestions:
@@ -2678,7 +2704,7 @@ definitions:
         type: string
       lines:
         items:
-          $ref: '#/definitions/types.BankTransactionSplitLine'
+          $ref: '#/definitions/banktransaction.Line'
         maxItems: 100
         minItems: 1
         type: array
@@ -4451,6 +4477,11 @@ definitions:
     properties:
       connection_id:
         type: string
+      destinations:
+        description: Storage targets; excludes connection_id.
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         allOf:
         - $ref: '#/definitions/types.ExportEmailConfig'
@@ -9380,6 +9411,9 @@ definitions:
         type: boolean
       email:
         $ref: '#/definitions/ExportEmailCapability'
+      multi_destination:
+        description: MultiDestination enables several destinations.
+        type: boolean
     type: object
   ScheduledTaskResponse:
     properties:
@@ -9387,6 +9421,10 @@ definitions:
         type: string
       created_at:
         type: string
+      destinations:
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         $ref: '#/definitions/types.ExportEmailConfig'
       enabled:
@@ -12100,6 +12138,11 @@ definitions:
     type: object
   UpdateScheduledTaskRequest:
     properties:
+      destinations:
+        description: Nil keeps; empty uses Flexprice storage.
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         allOf:
         - $ref: '#/definitions/types.ExportEmailConfig'
@@ -16677,20 +16720,16 @@ definitions:
   types.S3JobConfig:
     properties:
       bucket:
-        description: S3 bucket name
+        description: Bucket name.
         type: string
       compression:
         allOf:
         - $ref: '#/definitions/types.S3CompressionType'
         description: 'Compression type: "gzip", "none" (default: "none")'
       encryption:
-        allOf:
-        - $ref: '#/definitions/types.S3EncryptionType'
-        description: 'Encryption type: "AES256", "aws:kms", "aws:kms:dsse" (default:
-          "AES256")'
+        $ref: '#/definitions/types.S3EncryptionType'
       endpoint_url:
-        description: Custom S3-compatible endpoint URL; must be https on a publicly
-          routable host
+        description: Public https S3-compatible endpoint.
         type: string
       export_metadata_fields:
         description: Optional user-selected metadata columns
@@ -16698,17 +16737,17 @@ definitions:
           $ref: '#/definitions/types.ExportMetadataField'
         type: array
       key_prefix:
-        description: Optional prefix for S3 keys (e.g., "flexprice-exports/")
+        description: Optional object key prefix.
         type: string
       provider:
         allOf:
         - $ref: '#/definitions/types.SecretProvider'
         description: Empty means S3 for back-compat.
       region:
-        description: AWS region (e.g., "us-west-2")
+        description: Cloud region, e.g. us-west-2.
         type: string
       use_path_style:
-        description: Use path-style addressing (required for MinIO)
+        description: Path-style addressing, needed for MinIO.
         type: boolean
     type: object
   types.ScheduleStatus:
@@ -18639,6 +18678,19 @@ definitions:
       status:
         $ref: '#/definitions/types.Status'
     type: object
+  schema.Line:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
+          a request's value is ignored.
+        type: string
+    required:
+    - invoice_id
+    type: object
   subscription.SubscriptionLineItem:
     properties:
       addon_association_id:
@@ -18930,32 +18982,6 @@ definitions:
     type: string
     x-enum-varnames:
     - BankTransactionSourceStatementUpload
-  types.BankTransactionSplit:
-    properties:
-      customer_name:
-        description: CustomerName is the confirmed customer's name when the line was
-          confirmed.
-        type: string
-      lines:
-        items:
-          $ref: '#/definitions/types.BankTransactionSplitLine'
-        type: array
-      unapplied_amount:
-        type: string
-    type: object
-  types.BankTransactionSplitLine:
-    properties:
-      amount:
-        type: string
-      invoice_id:
-        type: string
-      invoice_number:
-        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
-          a request's value is ignored.
-        type: string
-    required:
-    - invoice_id
-    type: object
   types.BankTransactionStatus:
     enum:
     - pending
@@ -19172,6 +19198,32 @@ definitions:
     - EventDeletionStepCompleting
     - EventDeletionStepRechecking
     - EventDeletionStepDone
+  types.ExportDestination:
+    properties:
+      bucket:
+        description: Bucket name.
+        type: string
+      connection_id:
+        type: string
+      encryption:
+        $ref: '#/definitions/types.S3EncryptionType'
+      endpoint_url:
+        description: Public https S3-compatible endpoint.
+        type: string
+      key_prefix:
+        description: Optional object key prefix.
+        type: string
+      provider:
+        allOf:
+        - $ref: '#/definitions/types.SecretProvider'
+        description: Empty means S3 for back-compat.
+      region:
+        description: Cloud region, e.g. us-west-2.
+        type: string
+      use_path_style:
+        description: Path-style addressing, needed for MinIO.
+        type: boolean
+    type: object
   types.ExportEmailConfig:
     properties:
       recipients:

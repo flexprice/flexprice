@@ -84,10 +84,7 @@ func TestScheduledTaskResponse_ManagedCopyHidesStorage(t *testing.T) {
 	task := &scheduledtask.ScheduledTask{
 		ID: "st1",
 		JobConfig: &types.S3JobConfig{
-			Bucket:               "fp-bucket",
-			Region:               "us-west-2",
-			KeyPrefix:            "exports/t1/e1/st1",
-			Provider:             types.SecretProviderS3,
+			ExportStorage:        types.ExportStorage{Bucket: "fp-bucket", Region: "us-west-2", KeyPrefix: "exports/t1/e1/st1", Provider: types.SecretProviderS3},
 			Compression:          types.S3CompressionTypeGzip,
 			ExportMetadataFields: types.ExportMetadataFields{{EntityType: "customer", FieldKey: "region"}},
 		},
@@ -109,7 +106,7 @@ func TestScheduledTaskResponse_ConnectionKeepsStorage(t *testing.T) {
 	task := &scheduledtask.ScheduledTask{
 		ID:           "st1",
 		ConnectionID: "c1",
-		JobConfig:    &types.S3JobConfig{Bucket: "customer", Region: "eu-west-1", KeyPrefix: "out"},
+		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "customer", Region: "eu-west-1", KeyPrefix: "out"}},
 	}
 	resp := ToScheduledTaskResponse(task)
 	require.Equal(t, task.JobConfig, resp.JobConfig)

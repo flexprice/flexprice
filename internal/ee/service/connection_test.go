@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/connection"
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -786,4 +787,76 @@ func TestUpdateConnection_S3KeyRotation(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, before.UpdatedAt, after.UpdatedAt)
 	})
+}
+
+func removeConnectionRow(destinations []types.ExportDestination) *scheduledtask.ScheduledTask {
+	row := scheduledRow(nil)
+	row.ConnectionID = "c1"
+	row.Destinations = destinations
+	return row
+}
+
+func reenabledRow(dest types.ExportDestination) *scheduledtask.ScheduledTask {
+	row := removeConnectionRow([]types.ExportDestination{dest})
+	row.Enabled = true
+	return row
+}
+
+func TestDeleteConnection_RemoveConnection(t *testing.T) {
+	c1 := types.ExportDestination{ConnectionID: "c1"}
+	c2 := types.ExportDestination{ConnectionID: "c2"}
+	manual := removeConnectionRow([]types.ExportDestination{c1})
+	manual.Interval = types.ScheduledTaskIntervalManual
+
+	tests := []struct {
+		name          string
+		row           *scheduledtask.ScheduledTask
+		pauseErr      error
+		settingsErr   error
+		wantErr       bool
+		wantUntouched bool
+		wantDests     []types.ExportDestination
+		wantConn      string
+		wantOrphaned  bool
+		wantPaused    bool
+		afterSave     *scheduledtask.ScheduledTask
+	}{
+		{name: "keeps other destinations", row: removeConnectionRow([]types.ExportDestination{c1, c2}), wantDests: []types.ExportDestination{c2}, wantConn: "c2"},
+		{name: "last destination orphans", row: removeConnectionRow([]types.ExportDestination{c1}), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
+		{name: "retry pauses export orphaned earlier", row: removeConnectionRow([]types.ExportDestination{}), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
+		{name: "legacy export orphans", row: removeConnectionRow(nil), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true, wantPaused: true},
+		{name: "newer enable is not paused", row: removeConnectionRow([]types.ExportDestination{c1}), afterSave: reenabledRow(c2), wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
+		{name: "manual export skips scheduler", row: manual, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
+		{name: "already detached is left alone", row: removeConnectionRow([]types.ExportDestination{c2}), wantUntouched: true},
+		{name: "pause failure after save", row: removeConnectionRow([]types.ExportDestination{c1}), pauseErr: errBoom, wantErr: true, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
+		{name: "failed save never pauses", row: removeConnectionRow([]types.ExportDestination{c1}), settingsErr: errBoom, wantErr: true, wantDests: []types.ExportDestination{}, wantConn: "c1", wantOrphaned: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &exportRepoFake{task: tt.row, byConn: []*scheduledtask.ScheduledTask{tt.row}, settingsErr: tt.settingsErr, afterSave: tt.afterSave}
+			handle := &exportHandleFake{pauseErr: tt.pauseErr}
+			s := newExportService(repo, &exportTemporalFake{handle: handle})
+
+			err := s.RemoveConnection(exportCtx(), "c1")
+
+			require.Empty(t, repo.updates, "export must not be archived")
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			if tt.wantUntouched {
+				require.Nil(t, repo.settings)
+				require.False(t, handle.paused)
+				return
+			}
+			require.NotNil(t, repo.settings)
+			require.Equal(t, tt.wantDests, repo.settings.Destinations)
+			require.Equal(t, tt.wantConn, repo.settings.ConnectionID)
+			require.Equal(t, tt.wantOrphaned, repo.settings.IsOrphaned())
+			require.Equal(t, !tt.wantOrphaned, repo.settings.Enabled)
+			require.Equal(t, types.StatusPublished, repo.settings.Status)
+			require.Equal(t, tt.wantPaused, handle.paused)
+		})
+	}
 }

@@ -1150,6 +1150,10 @@ func (p *paymentProcessor) dispatchZohoMarkPaid(ctx context.Context, invoiceID s
 // that are actually connected, instead of starting a workflow per provider blind and letting it
 // fail downstream with "connection not configured" for the ones that aren't.
 func (p *paymentProcessor) DispatchMarkPaid(ctx context.Context, invoiceID string) {
+	// Inside a transaction, providers are told only after it commits; the queued call finds the hooks closed and runs.
+	if types.RegisterPostCommit(ctx, func() { p.DispatchMarkPaid(types.WithoutDBTransaction(ctx), invoiceID) }) {
+		return
+	}
 	if p.ConnectionRepo == nil {
 		return
 	}

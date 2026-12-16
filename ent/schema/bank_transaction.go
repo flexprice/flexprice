@@ -106,7 +106,7 @@ func (BankTransaction) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		field.JSON("split", &types.BankTransactionSplit{}).
+		field.JSON("split", &Split{}).
 			SchemaType(jsonb).
 			Optional(),
 
@@ -135,4 +135,20 @@ func (BankTransaction) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id", "reconciliation_status", "value_date").
 			StorageKey(BankTransactionStatusValueDateIndex),
 	}
+}
+
+// Split is the stored shape of where a bank transaction's money goes: amounts to invoices and the unapplied rest.
+type Split struct {
+	Lines           []Line          `json:"lines"`
+	UnappliedAmount decimal.Decimal `json:"unapplied_amount" swaggertype:"string"`
+	// CustomerName is the confirmed customer's name when the line was confirmed.
+	CustomerName string `json:"customer_name,omitempty"`
+}
+
+// Line is an amount to one invoice.
+type Line struct {
+	InvoiceID string          `json:"invoice_id" validate:"required"`
+	Amount    decimal.Decimal `json:"amount" swaggertype:"string"`
+	// InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored.
+	InvoiceNumber string `json:"invoice_number,omitempty"`
 }

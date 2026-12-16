@@ -203,6 +203,12 @@ func (_c *ScheduledTaskCreate) SetEmailConfig(v *types.ExportEmailConfig) *Sched
 	return _c
 }
 
+// SetDestinations sets the "destinations" field.
+func (_c *ScheduledTaskCreate) SetDestinations(v []types.ExportDestination) *ScheduledTaskCreate {
+	_c.mutation.SetDestinations(v)
+	return _c
+}
+
 // SetOrigin sets the "origin" field.
 func (_c *ScheduledTaskCreate) SetOrigin(v types.ExportOrigin) *ScheduledTaskCreate {
 	_c.mutation.SetOrigin(v)
@@ -441,6 +447,10 @@ func (_c *ScheduledTaskCreate) createSpec() (*ScheduledTask, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.EmailConfig(); ok {
 		_spec.SetField(scheduledtask.FieldEmailConfig, field.TypeJSON, value)
 		_node.EmailConfig = value
+	}
+	if value, ok := _c.mutation.Destinations(); ok {
+		_spec.SetField(scheduledtask.FieldDestinations, field.TypeJSON, value)
+		_node.Destinations = value
 	}
 	if value, ok := _c.mutation.Origin(); ok {
 		_spec.SetField(scheduledtask.FieldOrigin, field.TypeString, value)

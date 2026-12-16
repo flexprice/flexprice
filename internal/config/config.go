@@ -202,6 +202,8 @@ type ExportsConfig struct {
 	FromAddress string `mapstructure:"from_address" validate:"omitempty"`
 	// Enable after workers understand customer filters.
 	CustomerFilterEnabled bool `mapstructure:"customer_filter_enabled"`
+	// Allows several export destinations.
+	MultiDestinationEnabled bool `mapstructure:"multi_destination_enabled"`
 }
 
 // ExportEmailAvailable reports email delivery readiness.

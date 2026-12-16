@@ -26,6 +26,7 @@ import (
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	exportWorkflows "github.com/flexprice/flexprice/internal/temporal/workflows/export"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,15 +36,20 @@ type exportRepoFake struct {
 	created     *scheduledtask.ScheduledTask
 	settings    *scheduledtask.ScheduledTask
 	settingsErr error
+	byConn      []*scheduledtask.ScheduledTask
 	// Committed by a concurrent writer on conflict.
-	winner    *scheduledtask.ScheduledTask
-	createErr error
-	updateErr error
-	getErr    error
-	listErr   error
-	updates   []scheduledtask.ScheduledTask
-	deleted   []string
-	listed    *scheduledtask.ListFilters
+	winner *scheduledtask.ScheduledTask
+	// Committed right after the next settings save.
+	afterSave   *scheduledtask.ScheduledTask
+	createErr   error
+	updateErr   error
+	getErr      error
+	listErr     error
+	updates     []scheduledtask.ScheduledTask
+	scheduleIDs []string
+	saves       []scheduledtask.ScheduledTask
+	deleted     []string
+	listed      *scheduledtask.ListFilters
 }
 
 func (r *exportRepoFake) Create(_ context.Context, t *scheduledtask.ScheduledTask) error {
@@ -53,6 +59,11 @@ func (r *exportRepoFake) Create(_ context.Context, t *scheduledtask.ScheduledTas
 
 func (r *exportRepoFake) Update(_ context.Context, t *scheduledtask.ScheduledTask) error {
 	r.updates = append(r.updates, *t)
+	return r.updateErr
+}
+
+func (r *exportRepoFake) SetTemporalScheduleID(_ context.Context, _, scheduleID string) error {
+	r.scheduleIDs = append(r.scheduleIDs, scheduleID)
 	return r.updateErr
 }
 
@@ -80,6 +91,10 @@ func (r *exportRepoFake) Get(context.Context, string) (*scheduledtask.ScheduledT
 	return &cp, nil
 }
 
+func (r *exportRepoFake) GetByConnection(context.Context, string) ([]*scheduledtask.ScheduledTask, error) {
+	return r.byConn, r.getErr
+}
+
 var settingsStamp = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 func (r *exportRepoFake) UpdateSettings(_ context.Context, t *scheduledtask.ScheduledTask) error {
@@ -90,6 +105,10 @@ func (r *exportRepoFake) UpdateSettings(_ context.Context, t *scheduledtask.Sche
 	t.UpdatedAt = settingsStamp
 	cp := *t
 	r.settings = &cp
+	r.saves = append(r.saves, cp)
+	if r.afterSave != nil {
+		r.task = r.afterSave
+	}
 	return r.settingsErr
 }
 
@@ -108,9 +127,14 @@ type exportConnRepoFake struct {
 	connection.Repository
 	conn *connection.Connection
 	err  error
+	// Looked up by id before conn.
+	byID map[string]*connection.Connection
 }
 
-func (c exportConnRepoFake) Get(context.Context, string) (*connection.Connection, error) {
+func (c exportConnRepoFake) Get(_ context.Context, id string) (*connection.Connection, error) {
+	if found, ok := c.byID[id]; ok {
+		return found, nil
+	}
 	return c.conn, c.err
 }
 
@@ -120,15 +144,24 @@ type exportStorageFake struct {
 	connErr     error
 	writeErr    error
 	writtenKeys *[]string
+	owners      *[]string
+	probes      *[]string
+	connID      string
 }
 
 func (s exportStorageFake) Provider() storage.Provider { return s.provider }
 
 func (s exportStorageFake) ValidateConnection(context.Context) error { return s.connErr }
 
-func (s exportStorageFake) ValidateWrite(_ context.Context, key string) error {
+func (s exportStorageFake) ValidateWrite(ctx context.Context, key string) error {
+	if s.owners != nil {
+		*s.owners = append(*s.owners, "probe:"+types.GetBillingEntityID(ctx))
+	}
 	if s.writtenKeys != nil {
 		*s.writtenKeys = append(*s.writtenKeys, key)
+	}
+	if s.probes != nil {
+		*s.probes = append(*s.probes, s.connID+":"+key)
 	}
 	return s.writeErr
 }
@@ -139,6 +172,7 @@ type exportResolverFake struct {
 	platformErr error
 	exportErr   error
 	exportStore storage.Storage
+	owners      *[]string
 }
 
 func (r exportResolverFake) ForPlatform(context.Context, storage.Purpose) (storage.Storage, error) {
@@ -148,7 +182,14 @@ func (r exportResolverFake) ForPlatform(context.Context, storage.Purpose) (stora
 	return exportStorageFake{provider: r.provider}, nil
 }
 
-func (r exportResolverFake) ForConnectionExport(context.Context, string, *types.S3JobConfig) (storage.Storage, error) {
+func (r exportResolverFake) ForConnectionExport(ctx context.Context, conn *connection.Connection, _ *types.S3JobConfig) (storage.Storage, error) {
+	if r.owners != nil {
+		*r.owners = append(*r.owners, "store:"+types.GetBillingEntityID(ctx))
+	}
+	if fake, ok := r.exportStore.(exportStorageFake); ok {
+		fake.connID = conn.ID
+		return fake, r.exportErr
+	}
 	return r.exportStore, r.exportErr
 }
 
@@ -199,12 +240,31 @@ type exportHandleFake struct {
 	paused    bool
 	updates   []client.ScheduleSpec
 	pauses    int
+	unpauses  int
 	updateErr error
+	pauseErr  error
+	resumeErr error
 }
 
 func (h *exportHandleFake) Pause(context.Context, client.SchedulePauseOptions) error {
+	if h.pauseErr != nil {
+		return h.pauseErr
+	}
 	h.paused = true
 	h.pauses++
+	return nil
+}
+
+func (h *exportHandleFake) Describe(context.Context) (*client.ScheduleDescription, error) {
+	return &client.ScheduleDescription{Schedule: client.Schedule{State: &client.ScheduleState{Paused: h.paused}}}, nil
+}
+
+func (h *exportHandleFake) Unpause(context.Context, client.ScheduleUnpauseOptions) error {
+	if h.resumeErr != nil {
+		return h.resumeErr
+	}
+	h.paused = false
+	h.unpauses++
 	return nil
 }
 
@@ -693,6 +753,13 @@ func TestUpdate_RenameExisting15MinExport(t *testing.T) {
 
 var errBoom = errors.New("boom")
 
+func recordedS3Conn() *connection.Connection {
+	conn := managedS3Conn()
+	conn.SyncConfig.Storage.Bucket = "rec-bucket"
+	conn.SyncConfig.Storage.Region = "eu-west-1"
+	return conn
+}
+
 func gcsConn() *connection.Connection {
 	conn := managedS3Conn()
 	conn.ProviderType = types.SecretProviderGCS
@@ -700,13 +767,13 @@ func gcsConn() *connection.Connection {
 }
 
 func customConn(provider types.SecretProvider) *connection.Connection {
-	return &connection.Connection{ID: "conn_1", ProviderType: provider}
+	return &connection.Connection{ID: "conn_1", ProviderType: provider, BaseModel: types.BaseModel{Status: types.StatusPublished}}
 }
 
-func TestConnectionJobConfig(t *testing.T) {
+func TestCreateStorage_ConnectionID(t *testing.T) {
 	badMetadata := types.ExportMetadataFields{{EntityType: types.ExportMetadataEntityTypeCustomer, FieldKey: "k"}}
 	customJob := func() *types.S3JobConfig {
-		return &types.S3JobConfig{Bucket: "b", Region: "r", KeyPrefix: "p"}
+		return &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"}}
 	}
 	var written []string
 
@@ -720,6 +787,7 @@ func TestConnectionJobConfig(t *testing.T) {
 		wantErr  func(error) bool
 		wantIs   error
 		want     *types.S3JobConfig
+		wantDest []types.ExportDestination
 	}{
 		{name: "lookup fails", connErr: errBoom, job: &types.S3JobConfig{}, wantErr: ierr.IsNotFound},
 		{name: "managed gcs without job config", conn: gcsConn(), wantErr: ierr.IsValidation},
@@ -732,10 +800,10 @@ func TestConnectionJobConfig(t *testing.T) {
 		{name: "managed gcs bad metadata", conn: gcsConn(), job: &types.S3JobConfig{ExportMetadataFields: badMetadata}, wantErr: ierr.IsValidation},
 		{
 			name: "managed gcs ok", conn: gcsConn(), job: &types.S3JobConfig{Compression: types.S3CompressionTypeGzip},
-			want: &types.S3JobConfig{Provider: types.SecretProviderGCS, Bucket: "fp-gcs", KeyPrefix: "exports/t1/e1/conn", Compression: types.S3CompressionTypeGzip},
+			want: &types.S3JobConfig{ExportStorage: types.ExportStorage{Provider: types.SecretProviderGCS, Bucket: "fp-gcs", KeyPrefix: "exports/t1/e1/conn"}, Compression: types.S3CompressionTypeGzip},
 		},
 		{name: "managed s3 without job config", conn: managedS3Conn(), wantErr: ierr.IsValidation},
-		{name: "managed s3 insecure endpoint", conn: managedS3Conn(), job: &types.S3JobConfig{EndpointURL: "http://example.com"}, wantErr: ierr.IsValidation},
+		{name: "managed s3 insecure endpoint", conn: managedS3Conn(), job: &types.S3JobConfig{ExportStorage: types.ExportStorage{EndpointURL: "http://example.com"}}, wantErr: ierr.IsValidation},
 		{
 			name: "managed s3 bucket unset", conn: managedS3Conn(), job: &types.S3JobConfig{},
 			cfg:     func(c *config.Configuration) { c.FlexpriceS3Exports.Bucket = "" },
@@ -745,16 +813,28 @@ func TestConnectionJobConfig(t *testing.T) {
 		{
 			name: "managed s3 ok", conn: managedS3Conn(), job: &types.S3JobConfig{},
 			want: &types.S3JobConfig{
-				Bucket: "fp-bucket", Region: "us-west-2", KeyPrefix: "exports/t1/e1/conn",
-				Compression: types.S3CompressionTypeNone, Encryption: types.S3EncryptionTypeAES256,
+				ExportStorage: types.ExportStorage{Bucket: "fp-bucket", Region: "us-west-2", KeyPrefix: "exports/t1/e1/conn", Encryption: types.S3EncryptionTypeAES256},
+				Compression:   types.S3CompressionTypeNone,
+			},
+		},
+		{
+			name: "managed s3 recorded bucket and region win", conn: recordedS3Conn(), job: &types.S3JobConfig{},
+			want: &types.S3JobConfig{
+				ExportStorage: types.ExportStorage{Bucket: "rec-bucket", Region: "eu-west-1", KeyPrefix: "exports/t1/e1/conn", Encryption: types.S3EncryptionTypeAES256},
+				Compression:   types.S3CompressionTypeNone,
 			},
 		},
 		{name: "custom gcs unsupported", conn: customConn(types.SecretProviderGCS), job: customJob(), wantErr: ierr.IsValidation},
+		{
+			name: "custom s3 bad compression", conn: customConn(types.SecretProviderS3),
+			job:     &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r"}, Compression: "zip"},
+			wantErr: ierr.IsValidation,
+		},
 		{name: "custom s3 without job config", conn: customConn(types.SecretProviderS3), wantErr: ierr.IsValidation},
-		{name: "custom s3 bucket missing", conn: customConn(types.SecretProviderS3), job: &types.S3JobConfig{Region: "r"}, wantErr: ierr.IsValidation},
+		{name: "custom s3 bucket missing", conn: customConn(types.SecretProviderS3), job: &types.S3JobConfig{ExportStorage: types.ExportStorage{Region: "r"}}, wantErr: ierr.IsValidation},
 		{
 			name: "custom s3 bad metadata", conn: customConn(types.SecretProviderS3),
-			job:     &types.S3JobConfig{Bucket: "b", Region: "r", ExportMetadataFields: badMetadata},
+			job:     &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r"}, ExportMetadataFields: badMetadata},
 			wantErr: ierr.IsValidation,
 		},
 		{
@@ -772,10 +852,11 @@ func TestConnectionJobConfig(t *testing.T) {
 		{
 			name: "custom s3 ok", conn: customConn(types.SecretProviderS3), job: customJob(),
 			resolver: exportResolverFake{exportStore: exportStorageFake{writtenKeys: &written}},
-			want: &types.S3JobConfig{
-				Provider: types.SecretProviderS3, Bucket: "b", Region: "r", KeyPrefix: "p",
-				Compression: types.S3CompressionTypeNone, Encryption: types.S3EncryptionTypeAES256,
-			},
+			want:     &types.S3JobConfig{Compression: types.S3CompressionTypeNone},
+			wantDest: []types.ExportDestination{{
+				ConnectionID:  "conn_1",
+				ExportStorage: types.ExportStorage{Provider: types.SecretProviderS3, Bucket: "b", Region: "r", KeyPrefix: "p", Encryption: types.S3EncryptionTypeAES256},
+			}},
 		},
 	}
 	for _, tt := range tests {
@@ -788,11 +869,11 @@ func TestConnectionJobConfig(t *testing.T) {
 				tt.cfg(s.config)
 			}
 
-			got, err := s.connectionJobConfig(exportCtx(), dto.CreateScheduledTaskRequest{
+			got, dests, err := s.createStorage(exportCtx(), dto.CreateScheduledTaskRequest{
 				ConnectionID: "conn_1",
 				EntityType:   types.ScheduledTaskEntityTypeInvoice,
 				JobConfig:    tt.job,
-			})
+			}, "st_1")
 			if tt.wantIs != nil {
 				require.ErrorIs(t, err, tt.wantIs)
 				require.Nil(t, got)
@@ -806,6 +887,7 @@ func TestConnectionJobConfig(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
+			require.Equal(t, tt.wantDest, dests)
 		})
 	}
 
@@ -850,10 +932,7 @@ func TestFlexpriceJobConfig(t *testing.T) {
 				tt.cfg(s.config)
 			}
 
-			got, err := s.flexpriceJobConfig(exportCtx(), dto.CreateScheduledTaskRequest{
-				EntityType: types.ScheduledTaskEntityTypeInvoice,
-				JobConfig:  tt.job,
-			}, "st_9")
+			got, err := s.flexpriceJobConfig(exportCtx(), types.ScheduledTaskEntityTypeInvoice, tt.job, "st_9")
 			if tt.wantIs != nil {
 				require.ErrorIs(t, err, tt.wantIs)
 				return
@@ -942,56 +1021,71 @@ func TestCreate_InvalidRequestsAndFlexpriceConfigErrors(t *testing.T) {
 
 func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 	tests := []struct {
-		name         string
-		interval     types.ScheduledTaskInterval
-		enabledRow   bool
-		scheduleID   string
-		toggleTo     bool
-		sched        *exportSchedulerFake
-		repoErr      error
-		wantErr      func(error) bool
-		wantCalls    []string
-		wantUpdates  int
-		wantEnabled  bool
-		wantSchedule string
+		name            string
+		interval        types.ScheduledTaskInterval
+		enabledRow      bool
+		scheduleID      string
+		toggleTo        bool
+		sched           *exportSchedulerFake
+		handle          *exportHandleFake
+		wantPaused      bool
+		repoErr         error
+		wantErr         func(error) bool
+		wantCalls       []string
+		wantSaves       int
+		wantUpdates     int
+		wantEnabled     bool
+		wantScheduleIDs []string
 	}{
 		{
 			name: "resume records schedule id", toggleTo: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"resume"}, wantUpdates: 2, wantEnabled: true, wantSchedule: "st_1",
+			wantCalls: []string{"resume"}, wantSaves: 1, wantEnabled: true, wantScheduleIDs: []string{"st_1"},
 		},
 		{
 			name: "resume keeps existing schedule id", scheduleID: "st_old", toggleTo: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"resume"}, wantUpdates: 1, wantEnabled: true, wantSchedule: "st_old",
+			wantCalls: []string{"resume"}, wantSaves: 1, wantEnabled: true,
 		},
 		{
 			name: "resume failure restores row", toggleTo: true, sched: &exportSchedulerFake{resumeErr: errBoom},
-			wantErr: ierr.IsInternal, wantCalls: []string{"resume", "pause"}, wantUpdates: 2, wantEnabled: false,
+			wantErr: ierr.IsInternal, wantCalls: []string{"resume", "pause"}, wantSaves: 2, wantEnabled: false,
 		},
 		{
 			name: "pause", enabledRow: true, sched: &exportSchedulerFake{},
-			wantCalls: []string{"pause"}, wantUpdates: 1, wantEnabled: false,
+			wantCalls: []string{"pause"}, wantSaves: 1, wantEnabled: false,
 		},
 		{
 			name: "pause failure restores row", enabledRow: true, sched: &exportSchedulerFake{pauseErr: errBoom},
-			wantErr: ierr.IsInternal, wantCalls: []string{"pause"}, wantUpdates: 2, wantEnabled: true,
+			wantErr: ierr.IsInternal, wantCalls: []string{"pause"}, wantSaves: 2, wantEnabled: true,
 		},
 		{
 			name: "database failure skips scheduler", toggleTo: true, sched: &exportSchedulerFake{}, repoErr: errBoom,
-			wantErr: ierr.IsDatabase, wantUpdates: 1,
+			wantErr: ierr.IsDatabase, wantSaves: 1,
 		},
 		{
-			name: "no scheduler configured", toggleTo: true, wantUpdates: 1, wantEnabled: true,
+			name: "concurrent change skips scheduler", toggleTo: true, sched: &exportSchedulerFake{}, repoErr: ierr.NewError("changed").Mark(ierr.ErrVersionConflict),
+			wantErr: ierr.IsVersionConflict, wantSaves: 1,
 		},
 		{
-			name: "unchanged state", enabledRow: true, toggleTo: true, sched: &exportSchedulerFake{}, wantEnabled: true,
+			name: "no scheduler configured", toggleTo: true, wantSaves: 1, wantEnabled: true,
+		},
+		{
+			name: "enabling an enabled export unpauses schedule", enabledRow: true, toggleTo: true, handle: &exportHandleFake{paused: true},
+			wantEnabled: true, wantScheduleIDs: []string{"st_1"},
+		},
+		{
+			name: "enabling an enabled export surfaces resume failure", enabledRow: true, toggleTo: true, handle: &exportHandleFake{paused: true, resumeErr: errBoom},
+			wantErr: ierr.IsInternal, wantPaused: true,
+		},
+		{
+			name: "disabling a disabled export is a no-op", toggleTo: false, sched: &exportSchedulerFake{}, wantEnabled: false,
 		},
 		{
 			name: "manual resume skips scheduler", interval: types.ScheduledTaskIntervalManual, toggleTo: true, sched: &exportSchedulerFake{},
-			wantUpdates: 1, wantEnabled: true,
+			wantSaves: 1, wantEnabled: true,
 		},
 		{
 			name: "manual pause skips scheduler", interval: types.ScheduledTaskIntervalManual, enabledRow: true, sched: &exportSchedulerFake{},
-			wantUpdates: 1, wantEnabled: false,
+			wantSaves: 1, wantEnabled: false,
 		},
 	}
 	for _, tt := range tests {
@@ -1002,30 +1096,35 @@ func TestUpdate_EnabledToggleWithScheduler(t *testing.T) {
 			}
 			row.Enabled = tt.enabledRow
 			row.TemporalScheduleID = tt.scheduleID
-			repo := &exportRepoFake{task: row, updateErr: tt.repoErr}
+			repo := &exportRepoFake{task: row, settingsErr: tt.repoErr}
 			s := newExportService(repo, &exportTemporalFake{})
 			s.scheduler = nil
 			if tt.sched != nil {
 				s.scheduler = tt.sched
+			}
+			if tt.handle != nil {
+				s = newExportService(repo, &exportTemporalFake{handle: tt.handle})
 			}
 
 			resp, err := s.UpdateScheduledTask(exportCtx(), "st_1", dto.UpdateScheduledTaskRequest{Enabled: &tt.toggleTo})
 			if tt.sched != nil {
 				require.Equal(t, tt.wantCalls, tt.sched.calls)
 			}
+			require.Len(t, repo.saves, tt.wantSaves)
 			require.Len(t, repo.updates, tt.wantUpdates)
+			if tt.handle != nil {
+				require.Equal(t, tt.wantPaused, tt.handle.paused)
+			}
 			if tt.wantErr != nil {
 				require.True(t, tt.wantErr(err), "got %v", err)
-				if len(repo.updates) > 1 {
-					require.Equal(t, tt.wantEnabled, repo.updates[len(repo.updates)-1].Enabled)
+				if len(repo.saves) > 1 {
+					require.Equal(t, tt.wantEnabled, repo.saves[len(repo.saves)-1].Enabled)
 				}
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.wantEnabled, resp.Enabled)
-			if tt.wantSchedule != "" {
-				require.Equal(t, tt.wantSchedule, repo.updates[len(repo.updates)-1].TemporalScheduleID)
-			}
+			require.Equal(t, tt.wantScheduleIDs, repo.scheduleIDs)
 		})
 	}
 }
@@ -1250,4 +1349,259 @@ func TestGetAndListScheduledTasks(t *testing.T) {
 			require.Equal(t, "conn_1", repo.listed.ConnectionID)
 		})
 	}
+}
+
+func publishedS3Conn(id string) *connection.Connection {
+	return &connection.Connection{
+		ID:           id,
+		ProviderType: types.SecretProviderS3,
+		BaseModel:    types.BaseModel{Status: types.StatusPublished},
+	}
+}
+
+func destService(repo *exportRepoFake, probed *[]string) *scheduledTaskService {
+	s := newExportService(repo, &exportTemporalFake{})
+	s.config.Exports.MultiDestinationEnabled = true
+	s.connectionRepo = exportConnRepoFake{byID: map[string]*connection.Connection{
+		"c1":      publishedS3Conn("c1"),
+		"c2":      publishedS3Conn("c2"),
+		"managed": managedS3Conn(),
+		"stripe": func() *connection.Connection {
+			c := publishedS3Conn("stripe")
+			c.ProviderType = types.SecretProviderStripe
+			return c
+		}(),
+		"gcs": func() *connection.Connection {
+			c := publishedS3Conn("gcs")
+			c.ProviderType = types.SecretProviderGCS
+			return c
+		}(),
+	}}
+	s.storageResolver = exportResolverFake{
+		provider:    storage.ProviderS3,
+		exportStore: exportStorageFake{probes: probed},
+	}
+	return s
+}
+
+func dest(connectionID, bucket string) types.ExportDestination {
+	return types.ExportDestination{ConnectionID: connectionID, ExportStorage: types.ExportStorage{Bucket: bucket, Region: "us-east-1"}}
+}
+
+func tooManyDests() []types.ExportDestination {
+	dests := make([]types.ExportDestination, types.MaxExportDestinations+1)
+	for i := range dests {
+		dests[i] = dest("missing", "b")
+	}
+	return dests
+}
+
+func TestCreate_Destinations(t *testing.T) {
+	legacyJob := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"}}
+	tests := []struct {
+		name         string
+		flagOff      bool
+		req          dto.CreateScheduledTaskRequest
+		wantErr      bool
+		wantDests    int
+		wantConn     string
+		wantNilDests bool
+		wantProbed   []string
+	}{
+		{
+			name:      "two destinations flag on",
+			req:       dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")}},
+			wantDests: 2, wantConn: "c1",
+			wantProbed: []string{"c1:invoice/flexprice-write-check.txt", "c2:invoice/flexprice-write-check.txt"},
+		},
+		{
+			name:      "prefix probes entity segment",
+			req:       dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b1", Region: "us-east-1", KeyPrefix: "p"}}}},
+			wantDests: 1, wantConn: "c1",
+			wantProbed: []string{"c1:p/invoice/flexprice-write-check.txt"},
+		},
+		{
+			name:    "two destinations flag off",
+			flagOff: true,
+			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")}},
+			wantErr: true,
+		},
+		{
+			name:    "both shapes",
+			req:     dto.CreateScheduledTaskRequest{ConnectionID: "c1", JobConfig: legacyJob, Destinations: []types.ExportDestination{dest("c2", "b2")}},
+			wantErr: true,
+		},
+		{
+			name:      "legacy shape",
+			req:       dto.CreateScheduledTaskRequest{ConnectionID: "c1", JobConfig: legacyJob},
+			wantDests: 1, wantConn: "c1",
+			wantProbed: []string{"c1:p/invoice/flexprice-write-check.txt"},
+		},
+		{
+			name:         "managed legacy",
+			req:          dto.CreateScheduledTaskRequest{ConnectionID: "managed", JobConfig: &types.S3JobConfig{}},
+			wantNilDests: true, wantConn: "managed",
+		},
+		{
+			name:    "too many destinations rejected before lookups",
+			req:     dto.CreateScheduledTaskRequest{Destinations: tooManyDests()},
+			wantErr: true,
+		},
+		{
+			name:    "gcs destination",
+			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("gcs", "b1")}},
+			wantErr: true,
+		},
+		{
+			name:    "non storage destination",
+			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("stripe", "b1")}},
+			wantErr: true,
+		},
+		{
+			name:    "managed destination",
+			req:     dto.CreateScheduledTaskRequest{Destinations: []types.ExportDestination{dest("managed", "b1")}},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &exportRepoFake{}
+			var probed []string
+			s := destService(repo, &probed)
+			s.config.Exports.MultiDestinationEnabled = !tt.flagOff
+			tt.req.EntityType = types.ScheduledTaskEntityTypeInvoice
+			tt.req.Interval = types.ScheduledTaskIntervalManual
+
+			resp, err := s.CreateScheduledTask(exportCtx(), tt.req)
+			if tt.wantErr {
+				require.Error(t, err)
+				require.Nil(t, repo.created)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.wantConn, repo.created.ConnectionID)
+			if tt.wantNilDests {
+				require.Nil(t, repo.created.Destinations)
+				return
+			}
+			require.Len(t, repo.created.Destinations, tt.wantDests)
+			require.Len(t, resp.Destinations, tt.wantDests)
+			require.Equal(t, tt.wantProbed, probed)
+		})
+	}
+
+	t.Run("probe and store see the connection owner", func(t *testing.T) {
+		repo := &exportRepoFake{}
+		var owners []string
+		s := destService(repo, nil)
+		owned := publishedS3Conn("c1")
+		owned.BillingEntityID = lo.ToPtr("be_1")
+		s.connectionRepo = exportConnRepoFake{byID: map[string]*connection.Connection{"c1": owned}}
+		s.storageResolver = exportResolverFake{
+			provider:    storage.ProviderS3,
+			exportStore: exportStorageFake{owners: &owners},
+			owners:      &owners,
+		}
+
+		_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
+			Destinations: []types.ExportDestination{dest("c1", "b1")},
+			EntityType:   types.ScheduledTaskEntityTypeInvoice, Interval: types.ScheduledTaskIntervalManual,
+		})
+		require.NoError(t, err)
+		require.Equal(t, []string{"store:be_1", "probe:be_1"}, owners)
+	})
+
+	t.Run("legacy shape equals converted job config", func(t *testing.T) {
+		repo := &exportRepoFake{}
+		s := destService(repo, nil)
+		_, err := s.CreateScheduledTask(exportCtx(), dto.CreateScheduledTaskRequest{
+			ConnectionID: "c1", JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p"}},
+			EntityType: types.ScheduledTaskEntityTypeInvoice, Interval: types.ScheduledTaskIntervalManual,
+		})
+		require.NoError(t, err)
+		want := types.ExportDestination{
+			ConnectionID:  "c1",
+			ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", KeyPrefix: "p", Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3},
+		}
+		require.Equal(t, []types.ExportDestination{want}, repo.created.Destinations)
+	})
+}
+
+func TestUpdate_Destinations(t *testing.T) {
+	existing := types.ExportDestination{
+		ConnectionID:  "c1",
+		ExportStorage: types.ExportStorage{Bucket: "b1", Region: "us-east-1", Encryption: types.S3EncryptionTypeAES256, Provider: types.SecretProviderS3},
+	}
+	row := func(orphaned bool) *scheduledtask.ScheduledTask {
+		task := scheduledRow(nil)
+		task.Interval = types.ScheduledTaskIntervalManual
+		task.SetDestinations([]types.ExportDestination{existing}, nil)
+		if orphaned {
+			task.Orphan()
+		}
+		return task
+	}
+	enable := true
+	tests := []struct {
+		name       string
+		orphaned   bool
+		enabled    *bool
+		dests      *[]types.ExportDestination
+		wantErr    bool
+		wantProbes []string
+		wantConn   string
+		wantLen    int
+	}{
+		{name: "clear destinations", dests: &[]types.ExportDestination{}, wantConn: "", wantLen: 0},
+		{name: "unchanged skips probe", dests: &[]types.ExportDestination{dest("c1", "b1")}, wantConn: "c1", wantLen: 1},
+		{
+			name:       "added destination probes once",
+			dests:      &[]types.ExportDestination{dest("c1", "b1"), dest("c2", "b2")},
+			wantProbes: []string{"c2:invoice/flexprice-write-check.txt"}, wantConn: "c1", wantLen: 2,
+		},
+		{name: "orphan cannot be enabled", orphaned: true, enabled: &enable, wantErr: true},
+		{
+			name: "orphan enabled with new destination", orphaned: true, enabled: &enable,
+			dests:      &[]types.ExportDestination{dest("c2", "b2")},
+			wantProbes: []string{"c2:invoice/flexprice-write-check.txt"}, wantConn: "c2", wantLen: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &exportRepoFake{task: row(tt.orphaned)}
+			var probed []string
+			s := destService(repo, &probed)
+
+			resp, err := s.UpdateScheduledTask(exportCtx(), "st_1", dto.UpdateScheduledTaskRequest{Enabled: tt.enabled, Destinations: tt.dests})
+			if tt.wantErr {
+				require.Error(t, err)
+				require.True(t, ierr.IsValidation(err))
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.wantProbes, probed)
+			require.Equal(t, tt.wantConn, repo.settings.ConnectionID)
+			require.Len(t, repo.settings.Destinations, tt.wantLen)
+			require.NotNil(t, repo.settings.Destinations)
+			require.Equal(t, tt.wantLen == 0, repo.settings.IsManagedCopy())
+			require.Len(t, resp.Destinations, tt.wantLen)
+		})
+	}
+}
+
+func TestResponse_LegacyRowHasOneDestination(t *testing.T) {
+	task := scheduledRow(nil)
+	task.ConnectionID = "c1"
+	task.JobConfig = &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "r", Provider: types.SecretProviderS3}}
+
+	resp := dto.ToScheduledTaskResponse(task)
+	require.Len(t, resp.Destinations, 1)
+	require.Equal(t, "c1", resp.Destinations[0].ConnectionID)
+}
+
+func TestResponse_HostedRowHasEmptyDestinationList(t *testing.T) {
+	resp := dto.ToScheduledTaskResponse(scheduledRow(nil))
+	encoded, err := json.Marshal(resp)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"destinations":[]`)
 }
