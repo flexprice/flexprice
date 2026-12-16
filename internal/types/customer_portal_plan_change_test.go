@@ -53,6 +53,7 @@ func TestCustomerPortalPlanChange_Validate(t *testing.T) {
 		{name: "switch now without proration", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Switch = PlanChangeTimingNow })},
 		{name: "missing upgrade", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Upgrade = "" })},
 		{name: "missing enabled", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.Enabled = nil })},
+		{name: "disabled needs no rules", cfg: CustomerPortalPlanChange{Enabled: lo.ToPtr(false)}},
 		{name: "missing allow cancel scheduled", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.AllowCancelScheduled = nil })},
 		{name: "unknown scheduled change policy", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.OnScheduledChange = "merge" })},
 		{name: "unknown addons policy", wantErr: true, cfg: withPlans(func(c *CustomerPortalPlanChange) { c.AddonsOnSwitch = "swap" })},

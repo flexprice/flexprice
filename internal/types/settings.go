@@ -351,7 +351,7 @@ type CustomerPortalConfig struct {
 
 	AnalyticsConfig *CustomerPortalAnalyticsConfig `json:"analytics_config,omitempty"`
 
-	PlanChange CustomerPortalPlanChange `json:"plan_change"`
+	PlanChange CustomerPortalPlanChange `json:"plan_change" validate:"-"`
 }
 
 // Validate implements SettingConfig interface

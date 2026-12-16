@@ -460,12 +460,14 @@ func (s *SettingsServiceSuite) TestCustomerPortalConfig_PlanChangeOffersOnlyExis
 	}))
 
 	tests := []struct {
-		name    string
-		planIDs []string
-		wantErr bool
+		name     string
+		planIDs  []string
+		disabled bool
+		wantErr  bool
 	}{
 		{name: "existing plan", planIDs: []string{"plan_pro"}},
 		{name: "unknown plan", planIDs: []string{"plan_pro", "plan_missing"}, wantErr: true},
+		{name: "disabling needs neither rules nor published plans", planIDs: []string{"plan_pro", "plan_missing"}, disabled: true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -477,6 +479,9 @@ func (s *SettingsServiceSuite) TestCustomerPortalConfig_PlanChangeOffersOnlyExis
 			s.Require().NoError(err)
 			planChange["enabled"] = true
 			planChange["plans"] = plans
+			if tt.disabled {
+				planChange = map[string]interface{}{"enabled": false, "plans": plans}
+			}
 
 			_, err = s.update(s.service, ctx, types.SettingKeyCustomerPortalConfig, map[string]interface{}{"plan_change": planChange})
 			if tt.wantErr {
@@ -489,7 +494,7 @@ func (s *SettingsServiceSuite) TestCustomerPortalConfig_PlanChangeOffersOnlyExis
 			s.Require().NoError(err)
 			cfg, err := utils.ToStruct[types.CustomerPortalConfig](stored.Value)
 			s.Require().NoError(err)
-			s.True(lo.FromPtr(cfg.PlanChange.Enabled))
+			s.Equal(!tt.disabled, lo.FromPtr(cfg.PlanChange.Enabled))
 			s.Equal(tt.planIDs, cfg.PlanChange.PlanIDs())
 		})
 	}

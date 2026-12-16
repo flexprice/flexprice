@@ -701,6 +701,10 @@ func (s *settingsService) requirePortalPlansExist(ctx context.Context, req *dto.
 		return err
 	}
 
+	if !lo.FromPtr(cfg.PlanChange.Enabled) {
+		return nil
+	}
+
 	planIDs := cfg.PlanChange.PlanIDs()
 	if len(planIDs) == 0 {
 		return nil

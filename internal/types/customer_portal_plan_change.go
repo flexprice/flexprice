@@ -124,6 +124,10 @@ func (c CustomerPortalPlanChange) PlanIDs() []string {
 }
 
 func (c CustomerPortalPlanChange) Validate() error {
+	if c.Enabled != nil && !*c.Enabled {
+		return nil
+	}
+
 	if err := validator.ValidateRequest(c); err != nil {
 		return err
 	}
