@@ -670,7 +670,7 @@ func TestRun_RejectsArchivedOrDeletedBeforePausedCheck(t *testing.T) {
 	}
 }
 
-func TestRun_OldRowUnchanged(t *testing.T) {
+func TestRun_OldRowOmitsWindow(t *testing.T) {
 	tc := &exportTemporalFake{}
 	repo := &exportRepoFake{task: scheduledRow(nil)}
 	s := newExportService(repo, tc)
@@ -678,8 +678,8 @@ func TestRun_OldRowUnchanged(t *testing.T) {
 	_, err := s.TriggerForceRun(exportCtx(), "st_1", dto.TriggerForceRunRequest{})
 	require.NoError(t, err)
 	input := tc.args[0].(exportWorkflows.ExecuteExportWorkflowInput)
-	require.NotNil(t, input.CustomStartTime)
-	require.NotNil(t, input.CustomEndTime)
+	require.Nil(t, input.CustomStartTime)
+	require.Nil(t, input.CustomEndTime)
 }
 
 func intervalRow(interval types.ScheduledTaskInterval) *scheduledtask.ScheduledTask {
