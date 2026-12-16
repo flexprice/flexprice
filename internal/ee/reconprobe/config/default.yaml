@@ -1,0 +1,66 @@
+http:
+  port: 8095
+
+store:
+  # Dedicated `reconprobe` DB inside existing RDS (read/write)
+  dsn: "${RECONPROBE_STORE_DSN}"
+  max_open_conns: 6
+  retention:
+    evaluations_months: 3
+    resolved_findings_days: 180
+
+sources:
+  postgres:
+    # Flexprice Postgres read-only user / replica
+    dsn: "${RECONPROBE_SOURCE_PG_DSN}"
+    statement_timeout: 15s
+    max_open_conns: 4
+  clickhouse:
+    # Events CH (CH A) or CH B — whichever hosts flexprice.meter_usage in this region
+    addr: "${RECONPROBE_SOURCE_CH_ADDR}"
+    database: "${RECONPROBE_SOURCE_CH_DB}"
+    username: "${RECONPROBE_SOURCE_CH_USER}"
+    password: "${RECONPROBE_SOURCE_CH_PASS}"
+    max_execution_seconds: 10
+    max_rows_to_read: 5000000
+  temporal:
+    enabled: true
+    address: "${RECONPROBE_TEMPORAL_ADDR}"
+    namespace: "${RECONPROBE_TEMPORAL_NAMESPACE}"
+    page_size: 1000
+
+scope:
+  # Roll out safely to canary/internal tenants first, then leave empty for fleet-wide
+  tenant_allowlist: []
+  tenant_excludelist: []
+
+slack:
+  webhook_url: "${RECONPROBE_SLACK_WEBHOOK_URL}"
+  bot_token: "${RECONPROBE_SLACK_BOT_TOKEN}"
+  channel: "#billing-recon-alerts"
+  renotify_every: 4h
+  daily_digest_utc_hour: 9
+  infra_error_threshold: 3
+
+checks:
+  wallet_alerts:
+    enabled: true
+    use_watermark: true
+    interval: 5m
+    grace: 10m
+    overlap: 5m
+    timeout: 2m
+    max_catchup_span: 2h
+    initial_lookback: 15m
+    max_batch_size: 1000
+    usage_alerts_enabled: true
+    sla:
+      workflow_delay_buffer: 5m
+      max_workflow_lag: 20m
+      max_delivery_lag: 15m
+      max_delivery_failures: 5
+      max_overshoot_currency: 10.00
+      max_overshoot_percent: 10.0
+    alerting:
+      after_hits_warning: 2
+      after_hits_critical: 1
