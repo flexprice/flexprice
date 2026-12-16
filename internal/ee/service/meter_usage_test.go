@@ -5525,6 +5525,54 @@ func (r limitedFamilyCustomers) ListRefsByFilter(ctx context.Context, f *types.C
 	return r.Repository.ListRefsByFilter(ctx, f, max)
 }
 
+func (s *MeterUsageServiceSuite) TestUsageExport_ParentActivityByPeriod() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	fx := s.newParentChildScopeFixture("periods")
+	end := s.periodEnd.AddDate(0, 1, 0)
+	line, err := stores.SubscriptionLineItemRepo.Get(ctx, "li_parent_periods")
+	s.Require().NoError(err)
+	line.EndDate = end
+	s.Require().NoError(stores.SubscriptionLineItemRepo.Update(ctx, line))
+	c := s.newCommitment("cmt_periods", types.CommitmentScopePrice, s.priceAPI.ID, "1")
+	c.SubscriptionID, c.CustomerID = fx.parentSub.ID, fx.parentCust.ID
+	s.storeCommitment(c)
+	s.meterUsageRepo.Clear()
+	s.insertMeterUsage(ctx, s.meterAPI.ID, fx.parentCust.ExternalID, januaryNoon(5), 100)
+	s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, s.periodEnd.Add(time.Hour), 25)
+
+	for _, tc := range []struct {
+		name    string
+		start   time.Time
+		running bool
+		want    string
+	}{
+		{name: "February alone", start: s.periodEnd, want: "0.75"},
+		{name: "January activity leaves February idle", start: s.periodStart, want: "1.75"},
+		{name: "January balance carries into February", start: s.periodStart, running: true, want: "2"},
+	} {
+		s.Run(tc.name, func() {
+			if tc.running {
+				m := *s.meterAPI
+				m.ResetUsage = types.ResetUsageNever
+				s.Require().NoError(stores.MeterRepo.(*testutil.InMemoryMeterStore).Update(ctx, m.ID, &m))
+			}
+			resp, err := s.svc.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
+				TenantID:                       types.GetTenantID(ctx),
+				EnvironmentID:                  types.GetEnvironmentID(ctx),
+				ExternalCustomerID:             fx.parentCust.ExternalID,
+				CustomerID:                     fx.parentCust.ID,
+				IncludeInheritedUsageForTrueUp: true,
+				StartTime:                      tc.start,
+				EndTime:                        end,
+				GroupBy:                        []string{"feature_id"},
+			})
+			s.Require().NoError(err)
+			s.True(resp.TotalCost.Equal(dec(tc.want)), "cost %s, want %s", resp.TotalCost, tc.want)
+		})
+	}
+}
+
 func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 	ctx := s.GetContext()
 	stores := s.GetStores()
