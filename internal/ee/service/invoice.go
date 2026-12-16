@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"sort"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	pdf "github.com/flexprice/flexprice/internal/domain/pdf"
 	domainPrice "github.com/flexprice/flexprice/internal/domain/price"
@@ -1034,6 +1036,7 @@ func (s *invoiceService) GetInvoice(ctx context.Context, id string) (*dto.Invoic
 		return nil, err
 	}
 
+	s.applyReportingUnits(ctx, response)
 	return response, nil
 }
 
@@ -1404,6 +1407,7 @@ func (s *invoiceService) ListInvoices(ctx context.Context, filter *types.Invoice
 		return nil, err
 	}
 
+	s.applyReportingUnits(ctx, items...)
 	return &dto.ListInvoicesResponse{
 		Items: items,
 		Pagination: types.PaginationResponse{
@@ -3253,6 +3257,7 @@ func (s *invoiceService) GetPreviewInvoice(ctx context.Context, req dto.GetPrevi
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
+	s.applyReportingUnits(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -3328,6 +3333,7 @@ func (s *invoiceService) GetInternalPreviewInvoice(ctx context.Context, req dto.
 	if len(couponApplications) > 0 {
 		response.CouponApplications = couponApplications
 	}
+	s.applyReportingUnits(ctx, response)
 
 	// Get customer information
 	customer, err := s.CustomerRepo.Get(ctx, inv.CustomerID)
@@ -4346,6 +4352,7 @@ func (s *invoiceService) getInvoiceDataForPDFGen(
 			Group:           groupName,
 			Amount:          amount, // Keep original sign
 			Quantity:        item.Quantity.InexactFloat64(),
+			QuantityDisplay: item.QuantityDisplay,
 			Currency:        types.GetCurrencySymbol(item.Currency),
 			Type:            itemType,
 		}
@@ -5699,9 +5706,7 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 	}
 
 	// Batch feature retrieval for all meters at once
-	featureFilter := types.NewNoLimitFeatureFilter()
-	featureFilter.MeterIDs = meterIDs
-	features, err := s.FeatureRepo.List(ctx, featureFilter)
+	featuresByMeter, err := s.invoiceFeaturesByMeter(ctx, meterIDs)
 	if err != nil {
 		s.Logger.Error(ctx, "failed to get features for meters",
 			"meter_ids_count", len(meterIDs),
@@ -5709,16 +5714,10 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 		return nil, err
 	}
 
-	// Build meterID -> featureID mapping
-	meterToFeatureMap := make(map[string]string) // meterID -> featureID
-	for _, feature := range features {
-		meterToFeatureMap[feature.MeterID] = feature.ID
-	}
-
 	s.Logger.Info(ctx, "batched feature retrieval",
 		"invoice_id", inv.ID,
 		"total_meters", len(meterIDs),
-		"features_found", len(features))
+		"meters_with_features", len(featuresByMeter))
 
 	// Step 3: Group line items by their billing periods using feature mapping
 	type PeriodKey struct {
@@ -5727,7 +5726,7 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 	}
 
 	periodGroups := make(map[PeriodKey][]*dto.InvoiceLineItemResponse)
-	lineItemToFeatureMap := make(map[string]string) // lineItemID -> featureID
+	featuresByLine := make(map[string]invoiceMeterFeatures)
 
 	for _, lineItem := range usageBasedLineItems {
 		// Skip if no meter ID or feature mapping not found
@@ -5735,7 +5734,7 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 			continue
 		}
 
-		featureID, exists := meterToFeatureMap[*lineItem.MeterID]
+		matches, exists := featuresByMeter[*lineItem.MeterID]
 		if !exists {
 			s.Logger.Info(ctx, "no feature found for meter",
 				"meter_id", *lineItem.MeterID,
@@ -5743,7 +5742,7 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 			continue
 		}
 
-		lineItemToFeatureMap[lineItem.ID] = featureID
+		featuresByLine[lineItem.ID] = matches
 
 		// Determine the billing period for this line item
 		var periodStart, periodEnd time.Time
@@ -5788,8 +5787,8 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 		// Collect feature IDs for this period
 		featureIDsForPeriod := make([]string, 0, len(lineItemsInPeriod))
 		for _, lineItem := range lineItemsInPeriod {
-			if featureID, exists := lineItemToFeatureMap[lineItem.ID]; exists {
-				featureIDsForPeriod = append(featureIDsForPeriod, featureID)
+			if matches, exists := featuresByLine[lineItem.ID]; exists {
+				featureIDsForPeriod = append(featureIDsForPeriod, matches.breakdownFeatureID())
 			}
 		}
 
@@ -5844,31 +5843,29 @@ func (s *invoiceService) getFlexibleUsageBreakdownForInvoice(ctx context.Context
 		"total_analytics_items", len(allAnalyticsItems))
 
 	// Step 5: Map results back to line items with flexible grouping
-	return s.mapFlexibleAnalyticsToLineItems(combinedResponse, lineItemToFeatureMap, lineItemMetadata, groupBy, forceRuntimeRecalculation)
+	return s.mapFlexibleAnalyticsToLineItems(ctx, combinedResponse, featuresByLine, lineItemMetadata, forceRuntimeRecalculation)
 }
 
 // mapFlexibleAnalyticsToLineItems maps analytics response to line items with flexible grouping
-func (s *invoiceService) mapFlexibleAnalyticsToLineItems(analyticsResponse *dto.GetUsageAnalyticsResponse, lineItemToFeatureMap map[string]string, lineItemMetadata map[string]*dto.InvoiceLineItemResponse, groupBy []string, forceRuntimeRecalculation bool) (map[string][]dto.UsageBreakdownItem, error) {
+func (s *invoiceService) mapFlexibleAnalyticsToLineItems(ctx context.Context, analyticsResponse *dto.GetUsageAnalyticsResponse, featuresByLine map[string]invoiceMeterFeatures, lineItemMetadata map[string]*dto.InvoiceLineItemResponse, forceRuntimeRecalculation bool) (map[string][]dto.UsageBreakdownItem, error) {
 	usageBreakdownResponse := make(map[string][]dto.UsageBreakdownItem)
 
 	// Step 1: Group analytics by feature_id for line item mapping
 	featureAnalyticsMap := make(map[string][]dto.UsageAnalyticItem) // featureID -> list of analytics items
 
 	for _, analyticsItem := range analyticsResponse.Items {
-		if featureAnalyticsMap[analyticsItem.FeatureID] == nil {
-			featureAnalyticsMap[analyticsItem.FeatureID] = make([]dto.UsageAnalyticItem, 0)
-		}
 		featureAnalyticsMap[analyticsItem.FeatureID] = append(featureAnalyticsMap[analyticsItem.FeatureID], analyticsItem)
 	}
 
 	// Step 2: Process each line item
-	for lineItemID, featureID := range lineItemToFeatureMap {
+	for lineItemID, matches := range featuresByLine {
+		featureID := matches.breakdownFeatureID()
 		lineItem := lineItemMetadata[lineItemID]
 		analyticsItems, exists := featureAnalyticsMap[featureID]
 
 		if !exists || len(analyticsItems) == 0 {
-			// No usage data for this line item
-			s.Logger.Debug(context.Background(), "no usage analytics found for line item",
+			lineItem.QuantityDisplay = matches.reportingQuantity(lineItem.Quantity)
+			s.Logger.Debug(ctx, "no usage analytics found for line item",
 				"line_item_id", lineItemID,
 				"feature_id", featureID)
 			usageBreakdownResponse[lineItemID] = []dto.UsageBreakdownItem{}
@@ -5897,12 +5894,7 @@ func (s *invoiceService) mapFlexibleAnalyticsToLineItems(analyticsResponse *dto.
 			if analyticsItem.Source != "" {
 				groupedBy["source"] = analyticsItem.Source
 			}
-			// Add properties from the analytics item
-			if analyticsItem.Properties != nil {
-				for key, value := range analyticsItem.Properties {
-					groupedBy[key] = value
-				}
-			}
+			maps.Copy(groupedBy, analyticsItem.Properties)
 
 			// Create usage breakdown item
 			breakdownItem := dto.UsageBreakdownItem{
@@ -5914,6 +5906,7 @@ func (s *invoiceService) mapFlexibleAnalyticsToLineItems(analyticsResponse *dto.
 			if !analyticsItem.TotalUsage.IsZero() {
 				usageStr := analyticsItem.TotalUsage.StringFixed(2)
 				breakdownItem.Usage = &usageStr
+				breakdownItem.UsageDisplay = matches.reportingQuantity(analyticsItem.TotalUsage)
 			}
 
 			if analyticsItem.EventCount > 0 {
@@ -5926,6 +5919,7 @@ func (s *invoiceService) mapFlexibleAnalyticsToLineItems(analyticsResponse *dto.
 
 		// Update the line item quantity and amount with totals from breakdown
 		lineItem.Quantity = totalUsageForLineItem
+		lineItem.QuantityDisplay = matches.reportingQuantity(totalUsageForLineItem)
 		if forceRuntimeRecalculation {
 			lineItem.Amount = totalUsageRevenue
 		}
@@ -5933,7 +5927,7 @@ func (s *invoiceService) mapFlexibleAnalyticsToLineItems(analyticsResponse *dto.
 		// Assign to response
 		usageBreakdownResponse[lineItemID] = lineItemUsageBreakdown
 
-		s.Logger.Debug(context.Background(), "mapped flexible usage breakdown for line item",
+		s.Logger.Debug(ctx, "mapped flexible usage breakdown for line item",
 			"line_item_id", lineItemID,
 			"feature_id", featureID,
 			"groups_count", len(lineItemUsageBreakdown),
@@ -5997,6 +5991,76 @@ func (s *invoiceService) GetInvoiceWithBreakdown(ctx context.Context, req dto.Ge
 	}
 
 	return invoice, nil
+}
+
+func (s *invoiceService) applyReportingUnits(ctx context.Context, invoices ...*dto.InvoiceResponse) {
+	byMeter := make(map[string][]*dto.InvoiceLineItemResponse)
+	for _, inv := range invoices {
+		for _, line := range inv.LineItems {
+			if line == nil || lo.FromPtr(line.PriceType) != string(types.PRICE_TYPE_USAGE) {
+				continue
+			}
+			if id := lo.FromPtr(line.MeterID); id != "" {
+				byMeter[id] = append(byMeter[id], line)
+			}
+		}
+	}
+	if len(byMeter) == 0 {
+		return
+	}
+	featuresByMeter, err := s.invoiceFeaturesByMeter(ctx, lo.Keys(byMeter))
+	if err != nil {
+		s.Logger.Info(ctx, "using base units for invoice after feature lookup failed", "error", err)
+		return
+	}
+	for id, matches := range featuresByMeter {
+		for _, line := range byMeter[id] {
+			line.QuantityDisplay = matches.reportingQuantity(line.Quantity)
+		}
+	}
+}
+
+type invoiceMeterFeatures []*feature.Feature
+
+func (s *invoiceService) invoiceFeaturesByMeter(ctx context.Context, meterIDs []string) (map[string]invoiceMeterFeatures, error) {
+	// Historical breakdowns need archived features too. The meter cache holds only one match.
+	filter := types.NewNoLimitFeatureFilter()
+	filter.MeterIDs = meterIDs
+	features, err := s.FeatureRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	byMeter := make(map[string]invoiceMeterFeatures, len(meterIDs))
+	for _, f := range features {
+		byMeter[f.MeterID] = append(byMeter[f.MeterID], f)
+	}
+	return byMeter, nil
+}
+
+func (matches invoiceMeterFeatures) breakdownFeatureID() string {
+	// Preserve the last match from the existing newest-first breakdown query.
+	return matches[len(matches)-1].ID
+}
+
+func (matches invoiceMeterFeatures) reportingQuantity(quantity decimal.Decimal) string {
+	// An archived feature may own the usage even when only one published feature remains.
+	if len(matches) != 1 {
+		return ""
+	}
+	f := matches[0]
+	if f.Status != types.StatusPublished || f.ReportingUnit == nil {
+		return ""
+	}
+	value, err := f.ToReportingValue(quantity)
+	if err != nil {
+		return ""
+	}
+	label := f.ReportingUnit.UnitPlural
+	if value.Abs().Equal(decimal.NewFromInt(1)) {
+		label = f.ReportingUnit.UnitSingular
+	}
+	return value.String() + " " + label
 }
 
 // recalculateInvoiceTotals recalculates invoice subtotal, total, amount_due and amount_remaining
