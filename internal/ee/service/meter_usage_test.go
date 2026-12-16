@@ -5620,12 +5620,15 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 		filtered   bool
 		stale      bool
 		historical bool
+		archived   bool
 	}{
 		{name: "filtered export ignores stale parent ID", filtered: true, stale: true},
 		{name: "unfiltered export ignores stale parent ID", stale: true},
 		{name: "unfiltered export rejects child ID change during read"},
 		{name: "filtered child acquired previous owner ID after usage", filtered: true, historical: true},
 		{name: "unfiltered child acquired previous owner ID after usage", historical: true},
+		{name: "filtered archived child no longer owns external ID", archived: true, filtered: true},
+		{name: "unfiltered archived child no longer owns external ID", archived: true},
 	} {
 		s.Run(tc.name, func() {
 			req := &dto.ExportRequest{
@@ -5640,14 +5643,27 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 			if tc.historical {
 				child.UpdatedAt = januaryNoon(8)
 			}
+			if tc.archived {
+				child.Status = types.StatusArchived
+			}
 			s.Require().NoError(stores.CustomerRepo.Update(ctx, &child))
+			if tc.archived {
+				successor := child
+				successor.ID = "successor"
+				successor.Status = types.StatusPublished
+				s.Require().NoError(stores.CustomerRepo.Create(ctx, &successor))
+				s.T().Cleanup(func() { s.NoError(stores.CustomerRepo.Delete(ctx, &successor)) })
+			}
 			repo := changingExportCustomers{Repository: stores.CustomerRepo}
 			if tc.filtered {
 				req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{fx.parentCust.ID, fx.childCust.ID}}}
 			}
+			if tc.filtered && tc.archived {
+				req.SourceConfig.CustomerFilter.Filters = []*types.FilterCondition{}
+			}
 			if tc.stale {
 				repo.staleParentID = fx.parentCust.ID
-			} else if !tc.historical {
+			} else if !tc.historical && !tc.archived {
 				moved := *fx.childCust
 				moved.ExternalID = "new-child"
 				repo.movedChild = &moved
