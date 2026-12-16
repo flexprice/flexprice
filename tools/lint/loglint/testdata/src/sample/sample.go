@@ -51,6 +51,13 @@ func warnUsage(log *Logger, ctx context.Context) {
 	log.Warn(ctx, "balances differ", "wallet_id", "w") //loglint:warn-ok prod logs at warn; this diff must stay visible
 	log.Warn(ctx, "next call", "wallet_id", "w")       // want `LL003`
 
+	log.Warn(
+		ctx,
+		"multiline closing line",
+		"wallet_id", "w",
+	) //loglint:warn-ok prod logs at warn; multi-line closing line counts
+	log.Warn(ctx, "after multiline", "wallet_id", "w") // want `LL003`
+
 	//loglint:warn-ok a directive on the line above does not count
 	log.Warn(ctx, "below a directive", "wallet_id", "w") // want `LL003`
 
