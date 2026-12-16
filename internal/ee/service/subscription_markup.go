@@ -68,7 +68,7 @@ func buildMarkupPriceRequest(p *dto.PriceResponse, percent decimal.Decimal, subI
 	}
 
 	req.OverriddenPriceID = p.ID
-	req.OverrideType = types.PriceOverrideTypeMarkup
+	req.OverrideSource = types.PriceOverrideSourceMarkup
 	req.GroupID = p.GroupID
 	req.StartDate = p.StartDate
 	return req, nil

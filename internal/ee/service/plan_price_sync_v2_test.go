@@ -234,7 +234,7 @@ func (s *PlanPriceSyncV2Suite) TestSync_ReplacesMarkupCopies() {
 		p.ID, p.EntityType, p.EntityID = id, types.PRICE_ENTITY_TYPE_SUBSCRIPTION, subID
 		p.ParentPriceID, p.OverriddenPriceID, p.EndDate = "price_v1", source, nil
 		if source != "" {
-			p.OverrideType = types.PriceOverrideTypeMarkup
+			p.OverrideSource = types.PriceOverrideSourceMarkup
 		}
 		s.Require().NoError(prices.Create(ctx, &p))
 	}

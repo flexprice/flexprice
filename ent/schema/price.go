@@ -264,7 +264,7 @@ func (Price) Fields() []ent.Field {
 
 		// The exact plan or add-on price version this subscription price's amounts were computed from.
 		// parent_price_id is the charge (its first version); this is the version. Set exactly when
-		// override_type is set: price sync ends the line item of a version that ended, sees that a new
+		// override_source is set: price sync ends the line item of a version that ended, sees that a new
 		// version already has its copy, and a markup change rebuilds the rate from this version.
 		field.String("overridden_price_id").
 			SchemaType(map[string]string{
@@ -275,11 +275,11 @@ func (Price) Fields() []ent.Field {
 
 		// How the amounts were computed from overridden_price_id. Null on plan and add-on prices and on
 		// subscription prices set by hand.
-		field.String("override_type").
+		field.String("override_source").
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
 			}).
-			GoType(types.PriceOverrideType("")).
+			GoType(types.PriceOverrideSource("")).
 			Optional().
 			Nillable(),
 

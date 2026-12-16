@@ -711,24 +711,24 @@ func (f *PriceFilter) IsUnlimited() bool {
 	return f.QueryFilter.IsUnlimited()
 }
 
-// PriceOverrideType says how a subscription price whose amounts are computed from another price was built.
+// PriceOverrideSource says how a subscription price whose amounts are computed from another price was built.
 // A price with no override type is a plan or add-on price, or a subscription price set by hand.
-type PriceOverrideType string
+type PriceOverrideSource string
 
 const (
-	// PriceOverrideTypeMarkup is a copy of a plan or add-on price with every amount raised by the
+	// PriceOverrideSourceMarkup is a copy of a plan or add-on price with every amount raised by the
 	// subscription's markup_percent.
-	PriceOverrideTypeMarkup PriceOverrideType = "MARKUP"
+	PriceOverrideSourceMarkup PriceOverrideSource = "MARKUP"
 )
 
-func (t PriceOverrideType) Validate() error {
-	allowed := []PriceOverrideType{PriceOverrideTypeMarkup}
+func (t PriceOverrideSource) Validate() error {
+	allowed := []PriceOverrideSource{PriceOverrideSourceMarkup}
 	if t != "" && !lo.Contains(allowed, t) {
-		return ierr.NewError("invalid price override type").
-			WithHint("Invalid price override type").
+		return ierr.NewError("invalid price override source").
+			WithHint("Invalid price override source").
 			WithReportableDetails(map[string]any{
-				"override_type": t,
-				"allowed":       allowed,
+				"override_source": t,
+				"allowed":         allowed,
 			}).
 			Mark(ierr.ErrValidation)
 	}

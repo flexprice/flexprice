@@ -94,8 +94,8 @@ const (
 	FieldParentPriceID = "parent_price_id"
 	// FieldOverriddenPriceID holds the string denoting the overridden_price_id field in the database.
 	FieldOverriddenPriceID = "overridden_price_id"
-	// FieldOverrideType holds the string denoting the override_type field in the database.
-	FieldOverrideType = "override_type"
+	// FieldOverrideSource holds the string denoting the override_source field in the database.
+	FieldOverrideSource = "override_source"
 	// FieldStartDate holds the string denoting the start_date field in the database.
 	FieldStartDate = "start_date"
 	// FieldEndDate holds the string denoting the end_date field in the database.
@@ -170,7 +170,7 @@ var Columns = []string{
 	FieldEntityID,
 	FieldParentPriceID,
 	FieldOverriddenPriceID,
-	FieldOverrideType,
+	FieldOverrideSource,
 	FieldStartDate,
 	FieldEndDate,
 	FieldGroupID,
@@ -419,9 +419,9 @@ func ByOverriddenPriceID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldOverriddenPriceID, opts...).ToFunc()
 }
 
-// ByOverrideType orders the results by the override_type field.
-func ByOverrideType(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldOverrideType, opts...).ToFunc()
+// ByOverrideSource orders the results by the override_source field.
+func ByOverrideSource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOverrideSource, opts...).ToFunc()
 }
 
 // ByStartDate orders the results by the start_date field.

@@ -137,12 +137,12 @@ type Price struct {
 	ParentPriceID string `db:"parent_price_id" json:"parent_price_id,omitempty"`
 
 	// OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
-	// from. Set only when override_type is set.
+	// from. Set only when override_source is set.
 	OverriddenPriceID string `db:"overridden_price_id" json:"overridden_price_id,omitempty"`
 
-	// OverrideType is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on
+	// OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on
 	// price plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.
-	OverrideType types.PriceOverrideType `db:"override_type" json:"override_type,omitempty"`
+	OverrideSource types.PriceOverrideSource `db:"override_source" json:"override_source,omitempty"`
 
 	// GroupID references the group this price belongs to
 	GroupID string `db:"group_id" json:"group_id,omitempty"`
@@ -217,7 +217,7 @@ func (p *Price) CopyWith(ctx context.Context, overrides *PriceCloneOverrides) *P
 		out.ParentPriceID = "" // clear so cloned prices do not retain source lineage
 	}
 	out.OverriddenPriceID = ""
-	out.OverrideType = ""
+	out.OverrideSource = ""
 	if overrides.GroupID != nil {
 		out.GroupID = lo.FromPtr(overrides.GroupID)
 	}
@@ -574,7 +574,7 @@ func FromEnt(e *ent.Price) *Price {
 		EntityID:               e.EntityID,
 		ParentPriceID:          lo.FromPtr(e.ParentPriceID),
 		OverriddenPriceID:      lo.FromPtr(e.OverriddenPriceID),
-		OverrideType:           lo.FromPtr(e.OverrideType),
+		OverrideSource:         lo.FromPtr(e.OverrideSource),
 		GroupID:                lo.FromPtr(e.GroupID),
 		ProductID:              lo.FromPtr(e.ProductID),
 		StartDate:              e.StartDate,
@@ -776,7 +776,7 @@ func (p *Price) HasParentPrice() bool {
 
 // IsMarkedUp reports whether this is a subscription's marked-up price, which price sync replaces.
 func (p *Price) IsMarkedUp() bool {
-	return p.OverrideType == types.PriceOverrideTypeMarkup
+	return p.OverrideSource == types.PriceOverrideSourceMarkup
 }
 
 // GetRootPriceID returns the root price ID for this price
