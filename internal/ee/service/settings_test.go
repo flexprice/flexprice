@@ -218,6 +218,11 @@ func partialUpdateCases() []partialUpdateCase {
 			want:     map[string]string{"enabled": "true"},
 		},
 		{
+			key:      types.SettingKeyARRConfig,
+			requests: []map[string]interface{}{{"enabled": true}},
+			want:     map[string]string{"enabled": "true"},
+		},
+		{
 			key:      types.SettingKeyEmailNotificationConfig,
 			requests: []map[string]interface{}{{"attach_invoice_pdf": false}},
 			want: map[string]string{
@@ -344,6 +349,10 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 		{name: "transactions default off, no override", flag: types.FeatureFlagTransactions, wantEnabled: false},
 		{name: "transactions default on, no override", flag: types.FeatureFlagTransactions, defaultOn: true, wantEnabled: true},
 		{name: "transactions default on, override off", flag: types.FeatureFlagTransactions, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "arr default off, no override", flag: types.FeatureFlagARR, wantEnabled: false},
+		{name: "arr default on, no override", flag: types.FeatureFlagARR, defaultOn: true, wantEnabled: true},
+		{name: "arr default on, override off", flag: types.FeatureFlagARR, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "arr default off, override on", flag: types.FeatureFlagARR, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
 	}
 	for i, tc := range tests {
 		s.Run(tc.name, func() {
@@ -395,6 +404,7 @@ func (s *SettingsServiceSuite) TestFeatureConfigs_ListsEveryFeatureForTheEnviron
 		string(types.FeatureFlagDunning):      types.FeatureConfig{Enabled: false},
 		string(types.FeatureFlagRevRec):       types.FeatureConfig{Enabled: true},
 		string(types.FeatureFlagTransactions): types.FeatureConfig{Enabled: false},
+		string(types.FeatureFlagARR):          types.FeatureConfig{Enabled: false},
 	}, resp.Value)
 }
 
@@ -449,6 +459,12 @@ func (s *SettingsServiceSuite) storeSetting(ctx context.Context, key types.Setti
 
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {
 	_, err := s.update(s.service, s.GetContext(), types.SettingKeyInvoiceConfig, nil)
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+}
+
+func (s *SettingsServiceSuite) TestARRConfig_InvalidValueRejected() {
+	_, err := s.update(s.service, s.GetContext(), types.SettingKeyARRConfig, map[string]interface{}{"enabled": "yes"})
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }

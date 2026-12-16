@@ -46,6 +46,7 @@ const (
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
 	SettingKeyTransactionsConfig          SettingKey = "transactions_config"
+	SettingKeyARRConfig                   SettingKey = "arr_config"
 	SettingKeyFeatureConfigs              SettingKey = "feature_configs"
 	SettingKeyBrandingConfig              SettingKey = "branding_config"
 )
@@ -86,6 +87,7 @@ func (s *SettingKey) Validate() error {
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
 		SettingKeyTransactionsConfig,
+		SettingKeyARRConfig,
 		SettingKeyFeatureConfigs,
 		SettingKeyBrandingConfig,
 	}
@@ -1049,6 +1051,11 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Transactions (payments and reconciliation)",
 		},
+		SettingKeyARRConfig: {
+			Key:          SettingKeyARRConfig,
+			DefaultValue: map[string]interface{}{"enabled": false},
+			Description:  "Enable ARR Waterfall analytics",
+		},
 		SettingKeyBrandingConfig: {
 			Key:          SettingKeyBrandingConfig,
 			DefaultValue: map[string]interface{}{},
@@ -1270,6 +1277,13 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
+	case SettingKeyARRConfig:
+		cfg, err := utils.ToStruct[FeatureConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
 	case SettingKeyBrandingConfig:
 		cfg, err := utils.ToStruct[BrandingConfig](value)
 		if err != nil {
@@ -1465,6 +1479,7 @@ const (
 	FeatureFlagDunning      FeatureFlag = "dunning"
 	FeatureFlagRevRec       FeatureFlag = "revrec"
 	FeatureFlagTransactions FeatureFlag = "transactions"
+	FeatureFlagARR          FeatureFlag = "arr"
 )
 
 func AllFeatureFlags() []FeatureFlag {
@@ -1472,6 +1487,7 @@ func AllFeatureFlags() []FeatureFlag {
 		FeatureFlagDunning,
 		FeatureFlagRevRec,
 		FeatureFlagTransactions,
+		FeatureFlagARR,
 	}
 }
 
@@ -1479,6 +1495,7 @@ var featureFlagSettings = map[FeatureFlag]SettingKey{
 	FeatureFlagDunning:      SettingKeyCollectionsConfig,
 	FeatureFlagRevRec:       SettingKeyRevenueRecognitionConfig,
 	FeatureFlagTransactions: SettingKeyTransactionsConfig,
+	FeatureFlagARR:          SettingKeyARRConfig,
 }
 
 func (f FeatureFlag) SettingKey() SettingKey {
@@ -1496,6 +1513,10 @@ func FeatureFlagForSetting(key SettingKey) (FeatureFlag, bool) {
 
 type FeatureConfig struct {
 	Enabled bool `json:"enabled" mapstructure:"enabled"`
+}
+
+func (c FeatureConfig) Validate() error {
+	return nil
 }
 
 func (f FeatureFlag) Validate() error {
