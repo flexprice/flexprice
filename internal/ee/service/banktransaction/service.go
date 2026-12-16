@@ -62,6 +62,22 @@ func NewBankTransactionService(
 	return &bankTransactionService{ServiceParams: params, customers: customers, invoices: invoices, parser: &statementParser{}}
 }
 
+// requireCashApplicationEnabled refuses Cash application requests in an environment where its transactions feature is
+// off: the environment's own setting wins, else the global default.
+func requireCashApplicationEnabled(ctx context.Context, params service.ServiceParams) error {
+	enabled, err := service.NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagTransactions)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return ierr.NewError("cash application is not enabled").
+			WithHint("Cash application is not enabled for this environment. Ask an administrator to turn it on in Settings.").
+			WithReportableDetails(map[string]any{"feature": types.FeatureFlagTransactions}).
+			Mark(ierr.ErrPermissionDenied)
+	}
+	return nil
+}
+
 func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 string) error {
 	// The lines are listed once and classified in batches, so a line that stays unclassified is not listed again.
 	lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
@@ -95,6 +111,9 @@ func (s *bankTransactionService) startClassification(ctx context.Context, fileSH
 }
 
 func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	var out *bankline.BankTransaction
 	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)
@@ -122,6 +141,9 @@ func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) 
 }
 
 func (s *bankTransactionService) Reopen(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	var out *bankline.BankTransaction
 	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)
