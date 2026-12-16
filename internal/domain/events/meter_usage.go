@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
@@ -26,28 +25,19 @@ type MeterUsage struct {
 	UniqueHash string `json:"unique_hash" ch:"unique_hash"`
 }
 
+// MeterUsageQueryParams defines filters for querying the meter_usage table
 // TimeRange is a half-open [Start, End) window.
 type TimeRange struct {
 	Start time.Time
 	End   time.Time
 }
 
-// InheritedUsageWindow limits child usage to the time it belonged to the parent.
-type InheritedUsageWindow struct {
-	TimeRange
-	Customers           []customer.Ref
-	ExportRefs          map[customer.Ref]struct{} `json:"-"`
-	ExternalCustomerIDs []string
-}
-
-// MeterUsageQueryParams defines filters for querying the meter_usage table.
 type MeterUsageQueryParams struct {
 	TenantID           string
 	EnvironmentID      string
 	ExternalCustomerID string
 	// ExternalCustomerIDs supports multi-customer queries (e.g. inherited subscriptions)
 	ExternalCustomerIDs []string
-	InheritedWindows    []InheritedUsageWindow
 	MeterID             string
 	MeterIDs            []string
 	// IDs restricts the query to these event ids. Empty means no id filter.
@@ -119,13 +109,6 @@ type MeterUsageDetailedAnalyticsParams struct {
 	// Expand mirrors dto.GetUsageAnalyticsRequest.Expand. Allowed values:
 	// "price", "meter", "feature", "subscription_line_item", "plan", "addon", "source", "instalments".
 	Expand []string
-	// ExportCommitmentOnly marks customers absent from both event and line-item discovery.
-	ExportCommitmentOnly bool
-	// ExportRefs records customer versions used by pricing for the final writer check.
-	ExportRefs            map[customer.Ref]struct{} `json:"-"`
-	ExportCommitmentOwner *customer.Ref
-	// ExportCustomers holds the saved customer selection by internal ID. Nil means unfiltered.
-	ExportCustomers map[string]customer.Ref
 	// IncludeChildren mirrors dto.GetUsageAnalyticsRequest.IncludeChildren.
 	IncludeChildren bool
 	// BreakdownBucket mirrors dto.GetUsageAnalyticsRequest.BreakdownBucket: when

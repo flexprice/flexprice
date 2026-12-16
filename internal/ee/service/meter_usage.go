@@ -55,7 +55,9 @@ type MeterUsageService interface {
 	// whether or not those meters are on a subscription. Usage only; callers apply prices.
 	GetUnpricedMeterAnalytics(ctx context.Context, params *events.MeterUsageDetailedAnalyticsParams) (*dto.GetUsageAnalyticsResponse, error)
 
-	// GetDetailedUsageAnalytics resolves the DTO request's tenant and environment from ctx.
+	// GetDetailedUsageAnalytics adapts GetDetailedAnalytics to the dto-based
+	// request shape used by callers that need to be signal-agnostic (e.g. the
+	// usage-analytics CSV exporter). It resolves tenant/environment from ctx.
 	GetDetailedUsageAnalytics(ctx context.Context, req *dto.GetUsageAnalyticsRequest) (*dto.GetUsageAnalyticsResponse, error)
 
 	// GetSubscriptionMeterUsage is the centralized meter-usage query function.
@@ -254,8 +256,6 @@ type LineItemMeterUsage struct {
 // SubscriptionMeterUsage holds all meter usage for a single subscription,
 // including the resolved lookup maps needed by downstream consumers.
 type SubscriptionMeterUsage struct {
-	runningReadEnds     map[string]time.Time
-	inheritedWindows    []events.InheritedUsageWindow
 	Subscription        *subscription.Subscription
 	ExternalCustomerIDs []string
 	LineItemUsages      []*LineItemMeterUsage
@@ -328,6 +328,9 @@ type lineItemWithMeter struct {
 	MeterID string
 }
 
+// GetDetailedUsageAnalytics adapts GetDetailedAnalytics to the dto-based
+// request shape used by callers that need to be signal-agnostic (e.g. the
+// usage-analytics CSV exporter).
 func (s *meterUsageService) GetDetailedUsageAnalytics(ctx context.Context, req *dto.GetUsageAnalyticsRequest) (*dto.GetUsageAnalyticsResponse, error) {
 	return s.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
 		TenantID:             types.GetTenantID(ctx),
@@ -3330,7 +3333,7 @@ func (s *meterUsageService) calculateLineItemTotals(
 		unfilteredParams := *params
 		unfilteredParams.PropertyFilters = nil
 		unfilteredParams.Sources = nil
-		fullCharges, _, err = s.fetchLineItemCharges(ctx, usage, selectedLines, &unfilteredParams, billingAnchor, end)
+		fullCharges, err = s.fetchLineItemCharges(ctx, usage, selectedLines, &unfilteredParams, billingAnchor, end)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -3416,7 +3419,7 @@ func (s *meterUsageService) collectLineItemCharges(
 		chargesByLine[lineID] = charge
 	}
 
-	fetchedCharges, _, err := s.fetchLineItemCharges(ctx, usage, linesToFetch, params, billingAnchor, end)
+	fetchedCharges, err := s.fetchLineItemCharges(ctx, usage, linesToFetch, params, billingAnchor, end)
 	if err != nil {
 		return nil, err
 	}
@@ -3425,7 +3428,6 @@ func (s *meterUsageService) collectLineItemCharges(
 }
 
 // fetchLineItemCharges batches reads with matching periods and billing aggregation settings.
-// The boolean records activity even when events sum to zero.
 // Separate analytics reads are eventually consistent while events are being ingested.
 func (s *meterUsageService) fetchLineItemCharges(
 	ctx context.Context,
@@ -3434,8 +3436,7 @@ func (s *meterUsageService) fetchLineItemCharges(
 	params *events.MeterUsageDetailedAnalyticsParams,
 	billingAnchor *time.Time,
 	end time.Time,
-) (map[string]*dto.SubscriptionUsageByMetersResponse, bool, error) {
-	var active bool
+) (map[string]*dto.SubscriptionUsageByMetersResponse, error) {
 	queryBatches := make(map[usageQueryGroup][]*subscription.SubscriptionLineItem)
 	for _, item := range lineItems {
 		lineMeter := usage.MeterMap[item.MeterID]
@@ -3454,14 +3455,10 @@ func (s *meterUsageService) fetchLineItemCharges(
 
 	chargesByLine := make(map[string]*dto.SubscriptionUsageByMetersResponse, len(lineItems))
 	for batchKey, batch := range queryBatches {
-		if err := validateInheritedOwnership(usage.inheritedWindows, batchKey.Start, batchKey.End); err != nil {
-			return nil, false, err
-		}
 		meterIDs := lo.Uniq(lo.Map(batch, func(item *subscription.SubscriptionLineItem, _ int) string { return item.MeterID }))
 		query := &events.MeterUsageQueryParams{
 			TenantID:            types.GetTenantID(ctx),
 			EnvironmentID:       types.GetEnvironmentID(ctx),
-			InheritedWindows:    usage.inheritedWindows,
 			ExternalCustomerIDs: usage.ExternalCustomerIDs,
 			MeterIDs:            meterIDs,
 			StartTime:           batchKey.Start,
@@ -3478,7 +3475,7 @@ func (s *meterUsageService) fetchLineItemCharges(
 		}
 		results, err := s.repo.GetUsageMultiMeter(ctx, query)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 
 		usageByMeter := lo.KeyBy(results, func(result *events.MeterUsageAggregationResult) string { return result.MeterID })
@@ -3487,7 +3484,6 @@ func (s *meterUsageService) fetchLineItemCharges(
 			if meterUsage == nil {
 				meterUsage = &events.MeterUsageAggregationResult{}
 			}
-			active = active || meterUsage.EventCount != 0 || !meterUsage.TotalValue.IsZero()
 			linePrice := usage.PriceMap[item.PriceID]
 			charge := &dto.SubscriptionUsageByMetersResponse{
 				SubscriptionLineItemID: item.ID,
@@ -3514,7 +3510,7 @@ func (s *meterUsageService) fetchLineItemCharges(
 			chargesByLine[item.ID] = charge
 		}
 	}
-	return chargesByLine, active, nil
+	return chargesByLine, nil
 }
 
 // maxCommitmentPeriods bounds the billing periods of a range a v2 commitment overlaps, each priced on its own.
@@ -3553,20 +3549,11 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		return nil, err
 	}
 
-	if params.ExportCommitmentOwner != nil && params.ExportCommitmentOnly {
-		usage.runningReadEnds = make(map[string]time.Time)
-	}
-
-	inherited, err := s.inheritedTrueUpWindows(ctx, usage, params, end, periods)
-	if err != nil {
-		return nil, err
-	}
-
 	breakdownsByPeriod := make([]map[string]*types.CommitmentInfo, len(periods))
 	windowsByPeriod := make([]map[string][]billedWindow, len(periods))
 	covered := map[string]bool{}
 	for i, period := range periods {
-		breakdowns, windows, err := s.periodCommitments(ctx, usage, inherited, selectedCharges, params, billingAnchor, period, end, now)
+		breakdowns, windows, err := s.periodCommitments(ctx, usage, selectedCharges, params, billingAnchor, period, end, now)
 		if err != nil {
 			return nil, err
 		}
@@ -3593,7 +3580,7 @@ func (s *meterUsageService) calculateLineItemCommitments(
 
 		periodParams := *params
 		periodParams.StartTime = period.Start
-		charges, _, err := s.fetchLineItemCharges(ctx, usage, uncovered, &periodParams, billingAnchor, period.End)
+		charges, err := s.fetchLineItemCharges(ctx, usage, uncovered, &periodParams, billingAnchor, period.End)
 		if err != nil {
 			return nil, err
 		}
@@ -3629,11 +3616,6 @@ func (s *meterUsageService) calculateLineItemCommitments(
 		}
 	}
 
-	if len(usage.runningReadEnds) > 0 {
-		if err := s.verifyRunningOwner(ctx, params.ExportCommitmentOwner, usage); err != nil {
-			return nil, err
-		}
-	}
 	return byLine, nil
 }
 
@@ -3648,32 +3630,6 @@ func (s *meterUsageService) applyRunningTotals(
 	for _, item := range usage.Subscription.LineItems {
 		charge := charges[item.ID]
 		if charge == nil || charge.BucketedUsageResult != nil || !keepsRunningAggregate(usage.MeterMap[item.MeterID]) {
-			continue
-		}
-
-		if usage.runningReadEnds != nil {
-			usage.runningReadEnds[item.MeterID] = maxTime(usage.runningReadEnds[item.MeterID], item.GetPeriodEnd(end))
-		}
-
-		if len(usage.inheritedWindows) > 0 {
-			if err := validateInheritedOwnership(usage.inheritedWindows, time.Time{}, item.GetPeriodEnd(end)); err != nil {
-				return err
-			}
-			// Parent totals span several customers, so there is no single-customer checkpoint to reuse.
-			result, err := s.repo.GetUsage(ctx, &events.MeterUsageQueryParams{
-				TenantID:            types.GetTenantID(ctx),
-				EnvironmentID:       types.GetEnvironmentID(ctx),
-				ExternalCustomerIDs: usage.ExternalCustomerIDs,
-				InheritedWindows:    usage.inheritedWindows,
-				MeterID:             item.MeterID,
-				AggregationType:     types.AggregationSum,
-				EndTime:             item.GetPeriodEnd(end),
-				UseFinal:            true,
-			})
-			if err != nil {
-				return err
-			}
-			charge.SetQuantityDecimal(result.TotalValue)
 			continue
 		}
 
@@ -3728,7 +3684,6 @@ func billingPeriodsIn(sub *subscription.Subscription, span types.Period, now tim
 func (s *meterUsageService) periodCommitments(
 	ctx context.Context,
 	usage *SubscriptionMeterUsage,
-	inherited []events.InheritedUsageWindow,
 	selectedCharges map[string]*dto.SubscriptionUsageByMetersResponse,
 	params *events.MeterUsageDetailedAnalyticsParams,
 	billingAnchor *time.Time,
@@ -3755,10 +3710,36 @@ func (s *meterUsageService) periodCommitments(
 		return nil, nil, nil
 	}
 
-	if err := s.preparePeriodCharges(ctx, loader, usage, inherited, selectedCharges, queried, params, billingAnchor, end); err != nil {
+	// The lines read include those a meter filter left out. A period holding the whole range reuses the queried usage,
+	// except a running meter's, which bills its total.
+	affecting := loader.LinesAffecting(queried)
+	wholeRange := period.Start.Equal(params.StartTime) && period.End.Equal(end)
+	var linesToRead []*subscription.SubscriptionLineItem
+	for _, item := range usage.Subscription.LineItems {
+		if !affecting[item.ID] || !item.GetPeriodStart(period.Start).Before(item.GetPeriodEnd(period.End)) {
+			continue
+		}
+
+		if wholeRange && queried[item.ID] && !keepsRunningAggregate(usage.MeterMap[item.MeterID]) {
+			commitmentCharges[item.ID] = []*dto.SubscriptionUsageByMetersResponse{selectedCharges[item.ID]}
+		} else if usage.PriceMap[item.PriceID] != nil && usage.MeterMap[item.MeterID] != nil {
+			linesToRead = append(linesToRead, item)
+		}
+	}
+
+	periodParams := *params
+	periodParams.StartTime = period.Start
+	readCharges, err := s.fetchLineItemCharges(ctx, usage, linesToRead, &periodParams, billingAnchor, period.End)
+	if err != nil {
 		return nil, nil, err
 	}
-	sharedMinimum := len(loader.inheritedWindows) > 0
+
+	if err := s.applyRunningTotals(ctx, usage, readCharges, period.End); err != nil {
+		return nil, nil, err
+	}
+	for lineID, charge := range readCharges {
+		commitmentCharges[lineID] = []*dto.SubscriptionUsageByMetersResponse{charge}
+	}
 
 	billing, err := loader.bill(ctx)
 	if err != nil {
@@ -3860,14 +3841,6 @@ func (s *meterUsageService) periodCommitments(
 			*c.quantity(breakdownByLine[lineID]) = c.quantity(breakdownByLine[lineID]).Sub(*c.quantity(&beyond))
 		}
 
-		if sharedMinimum {
-			// Child rows already carry their own usage charges.
-			info := breakdownByLine[lineID]
-			info.ComputedCommitmentUtilizedAmount = decimal.Zero
-			info.ComputedCommitmentUtilizedQuantity = decimal.Zero
-			info.ComputedOverageAmount = decimal.Zero
-			info.ComputedOverageQuantity = decimal.Zero
-		}
 		if windows := placer.windows(lineID); windows != nil {
 			windowsByLine[lineID] = windows
 		}

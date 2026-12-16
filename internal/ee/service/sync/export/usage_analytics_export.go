@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
-	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -24,7 +23,7 @@ import (
 
 // UsageAnalyticsGetter avoids an import cycle with the service package
 type UsageAnalyticsGetter interface {
-	GetDetailedAnalytics(ctx context.Context, req *events.MeterUsageDetailedAnalyticsParams) (*dto.GetUsageAnalyticsResponse, error)
+	GetDetailedUsageAnalytics(ctx context.Context, req *dto.GetUsageAnalyticsRequest) (*dto.GetUsageAnalyticsResponse, error)
 }
 
 // UsageAnalyticsExporter handles customer usage analytics export
@@ -143,14 +142,11 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			Mark(ierr.ErrInternal)
 	}
 
-	// Selection and analytics for committed customers must agree on the external ID.
-	writerCtx := types.WithForceWriter(ctx)
-	selection, err := e.resolveExportCustomers(writerCtx, request)
+	customers, err := e.resolveExportCustomers(ctx, request)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	customers := selection.customers
 	if len(customers) == 0 {
 		e.logger.Info(ctx, "no customers found for usage analytics export, uploading empty CSV with headers only",
 			"tenant_id", request.TenantID,
@@ -173,54 +169,24 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 
 	recordCount := 0
 	failedCount := 0
-	refs := make(map[customer.Ref]struct{})
-	var verifyScope bool
 	for _, c := range customers {
-		_, hasTrueUp := selection.commitmentCustomers[c.ID]
-		_, commitmentOnly := selection.commitmentOnly[c.ID]
-		verifyScope = verifyScope || hasTrueUp
-		var owner *customer.Ref
-		if hasTrueUp {
-			owner = &customer.Ref{ID: c.ID, ExternalID: c.ExternalID, UpdatedAt: c.UpdatedAt.UTC(), Status: c.Status}
-		}
-
-		analyticsCtx := ctx
-		if hasTrueUp || selection.refsByID != nil {
-			analyticsCtx = writerCtx
-		}
-		response, err := e.usageAnalyticsGetter.GetDetailedAnalytics(analyticsCtx, &events.MeterUsageDetailedAnalyticsParams{
-			TenantID:              types.GetTenantID(ctx),
-			EnvironmentID:         types.GetEnvironmentID(ctx),
-			ExportCommitmentOwner: owner,
-			ExportCommitmentOnly:  commitmentOnly,
-			ExportRefs:            refs,
-			ExportCustomers:       selection.refsByID,
-			ExternalCustomerID:    c.ExternalID,
-			CustomerID:            c.ID,
-			StartTime:             request.StartTime,
-			EndTime:               request.EndTime,
+		response, err := e.usageAnalyticsGetter.GetDetailedUsageAnalytics(ctx, &dto.GetUsageAnalyticsRequest{
+			ExternalCustomerID: c.ExternalID,
+			CustomerID:         c.ID,
+			StartTime:          request.StartTime,
+			EndTime:            request.EndTime,
 			// No "source": fanning by source applied the line item's
 			// commitment once per row, multi-counting the true-up.
 			GroupBy: []string{"feature_id"}, // TODO: remove feature_id from group by, we groupBy meter_id by default
 			// ForceApplyCommitment: true,
 		})
 		if err != nil {
-			if hasTrueUp {
-				// A partial file would silently drop a committed minimum.
-				return nil, 0, err
-			}
 			failedCount++
 			e.logger.Info(ctx, "failed to fetch usage analytics for customer, skipping",
 				"customer_id", c.ID,
 				"external_id", c.ExternalID,
 				"error", err)
 			continue
-		}
-
-		if selection.refsByID != nil && (hasTrueUp || len(response.Items) > 0) {
-			refs[selection.refsByID[c.ID]] = struct{}{}
-		} else if owner != nil {
-			refs[*owner] = struct{}{}
 		}
 
 		for _, item := range response.Items {
@@ -263,12 +229,6 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 		}
 	}
 
-	if verifyScope {
-		if err := verifyCustomerRefs(ctx, e.customerRepo, slices.Collect(maps.Keys(refs)), request.SourceConfig.GetCustomerFilter()); err != nil {
-			return nil, 0, err
-		}
-	}
-
 	csvWriter.Flush()
 	if err := csvWriter.Error(); err != nil {
 		return nil, 0, ierr.WithError(err).
@@ -299,38 +259,12 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	return csvBytes, recordCount, nil
 }
 
-// verifyCustomerRefs checks the writer after usage reads. An external ID can change
-// hands and return to its original owner, so the row version must also match.
-func verifyCustomerRefs(ctx context.Context, repo customer.Repository, refs []customer.Ref, filter *types.CustomerFilter) error {
-	ctx = types.WithForceWriter(ctx)
-	for batch := range slices.Chunk(refs, exportBatchSize) {
-		current, err := repo.ListRefsByFilter(ctx, idListFilter(filter, refIDs(batch)), exportBatchSize)
-		if err != nil {
-			return err
-		}
-		if !maps.Equal(lo.Keyify(batch), lo.Keyify(current)) {
-			return ierr.NewError("customer selection changed during usage export").
-				WithHint("A selected customer changed while reading usage. Retry the export.").
-				Mark(ierr.ErrInvalidOperation)
-		}
-	}
-	return nil
-}
-
-type usageExportSelection struct {
-	customers           []*customer.Customer
-	commitmentCustomers map[string]struct{}
-	commitmentOnly      map[string]struct{}
-	refsByID            map[string]customer.Ref
-}
-
 // resolveExportCustomers returns the union of customers that had events in the export window
 // and customers who may owe a line-item or first-class commitment true-up.
-func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, request *dto.ExportRequest) (*usageExportSelection, error) {
-	selection := &usageExportSelection{}
+func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, request *dto.ExportRequest) ([]*customer.Customer, error) {
 	refs, scoped, err := e.scope.resolve(ctx, request)
 	if err != nil || (scoped && len(refs) == 0) {
-		return selection, err
+		return nil, err
 	}
 
 	startTime, endTime := request.StartTime, request.EndTime
@@ -348,30 +282,23 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 	if err != nil {
 		return nil, err
 	}
-	selection.commitmentCustomers = lo.Keyify(commitmentCustomerIDs)
-	selection.commitmentOnly = lo.Keyify(lo.Without(commitmentCustomerIDs, lineItemCustomerIDs...))
 	trueUpCustomerIDs := lo.Union(lineItemCustomerIDs, commitmentCustomerIDs)
 
 	if scoped {
 		withEvents := lo.Keyify(externalCustomerIDs)
 		withTrueUp := lo.Keyify(trueUpCustomerIDs)
 		var ids []string
-		selection.refsByID = make(map[string]customer.Ref, len(refs))
 		for _, ref := range refs {
-			selection.refsByID[ref.ID] = ref
 			_, hasEvents := withEvents[ref.ExternalID]
-			if hasEvents {
-				delete(selection.commitmentOnly, ref.ID)
-			}
 			_, hasTrueUp := withTrueUp[ref.ID]
 			if hasEvents || hasTrueUp {
 				ids = append(ids, ref.ID)
 			}
 		}
-		if len(ids) > 0 {
-			selection.customers, err = e.customerRepo.ListAll(ctx, idListFilter(request.SourceConfig.GetCustomerFilter(), ids))
+		if len(ids) == 0 {
+			return nil, nil
 		}
-		return selection, err
+		return e.customerRepo.ListAll(ctx, idListFilter(request.SourceConfig.GetCustomerFilter(), ids))
 	}
 
 	// ListAll pages the result rows, but every ID in the predicate consumes a PostgreSQL parameter.
@@ -387,9 +314,6 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 	}
 
 	fetchedIDs := lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
-	for _, id := range fetchedIDs {
-		delete(selection.commitmentOnly, id)
-	}
 	remaining := lo.Without(trueUpCustomerIDs, fetchedIDs...)
 	for batch := range slices.Chunk(remaining, exportBatchSize) {
 		filter := types.NewCustomerFilter()
@@ -401,10 +325,9 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 		customers = append(customers, page...)
 	}
 
-	selection.customers = lo.UniqBy(customers, func(c *customer.Customer) string {
+	return lo.UniqBy(customers, func(c *customer.Customer) string {
 		return c.ID
-	})
-	return selection, nil
+	}), nil
 }
 
 // resolveHeaders returns the full CSV header row: static columns followed by one column per

@@ -148,14 +148,6 @@ func (qb *MeterUsageQueryBuilder) BuildWhereClause(params *events.MeterUsageQuer
 	if params.ExternalCustomerID != "" {
 		conditions = append(conditions, "external_customer_id = ?")
 		args = append(args, params.ExternalCustomerID)
-	} else if len(params.InheritedWindows) > 0 {
-		customers := []string{"external_customer_id IN ?"}
-		args = append(args, params.ExternalCustomerIDs)
-		for _, window := range params.InheritedWindows {
-			customers = append(customers, "(external_customer_id IN ? AND timestamp >= ? AND timestamp < ?)")
-			args = append(args, window.ExternalCustomerIDs, window.Start.UTC(), window.End.UTC())
-		}
-		conditions = append(conditions, "("+strings.Join(customers, " OR ")+")")
 	} else if len(params.ExternalCustomerIDs) > 0 {
 		placeholders := make([]string, len(params.ExternalCustomerIDs))
 		for i, id := range params.ExternalCustomerIDs {

@@ -9,11 +9,9 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
-	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
-	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -330,89 +328,21 @@ func (s boundedCustomerStore) ListAll(ctx context.Context, filter *types.Custome
 	return s.Repository.ListAll(ctx, filter)
 }
 
-func TestUsageAnalyticsExporter_CustomerBatches(t *testing.T) {
-	t.Run("unfiltered lookup includes customers beyond the first ID batch", func(t *testing.T) {
-		env := newUsageAnalyticsTestEnv(t)
-		env.exporter.customerRepo = boundedCustomerStore{Repository: env.customerStore, limit: exportBatchSize}
-		for i := range exportBatchSize {
-			id := fmt.Sprintf("customer-%d", i)
-			c := env.addCustomer(t, id, "ext-"+id, id, nil)
-			env.addCommitmentTrueUpLineItem(t, id)
-			env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
-		}
-		c := env.addCustomer(t, "v2", "ext-v2", "V2", nil)
-		env.addCommitment(t, &commitment.Commitment{
-			ID:               "cmt-v2",
-			CustomerID:       c.ID,
-			Binding:          true,
-			CollectionMethod: lo.ToPtr(types.CommitmentCollectionPerPeriod),
-			StartDate:        env.req.StartTime,
-			CommitmentStatus: types.CommitmentStatusActive,
-		})
+func TestUsageAnalyticsExporter_UnfilteredCustomersAcrossBatches(t *testing.T) {
+	env := newUsageAnalyticsTestEnv(t)
+	env.exporter.customerRepo = boundedCustomerStore{Repository: env.customerStore, limit: exportBatchSize}
+	for i := range exportBatchSize {
+		id := fmt.Sprintf("customer-%d", i)
+		c := env.addCustomer(t, id, "ext-"+id, id, nil)
+		env.addCommitmentTrueUpLineItem(t, id)
 		env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
-		_, n, err := env.exporter.PrepareData(env.ctx, env.req)
-		require.NoError(t, err)
-		require.Equal(t, exportBatchSize+1, n)
-	})
-}
-
-func TestUsageAnalyticsExporter_ChangedCustomerIdentity(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		restored   bool
-		unfiltered bool
-		unrelated  bool
-	}{
-		{name: "unfiltered commitment owner changes external ID", unfiltered: true},
-		{name: "unfiltered commitment owner regains external ID", unfiltered: true, restored: true},
-		{name: "filtered parent changes external ID"},
-		{name: "unrelated filtered customer does not block publication", unrelated: true},
-		{name: "filtered parent regains external ID before publication", restored: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			env := newUsageAnalyticsTestEnv(t)
-			parent := env.addCustomer(t, "parent", "ext-parent", "Parent", nil)
-			child := env.addCustomer(t, "child", "ext-child", "Child", nil)
-			changed := parent
-			if !tc.unfiltered {
-				if tc.unrelated {
-					changed = child
-				}
-				env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{parent.ID, child.ID}}}
-			}
-			env.addCommitment(t, &commitment.Commitment{
-				ID: "cmt-parent", CustomerID: parent.ID, Binding: true,
-				CollectionMethod: lo.ToPtr(types.CommitmentCollectionPerPeriod),
-				StartDate:        env.req.StartTime, CommitmentStatus: types.CommitmentStatusActive,
-			})
-			env.setAnalytics(parent.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
-			originalID := changed.ExternalID
-			env.analyticsGetter.beforeRead = func() {
-				changed.ExternalID = "replacement"
-				changed.UpdatedAt = env.now.Add(time.Second)
-				require.NoError(t, env.customerStore.Update(env.ctx, changed))
-				other := env.addCustomer(t, "other", originalID, "Excluded", nil)
-				if tc.restored {
-					other.ExternalID = "ext-other"
-					require.NoError(t, env.customerStore.Update(env.ctx, other))
-					changed.ExternalID = originalID
-					changed.UpdatedAt = env.now.Add(2 * time.Second)
-					require.NoError(t, env.customerStore.Update(env.ctx, changed))
-				}
-			}
-			data, count, err := env.exporter.PrepareData(env.ctx, env.req)
-			if tc.unrelated {
-				require.NoError(t, err)
-				require.Equal(t, 1, count)
-				_, rows := parseCSVOutput(t, data)
-				require.Equal(t, parent.ID, rows[0][1])
-				return
-			}
-			require.True(t, ierr.IsInvalidOperation(err), "got %v", err)
-			require.Nil(t, data)
-			require.Zero(t, count)
-		})
 	}
+	c := env.addCustomer(t, "v2", "ext-v2", "V2", nil)
+	env.addPerPeriodCommitment(t, c.ID)
+	env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
+	_, n, err := env.exporter.PrepareData(env.ctx, env.req)
+	require.NoError(t, err)
+	require.Equal(t, exportBatchSize+1, n)
 }
 
 func TestUsageAnalyticsExporter_CustomerScope(t *testing.T) {
@@ -435,14 +365,7 @@ func TestUsageAnalyticsExporter_CustomerScope(t *testing.T) {
 		env.exporter.customerRepo = boundedCustomerStore{Repository: env.customerStore, limit: 1}
 		for _, id := range []string{"idle", "other"} {
 			c := env.addCustomer(t, id, "ext-"+id, id, nil)
-			env.addCommitment(t, &commitment.Commitment{
-				ID:               "cmt-" + id,
-				CustomerID:       c.ID,
-				Binding:          true,
-				CollectionMethod: lo.ToPtr(types.CommitmentCollectionPerPeriod),
-				StartDate:        env.req.StartTime,
-				CommitmentStatus: types.CommitmentStatusActive,
-			})
+			env.addPerPeriodCommitment(t, c.ID)
 			env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
 		}
 		out, n, err := env.exporter.PrepareData(env.ctx, scoped(env, "idle"))

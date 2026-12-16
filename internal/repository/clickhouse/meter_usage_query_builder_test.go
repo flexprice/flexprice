@@ -3,7 +3,6 @@ package clickhouse
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/types"
@@ -97,24 +96,4 @@ func TestBuildDetailedGroupByColumns_RejectsUnknownEntry(t *testing.T) {
 		GroupBy: []string{"not_a_real_column"},
 	})
 	require.Error(t, err)
-}
-
-func TestBuildWhereClause_InheritedUsageStaysWithinTerm(t *testing.T) {
-	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	end := start.AddDate(0, 1, 0)
-	from, until := start.AddDate(0, 0, 1), end.AddDate(0, 0, -1)
-	where, args := NewMeterUsageQueryBuilder().BuildWhereClause(&events.MeterUsageQueryParams{
-		TenantID:            "tenant",
-		EnvironmentID:       "env",
-		ExternalCustomerIDs: []string{"parent"},
-		InheritedWindows: []events.InheritedUsageWindow{{
-			TimeRange:           events.TimeRange{Start: from, End: until},
-			ExternalCustomerIDs: []string{"a", "b"},
-		}},
-		MeterID:   "meter",
-		StartTime: start,
-		EndTime:   end,
-	})
-	require.Contains(t, where, "tenant_id = ? AND environment_id = ? AND (external_customer_id IN ? OR (external_customer_id IN ? AND timestamp >= ? AND timestamp < ?)) AND meter_id = ? AND timestamp >= ? AND timestamp < ?")
-	require.Equal(t, []any{"tenant", "env", []string{"parent"}, []string{"a", "b"}, from, until, "meter", start, end}, args)
 }

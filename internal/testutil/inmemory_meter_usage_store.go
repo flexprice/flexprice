@@ -103,12 +103,7 @@ func matchRecord(r *events.MeterUsage, p *events.MeterUsageQueryParams) bool {
 		return false
 	}
 	if len(p.ExternalCustomerIDs) > 0 && !containsString(p.ExternalCustomerIDs, r.ExternalCustomerID) {
-		inherited := lo.SomeBy(p.InheritedWindows, func(window events.InheritedUsageWindow) bool {
-			return !r.Timestamp.Before(window.Start) && r.Timestamp.Before(window.End) && containsString(window.ExternalCustomerIDs, r.ExternalCustomerID)
-		})
-		if !inherited {
-			return false
-		}
+		return false
 	}
 	if p.AggregationType == types.AggregationCountUnique && r.UniqueHash == "" {
 		return false

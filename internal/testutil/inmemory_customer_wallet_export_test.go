@@ -86,11 +86,11 @@ func TestInMemoryCustomerStore_ListRefsByFilter(t *testing.T) {
 
 	refs, err := store.ListRefsByFilter(ctx, nil, 0)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []customer.Ref{{ID: "c1", ExternalID: "ext-c1", Status: types.StatusPublished}, {ID: "c4", ExternalID: "ext-c4", Status: types.StatusPublished}}, refs)
+	require.ElementsMatch(t, []customer.Ref{{ID: "c1", ExternalID: "ext-c1"}, {ID: "c4", ExternalID: "ext-c4"}}, refs)
 
 	refs, err = store.ListRefsByFilter(ctx, archivedFilter(), 5)
 	require.NoError(t, err)
-	require.Equal(t, []customer.Ref{{ID: "c2", ExternalID: "ext-c2", Status: types.StatusArchived}}, refs)
+	require.Equal(t, []customer.Ref{{ID: "c2", ExternalID: "ext-c2"}}, refs)
 
 	refs, err = store.ListRefsByFilter(ctx, nil, 2)
 	require.NoError(t, err)

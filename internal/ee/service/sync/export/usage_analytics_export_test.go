@@ -22,9 +22,8 @@ import (
 
 // inMemoryUsageAnalyticsGetter is a test double for UsageAnalyticsGetter.
 type inMemoryUsageAnalyticsGetter struct {
-	beforeRead func()
-	responses  map[string]*dto.GetUsageAnalyticsResponse
-	requests   []*events.MeterUsageDetailedAnalyticsParams
+	responses map[string]*dto.GetUsageAnalyticsResponse
+	requests  []*dto.GetUsageAnalyticsRequest
 }
 
 func newInMemoryUsageAnalyticsGetter() *inMemoryUsageAnalyticsGetter {
@@ -35,10 +34,7 @@ func (m *inMemoryUsageAnalyticsGetter) set(externalCustomerID string, resp *dto.
 	m.responses[externalCustomerID] = resp
 }
 
-func (m *inMemoryUsageAnalyticsGetter) GetDetailedAnalytics(_ context.Context, req *events.MeterUsageDetailedAnalyticsParams) (*dto.GetUsageAnalyticsResponse, error) {
-	if m.beforeRead != nil {
-		m.beforeRead()
-	}
+func (m *inMemoryUsageAnalyticsGetter) GetDetailedUsageAnalytics(_ context.Context, req *dto.GetUsageAnalyticsRequest) (*dto.GetUsageAnalyticsResponse, error) {
 	m.requests = append(m.requests, req)
 	if resp, ok := m.responses[req.ExternalCustomerID]; ok {
 		return resp, nil
@@ -167,6 +163,20 @@ func (e *usageAnalyticsTestEnv) addCommitmentTrueUpLineItem(t *testing.T, custom
 	}
 }
 
+func (e *usageAnalyticsTestEnv) addPerPeriodCommitment(t *testing.T, customerID string) {
+	t.Helper()
+	method := types.CommitmentCollectionPerPeriod
+	e.addCommitment(t, &commitment.Commitment{
+		ID:               "cmt-" + customerID,
+		CustomerID:       customerID,
+		SubscriptionID:   "sub-" + customerID,
+		Binding:          true,
+		CollectionMethod: &method,
+		StartDate:        e.req.StartTime,
+		CommitmentStatus: types.CommitmentStatusActive,
+	})
+}
+
 func (e *usageAnalyticsTestEnv) addCommitment(t *testing.T, c *commitment.Commitment) {
 	t.Helper()
 	c.BaseModel = types.GetDefaultBaseModel(e.ctx)
@@ -238,16 +248,7 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 			name: "binding per-period commitment exports a true-up without events",
 			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
 				c := env.addCustomer(t, "cust-v2", "ext-v2", "Idle", nil)
-				method := types.CommitmentCollectionPerPeriod
-				env.addCommitment(t, &commitment.Commitment{
-					ID:               "cmt-1",
-					CustomerID:       c.ID,
-					SubscriptionID:   "sub-1",
-					Binding:          true,
-					CollectionMethod: &method,
-					StartDate:        env.req.StartTime,
-					CommitmentStatus: types.CommitmentStatusActive,
-				})
+				env.addPerPeriodCommitment(t, c.ID)
 				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{
 					{FeatureID: "gpu", TotalCost: decimal.NewFromInt(100), Currency: "USD"},
 				})
@@ -279,11 +280,12 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 			wantRows:  0,
 		},
 		{
-			name: "single customer single feature row",
+			name: "events and both commitment versions produce one customer row per feature",
 			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
 				c := env.addCustomer(t, "cust-2", "ext-2", "Acme Corp", nil)
 				env.addEvent(t, c.ExternalID, env.req.StartTime.Add(1*time.Minute))
 				env.addCommitmentTrueUpLineItem(t, c.ID)
+				env.addPerPeriodCommitment(t, c.ID)
 				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{
 					{
 						FeatureID:       "feat-1",
@@ -571,12 +573,12 @@ func TestUsageAnalyticsExporter_CommitmentWindow(t *testing.T) {
 			})
 
 			e.req.StartTime, e.req.EndTime = start, end
-			selection, err := e.exporter.resolveExportCustomers(e.ctx, e.req)
+			customers, err := e.exporter.resolveExportCustomers(e.ctx, e.req)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (len(selection.customers) > 0) != tc.want {
-				t.Errorf("got %d customers, want inclusion = %t", len(selection.customers), tc.want)
+			if (len(customers) > 0) != tc.want {
+				t.Errorf("got %d customers, want inclusion = %t", len(customers), tc.want)
 			}
 		})
 	}
