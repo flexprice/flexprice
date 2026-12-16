@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/commitment"
@@ -20,6 +22,7 @@ type CommitmentCreate struct {
 	config
 	mutation *CommitmentMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -121,6 +124,20 @@ func (_c *CommitmentCreate) SetSubscriptionID(v string) *CommitmentCreate {
 // SetCustomerID sets the "customer_id" field.
 func (_c *CommitmentCreate) SetCustomerID(v string) *CommitmentCreate {
 	_c.mutation.SetCustomerID(v)
+	return _c
+}
+
+// SetProductID sets the "product_id" field.
+func (_c *CommitmentCreate) SetProductID(v string) *CommitmentCreate {
+	_c.mutation.SetProductID(v)
+	return _c
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_c *CommitmentCreate) SetNillableProductID(v *string) *CommitmentCreate {
+	if v != nil {
+		_c.SetProductID(*v)
+	}
 	return _c
 }
 
@@ -623,6 +640,7 @@ func (_c *CommitmentCreate) createSpec() (*Commitment, *sqlgraph.CreateSpec) {
 		_node = &Commitment{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(commitment.Table, sqlgraph.NewFieldSpec(commitment.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -662,6 +680,10 @@ func (_c *CommitmentCreate) createSpec() (*Commitment, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CustomerID(); ok {
 		_spec.SetField(commitment.FieldCustomerID, field.TypeString, value)
 		_node.CustomerID = value
+	}
+	if value, ok := _c.mutation.ProductID(); ok {
+		_spec.SetField(commitment.FieldProductID, field.TypeString, value)
+		_node.ProductID = &value
 	}
 	if value, ok := _c.mutation.Name(); ok {
 		_spec.SetField(commitment.FieldName, field.TypeString, value)
@@ -766,11 +788,547 @@ func (_c *CommitmentCreate) createSpec() (*Commitment, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Commitment.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CommitmentUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CommitmentCreate) OnConflict(opts ...sql.ConflictOption) *CommitmentUpsertOne {
+	_c.conflict = opts
+	return &CommitmentUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Commitment.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CommitmentCreate) OnConflictColumns(columns ...string) *CommitmentUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CommitmentUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CommitmentUpsertOne is the builder for "upsert"-ing
+	//  one Commitment node.
+	CommitmentUpsertOne struct {
+		create *CommitmentCreate
+	}
+
+	// CommitmentUpsert is the "OnConflict" setter.
+	CommitmentUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CommitmentUpsert) SetStatus(v string) *CommitmentUpsert {
+	u.Set(commitment.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateStatus() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CommitmentUpsert) SetUpdatedAt(v time.Time) *CommitmentUpsert {
+	u.Set(commitment.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateUpdatedAt() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CommitmentUpsert) SetUpdatedBy(v string) *CommitmentUpsert {
+	u.Set(commitment.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateUpdatedBy() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CommitmentUpsert) ClearUpdatedBy() *CommitmentUpsert {
+	u.SetNull(commitment.FieldUpdatedBy)
+	return u
+}
+
+// SetProductID sets the "product_id" field.
+func (u *CommitmentUpsert) SetProductID(v string) *CommitmentUpsert {
+	u.Set(commitment.FieldProductID, v)
+	return u
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateProductID() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldProductID)
+	return u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *CommitmentUpsert) ClearProductID() *CommitmentUpsert {
+	u.SetNull(commitment.FieldProductID)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *CommitmentUpsert) SetName(v string) *CommitmentUpsert {
+	u.Set(commitment.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateName() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldName)
+	return u
+}
+
+// SetInvoiceLabel sets the "invoice_label" field.
+func (u *CommitmentUpsert) SetInvoiceLabel(v string) *CommitmentUpsert {
+	u.Set(commitment.FieldInvoiceLabel, v)
+	return u
+}
+
+// UpdateInvoiceLabel sets the "invoice_label" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateInvoiceLabel() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldInvoiceLabel)
+	return u
+}
+
+// SetInvoiceDescription sets the "invoice_description" field.
+func (u *CommitmentUpsert) SetInvoiceDescription(v string) *CommitmentUpsert {
+	u.Set(commitment.FieldInvoiceDescription, v)
+	return u
+}
+
+// UpdateInvoiceDescription sets the "invoice_description" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateInvoiceDescription() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldInvoiceDescription)
+	return u
+}
+
+// ClearInvoiceDescription clears the value of the "invoice_description" field.
+func (u *CommitmentUpsert) ClearInvoiceDescription() *CommitmentUpsert {
+	u.SetNull(commitment.FieldInvoiceDescription)
+	return u
+}
+
+// SetCommitmentStatus sets the "commitment_status" field.
+func (u *CommitmentUpsert) SetCommitmentStatus(v types.CommitmentStatus) *CommitmentUpsert {
+	u.Set(commitment.FieldCommitmentStatus, v)
+	return u
+}
+
+// UpdateCommitmentStatus sets the "commitment_status" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateCommitmentStatus() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldCommitmentStatus)
+	return u
+}
+
+// SetTerminatedAt sets the "terminated_at" field.
+func (u *CommitmentUpsert) SetTerminatedAt(v time.Time) *CommitmentUpsert {
+	u.Set(commitment.FieldTerminatedAt, v)
+	return u
+}
+
+// UpdateTerminatedAt sets the "terminated_at" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateTerminatedAt() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldTerminatedAt)
+	return u
+}
+
+// ClearTerminatedAt clears the value of the "terminated_at" field.
+func (u *CommitmentUpsert) ClearTerminatedAt() *CommitmentUpsert {
+	u.SetNull(commitment.FieldTerminatedAt)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CommitmentUpsert) SetMetadata(v types.Metadata) *CommitmentUpsert {
+	u.Set(commitment.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CommitmentUpsert) UpdateMetadata() *CommitmentUpsert {
+	u.SetExcluded(commitment.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CommitmentUpsert) ClearMetadata() *CommitmentUpsert {
+	u.SetNull(commitment.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Commitment.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(commitment.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CommitmentUpsertOne) UpdateNewValues() *CommitmentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(commitment.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(commitment.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(commitment.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(commitment.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(commitment.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.SubscriptionID(); exists {
+			s.SetIgnore(commitment.FieldSubscriptionID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(commitment.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.Currency(); exists {
+			s.SetIgnore(commitment.FieldCurrency)
+		}
+		if _, exists := u.create.mutation.ScopeEntityType(); exists {
+			s.SetIgnore(commitment.FieldScopeEntityType)
+		}
+		if _, exists := u.create.mutation.ScopeEntityID(); exists {
+			s.SetIgnore(commitment.FieldScopeEntityID)
+		}
+		if _, exists := u.create.mutation.GetType(); exists {
+			s.SetIgnore(commitment.FieldType)
+		}
+		if _, exists := u.create.mutation.Value(); exists {
+			s.SetIgnore(commitment.FieldValue)
+		}
+		if _, exists := u.create.mutation.CommittedPriceID(); exists {
+			s.SetIgnore(commitment.FieldCommittedPriceID)
+		}
+		if _, exists := u.create.mutation.OveragePriceID(); exists {
+			s.SetIgnore(commitment.FieldOveragePriceID)
+		}
+		if _, exists := u.create.mutation.Measurement(); exists {
+			s.SetIgnore(commitment.FieldMeasurement)
+		}
+		if _, exists := u.create.mutation.ActiveWindows(); exists {
+			s.SetIgnore(commitment.FieldActiveWindows)
+		}
+		if _, exists := u.create.mutation.Timezone(); exists {
+			s.SetIgnore(commitment.FieldTimezone)
+		}
+		if _, exists := u.create.mutation.Priority(); exists {
+			s.SetIgnore(commitment.FieldPriority)
+		}
+		if _, exists := u.create.mutation.Binding(); exists {
+			s.SetIgnore(commitment.FieldBinding)
+		}
+		if _, exists := u.create.mutation.CollectionMethod(); exists {
+			s.SetIgnore(commitment.FieldCollectionMethod)
+		}
+		if _, exists := u.create.mutation.TotalAmount(); exists {
+			s.SetIgnore(commitment.FieldTotalAmount)
+		}
+		if _, exists := u.create.mutation.InstalmentInvoicing(); exists {
+			s.SetIgnore(commitment.FieldInstalmentInvoicing)
+		}
+		if _, exists := u.create.mutation.StartDate(); exists {
+			s.SetIgnore(commitment.FieldStartDate)
+		}
+		if _, exists := u.create.mutation.EndDate(); exists {
+			s.SetIgnore(commitment.FieldEndDate)
+		}
+		if _, exists := u.create.mutation.OnEarlyTermination(); exists {
+			s.SetIgnore(commitment.FieldOnEarlyTermination)
+		}
+		if _, exists := u.create.mutation.IdempotencyKey(); exists {
+			s.SetIgnore(commitment.FieldIdempotencyKey)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Commitment.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CommitmentUpsertOne) Ignore() *CommitmentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CommitmentUpsertOne) DoNothing() *CommitmentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CommitmentCreate.OnConflict
+// documentation for more info.
+func (u *CommitmentUpsertOne) Update(set func(*CommitmentUpsert)) *CommitmentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CommitmentUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CommitmentUpsertOne) SetStatus(v string) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateStatus() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CommitmentUpsertOne) SetUpdatedAt(v time.Time) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateUpdatedAt() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CommitmentUpsertOne) SetUpdatedBy(v string) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateUpdatedBy() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CommitmentUpsertOne) ClearUpdatedBy() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *CommitmentUpsertOne) SetProductID(v string) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateProductID() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *CommitmentUpsertOne) ClearProductID() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearProductID()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *CommitmentUpsertOne) SetName(v string) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateName() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetInvoiceLabel sets the "invoice_label" field.
+func (u *CommitmentUpsertOne) SetInvoiceLabel(v string) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetInvoiceLabel(v)
+	})
+}
+
+// UpdateInvoiceLabel sets the "invoice_label" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateInvoiceLabel() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateInvoiceLabel()
+	})
+}
+
+// SetInvoiceDescription sets the "invoice_description" field.
+func (u *CommitmentUpsertOne) SetInvoiceDescription(v string) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetInvoiceDescription(v)
+	})
+}
+
+// UpdateInvoiceDescription sets the "invoice_description" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateInvoiceDescription() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateInvoiceDescription()
+	})
+}
+
+// ClearInvoiceDescription clears the value of the "invoice_description" field.
+func (u *CommitmentUpsertOne) ClearInvoiceDescription() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearInvoiceDescription()
+	})
+}
+
+// SetCommitmentStatus sets the "commitment_status" field.
+func (u *CommitmentUpsertOne) SetCommitmentStatus(v types.CommitmentStatus) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetCommitmentStatus(v)
+	})
+}
+
+// UpdateCommitmentStatus sets the "commitment_status" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateCommitmentStatus() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateCommitmentStatus()
+	})
+}
+
+// SetTerminatedAt sets the "terminated_at" field.
+func (u *CommitmentUpsertOne) SetTerminatedAt(v time.Time) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetTerminatedAt(v)
+	})
+}
+
+// UpdateTerminatedAt sets the "terminated_at" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateTerminatedAt() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateTerminatedAt()
+	})
+}
+
+// ClearTerminatedAt clears the value of the "terminated_at" field.
+func (u *CommitmentUpsertOne) ClearTerminatedAt() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearTerminatedAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CommitmentUpsertOne) SetMetadata(v types.Metadata) *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CommitmentUpsertOne) UpdateMetadata() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CommitmentUpsertOne) ClearMetadata() *CommitmentUpsertOne {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CommitmentUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CommitmentCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CommitmentUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CommitmentUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CommitmentUpsertOne.ID is not supported by MySQL driver. Use CommitmentUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CommitmentUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CommitmentCreateBulk is the builder for creating many Commitment entities in bulk.
 type CommitmentCreateBulk struct {
 	config
 	err      error
 	builders []*CommitmentCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Commitment entities in the database.
@@ -800,6 +1358,7 @@ func (_c *CommitmentCreateBulk) Save(ctx context.Context) ([]*Commitment, error)
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -846,6 +1405,370 @@ func (_c *CommitmentCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CommitmentCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Commitment.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CommitmentUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CommitmentCreateBulk) OnConflict(opts ...sql.ConflictOption) *CommitmentUpsertBulk {
+	_c.conflict = opts
+	return &CommitmentUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Commitment.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CommitmentCreateBulk) OnConflictColumns(columns ...string) *CommitmentUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CommitmentUpsertBulk{
+		create: _c,
+	}
+}
+
+// CommitmentUpsertBulk is the builder for "upsert"-ing
+// a bulk of Commitment nodes.
+type CommitmentUpsertBulk struct {
+	create *CommitmentCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Commitment.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(commitment.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CommitmentUpsertBulk) UpdateNewValues() *CommitmentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(commitment.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(commitment.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(commitment.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(commitment.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(commitment.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.SubscriptionID(); exists {
+				s.SetIgnore(commitment.FieldSubscriptionID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(commitment.FieldCustomerID)
+			}
+			if _, exists := b.mutation.Currency(); exists {
+				s.SetIgnore(commitment.FieldCurrency)
+			}
+			if _, exists := b.mutation.ScopeEntityType(); exists {
+				s.SetIgnore(commitment.FieldScopeEntityType)
+			}
+			if _, exists := b.mutation.ScopeEntityID(); exists {
+				s.SetIgnore(commitment.FieldScopeEntityID)
+			}
+			if _, exists := b.mutation.GetType(); exists {
+				s.SetIgnore(commitment.FieldType)
+			}
+			if _, exists := b.mutation.Value(); exists {
+				s.SetIgnore(commitment.FieldValue)
+			}
+			if _, exists := b.mutation.CommittedPriceID(); exists {
+				s.SetIgnore(commitment.FieldCommittedPriceID)
+			}
+			if _, exists := b.mutation.OveragePriceID(); exists {
+				s.SetIgnore(commitment.FieldOveragePriceID)
+			}
+			if _, exists := b.mutation.Measurement(); exists {
+				s.SetIgnore(commitment.FieldMeasurement)
+			}
+			if _, exists := b.mutation.ActiveWindows(); exists {
+				s.SetIgnore(commitment.FieldActiveWindows)
+			}
+			if _, exists := b.mutation.Timezone(); exists {
+				s.SetIgnore(commitment.FieldTimezone)
+			}
+			if _, exists := b.mutation.Priority(); exists {
+				s.SetIgnore(commitment.FieldPriority)
+			}
+			if _, exists := b.mutation.Binding(); exists {
+				s.SetIgnore(commitment.FieldBinding)
+			}
+			if _, exists := b.mutation.CollectionMethod(); exists {
+				s.SetIgnore(commitment.FieldCollectionMethod)
+			}
+			if _, exists := b.mutation.TotalAmount(); exists {
+				s.SetIgnore(commitment.FieldTotalAmount)
+			}
+			if _, exists := b.mutation.InstalmentInvoicing(); exists {
+				s.SetIgnore(commitment.FieldInstalmentInvoicing)
+			}
+			if _, exists := b.mutation.StartDate(); exists {
+				s.SetIgnore(commitment.FieldStartDate)
+			}
+			if _, exists := b.mutation.EndDate(); exists {
+				s.SetIgnore(commitment.FieldEndDate)
+			}
+			if _, exists := b.mutation.OnEarlyTermination(); exists {
+				s.SetIgnore(commitment.FieldOnEarlyTermination)
+			}
+			if _, exists := b.mutation.IdempotencyKey(); exists {
+				s.SetIgnore(commitment.FieldIdempotencyKey)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Commitment.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CommitmentUpsertBulk) Ignore() *CommitmentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CommitmentUpsertBulk) DoNothing() *CommitmentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CommitmentCreateBulk.OnConflict
+// documentation for more info.
+func (u *CommitmentUpsertBulk) Update(set func(*CommitmentUpsert)) *CommitmentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CommitmentUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CommitmentUpsertBulk) SetStatus(v string) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateStatus() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CommitmentUpsertBulk) SetUpdatedAt(v time.Time) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateUpdatedAt() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CommitmentUpsertBulk) SetUpdatedBy(v string) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateUpdatedBy() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CommitmentUpsertBulk) ClearUpdatedBy() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *CommitmentUpsertBulk) SetProductID(v string) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateProductID() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *CommitmentUpsertBulk) ClearProductID() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearProductID()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *CommitmentUpsertBulk) SetName(v string) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateName() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetInvoiceLabel sets the "invoice_label" field.
+func (u *CommitmentUpsertBulk) SetInvoiceLabel(v string) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetInvoiceLabel(v)
+	})
+}
+
+// UpdateInvoiceLabel sets the "invoice_label" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateInvoiceLabel() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateInvoiceLabel()
+	})
+}
+
+// SetInvoiceDescription sets the "invoice_description" field.
+func (u *CommitmentUpsertBulk) SetInvoiceDescription(v string) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetInvoiceDescription(v)
+	})
+}
+
+// UpdateInvoiceDescription sets the "invoice_description" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateInvoiceDescription() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateInvoiceDescription()
+	})
+}
+
+// ClearInvoiceDescription clears the value of the "invoice_description" field.
+func (u *CommitmentUpsertBulk) ClearInvoiceDescription() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearInvoiceDescription()
+	})
+}
+
+// SetCommitmentStatus sets the "commitment_status" field.
+func (u *CommitmentUpsertBulk) SetCommitmentStatus(v types.CommitmentStatus) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetCommitmentStatus(v)
+	})
+}
+
+// UpdateCommitmentStatus sets the "commitment_status" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateCommitmentStatus() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateCommitmentStatus()
+	})
+}
+
+// SetTerminatedAt sets the "terminated_at" field.
+func (u *CommitmentUpsertBulk) SetTerminatedAt(v time.Time) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetTerminatedAt(v)
+	})
+}
+
+// UpdateTerminatedAt sets the "terminated_at" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateTerminatedAt() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateTerminatedAt()
+	})
+}
+
+// ClearTerminatedAt clears the value of the "terminated_at" field.
+func (u *CommitmentUpsertBulk) ClearTerminatedAt() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearTerminatedAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CommitmentUpsertBulk) SetMetadata(v types.Metadata) *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CommitmentUpsertBulk) UpdateMetadata() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CommitmentUpsertBulk) ClearMetadata() *CommitmentUpsertBulk {
+	return u.Update(func(s *CommitmentUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CommitmentUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CommitmentCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CommitmentCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CommitmentUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

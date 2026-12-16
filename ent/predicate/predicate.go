@@ -27,6 +27,9 @@ type Alias func(*sql.Selector)
 // AnalyticsView is the predicate function for analyticsview builders.
 type AnalyticsView func(*sql.Selector)
 
+// ArrFact is the predicate function for arrfact builders.
+type ArrFact func(*sql.Selector)
+
 // Auth is the predicate function for auth builders.
 type Auth func(*sql.Selector)
 

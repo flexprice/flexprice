@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/secret"
@@ -18,6 +20,7 @@ type SecretCreate struct {
 	config
 	mutation *SecretMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -375,6 +378,7 @@ func (_c *SecretCreate) createSpec() (*Secret, *sqlgraph.CreateSpec) {
 		_node = &Secret{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(secret.Table, sqlgraph.NewFieldSpec(secret.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -458,11 +462,679 @@ func (_c *SecretCreate) createSpec() (*Secret, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Secret.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SecretUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SecretCreate) OnConflict(opts ...sql.ConflictOption) *SecretUpsertOne {
+	_c.conflict = opts
+	return &SecretUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Secret.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SecretCreate) OnConflictColumns(columns ...string) *SecretUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SecretUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// SecretUpsertOne is the builder for "upsert"-ing
+	//  one Secret node.
+	SecretUpsertOne struct {
+		create *SecretCreate
+	}
+
+	// SecretUpsert is the "OnConflict" setter.
+	SecretUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *SecretUpsert) SetStatus(v string) *SecretUpsert {
+	u.Set(secret.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateStatus() *SecretUpsert {
+	u.SetExcluded(secret.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SecretUpsert) SetUpdatedAt(v time.Time) *SecretUpsert {
+	u.Set(secret.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateUpdatedAt() *SecretUpsert {
+	u.SetExcluded(secret.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SecretUpsert) SetUpdatedBy(v string) *SecretUpsert {
+	u.Set(secret.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateUpdatedBy() *SecretUpsert {
+	u.SetExcluded(secret.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SecretUpsert) ClearUpdatedBy() *SecretUpsert {
+	u.SetNull(secret.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *SecretUpsert) SetName(v string) *SecretUpsert {
+	u.Set(secret.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateName() *SecretUpsert {
+	u.SetExcluded(secret.FieldName)
+	return u
+}
+
+// SetType sets the "type" field.
+func (u *SecretUpsert) SetType(v string) *SecretUpsert {
+	u.Set(secret.FieldType, v)
+	return u
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateType() *SecretUpsert {
+	u.SetExcluded(secret.FieldType)
+	return u
+}
+
+// SetProvider sets the "provider" field.
+func (u *SecretUpsert) SetProvider(v string) *SecretUpsert {
+	u.Set(secret.FieldProvider, v)
+	return u
+}
+
+// UpdateProvider sets the "provider" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateProvider() *SecretUpsert {
+	u.SetExcluded(secret.FieldProvider)
+	return u
+}
+
+// SetValue sets the "value" field.
+func (u *SecretUpsert) SetValue(v string) *SecretUpsert {
+	u.Set(secret.FieldValue, v)
+	return u
+}
+
+// UpdateValue sets the "value" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateValue() *SecretUpsert {
+	u.SetExcluded(secret.FieldValue)
+	return u
+}
+
+// ClearValue clears the value of the "value" field.
+func (u *SecretUpsert) ClearValue() *SecretUpsert {
+	u.SetNull(secret.FieldValue)
+	return u
+}
+
+// SetDisplayID sets the "display_id" field.
+func (u *SecretUpsert) SetDisplayID(v string) *SecretUpsert {
+	u.Set(secret.FieldDisplayID, v)
+	return u
+}
+
+// UpdateDisplayID sets the "display_id" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateDisplayID() *SecretUpsert {
+	u.SetExcluded(secret.FieldDisplayID)
+	return u
+}
+
+// ClearDisplayID clears the value of the "display_id" field.
+func (u *SecretUpsert) ClearDisplayID() *SecretUpsert {
+	u.SetNull(secret.FieldDisplayID)
+	return u
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *SecretUpsert) SetExpiresAt(v time.Time) *SecretUpsert {
+	u.Set(secret.FieldExpiresAt, v)
+	return u
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateExpiresAt() *SecretUpsert {
+	u.SetExcluded(secret.FieldExpiresAt)
+	return u
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *SecretUpsert) ClearExpiresAt() *SecretUpsert {
+	u.SetNull(secret.FieldExpiresAt)
+	return u
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (u *SecretUpsert) SetLastUsedAt(v time.Time) *SecretUpsert {
+	u.Set(secret.FieldLastUsedAt, v)
+	return u
+}
+
+// UpdateLastUsedAt sets the "last_used_at" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateLastUsedAt() *SecretUpsert {
+	u.SetExcluded(secret.FieldLastUsedAt)
+	return u
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (u *SecretUpsert) ClearLastUsedAt() *SecretUpsert {
+	u.SetNull(secret.FieldLastUsedAt)
+	return u
+}
+
+// SetProviderData sets the "provider_data" field.
+func (u *SecretUpsert) SetProviderData(v map[string]string) *SecretUpsert {
+	u.Set(secret.FieldProviderData, v)
+	return u
+}
+
+// UpdateProviderData sets the "provider_data" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateProviderData() *SecretUpsert {
+	u.SetExcluded(secret.FieldProviderData)
+	return u
+}
+
+// ClearProviderData clears the value of the "provider_data" field.
+func (u *SecretUpsert) ClearProviderData() *SecretUpsert {
+	u.SetNull(secret.FieldProviderData)
+	return u
+}
+
+// SetRoles sets the "roles" field.
+func (u *SecretUpsert) SetRoles(v []string) *SecretUpsert {
+	u.Set(secret.FieldRoles, v)
+	return u
+}
+
+// UpdateRoles sets the "roles" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateRoles() *SecretUpsert {
+	u.SetExcluded(secret.FieldRoles)
+	return u
+}
+
+// ClearRoles clears the value of the "roles" field.
+func (u *SecretUpsert) ClearRoles() *SecretUpsert {
+	u.SetNull(secret.FieldRoles)
+	return u
+}
+
+// SetUserType sets the "user_type" field.
+func (u *SecretUpsert) SetUserType(v string) *SecretUpsert {
+	u.Set(secret.FieldUserType, v)
+	return u
+}
+
+// UpdateUserType sets the "user_type" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateUserType() *SecretUpsert {
+	u.SetExcluded(secret.FieldUserType)
+	return u
+}
+
+// ClearUserType clears the value of the "user_type" field.
+func (u *SecretUpsert) ClearUserType() *SecretUpsert {
+	u.SetNull(secret.FieldUserType)
+	return u
+}
+
+// SetUserID sets the "user_id" field.
+func (u *SecretUpsert) SetUserID(v string) *SecretUpsert {
+	u.Set(secret.FieldUserID, v)
+	return u
+}
+
+// UpdateUserID sets the "user_id" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateUserID() *SecretUpsert {
+	u.SetExcluded(secret.FieldUserID)
+	return u
+}
+
+// ClearUserID clears the value of the "user_id" field.
+func (u *SecretUpsert) ClearUserID() *SecretUpsert {
+	u.SetNull(secret.FieldUserID)
+	return u
+}
+
+// SetAllowedCidrs sets the "allowed_cidrs" field.
+func (u *SecretUpsert) SetAllowedCidrs(v []string) *SecretUpsert {
+	u.Set(secret.FieldAllowedCidrs, v)
+	return u
+}
+
+// UpdateAllowedCidrs sets the "allowed_cidrs" field to the value that was provided on create.
+func (u *SecretUpsert) UpdateAllowedCidrs() *SecretUpsert {
+	u.SetExcluded(secret.FieldAllowedCidrs)
+	return u
+}
+
+// ClearAllowedCidrs clears the value of the "allowed_cidrs" field.
+func (u *SecretUpsert) ClearAllowedCidrs() *SecretUpsert {
+	u.SetNull(secret.FieldAllowedCidrs)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Secret.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(secret.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SecretUpsertOne) UpdateNewValues() *SecretUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(secret.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(secret.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(secret.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(secret.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(secret.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Secret.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *SecretUpsertOne) Ignore() *SecretUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SecretUpsertOne) DoNothing() *SecretUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SecretCreate.OnConflict
+// documentation for more info.
+func (u *SecretUpsertOne) Update(set func(*SecretUpsert)) *SecretUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SecretUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SecretUpsertOne) SetStatus(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateStatus() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SecretUpsertOne) SetUpdatedAt(v time.Time) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateUpdatedAt() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SecretUpsertOne) SetUpdatedBy(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateUpdatedBy() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SecretUpsertOne) ClearUpdatedBy() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *SecretUpsertOne) SetName(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateName() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetType sets the "type" field.
+func (u *SecretUpsertOne) SetType(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetType(v)
+	})
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateType() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateType()
+	})
+}
+
+// SetProvider sets the "provider" field.
+func (u *SecretUpsertOne) SetProvider(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetProvider(v)
+	})
+}
+
+// UpdateProvider sets the "provider" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateProvider() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateProvider()
+	})
+}
+
+// SetValue sets the "value" field.
+func (u *SecretUpsertOne) SetValue(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetValue(v)
+	})
+}
+
+// UpdateValue sets the "value" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateValue() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateValue()
+	})
+}
+
+// ClearValue clears the value of the "value" field.
+func (u *SecretUpsertOne) ClearValue() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearValue()
+	})
+}
+
+// SetDisplayID sets the "display_id" field.
+func (u *SecretUpsertOne) SetDisplayID(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetDisplayID(v)
+	})
+}
+
+// UpdateDisplayID sets the "display_id" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateDisplayID() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateDisplayID()
+	})
+}
+
+// ClearDisplayID clears the value of the "display_id" field.
+func (u *SecretUpsertOne) ClearDisplayID() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearDisplayID()
+	})
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *SecretUpsertOne) SetExpiresAt(v time.Time) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetExpiresAt(v)
+	})
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateExpiresAt() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateExpiresAt()
+	})
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *SecretUpsertOne) ClearExpiresAt() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearExpiresAt()
+	})
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (u *SecretUpsertOne) SetLastUsedAt(v time.Time) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetLastUsedAt(v)
+	})
+}
+
+// UpdateLastUsedAt sets the "last_used_at" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateLastUsedAt() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateLastUsedAt()
+	})
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (u *SecretUpsertOne) ClearLastUsedAt() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearLastUsedAt()
+	})
+}
+
+// SetProviderData sets the "provider_data" field.
+func (u *SecretUpsertOne) SetProviderData(v map[string]string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetProviderData(v)
+	})
+}
+
+// UpdateProviderData sets the "provider_data" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateProviderData() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateProviderData()
+	})
+}
+
+// ClearProviderData clears the value of the "provider_data" field.
+func (u *SecretUpsertOne) ClearProviderData() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearProviderData()
+	})
+}
+
+// SetRoles sets the "roles" field.
+func (u *SecretUpsertOne) SetRoles(v []string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetRoles(v)
+	})
+}
+
+// UpdateRoles sets the "roles" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateRoles() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateRoles()
+	})
+}
+
+// ClearRoles clears the value of the "roles" field.
+func (u *SecretUpsertOne) ClearRoles() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearRoles()
+	})
+}
+
+// SetUserType sets the "user_type" field.
+func (u *SecretUpsertOne) SetUserType(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetUserType(v)
+	})
+}
+
+// UpdateUserType sets the "user_type" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateUserType() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateUserType()
+	})
+}
+
+// ClearUserType clears the value of the "user_type" field.
+func (u *SecretUpsertOne) ClearUserType() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearUserType()
+	})
+}
+
+// SetUserID sets the "user_id" field.
+func (u *SecretUpsertOne) SetUserID(v string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetUserID(v)
+	})
+}
+
+// UpdateUserID sets the "user_id" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateUserID() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateUserID()
+	})
+}
+
+// ClearUserID clears the value of the "user_id" field.
+func (u *SecretUpsertOne) ClearUserID() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearUserID()
+	})
+}
+
+// SetAllowedCidrs sets the "allowed_cidrs" field.
+func (u *SecretUpsertOne) SetAllowedCidrs(v []string) *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetAllowedCidrs(v)
+	})
+}
+
+// UpdateAllowedCidrs sets the "allowed_cidrs" field to the value that was provided on create.
+func (u *SecretUpsertOne) UpdateAllowedCidrs() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateAllowedCidrs()
+	})
+}
+
+// ClearAllowedCidrs clears the value of the "allowed_cidrs" field.
+func (u *SecretUpsertOne) ClearAllowedCidrs() *SecretUpsertOne {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearAllowedCidrs()
+	})
+}
+
+// Exec executes the query.
+func (u *SecretUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SecretCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SecretUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *SecretUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: SecretUpsertOne.ID is not supported by MySQL driver. Use SecretUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *SecretUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // SecretCreateBulk is the builder for creating many Secret entities in bulk.
 type SecretCreateBulk struct {
 	config
 	err      error
 	builders []*SecretCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Secret entities in the database.
@@ -492,6 +1164,7 @@ func (_c *SecretCreateBulk) Save(ctx context.Context) ([]*Secret, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -538,6 +1211,412 @@ func (_c *SecretCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *SecretCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Secret.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SecretUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SecretCreateBulk) OnConflict(opts ...sql.ConflictOption) *SecretUpsertBulk {
+	_c.conflict = opts
+	return &SecretUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Secret.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SecretCreateBulk) OnConflictColumns(columns ...string) *SecretUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SecretUpsertBulk{
+		create: _c,
+	}
+}
+
+// SecretUpsertBulk is the builder for "upsert"-ing
+// a bulk of Secret nodes.
+type SecretUpsertBulk struct {
+	create *SecretCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Secret.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(secret.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SecretUpsertBulk) UpdateNewValues() *SecretUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(secret.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(secret.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(secret.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(secret.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(secret.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Secret.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *SecretUpsertBulk) Ignore() *SecretUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SecretUpsertBulk) DoNothing() *SecretUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SecretCreateBulk.OnConflict
+// documentation for more info.
+func (u *SecretUpsertBulk) Update(set func(*SecretUpsert)) *SecretUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SecretUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SecretUpsertBulk) SetStatus(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateStatus() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SecretUpsertBulk) SetUpdatedAt(v time.Time) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateUpdatedAt() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SecretUpsertBulk) SetUpdatedBy(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateUpdatedBy() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SecretUpsertBulk) ClearUpdatedBy() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *SecretUpsertBulk) SetName(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateName() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetType sets the "type" field.
+func (u *SecretUpsertBulk) SetType(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetType(v)
+	})
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateType() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateType()
+	})
+}
+
+// SetProvider sets the "provider" field.
+func (u *SecretUpsertBulk) SetProvider(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetProvider(v)
+	})
+}
+
+// UpdateProvider sets the "provider" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateProvider() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateProvider()
+	})
+}
+
+// SetValue sets the "value" field.
+func (u *SecretUpsertBulk) SetValue(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetValue(v)
+	})
+}
+
+// UpdateValue sets the "value" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateValue() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateValue()
+	})
+}
+
+// ClearValue clears the value of the "value" field.
+func (u *SecretUpsertBulk) ClearValue() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearValue()
+	})
+}
+
+// SetDisplayID sets the "display_id" field.
+func (u *SecretUpsertBulk) SetDisplayID(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetDisplayID(v)
+	})
+}
+
+// UpdateDisplayID sets the "display_id" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateDisplayID() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateDisplayID()
+	})
+}
+
+// ClearDisplayID clears the value of the "display_id" field.
+func (u *SecretUpsertBulk) ClearDisplayID() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearDisplayID()
+	})
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *SecretUpsertBulk) SetExpiresAt(v time.Time) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetExpiresAt(v)
+	})
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateExpiresAt() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateExpiresAt()
+	})
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *SecretUpsertBulk) ClearExpiresAt() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearExpiresAt()
+	})
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (u *SecretUpsertBulk) SetLastUsedAt(v time.Time) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetLastUsedAt(v)
+	})
+}
+
+// UpdateLastUsedAt sets the "last_used_at" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateLastUsedAt() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateLastUsedAt()
+	})
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (u *SecretUpsertBulk) ClearLastUsedAt() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearLastUsedAt()
+	})
+}
+
+// SetProviderData sets the "provider_data" field.
+func (u *SecretUpsertBulk) SetProviderData(v map[string]string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetProviderData(v)
+	})
+}
+
+// UpdateProviderData sets the "provider_data" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateProviderData() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateProviderData()
+	})
+}
+
+// ClearProviderData clears the value of the "provider_data" field.
+func (u *SecretUpsertBulk) ClearProviderData() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearProviderData()
+	})
+}
+
+// SetRoles sets the "roles" field.
+func (u *SecretUpsertBulk) SetRoles(v []string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetRoles(v)
+	})
+}
+
+// UpdateRoles sets the "roles" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateRoles() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateRoles()
+	})
+}
+
+// ClearRoles clears the value of the "roles" field.
+func (u *SecretUpsertBulk) ClearRoles() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearRoles()
+	})
+}
+
+// SetUserType sets the "user_type" field.
+func (u *SecretUpsertBulk) SetUserType(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetUserType(v)
+	})
+}
+
+// UpdateUserType sets the "user_type" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateUserType() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateUserType()
+	})
+}
+
+// ClearUserType clears the value of the "user_type" field.
+func (u *SecretUpsertBulk) ClearUserType() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearUserType()
+	})
+}
+
+// SetUserID sets the "user_id" field.
+func (u *SecretUpsertBulk) SetUserID(v string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetUserID(v)
+	})
+}
+
+// UpdateUserID sets the "user_id" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateUserID() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateUserID()
+	})
+}
+
+// ClearUserID clears the value of the "user_id" field.
+func (u *SecretUpsertBulk) ClearUserID() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearUserID()
+	})
+}
+
+// SetAllowedCidrs sets the "allowed_cidrs" field.
+func (u *SecretUpsertBulk) SetAllowedCidrs(v []string) *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.SetAllowedCidrs(v)
+	})
+}
+
+// UpdateAllowedCidrs sets the "allowed_cidrs" field to the value that was provided on create.
+func (u *SecretUpsertBulk) UpdateAllowedCidrs() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.UpdateAllowedCidrs()
+	})
+}
+
+// ClearAllowedCidrs clears the value of the "allowed_cidrs" field.
+func (u *SecretUpsertBulk) ClearAllowedCidrs() *SecretUpsertBulk {
+	return u.Update(func(s *SecretUpsert) {
+		s.ClearAllowedCidrs()
+	})
+}
+
+// Exec executes the query.
+func (u *SecretUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the SecretCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SecretCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SecretUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

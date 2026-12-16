@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/refund"
@@ -19,6 +21,7 @@ type RefundCreate struct {
 	config
 	mutation *RefundMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -554,6 +557,7 @@ func (_c *RefundCreate) createSpec() (*Refund, *sqlgraph.CreateSpec) {
 		_node = &Refund{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(refund.Table, sqlgraph.NewFieldSpec(refund.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -681,11 +685,830 @@ func (_c *RefundCreate) createSpec() (*Refund, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Refund.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.RefundUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *RefundCreate) OnConflict(opts ...sql.ConflictOption) *RefundUpsertOne {
+	_c.conflict = opts
+	return &RefundUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Refund.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *RefundCreate) OnConflictColumns(columns ...string) *RefundUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &RefundUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// RefundUpsertOne is the builder for "upsert"-ing
+	//  one Refund node.
+	RefundUpsertOne struct {
+		create *RefundCreate
+	}
+
+	// RefundUpsert is the "OnConflict" setter.
+	RefundUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *RefundUpsert) SetStatus(v string) *RefundUpsert {
+	u.Set(refund.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateStatus() *RefundUpsert {
+	u.SetExcluded(refund.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *RefundUpsert) SetUpdatedAt(v time.Time) *RefundUpsert {
+	u.Set(refund.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateUpdatedAt() *RefundUpsert {
+	u.SetExcluded(refund.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *RefundUpsert) SetUpdatedBy(v string) *RefundUpsert {
+	u.Set(refund.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateUpdatedBy() *RefundUpsert {
+	u.SetExcluded(refund.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *RefundUpsert) ClearUpdatedBy() *RefundUpsert {
+	u.SetNull(refund.FieldUpdatedBy)
+	return u
+}
+
+// SetGatewayRefundID sets the "gateway_refund_id" field.
+func (u *RefundUpsert) SetGatewayRefundID(v string) *RefundUpsert {
+	u.Set(refund.FieldGatewayRefundID, v)
+	return u
+}
+
+// UpdateGatewayRefundID sets the "gateway_refund_id" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateGatewayRefundID() *RefundUpsert {
+	u.SetExcluded(refund.FieldGatewayRefundID)
+	return u
+}
+
+// ClearGatewayRefundID clears the value of the "gateway_refund_id" field.
+func (u *RefundUpsert) ClearGatewayRefundID() *RefundUpsert {
+	u.SetNull(refund.FieldGatewayRefundID)
+	return u
+}
+
+// SetGatewayTrackingID sets the "gateway_tracking_id" field.
+func (u *RefundUpsert) SetGatewayTrackingID(v string) *RefundUpsert {
+	u.Set(refund.FieldGatewayTrackingID, v)
+	return u
+}
+
+// UpdateGatewayTrackingID sets the "gateway_tracking_id" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateGatewayTrackingID() *RefundUpsert {
+	u.SetExcluded(refund.FieldGatewayTrackingID)
+	return u
+}
+
+// ClearGatewayTrackingID clears the value of the "gateway_tracking_id" field.
+func (u *RefundUpsert) ClearGatewayTrackingID() *RefundUpsert {
+	u.SetNull(refund.FieldGatewayTrackingID)
+	return u
+}
+
+// SetAmount sets the "amount" field.
+func (u *RefundUpsert) SetAmount(v decimal.Decimal) *RefundUpsert {
+	u.Set(refund.FieldAmount, v)
+	return u
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateAmount() *RefundUpsert {
+	u.SetExcluded(refund.FieldAmount)
+	return u
+}
+
+// SetSettledAmount sets the "settled_amount" field.
+func (u *RefundUpsert) SetSettledAmount(v decimal.Decimal) *RefundUpsert {
+	u.Set(refund.FieldSettledAmount, v)
+	return u
+}
+
+// UpdateSettledAmount sets the "settled_amount" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateSettledAmount() *RefundUpsert {
+	u.SetExcluded(refund.FieldSettledAmount)
+	return u
+}
+
+// SetRefundStatus sets the "refund_status" field.
+func (u *RefundUpsert) SetRefundStatus(v string) *RefundUpsert {
+	u.Set(refund.FieldRefundStatus, v)
+	return u
+}
+
+// UpdateRefundStatus sets the "refund_status" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateRefundStatus() *RefundUpsert {
+	u.SetExcluded(refund.FieldRefundStatus)
+	return u
+}
+
+// SetRefundReason sets the "refund_reason" field.
+func (u *RefundUpsert) SetRefundReason(v string) *RefundUpsert {
+	u.Set(refund.FieldRefundReason, v)
+	return u
+}
+
+// UpdateRefundReason sets the "refund_reason" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateRefundReason() *RefundUpsert {
+	u.SetExcluded(refund.FieldRefundReason)
+	return u
+}
+
+// SetRefundDestination sets the "refund_destination" field.
+func (u *RefundUpsert) SetRefundDestination(v string) *RefundUpsert {
+	u.Set(refund.FieldRefundDestination, v)
+	return u
+}
+
+// UpdateRefundDestination sets the "refund_destination" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateRefundDestination() *RefundUpsert {
+	u.SetExcluded(refund.FieldRefundDestination)
+	return u
+}
+
+// SetRefundDestinationID sets the "refund_destination_id" field.
+func (u *RefundUpsert) SetRefundDestinationID(v string) *RefundUpsert {
+	u.Set(refund.FieldRefundDestinationID, v)
+	return u
+}
+
+// UpdateRefundDestinationID sets the "refund_destination_id" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateRefundDestinationID() *RefundUpsert {
+	u.SetExcluded(refund.FieldRefundDestinationID)
+	return u
+}
+
+// ClearRefundDestinationID clears the value of the "refund_destination_id" field.
+func (u *RefundUpsert) ClearRefundDestinationID() *RefundUpsert {
+	u.SetNull(refund.FieldRefundDestinationID)
+	return u
+}
+
+// SetAttempt sets the "attempt" field.
+func (u *RefundUpsert) SetAttempt(v int) *RefundUpsert {
+	u.Set(refund.FieldAttempt, v)
+	return u
+}
+
+// UpdateAttempt sets the "attempt" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateAttempt() *RefundUpsert {
+	u.SetExcluded(refund.FieldAttempt)
+	return u
+}
+
+// AddAttempt adds v to the "attempt" field.
+func (u *RefundUpsert) AddAttempt(v int) *RefundUpsert {
+	u.Add(refund.FieldAttempt, v)
+	return u
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *RefundUpsert) SetFailureReason(v string) *RefundUpsert {
+	u.Set(refund.FieldFailureReason, v)
+	return u
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateFailureReason() *RefundUpsert {
+	u.SetExcluded(refund.FieldFailureReason)
+	return u
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *RefundUpsert) ClearFailureReason() *RefundUpsert {
+	u.SetNull(refund.FieldFailureReason)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *RefundUpsert) SetMetadata(v map[string]string) *RefundUpsert {
+	u.Set(refund.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateMetadata() *RefundUpsert {
+	u.SetExcluded(refund.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *RefundUpsert) ClearMetadata() *RefundUpsert {
+	u.SetNull(refund.FieldMetadata)
+	return u
+}
+
+// SetGatewayMetadata sets the "gateway_metadata" field.
+func (u *RefundUpsert) SetGatewayMetadata(v map[string]interface{}) *RefundUpsert {
+	u.Set(refund.FieldGatewayMetadata, v)
+	return u
+}
+
+// UpdateGatewayMetadata sets the "gateway_metadata" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateGatewayMetadata() *RefundUpsert {
+	u.SetExcluded(refund.FieldGatewayMetadata)
+	return u
+}
+
+// ClearGatewayMetadata clears the value of the "gateway_metadata" field.
+func (u *RefundUpsert) ClearGatewayMetadata() *RefundUpsert {
+	u.SetNull(refund.FieldGatewayMetadata)
+	return u
+}
+
+// SetInitiatedAt sets the "initiated_at" field.
+func (u *RefundUpsert) SetInitiatedAt(v time.Time) *RefundUpsert {
+	u.Set(refund.FieldInitiatedAt, v)
+	return u
+}
+
+// UpdateInitiatedAt sets the "initiated_at" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateInitiatedAt() *RefundUpsert {
+	u.SetExcluded(refund.FieldInitiatedAt)
+	return u
+}
+
+// ClearInitiatedAt clears the value of the "initiated_at" field.
+func (u *RefundUpsert) ClearInitiatedAt() *RefundUpsert {
+	u.SetNull(refund.FieldInitiatedAt)
+	return u
+}
+
+// SetSucceededAt sets the "succeeded_at" field.
+func (u *RefundUpsert) SetSucceededAt(v time.Time) *RefundUpsert {
+	u.Set(refund.FieldSucceededAt, v)
+	return u
+}
+
+// UpdateSucceededAt sets the "succeeded_at" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateSucceededAt() *RefundUpsert {
+	u.SetExcluded(refund.FieldSucceededAt)
+	return u
+}
+
+// ClearSucceededAt clears the value of the "succeeded_at" field.
+func (u *RefundUpsert) ClearSucceededAt() *RefundUpsert {
+	u.SetNull(refund.FieldSucceededAt)
+	return u
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *RefundUpsert) SetFailedAt(v time.Time) *RefundUpsert {
+	u.Set(refund.FieldFailedAt, v)
+	return u
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateFailedAt() *RefundUpsert {
+	u.SetExcluded(refund.FieldFailedAt)
+	return u
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *RefundUpsert) ClearFailedAt() *RefundUpsert {
+	u.SetNull(refund.FieldFailedAt)
+	return u
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *RefundUpsert) SetCancelledAt(v time.Time) *RefundUpsert {
+	u.Set(refund.FieldCancelledAt, v)
+	return u
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *RefundUpsert) UpdateCancelledAt() *RefundUpsert {
+	u.SetExcluded(refund.FieldCancelledAt)
+	return u
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *RefundUpsert) ClearCancelledAt() *RefundUpsert {
+	u.SetNull(refund.FieldCancelledAt)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Refund.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(refund.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *RefundUpsertOne) UpdateNewValues() *RefundUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(refund.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(refund.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(refund.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(refund.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(refund.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.PaymentID(); exists {
+			s.SetIgnore(refund.FieldPaymentID)
+		}
+		if _, exists := u.create.mutation.InvoiceID(); exists {
+			s.SetIgnore(refund.FieldInvoiceID)
+		}
+		if _, exists := u.create.mutation.CreditNoteID(); exists {
+			s.SetIgnore(refund.FieldCreditNoteID)
+		}
+		if _, exists := u.create.mutation.PaymentGateway(); exists {
+			s.SetIgnore(refund.FieldPaymentGateway)
+		}
+		if _, exists := u.create.mutation.Currency(); exists {
+			s.SetIgnore(refund.FieldCurrency)
+		}
+		if _, exists := u.create.mutation.IdempotencyKey(); exists {
+			s.SetIgnore(refund.FieldIdempotencyKey)
+		}
+		if _, exists := u.create.mutation.GatewayIdempotencyToken(); exists {
+			s.SetIgnore(refund.FieldGatewayIdempotencyToken)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Refund.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *RefundUpsertOne) Ignore() *RefundUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *RefundUpsertOne) DoNothing() *RefundUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the RefundCreate.OnConflict
+// documentation for more info.
+func (u *RefundUpsertOne) Update(set func(*RefundUpsert)) *RefundUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&RefundUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *RefundUpsertOne) SetStatus(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateStatus() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *RefundUpsertOne) SetUpdatedAt(v time.Time) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateUpdatedAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *RefundUpsertOne) SetUpdatedBy(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateUpdatedBy() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *RefundUpsertOne) ClearUpdatedBy() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetGatewayRefundID sets the "gateway_refund_id" field.
+func (u *RefundUpsertOne) SetGatewayRefundID(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetGatewayRefundID(v)
+	})
+}
+
+// UpdateGatewayRefundID sets the "gateway_refund_id" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateGatewayRefundID() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateGatewayRefundID()
+	})
+}
+
+// ClearGatewayRefundID clears the value of the "gateway_refund_id" field.
+func (u *RefundUpsertOne) ClearGatewayRefundID() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearGatewayRefundID()
+	})
+}
+
+// SetGatewayTrackingID sets the "gateway_tracking_id" field.
+func (u *RefundUpsertOne) SetGatewayTrackingID(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetGatewayTrackingID(v)
+	})
+}
+
+// UpdateGatewayTrackingID sets the "gateway_tracking_id" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateGatewayTrackingID() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateGatewayTrackingID()
+	})
+}
+
+// ClearGatewayTrackingID clears the value of the "gateway_tracking_id" field.
+func (u *RefundUpsertOne) ClearGatewayTrackingID() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearGatewayTrackingID()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *RefundUpsertOne) SetAmount(v decimal.Decimal) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateAmount() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetSettledAmount sets the "settled_amount" field.
+func (u *RefundUpsertOne) SetSettledAmount(v decimal.Decimal) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetSettledAmount(v)
+	})
+}
+
+// UpdateSettledAmount sets the "settled_amount" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateSettledAmount() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateSettledAmount()
+	})
+}
+
+// SetRefundStatus sets the "refund_status" field.
+func (u *RefundUpsertOne) SetRefundStatus(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetRefundStatus(v)
+	})
+}
+
+// UpdateRefundStatus sets the "refund_status" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateRefundStatus() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateRefundStatus()
+	})
+}
+
+// SetRefundReason sets the "refund_reason" field.
+func (u *RefundUpsertOne) SetRefundReason(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetRefundReason(v)
+	})
+}
+
+// UpdateRefundReason sets the "refund_reason" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateRefundReason() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateRefundReason()
+	})
+}
+
+// SetRefundDestination sets the "refund_destination" field.
+func (u *RefundUpsertOne) SetRefundDestination(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetRefundDestination(v)
+	})
+}
+
+// UpdateRefundDestination sets the "refund_destination" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateRefundDestination() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateRefundDestination()
+	})
+}
+
+// SetRefundDestinationID sets the "refund_destination_id" field.
+func (u *RefundUpsertOne) SetRefundDestinationID(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetRefundDestinationID(v)
+	})
+}
+
+// UpdateRefundDestinationID sets the "refund_destination_id" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateRefundDestinationID() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateRefundDestinationID()
+	})
+}
+
+// ClearRefundDestinationID clears the value of the "refund_destination_id" field.
+func (u *RefundUpsertOne) ClearRefundDestinationID() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearRefundDestinationID()
+	})
+}
+
+// SetAttempt sets the "attempt" field.
+func (u *RefundUpsertOne) SetAttempt(v int) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetAttempt(v)
+	})
+}
+
+// AddAttempt adds v to the "attempt" field.
+func (u *RefundUpsertOne) AddAttempt(v int) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.AddAttempt(v)
+	})
+}
+
+// UpdateAttempt sets the "attempt" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateAttempt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateAttempt()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *RefundUpsertOne) SetFailureReason(v string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateFailureReason() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *RefundUpsertOne) ClearFailureReason() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *RefundUpsertOne) SetMetadata(v map[string]string) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateMetadata() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *RefundUpsertOne) ClearMetadata() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetGatewayMetadata sets the "gateway_metadata" field.
+func (u *RefundUpsertOne) SetGatewayMetadata(v map[string]interface{}) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetGatewayMetadata(v)
+	})
+}
+
+// UpdateGatewayMetadata sets the "gateway_metadata" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateGatewayMetadata() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateGatewayMetadata()
+	})
+}
+
+// ClearGatewayMetadata clears the value of the "gateway_metadata" field.
+func (u *RefundUpsertOne) ClearGatewayMetadata() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearGatewayMetadata()
+	})
+}
+
+// SetInitiatedAt sets the "initiated_at" field.
+func (u *RefundUpsertOne) SetInitiatedAt(v time.Time) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetInitiatedAt(v)
+	})
+}
+
+// UpdateInitiatedAt sets the "initiated_at" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateInitiatedAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateInitiatedAt()
+	})
+}
+
+// ClearInitiatedAt clears the value of the "initiated_at" field.
+func (u *RefundUpsertOne) ClearInitiatedAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearInitiatedAt()
+	})
+}
+
+// SetSucceededAt sets the "succeeded_at" field.
+func (u *RefundUpsertOne) SetSucceededAt(v time.Time) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetSucceededAt(v)
+	})
+}
+
+// UpdateSucceededAt sets the "succeeded_at" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateSucceededAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateSucceededAt()
+	})
+}
+
+// ClearSucceededAt clears the value of the "succeeded_at" field.
+func (u *RefundUpsertOne) ClearSucceededAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearSucceededAt()
+	})
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *RefundUpsertOne) SetFailedAt(v time.Time) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetFailedAt(v)
+	})
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateFailedAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateFailedAt()
+	})
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *RefundUpsertOne) ClearFailedAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearFailedAt()
+	})
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *RefundUpsertOne) SetCancelledAt(v time.Time) *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetCancelledAt(v)
+	})
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *RefundUpsertOne) UpdateCancelledAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateCancelledAt()
+	})
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *RefundUpsertOne) ClearCancelledAt() *RefundUpsertOne {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearCancelledAt()
+	})
+}
+
+// Exec executes the query.
+func (u *RefundUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for RefundCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *RefundUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *RefundUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: RefundUpsertOne.ID is not supported by MySQL driver. Use RefundUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *RefundUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // RefundCreateBulk is the builder for creating many Refund entities in bulk.
 type RefundCreateBulk struct {
 	config
 	err      error
 	builders []*RefundCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Refund entities in the database.
@@ -715,6 +1538,7 @@ func (_c *RefundCreateBulk) Save(ctx context.Context) ([]*Refund, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -761,6 +1585,503 @@ func (_c *RefundCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *RefundCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Refund.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.RefundUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *RefundCreateBulk) OnConflict(opts ...sql.ConflictOption) *RefundUpsertBulk {
+	_c.conflict = opts
+	return &RefundUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Refund.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *RefundCreateBulk) OnConflictColumns(columns ...string) *RefundUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &RefundUpsertBulk{
+		create: _c,
+	}
+}
+
+// RefundUpsertBulk is the builder for "upsert"-ing
+// a bulk of Refund nodes.
+type RefundUpsertBulk struct {
+	create *RefundCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Refund.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(refund.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *RefundUpsertBulk) UpdateNewValues() *RefundUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(refund.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(refund.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(refund.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(refund.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(refund.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.PaymentID(); exists {
+				s.SetIgnore(refund.FieldPaymentID)
+			}
+			if _, exists := b.mutation.InvoiceID(); exists {
+				s.SetIgnore(refund.FieldInvoiceID)
+			}
+			if _, exists := b.mutation.CreditNoteID(); exists {
+				s.SetIgnore(refund.FieldCreditNoteID)
+			}
+			if _, exists := b.mutation.PaymentGateway(); exists {
+				s.SetIgnore(refund.FieldPaymentGateway)
+			}
+			if _, exists := b.mutation.Currency(); exists {
+				s.SetIgnore(refund.FieldCurrency)
+			}
+			if _, exists := b.mutation.IdempotencyKey(); exists {
+				s.SetIgnore(refund.FieldIdempotencyKey)
+			}
+			if _, exists := b.mutation.GatewayIdempotencyToken(); exists {
+				s.SetIgnore(refund.FieldGatewayIdempotencyToken)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Refund.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *RefundUpsertBulk) Ignore() *RefundUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *RefundUpsertBulk) DoNothing() *RefundUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the RefundCreateBulk.OnConflict
+// documentation for more info.
+func (u *RefundUpsertBulk) Update(set func(*RefundUpsert)) *RefundUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&RefundUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *RefundUpsertBulk) SetStatus(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateStatus() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *RefundUpsertBulk) SetUpdatedAt(v time.Time) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateUpdatedAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *RefundUpsertBulk) SetUpdatedBy(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateUpdatedBy() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *RefundUpsertBulk) ClearUpdatedBy() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetGatewayRefundID sets the "gateway_refund_id" field.
+func (u *RefundUpsertBulk) SetGatewayRefundID(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetGatewayRefundID(v)
+	})
+}
+
+// UpdateGatewayRefundID sets the "gateway_refund_id" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateGatewayRefundID() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateGatewayRefundID()
+	})
+}
+
+// ClearGatewayRefundID clears the value of the "gateway_refund_id" field.
+func (u *RefundUpsertBulk) ClearGatewayRefundID() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearGatewayRefundID()
+	})
+}
+
+// SetGatewayTrackingID sets the "gateway_tracking_id" field.
+func (u *RefundUpsertBulk) SetGatewayTrackingID(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetGatewayTrackingID(v)
+	})
+}
+
+// UpdateGatewayTrackingID sets the "gateway_tracking_id" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateGatewayTrackingID() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateGatewayTrackingID()
+	})
+}
+
+// ClearGatewayTrackingID clears the value of the "gateway_tracking_id" field.
+func (u *RefundUpsertBulk) ClearGatewayTrackingID() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearGatewayTrackingID()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *RefundUpsertBulk) SetAmount(v decimal.Decimal) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateAmount() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetSettledAmount sets the "settled_amount" field.
+func (u *RefundUpsertBulk) SetSettledAmount(v decimal.Decimal) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetSettledAmount(v)
+	})
+}
+
+// UpdateSettledAmount sets the "settled_amount" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateSettledAmount() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateSettledAmount()
+	})
+}
+
+// SetRefundStatus sets the "refund_status" field.
+func (u *RefundUpsertBulk) SetRefundStatus(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetRefundStatus(v)
+	})
+}
+
+// UpdateRefundStatus sets the "refund_status" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateRefundStatus() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateRefundStatus()
+	})
+}
+
+// SetRefundReason sets the "refund_reason" field.
+func (u *RefundUpsertBulk) SetRefundReason(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetRefundReason(v)
+	})
+}
+
+// UpdateRefundReason sets the "refund_reason" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateRefundReason() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateRefundReason()
+	})
+}
+
+// SetRefundDestination sets the "refund_destination" field.
+func (u *RefundUpsertBulk) SetRefundDestination(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetRefundDestination(v)
+	})
+}
+
+// UpdateRefundDestination sets the "refund_destination" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateRefundDestination() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateRefundDestination()
+	})
+}
+
+// SetRefundDestinationID sets the "refund_destination_id" field.
+func (u *RefundUpsertBulk) SetRefundDestinationID(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetRefundDestinationID(v)
+	})
+}
+
+// UpdateRefundDestinationID sets the "refund_destination_id" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateRefundDestinationID() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateRefundDestinationID()
+	})
+}
+
+// ClearRefundDestinationID clears the value of the "refund_destination_id" field.
+func (u *RefundUpsertBulk) ClearRefundDestinationID() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearRefundDestinationID()
+	})
+}
+
+// SetAttempt sets the "attempt" field.
+func (u *RefundUpsertBulk) SetAttempt(v int) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetAttempt(v)
+	})
+}
+
+// AddAttempt adds v to the "attempt" field.
+func (u *RefundUpsertBulk) AddAttempt(v int) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.AddAttempt(v)
+	})
+}
+
+// UpdateAttempt sets the "attempt" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateAttempt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateAttempt()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *RefundUpsertBulk) SetFailureReason(v string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateFailureReason() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *RefundUpsertBulk) ClearFailureReason() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *RefundUpsertBulk) SetMetadata(v map[string]string) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateMetadata() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *RefundUpsertBulk) ClearMetadata() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetGatewayMetadata sets the "gateway_metadata" field.
+func (u *RefundUpsertBulk) SetGatewayMetadata(v map[string]interface{}) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetGatewayMetadata(v)
+	})
+}
+
+// UpdateGatewayMetadata sets the "gateway_metadata" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateGatewayMetadata() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateGatewayMetadata()
+	})
+}
+
+// ClearGatewayMetadata clears the value of the "gateway_metadata" field.
+func (u *RefundUpsertBulk) ClearGatewayMetadata() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearGatewayMetadata()
+	})
+}
+
+// SetInitiatedAt sets the "initiated_at" field.
+func (u *RefundUpsertBulk) SetInitiatedAt(v time.Time) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetInitiatedAt(v)
+	})
+}
+
+// UpdateInitiatedAt sets the "initiated_at" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateInitiatedAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateInitiatedAt()
+	})
+}
+
+// ClearInitiatedAt clears the value of the "initiated_at" field.
+func (u *RefundUpsertBulk) ClearInitiatedAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearInitiatedAt()
+	})
+}
+
+// SetSucceededAt sets the "succeeded_at" field.
+func (u *RefundUpsertBulk) SetSucceededAt(v time.Time) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetSucceededAt(v)
+	})
+}
+
+// UpdateSucceededAt sets the "succeeded_at" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateSucceededAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateSucceededAt()
+	})
+}
+
+// ClearSucceededAt clears the value of the "succeeded_at" field.
+func (u *RefundUpsertBulk) ClearSucceededAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearSucceededAt()
+	})
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *RefundUpsertBulk) SetFailedAt(v time.Time) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetFailedAt(v)
+	})
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateFailedAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateFailedAt()
+	})
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *RefundUpsertBulk) ClearFailedAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearFailedAt()
+	})
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *RefundUpsertBulk) SetCancelledAt(v time.Time) *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.SetCancelledAt(v)
+	})
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *RefundUpsertBulk) UpdateCancelledAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.UpdateCancelledAt()
+	})
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *RefundUpsertBulk) ClearCancelledAt() *RefundUpsertBulk {
+	return u.Update(func(s *RefundUpsert) {
+		s.ClearCancelledAt()
+	})
+}
+
+// Exec executes the query.
+func (u *RefundUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the RefundCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for RefundCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *RefundUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

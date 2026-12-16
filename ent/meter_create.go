@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/meter"
@@ -19,6 +21,7 @@ type MeterCreate struct {
 	config
 	mutation *MeterMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -303,6 +306,7 @@ func (_c *MeterCreate) createSpec() (*Meter, *sqlgraph.CreateSpec) {
 		_node = &Meter{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(meter.Table, sqlgraph.NewFieldSpec(meter.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -358,11 +362,380 @@ func (_c *MeterCreate) createSpec() (*Meter, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Meter.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.MeterUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *MeterCreate) OnConflict(opts ...sql.ConflictOption) *MeterUpsertOne {
+	_c.conflict = opts
+	return &MeterUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Meter.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *MeterCreate) OnConflictColumns(columns ...string) *MeterUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &MeterUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// MeterUpsertOne is the builder for "upsert"-ing
+	//  one Meter node.
+	MeterUpsertOne struct {
+		create *MeterCreate
+	}
+
+	// MeterUpsert is the "OnConflict" setter.
+	MeterUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *MeterUpsert) SetStatus(v string) *MeterUpsert {
+	u.Set(meter.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateStatus() *MeterUpsert {
+	u.SetExcluded(meter.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUpsert) SetUpdatedAt(v time.Time) *MeterUpsert {
+	u.Set(meter.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateUpdatedAt() *MeterUpsert {
+	u.SetExcluded(meter.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUpsert) SetUpdatedBy(v string) *MeterUpsert {
+	u.Set(meter.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateUpdatedBy() *MeterUpsert {
+	u.SetExcluded(meter.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUpsert) ClearUpdatedBy() *MeterUpsert {
+	u.SetNull(meter.FieldUpdatedBy)
+	return u
+}
+
+// SetEventName sets the "event_name" field.
+func (u *MeterUpsert) SetEventName(v string) *MeterUpsert {
+	u.Set(meter.FieldEventName, v)
+	return u
+}
+
+// UpdateEventName sets the "event_name" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateEventName() *MeterUpsert {
+	u.SetExcluded(meter.FieldEventName)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *MeterUpsert) SetName(v string) *MeterUpsert {
+	u.Set(meter.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateName() *MeterUpsert {
+	u.SetExcluded(meter.FieldName)
+	return u
+}
+
+// SetAggregation sets the "aggregation" field.
+func (u *MeterUpsert) SetAggregation(v schema.MeterAggregation) *MeterUpsert {
+	u.Set(meter.FieldAggregation, v)
+	return u
+}
+
+// UpdateAggregation sets the "aggregation" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateAggregation() *MeterUpsert {
+	u.SetExcluded(meter.FieldAggregation)
+	return u
+}
+
+// SetFilters sets the "filters" field.
+func (u *MeterUpsert) SetFilters(v []schema.MeterFilter) *MeterUpsert {
+	u.Set(meter.FieldFilters, v)
+	return u
+}
+
+// UpdateFilters sets the "filters" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateFilters() *MeterUpsert {
+	u.SetExcluded(meter.FieldFilters)
+	return u
+}
+
+// SetResetUsage sets the "reset_usage" field.
+func (u *MeterUpsert) SetResetUsage(v string) *MeterUpsert {
+	u.Set(meter.FieldResetUsage, v)
+	return u
+}
+
+// UpdateResetUsage sets the "reset_usage" field to the value that was provided on create.
+func (u *MeterUpsert) UpdateResetUsage() *MeterUpsert {
+	u.SetExcluded(meter.FieldResetUsage)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Meter.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(meter.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *MeterUpsertOne) UpdateNewValues() *MeterUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(meter.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(meter.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(meter.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(meter.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(meter.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Meter.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *MeterUpsertOne) Ignore() *MeterUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *MeterUpsertOne) DoNothing() *MeterUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the MeterCreate.OnConflict
+// documentation for more info.
+func (u *MeterUpsertOne) Update(set func(*MeterUpsert)) *MeterUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&MeterUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *MeterUpsertOne) SetStatus(v string) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateStatus() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUpsertOne) SetUpdatedAt(v time.Time) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateUpdatedAt() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUpsertOne) SetUpdatedBy(v string) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateUpdatedBy() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUpsertOne) ClearUpdatedBy() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEventName sets the "event_name" field.
+func (u *MeterUpsertOne) SetEventName(v string) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetEventName(v)
+	})
+}
+
+// UpdateEventName sets the "event_name" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateEventName() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateEventName()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *MeterUpsertOne) SetName(v string) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateName() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetAggregation sets the "aggregation" field.
+func (u *MeterUpsertOne) SetAggregation(v schema.MeterAggregation) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetAggregation(v)
+	})
+}
+
+// UpdateAggregation sets the "aggregation" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateAggregation() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateAggregation()
+	})
+}
+
+// SetFilters sets the "filters" field.
+func (u *MeterUpsertOne) SetFilters(v []schema.MeterFilter) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetFilters(v)
+	})
+}
+
+// UpdateFilters sets the "filters" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateFilters() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateFilters()
+	})
+}
+
+// SetResetUsage sets the "reset_usage" field.
+func (u *MeterUpsertOne) SetResetUsage(v string) *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetResetUsage(v)
+	})
+}
+
+// UpdateResetUsage sets the "reset_usage" field to the value that was provided on create.
+func (u *MeterUpsertOne) UpdateResetUsage() *MeterUpsertOne {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateResetUsage()
+	})
+}
+
+// Exec executes the query.
+func (u *MeterUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for MeterCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *MeterUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *MeterUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: MeterUpsertOne.ID is not supported by MySQL driver. Use MeterUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *MeterUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // MeterCreateBulk is the builder for creating many Meter entities in bulk.
 type MeterCreateBulk struct {
 	config
 	err      error
 	builders []*MeterCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Meter entities in the database.
@@ -392,6 +765,7 @@ func (_c *MeterCreateBulk) Save(ctx context.Context) ([]*Meter, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -438,6 +812,251 @@ func (_c *MeterCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *MeterCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Meter.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.MeterUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *MeterCreateBulk) OnConflict(opts ...sql.ConflictOption) *MeterUpsertBulk {
+	_c.conflict = opts
+	return &MeterUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Meter.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *MeterCreateBulk) OnConflictColumns(columns ...string) *MeterUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &MeterUpsertBulk{
+		create: _c,
+	}
+}
+
+// MeterUpsertBulk is the builder for "upsert"-ing
+// a bulk of Meter nodes.
+type MeterUpsertBulk struct {
+	create *MeterCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Meter.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(meter.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *MeterUpsertBulk) UpdateNewValues() *MeterUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(meter.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(meter.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(meter.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(meter.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(meter.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Meter.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *MeterUpsertBulk) Ignore() *MeterUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *MeterUpsertBulk) DoNothing() *MeterUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the MeterCreateBulk.OnConflict
+// documentation for more info.
+func (u *MeterUpsertBulk) Update(set func(*MeterUpsert)) *MeterUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&MeterUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *MeterUpsertBulk) SetStatus(v string) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateStatus() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *MeterUpsertBulk) SetUpdatedAt(v time.Time) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateUpdatedAt() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *MeterUpsertBulk) SetUpdatedBy(v string) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateUpdatedBy() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *MeterUpsertBulk) ClearUpdatedBy() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEventName sets the "event_name" field.
+func (u *MeterUpsertBulk) SetEventName(v string) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetEventName(v)
+	})
+}
+
+// UpdateEventName sets the "event_name" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateEventName() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateEventName()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *MeterUpsertBulk) SetName(v string) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateName() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetAggregation sets the "aggregation" field.
+func (u *MeterUpsertBulk) SetAggregation(v schema.MeterAggregation) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetAggregation(v)
+	})
+}
+
+// UpdateAggregation sets the "aggregation" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateAggregation() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateAggregation()
+	})
+}
+
+// SetFilters sets the "filters" field.
+func (u *MeterUpsertBulk) SetFilters(v []schema.MeterFilter) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetFilters(v)
+	})
+}
+
+// UpdateFilters sets the "filters" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateFilters() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateFilters()
+	})
+}
+
+// SetResetUsage sets the "reset_usage" field.
+func (u *MeterUpsertBulk) SetResetUsage(v string) *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.SetResetUsage(v)
+	})
+}
+
+// UpdateResetUsage sets the "reset_usage" field to the value that was provided on create.
+func (u *MeterUpsertBulk) UpdateResetUsage() *MeterUpsertBulk {
+	return u.Update(func(s *MeterUpsert) {
+		s.UpdateResetUsage()
+	})
+}
+
+// Exec executes the query.
+func (u *MeterUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the MeterCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for MeterCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *MeterUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

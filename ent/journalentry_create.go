@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/journalentry"
@@ -18,6 +20,7 @@ type JournalEntryCreate struct {
 	config
 	mutation *JournalEntryMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -380,6 +383,7 @@ func (_c *JournalEntryCreate) createSpec() (*JournalEntry, *sqlgraph.CreateSpec)
 		_node = &JournalEntry{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(journalentry.Table, sqlgraph.NewFieldSpec(journalentry.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -459,11 +463,306 @@ func (_c *JournalEntryCreate) createSpec() (*JournalEntry, *sqlgraph.CreateSpec)
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.JournalEntry.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.JournalEntryUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *JournalEntryCreate) OnConflict(opts ...sql.ConflictOption) *JournalEntryUpsertOne {
+	_c.conflict = opts
+	return &JournalEntryUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.JournalEntry.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *JournalEntryCreate) OnConflictColumns(columns ...string) *JournalEntryUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &JournalEntryUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// JournalEntryUpsertOne is the builder for "upsert"-ing
+	//  one JournalEntry node.
+	JournalEntryUpsertOne struct {
+		create *JournalEntryCreate
+	}
+
+	// JournalEntryUpsert is the "OnConflict" setter.
+	JournalEntryUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *JournalEntryUpsert) SetStatus(v string) *JournalEntryUpsert {
+	u.Set(journalentry.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *JournalEntryUpsert) UpdateStatus() *JournalEntryUpsert {
+	u.SetExcluded(journalentry.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *JournalEntryUpsert) SetUpdatedAt(v time.Time) *JournalEntryUpsert {
+	u.Set(journalentry.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *JournalEntryUpsert) UpdateUpdatedAt() *JournalEntryUpsert {
+	u.SetExcluded(journalentry.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *JournalEntryUpsert) SetUpdatedBy(v string) *JournalEntryUpsert {
+	u.Set(journalentry.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *JournalEntryUpsert) UpdateUpdatedBy() *JournalEntryUpsert {
+	u.SetExcluded(journalentry.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *JournalEntryUpsert) ClearUpdatedBy() *JournalEntryUpsert {
+	u.SetNull(journalentry.FieldUpdatedBy)
+	return u
+}
+
+// SetEntryStatus sets the "entry_status" field.
+func (u *JournalEntryUpsert) SetEntryStatus(v string) *JournalEntryUpsert {
+	u.Set(journalentry.FieldEntryStatus, v)
+	return u
+}
+
+// UpdateEntryStatus sets the "entry_status" field to the value that was provided on create.
+func (u *JournalEntryUpsert) UpdateEntryStatus() *JournalEntryUpsert {
+	u.SetExcluded(journalentry.FieldEntryStatus)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.JournalEntry.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(journalentry.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *JournalEntryUpsertOne) UpdateNewValues() *JournalEntryUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(journalentry.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(journalentry.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(journalentry.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(journalentry.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(journalentry.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.EventType(); exists {
+			s.SetIgnore(journalentry.FieldEventType)
+		}
+		if _, exists := u.create.mutation.SourceEntityType(); exists {
+			s.SetIgnore(journalentry.FieldSourceEntityType)
+		}
+		if _, exists := u.create.mutation.SourceEntityID(); exists {
+			s.SetIgnore(journalentry.FieldSourceEntityID)
+		}
+		if _, exists := u.create.mutation.IdempotencyKey(); exists {
+			s.SetIgnore(journalentry.FieldIdempotencyKey)
+		}
+		if _, exists := u.create.mutation.AccountingPeriodID(); exists {
+			s.SetIgnore(journalentry.FieldAccountingPeriodID)
+		}
+		if _, exists := u.create.mutation.BusinessDate(); exists {
+			s.SetIgnore(journalentry.FieldBusinessDate)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(journalentry.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.ContractID(); exists {
+			s.SetIgnore(journalentry.FieldContractID)
+		}
+		if _, exists := u.create.mutation.Currency(); exists {
+			s.SetIgnore(journalentry.FieldCurrency)
+		}
+		if _, exists := u.create.mutation.ReversalOf(); exists {
+			s.SetIgnore(journalentry.FieldReversalOf)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.JournalEntry.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *JournalEntryUpsertOne) Ignore() *JournalEntryUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *JournalEntryUpsertOne) DoNothing() *JournalEntryUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the JournalEntryCreate.OnConflict
+// documentation for more info.
+func (u *JournalEntryUpsertOne) Update(set func(*JournalEntryUpsert)) *JournalEntryUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&JournalEntryUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *JournalEntryUpsertOne) SetStatus(v string) *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *JournalEntryUpsertOne) UpdateStatus() *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *JournalEntryUpsertOne) SetUpdatedAt(v time.Time) *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *JournalEntryUpsertOne) UpdateUpdatedAt() *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *JournalEntryUpsertOne) SetUpdatedBy(v string) *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *JournalEntryUpsertOne) UpdateUpdatedBy() *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *JournalEntryUpsertOne) ClearUpdatedBy() *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntryStatus sets the "entry_status" field.
+func (u *JournalEntryUpsertOne) SetEntryStatus(v string) *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.SetEntryStatus(v)
+	})
+}
+
+// UpdateEntryStatus sets the "entry_status" field to the value that was provided on create.
+func (u *JournalEntryUpsertOne) UpdateEntryStatus() *JournalEntryUpsertOne {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.UpdateEntryStatus()
+	})
+}
+
+// Exec executes the query.
+func (u *JournalEntryUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for JournalEntryCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *JournalEntryUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *JournalEntryUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: JournalEntryUpsertOne.ID is not supported by MySQL driver. Use JournalEntryUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *JournalEntryUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // JournalEntryCreateBulk is the builder for creating many JournalEntry entities in bulk.
 type JournalEntryCreateBulk struct {
 	config
 	err      error
 	builders []*JournalEntryCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the JournalEntry entities in the database.
@@ -493,6 +792,7 @@ func (_c *JournalEntryCreateBulk) Save(ctx context.Context) ([]*JournalEntry, er
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -539,6 +839,225 @@ func (_c *JournalEntryCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *JournalEntryCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.JournalEntry.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.JournalEntryUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *JournalEntryCreateBulk) OnConflict(opts ...sql.ConflictOption) *JournalEntryUpsertBulk {
+	_c.conflict = opts
+	return &JournalEntryUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.JournalEntry.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *JournalEntryCreateBulk) OnConflictColumns(columns ...string) *JournalEntryUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &JournalEntryUpsertBulk{
+		create: _c,
+	}
+}
+
+// JournalEntryUpsertBulk is the builder for "upsert"-ing
+// a bulk of JournalEntry nodes.
+type JournalEntryUpsertBulk struct {
+	create *JournalEntryCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.JournalEntry.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(journalentry.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *JournalEntryUpsertBulk) UpdateNewValues() *JournalEntryUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(journalentry.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(journalentry.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(journalentry.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(journalentry.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(journalentry.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.EventType(); exists {
+				s.SetIgnore(journalentry.FieldEventType)
+			}
+			if _, exists := b.mutation.SourceEntityType(); exists {
+				s.SetIgnore(journalentry.FieldSourceEntityType)
+			}
+			if _, exists := b.mutation.SourceEntityID(); exists {
+				s.SetIgnore(journalentry.FieldSourceEntityID)
+			}
+			if _, exists := b.mutation.IdempotencyKey(); exists {
+				s.SetIgnore(journalentry.FieldIdempotencyKey)
+			}
+			if _, exists := b.mutation.AccountingPeriodID(); exists {
+				s.SetIgnore(journalentry.FieldAccountingPeriodID)
+			}
+			if _, exists := b.mutation.BusinessDate(); exists {
+				s.SetIgnore(journalentry.FieldBusinessDate)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(journalentry.FieldCustomerID)
+			}
+			if _, exists := b.mutation.ContractID(); exists {
+				s.SetIgnore(journalentry.FieldContractID)
+			}
+			if _, exists := b.mutation.Currency(); exists {
+				s.SetIgnore(journalentry.FieldCurrency)
+			}
+			if _, exists := b.mutation.ReversalOf(); exists {
+				s.SetIgnore(journalentry.FieldReversalOf)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.JournalEntry.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *JournalEntryUpsertBulk) Ignore() *JournalEntryUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *JournalEntryUpsertBulk) DoNothing() *JournalEntryUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the JournalEntryCreateBulk.OnConflict
+// documentation for more info.
+func (u *JournalEntryUpsertBulk) Update(set func(*JournalEntryUpsert)) *JournalEntryUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&JournalEntryUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *JournalEntryUpsertBulk) SetStatus(v string) *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *JournalEntryUpsertBulk) UpdateStatus() *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *JournalEntryUpsertBulk) SetUpdatedAt(v time.Time) *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *JournalEntryUpsertBulk) UpdateUpdatedAt() *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *JournalEntryUpsertBulk) SetUpdatedBy(v string) *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *JournalEntryUpsertBulk) UpdateUpdatedBy() *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *JournalEntryUpsertBulk) ClearUpdatedBy() *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntryStatus sets the "entry_status" field.
+func (u *JournalEntryUpsertBulk) SetEntryStatus(v string) *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.SetEntryStatus(v)
+	})
+}
+
+// UpdateEntryStatus sets the "entry_status" field to the value that was provided on create.
+func (u *JournalEntryUpsertBulk) UpdateEntryStatus() *JournalEntryUpsertBulk {
+	return u.Update(func(s *JournalEntryUpsert) {
+		s.UpdateEntryStatus()
+	})
+}
+
+// Exec executes the query.
+func (u *JournalEntryUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the JournalEntryCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for JournalEntryCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *JournalEntryUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }
