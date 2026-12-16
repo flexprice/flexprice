@@ -158,7 +158,7 @@ A custom `go/analysis` analyzer (`go vet -vettool=./bin/loglint`) enforces these
 |---|---|
 | LL001 | Deprecated method names on Logger (Infow, Errorf, etc.) |
 | LL002 | `logger.L` / `GetLogger()` outside `cmd/`+`scripts/` |
-| LL003 | `Warn` called outside bootstrap allowlist; a `//loglint:warn-ok <reason>` comment at the end of the call's line allows that one call |
+| LL003 | `Warn` called outside bootstrap allowlist |
 | LL004 | `fmt.Print*` / builtin `print`/`println` outside `cmd/`+`scripts/` |
 | LL006 | `log.Error(...)` with no `"error"` key in fields |
 | LL007 | `log.Info/Error/...` with no `"operation"` key (warning) |
