@@ -54,7 +54,25 @@ func runLL001(pass *analysis.Pass) {
 var warnBootstrapAllowlist = []string{"/cmd", "/scripts", "/config", "/logger", "/temporal"}
 var warnFuncPrefixes = []string{"New", "Init", "Setup", "Bootstrap", "init", "main"}
 
-// runLL003 flags Warn() calls outside bootstrap/setup code.
+// warnOptOut on the Warn call's line or the line above, followed by a reason, allows that one Warn call.
+const warnOptOut = "//loglint:warn-ok "
+
+// hasWarnOptOut reports whether call carries a warnOptOut comment with a reason.
+func hasWarnOptOut(pass *analysis.Pass, file *ast.File, call *ast.CallExpr) bool {
+	line := pass.Fset.Position(call.Pos()).Line
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			commentLine := pass.Fset.Position(c.Pos()).Line
+			if (commentLine == line || commentLine == line-1) &&
+				strings.HasPrefix(c.Text, warnOptOut) && strings.TrimSpace(strings.TrimPrefix(c.Text, warnOptOut)) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// runLL003 flags Warn() calls outside bootstrap/setup code, except those carrying a warnOptOut comment.
 func runLL003(pass *analysis.Pass) {
 	pkg := pass.Pkg.Path()
 	for _, allowed := range warnBootstrapAllowlist {
@@ -96,6 +114,9 @@ func runLL003(pass *analysis.Pass) {
 						if strings.HasPrefix(fn.Name.Name, prefix) {
 							return false // allowed
 						}
+					}
+					if hasWarnOptOut(pass, f, call) {
+						return false
 					}
 					pass.Reportf(call.Pos(), "LL003: Warn is restricted to bootstrap/setup code — use Error (if failed) or Info (if recovered)")
 				}

@@ -445,15 +445,21 @@ func (s *usageRollupService) isEligible(ctx context.Context, customerID string) 
 			return *eligible, nil
 		}
 	}
+	span, ctx := s.TracingSvc.StartMonitoringSpan(ctx, "usage_rollup.eligibility", map[string]interface{}{"customer_id": customerID})
+	defer span.Finish()
 	saved, err := s.CustomerRepo.GetUsageRollupEligible(ctx, customerID)
 	if err != nil {
+		span.SetStatusError(err)
 		return false, err
 	}
+	span.SetData("evaluated", saved == nil)
 	if saved == nil {
 		reason, err := s.ineligibleReason(ctx, customerID)
 		if err != nil {
+			span.SetStatusError(err)
 			return false, err
 		}
+		span.SetData("ineligible_reason", string(reason))
 		saved = lo.ToPtr(reason == "")
 		if err := s.CustomerRepo.SetUsageRollupEligible(ctx, customerID, *saved); err != nil {
 			return false, err
@@ -492,14 +498,28 @@ func (s *usageRollupService) PeriodQuantities(
 	lineItemWindows []lineItemWindow,
 	meters map[string]*meter.Meter,
 ) (map[lineItemWindow]decimal.Decimal, error) {
+	span, ctx := s.TracingSvc.StartMonitoringSpan(ctx, "usage_rollup.period_quantities", map[string]interface{}{
+		"subscription_id":   sub.ID,
+		"line_item_windows": len(lineItemWindows),
+	})
+	defer span.Finish()
+
 	cust, err := s.CustomerRepo.Get(ctx, sub.CustomerID)
 	if err != nil {
+		span.SetStatusError(err)
 		return nil, err
 	}
-	snapshot, err := s.periodSnapshot(ctx, sub.CustomerID, sub.CurrentPeriodStart)
+	snapshotSpan, snapshotCtx := s.TracingSvc.StartMonitoringSpan(ctx, "usage_rollup.snapshot", nil)
+	snapshot, err := s.periodSnapshot(snapshotCtx, sub.CustomerID, sub.CurrentPeriodStart)
 	if err != nil {
+		snapshotSpan.SetStatusError(err)
+		snapshotSpan.Finish()
+		span.SetStatusError(err)
 		return nil, err
 	}
+	snapshotSpan.SetData("rows", len(snapshot.Rows))
+	snapshotSpan.SetData("checkpointed_until", snapshot.AggregatedUntil.String())
+	snapshotSpan.Finish()
 
 	// Plan.
 	usage, clickHouseWindows := checkpointedUsage(snapshot, sub.CurrentPeriodStart.UTC(), lineItemWindows, meters)
@@ -519,12 +539,24 @@ func (s *usageRollupService) PeriodQuantities(
 	}
 
 	// Read.
-	fromClickHouse, err := s.readClickHouse(ctx, cust.ExternalID, clickHouseWindows, lineItemWindows, meters)
+	clickHouseSpan, clickHouseCtx := s.TracingSvc.StartMonitoringSpan(ctx, "usage_rollup.clickhouse", map[string]interface{}{"windows": len(clickHouseWindows)})
+	fromClickHouse, err := s.readClickHouse(clickHouseCtx, cust.ExternalID, clickHouseWindows, lineItemWindows, meters)
 	if err != nil {
+		clickHouseSpan.SetStatusError(err)
+	}
+	clickHouseSpan.Finish()
+	if err != nil {
+		span.SetStatusError(err)
 		return nil, err
 	}
-	fromRedis, err := s.readRedis(ctx, cust.ExternalID, hours)
+	redisSpan, redisCtx := s.TracingSvc.StartMonitoringSpan(ctx, "usage_rollup.redis", map[string]interface{}{"hours": len(hours)})
+	fromRedis, err := s.readRedis(redisCtx, cust.ExternalID, hours)
 	if err != nil {
+		redisSpan.SetStatusError(err)
+	}
+	redisSpan.Finish()
+	if err != nil {
+		span.SetStatusError(err)
 		return nil, err
 	}
 
