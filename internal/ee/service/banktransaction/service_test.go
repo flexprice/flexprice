@@ -667,3 +667,46 @@ func (s *BankTransactionServiceSuite) TestClassifyFile() {
 	s.Equal(len(imp.LineIDs), progress.Total)
 	s.Equal(progress.Total, progress.Classified)
 }
+
+// When suggesting fails, the file's lines still unclassified are left to a person: marked suggestion_failed with no
+// suggestion, in Needs review, and the file reads as fully classified. A line already classified or set aside keeps
+// what it has.
+func (s *BankTransactionServiceSuite) TestMarkSuggestionFailed() {
+	ctx := s.GetContext()
+	imp, err := s.svc.ImportStatement(ctx, s.upload("nov-1.csv", readStatementFixture(s.T(), "acme-sandbox-statement-nov-1.csv")))
+	s.Require().NoError(err)
+	s.Require().Greater(len(imp.LineIDs), 2)
+	ignored, classified := imp.LineIDs[0], imp.LineIDs[1]
+	_, err = s.svc.Ignore(ctx, ignored, "processor payout")
+	s.Require().NoError(err)
+	line, err := s.GetStores().BankTransactionRepo.Get(ctx, classified)
+	s.Require().NoError(err)
+	s.Require().NoError(s.GetStores().BankTransactionRepo.Update(ctx,
+		bankline.NewBuilder(line).Classify(types.MatchClassificationUnknownCustomer, line.CreatedAt).Build()))
+
+	s.Require().NoError(s.svc.MarkSuggestionFailed(ctx, imp.FileSHA256))
+
+	failed, total, err := s.svc.List(ctx, &types.BankTransactionFilter{
+		QueryFilter:     types.NewNoLimitQueryFilter(),
+		View:            types.PaymentViewNeedsReview,
+		Classifications: []types.MatchClassification{types.MatchClassificationSuggestionFailed},
+	})
+	s.Require().NoError(err)
+	s.Equal(len(imp.LineIDs)-2, total)
+	for _, l := range failed {
+		s.NotNil(l.ClassifiedAt, l.ID)
+		s.Empty(l.Suggestions, l.ID)
+		s.NotContains([]string{ignored, classified}, l.ID)
+	}
+	kept, err := s.svc.Get(ctx, classified)
+	s.Require().NoError(err)
+	s.Equal(types.MatchClassificationUnknownCustomer, kept.Classification)
+	setAside, err := s.svc.Get(ctx, ignored)
+	s.Require().NoError(err)
+	s.Nil(setAside.ClassifiedAt)
+
+	progress, err := s.svc.ImportProgress(ctx, imp.FileSHA256)
+	s.Require().NoError(err)
+	s.Equal(progress.Total, progress.Classified, "the file reads as done")
+	s.Equal(len(imp.LineIDs)-2, progress.Classifications[types.MatchClassificationSuggestionFailed])
+}

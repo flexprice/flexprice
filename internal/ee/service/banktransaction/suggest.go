@@ -72,6 +72,10 @@ func (s *bankTransactionService) classify(ctx context.Context, lineIDs []string)
 	return nil
 }
 
+func (s *bankTransactionService) MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error {
+	return nil
+}
+
 // suggestCustomers picks each line's customer: by a rule (a learned alias or an exact name), else by the AI when it
 // is sure enough.
 func (s *bankTransactionService) suggestCustomers(ctx context.Context, lines []*bankline.BankTransaction) (map[string]*lineSuggestion, error) {

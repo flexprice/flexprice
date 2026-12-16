@@ -19338,6 +19338,7 @@ definitions:
     - double_payment
     - currency_mismatch
     - not_customer_payment
+    - suggestion_failed
     type: string
     x-enum-varnames:
     - MatchClassificationExactMatch
@@ -19352,6 +19353,7 @@ definitions:
     - MatchClassificationDoublePayment
     - MatchClassificationCurrencyMismatch
     - MatchClassificationNotCustomerPayment
+    - MatchClassificationSuggestionFailed
   types.OutboundOptions:
     properties:
       sync_automatically:
@@ -31808,6 +31810,7 @@ paths:
           - double_payment
           - currency_mismatch
           - not_customer_payment
+          - suggestion_failed
           type: string
         name: classification
         type: array
