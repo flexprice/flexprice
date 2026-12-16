@@ -1303,6 +1303,14 @@ var (
 					Where: "((settings IS NOT NULL) AND ((status)::text = 'published'::text))",
 				},
 			},
+			{
+				Name:    "idx_customers_usage_rollup_eligible",
+				Unique:  false,
+				Columns: []*schema.Column{CustomersColumns[1], CustomersColumns[7], CustomersColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(usage_rollup_eligible = true)",
+				},
+			},
 		},
 	}
 	// CustomerDeletionCategoriesColumns holds the columns for the "customer_deletion_categories" table.
