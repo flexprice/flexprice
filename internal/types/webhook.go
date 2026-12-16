@@ -50,6 +50,14 @@ func NewWebhookEvent(eventName WebhookEventName) *WebhookEventBuilder {
 	}
 }
 
+// WithID sets a caller-supplied event ID instead of the generated UUID, for idempotent retries.
+func (b *WebhookEventBuilder) WithID(id string) *WebhookEventBuilder {
+	if id != "" {
+		b.event.ID = id
+	}
+	return b
+}
+
 // WithIdentityFromContext copies tenant/environment/user identity from the request context.
 func (b *WebhookEventBuilder) WithIdentityFromContext(ctx context.Context) *WebhookEventBuilder {
 	b.event.TenantID = GetTenantID(ctx)

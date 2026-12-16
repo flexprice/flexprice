@@ -16,9 +16,10 @@ import (
 type MarketplaceService interface {
 	RegisterAgreement(ctx context.Context, req dto.RegisterMarketplaceAgreementRequest) (*dto.RegisterMarketplaceAgreementResponse, error)
 
-	// PublishWebhook sends one marketplace event. Best effort: a failure is logged, never returned,
-	// because the report or flush it describes has already succeeded or failed on its own terms.
-	PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent)
+	// PublishWebhook sends one marketplace event. When eventID is non-empty it is used as the
+	// system-event ID so retries deduplicate in system_events and Svix; otherwise a fresh ID is
+	// generated. Best effort: a failure is logged, never returned.
+	PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent, eventID string)
 }
 
 type marketplaceService struct {
@@ -279,12 +280,13 @@ func (s *marketplaceService) createMappingIfAbsent(
 	return mapping, nil
 }
 
-func (s *marketplaceService) PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent) {
+func (s *marketplaceService) PublishWebhook(ctx context.Context, eventName types.WebhookEventName, entityType types.SystemEntityType, entityID string, event *webhookDto.InternalMarketplaceEvent, eventID string) {
 	if s.WebhookPublisher == nil {
 		return
 	}
 
 	webhookEvent, err := types.NewWebhookEvent(eventName).
+		WithID(eventID).
 		WithIdentityFromContext(ctx).
 		WithEntity(entityType, entityID).
 		WithPayload(event).

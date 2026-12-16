@@ -29,7 +29,7 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 		Agreements:     []models.MarketplaceFlushAgreement{agreement},
 		FailedUsageRecords: []webhookDto.MarketplaceFailedUsageRecord{{
 			UsageRecord: &webhookDto.MarketplaceUsageRecord{ID: "ur_2", SubscriptionID: "subs_1"},
-			Error:       "aws_marketplace batch_meter_usage: ThrottlingException",
+			Error:       "aws_marketplace: ThrottlingException",
 		}},
 	}
 	succeededResult := models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{
@@ -66,11 +66,19 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 		{
 			name:          "fails all five attempts and publishes failed once with last attempt details",
 			failAttempts:  5,
-			flushErr:      temporal.NewApplicationErrorWithCause("flush failed", "MarketplaceFlushFailed", errors.New("flush failed"), failedResult),
+			flushErr:      temporal.NewApplicationErrorWithCause("pgx: dial tcp 10.0.1.5:5432: connection refused", "MarketplaceFlushFailed", errors.New("pgx: dial tcp 10.0.1.5:5432: connection refused"), failedResult),
 			wantAttempts:  5,
 			wantPublish:   true,
-			wantError:     "flush failed",
+			wantError:     "marketplace subscription flush failed for subscription subs_1",
 			wantFailedIDs: []string{"ur_2"},
+		},
+		{
+			name:         "raw infrastructure error never leaks internal details into webhook error",
+			failAttempts: 5,
+			flushErr:     errors.New("ent: failed querying subscription_mappings on db.internal:5432"),
+			wantAttempts: 5,
+			wantPublish:  true,
+			wantError:    "marketplace subscription flush failed for subscription subs_1",
 		},
 		{
 			name:         "canceled flush publishes nothing",
@@ -115,6 +123,7 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 			}
 			require.Len(t, published, 1)
 			assert.Equal(t, tt.wantError, published[0].Error)
+			assert.NotEmpty(t, published[0].WorkflowRunID)
 			assert.Equal(t, "subs_1", published[0].SubscriptionID)
 			assert.True(t, cancelAt.Equal(published[0].CancelAt))
 

@@ -2,6 +2,9 @@ package marketplace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"strconv"
 	"strings"
 	"time"
 
@@ -323,7 +326,7 @@ func (a *FlushActivities) reportRecord(
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "error", err, "stage", "mark_synced")
 		rec.Synced = false
-		failureReasons = append(failureReasons, "mark_synced: "+err.Error())
+		failureReasons = append(failureReasons, "failed to persist usage sync state")
 	}
 
 	// A record that reached every marketplace it has an agreement on but was skipped by all of them is not a
@@ -522,17 +525,40 @@ func (a *FlushActivities) PublishMarketplaceFlushWebhookActivity(ctx context.Con
 	// A flush that failed before it resolved any agreement is still reported, without a marketplace.
 	if len(result.Agreements) == 0 {
 		if failure != nil {
-			a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &event)
+			eventID := flushWebhookEventID(input.WorkflowRunID, input.SubscriptionID, eventName, nil, 0)
+			a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &event, eventID)
 		}
 		return nil
 	}
 
-	for _, flushAgreement := range result.Agreements {
+	for i, flushAgreement := range result.Agreements {
 		marketplaceEvent := event
 		marketplaceEvent.Marketplace = flushAgreement.Marketplace
 		marketplaceEvent.ConnectionID = flushAgreement.ConnectionID
 		marketplaceEvent.AgreementID = flushAgreement.AgreementID
-		a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &marketplaceEvent)
+		eventID := flushWebhookEventID(input.WorkflowRunID, input.SubscriptionID, eventName, &flushAgreement, i)
+		a.mktplaceReporter.marketplaceService.PublishWebhook(ctx, eventName, types.SystemEntityTypeSubscription, input.SubscriptionID, &marketplaceEvent, eventID)
 	}
 	return nil
+}
+
+// flushWebhookEventID derives a stable system_events id (<= 50 chars) per workflow run and
+// agreement so retries of PublishMarketplaceFlushWebhookActivity deduplicate in system_events and Svix.
+func flushWebhookEventID(
+	runID, subscriptionID string,
+	eventName types.WebhookEventName,
+	agreement *temporalModels.MarketplaceFlushAgreement,
+	index int,
+) string {
+	if runID == "" {
+		return ""
+	}
+	parts := []string{runID, subscriptionID, string(eventName)}
+	if agreement != nil {
+		parts = append(parts, string(agreement.Marketplace), agreement.ConnectionID, agreement.AgreementID, strconv.Itoa(index))
+	} else {
+		parts = append(parts, "no_agreement")
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return types.UUID_PREFIX_SYSTEM_EVENT + "_" + hex.EncodeToString(sum[:16])
 }

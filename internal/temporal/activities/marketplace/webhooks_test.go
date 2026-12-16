@@ -565,10 +565,11 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 			f := newWebhookFixture(t, types.SecretProviderAzureMarketplace, nil, nil, &fakeAzureClient{})
 			flush := &FlushActivities{mktplaceReporter: f.reporter, logger: logger.NewNoopLogger()}
 
-			err := flush.PublishMarketplaceFlushWebhookActivity(context.Background(), temporalModels.MarketplaceFlushWebhookInput{
+			flushInput := temporalModels.MarketplaceFlushWebhookInput{
 				TenantID: "tenant_mkt", EnvironmentID: "env_mkt", SubscriptionID: "subs_1", CancelAt: cancelAt,
-				Result: tt.result, Error: tt.flushErr,
-			})
+				WorkflowRunID: "run_1", Result: tt.result, Error: tt.flushErr,
+			}
+			err := flush.PublishMarketplaceFlushWebhookActivity(context.Background(), flushInput)
 			require.NoError(t, err)
 
 			events := f.publisher.Events()
@@ -577,11 +578,22 @@ func TestPublishMarketplaceFlushWebhookActivity(t *testing.T) {
 				return
 			}
 			require.Len(t, events, len(tt.wantAgreements))
+
+			// Retrying the same workflow run must reuse the exact same event ID per agreement (and
+			// for the agreement-less failure event) so system_events and Svix deduplicate it.
+			require.NoError(t, flush.PublishMarketplaceFlushWebhookActivity(context.Background(), flushInput))
+			allEvents := f.publisher.Events()
+			require.Len(t, allEvents, 2*len(tt.wantAgreements))
+			seenIDs := map[string]bool{}
 			for i, want := range tt.wantAgreements {
 				assert.Equal(t, tt.wantEvent, events[i].EventName)
 				assert.Equal(t, "tenant_mkt", events[i].TenantID)
 				assert.Equal(t, types.SystemEntityTypeSubscription, events[i].EntityType)
 				assert.Equal(t, "subs_1", events[i].EntityID)
+				assert.LessOrEqual(t, len(events[i].ID), 50)
+				assert.Equal(t, events[i].ID, allEvents[len(tt.wantAgreements)+i].ID)
+				assert.False(t, seenIDs[events[i].ID], "each agreement in a flush must get a distinct event ID")
+				seenIDs[events[i].ID] = true
 
 				internal := decodeMarketplaceEvent(t, events[i])
 				assert.Equal(t, want.Marketplace, internal.Marketplace)

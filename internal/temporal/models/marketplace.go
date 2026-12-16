@@ -125,6 +125,7 @@ type MarketplaceFlushWebhookInput struct {
 	EnvironmentID  string                                               `json:"environment_id"`
 	SubscriptionID string                                               `json:"subscription_id"`
 	CancelAt       time.Time                                            `json:"cancel_at"`
+	WorkflowRunID  string                                               `json:"workflow_run_id,omitempty"`
 	Result         MarketplaceSubscriptionFinalUsageFlushWorkflowResult `json:"result"`
 	Error          string                                               `json:"error,omitempty"`
 }

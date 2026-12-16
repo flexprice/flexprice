@@ -54,7 +54,7 @@ func (r *MarketplaceReporter) publishConnectionAuthFailed(ctx context.Context, c
 		Marketplace:  conn.ProviderType,
 		ConnectionID: conn.ID,
 		Error:        newMarketplaceError(err),
-	})
+	}, "")
 }
 
 // publishUsageReportOutcome tells the tenant whether one marketplace accepted rec during the
@@ -74,5 +74,5 @@ func (r *MarketplaceReporter) publishUsageReportOutcome(
 		AgreementID:    marketplaceConn.agreementIDFor(rec.SubscriptionID),
 		UsageRecord:    usageRecordSnapshot(rec),
 		Error:          failure,
-	})
+	}, "")
 }

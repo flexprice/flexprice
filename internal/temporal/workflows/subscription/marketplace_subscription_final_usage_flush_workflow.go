@@ -2,6 +2,7 @@ package subscription
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/temporal/models"
@@ -70,27 +71,28 @@ func publishMarketplaceFlushOutcome(
 	result models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult,
 	flushErr error,
 ) {
+	if temporal.IsCanceledError(flushErr) {
+		return
+	}
+	info := workflow.GetInfo(ctx)
 	webhookInput := models.MarketplaceFlushWebhookInput{
 		TenantID:       input.TenantID,
 		EnvironmentID:  input.EnvironmentID,
 		SubscriptionID: input.SubscriptionID,
 		CancelAt:       input.CancelAt,
+		WorkflowRunID:  info.WorkflowExecution.RunID,
 		Result:         result,
 	}
-	if temporal.IsCanceledError(flushErr) {
-		return
-	}
 	var appErr *temporal.ApplicationError
-	if errors.As(flushErr, &appErr) {
-		webhookInput.Error = appErr.Message()
-	} else if flushErr != nil {
-		webhookInput.Error = flushErr.Error()
-	}
-	if appErr != nil && appErr.HasDetails() {
+	if errors.As(flushErr, &appErr) && appErr.HasDetails() {
 		if err := appErr.Details(&webhookInput.Result); err != nil {
 			workflow.GetLogger(ctx).Error("failed to read the marketplace flush result from its error",
 				"error", err, "subscription_id", input.SubscriptionID)
 		}
+	}
+	if flushErr != nil {
+		// Never forward raw activity or database errors to tenant webhooks; the worker logs carry them.
+		webhookInput.Error = fmt.Sprintf("marketplace subscription flush failed for subscription %s", input.SubscriptionID)
 	}
 
 	ctx, _ = workflow.NewDisconnectedContext(ctx)
