@@ -3518,13 +3518,25 @@ func (s *billingService) applyEntitlementAdjustment(
 
 	freeQuantity = lo.ToPtr(decimal.Max(rawQuantity.Sub(billableQuantity), decimal.Zero))
 
-	if charge.Price != nil {
-		adjustedAmount := priceService.CalculateCost(ctx, charge.Price, billableQuantity)
-		if charge.IsOverage {
-			adjustedAmount = adjustedAmount.Mul(decimal.NewFromFloat(charge.OverageFactor))
-		}
-		charge.SetAmountDecimal(adjustedAmount)
+	if charge.Price == nil {
+		return billableQuantity, freeQuantity, updatedAllowance, nil
 	}
+
+	if charge.IsOverage {
+		// An overage fragment doesn't start at tier/package zero, so scale its
+		// existing amount by the billable share instead of re-pricing it with
+		// priceService.CalculateCost as if it were a fresh purchase from zero.
+		if !rawQuantity.IsZero() {
+			billableShare := billableQuantity.Div(rawQuantity)
+			charge.SetAmountDecimal(charge.AmountDecimal().Mul(billableShare))
+		}
+
+		return billableQuantity, freeQuantity, updatedAllowance, nil
+	}
+
+	// A normal (non-overage) fragment's units are always the first ones consumed
+	// in the period, so its billable quantity can be priced from zero.
+	charge.SetAmountDecimal(priceService.CalculateCost(ctx, charge.Price, billableQuantity))
 
 	return billableQuantity, freeQuantity, updatedAllowance, nil
 }

@@ -3059,6 +3059,81 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithOverageCarriesOverRem
 		"expected total %s, got %s", expectedTotal, totalAmount)
 }
 
+// An overage fragment's reduced quantity must be priced by scaling its existing
+// amount, not by re-running priceService.CalculateCost from tier zero on the
+// reduced quantity (apiCalls is a 3-tier SLAB price: 0-1000 @ $0.02, 1000-5000
+// @ $0.005, 5000+ @ $0.01).
+func (s *BillingServiceSuite) TestCalculateUsageChargesWithOverageScalesExistingTieredAmount() {
+	ctx := s.GetContext()
+
+	testFeature := &feature.Feature{
+		ID:          "feat_overage_entitlement_tiered",
+		Name:        "Overage Entitlement Tiered Feature",
+		Description: "Feature used to reproduce the issue #811 tiering regression",
+		Type:        types.FeatureTypeMetered,
+		MeterID:     s.testData.meters.apiCalls.ID,
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}
+	s.NoError(s.GetStores().FeatureRepo.Create(ctx, testFeature))
+
+	entitlement := &entitlement.Entitlement{
+		ID:               "ent_overage_entitlement_tiered",
+		EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
+		EntityID:         s.testData.plan.ID,
+		FeatureID:        testFeature.ID,
+		FeatureType:      types.FeatureTypeMetered,
+		IsEnabled:        true,
+		UsageLimit:       lo.ToPtr(int64(1100)),
+		UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+		IsSoftLimit:      false,
+		BaseModel:        types.GetDefaultBaseModel(ctx),
+	}
+	_, err := s.GetStores().EntitlementRepo.Create(ctx, entitlement)
+	s.NoError(err)
+
+	// Normal fragment: 1000 units at a blended rate of $0.015/unit = $15.
+	// Overage fragment: 500 units at the same blended rate, 2x overage factor
+	// already applied = $15. (1000 + 500 = 1500 raw units total.)
+	usage := &dto.GetUsageBySubscriptionResponse{
+		StartTime: s.testData.subscription.CurrentPeriodStart,
+		EndTime:   s.testData.subscription.CurrentPeriodEnd,
+		Currency:  s.testData.subscription.Currency,
+		Charges: []*dto.SubscriptionUsageByMetersResponse{
+			{
+				Price:     s.testData.prices.apiCalls,
+				Quantity:  1000,
+				Amount:    15,
+				IsOverage: false,
+				MeterID:   s.testData.meters.apiCalls.ID,
+			},
+			{
+				Price:         s.testData.prices.apiCalls,
+				Quantity:      500,
+				Amount:        15,
+				IsOverage:     true,
+				OverageFactor: 2,
+				MeterID:       s.testData.meters.apiCalls.ID,
+			},
+		},
+	}
+
+	result, err := s.service.CalculateUsageCharges(ctx, &dto.CalculateUsageChargesParams{
+		Subscription: s.testData.subscription,
+		Usage:        usage,
+		PeriodStart:  s.testData.subscription.CurrentPeriodStart,
+		PeriodEnd:    s.testData.subscription.CurrentPeriodEnd,
+	})
+	s.NoError(err)
+	_, totalAmount := result.LineItems, result.TotalAmount
+
+	// The allowance covers the normal fragment ($0) and carries 100 units into
+	// the overage fragment, leaving 400 of its 500 units billable: $15 * (400/500)
+	// = $12. Re-pricing those 400 units from tier zero would wrongly give $16.
+	expectedTotal := decimal.NewFromFloat(12)
+	s.True(expectedTotal.Equal(totalAmount),
+		"expected total %s, got %s", expectedTotal, totalAmount)
+}
+
 func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregation() {
 	ctx := s.GetContext()
 
