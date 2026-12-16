@@ -5411,6 +5411,8 @@ func (s *MeterUsageServiceSuite) newParentChildScopeFixture(id string) *parentCh
 		Name:       "Child Co",
 		BaseModel:  types.GetDefaultBaseModel(ctx),
 	}
+	childCust.CreatedAt = s.periodStart.Add(-time.Hour)
+	childCust.UpdatedAt = s.periodStart
 	s.NoError(s.GetStores().CustomerRepo.Create(ctx, childCust))
 
 	parentSub := &subscription.Subscription{
@@ -5552,11 +5554,14 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 	s.insertMeterUsage(ctx, s.meterAPI.ID, "old-parent", januaryNoon(6), 200)
 	s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(6), 25)
 	for _, tc := range []struct {
-		name     string
-		filtered bool
+		name       string
+		filtered   bool
+		historical bool
 	}{
 		{name: "filtered export ignores stale parent ID", filtered: true},
 		{name: "unfiltered export rejects child ID change during read"},
+		{name: "filtered child acquired previous owner ID after usage", filtered: true, historical: true},
+		{name: "unfiltered child acquired previous owner ID after usage", historical: true},
 	} {
 		s.Run(tc.name, func() {
 			req := &dto.ExportRequest{
@@ -5567,11 +5572,18 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 				EntityType: types.ScheduledTaskEntityTypeUsageAnalytics,
 				JobConfig:  &types.S3JobConfig{},
 			}
+			child := *fx.childCust
+			if tc.historical {
+				child.UpdatedAt = januaryNoon(8)
+			}
+			s.Require().NoError(stores.CustomerRepo.Update(ctx, &child))
 			repo := changingExportCustomers{Repository: stores.CustomerRepo}
 			if tc.filtered {
 				req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{fx.parentCust.ID, fx.childCust.ID}}}
-				repo.staleParentID = fx.parentCust.ID
-			} else {
+				if !tc.historical {
+					repo.staleParentID = fx.parentCust.ID
+				}
+			} else if !tc.historical {
 				moved := *fx.childCust
 				moved.ExternalID = "new-child"
 				repo.movedChild = &moved
@@ -5580,7 +5592,7 @@ func (s *MeterUsageServiceSuite) TestUsageExport_ParentIdentity() {
 			params.CustomerRepo = repo
 			exporter := export.NewUsageAnalyticsExporter(stores.CustomerRepo, stores.EventRepo, stores.SubscriptionLineItemRepo, stores.CommitmentRepo, NewMeterUsageService(params), s.GetLogger())
 			data, count, err := exporter.PrepareData(ctx, req)
-			if !tc.filtered {
+			if !tc.filtered || tc.historical {
 				s.Require().Error(err)
 				s.Empty(data)
 				return
