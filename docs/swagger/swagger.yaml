@@ -8488,11 +8488,6 @@ definitions:
       lookup_key:
         description: LookupKey used for looking up the price in the database
         type: string
-      markup_source_price_id:
-        description: |-
-          MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.
-          Empty on every other price.
-        type: string
       metadata:
         $ref: '#/definitions/price.JSONBMetadata'
       meter:
@@ -8504,6 +8499,17 @@ definitions:
         description: MinQuantity is the minimum quantity of the price
         type: string
         x-nullable: true
+      overridden_price_id:
+        description: |-
+          OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
+          from. Set only when override_source is set.
+        type: string
+      override_source:
+        allOf:
+        - $ref: '#/definitions/types.PriceOverrideSource'
+        description: |-
+          OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on
+          price plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.
       parent_price_id:
         description: ParentPriceID references the root price (always set for price
           lineage tracking)
@@ -14925,8 +14931,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 3600000000000
     - 604800000000000
+    - 3600000000000
     - 7200000000000
     properties:
       unit:
@@ -14935,8 +14941,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - EntitlementGrantMinDuration
     - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
@@ -18628,11 +18634,6 @@ definitions:
       lookup_key:
         description: LookupKey used for looking up the price in the database
         type: string
-      markup_source_price_id:
-        description: |-
-          MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.
-          Empty on every other price.
-        type: string
       metadata:
         $ref: '#/definitions/price.JSONBMetadata'
       meter_id:
@@ -18642,6 +18643,17 @@ definitions:
         description: MinQuantity is the minimum quantity of the price
         type: string
         x-nullable: true
+      overridden_price_id:
+        description: |-
+          OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
+          from. Set only when override_source is set.
+        type: string
+      override_source:
+        allOf:
+        - $ref: '#/definitions/types.PriceOverrideSource'
+        description: |-
+          OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on
+          price plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.
       parent_price_id:
         description: ParentPriceID references the root price (always set for price
           lineage tracking)
@@ -19511,6 +19523,12 @@ definitions:
     - PaymentViewNeedsReview
     - PaymentViewMatched
     - PaymentViewExcluded
+  types.PriceOverrideSource:
+    enum:
+    - MARKUP
+    type: string
+    x-enum-varnames:
+    - PriceOverrideSourceMarkup
   types.ReminderStatus:
     enum:
     - pending

@@ -32664,10 +32664,6 @@ const docTemplate = `{
                     "description": "LookupKey used for looking up the price in the database",
                     "type": "string"
                 },
-                "markup_source_price_id": {
-                    "description": "MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.\nEmpty on every other price.",
-                    "type": "string"
-                },
                 "metadata": {
                     "$ref": "#/definitions/price.JSONBMetadata"
                 },
@@ -32682,6 +32678,18 @@ const docTemplate = `{
                     "description": "MinQuantity is the minimum quantity of the price",
                     "type": "string",
                     "x-nullable": true
+                },
+                "overridden_price_id": {
+                    "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is set.",
+                    "type": "string"
+                },
+                "override_source": {
+                    "description": "OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on\nprice plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PriceOverrideSource"
+                        }
+                    ]
                 },
                 "parent_price_id": {
                     "description": "ParentPriceID references the root price (always set for price lineage tracking)",
@@ -41659,8 +41667,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 604800000000000,
+                3600000000000,
                 7200000000000
             ],
             "properties": {
@@ -41672,8 +41680,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration",
                 "ExportWorkflowTimeout"
             ]
         },
@@ -46470,10 +46478,6 @@ const docTemplate = `{
                     "description": "LookupKey used for looking up the price in the database",
                     "type": "string"
                 },
-                "markup_source_price_id": {
-                    "description": "MarkupSourcePriceID is the plan or addon price a subscription's marked-up price was made from.\nEmpty on every other price.",
-                    "type": "string"
-                },
                 "metadata": {
                     "$ref": "#/definitions/price.JSONBMetadata"
                 },
@@ -46485,6 +46489,18 @@ const docTemplate = `{
                     "description": "MinQuantity is the minimum quantity of the price",
                     "type": "string",
                     "x-nullable": true
+                },
+                "overridden_price_id": {
+                    "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is set.",
+                    "type": "string"
+                },
+                "override_source": {
+                    "description": "OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on\nprice plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.PriceOverrideSource"
+                        }
+                    ]
                 },
                 "parent_price_id": {
                     "description": "ParentPriceID references the root price (always set for price lineage tracking)",
@@ -47690,6 +47706,15 @@ const docTemplate = `{
                 "PaymentViewNeedsReview",
                 "PaymentViewMatched",
                 "PaymentViewExcluded"
+            ]
+        },
+        "types.PriceOverrideSource": {
+            "type": "string",
+            "enum": [
+                "MARKUP"
+            ],
+            "x-enum-varnames": [
+                "PriceOverrideSourceMarkup"
             ]
         },
         "types.ReminderStatus": {
