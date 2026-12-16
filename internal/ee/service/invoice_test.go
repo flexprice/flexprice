@@ -4525,11 +4525,6 @@ func (s *InvoiceServiceSuite) TestInvoiceReportingUnits() {
 		ReportingUnit: testutil.NewReportingUnit("GB", "GB", "1000000000"),
 	}
 	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, f))
-	archived := types.GetDefaultBaseModel(ctx)
-	archived.Status = types.StatusArchived
-	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, &feature.Feature{
-		ID: "old", MeterID: f.MeterID, BaseModel: archived,
-	}))
 	line := &dto.InvoiceLineItemResponse{InvoiceLineItem: invoice.InvoiceLineItem{
 		MeterID:   lo.ToPtr("bytes"),
 		PriceType: lo.ToPtr(string(types.PRICE_TYPE_USAGE)),
@@ -4547,8 +4542,10 @@ func (s *InvoiceServiceSuite) TestInvoiceReportingUnits() {
 	s.Equal("50", line.Amount.String())
 	s.Empty(fixed.QuantityDisplay)
 
+	archived := types.GetDefaultBaseModel(ctx)
+	archived.Status = types.StatusArchived
 	s.Require().NoError(s.GetStores().FeatureRepo.Create(ctx, &feature.Feature{
-		ID: "other", MeterID: f.MeterID, BaseModel: types.GetDefaultBaseModel(ctx),
+		ID: "old", MeterID: f.MeterID, BaseModel: archived,
 	}))
 	ambiguous := &dto.InvoiceLineItemResponse{InvoiceLineItem: line.InvoiceLineItem}
 	svc.applyReportingUnits(ctx, &dto.InvoiceResponse{LineItems: []*dto.InvoiceLineItemResponse{ambiguous}})
@@ -4622,18 +4619,21 @@ func (s *InvoiceServiceSuite) TestMeterBreakdownPreservesRuntimeAmount() {
 	ctx := s.GetContext()
 	svc := s.service.(*invoiceService)
 	for _, tc := range []struct {
-		name   string
-		meter  string
-		ids    []string
-		status types.Status
+		name         string
+		meter        string
+		ids          []string
+		oldestStatus types.Status
 	}{
 		{"shared published features", "bytes", []string{"older", "newer"}, types.StatusPublished},
+		{"archived then published", "reused", []string{"historical", "replacement"}, types.StatusArchived},
 		{"archived feature only", "legacy", []string{"archived"}, types.StatusArchived},
 	} {
 		s.Run(tc.name, func() {
 			for i, id := range tc.ids {
 				base := types.GetDefaultBaseModel(ctx)
-				base.Status = tc.status
+				if i == 0 {
+					base.Status = tc.oldestStatus
+				}
 				base.CreatedAt = time.Unix(int64(i), 0).UTC()
 				s.Require().NoError(svc.FeatureRepo.Create(ctx, &feature.Feature{
 					ID: id, MeterID: tc.meter, ReportingUnit: unit, BaseModel: base,
