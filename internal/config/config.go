@@ -86,7 +86,9 @@ type Configuration struct {
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
+	AI                     AIConfig                     `mapstructure:"ai" validate:"omitempty"`
 	OpenRouter             OpenRouterConfig             `mapstructure:"openrouter" validate:"omitempty"`
+	OpenAI                 OpenAIConfig                 `mapstructure:"openai" validate:"omitempty"`
 	Reducto                ReductoConfig                `mapstructure:"reducto" validate:"omitempty"`
 	CustomerMatch          CustomerMatchConfig          `mapstructure:"customer_match" validate:"omitempty"`
 	Whop                   WhopConfig                   `mapstructure:"whop" validate:"omitempty"`
@@ -141,6 +143,18 @@ type WhopConfig struct {
 type GeminiConfig struct {
 	APIKey string `mapstructure:"api_key" validate:"omitempty"`
 	Model  string `mapstructure:"model" validate:"omitempty"`
+}
+
+// AIConfig picks the provider every AI caller goes through: openrouter (default) or openai.
+type AIConfig struct {
+	Provider types.AIProvider `mapstructure:"provider" validate:"omitempty,oneof=openrouter openai"`
+}
+
+type OpenAIConfig struct {
+	APIKey         string `mapstructure:"api_key" validate:"omitempty"`
+	BaseURL        string `mapstructure:"base_url" validate:"omitempty"`
+	Model          string `mapstructure:"model" validate:"omitempty"`
+	TimeoutSeconds int    `mapstructure:"timeout_seconds" validate:"omitempty"`
 }
 
 type OpenRouterConfig struct {
