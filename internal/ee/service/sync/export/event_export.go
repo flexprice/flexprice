@@ -277,8 +277,8 @@ func (e *EventsExporter) WriteData(ctx context.Context, request *dto.ExportReque
 				CustomerID:         event.CustomerID,
 				EventName:          event.EventName,
 				Source:             event.Source,
-				Timestamp:          event.Timestamp.Format(time.RFC3339),
-				IngestedAt:         event.IngestedAt.Format(time.RFC3339),
+				Timestamp:          event.Timestamp.Format(time.RFC3339Nano),
+				IngestedAt:         event.IngestedAt.Format(time.RFC3339Nano),
 				Properties:         string(propertiesJSON),
 			})
 		}

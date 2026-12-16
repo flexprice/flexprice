@@ -318,7 +318,7 @@ func TestEventsExporter_WriteData(t *testing.T) {
 	// 1201 events share one timestamp so paging must tie-break on id; one sits on each window edge.
 	seeded := make([]*events.Event, 0, 1203)
 	for i := 0; i < 1201; i++ {
-		seeded = append(seeded, &events.Event{ID: fmt.Sprintf("evt-%04d", i), TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Source: "sdk", ExternalCustomerID: "cust-1", CustomerID: "cus_1", Timestamp: start.Add(time.Minute), IngestedAt: start.Add(time.Minute), Properties: map[string]interface{}{"k": "v"}})
+		seeded = append(seeded, &events.Event{ID: fmt.Sprintf("evt-%04d", i), TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Source: "sdk", ExternalCustomerID: "cust-1", CustomerID: "cus_1", Timestamp: start.Add(time.Minute + 125*time.Millisecond), IngestedAt: start.Add(time.Minute + 125*time.Millisecond), Properties: map[string]interface{}{"k": "v"}})
 	}
 	seeded = append(seeded,
 		&events.Event{ID: "evt-start", TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Timestamp: start},
@@ -347,7 +347,7 @@ func TestEventsExporter_WriteData(t *testing.T) {
 		t.Errorf("window must include start and exclude end")
 	}
 	got := ids["evt-0007"]
-	if got.CustomerID != "cus_1" || got.ExternalCustomerID != "cust-1" || got.Source != "sdk" || got.Properties != `{"k":"v"}` || got.Timestamp != "2026-12-01T00:01:00Z" {
+	if got.CustomerID != "cus_1" || got.ExternalCustomerID != "cust-1" || got.Source != "sdk" || got.Properties != `{"k":"v"}` || got.Timestamp != "2026-12-01T00:01:00.125Z" || got.IngestedAt != "2026-12-01T00:01:00.125Z" {
 		t.Errorf("row mapping: %+v", got)
 	}
 }
