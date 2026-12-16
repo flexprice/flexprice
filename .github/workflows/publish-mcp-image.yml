@@ -55,7 +55,7 @@ jobs:
             fi
             # Right after a release the version can take a moment to show up on
             # npm, so wait for it. A manual run checks once.
-            TRIES=20
+            TRIES=80
             if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
               TRIES=1
             fi
