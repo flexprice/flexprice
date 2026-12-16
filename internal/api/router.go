@@ -476,18 +476,18 @@ func NewRouter(
 			definitionBodyLimit := middleware.BodyLimitMiddleware(512 << 10)
 
 			definitions.POST("", definitionBodyLimit, write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.CreateWorkflowDefinition)
-			definitions.GET("", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.ListWorkflowDefinitions)
-			definitions.GET("/lookup/:lookup_key", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowDefinitionByLookupKey)
-			definitions.GET("/:id", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowDefinition)
+			definitions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowDefinitions)
+			definitions.GET("/lookup/:lookup_key", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinitionByLookupKey)
+			definitions.GET("/:id", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinition)
 			definitions.PUT("/:id", definitionBodyLimit, write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.UpdateWorkflowDefinition)
 			definitions.DELETE("/:id", write(types.EntityWorkflowDefinition, types.ActionWrite), handlers.WorkflowDefinition.DeleteWorkflowDefinition)
-			definitions.GET("/:id/versions/:version", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowDefinitionVersion)
+			definitions.GET("/:id/versions/:version", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowDefinitionVersion)
 		}
 
 		workflowActions := v1Private.Group("/workflows/actions")
 		{
-			workflowActions.GET("", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.ListWorkflowActions)
-			workflowActions.GET("/:name", observe(types.EntityWorkflowDefinition), handlers.WorkflowDefinition.GetWorkflowAction)
+			workflowActions.GET("", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.ListWorkflowActions)
+			workflowActions.GET("/:name", read(types.EntityWorkflowDefinition, types.ActionRead), handlers.WorkflowDefinition.GetWorkflowAction)
 		}
 
 		subscription := v1Private.Group("/subscriptions")

@@ -337,23 +337,29 @@ func (s *workflowDefinitionService) prepareDefinition(ctx context.Context, raw j
 
 // checkPlans reports every fixed plan id in the definition that isn't a published plan.
 func (s *workflowDefinitionService) checkPlans(ctx context.Context, def *workflowdef.Definition) (workflowdef.FieldErrors, error) {
+	refs := workflowdef.FixedEntityRefs(def, s.catalog)
+	var planIDs []string
+	for _, ref := range refs {
+		if ref.Entity == string(types.EntityPlan) {
+			planIDs = append(planIDs, ref.ID)
+		}
+	}
+	if len(planIDs) == 0 {
+		return nil, nil
+	}
+
+	plans, err := s.PlanRepo.ListByIDs(ctx, planIDs)
+	if err != nil {
+		return nil, err
+	}
+	published := make(map[string]bool, len(plans))
+	for _, plan := range plans {
+		published[plan.ID] = plan.Status == types.StatusPublished
+	}
+
 	var fieldErrors workflowdef.FieldErrors
-	published := map[string]bool{}
-
-	for _, ref := range workflowdef.FixedEntityRefs(def, s.catalog) {
-		if ref.Entity != string(types.EntityPlan) {
-			continue
-		}
-
-		if _, checked := published[ref.ID]; !checked {
-			plan, err := s.PlanRepo.Get(ctx, ref.ID)
-			if err != nil && !ierr.IsNotFound(err) {
-				return nil, err
-			}
-			published[ref.ID] = plan != nil && plan.Status == types.StatusPublished
-		}
-
-		if !published[ref.ID] {
+	for _, ref := range refs {
+		if ref.Entity == string(types.EntityPlan) && !published[ref.ID] {
 			fieldErrors = append(fieldErrors, workflowdef.NewFieldError(ref.Path, fmt.Sprintf("refers to plan %s, which doesn't exist.", ref.ID)))
 		}
 	}

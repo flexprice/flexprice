@@ -229,8 +229,8 @@ func TestValidate(t *testing.T) {
 		},
 		{
 			name:      "step id over 50 characters",
-			def:       `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [{"id": "` + strings.Repeat("a", 51) + `", "kind": "action", "action": "find_or_create_customer", "inputs": {"external_id": "x"}}]}`,
-			wantPaths: []string{"steps[0].id"},
+			def:       `{"schema_version": 1, "trigger": {"type": "manual"}, "steps": [{"id": "` + strings.Repeat("a", 51) + `", "kind": "action", "action": "nope"}]}`,
+			wantPaths: []string{"steps[0].id", "steps[0].action"},
 		},
 		{name: "ONETIME billing period", def: example(immediateChange, `"ONETIME"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},
 		{name: "unknown billing period", def: example(immediateChange, `"WEEKLY_X"`), wantPaths: []string{"steps.plan.inputs.create.billing_period"}},

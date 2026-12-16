@@ -97,7 +97,8 @@ func (v *definitionValidator) checkSteps() {
 	for i, s := range v.def.Steps {
 		path := "steps." + s.ID
 		if !stepIDPattern.MatchString(s.ID) {
-			v.addError(fmt.Sprintf("steps[%d].id", i), "must be 1 to 50 lowercase letters, digits or _.")
+			path = fmt.Sprintf("steps[%d]", i)
+			v.addError(path+".id", "must be 1 to 50 lowercase letters, digits or _.")
 		}
 
 		if s.Kind != StepKindAction {
