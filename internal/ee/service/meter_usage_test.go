@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -5508,6 +5511,66 @@ func (s *MeterUsageServiceSuite) TestGetDetailedAnalytics_ChildCustomer_Excludes
 	s.True(s.totalUsageForMeter(resp, s.meterAPI.ID).Equal(decimal.NewFromInt(25)),
 		"child analytics must return only child's own usage (25); got %s",
 		s.totalUsageForMeter(resp, s.meterAPI.ID))
+}
+
+func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	fx := s.newParentChildScopeFixture("export")
+	c := s.newCommitment("cmt_parent", types.CommitmentScopePrice, s.priceAPI.ID, "1")
+	c.SubscriptionID = fx.parentSub.ID
+	c.CustomerID = fx.parentCust.ID
+	s.storeCommitment(c)
+	s.Require().NoError(stores.EventRepo.InsertEvent(ctx, &events.Event{
+		ID:                 "evt_child",
+		TenantID:           types.GetTenantID(ctx),
+		EnvironmentID:      types.GetEnvironmentID(ctx),
+		ExternalCustomerID: fx.childCust.ExternalID,
+		EventName:          "api_call",
+		Timestamp:          januaryNoon(6),
+	}))
+	exporter := export.NewUsageAnalyticsExporter(stores.CustomerRepo, stores.EventRepo, stores.SubscriptionLineItemRepo, stores.CommitmentRepo, s.svc, s.GetLogger())
+	req := &dto.ExportRequest{
+		TenantID:   types.GetTenantID(ctx),
+		EnvID:      types.GetEnvironmentID(ctx),
+		StartTime:  s.periodStart,
+		EndTime:    s.periodEnd,
+		EntityType: types.ScheduledTaskEntityTypeUsageAnalytics,
+		JobConfig:  &types.S3JobConfig{},
+	}
+
+	for _, tc := range []struct {
+		name       string
+		units      float64
+		wantTrueUp string
+	}{
+		{name: "partially used", units: 25, wantTrueUp: "0.75"},
+		{name: "fully used", units: 100, wantTrueUp: "0"},
+	} {
+		s.Run(tc.name, func() {
+			s.meterUsageRepo.Clear()
+			s.insertMeterUsage(ctx, s.meterAPI.ID, fx.childCust.ExternalID, januaryNoon(6), tc.units)
+			data, _, err := exporter.PrepareData(ctx, req)
+			s.Require().NoError(err)
+			rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+			s.Require().NoError(err)
+			customerID := slices.Index(rows[0], "customer_id")
+			usage := slices.Index(rows[0], "total_usage")
+			cost := slices.Index(rows[0], "total_cost")
+			byCustomer := map[string][]string{}
+			for _, row := range rows[1:] {
+				s.Require().NotContains(byCustomer, row[customerID])
+				byCustomer[row[customerID]] = row
+			}
+			s.Require().Contains(byCustomer, fx.childCust.ID)
+			s.Equal(decimal.NewFromFloat(tc.units).String(), byCustomer[fx.childCust.ID][usage])
+			s.Require().Contains(byCustomer, fx.parentCust.ID)
+			parent := byCustomer[fx.parentCust.ID]
+			s.Equal("0", parent[usage])
+			s.Equal("0", parent[slices.Index(rows[0], "event_count")])
+			s.Equal(tc.wantTrueUp, parent[cost])
+		})
+	}
 }
 
 // TestGetDetailedAnalytics_ParentCustomer_ExcludesChildrenByDefault: a parent
