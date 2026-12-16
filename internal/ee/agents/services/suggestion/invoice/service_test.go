@@ -7,7 +7,6 @@ import (
 	"time"
 
 	cerrors "github.com/cockroachdb/errors"
-	suggestiondomain "github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -140,15 +139,16 @@ func TestSuggest_Rules(t *testing.T) {
 			}
 			require.Equal(t, lo.Ternary(tt.applied == nil, map[string]int64{}, tt.applied), applied)
 			require.Equal(t, tt.unapplied, s.UnappliedAmount.IntPart())
-			sets := lo.Map(s.Candidates, func(set []*suggestiondomain.InvoiceCandidate, _ int) []string {
-				return lo.Map(set, func(c *suggestiondomain.InvoiceCandidate, _ int) string { return c.InvoiceID })
-			})
-			require.Equal(t, tt.candidates, lo.Ternary(len(sets) == 0, nil, sets), "only an ambiguous payment lists the sets that fit")
+			var sets [][]string
 			for _, set := range s.Candidates {
+				ids := []string{}
 				for _, c := range set {
 					require.True(t, c.Amount.IsPositive(), "each invoice of a set carries what it would take")
+					ids = append(ids, c.InvoiceID)
 				}
+				sets = append(sets, ids)
 			}
+			require.Equal(t, tt.candidates, sets, "only an ambiguous payment lists the sets that fit")
 		})
 	}
 }

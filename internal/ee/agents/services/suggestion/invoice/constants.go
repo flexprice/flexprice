@@ -23,4 +23,6 @@ const (
 	// subsetPool is the most open invoices searched for an exact set; with more, a second set could hide past it.
 	subsetPool    = 20
 	subsetMaxSize = 5
+	// maxCandidateSets is the most invoice sets an ambiguous payment lists.
+	maxCandidateSets = 5
 )
