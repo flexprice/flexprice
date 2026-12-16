@@ -358,9 +358,12 @@ func TestUsageAnalyticsExporter_CustomerBatches(t *testing.T) {
 
 func TestUsageAnalyticsExporter_ChangedCustomerIdentity(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		restored bool
+		name       string
+		restored   bool
+		unfiltered bool
 	}{
+		{name: "unfiltered commitment owner changes external ID", unfiltered: true},
+		{name: "unfiltered commitment owner regains external ID", unfiltered: true, restored: true},
 		{name: "excluded customer takes selected child's external ID"},
 		{name: "selected child regains external ID before publication", restored: true},
 	} {
@@ -368,24 +371,29 @@ func TestUsageAnalyticsExporter_ChangedCustomerIdentity(t *testing.T) {
 			env := newUsageAnalyticsTestEnv(t)
 			parent := env.addCustomer(t, "parent", "ext-parent", "Parent", nil)
 			child := env.addCustomer(t, "child", "ext-child", "Child", nil)
-			env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{parent.ID, child.ID}}}
+			changed := parent
+			if !tc.unfiltered {
+				changed = child
+				env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{parent.ID, child.ID}}}
+			}
 			env.addCommitment(t, &commitment.Commitment{
 				ID: "cmt-parent", CustomerID: parent.ID, Binding: true,
 				CollectionMethod: lo.ToPtr(types.CommitmentCollectionPerPeriod),
 				StartDate:        env.req.StartTime, CommitmentStatus: types.CommitmentStatusActive,
 			})
 			env.setAnalytics(parent.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
+			originalID := changed.ExternalID
 			env.analyticsGetter.beforeRead = func() {
-				child.ExternalID = "replacement"
-				child.UpdatedAt = env.now.Add(time.Second)
-				require.NoError(t, env.customerStore.Update(env.ctx, child))
-				other := env.addCustomer(t, "other", "ext-child", "Excluded", nil)
+				changed.ExternalID = "replacement"
+				changed.UpdatedAt = env.now.Add(time.Second)
+				require.NoError(t, env.customerStore.Update(env.ctx, changed))
+				other := env.addCustomer(t, "other", originalID, "Excluded", nil)
 				if tc.restored {
 					other.ExternalID = "ext-other"
 					require.NoError(t, env.customerStore.Update(env.ctx, other))
-					child.ExternalID = "ext-child"
-					child.UpdatedAt = env.now.Add(2 * time.Second)
-					require.NoError(t, env.customerStore.Update(env.ctx, child))
+					changed.ExternalID = originalID
+					changed.UpdatedAt = env.now.Add(2 * time.Second)
+					require.NoError(t, env.customerStore.Update(env.ctx, changed))
 				}
 			}
 			data, count, err := env.exporter.PrepareData(env.ctx, env.req)
