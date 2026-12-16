@@ -18,11 +18,13 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 )
 
 // inMemoryUsageAnalyticsGetter is a test double for UsageAnalyticsGetter.
 type inMemoryUsageAnalyticsGetter struct {
 	responses map[string]*dto.GetUsageAnalyticsResponse
+	failures  map[string]error
 	requests  []*dto.GetUsageAnalyticsRequest
 }
 
@@ -36,6 +38,9 @@ func (m *inMemoryUsageAnalyticsGetter) set(externalCustomerID string, resp *dto.
 
 func (m *inMemoryUsageAnalyticsGetter) GetDetailedUsageAnalytics(_ context.Context, req *dto.GetUsageAnalyticsRequest) (*dto.GetUsageAnalyticsResponse, error) {
 	m.requests = append(m.requests, req)
+	if err := m.failures[req.CustomerID]; err != nil {
+		return nil, err
+	}
 	if resp, ok := m.responses[req.ExternalCustomerID]; ok {
 		return resp, nil
 	}
@@ -523,6 +528,45 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 			if tc.assertRow != nil {
 				tc.assertRow(t, headers, rows, env)
 			}
+		})
+	}
+}
+
+func TestUsageAnalyticsExporter_AnalyticsFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failID   string
+		filtered bool
+	}{
+		{name: "missing v2 true-up prevents partial CSV", failID: "committed"},
+		{name: "filtered v2 true-up fails the export", failID: "committed", filtered: true},
+		{name: "ordinary usage failure still exports the commitment", failID: "usage"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newUsageAnalyticsTestEnv(t)
+			usage := env.addCustomer(t, "usage", "ext-usage", "Usage", nil)
+			env.addEvent(t, usage.ExternalID, env.req.StartTime.Add(time.Minute))
+			env.setAnalytics(usage.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "api"}})
+			owner := env.addCustomer(t, "committed", "ext-committed", "Committed", nil)
+			env.addPerPeriodCommitment(t, owner.ID)
+			env.setAnalytics(owner.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "gpu"}})
+			env.analyticsGetter.failures = map[string]error{tc.failID: context.DeadlineExceeded}
+			if tc.filtered {
+				env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{owner.ID}}}
+			}
+
+			data, count, err := env.exporter.PrepareData(env.ctx, env.req)
+			if tc.failID == owner.ID {
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				require.Empty(t, data)
+				require.Zero(t, count)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, 1, count)
+			header, rows := parseCSVOutput(t, data)
+			require.Equal(t, owner.ID, colVal(t, header, rows[0], "customer_id"))
 		})
 	}
 }
