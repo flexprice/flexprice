@@ -142,7 +142,7 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			Mark(ierr.ErrInternal)
 	}
 
-	customers, err := e.resolveExportCustomers(ctx, request)
+	customers, commitmentCustomerIDs, err := e.resolveExportCustomers(ctx, request)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -181,6 +181,10 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 			// ForceApplyCommitment: true,
 		})
 		if err != nil {
+			// A partial file would silently omit a committed minimum.
+			if slices.Contains(commitmentCustomerIDs, c.ID) {
+				return nil, 0, err
+			}
 			failedCount++
 			e.logger.Info(ctx, "failed to fetch usage analytics for customer, skipping",
 				"customer_id", c.ID,
@@ -259,28 +263,28 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	return csvBytes, recordCount, nil
 }
 
-// resolveExportCustomers returns the union of customers that had events in the export window
-// and customers who may owe a line-item or first-class commitment true-up.
-func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, request *dto.ExportRequest) ([]*customer.Customer, error) {
+// resolveExportCustomers selects customers with events or true-ups. It returns the
+// v2 owner IDs separately so pricing errors for those customers stop the export.
+func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, request *dto.ExportRequest) ([]*customer.Customer, []string, error) {
 	refs, scoped, err := e.scope.resolve(ctx, request)
 	if err != nil || (scoped && len(refs) == 0) {
-		return nil, err
+		return nil, nil, err
 	}
 
 	startTime, endTime := request.StartTime, request.EndTime
 	externalCustomerIDs, err := e.eventRepo.GetDistinctExternalCustomerIDs(ctx, startTime, endTime)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	lineItemCustomerIDs, err := e.lineItemRepo.GetDistinctCustomerIDsWithCommitmentTrueUp(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	commitmentCustomerIDs, err := e.commitmentRepo.ListTrueUpCustomerIDs(ctx, startTime, endTime)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	trueUpCustomerIDs := lo.Union(lineItemCustomerIDs, commitmentCustomerIDs)
 
@@ -296,9 +300,10 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 			}
 		}
 		if len(ids) == 0 {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return e.customerRepo.ListAll(ctx, idListFilter(request.SourceConfig.GetCustomerFilter(), ids))
+		customers, err := e.customerRepo.ListAll(ctx, idListFilter(request.SourceConfig.GetCustomerFilter(), ids))
+		return customers, commitmentCustomerIDs, err
 	}
 
 	// ListAll pages the result rows, but every ID in the predicate consumes a PostgreSQL parameter.
@@ -308,7 +313,7 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 		filter.ExternalIDs = batch
 		page, err := e.customerRepo.ListAll(ctx, filter)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		customers = append(customers, page...)
 	}
@@ -320,14 +325,14 @@ func (e *UsageAnalyticsExporter) resolveExportCustomers(ctx context.Context, req
 		filter.CustomerIDs = batch
 		page, err := e.customerRepo.ListAll(ctx, filter)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		customers = append(customers, page...)
 	}
 
 	return lo.UniqBy(customers, func(c *customer.Customer) string {
 		return c.ID
-	}), nil
+	}), commitmentCustomerIDs, nil
 }
 
 // resolveHeaders returns the full CSV header row: static columns followed by one column per
