@@ -8,9 +8,9 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
 
-// rejectFundedInvoiceReplacement stops a void-and-replace on an invoice that has been paid
-// or credited: the void would return that value to the customer's wallet while the
-// replacement asks for it again. Paid invoices are corrected with a credit note.
+// rejectFundedInvoiceReplacement stops a void-and-replace on an invoice with payments
+// recorded: the void would turn amount_paid into wallet credit while the replacement bills
+// it again. Paid invoices are corrected with a credit note.
 func rejectFundedInvoiceReplacement(inv *invoice.Invoice) error {
 	// Finalize marks a zero-total invoice SUCCEEDED without collecting anything.
 	collected := inv.PaymentStatus.RecordsCollectedMoney() && !inv.Total.IsZero()
