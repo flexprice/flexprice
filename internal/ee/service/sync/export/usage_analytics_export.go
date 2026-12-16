@@ -22,7 +22,7 @@ import (
 
 // UsageAnalyticsGetter avoids an import cycle with the service package
 type UsageAnalyticsGetter interface {
-	GetDetailedUsageAnalytics(ctx context.Context, req *dto.GetUsageAnalyticsRequest) (*dto.GetUsageAnalyticsResponse, error)
+	GetDetailedAnalytics(ctx context.Context, req *events.MeterUsageDetailedAnalyticsParams) (*dto.GetUsageAnalyticsResponse, error)
 }
 
 // UsageAnalyticsExporter handles customer usage analytics export
@@ -187,11 +187,14 @@ func (e *UsageAnalyticsExporter) PrepareData(ctx context.Context, request *dto.E
 	recordCount := 0
 	failedCount := 0
 	for _, c := range customers {
-		response, err := e.usageAnalyticsGetter.GetDetailedUsageAnalytics(ctx, &dto.GetUsageAnalyticsRequest{
-			ExternalCustomerID: c.ExternalID,
-			CustomerID:         c.ID,
-			StartTime:          request.StartTime,
-			EndTime:            request.EndTime,
+		response, err := e.usageAnalyticsGetter.GetDetailedAnalytics(ctx, &events.MeterUsageDetailedAnalyticsParams{
+			TenantID:                       types.GetTenantID(ctx),
+			EnvironmentID:                  types.GetEnvironmentID(ctx),
+			IncludeInheritedUsageForTrueUp: true,
+			ExternalCustomerID:             c.ExternalID,
+			CustomerID:                     c.ID,
+			StartTime:                      request.StartTime,
+			EndTime:                        request.EndTime,
 			// No "source": fanning by source applied the line item's
 			// commitment once per row, multi-counting the true-up.
 			GroupBy: []string{"feature_id"}, // TODO: remove feature_id from group by, we groupBy meter_id by default

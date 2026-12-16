@@ -5546,6 +5546,7 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 	}{
 		{name: "partially used", units: 25, wantTrueUp: "0.75"},
 		{name: "fully used", units: 100, wantTrueUp: "0"},
+		{name: "overage stays on child", units: 150, wantTrueUp: "0"},
 	} {
 		s.Run(tc.name, func() {
 			s.meterUsageRepo.Clear()
@@ -5563,7 +5564,10 @@ func (s *MeterUsageServiceSuite) TestUsageExport_IdleParentTrueUp() {
 				byCustomer[row[customerID]] = row
 			}
 			s.Require().Contains(byCustomer, fx.childCust.ID)
-			s.Equal(decimal.NewFromFloat(tc.units).String(), byCustomer[fx.childCust.ID][usage])
+			child := byCustomer[fx.childCust.ID]
+			units := decimal.NewFromFloat(tc.units)
+			s.Equal(units.String(), child[usage])
+			s.Equal(units.Mul(s.priceAPI.Amount).String(), child[cost])
 			s.Require().Contains(byCustomer, fx.parentCust.ID)
 			parent := byCustomer[fx.parentCust.ID]
 			s.Equal("0", parent[usage])

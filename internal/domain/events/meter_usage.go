@@ -109,6 +109,8 @@ type MeterUsageDetailedAnalyticsParams struct {
 	// Expand mirrors dto.GetUsageAnalyticsRequest.Expand. Allowed values:
 	// "price", "meter", "feature", "subscription_line_item", "plan", "addon", "source", "instalments".
 	Expand []string
+	// An idle parent's export shows only the true-up left after its inherited customers' usage.
+	IncludeInheritedUsageForTrueUp bool
 	// IncludeChildren mirrors dto.GetUsageAnalyticsRequest.IncludeChildren.
 	IncludeChildren bool
 	// BreakdownBucket mirrors dto.GetUsageAnalyticsRequest.BreakdownBucket: when
