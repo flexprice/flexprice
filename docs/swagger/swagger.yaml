@@ -8502,14 +8502,15 @@ definitions:
       overridden_price_id:
         description: |-
           OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
-          from. Set only when override_source is set.
+          from. Set only when override_source is MARKUP.
         type: string
       override_source:
         allOf:
         - $ref: '#/definitions/types.PriceOverrideSource'
         description: |-
-          OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on
-          price plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.
+          OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing
+          set by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on
+          prices.
       parent_price_id:
         description: ParentPriceID references the root price (always set for price
           lineage tracking)
@@ -14931,8 +14932,8 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 604800000000000
     - 3600000000000
+    - 604800000000000
     - 7200000000000
     properties:
       unit:
@@ -14941,8 +14942,8 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - CollectionsPaidWindow
     - EntitlementGrantMinDuration
+    - CollectionsPaidWindow
     - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
@@ -18646,14 +18647,15 @@ definitions:
       overridden_price_id:
         description: |-
           OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
-          from. Set only when override_source is set.
+          from. Set only when override_source is MARKUP.
         type: string
       override_source:
         allOf:
         - $ref: '#/definitions/types.PriceOverrideSource'
         description: |-
-          OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on
-          price plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.
+          OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing
+          set by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on
+          prices.
       parent_price_id:
         description: ParentPriceID references the root price (always set for price
           lineage tracking)
@@ -19525,9 +19527,11 @@ definitions:
     - PaymentViewExcluded
   types.PriceOverrideSource:
     enum:
+    - MANUAL
     - MARKUP
     type: string
     x-enum-varnames:
+    - PriceOverrideSourceManual
     - PriceOverrideSourceMarkup
   types.ReminderStatus:
     enum:

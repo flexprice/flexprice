@@ -32680,11 +32680,11 @@ const docTemplate = `{
                     "x-nullable": true
                 },
                 "overridden_price_id": {
-                    "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is set.",
+                    "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP.",
                     "type": "string"
                 },
                 "override_source": {
-                    "description": "OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on\nprice plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.",
+                    "description": "OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing\nset by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on\nprices.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.PriceOverrideSource"
@@ -41667,8 +41667,8 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
                 3600000000000,
+                604800000000000,
                 7200000000000
             ],
             "properties": {
@@ -41680,8 +41680,8 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
                 "EntitlementGrantMinDuration",
+                "CollectionsPaidWindow",
                 "ExportWorkflowTimeout"
             ]
         },
@@ -46491,11 +46491,11 @@ const docTemplate = `{
                     "x-nullable": true
                 },
                 "overridden_price_id": {
-                    "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is set.",
+                    "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP.",
                     "type": "string"
                 },
                 "override_source": {
-                    "description": "OverrideSource is how the amounts were computed from overridden_price_id: MARKUP is the plan or add-on\nprice plus the subscription's markup. Empty on plan and add-on prices and on prices set by hand.",
+                    "description": "OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing\nset by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on\nprices.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/types.PriceOverrideSource"
@@ -47711,9 +47711,11 @@ const docTemplate = `{
         "types.PriceOverrideSource": {
             "type": "string",
             "enum": [
+                "MANUAL",
                 "MARKUP"
             ],
             "x-enum-varnames": [
+                "PriceOverrideSourceManual",
                 "PriceOverrideSourceMarkup"
             ]
         },
