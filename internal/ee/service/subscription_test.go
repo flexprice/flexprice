@@ -11972,3 +11972,17 @@ func TestBuildMarkupPriceRequest(t *testing.T) {
 	require.Equal(t, "group_1", req.GroupID, "group-scoped commitments still cover the copy")
 	require.Equal(t, planPrice.StartDate, req.StartDate, "draft activation keeps the plan price's start")
 }
+
+func TestHideMarkupFromCustomer(t *testing.T) {
+	copied := &price.Price{ID: "price_copy", OverriddenPriceID: "price_v1", OverrideSource: types.PriceOverrideSourceMarkup}
+	resp := &dto.SubscriptionResponse{Subscription: &subscription.Subscription{
+		MarkupPercent: lo.ToPtr(decimal.NewFromInt(25)),
+		LineItems:     []*subscription.SubscriptionLineItem{{PriceID: copied.ID, Price: copied}},
+	}}
+
+	hideMarkupFromCustomer(resp)
+
+	require.Nil(t, resp.MarkupPercent)
+	require.Empty(t, copied.OverriddenPriceID)
+	require.Empty(t, copied.OverrideSource)
+}
