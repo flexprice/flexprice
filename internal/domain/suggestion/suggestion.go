@@ -74,9 +74,10 @@ type InvoiceSuggestion struct {
 }
 
 type InvoiceCandidate struct {
-	InvoiceID     string          `json:"invoice_id"`
-	InvoiceNumber string          `json:"invoice_number,omitempty"`
-	Amount        decimal.Decimal `json:"amount" swaggertype:"string"`
+	InvoiceID       string           `json:"invoice_id"`
+	InvoiceNumber   string           `json:"invoice_number,omitempty"`
+	Amount          decimal.Decimal  `json:"amount" swaggertype:"string"`
+	AmountRemaining *decimal.Decimal `json:"amount_remaining,omitempty" swaggertype:"string"`
 }
 
 // Suggestions holds at most one suggestion per type, the latest.

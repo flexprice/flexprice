@@ -47029,6 +47029,9 @@ const docTemplate = `{
                 "amount": {
                     "type": "string"
                 },
+                "amount_remaining": {
+                    "type": "string"
+                },
                 "invoice_id": {
                     "type": "string"
                 },

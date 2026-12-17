@@ -1,9 +1,11 @@
 package suggestion
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,4 +40,46 @@ func TestSuggestions_Upsert(t *testing.T) {
 
 	got := Suggestions{}.Upsert(customer).Upsert(invoice).Upsert(newer).Upsert(nil)
 	require.Equal(t, Suggestions{newer, invoice}, got)
+}
+
+func TestInvoiceCandidate_AmountRemainingJSON(t *testing.T) {
+	rem := decimal.RequireFromString("125.50")
+	tests := []struct {
+		name              string
+		raw               string
+		wantRemaining     *decimal.Decimal
+		wantHasFieldInOut bool
+	}{
+		{
+			name:              "legacy json without amount_remaining unmarshals nil and omits field",
+			raw:               `{"invoice_id":"inv_1","invoice_number":"INV-1","amount":"100"}`,
+			wantRemaining:     nil,
+			wantHasFieldInOut: false,
+		},
+		{
+			name:              "json with amount_remaining round-trips as decimal string",
+			raw:               `{"invoice_id":"inv_1","invoice_number":"INV-1","amount":"40","amount_remaining":"125.50"}`,
+			wantRemaining:     &rem,
+			wantHasFieldInOut: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got InvoiceCandidate
+			require.NoError(t, json.Unmarshal([]byte(tt.raw), &got))
+			if tt.wantRemaining == nil {
+				require.Nil(t, got.AmountRemaining)
+			} else {
+				require.NotNil(t, got.AmountRemaining)
+				require.True(t, tt.wantRemaining.Equal(*got.AmountRemaining))
+			}
+
+			encoded, err := json.Marshal(got)
+			require.NoError(t, err)
+			var fields map[string]any
+			require.NoError(t, json.Unmarshal(encoded, &fields))
+			_, hasField := fields["amount_remaining"]
+			require.Equal(t, tt.wantHasFieldInOut, hasField)
+		})
+	}
 }
