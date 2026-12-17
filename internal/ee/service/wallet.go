@@ -757,6 +757,12 @@ func (s *walletService) TopUpWallet(ctx context.Context, walletID string, req *d
 					return s.blockedByPendingTopupSession(ctx, walletID, existing[0])
 				}
 
+				// A replacement under the superseded session's own key would be rejected as spent
+				// once that session expires, leaving the customer with no checkout at all.
+				if holdsIdempotencyKey(existing[0], req.Checkout.IdempotencyKey) {
+					return s.blockedByPendingTopupSession(ctx, walletID, existing[0])
+				}
+
 				// nil reason -> the session settles as expired, not failed: a supersede is not an error.
 				checkoutSvc := NewCheckoutSessionService(s.ServiceParams)
 				if err := checkoutSvc.CleanupCheckoutSession(ctx, existing[0].ID, nil); err != nil {
@@ -898,6 +904,14 @@ func (s *walletService) derivedTopupIdempotencyKey(walletID string, req *dto.Top
 		"transaction_reason": req.TransactionReason,
 		"timestamp":          now.Truncate(time.Minute).Format(time.RFC3339),
 	})
+}
+
+// holdsIdempotencyKey reports whether session was created under key.
+func holdsIdempotencyKey(session *checkout.CheckoutSession, key *string) bool {
+	if key == nil || *key == "" || session.IdempotencyKey == nil {
+		return false
+	}
+	return *session.IdempotencyKey == *key
 }
 
 // Nothing was created for this caller: the session, invoice and transaction on the
