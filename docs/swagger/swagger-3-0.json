@@ -26902,6 +26902,9 @@
       "ConfigurationDetails": {
         "type": "object",
         "properties": {
+          "markup_change": {
+            "$ref": "#/components/schemas/SubModifyMarkupParams"
+          },
           "plan_change": {
             "$ref": "#/components/schemas/PlanChangeScheduleDetails"
           }
@@ -29489,6 +29492,10 @@
           "lookup_key": {
             "type": "string"
           },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent raises every usage price from the plan by this percentage for this subscription.\nGreater than 0 and at most 1000, with at most 2 decimal places. Cannot be used with phases."
+          },
           "metadata": {
             "type": "object",
             "additionalProperties": {
@@ -31073,6 +31080,9 @@
           },
           "line_item_change_params": {
             "$ref": "#/components/schemas/SubModifyLineItemChangeRequest"
+          },
+          "markup_params": {
+            "$ref": "#/components/schemas/SubModifyMarkupParams"
           },
           "quantity_change_params": {
             "$ref": "#/components/schemas/SubModifyQuantityChangeRequest"
@@ -34491,6 +34501,13 @@
             "description": "MinQuantity is the minimum quantity of the price",
             "nullable": true
           },
+          "overridden_price_id": {
+            "type": "string",
+            "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP."
+          },
+          "override_source": {
+            "$ref": "#/components/schemas/types.PriceOverrideSource"
+          },
           "parent_price_id": {
             "type": "string",
             "description": "ParentPriceID references the root price (always set for price lineage tracking)"
@@ -36461,6 +36478,35 @@
           }
         }
       },
+      "SubModifyMarkupAction": {
+        "type": "string",
+        "enum": [
+          "set",
+          "remove"
+        ],
+        "x-enum-varnames": [
+          "SubModifyMarkupActionSet",
+          "SubModifyMarkupActionRemove"
+        ]
+      },
+      "SubModifyMarkupParams": {
+        "required": [
+          "action"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SubModifyMarkupAction"
+          },
+          "change_at": {
+            "$ref": "#/components/schemas/types.ScheduleType"
+          },
+          "markup_percent": {
+            "type": "string",
+            "description": "Required for the set action. Greater than 0 and at most 1000, with at most 2 decimal places."
+          }
+        }
+      },
       "SubModifyQuantityChangeRequest": {
         "required": [
           "line_items"
@@ -37078,6 +37124,16 @@
           "checkout_session": {
             "$ref": "#/components/schemas/CheckoutSessionResponse"
           },
+          "is_scheduled": {
+            "type": "boolean"
+          },
+          "schedule_id": {
+            "type": "string"
+          },
+          "scheduled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "subscription": {
             "$ref": "#/components/schemas/SubscriptionResponse"
           }
@@ -37093,7 +37149,8 @@
           "coupon",
           "tax",
           "addon",
-          "line_item_change"
+          "line_item_change",
+          "markup"
         ],
         "x-enum-varnames": [
           "SubscriptionModifyTypeInheritance",
@@ -37103,7 +37160,8 @@
           "SubscriptionModifyTypeCoupon",
           "SubscriptionModifyTypeTax",
           "SubscriptionModifyTypeAddon",
-          "SubscriptionModifyTypeLineItemChange"
+          "SubscriptionModifyTypeLineItemChange",
+          "SubscriptionModifyTypeMarkup"
         ]
       },
       "SubscriptionPauseResponse": {
@@ -37550,6 +37608,10 @@
             "type": "string",
             "description": "LookupKey is the key used to lookup the subscription in our system"
           },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup."
+          },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
           },
@@ -37796,6 +37858,10 @@
           "lookup_key": {
             "type": "string",
             "description": "LookupKey is the key used to lookup the subscription in our system"
+          },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup."
           },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
@@ -43074,14 +43140,14 @@
           }
         },
         "enum": [
-          "7200000000000",
           "3600000000000",
-          "604800000000000"
+          "604800000000000",
+          "7200000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
           "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "CollectionsPaidWindow",
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -46236,10 +46302,12 @@
       "types.SubscriptionScheduleChangeType": {
         "type": "string",
         "enum": [
+          "markup_change",
           "plan_change",
           "cancellation"
         ],
         "x-enum-varnames": [
+          "SubscriptionScheduleChangeTypeMarkupChange",
           "SubscriptionScheduleChangeTypePlanChange",
           "SubscriptionScheduleChangeTypeCancellation"
         ],
@@ -48022,6 +48090,13 @@
             "description": "MinQuantity is the minimum quantity of the price",
             "nullable": true
           },
+          "overridden_price_id": {
+            "type": "string",
+            "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP."
+          },
+          "override_source": {
+            "$ref": "#/components/schemas/types.PriceOverrideSource"
+          },
           "parent_price_id": {
             "type": "string",
             "description": "ParentPriceID references the root price (always set for price lineage tracking)"
@@ -48514,6 +48589,9 @@
         "type": "object",
         "properties": {
           "amount": {
+            "type": "string"
+          },
+          "amount_remaining": {
             "type": "string"
           },
           "invoice_id": {
@@ -49242,6 +49320,18 @@
           "PaymentViewExcluded"
         ],
         "x-speakeasy-name-override": "PaymentView"
+      },
+      "types.PriceOverrideSource": {
+        "type": "string",
+        "enum": [
+          "MANUAL",
+          "MARKUP"
+        ],
+        "x-enum-varnames": [
+          "PriceOverrideSourceManual",
+          "PriceOverrideSourceMarkup"
+        ],
+        "x-speakeasy-name-override": "PriceOverrideSource"
       },
       "types.ReminderStatus": {
         "type": "string",

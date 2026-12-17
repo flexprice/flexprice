@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -66,7 +67,8 @@ type SubscriptionScheduleResponse struct {
 
 // ConfigurationDetails holds one typed object per schedule type; only the one matching schedule_type is set.
 type ConfigurationDetails struct {
-	PlanChange *PlanChangeScheduleDetails `json:"plan_change,omitempty"`
+	MarkupChange *SubModifyMarkupParams     `json:"markup_change,omitempty"`
+	PlanChange   *PlanChangeScheduleDetails `json:"plan_change,omitempty"`
 }
 
 // PlanChangeScheduleDetails is the typed view of a plan_change schedule.
@@ -160,6 +162,14 @@ func SubscriptionScheduleResponseFromDomain(s *subscription.SubscriptionSchedule
 		Metadata:           s.Metadata,
 		CreatedAt:          s.CreatedAt,
 		UpdatedAt:          s.UpdatedAt,
+	}
+
+	if s.ScheduleType == types.SubscriptionScheduleChangeTypeMarkupChange {
+		var params SubModifyMarkupParams
+		if err := json.Unmarshal(s.Configuration, &params); err == nil {
+			response.ConfigurationDetails = &ConfigurationDetails{MarkupChange: &params}
+			response.Configuration, _ = utils.ToMap(params)
+		}
 	}
 
 	if s.ScheduleType == types.SubscriptionScheduleChangeTypePlanChange {

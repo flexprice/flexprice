@@ -1,0 +1,25 @@
+package subscription
+
+import "github.com/shopspring/decimal"
+
+type subscriptionBuilder struct {
+	sub Subscription
+}
+
+// NewSubscriptionBuilder copies the subscription so edits leave the caller's snapshot intact.
+func NewSubscriptionBuilder(existing *Subscription) *subscriptionBuilder {
+	b := &subscriptionBuilder{}
+	if existing != nil {
+		b.sub = *existing
+	}
+	return b
+}
+
+func (b *subscriptionBuilder) WithMarkupPercent(percent *decimal.Decimal) *subscriptionBuilder {
+	b.sub.MarkupPercent = percent
+	return b
+}
+
+func (b *subscriptionBuilder) Build() *Subscription {
+	return &b.sub
+}
