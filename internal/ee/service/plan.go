@@ -542,8 +542,7 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 			lineItem := createPlanLineItem(ctx, sub, price, plan)
 			// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
 			// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
-			// A subscription with a markup also goes through it, so the line bills a marked-up copy.
-			if (commitmentCount > 0 || sub.MarkupPercent != nil) && price.Type == types.PRICE_TYPE_USAGE {
+			if commitmentCount > 0 && price.Type == types.PRICE_TYPE_USAGE {
 				created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 				if err != nil {
 					return nil, err
@@ -748,8 +747,7 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 				lineItem := createPlanLineItem(ctx, sub, price, plan)
 				// A usage price joining a subscription can break an active commitment's scope rules (meter, bucket size, overage);
 				// it is checked and inserted under the commitments lock, and a violating price is logged and skipped.
-				// A subscription with a markup also goes through it, so the line bills a marked-up copy.
-				if (commitmentCount > 0 || sub.MarkupPercent != nil) && price.Type == types.PRICE_TYPE_USAGE {
+				if commitmentCount > 0 && price.Type == types.PRICE_TYPE_USAGE {
 					created, err := createPriceSyncLine(ctx, s.ServiceParams, sub, price, lineItem)
 					if err != nil {
 						return nil, err
