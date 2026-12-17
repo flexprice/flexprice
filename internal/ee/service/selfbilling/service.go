@@ -84,6 +84,10 @@ func (s *selfBillingService) enabled() bool {
 	return s.client != nil
 }
 
+func (s *selfBillingService) billsTenant(t *tenant.Tenant) bool {
+	return s.enabled() && t != nil && s.Config.Billing.BillsTenant(t.ID, t.BillingScope)
+}
+
 func (s *selfBillingService) extID(tenantID string) string {
 	return externalID(s.Config.Billing.Region, tenantID)
 }
@@ -96,6 +100,9 @@ func (s *selfBillingService) Status(ctx context.Context, tenantID string) (*dto.
 	t, err := s.TenantRepo.GetByID(ctx, tenantID)
 	if err != nil {
 		return nil, err
+	}
+	if !s.billsTenant(t) {
+		return &dto.SelfBillingStatusResponse{Enabled: false}, nil
 	}
 	return &dto.SelfBillingStatusResponse{Enabled: true, Status: t.InternalStatus}, nil
 }
@@ -141,6 +148,9 @@ func (s *selfBillingService) syncBillingDetails(ctx context.Context, tenantID st
 	t, err := s.TenantRepo.GetByID(ctx, tenantID)
 	if err != nil {
 		return err
+	}
+	if !s.billsTenant(t) {
+		return nil
 	}
 
 	if err := s.provision(ctx, t.ID, t.Name, t.BillingDetails.Email); err != nil {

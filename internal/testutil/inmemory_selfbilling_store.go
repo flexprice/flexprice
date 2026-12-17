@@ -11,10 +11,11 @@ import (
 
 // InMemorySelfBillingStore fakes both self-billing repositories with pre-aggregated hourly rows.
 type InMemorySelfBillingStore struct {
-	mu       sync.Mutex
-	events   []*domainsb.TenantHourEvents
-	invoices []*domainsb.TenantHourInvoices
-	envTypes map[string]types.EnvironmentType
+	mu           sync.Mutex
+	events       []*domainsb.TenantHourEvents
+	invoices     []*domainsb.TenantHourInvoices
+	envTypes     map[string]types.EnvironmentType
+	tenantScopes map[string]string
 }
 
 func NewInMemorySelfBillingStore() *InMemorySelfBillingStore {
@@ -43,6 +44,16 @@ func (s *InMemorySelfBillingStore) AddEnvironment(id string, envType types.Envir
 		s.envTypes = make(map[string]types.EnvironmentType)
 	}
 	s.envTypes[id] = envType
+}
+
+func (s *InMemorySelfBillingStore) AddTenantScope(id, scope string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.tenantScopes == nil {
+		s.tenantScopes = make(map[string]string)
+	}
+	s.tenantScopes[id] = scope
 }
 
 func (s *InMemorySelfBillingStore) CountEventsByTenantHour(_ context.Context, from, to time.Time) ([]*domainsb.TenantHourEvents, error) {
@@ -84,6 +95,19 @@ func (s *InMemorySelfBillingStore) ListEnvironmentTypes(_ context.Context, envir
 	return out, nil
 }
 
+func (s *InMemorySelfBillingStore) ListTenantBillingScopes(_ context.Context, tenantIDs []string) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make(map[string]string, len(tenantIDs))
+	for _, id := range tenantIDs {
+		if scope, ok := s.tenantScopes[id]; ok {
+			out[id] = scope
+		}
+	}
+	return out, nil
+}
+
 func (s *InMemorySelfBillingStore) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,4 +115,5 @@ func (s *InMemorySelfBillingStore) Clear() {
 	s.events = nil
 	s.invoices = nil
 	s.envTypes = nil
+	s.tenantScopes = nil
 }

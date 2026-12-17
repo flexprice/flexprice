@@ -200,6 +200,7 @@ func TestCreateTenant(t *testing.T) {
 		assert.Equal(t, "Acme", stored.Name)
 		assert.Equal(t, types.StatusPublished, stored.Status)
 		assert.Equal(t, types.TenantInternalStatusTrialing, stored.InternalStatus)
+		assert.Empty(t, stored.BillingScope)
 
 		owner, err := d.users.GetByEmail(ctx, "owner@acme.com")
 		require.NoError(t, err)
@@ -219,6 +220,18 @@ func TestCreateTenant(t *testing.T) {
 		assert.Equal(t, envs[0].ID, resp.Environments[0].ID)
 		assert.Equal(t, "Acme", resp.TenantName)
 		assert.Equal(t, "owner@acme.com", resp.Email)
+	})
+
+	t.Run("stamps billing_scope from config on created tenant", func(t *testing.T) {
+		d := newTenantTestDeps(t)
+		d.params.Config.Billing.TenantScope = " partner "
+
+		resp, err := newTestTenantService(d.params).CreateTenant(ctx, acme)
+		require.NoError(t, err)
+
+		stored, err := d.tenants.GetByID(ctx, resp.TenantID)
+		require.NoError(t, err)
+		assert.Equal(t, "partner", stored.BillingScope)
 	})
 
 	t.Run("creates a confirmed supabase user with the given password", func(t *testing.T) {
@@ -739,6 +752,34 @@ func TestUpdateTenantStatus(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, lo.ToPtr(true), resp.CloudSynced)
+	})
+
+	t.Run("reports cloud_synced false when tenant belongs to another billing scope", func(t *testing.T) {
+		d := newTenantTestDeps(t)
+		d.params.Config.Billing = config.BillingConfig{
+			Enabled:       true,
+			Region:        "us",
+			APIHost:       "https://cloud.test/v1",
+			APIKey:        "sk",
+			DefaultPlanID: "plan_1",
+			DashboardURL:  "https://us.app.test",
+			TenantScope:   "partner",
+		}
+		stub := &stubSelfBillingService{
+			resp: &tenant.Tenant{
+				ID:             "tenant_other",
+				InternalStatus: types.TenantInternalStatusSuspended,
+				BillingScope:   "",
+			},
+		}
+		svc := NewTenantService(d.params, stub, service.NewSettingsService(d.params))
+
+		resp, err := svc.UpdateTenantStatus(context.Background(), "tenant_other", admindto.UpdateTenantStatusRequest{
+			InternalStatus: types.TenantInternalStatusSuspended,
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, lo.ToPtr(false), resp.CloudSynced)
 	})
 
 	t.Run("passes the chosen trial length and plan to self-billing", func(t *testing.T) {

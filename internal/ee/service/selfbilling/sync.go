@@ -21,7 +21,7 @@ func (s *selfBillingService) syncStatuses(ctx context.Context) error {
 			break
 		}
 
-		if t.Status != types.StatusPublished || s.Config.Billing.IsBillingTenant(t.ID) {
+		if t.Status != types.StatusPublished || !s.billsTenant(t) {
 			continue
 		}
 

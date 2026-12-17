@@ -3813,18 +3813,22 @@ func init() {
 	tenantDescInternalStatus := tenantFields[3].Descriptor()
 	// tenant.DefaultInternalStatus holds the default value on creation for the internal_status field.
 	tenant.DefaultInternalStatus = tenantDescInternalStatus.Default.(string)
+	// tenantDescBillingScope is the schema descriptor for billing_scope field.
+	tenantDescBillingScope := tenantFields[4].Descriptor()
+	// tenant.DefaultBillingScope holds the default value on creation for the billing_scope field.
+	tenant.DefaultBillingScope = tenantDescBillingScope.Default.(string)
 	// tenantDescCreatedAt is the schema descriptor for created_at field.
-	tenantDescCreatedAt := tenantFields[4].Descriptor()
+	tenantDescCreatedAt := tenantFields[5].Descriptor()
 	// tenant.DefaultCreatedAt holds the default value on creation for the created_at field.
 	tenant.DefaultCreatedAt = tenantDescCreatedAt.Default.(func() time.Time)
 	// tenantDescUpdatedAt is the schema descriptor for updated_at field.
-	tenantDescUpdatedAt := tenantFields[5].Descriptor()
+	tenantDescUpdatedAt := tenantFields[6].Descriptor()
 	// tenant.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	tenant.DefaultUpdatedAt = tenantDescUpdatedAt.Default.(func() time.Time)
 	// tenant.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	tenant.UpdateDefaultUpdatedAt = tenantDescUpdatedAt.UpdateDefault.(func() time.Time)
 	// tenantDescBillingDetails is the schema descriptor for billing_details field.
-	tenantDescBillingDetails := tenantFields[6].Descriptor()
+	tenantDescBillingDetails := tenantFields[7].Descriptor()
 	// tenant.DefaultBillingDetails holds the default value on creation for the billing_details field.
 	tenant.DefaultBillingDetails = tenantDescBillingDetails.Default.(schema.TenantBillingDetails)
 	usagerecordMixin := schema.UsageRecord{}.Mixin()

@@ -430,6 +430,9 @@ billing:
   usage_lookback_hours: 6
   # Zapier catch hook for self-billing Slack alerts (FLEXPRICE_BILLING_ZAPIER_WEBHOOK_URL)
   zapier_webhook_url: ""
+  # Scope stamped on new tenants and matched by self-billing on shared databases (FLEXPRICE_BILLING_TENANT_SCOPE).
+  # Empty matches unscoped tenants.
+  tenant_scope: ""
 
 s3:
   enabled: false

@@ -45,4 +45,7 @@ type PostgresRepository interface {
 
 	// ListEnvironmentTypes returns the type of each given environment, in any status, keyed by environment ID.
 	ListEnvironmentTypes(ctx context.Context, environmentIDs []string) (map[string]types.EnvironmentType, error)
+
+	// ListTenantBillingScopes returns the billing_scope of each given tenant, in any status, keyed by tenant ID.
+	ListTenantBillingScopes(ctx context.Context, tenantIDs []string) (map[string]string, error)
 }

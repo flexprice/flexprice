@@ -422,6 +422,37 @@ func TestCreateTenant_DoesNotCallSelfBillingHook(t *testing.T) {
 	assert.Empty(t, hook.calls)
 }
 
+func TestCreateTenant_StampsBillingScopeAndUpdatePreservesIt(t *testing.T) {
+	tenants := testutil.NewInMemoryTenantStore()
+	svc := NewTenantService(ServiceParams{
+		Logger: logger.NewNoopLogger(),
+		Config: &config.Configuration{
+			Billing: config.BillingConfig{TenantScope: " partner "},
+		},
+		TenantRepo: tenants,
+	})
+
+	resp, err := svc.CreateTenant(context.Background(), dto.CreateTenantRequest{
+		ID:   "tenant_scoped",
+		Name: "Acme",
+	})
+	require.NoError(t, err)
+
+	stored, err := tenants.GetByID(context.Background(), resp.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "partner", stored.BillingScope)
+
+	_, err = svc.UpdateTenant(context.Background(), resp.ID, dto.UpdateTenantRequest{
+		Name:     lo.ToPtr("Acme Updated"),
+		Metadata: &types.Metadata{"source": "spoofed"},
+	})
+	require.NoError(t, err)
+
+	updated, err := tenants.GetByID(context.Background(), resp.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "partner", updated.BillingScope, "updating tenant metadata must never change billing_scope")
+}
+
 func TestUpdateTenant_NotifiesSelfBillingOnNameOrAddressChange(t *testing.T) {
 	tests := []struct {
 		name       string

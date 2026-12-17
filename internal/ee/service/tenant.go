@@ -39,6 +39,9 @@ func (s *tenantService) CreateTenant(ctx context.Context, req dto.CreateTenantRe
 	}
 
 	newTenant := req.ToTenant(ctx)
+	if s.Config != nil {
+		newTenant.BillingScope = s.Config.Billing.NormalizedTenantScope()
+	}
 
 	if err := s.TenantRepo.Create(ctx, newTenant); err != nil {
 		return nil, err

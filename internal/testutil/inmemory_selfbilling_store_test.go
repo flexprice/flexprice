@@ -46,3 +46,16 @@ func TestInMemorySelfBillingStore_FiltersHalfOpenWindow(t *testing.T) {
 		})
 	}
 }
+
+func TestInMemorySelfBillingStore_ListTenantBillingScopes(t *testing.T) {
+	s := NewInMemorySelfBillingStore()
+	s.AddTenantScope("t1", "partner")
+	s.AddTenantScope("t2", "")
+
+	got, err := s.ListTenantBillingScopes(context.Background(), []string{"t1", "t2", "t_unknown"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"t1": "partner",
+		"t2": "",
+	}, got)
+}

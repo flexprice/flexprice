@@ -124,7 +124,7 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 			"to", target,
 			"trial_days", change.TrialDays,
 			"plan_id", change.PlanID,
-			"cloud_synced", s.syncsToCloud(tenantID),
+			"cloud_synced", s.billsTenant(updated),
 		)
 
 		event, reason := adminStatusAlert(target)
@@ -152,15 +152,11 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 	return updated, nil
 }
 
-func (s *selfBillingService) syncsToCloud(tenantID string) bool {
-	return s.enabled() && !s.Config.Billing.IsBillingTenant(tenantID)
-}
-
 // syncRemoteForStatusChange moves the tenant's Flexprice Cloud subscription to match the change and reports whether it
 // created a trial.
 func (s *selfBillingService) syncRemoteForStatusChange(ctx context.Context, t *tenant.Tenant, from types.TenantInternalStatus, change TenantStatusChange) (bool, error) {
 	tenantID := t.ID
-	if !s.syncsToCloud(tenantID) {
+	if !s.billsTenant(t) {
 		if change.customTrial() {
 			return false, ierr.NewError("trial_days and plan_id need Flexprice Cloud").
 				WithHint("This tenant is not synced to Flexprice Cloud; omit trial_days and plan_id to change its status locally").

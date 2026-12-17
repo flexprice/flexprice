@@ -44,12 +44,38 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 		return err
 	}
 
-	envIDs := make([]string, 0, len(counts)+len(invoices))
+	tenantIDs := make([]string, 0, len(counts)+len(invoices))
 	for _, c := range counts {
-		envIDs = append(envIDs, c.EnvironmentID)
+		if !s.Config.Billing.IsBillingTenant(c.TenantID) {
+			tenantIDs = append(tenantIDs, c.TenantID)
+		}
 	}
 	for _, inv := range invoices {
-		envIDs = append(envIDs, inv.EnvironmentID)
+		if !s.Config.Billing.IsBillingTenant(inv.TenantID) {
+			tenantIDs = append(tenantIDs, inv.TenantID)
+		}
+	}
+
+	// billing_scope isolates deployments sharing one database; an unscoped deployment matches "" and skips tenants stamped for another scope.
+	tenantScopes, err := s.SelfBillingPostgresRepo.ListTenantBillingScopes(ctx, lo.Uniq(tenantIDs))
+	if err != nil {
+		return err
+	}
+
+	billsTenant := func(tenantID string) bool {
+		return s.Config.Billing.BillsTenant(tenantID, tenantScopes[tenantID])
+	}
+
+	envIDs := make([]string, 0, len(counts)+len(invoices))
+	for _, c := range counts {
+		if billsTenant(c.TenantID) {
+			envIDs = append(envIDs, c.EnvironmentID)
+		}
+	}
+	for _, inv := range invoices {
+		if billsTenant(inv.TenantID) {
+			envIDs = append(envIDs, inv.EnvironmentID)
+		}
 	}
 
 	// environment_type lets Flexprice Cloud meters bill production usage only; an unknown environment counts as production.
@@ -61,7 +87,7 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	// Flexprice Cloud's FX rates are read only when a row needs converting, so a USD-only push never depends on them.
 	usdRates := map[string]decimal.Decimal{usdCurrency: decimal.NewFromInt(1)}
 	needsRates := lo.SomeBy(invoices, func(inv *domainsb.TenantHourInvoices) bool {
-		return !s.Config.Billing.IsBillingTenant(inv.TenantID) && !types.IsMatchingCurrency(inv.Currency, usdCurrency)
+		return billsTenant(inv.TenantID) && !types.IsMatchingCurrency(inv.Currency, usdCurrency)
 	})
 	if needsRates {
 		cloudRates, err := s.client.USDRates(ctx)
@@ -73,7 +99,7 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 
 	events := make([]usageEvent, 0, len(counts)+len(invoices))
 	for _, c := range counts {
-		if s.Config.Billing.IsBillingTenant(c.TenantID) {
+		if !billsTenant(c.TenantID) {
 			continue
 		}
 
@@ -95,7 +121,7 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	// amount repeats usd_amount, the field the invoice_value meter sums; the other amounts stay in the invoice currency.
 	var missingRates []string
 	for _, inv := range invoices {
-		if s.Config.Billing.IsBillingTenant(inv.TenantID) {
+		if !billsTenant(inv.TenantID) {
 			continue
 		}
 
