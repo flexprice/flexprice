@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/ent/costsheet"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/price"
+	"github.com/flexprice/flexprice/internal/types"
 )
 
 // PriceUpdate is the builder for updating Price entities.
@@ -170,6 +171,46 @@ func (_u *PriceUpdate) SetNillableParentPriceID(v *string) *PriceUpdate {
 // ClearParentPriceID clears the value of the "parent_price_id" field.
 func (_u *PriceUpdate) ClearParentPriceID() *PriceUpdate {
 	_u.mutation.ClearParentPriceID()
+	return _u
+}
+
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (_u *PriceUpdate) SetOverriddenPriceID(v string) *PriceUpdate {
+	_u.mutation.SetOverriddenPriceID(v)
+	return _u
+}
+
+// SetNillableOverriddenPriceID sets the "overridden_price_id" field if the given value is not nil.
+func (_u *PriceUpdate) SetNillableOverriddenPriceID(v *string) *PriceUpdate {
+	if v != nil {
+		_u.SetOverriddenPriceID(*v)
+	}
+	return _u
+}
+
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (_u *PriceUpdate) ClearOverriddenPriceID() *PriceUpdate {
+	_u.mutation.ClearOverriddenPriceID()
+	return _u
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (_u *PriceUpdate) SetOverrideSource(v types.PriceOverrideSource) *PriceUpdate {
+	_u.mutation.SetOverrideSource(v)
+	return _u
+}
+
+// SetNillableOverrideSource sets the "override_source" field if the given value is not nil.
+func (_u *PriceUpdate) SetNillableOverrideSource(v *types.PriceOverrideSource) *PriceUpdate {
+	if v != nil {
+		_u.SetOverrideSource(*v)
+	}
+	return _u
+}
+
+// ClearOverrideSource clears the value of the "override_source" field.
+func (_u *PriceUpdate) ClearOverrideSource() *PriceUpdate {
+	_u.mutation.ClearOverrideSource()
 	return _u
 }
 
@@ -433,6 +474,18 @@ func (_u *PriceUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ParentPriceIDCleared() {
 		_spec.ClearField(price.FieldParentPriceID, field.TypeString)
 	}
+	if value, ok := _u.mutation.OverriddenPriceID(); ok {
+		_spec.SetField(price.FieldOverriddenPriceID, field.TypeString, value)
+	}
+	if _u.mutation.OverriddenPriceIDCleared() {
+		_spec.ClearField(price.FieldOverriddenPriceID, field.TypeString)
+	}
+	if value, ok := _u.mutation.OverrideSource(); ok {
+		_spec.SetField(price.FieldOverrideSource, field.TypeString, value)
+	}
+	if _u.mutation.OverrideSourceCleared() {
+		_spec.ClearField(price.FieldOverrideSource, field.TypeString)
+	}
 	if _u.mutation.StartDateCleared() {
 		_spec.ClearField(price.FieldStartDate, field.TypeTime)
 	}
@@ -666,6 +719,46 @@ func (_u *PriceUpdateOne) SetNillableParentPriceID(v *string) *PriceUpdateOne {
 // ClearParentPriceID clears the value of the "parent_price_id" field.
 func (_u *PriceUpdateOne) ClearParentPriceID() *PriceUpdateOne {
 	_u.mutation.ClearParentPriceID()
+	return _u
+}
+
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (_u *PriceUpdateOne) SetOverriddenPriceID(v string) *PriceUpdateOne {
+	_u.mutation.SetOverriddenPriceID(v)
+	return _u
+}
+
+// SetNillableOverriddenPriceID sets the "overridden_price_id" field if the given value is not nil.
+func (_u *PriceUpdateOne) SetNillableOverriddenPriceID(v *string) *PriceUpdateOne {
+	if v != nil {
+		_u.SetOverriddenPriceID(*v)
+	}
+	return _u
+}
+
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (_u *PriceUpdateOne) ClearOverriddenPriceID() *PriceUpdateOne {
+	_u.mutation.ClearOverriddenPriceID()
+	return _u
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (_u *PriceUpdateOne) SetOverrideSource(v types.PriceOverrideSource) *PriceUpdateOne {
+	_u.mutation.SetOverrideSource(v)
+	return _u
+}
+
+// SetNillableOverrideSource sets the "override_source" field if the given value is not nil.
+func (_u *PriceUpdateOne) SetNillableOverrideSource(v *types.PriceOverrideSource) *PriceUpdateOne {
+	if v != nil {
+		_u.SetOverrideSource(*v)
+	}
+	return _u
+}
+
+// ClearOverrideSource clears the value of the "override_source" field.
+func (_u *PriceUpdateOne) ClearOverrideSource() *PriceUpdateOne {
+	_u.mutation.ClearOverrideSource()
 	return _u
 }
 
@@ -958,6 +1051,18 @@ func (_u *PriceUpdateOne) sqlSave(ctx context.Context) (_node *Price, err error)
 	}
 	if _u.mutation.ParentPriceIDCleared() {
 		_spec.ClearField(price.FieldParentPriceID, field.TypeString)
+	}
+	if value, ok := _u.mutation.OverriddenPriceID(); ok {
+		_spec.SetField(price.FieldOverriddenPriceID, field.TypeString, value)
+	}
+	if _u.mutation.OverriddenPriceIDCleared() {
+		_spec.ClearField(price.FieldOverriddenPriceID, field.TypeString)
+	}
+	if value, ok := _u.mutation.OverrideSource(); ok {
+		_spec.SetField(price.FieldOverrideSource, field.TypeString, value)
+	}
+	if _u.mutation.OverrideSourceCleared() {
+		_spec.ClearField(price.FieldOverrideSource, field.TypeString)
 	}
 	if _u.mutation.StartDateCleared() {
 		_spec.ClearField(price.FieldStartDate, field.TypeTime)

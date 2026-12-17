@@ -5,12 +5,18 @@ import (
 	"database/sql"
 	"fmt"
 
+	"github.com/flexprice/flexprice/ent"
+	"github.com/flexprice/flexprice/ent/addonassociation"
+	"github.com/flexprice/flexprice/ent/predicate"
+	"github.com/flexprice/flexprice/ent/price"
+	"github.com/flexprice/flexprice/ent/subscriptionlineitem"
 	"github.com/flexprice/flexprice/internal/domain/addonpricesync"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/lib/pq"
+	"github.com/samber/lo"
 )
 
 type addonPriceSyncRepository struct {
@@ -225,8 +231,70 @@ func (r *addonPriceSyncRepository) TerminateEndedAddonLineItems(
 		SetSpanError(span, err)
 		return 0, ierr.WithError(err).Mark(ierr.ErrDatabase)
 	}
+
+	// Same rule for a subscription's marked-up copies: the line ends with the addon price the copy was made from.
+	markupRows, err := r.endMarkedUpAddonLines(ctx, p)
+	if err != nil {
+		SetSpanError(span, err)
+		return 0, err
+	}
+
 	SetSpanSuccess(span)
-	return int(n), nil
+	return int(n) + markupRows, nil
+}
+
+// endMarkedUpAddonLines ends the line items on the subscriptions' marked-up copies of the add-on's ended usage
+// prices. As for add-on line items, a line already bounded by an end date is shortened only when its
+// association is cancelled.
+func (r *addonPriceSyncRepository) endMarkedUpAddonLines(
+	ctx context.Context,
+	p addonpricesync.TerminateEndedAddonLineItemsParams,
+) (int, error) {
+	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	reader := r.client.Reader(ctx)
+
+	prices, err := reader.Price.Query().
+		Where(
+			price.TenantID(tenantID),
+			price.EnvironmentID(environmentID),
+			price.EntityType(types.PRICE_ENTITY_TYPE_ADDON),
+			price.EntityID(p.AddonID),
+			price.Type(types.PRICE_TYPE_USAGE),
+			price.EndDateNotNil(),
+		).
+		Select(price.FieldID, price.FieldEndDate).
+		All(ctx)
+	if err != nil {
+		return 0, ierr.WithError(err).WithHint("Failed to load ended addon prices").Mark(ierr.ErrDatabase)
+	}
+	ended := make(map[string]endedSourcePrice, len(prices))
+	for _, ep := range prices {
+		ended[ep.ID] = endedSourcePrice{EndDate: *ep.EndDate}
+	}
+
+	associations, err := reader.AddonAssociation.Query().
+		Where(
+			addonassociation.TenantID(tenantID),
+			addonassociation.EnvironmentID(environmentID),
+			addonassociation.IDIn(p.AssociationIDs...),
+			addonassociation.EndDateNotNil(),
+		).
+		Select(addonassociation.FieldID).
+		All(ctx)
+	if err != nil {
+		return 0, ierr.WithError(err).WithHint("Failed to load addon associations").Mark(ierr.ErrDatabase)
+	}
+	cancelled := lo.SliceToMap(associations, func(a *ent.AddonAssociation) (string, bool) { return a.ID, true })
+
+	return endLinesOnMarkedUpCopies(ctx, reader, r.client.Writer(ctx), ended,
+		[]predicate.SubscriptionLineItem{
+			subscriptionlineitem.EntityType(types.InvoiceLineItemEntityType(types.SubscriptionLineItemEntityTypeAddon)),
+			subscriptionlineitem.AddonAssociationIDIn(p.AssociationIDs...),
+		},
+		func(li *ent.SubscriptionLineItem, _ endedSourcePrice) bool {
+			return li.EndDate == nil || (li.AddonAssociationID != nil && cancelled[*li.AddonAssociationID])
+		},
+	)
 }
 
 // StampAssociations forwards synced_price_sequence to TargetSeq for the given

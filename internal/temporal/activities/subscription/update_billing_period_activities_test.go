@@ -2,6 +2,7 @@ package subscription
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -423,6 +424,54 @@ func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_AdvancesGrouped
 	s.NoError(err)
 	s.True(updatedInherited.CurrentPeriodStart.Equal(oldStart), "inherited children are not cascaded by this activity")
 	s.True(updatedInherited.CurrentPeriodEnd.Equal(oldEnd), "inherited children are not cascaded by this activity")
+}
+
+func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_GroupedMarkupCatchUpAndRetry() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_markup_rollover")
+	boundary := s.testData.now.AddDate(0, -2, 0)
+	parent := &subscription.Subscription{
+		ID: "sub_markup_parent", CustomerID: s.testData.customer.ID, PlanID: s.testData.plan.ID,
+		SubscriptionStatus: types.SubscriptionStatusActive, SubscriptionType: types.SubscriptionTypeParent,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		CurrentPeriodStart: boundary.AddDate(0, -1, 0), CurrentPeriodEnd: boundary,
+	}
+	child := *parent
+	child.ID, child.SubscriptionType, child.ParentSubscriptionID = "sub_markup_child", types.SubscriptionTypeGroupedInvoicing, &parent.ID
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, parent))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &child))
+
+	scheduleMarkup := func(at time.Time, percent int64) string {
+		schedule := subscription.NewPendingScheduleBuilder(ctx, &child, types.SubscriptionScheduleChangeTypeMarkupChange, at).Build()
+		config, err := json.Marshal(dto.SubModifyMarkupParams{
+			Action: dto.SubModifyMarkupActionSet, MarkupPercent: lo.ToPtr(decimal.NewFromInt(percent)), ChangeAt: lo.ToPtr(types.ScheduleTypePeriodEnd),
+		})
+		s.Require().NoError(err)
+		schedule.Configuration = config
+		s.Require().NoError(s.GetStores().SubscriptionScheduleRepo.Create(ctx, schedule))
+		return schedule.ID
+	}
+	dueID := scheduleMarkup(boundary, 15)
+	input := subscriptionModels.UpdateSubscriptionPeriodActivityInput{
+		SubscriptionID: parent.ID, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), UserID: types.GetUserID(ctx),
+		PeriodStart: boundary.AddDate(0, 1, 0), PeriodEnd: boundary.AddDate(0, 2, 0),
+	}
+	_, err := s.activities.UpdateCurrentPeriodActivity(ctx, input)
+	s.Require().NoError(err)
+	nextID := scheduleMarkup(input.PeriodEnd, 25)
+	_, err = s.activities.UpdateCurrentPeriodActivity(ctx, input)
+	s.Require().NoError(err)
+	for id, want := range map[string]types.ScheduleStatus{dueID: types.ScheduleStatusExecuted, nextID: types.ScheduleStatusPending} {
+		got, err := s.GetStores().SubscriptionScheduleRepo.Get(ctx, id)
+		s.Require().NoError(err)
+		s.Equal(want, got.Status)
+	}
+	updated, err := s.GetStores().SubscriptionRepo.Get(ctx, child.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(updated.MarkupPercent)
+	s.Equal("15", updated.MarkupPercent.String())
+	updated, err = s.GetStores().SubscriptionRepo.Get(ctx, parent.ID)
+	s.Require().NoError(err)
+	s.Nil(updated.MarkupPercent)
 }
 
 // pausedSubscription stores a subscription paused since its current period started, with its pause row.
