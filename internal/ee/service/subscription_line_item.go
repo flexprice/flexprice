@@ -76,16 +76,6 @@ func (s *subscriptionService) addSubscriptionLineItem(ctx context.Context, subsc
 			resolvedReq.PriceID = createdPrice.ID
 		}
 
-		// A plan usage price added by hand bills the subscription's markup like the plan's own lines.
-		if sub.MarkupPercent != nil && price.Type == types.PRICE_TYPE_USAGE && price.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
-			markedUpID, err := createMarkupPrice(txCtx, s.ServiceParams, price, *sub.MarkupPercent, sub.ID)
-			if err != nil {
-				return err
-			}
-
-			resolvedReq.PriceID = markedUpID
-		}
-
 		lineItem = resolvedReq.ToSubscriptionLineItem(txCtx, *params)
 		stripCallerLineageMetadata(lineItem)
 		if usedInlinePrice {

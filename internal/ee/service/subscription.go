@@ -348,12 +348,6 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		}
 	}
 
-	if sub.MarkupPercent != nil {
-		if err = s.applyMarkup(ctx, sub, lineItems, priceMap); err != nil {
-			return nil, err
-		}
-	}
-
 	if err := s.validateLineItemCommitments(ctx, lineItems); err != nil {
 		return nil, err
 	}
@@ -1643,7 +1637,6 @@ func buildOverridePriceRequest(originalPrice *dto.PriceResponse, override dto.Ov
 		DisplayName:          originalPrice.DisplayName,      // Preserve original price display name
 		PriceUnitType:        originalPrice.PriceUnitType,    // Always copy from original (cannot be changed)
 		ProductID:            originalPrice.ProductID,
-		OverrideSource:       types.PriceOverrideSourceManual,
 		SkipEntityValidation: true,
 	}
 	if override.BucketSize == dto.BucketSizeNone {

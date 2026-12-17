@@ -10,11 +10,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/samber/lo"
 
-	"github.com/flexprice/flexprice/ent"
-	"github.com/flexprice/flexprice/ent/predicate"
-	"github.com/flexprice/flexprice/ent/price"
 	"github.com/flexprice/flexprice/ent/subscription"
-	"github.com/flexprice/flexprice/ent/subscriptionlineitem"
 	"github.com/flexprice/flexprice/internal/domain/planpricesync"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -141,17 +137,8 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 			      WHERE sp.tenant_id = $1 AND sp.environment_id = $2
 			        AND sp.status = '%s'
 			        AND sp.entity_type = '%s' AND sp.entity_id = s.id
-			        AND sp.override_source IS DISTINCT FROM '%s'
 			        AND ( sp.parent_price_id = p.id
 			           OR (NULLIF(p.parent_price_id, '') IS NOT NULL AND sp.parent_price_id = p.parent_price_id) )
-			  )
-			  -- A marked-up copy of this plan price already exists on the sub.
-			  AND NOT EXISTS (
-			      SELECT 1 FROM prices mp
-			      WHERE mp.tenant_id = $1 AND mp.environment_id = $2
-			        AND mp.status = '%s'
-			        AND mp.entity_type = '%s' AND mp.entity_id = s.id
-			        AND mp.override_source = '%s' AND mp.overridden_price_id = p.id
 			  )
 			  AND NOT EXISTS (
 			      SELECT 1 FROM subscription_line_items li
@@ -178,10 +165,6 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 		string(types.PRICE_TYPE_USAGE),
 		string(types.StatusPublished),
 		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
-		string(types.PriceOverrideSourceMarkup),
-		string(types.StatusPublished),
-		string(types.PRICE_ENTITY_TYPE_SUBSCRIPTION),
-		string(types.PriceOverrideSourceMarkup),
 		string(types.StatusPublished),
 		string(types.SubscriptionLineItemEntityTypePlan),
 	)
@@ -301,73 +284,8 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		SetSpanError(span, err)
 		return 0, ierr.WithError(err).Mark(ierr.ErrDatabase)
 	}
-
-	// Same rule for a sub's marked-up copies: the line item ends with the plan price the copy was made from,
-	// including a line already bounded by a later subscription end date.
-	markupRows, err := r.endMarkedUpPlanLines(ctx, p)
-	if err != nil {
-		SetSpanError(span, err)
-		return 0, err
-	}
-
 	SetSpanSuccess(span)
-	return int(n) + markupRows, nil
-}
-
-// endMarkedUpPlanLines ends the line items on the subscriptions' marked-up copies of the plan's ended prices.
-// As for plan line items, only prices newer than a subscription's synced sequence count.
-func (r *planPriceSyncRepository) endMarkedUpPlanLines(
-	ctx context.Context,
-	p planpricesync.TerminatePlanPricesLineItemsV2Params,
-) (int, error) {
-	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	reader := r.client.Reader(ctx)
-
-	subs, err := reader.Subscription.Query().
-		Where(
-			subscription.TenantID(tenantID),
-			subscription.EnvironmentID(environmentID),
-			subscription.IDIn(p.SubIDs...),
-		).
-		Select(subscription.FieldID, subscription.FieldSyncedPriceSequence).
-		All(ctx)
-	if err != nil {
-		return 0, ierr.WithError(err).WithHint("Failed to load subscriptions to sync").Mark(ierr.ErrDatabase)
-	}
-	if len(subs) == 0 {
-		return 0, nil
-	}
-	syncedSequence := lo.SliceToMap(subs, func(s *ent.Subscription) (string, int64) { return s.ID, s.SyncedPriceSequence })
-	minSequence := lo.Min(lo.Values(syncedSequence))
-
-	prices, err := reader.Price.Query().
-		Where(
-			price.TenantID(tenantID),
-			price.EnvironmentID(environmentID),
-			price.EntityType(types.PRICE_ENTITY_TYPE_PLAN),
-			price.EntityID(p.PlanID),
-			price.EndDateNotNil(),
-			price.SequenceGT(minSequence),
-		).
-		Select(price.FieldID, price.FieldEndDate, price.FieldSequence).
-		All(ctx)
-	if err != nil {
-		return 0, ierr.WithError(err).WithHint("Failed to load ended plan prices").Mark(ierr.ErrDatabase)
-	}
-	ended := make(map[string]endedSourcePrice, len(prices))
-	for _, ep := range prices {
-		ended[ep.ID] = endedSourcePrice{EndDate: *ep.EndDate, Sequence: ep.Sequence}
-	}
-
-	return endLinesOnMarkedUpCopies(ctx, reader, r.client.Writer(ctx), ended,
-		[]predicate.SubscriptionLineItem{
-			subscriptionlineitem.EntityType(types.InvoiceLineItemEntityType(types.SubscriptionLineItemEntityTypePlan)),
-			subscriptionlineitem.SubscriptionIDIn(p.SubIDs...),
-		},
-		func(li *ent.SubscriptionLineItem, source endedSourcePrice) bool {
-			return source.Sequence > syncedSequence[li.SubscriptionID]
-		},
-	)
+	return int(n), nil
 }
 
 // CountUnsyncedSubscriptions returns how many of the plan's subscriptions are
