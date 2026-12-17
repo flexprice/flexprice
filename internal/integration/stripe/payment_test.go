@@ -156,30 +156,61 @@ func TestBuildSyncedLineItems_ZeroAmountLineItemsSkipped(t *testing.T) {
 	require.Len(t, lineItems, 1)
 }
 
-func TestBuildSyncedLineItems_TaxedInvoiceChargesThePaymentAmount(t *testing.T) {
-	mappingRepo := &syncTestMappingRepo{
-		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
-			{EntityID: "price_1", ProviderEntityID: "prod_1"},
-		},
+func TestItemizedCheckoutLineItems(t *testing.T) {
+	line := func(unitAmount int64) *stripe.CheckoutSessionCreateLineItemParams {
+		return &stripe.CheckoutSessionCreateLineItemParams{
+			PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{UnitAmount: stripe.Int64(unitAmount)},
+			Quantity:  stripe.Int64(1),
+		}
 	}
-	s := &PaymentService{
-		logger:       logger.NewNoopLogger(),
-		priceSyncSvc: NewStripePriceSyncService(testClient(), mappingRepo, nil, logger.NewNoopLogger()),
+	lines := func(unitAmounts ...int64) []*stripe.CheckoutSessionCreateLineItemParams {
+		result := make([]*stripe.CheckoutSessionCreateLineItemParams, 0, len(unitAmounts))
+		for _, unitAmount := range unitAmounts {
+			result = append(result, line(unitAmount))
+		}
+		return result
 	}
-	invoiceResp := &dto.InvoiceResponse{
-		Invoice: invoice.Invoice{TotalTax: decimal.RequireFromString("18.50")},
-		LineItems: []*dto.InvoiceLineItemResponse{
-			{InvoiceLineItem: invoice.InvoiceLineItem{ID: "li_1", PriceID: lo.ToPtr("price_1"), DisplayName: lo.ToPtr("Seat fee"), Amount: decimal.NewFromInt(100)}},
-		},
+	manyLines := func(count int) []*stripe.CheckoutSessionCreateLineItemParams {
+		result := make([]*stripe.CheckoutSessionCreateLineItemParams, 0, count)
+		for range count {
+			result = append(result, line(100))
+		}
+		return result
 	}
 
-	lineItems, err := s.buildSyncedLineItems(testContext(), invoiceResp, "usd")
+	tests := []struct {
+		name      string
+		lineItems []*stripe.CheckoutSessionCreateLineItemParams
+		totalTax  string
+		amount    int64
+		wantLines int
+		wantTax   int64
+	}{
+		{name: "untaxed lines match", lineItems: lines(5000, 3000), totalTax: "0", amount: 8000, wantLines: 2},
+		{name: "exclusive tax becomes its own line", lineItems: lines(10000), totalTax: "18.50", amount: 11850, wantLines: 2, wantTax: 1850},
+		{name: "inclusive tax is not added again", lineItems: lines(11850), totalTax: "18.50", amount: 11850, wantLines: 1},
+		{name: "discount or credit makes lines exceed payment", lineItems: lines(10000), totalTax: "0", amount: 8000, wantLines: 0},
+		{name: "tax does not close the gap", lineItems: lines(10000), totalTax: "10", amount: 11850, wantLines: 0},
+		{name: "no synced lines", lineItems: nil, totalTax: "0", amount: 8000, wantLines: 0},
+		{name: "exactly the checkout limit", lineItems: manyLines(100), totalTax: "0", amount: 10000, wantLines: 100},
+		{name: "tax line would exceed the checkout limit", lineItems: manyLines(100), totalTax: "1", amount: 10100, wantLines: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := itemizedCheckoutLineItems(tt.lineItems, decimal.RequireFromString(tt.totalTax), tt.amount, "usd")
 
-	require.NoError(t, err)
-	require.Len(t, lineItems, 2)
-	require.Equal(t, "Tax", *lineItems[1].PriceData.ProductData.Name)
-	require.EqualValues(t, 1850, *lineItems[1].PriceData.UnitAmount)
-	require.EqualValues(t, types.ToSmallestUnit(decimal.RequireFromString("118.50"), "usd"), checkoutLineItemsTotal(lineItems))
+			require.Len(t, got, tt.wantLines)
+			if tt.wantLines == 0 {
+				return
+			}
+			require.Equal(t, tt.amount, checkoutLineItemsTotal(got), "checkout must charge exactly the payment")
+			if tt.wantTax > 0 {
+				taxLine := got[len(got)-1]
+				require.Equal(t, "Tax", *taxLine.PriceData.ProductData.Name)
+				require.Equal(t, tt.wantTax, *taxLine.PriceData.UnitAmount)
+			}
+		})
+	}
 }
 
 func TestCheckoutLineItemsTotal(t *testing.T) {
@@ -384,7 +415,9 @@ func (f *checkoutTestInvoiceService) GetInvoice(_ context.Context, id string) (*
 
 func (f *checkoutTestInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
 	f.reconcileCalls++
-	f.reconciledAmount = lo.FromPtr(req.Amount)
+	if req.Amount != nil {
+		f.reconciledAmount = *req.Amount
+	}
 	return nil
 }
 
@@ -428,7 +461,8 @@ func TestHandleFlexPriceCheckoutPayment_ExactAmountKeepsStoredAmount(t *testing.
 
 	require.NoError(t, err)
 	require.Nil(t, paymentSvc.updatePaymentReq.Amount, "the stored payment amount stays authoritative")
-	require.Equal(t, string(types.PaymentStatusSucceeded), lo.FromPtr(paymentSvc.updatePaymentReq.PaymentStatus))
+	require.NotNil(t, paymentSvc.updatePaymentReq.PaymentStatus)
+	require.Equal(t, string(types.PaymentStatusSucceeded), *paymentSvc.updatePaymentReq.PaymentStatus)
 	require.Equal(t, 0, invoiceSvc.applyDiscountCalls)
 	require.True(t, decimal.NewFromInt(100).Equal(invoiceSvc.reconciledAmount))
 }

@@ -88,20 +88,47 @@ func (s *PaymentService) buildSyncedLineItems(ctx context.Context, invoiceResp *
 		lineItems = append(lineItems, &stripe.CheckoutSessionCreateLineItemParams{PriceData: priceData, Quantity: stripe.Int64(1)})
 	}
 
-	// Line item amounts are pre-tax, so the invoice's tax is its own line for Checkout to
-	// collect the amount actually owed.
-	if invoiceResp.TotalTax.IsPositive() {
+	return lineItems, nil
+}
+
+// stripeCheckoutMaxLineItems is the most line items Checkout accepts in payment mode.
+const stripeCheckoutMaxLineItems = 100
+
+// itemizedCheckoutLineItems returns lineItems when they charge exactly amountSmallestUnit,
+// adding the invoice's tax as its own line when it is exclusive of the line amounts.
+// Otherwise it returns nil and the caller charges one ad-hoc line: Checkout collects the
+// sum of the lines, and the webhook only settles a session that charged the payment.
+func itemizedCheckoutLineItems(
+	lineItems []*stripe.CheckoutSessionCreateLineItemParams,
+	totalTax decimal.Decimal,
+	amountSmallestUnit int64,
+	currency string,
+) []*stripe.CheckoutSessionCreateLineItemParams {
+	if len(lineItems) == 0 {
+		return nil
+	}
+
+	linesTotal := checkoutLineItemsTotal(lineItems)
+	taxSmallestUnit := types.ToSmallestUnit(totalTax, currency)
+	switch {
+	case linesTotal == amountSmallestUnit:
+	case taxSmallestUnit > 0 && linesTotal+taxSmallestUnit == amountSmallestUnit:
 		lineItems = append(lineItems, &stripe.CheckoutSessionCreateLineItemParams{
 			PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{
 				Currency:    stripe.String(currency),
-				UnitAmount:  stripe.Int64(types.ToSmallestUnit(invoiceResp.TotalTax, currency)),
+				UnitAmount:  stripe.Int64(taxSmallestUnit),
 				ProductData: &stripe.CheckoutSessionCreateLineItemPriceDataProductDataParams{Name: stripe.String("Tax")},
 			},
 			Quantity: stripe.Int64(1),
 		})
+	default:
+		return nil
 	}
 
-	return lineItems, nil
+	if len(lineItems) > stripeCheckoutMaxLineItems {
+		return nil
+	}
+	return lineItems
 }
 
 // checkoutLineItemsTotal is the smallest-unit amount Checkout charges for lineItems.
@@ -404,13 +431,7 @@ func (s *PaymentService) CreatePaymentLink(ctx context.Context, req *CreateStrip
 		if err != nil {
 			return nil, err
 		}
-
-		// Checkout charges the sum of the lines. Discounts, credits and per-line rounding
-		// can make that differ from the payment, and the webhook only settles a session
-		// that charged the payment amount, so those links stay a single ad-hoc line.
-		if checkoutLineItemsTotal(lineItems) != amountSmallestUnit {
-			lineItems = nil
-		}
+		lineItems = itemizedCheckoutLineItems(lineItems, invoiceResp.TotalTax, amountSmallestUnit, req.Currency)
 	}
 	s.logger.Info(ctx, "resolved payment link line items", "invoice_id", req.InvoiceID, "synced", len(lineItems) > 0)
 	if len(lineItems) == 0 {
