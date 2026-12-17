@@ -465,6 +465,9 @@ func TestTrackWorkflow(t *testing.T) {
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_grace", MinIngestedAt: t3Ago, MaxIngestedAt: t3Ago, EventCount: 1},
 				// e_fast: 1m delay + 5m buffer = 6m; ingested 7m ago -> past deadline -> missed (while default 5m30s+5m=10m30s would still be ok)
 				{TenantID: "t1", EnvironmentID: "e_fast", ExternalCustomerID: "ext_fast_miss", MinIngestedAt: now.Add(-7 * time.Minute), MaxIngestedAt: now.Add(-7 * time.Minute), EventCount: 1},
+				// Continuous usage for 20h; the workflow picked up the newest event promptly. The lag SLA is
+				// anchored on the newest event, so this must be OK (regression: staging false-LATE).
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_long_span", MinIngestedAt: now.Add(-20 * time.Hour), MaxIngestedAt: now.Add(-12 * time.Minute), EventCount: 12500},
 			},
 			customerMap: map[string]string{
 				sources.ExternalCustomerKey("t1", "e1", "ext_ok"):            "c_ok",
@@ -475,6 +478,7 @@ func TestTrackWorkflow(t *testing.T) {
 				sources.ExternalCustomerKey("t1", "e1", "ext_missing"):       "c_missing",
 				sources.ExternalCustomerKey("t1", "e1", "ext_grace"):         "c_grace",
 				sources.ExternalCustomerKey("t1", "e_fast", "ext_fast_miss"): "c_fast_miss",
+				sources.ExternalCustomerKey("t1", "e1", "ext_long_span"):     "c_long_span",
 			},
 			workflows: map[string][]sources.WorkflowExecution{
 				WorkflowID("t1", "e1", "c_ok"): {{
@@ -496,6 +500,10 @@ func TestTrackWorkflow(t *testing.T) {
 				WorkflowID("t1", "e1", "c_failed"): {{
 					WorkflowID: WorkflowID("t1", "e1", "c_failed"), RunID: "r5", Status: sources.WorkflowStatusFailed,
 					StartTime: t20Ago.Add(5 * time.Minute), CloseTime: timePtr(t20Ago.Add(6 * time.Minute)),
+				}},
+				WorkflowID("t1", "e1", "c_long_span"): {{
+					WorkflowID: WorkflowID("t1", "e1", "c_long_span"), RunID: "r6", Status: sources.WorkflowStatusCompleted,
+					StartTime: now.Add(-10 * time.Minute), CloseTime: timePtr(now.Add(-7 * time.Minute)),
 				}},
 			},
 		}
@@ -522,6 +530,7 @@ func TestTrackWorkflow(t *testing.T) {
 			"c_missing":   {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
 			"c_grace":     {core.VerdictOK, core.SeverityInfo, ""},
 			"c_fast_miss": {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
+			"c_long_span": {core.VerdictOK, core.SeverityInfo, ""},
 		}
 
 		for custID, w := range want {
