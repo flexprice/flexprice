@@ -1,0 +1,148 @@
+{{- if .Values.reconprobe.enabled }}
+# reconprobe — the post-action billing reconciliation service
+# (internal/ee/reconprobe, design: docs/design/2026-12-16-reconprobe-erd.md).
+# Read-only against Flexprice Postgres, ClickHouse and Temporal; writes only to
+# its own `reconprobe` database.
+#
+# Single replica by design: per-check leases and watermarks live in that
+# database, but a second pod would only duplicate Slack notices and double the
+# read load on the shared Postgres. `maxSurge: 0` keeps it at one across deploys
+# — never raise replicas or maxSurge above 0.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "flexprice.fullname" . }}-reconprobe
+  labels:
+    {{- include "flexprice.componentLabels" (dict "ctx" . "component" "reconprobe") | nindent 4 }}
+spec:
+  # Hardcoded, NOT configurable.
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "flexprice.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: reconprobe
+  template:
+    metadata:
+      labels:
+        {{- include "flexprice.componentPodLabels" (dict "ctx" . "component" "reconprobe") | nindent 8 }}
+      annotations:
+        # config.yaml is read once at startup; a changed config must roll the pod.
+        checksum/config: {{ include (print $.Template.BasePath "/reconprobe/configmap.yaml") . | sha256sum }}
+        {{- with .Values.reconprobe.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "flexprice.fullname" . }}-reconprobe
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- /*
+        Reserved: every RECONPROBE_* name is managed by the chart. Kubernetes
+        resolves a duplicated env name to the LAST occurrence, so custom env is
+        rendered FIRST and a values entry cannot replace a secret-backed
+        credential with a plaintext literal — env values are visible to anyone
+        who can read the release.
+      */}}
+      {{- $reserved := list "RECONPROBE_STORE_DSN" "RECONPROBE_SOURCE_PG_DSN" "RECONPROBE_SOURCE_CH_ADDR" "RECONPROBE_SOURCE_CH_DB" "RECONPROBE_SOURCE_CH_USER" "RECONPROBE_SOURCE_CH_PASS" "RECONPROBE_TEMPORAL_ADDR" "RECONPROBE_TEMPORAL_NAMESPACE" "RECONPROBE_SLACK_WEBHOOK_URL" "RECONPROBE_SLACK_BOT_TOKEN" "TMPDIR" }}
+      {{- range $k, $v := .Values.reconprobe.env }}
+      {{- if has $k $reserved }}
+      {{- fail (printf "reconprobe.env may not set %s — it is managed by the chart (reserved: %s)" $k (join ", " $reserved)) }}
+      {{- end }}
+      {{- end }}
+      {{- /*
+        Tag falls back to the chart's appVersion rather than a mutable floating
+        tag, and pullPolicy defaults to IfNotPresent: a mutable tag re-pulled
+        into production lets a compromised push reach a pod that mounts
+        database credentials. Pin a tag or digest per region.
+      */}}
+      {{- $image := printf "%s:%s" .Values.reconprobe.image.repository (.Values.reconprobe.image.tag | default .Chart.AppVersion) }}
+      {{- if .Values.reconprobe.migrate.enabled }}
+      initContainers:
+        # Applies the embedded store migrations and the monthly evaluation
+        # partitions on the dedicated reconprobe DB, so a schema or credential
+        # problem fails the rollout here, with its own log, instead of
+        # crash-looping the main container. `run` migrates too; both are
+        # idempotent.
+        - name: migrate
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.reconprobe.image.pullPolicy | default "IfNotPresent" }}
+          args: ["migrate", "--config", "/etc/reconprobe/config.yaml"]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            {{- include "flexprice.reconprobe.env" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.reconprobe.migrate.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /etc/reconprobe
+              readOnly: true
+      {{- end }}
+      containers:
+        - name: reconprobe
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.reconprobe.image.pullPolicy | default "IfNotPresent" }}
+          args: ["run", "--config", "/etc/reconprobe/config.yaml"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.reconprobe.service.port }}
+              protocol: TCP
+          env:
+            {{- include "flexprice.reconprobe.env" . | nindent 12 }}
+          # /healthz is the dead-man's switch: 503 when the reconprobe DB is
+          # unreachable or an enabled check has not completed a tick within
+          # 3x its interval. It is healthy during start-up, so the probes need
+          # no long grace; the startup probe only covers store migration.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.reconprobe.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /etc/reconprobe
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: {{ include "flexprice.fullname" . }}-reconprobe
+      {{- with (default .Values.nodeSelector .Values.reconprobe.nodeSelector) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (default .Values.tolerations .Values.reconprobe.tolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -1,0 +1,33 @@
+# Example overlay: reconprobe in SHADOW mode on a staging cluster.
+#
+#   helm upgrade --install flexprice ./flexprice -f <staging values> \
+#     -f values-reconprobe-staging.example.yaml
+#
+# Shadow mode runs the checks against canary tenants only and writes findings to
+# the reconprobe database, but posts nothing to Slack. Calibrate from that
+# history (docs/runbooks/reconprobe.md, "Shadow calibration"), then flip
+# reconprobe.slack.enabled for the canary-live step.
+#
+# Prerequisites (runbook, "Provisioning"): the `reconprobe` database, the
+# reconprobe_rw and reconprobe_ro roles, and a Secret named below holding at
+# least store-dsn and source-pg-dsn.
+reconprobe:
+  enabled: true
+  image:
+    # Pin a published SHA tag (ghcr.io/flexprice/reconprobe:<12-char sha>).
+    tag: "REPLACE_WITH_IMAGE_SHA_TAG"
+  existingSecret: reconprobe-secrets
+  slack:
+    enabled: false
+  sources:
+    clickhouse:
+      addr: "clickhouse.example.internal:9000"
+      database: "flexprice"
+      username: "reconprobe_ro"
+    temporal:
+      address: "flexprice-temporal-frontend:7233"
+      namespace: "default"
+  config:
+    scope:
+      tenant_allowlist:
+        - "REPLACE_WITH_CANARY_TENANT_ID"

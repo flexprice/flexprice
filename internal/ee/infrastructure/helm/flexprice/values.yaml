@@ -807,6 +807,98 @@ e2eprobe:
   nodeSelector: {}
   tolerations: []
 
+# reconprobe — post-action billing reconciliation (internal/ee/reconprobe,
+# design docs/design/2026-12-16-reconprobe-erd.md, image
+# ghcr.io/flexprice/reconprobe). Off by default. It is READ-ONLY against
+# Flexprice Postgres, ClickHouse and Temporal and writes only to its own
+# `reconprobe` database. Provision that database and the read-only roles first
+# (docs/runbooks/reconprobe.md); the pod cannot start without them.
+#
+# Rollout is staged, each step a values change:
+#   1. canary shadow: config.scope.tenant_allowlist set, slack.enabled=false
+#   2. canary live:   slack.enabled=true
+#   3. fleet:         allowFleetWide=true (allowlist emptied)
+reconprobe:
+  enabled: false
+  # replicas is hardcoded to 1 in templates/reconprobe/deployment.yaml.
+  image:
+    repository: ghcr.io/flexprice/reconprobe
+    # Pin an explicit tag or digest per region; empty falls back to appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Pre-created Secret (ExternalSecret, sealed secret, ...). The chart never
+  # renders credentials. Required keys: storeDsn, sourcePgDsn. The rest are optional.
+  existingSecret: reconprobe-secrets
+  secretKeys:
+    # Read/write DSN of the dedicated `reconprobe` database (role reconprobe_rw).
+    storeDsn: store-dsn
+    # READ-ONLY DSN of the Flexprice Postgres, a read replica where one exists
+    # (role reconprobe_ro).
+    sourcePgDsn: source-pg-dsn
+    sourceChPassword: source-ch-password
+    # Slack incoming webhook (bound to its own channel; the channel setting
+    # below is ignored in webhook mode) or a bot token. Only injected when
+    # slack.enabled is true.
+    slackWebhookUrl: slack-webhook-url
+    slackBotToken: slack-bot-token
+  # Safety latch for the last rollout step. With an empty
+  # config.scope.tenant_allowlist the check scans EVERY tenant, so the chart
+  # refuses to render until this is set deliberately.
+  allowFleetWide: false
+  slack:
+    # false = shadow mode: the Slack variables are not injected, the binary uses
+    # its no-op notifier ("alerts disabled" in the log), but checks still run
+    # and write findings and evaluations to the reconprobe database for
+    # calibration. true = post to Slack.
+    enabled: false
+  # Non-secret coordinates of the sources. Leave an address empty to disable
+  # that source; the check reports what it could not verify. Temporal is
+  # dialled without TLS or an API key, so point it at an in-cluster frontend.
+  sources:
+    clickhouse:
+      addr: ""        # host:9000, or host:9440 for TLS; the host that serves flexprice.meter_usage
+      database: ""
+      username: ""    # the readonly=1 user from the runbook; its password is in secretKeys.sourceChPassword
+    temporal:
+      address: ""
+      namespace: ""
+  # Rendered into config.yaml (mounted at /etc/reconprobe/config.yaml) on top of
+  # the binary's embedded defaults (internal/ee/reconprobe/config/default.yaml;
+  # every key is documented there). Keys are the binary's snake_case names and
+  # unknown keys are rejected at startup. The chart owns the DSN, source and
+  # Slack-credential keys and the HTTP port. Do not set integers >= 1e6 here
+  # (e.g. max_rows_to_read): Helm renders them in exponent form. A change rolls
+  # the pod.
+  config:
+    scope:
+      # Canary tenant IDs (empty = fleet-wide, see allowFleetWide).
+      tenant_allowlist: []
+      tenant_excludelist: []
+    slack:
+      channel: "#billing-recon-alerts"
+    checks:
+      wallet_alerts:
+        enabled: true
+        interval: 5m
+  # Runs `reconprobe migrate` as an initContainer before each start. `run`
+  # migrates too; this surfaces a schema or credential failure as its own step.
+  migrate:
+    enabled: true
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 256Mi}
+  service: {port: 8095}
+  # Non-secret RECONPROBE_* variables are chart-managed; use this for others.
+  env: {}
+  serviceAccount:
+    annotations: {}   # IRSA / Workload Identity, if database auth needs it
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+
 # Frontend ingress — serves the UI at its own hostname
 frontendIngress:
   enabled: false

@@ -9,6 +9,29 @@ Chart versions are independent of the application (`appVersion`) version —
 `Chart.yaml#version` bumps on every chart change, `appVersion` follows the
 FlexPrice app release.
 
+## [1.14.0] - 2026-12-17
+
+### Added
+- **`reconprobe`** — the post-action billing reconciliation service
+  (`internal/ee/reconprobe`, image `ghcr.io/flexprice/reconprobe`), under
+  `templates/reconprobe/`: a single-replica Deployment (`maxSurge: 0`), a
+  ClusterIP Service on 8095 for `/healthz` and `/status` (never ingress: both are
+  unauthenticated), a ServiceAccount with no token, and a ConfigMap rendered from
+  `reconprobe.config`. DSNs and Slack credentials come from
+  `reconprobe.existingSecret` as environment variables; none is rendered into a
+  manifest. A `migrate` initContainer applies the reconprobe database's own
+  migrations before each start.
+- `reconprobe.slack.enabled` (default `false`) is shadow mode: checks run and
+  record findings, but nothing is posted to Slack.
+- `reconprobe.allowFleetWide` is a latch: with an empty
+  `reconprobe.config.scope.tenant_allowlist` the chart refuses to render until
+  it is set, so the fleet-wide step is always deliberate.
+- `values-reconprobe-staging.example.yaml`, a shadow-mode overlay for canary
+  tenants.
+
+Inert: with `reconprobe.enabled` false (the default) nothing changes. Enabling it
+needs the `reconprobe` database and roles first (`docs/runbooks/reconprobe.md`).
+
 ## [1.13.0] - 2026-12-15
 
 ### Added
