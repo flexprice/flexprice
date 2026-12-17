@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	stderrors "errors"
 	"time"
 
 	"github.com/ThreeDotsLabs/watermill/message"
@@ -16,7 +15,6 @@ import (
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 	enumspb "go.temporal.io/api/enums/v1"
-	"go.temporal.io/api/serviceerror"
 )
 
 func (s *arrService) RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration) {
@@ -184,20 +182,6 @@ func (s *arrService) computeSubscriptionForEvent(ctx context.Context, subscripti
 }
 
 func (s *arrService) startARRComputeForEvent(ctx context.Context, eventID string, scope types.ARRComputeScope, scopeID string) error {
-	temporalSvc := arrTemporalService()
-	if temporalSvc == nil {
-		return ierr.NewError("temporal service not initialized").
-			WithHint("Temporal service must be initialized before starting ARR compute").
-			Mark(ierr.ErrInternal)
-	}
-
-	opts := models.StartWorkflowOptions{
-		ID:                                       "arr-compute-" + eventID,
-		TaskQueue:                                types.TemporalARRComputeWorkflow.TaskQueueName(),
-		WorkflowIDReusePolicy:                    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
-		WorkflowExecutionErrorWhenAlreadyStarted: true,
-	}
-
 	input := models.ARRComputeInput{
 		TenantID:       types.GetTenantID(ctx),
 		EnvironmentID:  types.GetEnvironmentID(ctx),
@@ -205,14 +189,6 @@ func (s *arrService) startARRComputeForEvent(ctx context.Context, eventID string
 		ScopeID:        scopeID,
 		ARRCalcVersion: s.CalcVersion(ctx),
 	}
-
-	_, err := temporalSvc.StartWorkflow(ctx, opts, types.TemporalARRComputeWorkflow, input)
-	if err != nil {
-		_, isAlreadyStarted := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err)
-		if isAlreadyStarted || ierr.IsAlreadyExists(err) {
-			return nil
-		}
-		return err
-	}
-	return nil
+	_, err := s.startARRComputeWorkflow(ctx, "arr-compute-"+eventID, enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, input)
+	return err
 }

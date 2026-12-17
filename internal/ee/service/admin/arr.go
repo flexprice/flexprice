@@ -10,7 +10,6 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/queries"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/flexprice/flexprice/internal/utils"
 	"go.temporal.io/api/serviceerror"
 )
 
@@ -78,7 +77,7 @@ func (s *arrService) StartBackfill(ctx context.Context, req admindto.StartARRBac
 		return resp, nil
 	}
 
-	targets, err := s.listARREnabledEnvironments(ctx)
+	targets, err := s.arr.ListEnabledEnvironments(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -119,79 +118,6 @@ func (s *arrService) StartBackfill(ctx context.Context, req admindto.StartARRBac
 	}
 
 	return resp, nil
-}
-
-func (s *arrService) listARREnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
-	globalEnabled := s.Config != nil && s.Config.FeatureConfigs.IsEnabled(types.FeatureFlagARR)
-	if !globalEnabled {
-		configs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeyARRConfig)
-		if err != nil {
-			return nil, err
-		}
-		var out []types.TenantEnvironment
-		for _, tc := range configs {
-			if tc == nil || tc.EnvironmentID == "" {
-				continue
-			}
-			cfg, err := utils.ToStruct[types.ARRConfig](tc.Config)
-			if err != nil || cfg.Enabled == nil || !*cfg.Enabled {
-				continue
-			}
-			out = append(out, types.TenantEnvironment{
-				TenantID:      tc.TenantID,
-				EnvironmentID: tc.EnvironmentID,
-			})
-		}
-		return out, nil
-	}
-
-	tenantIDs, err := s.TenantRepo.ListIDs(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	settingsSvc := service.NewSettingsService(s.ServiceParams)
-	var out []types.TenantEnvironment
-	for _, tenantID := range tenantIDs {
-		envs, err := s.listTenantARREnvironments(ctx, settingsSvc, tenantID)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, envs...)
-	}
-	return out, nil
-}
-
-func (s *arrService) listTenantARREnvironments(ctx context.Context, settingsSvc service.SettingsService, tenantID string) ([]types.TenantEnvironment, error) {
-	tenantCtx := types.SetTenantID(ctx, tenantID)
-	var out []types.TenantEnvironment
-	for offset := 0; ; offset += environmentPageSize {
-		envs, err := s.EnvironmentRepo.List(tenantCtx, types.Filter{Limit: environmentPageSize, Offset: offset})
-		if err != nil {
-			return nil, err
-		}
-		for _, env := range envs {
-			if env == nil {
-				continue
-			}
-			envCtx := types.SetEnvironmentID(tenantCtx, env.ID)
-			enabled, err := settingsSvc.IsFeatureEnabled(envCtx, types.FeatureFlagARR)
-			if err != nil {
-				return nil, err
-			}
-			if !enabled {
-				continue
-			}
-			out = append(out, types.TenantEnvironment{
-				TenantID:      tenantID,
-				EnvironmentID: env.ID,
-			})
-		}
-		if len(envs) < environmentPageSize {
-			break
-		}
-	}
-	return out, nil
 }
 
 func (s *arrService) GetWorkflowStatus(ctx context.Context, workflowID, runID string) (*admindto.WorkflowStatusResponse, error) {

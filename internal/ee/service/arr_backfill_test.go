@@ -264,3 +264,101 @@ func (s *ARRBackfillSuite) TestUpdateSettingByKey_TemporalUnavailableDoesNotFail
 	s.Require().NoError(err)
 	s.Require().NotNil(resp)
 }
+
+func (s *ARRBackfillSuite) TestStartReplay() {
+	ctx := s.testCtx()
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+	t0 := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	t1 := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 12, 17, 12, 30, 45, 0, time.UTC)
+
+	makeExec := func(status types.WorkflowExecutionStatus, scope types.ARRComputeScope, startTime time.Time, meta map[string]interface{}) *workflowexecution.WorkflowExecution {
+		m := map[string]interface{}{"scope": scope.String()}
+		for k, v := range meta {
+			m[k] = v
+		}
+		return &workflowexecution.WorkflowExecution{
+			WorkflowType:   types.TemporalARRComputeWorkflow.String(),
+			Entity:         "environment",
+			EntityID:       envID,
+			EnvironmentID:  envID,
+			WorkflowStatus: status,
+			StartTime:      startTime,
+			Metadata:       m,
+			BaseModel:      types.BaseModel{TenantID: tenantID},
+		}
+	}
+
+	tests := []struct {
+		name        string
+		rows        []*workflowexecution.WorkflowExecution
+		windowEnd   time.Time
+		startErr    error
+		wantStarted bool
+		wantStart   *time.Time
+	}{
+		{
+			name:        "skips when no completed backfill exists",
+			rows:        []*workflowexecution.WorkflowExecution{makeExec(types.WorkflowExecutionStatusRunning, types.ARRComputeScopeEnvironment, t0, nil)},
+			windowEnd:   t2,
+			wantStarted: false,
+		},
+		{
+			name:        "uses latest completed backfill StartTime for first replay",
+			rows:        []*workflowexecution.WorkflowExecution{makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, t0, nil), makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, t1, nil)},
+			windowEnd:   t2,
+			wantStarted: true,
+			wantStart:   &t1,
+		},
+		{
+			name: "uses latest completed replay window_end string thereafter",
+			rows: []*workflowexecution.WorkflowExecution{
+				makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, t0, nil),
+				makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeReplay, t0, map[string]interface{}{"window_end": t1.Format(time.RFC3339)}),
+				makeExec(types.WorkflowExecutionStatusFailed, types.ARRComputeScopeReplay, t1, map[string]interface{}{"window_end": t2.Format(time.RFC3339)}),
+			},
+			windowEnd:   t2,
+			wantStarted: true,
+			wantStart:   &t1,
+		},
+		{
+			name: "skips empty window when windowEnd equals windowStart",
+			rows: []*workflowexecution.WorkflowExecution{
+				makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeReplay, t0, map[string]interface{}{"window_end": t2}),
+			},
+			windowEnd:   t2,
+			wantStarted: false,
+		},
+		{
+			name: "treats WorkflowExecutionAlreadyStarted as no-op",
+			rows: []*workflowexecution.WorkflowExecution{
+				makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, t1, nil),
+			},
+			windowEnd:   t2,
+			startErr:    serviceerror.NewWorkflowExecutionAlreadyStarted("exists", "req", "run"),
+			wantStarted: false,
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.execRepo.rows = tc.rows
+			s.temporalSvc.calls = nil
+			s.temporalSvc.startErr = tc.startErr
+
+			wfID, started, err := s.arrService.StartReplay(ctx, tc.windowEnd)
+			s.Require().NoError(err)
+			s.Require().Equal(tc.wantStarted, started)
+			if tc.wantStarted {
+				s.Require().Equal("arr-replay-"+envID+"-20261217T123045Z", wfID)
+				s.Require().Len(s.temporalSvc.calls, 1)
+				call := s.temporalSvc.calls[0]
+				s.Require().Equal(enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, call.opts.WorkflowIDReusePolicy)
+				s.Require().Equal(types.ARRComputeScopeReplay, call.input.Scope)
+				s.Require().Equal(tc.wantStart, call.input.WindowStart)
+				s.Require().Equal(&tc.windowEnd, call.input.WindowEnd)
+			}
+		})
+	}
+}

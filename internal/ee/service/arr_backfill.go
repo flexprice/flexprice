@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"time"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/models"
@@ -13,6 +14,8 @@ import (
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 )
+
+const arrEnvironmentPageSize = 50
 
 var arrTemporalService = temporalservice.GetGlobalTemporalService
 
@@ -49,16 +52,201 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 		}
 	}
 
-	temporalSvc := arrTemporalService()
-	if temporalSvc == nil {
-		return "", false, ierr.NewError("temporal service not initialized").
-			WithHint("Temporal service must be initialized before starting ARR backfill").
-			Mark(ierr.ErrInternal)
-	}
-
 	reusePolicy := enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE
 	if force {
 		reusePolicy = enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
+	}
+
+	alreadyStarted, err := s.startARRComputeWorkflow(ctx, workflowID, reusePolicy, models.ARRComputeInput{
+		TenantID:       tenantID,
+		EnvironmentID:  envID,
+		Scope:          types.ARRComputeScopeEnvironment,
+		ARRCalcVersion: version,
+	})
+	if err != nil {
+		return "", false, err
+	}
+	if alreadyStarted {
+		if force {
+			return workflowID, false, ierr.NewError("ARR backfill is already running").
+				WithHint("Wait for the active ARR backfill to finish before forcing a new run").
+				WithReportableDetails(map[string]interface{}{"workflow_id": workflowID}).
+				Mark(ierr.ErrAlreadyExists)
+		}
+		return workflowID, false, nil
+	}
+
+	return workflowID, true, nil
+}
+
+// StartReplay starts a replay-scoped ARRCompute covering [windowStart, windowEnd) for the ctx environment.
+// windowStart is the latest completed replay's metadata["window_end"], falling back to the latest completed
+// environment backfill's StartTime. Returns ("", false, nil) if no backfill has completed yet or if windowEnd
+// is not strictly after windowStart. AlreadyStarted is treated as a no-op.
+func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (string, bool, error) {
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+	if tenantID == "" || envID == "" {
+		return "", false, ierr.NewError("tenant_id and environment_id are required").
+			WithHint("Tenant and environment context are required to start ARR replay").
+			Mark(ierr.ErrValidation)
+	}
+	if s.WorkflowExecutionRepo == nil {
+		return "", false, nil
+	}
+
+	filter := types.NewNoLimitWorkflowExecutionFilter()
+	filter.WorkflowType = types.TemporalARRComputeWorkflow.String()
+	filter.Entity = "environment"
+	filter.EntityID = envID
+
+	execs, err := s.WorkflowExecutionRepo.ListAll(ctx, filter)
+	if err != nil {
+		return "", false, err
+	}
+
+	var (
+		latestReplayEnd time.Time
+		latestBackfill  time.Time
+	)
+	for _, exec := range execs {
+		if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
+			continue
+		}
+		if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
+			var end time.Time
+			switch t := exec.Metadata["window_end"].(type) {
+			case time.Time:
+				end = t
+			case *time.Time:
+				if t != nil {
+					end = *t
+				}
+			case string:
+				end, _ = time.Parse(time.RFC3339Nano, t)
+			}
+			if !end.IsZero() && end.After(latestReplayEnd) {
+				latestReplayEnd = end
+			}
+			continue
+		}
+		if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) && exec.StartTime.After(latestBackfill) {
+			latestBackfill = exec.StartTime
+		}
+	}
+
+	windowStart := latestReplayEnd
+	if windowStart.IsZero() {
+		windowStart = latestBackfill
+	}
+	if windowStart.IsZero() || !windowEnd.After(windowStart) {
+		return "", false, nil
+	}
+
+	end := windowEnd.UTC()
+	start := windowStart.UTC()
+	workflowID := fmt.Sprintf("arr-replay-%s-%s", envID, end.Format("20060102T150405Z"))
+
+	alreadyStarted, err := s.startARRComputeWorkflow(ctx, workflowID, enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, models.ARRComputeInput{
+		TenantID:       tenantID,
+		EnvironmentID:  envID,
+		Scope:          types.ARRComputeScopeReplay,
+		ARRCalcVersion: s.CalcVersion(ctx),
+		WindowStart:    &start,
+		WindowEnd:      &end,
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return workflowID, !alreadyStarted, nil
+}
+
+// ListEnabledEnvironments returns every (tenant_id, environment_id) with the ARR feature flag enabled.
+// Shared by admin backfill and the daily ARR replay cron job.
+func (s *arrService) ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
+	globalEnabled := s.Config != nil && s.Config.FeatureConfigs.IsEnabled(types.FeatureFlagARR)
+	if !globalEnabled {
+		configs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeyARRConfig)
+		if err != nil {
+			return nil, err
+		}
+		var out []types.TenantEnvironment
+		for _, tc := range configs {
+			if tc == nil || tc.EnvironmentID == "" {
+				continue
+			}
+			cfg, err := utils.ToStruct[types.ARRConfig](tc.Config)
+			if err != nil || cfg.Enabled == nil || !*cfg.Enabled {
+				continue
+			}
+			out = append(out, types.TenantEnvironment{
+				TenantID:      tc.TenantID,
+				EnvironmentID: tc.EnvironmentID,
+			})
+		}
+		return out, nil
+	}
+
+	tenantIDs, err := s.TenantRepo.ListIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	settingsSvc := NewSettingsService(s.ServiceParams)
+	var out []types.TenantEnvironment
+	for _, tenantID := range tenantIDs {
+		envs, err := s.listTenantARREnvironments(ctx, settingsSvc, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, envs...)
+	}
+	return out, nil
+}
+
+func (s *arrService) listTenantARREnvironments(ctx context.Context, settingsSvc SettingsService, tenantID string) ([]types.TenantEnvironment, error) {
+	tenantCtx := types.SetTenantID(ctx, tenantID)
+	var out []types.TenantEnvironment
+	for offset := 0; ; offset += arrEnvironmentPageSize {
+		envs, err := s.EnvironmentRepo.List(tenantCtx, types.Filter{Limit: arrEnvironmentPageSize, Offset: offset})
+		if err != nil {
+			return nil, err
+		}
+		for _, env := range envs {
+			if env == nil {
+				continue
+			}
+			envCtx := types.SetEnvironmentID(tenantCtx, env.ID)
+			enabled, err := settingsSvc.IsFeatureEnabled(envCtx, types.FeatureFlagARR)
+			if err != nil {
+				return nil, err
+			}
+			if !enabled {
+				continue
+			}
+			out = append(out, types.TenantEnvironment{
+				TenantID:      tenantID,
+				EnvironmentID: env.ID,
+			})
+		}
+		if len(envs) < arrEnvironmentPageSize {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (s *arrService) startARRComputeWorkflow(
+	ctx context.Context,
+	workflowID string,
+	reusePolicy enumspb.WorkflowIdReusePolicy,
+	input models.ARRComputeInput,
+) (bool, error) {
+	temporalSvc := arrTemporalService()
+	if temporalSvc == nil {
+		return false, ierr.NewError("temporal service not initialized").
+			WithHint("Temporal service must be initialized before starting ARR compute").
+			Mark(ierr.ErrInternal)
 	}
 
 	opts := models.StartWorkflowOptions{
@@ -68,29 +256,14 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 		WorkflowExecutionErrorWhenAlreadyStarted: true,
 	}
 
-	input := models.ARRComputeInput{
-		TenantID:       tenantID,
-		EnvironmentID:  envID,
-		Scope:          types.ARRComputeScopeEnvironment,
-		ARRCalcVersion: version,
-	}
-
-	_, err = temporalSvc.StartWorkflow(ctx, opts, types.TemporalARRComputeWorkflow, input)
-	if err != nil {
+	if _, err := temporalSvc.StartWorkflow(ctx, opts, types.TemporalARRComputeWorkflow, input); err != nil {
 		_, isAlreadyStarted := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err)
 		if isAlreadyStarted || ierr.IsAlreadyExists(err) {
-			if force {
-				return workflowID, false, ierr.WithError(err).
-					WithHint("Wait for the active ARR backfill to finish before forcing a new run").
-					WithReportableDetails(map[string]interface{}{"workflow_id": workflowID}).
-					Mark(ierr.ErrAlreadyExists)
-			}
-			return workflowID, false, nil
+			return true, nil
 		}
-		return "", false, err
+		return false, err
 	}
-
-	return workflowID, true, nil
+	return false, nil
 }
 
 func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, version int) (string, bool, error) {
@@ -109,7 +282,7 @@ func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, ve
 	}
 
 	for _, exec := range execs {
-		if exec == nil || !isEnvironmentScope(exec.Metadata) {
+		if exec == nil || !hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) {
 			continue
 		}
 		if execVersion, ok := utils.MapInt(exec.Metadata, "arr_calc_version"); !ok || execVersion != version {
@@ -123,16 +296,16 @@ func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, ve
 	return "", false, nil
 }
 
-func isEnvironmentScope(meta map[string]interface{}) bool {
+func hasARRScope(meta map[string]interface{}, want types.ARRComputeScope) bool {
 	v, ok := meta["scope"]
 	if !ok || v == nil {
 		return false
 	}
 	switch sc := v.(type) {
 	case string:
-		return sc == types.ARRComputeScopeEnvironment.String()
+		return sc == want.String()
 	case types.ARRComputeScope:
-		return sc == types.ARRComputeScopeEnvironment
+		return sc == want
 	default:
 		return false
 	}

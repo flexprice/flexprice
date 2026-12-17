@@ -192,3 +192,6 @@ type EmailDispatchWorkflowResult struct {
 
 // StaleExportSweepWorkflowInput is the input for StaleExportSweepWorkflow.
 type StaleExportSweepWorkflowInput struct{}
+
+// ARRReplayCronInput is the input for ARRReplayCron.
+type ARRReplayCronInput struct{}
