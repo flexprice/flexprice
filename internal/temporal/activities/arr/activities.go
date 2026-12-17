@@ -2,9 +2,12 @@ package arr
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	domainsystemevent "github.com/flexprice/flexprice/internal/domain/systemevent"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
@@ -15,21 +18,24 @@ const defaultARRPageSize = 1000
 
 // ARRActivities implements Temporal activities for bulk ARR computation.
 type ARRActivities struct {
-	subRepo    subscription.Repository
-	arrService service.ARRService
-	logger     *logger.Logger
+	subRepo         subscription.Repository
+	systemEventRepo domainsystemevent.Repository
+	arrService      service.ARRService
+	logger          *logger.Logger
 }
 
 // NewARRActivities constructs ARRActivities with its repository and service dependencies.
 func NewARRActivities(
 	subRepo subscription.Repository,
+	systemEventRepo domainsystemevent.Repository,
 	arrService service.ARRService,
 	logger *logger.Logger,
 ) *ARRActivities {
 	return &ARRActivities{
-		subRepo:    subRepo,
-		arrService: arrService,
-		logger:     logger,
+		subRepo:         subRepo,
+		systemEventRepo: systemEventRepo,
+		arrService:      arrService,
+		logger:          logger,
 	}
 }
 
@@ -108,5 +114,84 @@ func (a *ARRActivities) ComputeARRBatch(ctx context.Context, in models.ComputeAR
 	return &models.ComputeARRBatchResult{
 		ProcessedCount: processed,
 		FailedIDs:      failedIDs,
+	}, nil
+}
+
+// ResolveARRReplayTargets pages system_events in [WindowStart, WindowEnd) and extracts deduplicated
+// direct subscription IDs and bulk plan/addon targets for ARR replay.
+func (a *ARRActivities) ResolveARRReplayTargets(ctx context.Context, in models.ResolveARRReplayTargetsInput) (*models.ResolveARRReplayTargetsResult, error) {
+	if a.systemEventRepo == nil {
+		return nil, ierr.NewError("system event repository not configured").
+			WithHint("System event repository is required for ARR replay").
+			Mark(ierr.ErrInternal)
+	}
+
+	ctx = context.WithValue(ctx, types.CtxTenantID, in.TenantID)
+	ctx = context.WithValue(ctx, types.CtxEnvironmentID, in.EnvironmentID)
+
+	limit := in.Limit
+	if limit <= 0 {
+		limit = defaultARRPageSize
+	}
+
+	events, err := a.systemEventRepo.ListByWindow(ctx, in.WindowStart, in.WindowEnd, types.ARRTriggerWebhookEvents, in.AfterID, limit+1)
+	if err != nil {
+		return nil, err
+	}
+
+	hasMore := len(events) > limit
+	if hasMore {
+		events = events[:limit]
+	}
+
+	nextCursor := ""
+	if len(events) > 0 {
+		nextCursor = events[len(events)-1].ID
+	}
+
+	seenSubs := make(map[string]struct{}, len(events))
+	seenBulk := make(map[models.ARRReplayBulkTarget]struct{})
+	var subIDs []string
+	var bulkTargets []models.ARRReplayBulkTarget
+
+	for _, ev := range events {
+		if ev == nil || ev.Payload == nil {
+			continue
+		}
+		rawPayload, err := json.Marshal(ev.Payload)
+		if err != nil {
+			a.logger.Error(ctx, "failed to marshal system event payload during ARR replay, skipping",
+				"event_id", ev.ID,
+				"event_name", ev.EventName,
+				"error", err,
+			)
+			continue
+		}
+
+		subID, scope, scopeID, err := a.arrService.ResolveEventTarget(ctx, ev.EventName, rawPayload)
+		if err != nil {
+			return nil, err
+		}
+		if subID != "" {
+			if _, exists := seenSubs[subID]; !exists {
+				seenSubs[subID] = struct{}{}
+				subIDs = append(subIDs, subID)
+			}
+			continue
+		}
+		if scope != "" && scopeID != "" {
+			target := models.ARRReplayBulkTarget{Scope: scope, ScopeID: scopeID}
+			if _, exists := seenBulk[target]; !exists {
+				seenBulk[target] = struct{}{}
+				bulkTargets = append(bulkTargets, target)
+			}
+		}
+	}
+
+	return &models.ResolveARRReplayTargetsResult{
+		SubscriptionIDs: subIDs,
+		BulkTargets:     bulkTargets,
+		NextCursor:      nextCursor,
+		HasMore:         hasMore,
 	}, nil
 }

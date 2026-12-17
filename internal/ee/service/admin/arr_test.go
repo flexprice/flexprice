@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -33,7 +34,10 @@ type fakeARRService struct {
 }
 
 func (f *fakeARRService) ComputeSubscription(_ context.Context, _ string) error { return nil }
-func (f *fakeARRService) CalcVersion(_ context.Context) int                     { return 1 }
+func (f *fakeARRService) CalcVersion(_ context.Context) int { return 1 }
+func (f *fakeARRService) ResolveEventTarget(_ context.Context, _ types.WebhookEventName, _ json.RawMessage) (string, types.ARRComputeScope, string, error) {
+	return "", "", "", nil
+}
 func (f *fakeARRService) RegisterHandler(_ *pubsubRouter.Router, _ *config.Configuration) {
 }
 func (f *fakeARRService) StartBackfill(ctx context.Context, force bool) (string, bool, error) {

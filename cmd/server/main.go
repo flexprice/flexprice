@@ -73,6 +73,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/domain/incomingwebhookevent"
 	"github.com/flexprice/flexprice/internal/domain/proration"
+	domainsystemevent "github.com/flexprice/flexprice/internal/domain/systemevent"
 	"github.com/flexprice/flexprice/internal/domain/user"
 	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	"github.com/flexprice/flexprice/internal/integration"
@@ -752,6 +753,7 @@ func startServer(
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
 	bankTransactions banktransactionsvc.BankTransactionService,
+	systemEventRepo domainsystemevent.Repository,
 ) {
 	mode := cfg.Deployment.Mode
 	if mode == "" {
@@ -768,7 +770,7 @@ func startServer(
 		// Register all handlers and start router once
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, cfg, true)
 		startRouter(lc, router, log)
-		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions)
+		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions, systemEventRepo)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
 		startAPIServer(lc, r, cfg, log)
@@ -786,7 +788,7 @@ func startServer(
 		// consumed and delivered via Svix/native in the same process.
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, arrService, cfg, false)
 		startRouter(lc, router, log)
-		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions)
+		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions, systemEventRepo)
 	case types.ModeConsumer:
 		if consumer == nil {
 			log.Fatal(context.Background(), "Kafka consumer required for consumer mode")
@@ -812,6 +814,7 @@ func startTemporalWorker(
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
 	bankTransactions banktransactionsvc.BankTransactionService,
+	systemEventRepo domainsystemevent.Repository,
 ) {
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) (err error) {
@@ -839,7 +842,7 @@ func startTemporalWorker(
 			}()
 
 			// Register workflows and activities first (this creates the workers)
-			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore, contractIngest, bankTransactions); err != nil {
+			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore, contractIngest, bankTransactions, systemEventRepo); err != nil {
 				return fmt.Errorf("failed to register workflows and activities: %w", err)
 			}
 

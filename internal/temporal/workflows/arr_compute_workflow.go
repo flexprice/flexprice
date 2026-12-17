@@ -4,14 +4,16 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/temporal/models"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )
 
 const (
-	ActivityListARRSubscriptions = "ListARRSubscriptions"
-	ActivityComputeARRBatch      = "ComputeARRBatch"
+	ActivityListARRSubscriptions    = "ListARRSubscriptions"
+	ActivityComputeARRBatch         = "ComputeARRBatch"
+	ActivityResolveARRReplayTargets = "ResolveARRReplayTargets"
 
 	arrPageSize             = 1000
 	arrBatchSize            = 100
@@ -48,53 +50,153 @@ func ARRCompute(ctx workflow.Context, in models.ARRComputeInput) (*models.ARRCom
 		},
 	})
 
+	res := &models.ARRComputeResult{
+		ProcessedCount: in.ProcessedCount,
+		FailedIDs:      append([]string(nil), in.FailedIDs...),
+	}
+	pagesUsed := 0
 	cursor := in.Cursor
-	processed := in.ProcessedCount
-	failedIDs := append([]string(nil), in.FailedIDs...)
+	eventsDone := in.ReplayEventsDone
+	targets := append([]models.ARRReplayBulkTarget(nil), in.ReplayBulkTargets...)
 
-	for page := 0; page < arrPagesPerRun; page++ {
+	if in.Scope == types.ARRComputeScopeReplay {
+		if !eventsDone {
+			var err error
+			cursor, eventsDone, targets, pagesUsed, err = runARRReplayEvents(ctx, listCtx, batchCtx, in, cursor, targets, res)
+			if err != nil {
+				return nil, err
+			}
+			if !eventsDone {
+				in.Cursor = cursor
+				in.ReplayEventsDone = false
+				in.ReplayBulkTargets = targets
+				in.ProcessedCount = res.ProcessedCount
+				in.FailedIDs = res.FailedIDs
+				return nil, workflow.NewContinueAsNewError(ctx, ARRCompute, in)
+			}
+		}
+	} else {
+		targets = []models.ARRReplayBulkTarget{{Scope: in.Scope, ScopeID: in.ScopeID}}
+	}
+
+	for len(targets) > 0 {
+		remaining := arrPagesPerRun - pagesUsed
+		if remaining <= 0 {
+			break
+		}
+
+		nextCursor, done, used, err := runARRScopePages(ctx, listCtx, batchCtx, in.TenantID, in.EnvironmentID, targets[0], cursor, remaining, res)
+		if err != nil {
+			return nil, err
+		}
+		pagesUsed += used
+		if !done {
+			cursor = nextCursor
+			break
+		}
+		targets = targets[1:]
+		cursor = ""
+	}
+
+	if len(targets) == 0 {
+		return res, nil
+	}
+
+	in.Cursor = cursor
+	in.ProcessedCount = res.ProcessedCount
+	in.FailedIDs = res.FailedIDs
+	if in.Scope == types.ARRComputeScopeReplay {
+		in.ReplayEventsDone = true
+		in.ReplayBulkTargets = targets
+	}
+	return nil, workflow.NewContinueAsNewError(ctx, ARRCompute, in)
+}
+
+func runARRScopePages(
+	ctx, listCtx, batchCtx workflow.Context,
+	tenantID, envID string,
+	target models.ARRReplayBulkTarget,
+	cursor string,
+	maxPages int,
+	res *models.ARRComputeResult,
+) (nextCursor string, done bool, pagesUsed int, err error) {
+	for pagesUsed < maxPages {
 		var pageRes models.ListARRSubscriptionsResult
-		err := workflow.ExecuteActivity(listCtx, ActivityListARRSubscriptions, models.ListARRSubscriptionsInput{
-			TenantID:      in.TenantID,
-			EnvironmentID: in.EnvironmentID,
-			Scope:         in.Scope,
-			ScopeID:       in.ScopeID,
+		err = workflow.ExecuteActivity(listCtx, ActivityListARRSubscriptions, models.ListARRSubscriptionsInput{
+			TenantID:      tenantID,
+			EnvironmentID: envID,
+			Scope:         target.Scope,
+			ScopeID:       target.ScopeID,
 			Cursor:        cursor,
 			Limit:         arrPageSize,
 		}).Get(ctx, &pageRes)
 		if err != nil {
-			return nil, err
+			return cursor, false, pagesUsed, err
 		}
 
-		if len(pageRes.SubscriptionIDs) > 0 {
-			batches := lo.Chunk(pageRes.SubscriptionIDs, arrBatchSize)
-			pageProcessed, pageFailed, err := runARRBatches(batchCtx, in.TenantID, in.EnvironmentID, batches)
-			if err != nil {
-				return nil, err
-			}
-			processed += pageProcessed
-			failedIDs = append(failedIDs, pageFailed...)
+		if err = runARRBatches(batchCtx, tenantID, envID, pageRes.SubscriptionIDs, res); err != nil {
+			return cursor, false, pagesUsed, err
 		}
 
+		pagesUsed++
 		cursor = pageRes.NextCursor
 		if !pageRes.HasMore {
-			return &models.ARRComputeResult{
-				ProcessedCount: processed,
-				FailedIDs:      failedIDs,
-			}, nil
+			return "", true, pagesUsed, nil
 		}
 	}
 
-	in.Cursor = cursor
-	in.ProcessedCount = processed
-	in.FailedIDs = failedIDs
-	return nil, workflow.NewContinueAsNewError(ctx, ARRCompute, in)
+	return cursor, false, pagesUsed, nil
 }
 
-func runARRBatches(ctx workflow.Context, tenantID, envID string, batches [][]string) (int, []string, error) {
-	processed := 0
-	var failedIDs []string
+func runARRReplayEvents(
+	ctx, listCtx, batchCtx workflow.Context,
+	in models.ARRComputeInput,
+	cursor string,
+	bulkTargets []models.ARRReplayBulkTarget,
+	res *models.ARRComputeResult,
+) (nextCursor string, done bool, targets []models.ARRReplayBulkTarget, pagesUsed int, err error) {
+	seenBulk := make(map[models.ARRReplayBulkTarget]struct{}, len(bulkTargets))
+	for _, target := range bulkTargets {
+		seenBulk[target] = struct{}{}
+	}
+	seenSubs := make(map[string]struct{})
 
+	for pagesUsed < arrPagesPerRun {
+		var pageRes models.ResolveARRReplayTargetsResult
+		err = workflow.ExecuteActivity(listCtx, ActivityResolveARRReplayTargets, models.ResolveARRReplayTargetsInput{
+			TenantID:      in.TenantID,
+			EnvironmentID: in.EnvironmentID,
+			WindowStart:   *in.WindowStart,
+			WindowEnd:     *in.WindowEnd,
+			AfterID:       cursor,
+			Limit:         arrPageSize,
+		}).Get(ctx, &pageRes)
+		if err != nil {
+			return cursor, false, bulkTargets, pagesUsed, err
+		}
+
+		freshSubs := appendUnique(nil, seenSubs, pageRes.SubscriptionIDs)
+		if err = runARRBatches(batchCtx, in.TenantID, in.EnvironmentID, freshSubs, res); err != nil {
+			return cursor, false, bulkTargets, pagesUsed, err
+		}
+		bulkTargets = appendUnique(bulkTargets, seenBulk, pageRes.BulkTargets)
+
+		pagesUsed++
+		if !pageRes.HasMore {
+			return "", true, bulkTargets, pagesUsed, nil
+		}
+		cursor = pageRes.NextCursor
+	}
+
+	return cursor, false, bulkTargets, pagesUsed, nil
+}
+
+func runARRBatches(ctx workflow.Context, tenantID, envID string, subscriptionIDs []string, res *models.ARRComputeResult) error {
+	if len(subscriptionIDs) == 0 {
+		return nil
+	}
+
+	batches := lo.Chunk(subscriptionIDs, arrBatchSize)
 	for start := 0; start < len(batches); start += arrMaxConcurrentBatches {
 		end := start + arrMaxConcurrentBatches
 		if end > len(batches) {
@@ -112,14 +214,25 @@ func runARRBatches(ctx workflow.Context, tenantID, envID string, batches [][]str
 		}
 
 		for _, f := range futures {
-			var res models.ComputeARRBatchResult
-			if err := f.Get(ctx, &res); err != nil {
-				return processed, failedIDs, err
+			var batchRes models.ComputeARRBatchResult
+			if err := f.Get(ctx, &batchRes); err != nil {
+				return err
 			}
-			processed += res.ProcessedCount
-			failedIDs = append(failedIDs, res.FailedIDs...)
+			res.ProcessedCount += batchRes.ProcessedCount
+			res.FailedIDs = append(res.FailedIDs, batchRes.FailedIDs...)
 		}
 	}
 
-	return processed, failedIDs, nil
+	return nil
+}
+
+func appendUnique[T comparable](dst []T, seen map[T]struct{}, items []T) []T {
+	for _, item := range items {
+		if _, exists := seen[item]; exists {
+			continue
+		}
+		seen[item] = struct{}{}
+		dst = append(dst, item)
+	}
+	return dst
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
@@ -24,10 +25,15 @@ func computeARRBatchStub(_ context.Context, _ models.ComputeARRBatchInput) (*mod
 	return nil, nil
 }
 
+func resolveARRReplayTargetsStub(_ context.Context, _ models.ResolveARRReplayTargetsInput) (*models.ResolveARRReplayTargetsResult, error) {
+	return nil, nil
+}
+
 func newARRTestEnv() *testsuite.TestWorkflowEnvironment {
 	env := (&testsuite.WorkflowTestSuite{}).NewTestWorkflowEnvironment()
 	env.RegisterActivityWithOptions(listARRSubscriptionsStub, activity.RegisterOptions{Name: ActivityListARRSubscriptions})
 	env.RegisterActivityWithOptions(computeARRBatchStub, activity.RegisterOptions{Name: ActivityComputeARRBatch})
+	env.RegisterActivityWithOptions(resolveARRReplayTargetsStub, activity.RegisterOptions{Name: ActivityResolveARRReplayTargets})
 	return env
 }
 
@@ -172,4 +178,216 @@ func TestARRCompute_ValidationError(t *testing.T) {
 	require.True(t, env.IsWorkflowCompleted())
 	require.Error(t, env.GetWorkflowError())
 	env.AssertNotCalled(t, ActivityListARRSubscriptions, mock.Anything, mock.Anything)
+}
+
+func TestARRCompute_ReplayDirectAndBulkTargets(t *testing.T) {
+	env := newARRTestEnv()
+	start := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+
+	env.OnActivity(ActivityResolveARRReplayTargets, mock.Anything, models.ResolveARRReplayTargetsInput{
+		TenantID:      "t1",
+		EnvironmentID: "e1",
+		WindowStart:   start,
+		WindowEnd:     end,
+		AfterID:       "",
+		Limit:         arrPageSize,
+	}).Return(&models.ResolveARRReplayTargetsResult{
+		SubscriptionIDs: []string{"sub_1", "sub_2"},
+		BulkTargets:     []models.ARRReplayBulkTarget{{Scope: types.ARRComputeScopePlan, ScopeID: "plan_1"}},
+		NextCursor:      "ev_10",
+		HasMore:         true,
+	}, nil).Once()
+
+	env.OnActivity(ActivityResolveARRReplayTargets, mock.Anything, models.ResolveARRReplayTargetsInput{
+		TenantID:      "t1",
+		EnvironmentID: "e1",
+		WindowStart:   start,
+		WindowEnd:     end,
+		AfterID:       "ev_10",
+		Limit:         arrPageSize,
+	}).Return(&models.ResolveARRReplayTargetsResult{
+		SubscriptionIDs: []string{"sub_2", "sub_3"},
+		BulkTargets: []models.ARRReplayBulkTarget{
+			{Scope: types.ARRComputeScopePlan, ScopeID: "plan_1"},
+			{Scope: types.ARRComputeScopeAddon, ScopeID: "addon_1"},
+		},
+		NextCursor: "ev_20",
+		HasMore:    false,
+	}, nil).Once()
+
+	env.OnActivity(ActivityListARRSubscriptions, mock.Anything, models.ListARRSubscriptionsInput{
+		TenantID:      "t1",
+		EnvironmentID: "e1",
+		Scope:         types.ARRComputeScopePlan,
+		ScopeID:       "plan_1",
+		Limit:         arrPageSize,
+	}).Return(&models.ListARRSubscriptionsResult{
+		SubscriptionIDs: []string{"sub_10", "sub_11"},
+		HasMore:         false,
+	}, nil).Once()
+
+	env.OnActivity(ActivityListARRSubscriptions, mock.Anything, models.ListARRSubscriptionsInput{
+		TenantID:      "t1",
+		EnvironmentID: "e1",
+		Scope:         types.ARRComputeScopeAddon,
+		ScopeID:       "addon_1",
+		Limit:         arrPageSize,
+	}).Return(&models.ListARRSubscriptionsResult{
+		SubscriptionIDs: []string{"sub_20"},
+		HasMore:         false,
+	}, nil).Once()
+
+	var computed [][]string
+	env.OnActivity(ActivityComputeARRBatch, mock.Anything, mock.Anything).Return(
+		func(_ context.Context, in models.ComputeARRBatchInput) (*models.ComputeARRBatchResult, error) {
+			computed = append(computed, in.SubscriptionIDs)
+			return &models.ComputeARRBatchResult{ProcessedCount: len(in.SubscriptionIDs)}, nil
+		},
+	)
+
+	env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
+		TenantID:       "t1",
+		EnvironmentID:  "e1",
+		Scope:          types.ARRComputeScopeReplay,
+		ARRCalcVersion: 1,
+		WindowStart:    &start,
+		WindowEnd:      &end,
+	})
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+
+	var res models.ARRComputeResult
+	require.NoError(t, env.GetWorkflowResult(&res))
+	require.Equal(t, 6, res.ProcessedCount)
+	require.Empty(t, res.FailedIDs)
+	require.Equal(t, [][]string{
+		{"sub_1", "sub_2"},
+		{"sub_3"},
+		{"sub_10", "sub_11"},
+		{"sub_20"},
+	}, computed)
+	env.AssertExpectations(t)
+}
+
+func TestARRCompute_ReplayValidationErrors(t *testing.T) {
+	t1 := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name  string
+		start *time.Time
+		end   *time.Time
+	}{
+		{name: "missing window_start", start: nil, end: &t2},
+		{name: "missing window_end", start: &t1, end: nil},
+		{name: "window_end equals window_start", start: &t1, end: &t1},
+		{name: "window_end before window_start", start: &t2, end: &t1},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newARRTestEnv()
+			env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
+				TenantID:      "t1",
+				EnvironmentID: "e1",
+				Scope:         types.ARRComputeScopeReplay,
+				WindowStart:   tc.start,
+				WindowEnd:     tc.end,
+			})
+			require.True(t, env.IsWorkflowCompleted())
+			require.Error(t, env.GetWorkflowError())
+			env.AssertNotCalled(t, ActivityResolveARRReplayTargets, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestARRCompute_ReplayContinueAsNew(t *testing.T) {
+	start := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+
+	t.Run("mid-events preserves window and bulk targets", func(t *testing.T) {
+		env := newARRTestEnv()
+		pageNum := 0
+		env.OnActivity(ActivityResolveARRReplayTargets, mock.Anything, mock.Anything).Return(
+			func(_ context.Context, _ models.ResolveARRReplayTargetsInput) (*models.ResolveARRReplayTargetsResult, error) {
+				pageNum++
+				var bulk []models.ARRReplayBulkTarget
+				if pageNum == 1 || pageNum == 2 {
+					bulk = []models.ARRReplayBulkTarget{{Scope: types.ARRComputeScopePlan, ScopeID: "plan_1"}}
+				}
+				return &models.ResolveARRReplayTargetsResult{
+					BulkTargets: bulk,
+					NextCursor:  fmt.Sprintf("ev_%04d", pageNum),
+					HasMore:     true,
+				}, nil
+			},
+		)
+
+		env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
+			TenantID:       "t1",
+			EnvironmentID:  "e1",
+			Scope:          types.ARRComputeScopeReplay,
+			ARRCalcVersion: 1,
+			WindowStart:    &start,
+			WindowEnd:      &end,
+		})
+
+		var canErr *workflow.ContinueAsNewError
+		require.ErrorAs(t, env.GetWorkflowError(), &canErr)
+		var nextIn models.ARRComputeInput
+		require.NoError(t, converter.GetDefaultDataConverter().FromPayloads(canErr.Input, &nextIn))
+		require.Equal(t, "ev_0050", nextIn.Cursor)
+		require.False(t, nextIn.ReplayEventsDone)
+		require.Equal(t, []models.ARRReplayBulkTarget{{Scope: types.ARRComputeScopePlan, ScopeID: "plan_1"}}, nextIn.ReplayBulkTargets)
+		require.Equal(t, &start, nextIn.WindowStart)
+		require.Equal(t, &end, nextIn.WindowEnd)
+	})
+
+	t.Run("mid-bulk targets preserves remaining targets and cursor", func(t *testing.T) {
+		env := newARRTestEnv()
+		pageNum := 0
+		env.OnActivity(ActivityListARRSubscriptions, mock.Anything, mock.Anything).Return(
+			func(_ context.Context, in models.ListARRSubscriptionsInput) (*models.ListARRSubscriptionsResult, error) {
+				pageNum++
+				id := fmt.Sprintf("sub_%04d", pageNum)
+				return &models.ListARRSubscriptionsResult{
+					SubscriptionIDs: []string{id},
+					NextCursor:      id,
+					HasMore:         true,
+				}, nil
+			},
+		)
+		env.OnActivity(ActivityComputeARRBatch, mock.Anything, mock.Anything).Return(
+			func(_ context.Context, in models.ComputeARRBatchInput) (*models.ComputeARRBatchResult, error) {
+				return &models.ComputeARRBatchResult{ProcessedCount: len(in.SubscriptionIDs)}, nil
+			},
+		)
+
+		targets := []models.ARRReplayBulkTarget{
+			{Scope: types.ARRComputeScopePlan, ScopeID: "plan_1"},
+			{Scope: types.ARRComputeScopeAddon, ScopeID: "addon_1"},
+		}
+		env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
+			TenantID:          "t1",
+			EnvironmentID:     "e1",
+			Scope:             types.ARRComputeScopeReplay,
+			ARRCalcVersion:    1,
+			WindowStart:       &start,
+			WindowEnd:         &end,
+			ReplayEventsDone:  true,
+			ReplayBulkTargets: targets,
+			ProcessedCount:    5,
+		})
+
+		var canErr *workflow.ContinueAsNewError
+		require.ErrorAs(t, env.GetWorkflowError(), &canErr)
+		var nextIn models.ARRComputeInput
+		require.NoError(t, converter.GetDefaultDataConverter().FromPayloads(canErr.Input, &nextIn))
+		require.Equal(t, "sub_0050", nextIn.Cursor)
+		require.True(t, nextIn.ReplayEventsDone)
+		require.Equal(t, targets, nextIn.ReplayBulkTargets)
+		require.Equal(t, 55, nextIn.ProcessedCount)
+	})
 }

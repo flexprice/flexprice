@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
+	domainsystemevent "github.com/flexprice/flexprice/internal/domain/systemevent"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
@@ -92,6 +93,7 @@ func RegisterWorkflowsAndActivities(
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
 	bankTransactions banktransactionsvc.BankTransactionService,
+	systemEventRepo domainsystemevent.Repository,
 ) error {
 	// Create workflow tracking activity (follows standard activity pattern)
 	workflowTrackingActivities := workflowActivities.NewWorkflowTrackingActivities(
@@ -183,7 +185,7 @@ func RegisterWorkflowsAndActivities(
 	subscriptionService := service.NewSubscriptionService(params)
 
 	arrService := service.NewARRService(params)
-	arrActs := arrActivities.NewARRActivities(params.SubRepo, arrService, params.Logger)
+	arrActs := arrActivities.NewARRActivities(params.SubRepo, systemEventRepo, arrService, params.Logger)
 
 	scheduleBillingActivities := subscriptionActivities.NewSubscriptionActivities(subscriptionService)
 	billingActivities := subscriptionActivities.NewBillingActivities(
@@ -637,6 +639,7 @@ func buildWorkerConfig(
 			marketplaceFlushActivities.MarketplaceSubscriptionFinalUsageFlushActivity,
 			arrActs.ListARRSubscriptions,
 			arrActs.ComputeARRBatch,
+			arrActs.ResolveARRReplayTargets,
 		)
 
 	case types.TemporalTaskQueueInvoice:
