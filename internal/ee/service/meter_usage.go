@@ -519,9 +519,9 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 	windows := lineItemWindows([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems})
 	quantities, err := usageRollup.PeriodQuantities(ctx, sub, windows, meters)
 	if err != nil {
-		// If the caller canceled or timed out, propagate immediately instead of falling through to ClickHouse on a dead context.
-		if ctx.Err() != nil {
-			return nil, false, err
+		// If the caller canceled or timed out, propagate ctx.Err() immediately instead of falling through to ClickHouse on a dead context.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, false, ctxErr
 		}
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
 		s.logger.Error(ctx, "usage rollup read failed, reading usage from ClickHouse", "error", err, "subscription_id", sub.ID)

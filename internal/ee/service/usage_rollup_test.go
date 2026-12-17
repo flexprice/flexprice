@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"testing"
@@ -871,16 +872,14 @@ func (s *UsageRollupSuite) TestPriceChangeAndPeriodStartSplitDays() {
 
 type cancelCheckingMeterUsageRepo struct {
 	events.MeterUsageRepository
-	distinctCalls int
 }
 
 func (r *cancelCheckingMeterUsageRepo) GetUsageByRanges(ctx context.Context, _ *events.MeterUsageQueryParams) ([]*events.MeterRangeTotal, error) {
 	return nil, ctx.Err()
 }
 
-func (r *cancelCheckingMeterUsageRepo) GetDistinctMeterIDs(ctx context.Context, params *events.MeterUsageQueryParams) ([]string, error) {
-	r.distinctCalls++
-	return r.MeterUsageRepository.GetDistinctMeterIDs(ctx, params)
+func (r *cancelCheckingMeterUsageRepo) GetDistinctMeterIDs(_ context.Context, _ *events.MeterUsageQueryParams) ([]string, error) {
+	return nil, errors.New("unexpected fallback to ClickHouse GetDistinctMeterIDs")
 }
 
 func (s *UsageRollupSuite) TestRollupDoesNotFallBackToClickHouseWhenContextCanceled() {
@@ -893,8 +892,7 @@ func (s *UsageRollupSuite) TestRollupDoesNotFallBackToClickHouseWhenContextCance
 	cancel()
 
 	params := s.svc.ServiceParams
-	repo := &cancelCheckingMeterUsageRepo{MeterUsageRepository: params.MeterUsageRepo}
-	params.MeterUsageRepo = repo
+	params.MeterUsageRepo = &cancelCheckingMeterUsageRepo{MeterUsageRepository: params.MeterUsageRepo}
 
 	_, err := NewMeterUsageService(params).GetSubscriptionMeterUsageWithSub(canceledCtx, sub, &GetSubscriptionMeterUsageRequest{
 		SubscriptionID:  sub.ID,
@@ -904,7 +902,6 @@ func (s *UsageRollupSuite) TestRollupDoesNotFallBackToClickHouseWhenContextCance
 		Source:          types.UsageSourceWallet,
 	})
 	s.Require().ErrorIs(err, context.Canceled)
-	s.Zero(repo.distinctCalls, "canceled rollup read must not fall through to ClickHouse GetDistinctMeterIDs")
 }
 
 func TestCheckpointedUsage(t *testing.T) {

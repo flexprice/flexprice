@@ -516,7 +516,7 @@ func TestLineItemWindows(t *testing.T) {
 func TestUsageCheckpointUncheckpointedNewestFirstAndLimit(t *testing.T) {
 	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
 	ctx := usageRollupCtx()
-	// Add cus_3 so we have cus_1 < cus_2 < cus_3.
+	// Add cus_3 (with active sub) and cus_4 (newest, eligible, but no active sub) so we have cus_1 < cus_2 < cus_3 < cus_4.
 	require.NoError(t, h.svc.CustomerRepo.Create(ctx, &customer.Customer{
 		ID: "cus_3", ExternalID: "cust_3", EnvironmentID: "env_1",
 		BaseModel: types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
@@ -527,24 +527,29 @@ func TestUsageCheckpointUncheckpointedNewestFirstAndLimit(t *testing.T) {
 		CurrentPeriodStart: checkpointPeriodStart, CurrentPeriodEnd: checkpointPeriodStart.AddDate(0, 1, 0),
 		BaseModel: types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
 	}))
-	for _, id := range []string{"cus_1", "cus_2", "cus_3"} {
+	require.NoError(t, h.svc.CustomerRepo.Create(ctx, &customer.Customer{
+		ID: "cus_4", ExternalID: "cust_4", EnvironmentID: "env_1",
+		BaseModel: types.BaseModel{TenantID: "tenant_on", Status: types.StatusPublished},
+	}))
+	for _, id := range []string{"cus_1", "cus_2", "cus_3", "cus_4"} {
 		require.NoError(t, h.svc.CustomerRepo.SetUsageRollupEligible(ctx, id, true))
 	}
 
-	// Limit to 2 via config: newest IDs (cus_3, cus_2) must be checkpointed first.
+	// Limit to 2 via config: cus_4 has no active subscription so it must not take a slot;
+	// newest subscribers (cus_3, cus_2) must be checkpointed first.
 	h.svc.Config.UsageRollup.CheckpointUncheckpointedLimit = 2
 	result, err := h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
 	require.NoError(t, err)
 	require.Equal(t, 2, result.Customers)
 	require.Equal(t, 2, result.Outcomes["updated"])
 
-	wms, err := h.checkpoints.ListMeterUsageCheckpointWatermarks(ctx, []string{"cus_1", "cus_2", "cus_3"})
+	wms, err := h.checkpoints.ListMeterUsageCheckpointWatermarks(ctx, []string{"cus_1", "cus_2", "cus_3", "cus_4"})
 	require.NoError(t, err)
 	wmIDs := make([]string, 0, len(wms))
 	for _, w := range wms {
 		wmIDs = append(wmIDs, w.CustomerID)
 	}
-	require.ElementsMatch(t, []string{"cus_3", "cus_2"}, wmIDs, "newest eligible customers are checkpointed first")
+	require.ElementsMatch(t, []string{"cus_3", "cus_2"}, wmIDs, "newest eligible subscribers are checkpointed first; no-sub customer does not stall drain")
 
 	// Next run picks up the remaining cus_1.
 	result, err = h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(8))

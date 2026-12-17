@@ -261,8 +261,10 @@ func (r *meterUsageCheckpointRepository) ListMeterUsageCheckpointWatermarks(
 	}), nil
 }
 
-// Lists up to $4 eligible customers with no published watermark, newest first (ULID order), using
-// idx_customers_usage_rollup_eligible backward and meterusagecheckpointwatermark_customer for the anti-join.
+// Lists up to $6 eligible customers with an active or trialing subscription and no published watermark,
+// newest first (ULID order), using idx_customers_usage_rollup_eligible backward,
+// meterusagecheckpointwatermark_customer for the anti-join, and
+// subscription_tenant_id_environment_id_customer_id_status for the subscription check.
 const listUncheckpointedCustomerExternalIDsSQL = `
 SELECT c.external_id
 FROM customers c
@@ -270,6 +272,15 @@ WHERE c.tenant_id = $1
   AND c.environment_id = $2
   AND c.status = $3
   AND c.usage_rollup_eligible = true
+  AND EXISTS (
+    SELECT 1
+    FROM subscriptions s
+    WHERE s.tenant_id = c.tenant_id
+      AND s.environment_id = c.environment_id
+      AND s.customer_id = c.id
+      AND s.status = $3
+      AND s.subscription_status IN ($4, $5)
+  )
   AND NOT EXISTS (
     SELECT 1
     FROM meter_usage_checkpoint_watermarks w
@@ -279,7 +290,7 @@ WHERE c.tenant_id = $1
       AND w.status = $3
   )
 ORDER BY c.id DESC
-LIMIT $4`
+LIMIT $6`
 
 func (r *meterUsageCheckpointRepository) ListUncheckpointedCustomerExternalIDs(
 	ctx context.Context,
@@ -297,8 +308,9 @@ func (r *meterUsageCheckpointRepository) ListUncheckpointedCustomerExternalIDs(
 	})
 	defer FinishSpan(span)
 
-	rows, err := r.client.Writer(ctx).QueryContext(ctx, listUncheckpointedCustomerExternalIDsSQL,
-		tenantID, environmentID, string(types.StatusPublished), limit)
+	rows, err := r.client.Reader(ctx).QueryContext(ctx, listUncheckpointedCustomerExternalIDsSQL,
+		tenantID, environmentID, string(types.StatusPublished),
+		string(types.SubscriptionStatusActive), string(types.SubscriptionStatusTrialing), limit)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).WithHint("Failed to list uncheckpointed customers").Mark(ierr.ErrDatabase)

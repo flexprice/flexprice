@@ -392,8 +392,20 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, li
 		checkpointed := lo.SliceToMap(watermarks, func(w *meterusagecheckpoint.MeterUsageCheckpointWatermark) (string, bool) {
 			return w.CustomerID, true
 		})
+		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+			QueryFilter:        types.NewNoLimitQueryFilter(),
+			CustomerIDs:        customerIDs,
+			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
+		})
+		if err != nil {
+			return nil, err
+		}
+		hasActiveSub := make(map[string]bool, len(subs))
+		for _, sub := range subs {
+			hasActiveSub[sub.CustomerID] = true
+		}
 		for _, c := range page {
-			if !checkpointed[c.ID] {
+			if !checkpointed[c.ID] && hasActiveSub[c.ID] {
 				candidates = append(candidates, c)
 			}
 		}
