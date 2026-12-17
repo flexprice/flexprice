@@ -155,7 +155,22 @@ func TestPostgresStoreIntegration(t *testing.T) {
 		t.Skip("RECONPROBE_TEST_PG_DSN not set; skipping Postgres integration test")
 	}
 	ctx := context.Background()
-	st, err := OpenPostgres(isolatedSchemaDSN(t, dsn), 4)
+	schemaDSN := isolatedSchemaDSN(t, dsn)
+
+	// Migrate must succeed with max_open_conns=1 (partition DDL reuses the reserved lock connection).
+	singleConn, err := OpenPostgres(schemaDSN, 1)
+	if err != nil {
+		t.Fatalf("OpenPostgres(1): %v", err)
+	}
+	migrateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := singleConn.Migrate(migrateCtx); err != nil {
+		_ = singleConn.Close()
+		t.Fatalf("Migrate (max_open_conns=1): %v", err)
+	}
+	_ = singleConn.Close()
+
+	st, err := OpenPostgres(schemaDSN, 4)
 	if err != nil {
 		t.Fatalf("OpenPostgres: %v", err)
 	}
@@ -163,9 +178,6 @@ func TestPostgresStoreIntegration(t *testing.T) {
 
 	if err := st.Ping(ctx); err != nil {
 		t.Fatalf("Ping: %v", err)
-	}
-	if err := st.Migrate(ctx); err != nil {
-		t.Fatalf("Migrate: %v", err)
 	}
 	// Verify Migrate is idempotent.
 	if err := st.Migrate(ctx); err != nil {

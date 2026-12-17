@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS recon_schema_migrations (
 		}
 	}
 
-	if err := s.EnsureMonthlyPartitions(ctx, time.Now().UTC(), 1); err != nil {
+	if err := ensureMonthlyPartitions(ctx, conn, time.Now().UTC(), 1); err != nil {
 		return fmt.Errorf("store: ensure initial partitions: %w", err)
 	}
 	return nil
@@ -777,9 +777,17 @@ LIMIT 1;`, since, until).Scan(&driftStr, &curr)
 	return stats, nil
 }
 
+type sqlExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 // EnsureMonthlyPartitions creates missing monthly partitions for recon_evaluations
 // from now's UTC month through monthsAhead future months.
 func (s *PostgresStore) EnsureMonthlyPartitions(ctx context.Context, now time.Time, monthsAhead int) error {
+	return ensureMonthlyPartitions(ctx, s.db, now, monthsAhead)
+}
+
+func ensureMonthlyPartitions(ctx context.Context, exec sqlExecer, now time.Time, monthsAhead int) error {
 	specs := PartitionsToCreate(now, monthsAhead)
 	for _, spec := range specs {
 		if !IsValidPartitionName(spec.Name) {
@@ -793,7 +801,7 @@ func (s *PostgresStore) EnsureMonthlyPartitions(ctx context.Context, now time.Ti
 			spec.Start.Format(time.RFC3339),
 			spec.End.Format(time.RFC3339),
 		)
-		if _, err := s.db.ExecContext(ctx, ddl); err != nil {
+		if _, err := exec.ExecContext(ctx, ddl); err != nil {
 			return fmt.Errorf("store: create partition %q: %w", spec.Name, err)
 		}
 	}
