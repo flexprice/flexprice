@@ -90,6 +90,7 @@ type InvoiceService interface {
 	ComputeInvoice(ctx context.Context, invoiceID string, req *dto.InvoiceComputeRequest) (*invoice.Invoice, bool, error)
 	FinalizeInvoice(ctx context.Context, id string, req dto.FinalizeInvoiceRequest) error
 	GetInvoice(ctx context.Context, id string) (*dto.InvoiceResponse, error)
+	GetInvoiceWithoutLineItems(ctx context.Context, id string) (*invoice.Invoice, error)
 	ListInvoices(ctx context.Context, filter *types.InvoiceFilter) (*dto.ListInvoicesResponse, error)
 	UpdateInvoice(ctx context.Context, id string, req dto.UpdateInvoiceRequest) (*dto.InvoiceResponse, error)
 	DeleteInvoice(ctx context.Context, id string) error

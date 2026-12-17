@@ -326,10 +326,11 @@ func (s *PaymentLifecycleSuite) TestRecordPaymentSuccess_CreditsAtMostTheCollect
 		wantPayment   decimal.Decimal
 		wantPaid      decimal.Decimal
 		wantRemaining decimal.Decimal
+		wantInvoice   types.PaymentStatus
 	}{
-		{name: "not reported", collected: nil, wantPayment: decimal.NewFromInt(100), wantPaid: decimal.NewFromInt(100), wantRemaining: decimal.Zero},
-		{name: "collected more", collected: decimalPtr(decimal.NewFromInt(118)), wantPayment: decimal.NewFromInt(100), wantPaid: decimal.NewFromInt(100), wantRemaining: decimal.Zero},
-		{name: "collected part", collected: decimalPtr(decimal.NewFromInt(40)), wantPayment: decimal.NewFromInt(40), wantPaid: decimal.NewFromInt(40), wantRemaining: decimal.NewFromInt(60)},
+		{name: "not reported", collected: nil, wantPayment: decimal.NewFromInt(100), wantPaid: decimal.NewFromInt(100), wantRemaining: decimal.Zero, wantInvoice: types.PaymentStatusSucceeded},
+		{name: "collected more", collected: decimalPtr(decimal.NewFromInt(118)), wantPayment: decimal.NewFromInt(100), wantPaid: decimal.NewFromInt(100), wantRemaining: decimal.Zero, wantInvoice: types.PaymentStatusSucceeded},
+		{name: "collected part", collected: decimalPtr(decimal.NewFromInt(40)), wantPayment: decimal.NewFromInt(40), wantPaid: decimal.NewFromInt(40), wantRemaining: decimal.NewFromInt(60), wantInvoice: types.PaymentStatusPending},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -355,6 +356,7 @@ func (s *PaymentLifecycleSuite) TestRecordPaymentSuccess_CreditsAtMostTheCollect
 			s.True(tt.wantPaid.Equal(inv.AmountPaid), "amount paid %s", inv.AmountPaid)
 			s.True(tt.wantRemaining.Equal(inv.AmountRemaining), "amount remaining %s", inv.AmountRemaining)
 			s.True(decimal.NewFromInt(100).Equal(inv.AmountDue), "amount due is never rewritten")
+			s.Equal(tt.wantInvoice, inv.PaymentStatus, "an unpaid balance keeps the invoice open")
 		})
 	}
 }

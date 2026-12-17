@@ -21,6 +21,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/integration/chargebee"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -438,13 +439,19 @@ func (s *ChargebeeWebhookCheckoutSuite) TestHostedPageWebhook_UnmappedInvoiceCom
 
 type fakeInvoiceService struct {
 	interfaces.InvoiceService
-	reconciled        []string
-	reconciledAmounts []decimal.Decimal
+	reconciled         []string
+	reconciledAmounts  []decimal.Decimal
+	reconciledStatuses []types.PaymentStatus
+}
+
+func (s *fakeInvoiceService) GetInvoiceWithoutLineItems(_ context.Context, id string) (*invoice.Invoice, error) {
+	return &invoice.Invoice{ID: id, AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100)}, nil
 }
 
 func (s *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
 	id := req.InvoiceID
 	s.reconciled = append(s.reconciled, id)
+	s.reconciledStatuses = append(s.reconciledStatuses, req.PaymentStatus)
 	if req.Amount != nil {
 		s.reconciledAmounts = append(s.reconciledAmounts, *req.Amount)
 	}
@@ -518,6 +525,11 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentCreditsA
 			s.Equal([]string{testFlexpriceInvoiceID}, invoiceSvc.reconciled)
 			s.Require().Len(invoiceSvc.reconciledAmounts, 1)
 			s.True(wantCredited.Equal(invoiceSvc.reconciledAmounts[0]), "invoice credited %s", invoiceSvc.reconciledAmounts[0])
+			wantInvoiceStatus := types.PaymentStatusSucceeded
+			if tt.wantRewrite {
+				wantInvoiceStatus = types.PaymentStatusPending
+			}
+			s.Equal([]types.PaymentStatus{wantInvoiceStatus}, invoiceSvc.reconciledStatuses, "an unpaid balance keeps the invoice open")
 		})
 	}
 }

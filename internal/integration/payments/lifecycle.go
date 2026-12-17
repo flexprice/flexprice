@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/shopspring/decimal"
 
 	"github.com/samber/lo"
 
@@ -261,7 +262,12 @@ func (l *PaymentLifecycle) RecordPaymentSuccess(ctx context.Context, params Reco
 			"amount", creditedAmount.String(),
 		)
 
-		if err := l.invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &creditedAmount}); err != nil {
+		invoicePaymentStatus, err := l.invoicePaymentStatusAfterCredit(ctx, invoiceID, existing.Amount, creditedAmount)
+		if err != nil {
+			return err
+		}
+
+		if err := l.invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: invoicePaymentStatus, Amount: &creditedAmount}); err != nil {
 			l.logger.Error(ctx, "failed to reconcile invoice after payment success",
 				"flexprice_payment_id", params.FlexpricePaymentID,
 				"invoice_id", invoiceID,
@@ -665,4 +671,22 @@ func ErrChargeInFlight(invoiceID string) error {
 		WithHint("A charge for this invoice is in progress. Wait for it to settle (up to 2 working days) and try again.").
 		WithReportableDetails(map[string]interface{}{"invoice_id": invoiceID}).
 		Mark(ierr.ErrAlreadyExists)
+}
+
+// invoicePaymentStatusAfterCredit keeps the invoice open when a short capture leaves part
+// of its balance unpaid, so the rest can still be collected.
+func (l *PaymentLifecycle) invoicePaymentStatusAfterCredit(ctx context.Context, invoiceID string, paymentAmount, creditedAmount decimal.Decimal) (types.PaymentStatus, error) {
+	if !creditedAmount.LessThan(paymentAmount) {
+		return types.PaymentStatusSucceeded, nil
+	}
+
+	inv, err := l.invoiceService.GetInvoiceWithoutLineItems(ctx, invoiceID)
+	if err != nil {
+		return "", err
+	}
+
+	if creditedAmount.LessThan(inv.AmountRemaining) {
+		return types.PaymentStatusPending, nil
+	}
+	return types.PaymentStatusSucceeded, nil
 }
