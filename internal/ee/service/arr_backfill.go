@@ -41,37 +41,10 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 	version := s.CalcVersion(ctx)
 	workflowID := fmt.Sprintf("arr-backfill-%s-v%d", envID, version)
 
-	if s.WorkflowExecutionRepo != nil {
-		filter := types.NewNoLimitWorkflowExecutionFilter()
-		filter.WorkflowType = types.TemporalARRComputeWorkflow.String()
-		filter.Entity = "environment"
-		filter.EntityID = envID
-
-		execs, err := s.WorkflowExecutionRepo.ListAll(ctx, filter)
-		if err != nil {
-			return "", false, err
-		}
-
-		for _, exec := range execs {
-			if exec == nil || !isEnvironmentScope(exec.Metadata) {
-				continue
-			}
-			if execVersion, ok := utils.MapInt(exec.Metadata, "arr_calc_version"); !ok || execVersion != version {
-				continue
-			}
-			if exec.WorkflowStatus == types.WorkflowExecutionStatusRunning {
-				if force {
-					return exec.WorkflowID, false, ierr.NewError("ARR backfill is already running").
-						WithHint("Wait for the active ARR backfill to finish before forcing a new run").
-						WithReportableDetails(map[string]interface{}{"workflow_id": exec.WorkflowID}).
-						Mark(ierr.ErrAlreadyExists)
-				}
-				return exec.WorkflowID, false, nil
-			}
-			if !force && exec.WorkflowStatus == types.WorkflowExecutionStatusCompleted {
-				return exec.WorkflowID, false, nil
-			}
-		}
+	if existingID, skip, err := s.checkExistingBackfill(ctx, envID, version, force); err != nil {
+		return existingID, false, err
+	} else if skip {
+		return existingID, false, nil
 	}
 
 	temporalSvc := arrTemporalService()
@@ -116,6 +89,45 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 	}
 
 	return workflowID, true, nil
+}
+
+func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, version int, force bool) (string, bool, error) {
+	if s.WorkflowExecutionRepo == nil {
+		return "", false, nil
+	}
+
+	filter := types.NewNoLimitWorkflowExecutionFilter()
+	filter.WorkflowType = types.TemporalARRComputeWorkflow.String()
+	filter.Entity = "environment"
+	filter.EntityID = envID
+
+	execs, err := s.WorkflowExecutionRepo.ListAll(ctx, filter)
+	if err != nil {
+		return "", false, err
+	}
+
+	for _, exec := range execs {
+		if exec == nil || !isEnvironmentScope(exec.Metadata) {
+			continue
+		}
+		if execVersion, ok := utils.MapInt(exec.Metadata, "arr_calc_version"); !ok || execVersion != version {
+			continue
+		}
+		if exec.WorkflowStatus == types.WorkflowExecutionStatusRunning {
+			if force {
+				return exec.WorkflowID, false, ierr.NewError("ARR backfill is already running").
+					WithHint("Wait for the active ARR backfill to finish before forcing a new run").
+					WithReportableDetails(map[string]interface{}{"workflow_id": exec.WorkflowID}).
+					Mark(ierr.ErrAlreadyExists)
+			}
+			return exec.WorkflowID, true, nil
+		}
+		if !force && exec.WorkflowStatus == types.WorkflowExecutionStatusCompleted {
+			return exec.WorkflowID, true, nil
+		}
+	}
+
+	return "", false, nil
 }
 
 func isEnvironmentScope(meta map[string]interface{}) bool {

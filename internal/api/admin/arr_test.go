@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/flexprice/flexprice/internal/api/admin/v1"
+	adminv1 "github.com/flexprice/flexprice/internal/api/admin/v1"
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/stretchr/testify/require"
@@ -59,7 +59,7 @@ func TestAdminARRRoutes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &fakeAdminARRService{err: tc.err}
-			server := NewRouter(Handlers{Health: v1.NewHealthHandler(), ARR: v1.NewARRHandler(svc)}, nil, "test-secret")
+			server := NewRouter(Handlers{Health: adminv1.NewHealthHandler(), ARR: adminv1.NewARRHandler(svc)}, nil, "test-secret")
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			if tc.body != "" {
 				req.Header.Set("Content-Type", "application/json")
