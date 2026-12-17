@@ -275,7 +275,15 @@ func (s *billingService) CalculateMeterUsageCharges(
 		// shared across them: spend it normal-fragment-first, which means visiting the
 		// fragments in that order rather than the order the producer emitted them.
 		orderNormalFragmentFirst(matchingCharges)
-		itemAllowance := newLineItemAllowance(entitlementsByMeterID[item.MeterID], sub)
+
+		// Grants own the quota on a meter that has them, so that meter keeps its
+		// existing behaviour and no shared balance is built for it.
+		meterHasGrants := len(grantsByMeterID[item.MeterID]) > 0
+
+		var itemAllowance *periodAllowance
+		if !meterHasGrants {
+			itemAllowance = newLineItemAllowance(entitlementsByMeterID[item.MeterID], sub)
+		}
 
 		for _, matchingCharge := range matchingCharges {
 			quantityForCalculation := matchingCharge.QuantityDecimal()
@@ -315,13 +323,8 @@ func (s *billingService) CalculateMeterUsageCharges(
 				}
 			}
 
-			// An overage fragment joins the entitlement path only when the allowance
-			// resets on the billing period and the meter is not bucketed: a bucketed
-			// fragment's quantity is a window maximum or sum, not units that a shared
-			// allowance can be apportioned across.
 			isBucketed := price.IsBucketedMax(matchingCharge.Price, m) || price.IsBucketedSum(matchingCharge.Price, m)
-			entitlementAppliesToCharge := entitlement != nil && entitlement.IsEnabled &&
-				(!matchingCharge.IsOverage || (!isBucketed && allowanceCoversOverageFragment(entitlement, sub)))
+			entitlementAppliesToCharge := legacyAllowanceAppliesTo(matchingCharge, entitlement, sub, isBucketed, meterHasGrants)
 
 			switch {
 			case grantsApplied:
@@ -361,6 +364,9 @@ func (s *billingService) CalculateMeterUsageCharges(
 				}
 				cumulativeBaseAmount = cumulativeBaseAmount.Add(baseAmount)
 				cumulativeQuantity = cumulativeQuantity.Add(quantityForCalculation)
+				// Summed across fragments, unlike the display fields below: an allowance
+				// shared by a split line item frees units on both of them.
+				cumulativeAdjustedEntitlementQty = types.AddDecimalPtr(cumulativeAdjustedEntitlementQty, entitlementAdjustedQty)
 				if item.PriceUnit != nil {
 					priceUnit, puErr := s.PriceUnitRepo.GetByCode(ctx, lo.FromPtr(item.PriceUnit))
 					if puErr == nil {
@@ -379,7 +385,6 @@ func (s *billingService) CalculateMeterUsageCharges(
 					if matchingCharge.IsOverage {
 						cumulativeDisplayName = lo.ToPtr(fmt.Sprintf("%s (Overage)", item.DisplayName))
 					}
-					cumulativeAdjustedEntitlementQty = entitlementAdjustedQty
 					cumulativePreferredCharge = !matchingCharge.IsOverage
 				}
 				continue

@@ -57,6 +57,35 @@ func allowanceCoversOverageFragment(ent *dto.AggregatedEntitlement, sub *subscri
 	return ent.UsageResetPeriod == types.EntitlementUsageResetPeriod(sub.BillingPeriod)
 }
 
+// legacyAllowanceAppliesTo reports whether the per-billing-period allowance path should
+// adjust this charge. A normal charge always qualifies. An overage charge qualifies only
+// when the allowance really is a legacy per-period one, which rules out two cases below.
+func legacyAllowanceAppliesTo(
+	charge *dto.SubscriptionUsageByMetersResponse,
+	ent *dto.AggregatedEntitlement,
+	sub *subscription.Subscription,
+	isBucketed bool,
+	meterHasGrants bool,
+) bool {
+	if ent == nil || !ent.IsEnabled {
+		return false
+	}
+
+	if !charge.IsOverage {
+		return true
+	}
+
+	// A bucketed quantity is a window aggregate, not units to apportion. On a meter
+	// with grants the quota belongs to them, and they run on the normal charge only;
+	// aggregateMeteredEntitlementsForBilling reports that quota in UsageLimit too, so
+	// spending it again here would apply it twice.
+	if isBucketed || meterHasGrants {
+		return false
+	}
+
+	return allowanceCoversOverageFragment(ent, sub)
+}
+
 // overageAmountAfterAllowance prices an overage fragment an allowance has shrunk. The
 // split priced it at the whole charge's blended unit rate with the overage factor
 // applied, so it does not start at tier or package zero; re-pricing it with

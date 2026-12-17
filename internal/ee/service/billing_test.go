@@ -3423,6 +3423,103 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_KeepsBothNormalAndO
 	s.True(totalAmount.Equal(decimal.NewFromInt(14)), "Total should include both the normal and overage amounts")
 }
 
+// A grant-backed entitlement reports its quota in UsageLimit, so the per-period
+// allowance path must not also spend it on an overage charge: entitlement grants run
+// on the normal charge only and would otherwise apply the same quota twice.
+func (s *BillingServiceSuite) TestLegacyAllowanceAppliesTo() {
+	s.setupTestData()
+
+	monthlyEnt := func(usageLimit *int64) *dto.AggregatedEntitlement {
+		return &dto.AggregatedEntitlement{
+			IsEnabled:        true,
+			UsageLimit:       usageLimit,
+			UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+		}
+	}
+
+	tests := []struct {
+		name           string
+		isOverage      bool
+		ent            *dto.AggregatedEntitlement
+		isBucketed     bool
+		meterHasGrants bool
+		want           bool
+	}{
+		{
+			name: "normal charge with a matching allowance",
+			ent:  monthlyEnt(lo.ToPtr(int64(100))),
+			want: true,
+		},
+		{
+			name:      "overage charge with a matching allowance",
+			isOverage: true,
+			ent:       monthlyEnt(lo.ToPtr(int64(100))),
+			want:      true,
+		},
+		{
+			// The grant already spent this quota on the normal charge.
+			name:           "overage charge on a meter with entitlement grants",
+			isOverage:      true,
+			ent:            monthlyEnt(lo.ToPtr(int64(100))),
+			meterHasGrants: true,
+			want:           false,
+		},
+		{
+			// An unlimited grant leaves UsageLimit nil, which would otherwise waive
+			// the whole overage charge.
+			name:           "overage charge on a grant-backed meter with no usage limit",
+			isOverage:      true,
+			ent:            monthlyEnt(nil),
+			meterHasGrants: true,
+			want:           false,
+		},
+		{
+			name:           "normal charge is unaffected by grants on the meter",
+			ent:            monthlyEnt(lo.ToPtr(int64(100))),
+			meterHasGrants: true,
+			want:           true,
+		},
+		{
+			name:       "overage charge on a bucketed meter",
+			isOverage:  true,
+			ent:        monthlyEnt(lo.ToPtr(int64(100))),
+			isBucketed: true,
+			want:       false,
+		},
+		{
+			// A daily allowance is computed by re-reading the whole period, so
+			// spending it per charge would deduct the same free units twice.
+			name:      "overage charge with a daily allowance",
+			isOverage: true,
+			ent: &dto.AggregatedEntitlement{
+				IsEnabled:        true,
+				UsageLimit:       lo.ToPtr(int64(100)),
+				UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY,
+			},
+			want: false,
+		},
+		{
+			name:      "disabled entitlement",
+			isOverage: true,
+			ent:       &dto.AggregatedEntitlement{IsEnabled: false, UsageLimit: lo.ToPtr(int64(100))},
+			want:      false,
+		},
+		{
+			name: "no entitlement",
+			ent:  nil,
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			charge := &dto.SubscriptionUsageByMetersResponse{IsOverage: tt.isOverage}
+			got := legacyAllowanceAppliesTo(charge, tt.ent, s.testData.subscription, tt.isBucketed, tt.meterHasGrants)
+			s.Equal(tt.want, got)
+		})
+	}
+}
+
 // Issue #811 on the path the issue describes: POST /invoices/preview and period-end
 // invoicing both run through CalculateMeterUsageCharges, so an entitlement's free
 // allowance has to reach an overage fragment here too — not only in the raw-event
