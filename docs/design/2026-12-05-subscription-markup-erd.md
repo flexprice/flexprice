@@ -1,6 +1,6 @@
 # Subscription markup — Design ERD
 
-Status: Draft · Owner: Paras Aghija · Last updated: 2026-12-05
+Status: Draft · Owner: Paras Aghija · Last updated: 2026-12-17
 Links: FLE-2501 · PRs #3653, #3654, #3655, #3656
 
 ## 1. Requirement
@@ -10,14 +10,14 @@ Links: FLE-2501 · PRs #3653, #3654, #3655, #3656
 
 **The gap.** Tenants who sell through resellers bill a reseller's customers at the standard rate plus a percentage. The only way to do that is to work out and enter an override for every usage charge on every such subscription, and to redo it by hand each time a standard rate changes, because an override does not follow the plan. Until someone does, the customer is billed below the agreed markup: with SMS at $0.010 and a 25% markup the subscription pays $0.0125; when the standard rate becomes $0.012 it still pays $0.0125 where $0.015 is owed.
 
-**The outcome.** A tenant states the percentage once on the subscription. Usage charges from the plan and its add-ons bill at the standard rate plus that percentage, and keep doing so when a standard rate changes and when the subscription moves to another plan. The tenant can change or remove the percentage on a live subscription.
+**The outcome.** A tenant states the percentage once on the subscription. Usage charges from the plan and its add-ons bill at the standard rate plus that percentage, and keep doing so when a standard rate changes and when the subscription moves to another plan. On a live subscription, the tenant can add, change or remove markup immediately or at the end of the current billing period.
 
 ## 2. Use cases
 <!-- erd:pending -->
 
 ## 3. Scope
 <!-- erd:pending -->
-<!-- note: decided 2026-12-05, all go to Out: fixed charges are not marked up; a charge with an override (with or without a typed rate, decided 2026-12-15) keeps its own pricing and there is no option to replace overrides with the markup; commitment rates are not marked up; a markup cannot be used on a subscription with phases; negative values are not allowed; no option on a plan change request to set a different markup. From the PRD, also Out: a default markup on the customer, plan or tenant; a switch to leave add-on usage at list price (extend later if a customer needs it); a different markup per charge; scheduled or back-dated markup changes. -->
+<!-- note: decided 2026-12-05, all go to Out: fixed charges are not marked up; a charge with an override (with or without a typed rate, decided 2026-12-15) keeps its own pricing and there is no option to replace overrides with the markup; commitment rates are not marked up; a markup cannot be used on a subscription with phases; negative values are not allowed; no option on a plan change request to set a different markup. From the PRD, also Out: a default markup on the customer, plan or tenant; a switch to leave add-on usage at list price (extend later if a customer needs it); a different markup per charge; arbitrary future dates and backdated markup changes. -->
 
 ## 4. Functional requirements
 <!-- erd:pending -->
@@ -27,7 +27,7 @@ Links: FLE-2501 · PRs #3653, #3654, #3655, #3656
 
 ## 6. Constraints
 <!-- erd:pending -->
-<!-- note: price sync is started by the tenant and back-dates a new rate to the price change date; it does not adjust a finalized invoice. Tier counting restarts when a usage line item is split mid-period. Plan sync adds usage prices only and ends a changed fixed charge's line item without adding the new one (existing gap, not addressed here). Plan sync double-bills subscriptions with phases (existing bug, own ticket). All four were confirmed on the local stack on 2026-12-05. -->
+<!-- note: price sync is started by the tenant and back-dates a new rate to the price change date; it does not adjust a finalized invoice. Plan sync adds usage prices only and ends a changed fixed charge's line item without adding the new one (existing gap, not addressed here). Plan sync double-bills subscriptions with phases (existing bug, own ticket). All four were confirmed on the local stack on 2026-12-05. -->
 
 ## 7. Current state – what we reuse
 <!-- erd:pending -->
@@ -107,4 +107,20 @@ Both new columns are written once, when a marked-up price is created, and never 
 <!-- erd:pending -->
 
 ## 11. Risks & open questions
-<!-- erd:pending -->
+<!-- erd:draft -->
+
+### 11.1 Mid-cycle pricing changes
+
+Adding, changing or removing markup on a running subscription ends each affected usage line and starts a replacement at the effective time. A manual override or a plan price sync can cause the same split when it replaces a rate mid-cycle. Setting markup at subscription creation creates no split.
+
+Billing can evaluate the two line versions separately within one usage window. Tier thresholds can restart, package rounding can apply twice, and a line-level commitment can be evaluated against each version. For example, if a package covers 100 messages, sending 40 messages before the change and 60 after it can cost two packages even though the total fits in one.
+
+For these charges, prefer `change_at: "end_of_period"` when the usage or commitment window resets at renewal. A window that spans the renewal can still be split. Immediate changes remain available and do not reprice earlier usage.
+
+Preserving usage, package rounding and commitment calculations across line versions is a separate billing-engine change for all three pricing flows. It is outside FLE-2501.
+
+### 11.2 Large subscriptions
+
+In a local Docker test with 1,500 synthetic flat-rate usage lines, scheduling a change from 25% to 30% took 0.72 seconds. Applying it at renewal and replaying the handler took 3.86 seconds including container startup. All 1,500 lines changed once. The renewal run issued 36,019 SQL calls, including 27,014 SELECTs.
+
+The test covered one subscription. Many large subscriptions renewing together could increase database load and lock waits. Benchmark concurrent renewals and batch reads and writes separately from FLE-2501.
