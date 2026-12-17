@@ -94,3 +94,23 @@ func TestRunReport_DisabledIs403(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, ierr.IsPermissionDenied(err))
 }
+
+func TestBoundReportParams_EscapesForLiteralBinding(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{name: "plain value is unchanged", value: "usd", want: "usd"},
+		{name: "hex escape stays literal", value: `u\x73d`, want: `u\\x73d`},
+		{name: "trailing backslash stays literal", value: `usd\`, want: `usd\\`},
+		{name: "escaped quote stays literal", value: `a\'b`, want: `a\\'b`},
+		{name: "control characters are escaped", value: "a\tb\nc\rd\x00e", want: `a\tb\nc\rd\0e`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bound := boundReportParams(map[string]string{"f0_0": tt.value})
+			assert.Equal(t, tt.want, bound["f0_0"])
+		})
+	}
+}

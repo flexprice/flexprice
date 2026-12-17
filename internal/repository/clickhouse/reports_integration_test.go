@@ -71,7 +71,7 @@ func TestReportsRepository_RunsBillingQuery(t *testing.T) {
 	require.True(t, repo.Enabled())
 
 	var filters []*analytics.Filter
-	run := func(shape types.Shape, grain types.Grain, dims ...string) [][]string {
+	runFor := func(tenantID string, shape types.Shape, grain types.Grain, dims ...string) [][]string {
 		rv := &analytics.ResolvedView{
 			Family:     types.FamilyBilling,
 			Shape:      shape,
@@ -84,9 +84,12 @@ func TestReportsRepository_RunsBillingQuery(t *testing.T) {
 				Grain: grain,
 			},
 		}
-		res, err := repo.RunReport(ctx, rv, "t1", "e1")
+		res, err := repo.RunReport(ctx, rv, tenantID, "e1")
 		require.NoError(t, err)
 		return res.Rows
+	}
+	run := func(shape types.Shape, grain types.Grain, dims ...string) [][]string {
+		return runFor("t1", shape, grain, dims...)
 	}
 
 	// Dedup, status, tenant, and epoch filters; issue_date attribution.
@@ -109,6 +112,15 @@ func TestReportsRepository_RunsBillingQuery(t *testing.T) {
 
 	filters = []*analytics.Filter{{Field: "customer_id", Op: types.IN, Value: []string{"c2"}}}
 	assert.Equal(t, [][]string{{"inr", "5"}}, run(types.ShapeScalar, ""))
+	filters = nil
+
+	// Filter values match literally: escape sequences are not decoded and a trailing backslash is data.
+	require.NoError(t, admin.GetConn().Exec(ctx, ins+`('i13','t3','e1','published','FINALIZED','SUBSCRIPTION','c\\x32','usd',8,'2026-09-05 00:00:00',0,1)`))
+	filters = []*analytics.Filter{{Field: "customer_id", Op: types.IN, Value: []string{`c\x32`}}}
+	assert.Empty(t, run(types.ShapeScalar, ""))
+	assert.Equal(t, [][]string{{"usd", "8"}}, runFor("t3", types.ShapeScalar, ""))
+	filters = []*analytics.Filter{{Field: "customer_id", Op: types.IN, Value: []string{`c2\`}}}
+	assert.Empty(t, run(types.ShapeScalar, ""))
 	filters = nil
 
 	weekly := run(types.ShapeTimeseries, types.GrainWeek)
