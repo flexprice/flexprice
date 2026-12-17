@@ -215,10 +215,18 @@ func (l *PaymentLifecycle) RecordPaymentSuccess(ctx context.Context, params Reco
 		succeededAt = clock.Now()
 	}
 
+	creditedAmount := existing.Amount
+	if params.CollectedAmount != nil && params.CollectedAmount.LessThan(existing.Amount) {
+		creditedAmount = *params.CollectedAmount
+	}
+
 	updateReq := apidto.UpdatePaymentRequest{
 		PaymentStatus:    lo.ToPtr(string(types.PaymentStatusSucceeded)),
 		GatewayPaymentID: lo.ToPtr(params.GatewayPaymentID),
 		SucceededAt:      lo.ToPtr(succeededAt),
+	}
+	if !creditedAmount.Equal(existing.Amount) {
+		updateReq.Amount = &creditedAmount
 	}
 
 	_, err = l.paymentService.UpdatePayment(ctx, params.FlexpricePaymentID, updateReq)
@@ -250,14 +258,14 @@ func (l *PaymentLifecycle) RecordPaymentSuccess(ctx context.Context, params Reco
 		l.logger.Info(ctx, "reconciling invoice after payment success",
 			"flexprice_payment_id", params.FlexpricePaymentID,
 			"invoice_id", invoiceID,
-			"amount", existing.Amount.String(),
+			"amount", creditedAmount.String(),
 		)
 
-		if err := l.invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &existing.Amount}); err != nil {
+		if err := l.invoiceService.ReconcilePaymentStatus(ctx, dto.ReconcilePaymentStatusRequest{InvoiceID: invoiceID, PaymentStatus: types.PaymentStatusSucceeded, Amount: &creditedAmount}); err != nil {
 			l.logger.Error(ctx, "failed to reconcile invoice after payment success",
 				"flexprice_payment_id", params.FlexpricePaymentID,
 				"invoice_id", invoiceID,
-				"amount", existing.Amount.String(),
+				"amount", creditedAmount.String(),
 				"error", err,
 			)
 			return ierr.WithError(err).

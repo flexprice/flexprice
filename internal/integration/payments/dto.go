@@ -30,6 +30,9 @@ type RecordPaymentSuccessParams struct {
 	FlexpricePaymentID string
 	GatewayPaymentID   string
 	SucceededAt        time.Time
+	// CollectedAmount, when set, is what the gateway actually captured. The payment is
+	// credited with its own amount or this, whichever is lower.
+	CollectedAmount *decimal.Decimal
 }
 
 // RecordSucceededAttemptParams holds inputs for recording the charge attempt that

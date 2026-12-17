@@ -340,9 +340,9 @@ func (h *Handler) settleLinkedPayment(
 		return true, nil
 	}
 
-	// Settlement books the payment's own amount, never the transaction's, so the capture
-	// only has to be real money in the payment's currency. Its amount legitimately
-	// differs: Chargebee charges its own sum of the lines plus the tax it computes.
+	// Chargebee charges its own sum of the lines plus the tax it computes, so a valid
+	// capture can differ from the payment. Settlement credits the payment's own amount,
+	// capped at what was collected, so the ledger never records more than Chargebee took.
 	if transaction.Amount <= 0 || !strings.EqualFold(transaction.CurrencyCode, payment.Currency) {
 		h.logger.Error(ctx, "chargebee capture does not match flexprice payment, not recording success",
 			"error", "non-positive amount or currency mismatch",
@@ -355,10 +355,12 @@ func (h *Handler) settleLinkedPayment(
 		return true, nil
 	}
 
+	collectedAmount := types.FromSmallestUnit(transaction.Amount, transaction.CurrencyCode)
 	lifecycle := payments.NewPaymentLifecycle(services.PaymentService, services.InvoiceService, h.logger)
 	if err := lifecycle.RecordPaymentSuccess(ctx, payments.RecordPaymentSuccessParams{
 		FlexpricePaymentID: flexpricePaymentID,
 		GatewayPaymentID:   chargebeeTransactionID,
+		CollectedAmount:    &collectedAmount,
 	}); err != nil {
 		h.logger.Error(ctx, "failed to settle chargebee payment link payment",
 			"error", err,

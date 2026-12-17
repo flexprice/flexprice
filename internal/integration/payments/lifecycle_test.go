@@ -319,6 +319,50 @@ func (s *PaymentLifecycleSuite) TestRecordPaymentSuccess_TerminalStateError() {
 	s.Error(err)
 }
 
+func (s *PaymentLifecycleSuite) TestRecordPaymentSuccess_CreditsAtMostTheCollectedAmount() {
+	tests := []struct {
+		name          string
+		collected     *decimal.Decimal
+		wantPayment   decimal.Decimal
+		wantPaid      decimal.Decimal
+		wantRemaining decimal.Decimal
+	}{
+		{name: "not reported", collected: nil, wantPayment: decimal.NewFromInt(100), wantPaid: decimal.NewFromInt(100), wantRemaining: decimal.Zero},
+		{name: "collected more", collected: decimalPtr(decimal.NewFromInt(118)), wantPayment: decimal.NewFromInt(100), wantPaid: decimal.NewFromInt(100), wantRemaining: decimal.Zero},
+		{name: "collected part", collected: decimalPtr(decimal.NewFromInt(40)), wantPayment: decimal.NewFromInt(40), wantPaid: decimal.NewFromInt(40), wantRemaining: decimal.NewFromInt(60)},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			id, err := s.lifecycle.InitiatePayment(ctx, s.invoiceParams())
+			s.Require().NoError(err)
+			s.Require().NoError(s.lifecycle.ConfirmGatewayPayment(ctx, id, "gw_pay_collected"))
+
+			s.Require().NoError(s.lifecycle.RecordPaymentSuccess(ctx, payments.RecordPaymentSuccessParams{
+				FlexpricePaymentID: id,
+				GatewayPaymentID:   "gw_pay_collected",
+				CollectedAmount:    tt.collected,
+			}))
+
+			payment, err := s.GetStores().PaymentRepo.Get(ctx, id)
+			s.Require().NoError(err)
+			s.Equal(types.PaymentStatusSucceeded, payment.PaymentStatus)
+			s.True(tt.wantPayment.Equal(payment.Amount), "payment amount %s", payment.Amount)
+
+			inv, err := s.GetStores().InvoiceRepo.Get(ctx, s.testData.invoice.ID)
+			s.Require().NoError(err)
+			s.True(tt.wantPaid.Equal(inv.AmountPaid), "amount paid %s", inv.AmountPaid)
+			s.True(tt.wantRemaining.Equal(inv.AmountRemaining), "amount remaining %s", inv.AmountRemaining)
+			s.True(decimal.NewFromInt(100).Equal(inv.AmountDue), "amount due is never rewritten")
+		})
+	}
+}
+
+func decimalPtr(d decimal.Decimal) *decimal.Decimal {
+	return &d
+}
+
 // ── RecordFailedAttempt ────────────────────────────────────────────────────
 
 func (s *PaymentLifecycleSuite) TestRecordFailedAttempt_LeavesPaymentOpen() {

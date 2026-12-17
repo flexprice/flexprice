@@ -438,12 +438,16 @@ func (s *ChargebeeWebhookCheckoutSuite) TestHostedPageWebhook_UnmappedInvoiceCom
 
 type fakeInvoiceService struct {
 	interfaces.InvoiceService
-	reconciled []string
+	reconciled        []string
+	reconciledAmounts []decimal.Decimal
 }
 
 func (s *fakeInvoiceService) ReconcilePaymentStatus(_ context.Context, req dto.ReconcilePaymentStatusRequest) error {
 	id := req.InvoiceID
 	s.reconciled = append(s.reconciled, id)
+	if req.Amount != nil {
+		s.reconciledAmounts = append(s.reconciledAmounts, *req.Amount)
+	}
 	return nil
 }
 
@@ -469,15 +473,19 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentIsSettle
 }
 
 // Chargebee charges its own line sum plus the tax it computes, so a valid capture can
-// differ from the payment; it settles the stored payment without rewriting its amount.
-func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentWithDifferentAmountSettlesStoredAmount() {
+// differ from the $100 payment. The ledger credits the payment, never more than collected.
+func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentCreditsAtMostTheCapture() {
 	tests := []struct {
-		name   string
-		amount int64
+		name         string
+		amount       int64
+		wantCredited string
+		wantRewrite  bool
 	}{
-		{name: "provider tax on top", amount: 11800},
-		{name: "partial link charged in full", amount: 25000},
-		{name: "lower capture", amount: 9000},
+		{name: "exact capture", amount: 10000, wantCredited: "100"},
+		{name: "provider tax on top", amount: 11800, wantCredited: "100"},
+		{name: "partial link charged in full", amount: 25000, wantCredited: "100"},
+		{name: "partial capture", amount: 4000, wantCredited: "40", wantRewrite: true},
+		{name: "one cent", amount: 1, wantCredited: "0.01", wantRewrite: true},
 	}
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
@@ -497,10 +505,19 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentWithDiff
 
 			s.Require().NoError(s.handler.handlePaymentSucceeded(s.ctx, event, s.services))
 
+			wantCredited := decimal.RequireFromString(tt.wantCredited)
 			s.Require().Len(s.paymentSvc.updateReqs, 1)
-			s.Equal(string(types.PaymentStatusSucceeded), *s.paymentSvc.updateReqs[0].PaymentStatus)
-			s.Nil(s.paymentSvc.updateReqs[0].Amount, "the stored payment amount is never rewritten from the capture")
+			update := s.paymentSvc.updateReqs[0]
+			s.Equal(string(types.PaymentStatusSucceeded), *update.PaymentStatus)
+			if tt.wantRewrite {
+				s.Require().NotNil(update.Amount, "the payment must be cut to what was collected")
+				s.True(wantCredited.Equal(*update.Amount), "payment amount %s", update.Amount)
+			} else {
+				s.Nil(update.Amount, "a capture at or above the payment keeps the stored amount")
+			}
 			s.Equal([]string{testFlexpriceInvoiceID}, invoiceSvc.reconciled)
+			s.Require().Len(invoiceSvc.reconciledAmounts, 1)
+			s.True(wantCredited.Equal(invoiceSvc.reconciledAmounts[0]), "invoice credited %s", invoiceSvc.reconciledAmounts[0])
 		})
 	}
 }
