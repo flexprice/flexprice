@@ -27,19 +27,38 @@ var usageCheckpointRetryPolicy = &temporal.RetryPolicy{
 // UsageCheckpointWorkflow brings per-period meter totals up to the usage rollup cutoff, one activity
 // per environment so a slow environment cannot time out the others. Activities derive the cutoff from
 // the scheduled time, so a retry or manual re-run covers the same window.
-func UsageCheckpointWorkflow(ctx workflow.Context, _ cronModels.UsageCheckpointWorkflowInput) error {
+func UsageCheckpointWorkflow(ctx workflow.Context, input cronModels.UsageCheckpointWorkflowInput) error {
+	hasTenant, hasEnv := input.TenantID != "", input.EnvironmentID != ""
+	if hasTenant != hasEnv {
+		return temporal.NewNonRetryableApplicationError(
+			"tenant_id and environment_id must both be provided when targeting a single environment",
+			"VALIDATION_ERROR", nil)
+	}
+	if len(input.ExternalCustomerIDs) > 0 && !hasTenant {
+		return temporal.NewNonRetryableApplicationError(
+			"tenant_id and environment_id are required when external_customer_ids is specified",
+			"VALIDATION_ERROR", nil)
+	}
+
 	scheduledTime, ok := scheduledStartTime(ctx)
 	if !ok {
 		scheduledTime = workflow.Now(ctx)
 	}
 
-	listCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: usageCheckpointListTimeout,
-		RetryPolicy:         usageCheckpointRetryPolicy,
-	})
 	var environments []cronModels.UsageCheckpointEnvironment
-	if err := workflow.ExecuteActivity(listCtx, ActivityListUsageCheckpointEnvironments).Get(ctx, &environments); err != nil {
-		return err
+	if hasTenant {
+		environments = []cronModels.UsageCheckpointEnvironment{{
+			TenantID:      input.TenantID,
+			EnvironmentID: input.EnvironmentID,
+		}}
+	} else {
+		listCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+			StartToCloseTimeout: usageCheckpointListTimeout,
+			RetryPolicy:         usageCheckpointRetryPolicy,
+		})
+		if err := workflow.ExecuteActivity(listCtx, ActivityListUsageCheckpointEnvironments).Get(ctx, &environments); err != nil {
+			return err
+		}
 	}
 
 	envCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
@@ -49,9 +68,11 @@ func UsageCheckpointWorkflow(ctx workflow.Context, _ cronModels.UsageCheckpointW
 	futures := make([]workflow.Future, 0, len(environments))
 	for _, environment := range environments {
 		futures = append(futures, workflow.ExecuteActivity(envCtx, ActivityCheckpointEnvironmentUsage, cronModels.UsageCheckpointEnvironmentInput{
-			TenantID:      environment.TenantID,
-			EnvironmentID: environment.EnvironmentID,
-			ScheduledTime: scheduledTime,
+			TenantID:            environment.TenantID,
+			EnvironmentID:       environment.EnvironmentID,
+			ScheduledTime:       scheduledTime,
+			ExternalCustomerIDs: input.ExternalCustomerIDs,
+			UncheckpointedLimit: input.UncheckpointedLimit,
 		}))
 	}
 	var firstErr error

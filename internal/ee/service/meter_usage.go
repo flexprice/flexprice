@@ -507,21 +507,25 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 	lineItems []*subscription.SubscriptionLineItem,
 	prices map[string]*price.Price,
 	meters map[string]*meter.Meter,
-) ([]*LineItemMeterUsage, bool) {
+) ([]*LineItemMeterUsage, bool, error) {
 	if !readsUsageRollup(ctx, s.Config) {
-		return nil, false
+		return nil, false, nil
 	}
 	usageRollup := NewUsageRollupService(s.ServiceParams)
 	if !usageRollup.IsUsageRollupEligible(ctx, sub, types.UsageSourceWallet) {
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadIneligible))
-		return nil, false
+		return nil, false, nil
 	}
 	windows := lineItemWindows([]*subscription.Subscription{sub}, map[string][]*subscription.SubscriptionLineItem{sub.ID: lineItems})
 	quantities, err := usageRollup.PeriodQuantities(ctx, sub, windows, meters)
 	if err != nil {
+		// If the caller canceled or timed out, propagate immediately instead of falling through to ClickHouse on a dead context.
+		if ctx.Err() != nil {
+			return nil, false, err
+		}
 		metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadError))
 		s.logger.Error(ctx, "usage rollup read failed, reading usage from ClickHouse", "error", err, "subscription_id", sub.ID)
-		return nil, false
+		return nil, false, nil
 	}
 	metrics.RecordCounter(ctx, metrics.UsageRollupReads, 1, metrics.L(metrics.KeyOutcome, usageRollupReadServed))
 
@@ -543,7 +547,7 @@ func (s *meterUsageService) lineItemUsagesFromRollup(
 			Usage:       quantity,
 		})
 	}
-	return usages, true
+	return usages, true, nil
 }
 
 // GetSubscriptionMeterUsageWithSub is the data-fed variant of
@@ -634,7 +638,11 @@ func (s *meterUsageService) GetSubscriptionMeterUsageWithSub(
 	if req.Source == types.UsageSourceWallet && !req.LifetimeUsage &&
 		req.StartTime.Equal(sub.CurrentPeriodStart) && req.EndTime.Equal(sub.CurrentPeriodEnd) {
 		// TODO: cache the line items and prices per subscription if loading them shows up in wallet read latency.
-		if lineItemUsages, served := s.lineItemUsagesFromRollup(ctx, sub, lineItems, result.PriceMap, result.MeterMap); served {
+		lineItemUsages, served, err := s.lineItemUsagesFromRollup(ctx, sub, lineItems, result.PriceMap, result.MeterMap)
+		if err != nil {
+			return nil, err
+		}
+		if served {
 			result.LineItemUsages = lineItemUsages
 			return result, nil
 		}

@@ -1166,6 +1166,10 @@ type UsageRollupConfig struct {
 	CutoffGrace time.Duration `mapstructure:"cutoff_grace" default:"10m"`
 	// HourlyUsageTTL is how long an hour's usage lives in Redis after its last write.
 	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
+	// CheckpointUncheckpointedLimit caps how many eligible customers with no watermark each hourly run drains.
+	CheckpointUncheckpointedLimit int `mapstructure:"checkpoint_uncheckpointed_limit" default:"4000"`
+	// CheckpointBatchDelay pauses between consecutive checkpoint batches to smooth ClickHouse load.
+	CheckpointBatchDelay time.Duration `mapstructure:"checkpoint_batch_delay" default:"2s"`
 }
 
 // UsageBenchmarkConfig samples wallet balance reads of usage rollup tenants onto Kafka; a consumer computes each
@@ -1181,9 +1185,11 @@ type UsageBenchmarkConfig struct {
 
 // Usage rollup window defaults, used when a setting is unset.
 const (
-	DefaultUsageRollupLateWindow     = 3 * time.Hour
-	DefaultUsageRollupCutoffGrace    = 10 * time.Minute
-	DefaultUsageRollupHourlyUsageTTL = 6 * time.Hour
+	DefaultUsageRollupLateWindow          = 3 * time.Hour
+	DefaultUsageRollupCutoffGrace         = 10 * time.Minute
+	DefaultUsageRollupHourlyUsageTTL      = 6 * time.Hour
+	DefaultUsageRollupUncheckpointedLimit = 4000
+	DefaultUsageRollupBatchDelay          = 2 * time.Second
 )
 
 func durationOrDefault(d, fallback time.Duration) time.Duration {
@@ -1203,6 +1209,17 @@ func (c UsageRollupConfig) GetCutoffGrace() time.Duration {
 
 func (c UsageRollupConfig) GetHourlyUsageTTL() time.Duration {
 	return durationOrDefault(c.HourlyUsageTTL, DefaultUsageRollupHourlyUsageTTL)
+}
+
+func (c UsageRollupConfig) GetCheckpointUncheckpointedLimit() int {
+	if c.CheckpointUncheckpointedLimit <= 0 {
+		return DefaultUsageRollupUncheckpointedLimit
+	}
+	return c.CheckpointUncheckpointedLimit
+}
+
+func (c UsageRollupConfig) GetCheckpointBatchDelay() time.Duration {
+	return durationOrDefault(c.CheckpointBatchDelay, DefaultUsageRollupBatchDelay)
 }
 
 // Cutoff is the start of the oldest hour still kept in Redis. Usage stamped before it

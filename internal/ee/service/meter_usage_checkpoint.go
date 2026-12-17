@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/meter"
@@ -172,6 +174,14 @@ func (s *meterUsageService) SaveUsageCheckpointsForSubscription(
 	return nil
 }
 
+// UsageCheckpointOptions customizes a single checkpoint run (e.g. a manual Temporal backfill).
+type UsageCheckpointOptions struct {
+	// ExternalCustomerIDs, when non-empty, checkpoints only these customers and skips activity/backlog discovery.
+	ExternalCustomerIDs []string
+	// UncheckpointedLimit overrides the configured cap on uncheckpointed eligible customers for this run.
+	UncheckpointedLimit int
+}
+
 // UsageCheckpointService adds finalized ClickHouse usage to daily meter totals for customers
 // whose usage is in the Redis hourly totals.
 type UsageCheckpointService interface {
@@ -179,9 +189,13 @@ type UsageCheckpointService interface {
 	ActiveEnvironments(ctx context.Context) ([]UsageCheckpointEnvironment, error)
 
 	// UpdateCustomerCheckpoints brings the daily totals of the customers active in the hour before
-	// cutoff, and of up to checkpointBatchSize eligible customers never checkpointed, in the tenant and
+	// cutoff, and of up to the configured cap of eligible customers never checkpointed, in the tenant and
 	// environment in ctx, up to cutoff.
 	UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error)
+
+	// UpdateCustomerCheckpointsWithOptions runs UpdateCustomerCheckpoints with optional manual targeting
+	// or backlog-limit overrides.
+	UpdateCustomerCheckpointsWithOptions(ctx context.Context, cutoff time.Time, opts UsageCheckpointOptions) (*UsageCheckpointResult, error)
 }
 
 // UsageCheckpointEnvironment names one tenant environment to checkpoint.
@@ -218,6 +232,14 @@ const checkpointBatchSize = 500
 
 type usageCheckpointService struct {
 	ServiceParams
+	// sleep overrides the inter-batch pause in tests; nil uses a context-aware timer.
+	sleep func(ctx context.Context, d time.Duration) error
+}
+
+// uncheckpointedCustomerLister is implemented by Postgres-backed checkpoint repositories to fetch
+// uncheckpointed eligible customers in a single indexed anti-join instead of paging in Go.
+type uncheckpointedCustomerLister interface {
+	ListUncheckpointedCustomerExternalIDs(ctx context.Context, limit int) ([]string, error)
 }
 
 // NewUsageCheckpointService returns the service behind the hourly usage checkpoint job.
@@ -258,32 +280,79 @@ func (s *usageCheckpointService) ActiveEnvironments(ctx context.Context) ([]Usag
 }
 
 func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error) {
-	// Only the hour this run finalizes: a customer missed by a failed run is caught up the next time
-	// they are active, from their watermark.
-	activity, err := s.MeterUsageRepo.GetUsageActivitySince(ctx, &events.UsageActivityParams{
-		TenantID:        types.GetTenantID(ctx),
-		EnvironmentID:   types.GetEnvironmentID(ctx),
-		TimestampAfter:  cutoff.Add(-time.Hour),
-		TimestampBefore: cutoff,
-	})
-	if err != nil {
-		return nil, err
+	return s.UpdateCustomerCheckpointsWithOptions(ctx, cutoff, UsageCheckpointOptions{})
+}
+
+func (s *usageCheckpointService) UpdateCustomerCheckpointsWithOptions(
+	ctx context.Context,
+	cutoff time.Time,
+	opts UsageCheckpointOptions,
+) (*UsageCheckpointResult, error) {
+	var batches [][]string
+	if len(opts.ExternalCustomerIDs) > 0 {
+		targeted := lo.Uniq(lo.Filter(opts.ExternalCustomerIDs, func(id string, _ int) bool { return id != "" }))
+		batches = lo.Chunk(targeted, checkpointBatchSize)
+	} else {
+		// Only the hour this run finalizes: a customer missed by a failed run is caught up the next time
+		// they are active, from their watermark.
+		activity, err := s.MeterUsageRepo.GetUsageActivitySince(ctx, &events.UsageActivityParams{
+			TenantID:        types.GetTenantID(ctx),
+			EnvironmentID:   types.GetEnvironmentID(ctx),
+			TimestampAfter:  cutoff.Add(-time.Hour),
+			TimestampBefore: cutoff,
+		})
+		if err != nil {
+			return nil, err
+		}
+		limit := opts.UncheckpointedLimit
+		if limit <= 0 {
+			limit = s.uncheckpointedLimit()
+		}
+		// An eligible customer with no usage since usage rollup started is never active, so it would never get a
+		// watermark and every read of it would go to ClickHouse from its period start.
+		uncheckpointed, err := s.uncheckpointedCustomers(ctx, limit)
+		if err != nil {
+			return nil, err
+		}
+
+		activeIDs := lo.Uniq(activity.ExternalCustomerIDs)
+		seen := make(map[string]bool, len(activeIDs))
+		for _, id := range activeIDs {
+			seen[id] = true
+		}
+		idleIDs := make([]string, 0, len(uncheckpointed))
+		for _, id := range uncheckpointed {
+			if !seen[id] {
+				seen[id] = true
+				idleIDs = append(idleIDs, id)
+			}
+		}
+
+		// Keep active (1-hour) batches separate from uncheckpointed (multi-day first-checkpoint) batches
+		// so a multi-day first scan never widens an active batch or mixes distant signup dates.
+		batches = append(lo.Chunk(activeIDs, checkpointBatchSize), lo.Chunk(idleIDs, checkpointBatchSize)...)
 	}
-	// An eligible customer with no usage since usage rollup started is never active, so it would never get a
-	// watermark and every read of it would go to ClickHouse from its period start.
-	uncheckpointed, err := s.uncheckpointedCustomers(ctx)
-	if err != nil {
-		return nil, err
+
+	totalCustomers := 0
+	for _, batch := range batches {
+		totalCustomers += len(batch)
 	}
-	externalCustomerIDs := lo.Uniq(append(activity.ExternalCustomerIDs, uncheckpointed...))
+	result := &UsageCheckpointResult{Customers: totalCustomers, Outcomes: make(map[string]int)}
+	if len(batches) == 0 {
+		return result, nil
+	}
 
 	aggregations, err := s.checkpointMeters(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	result := &UsageCheckpointResult{Customers: len(externalCustomerIDs), Outcomes: make(map[string]int)}
-	for _, batch := range lo.Chunk(externalCustomerIDs, checkpointBatchSize) {
+	for i, batch := range batches {
+		if i > 0 {
+			if err := s.waitBetweenBatches(ctx); err != nil {
+				return result, err
+			}
+		}
 		if err := s.updateCustomerCheckpoints(ctx, batch, cutoff, aggregations, result); err != nil {
 			return nil, err
 		}
@@ -291,15 +360,54 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	return result, nil
 }
 
-// uncheckpointedCustomers returns the external IDs of up to checkpointBatchSize eligible customers with no watermark.
-// The cap spreads a backlog of them over several runs.
-func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context) ([]string, error) {
+func (s *usageCheckpointService) uncheckpointedLimit() int {
+	if s.Config == nil {
+		return config.DefaultUsageRollupUncheckpointedLimit
+	}
+	return s.Config.UsageRollup.GetCheckpointUncheckpointedLimit()
+}
+
+func (s *usageCheckpointService) batchDelay() time.Duration {
+	if s.Config == nil {
+		return config.DefaultUsageRollupBatchDelay
+	}
+	return s.Config.UsageRollup.GetCheckpointBatchDelay()
+}
+
+func (s *usageCheckpointService) waitBetweenBatches(ctx context.Context) error {
+	d := s.batchDelay()
+	if d <= 0 {
+		return nil
+	}
+	if s.sleep != nil {
+		return s.sleep(ctx, d)
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// uncheckpointedCustomers returns the external IDs of up to limit eligible customers with no watermark,
+// newest first (ID descending) so recent signups are checkpointed ahead of older dormant accounts.
+func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, limit int) ([]string, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	if lister, ok := s.MeterUsageCheckpointRepo.(uncheckpointedCustomerLister); ok {
+		return lister.ListUncheckpointedCustomerExternalIDs(ctx, limit)
+	}
+
 	filter := types.NewNoLimitCustomerFilter()
 	filter.UsageRollupEligible = lo.ToPtr(true)
 
-	var externalIDs []string
+	var candidates []*customer.Customer
 	after := ""
-	for len(externalIDs) < checkpointBatchSize {
+	for {
 		page, err := s.CustomerRepo.ListByFilterPage(ctx, filter, after, checkpointBatchSize)
 		if err != nil {
 			return nil, err
@@ -318,15 +426,19 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context) ([
 			return w.CustomerID, true
 		})
 		for _, c := range page {
-			if !checkpointed[c.ID] && len(externalIDs) < checkpointBatchSize {
-				externalIDs = append(externalIDs, c.ExternalID)
+			if !checkpointed[c.ID] {
+				candidates = append(candidates, c)
 			}
 		}
 		if len(page) < checkpointBatchSize {
 			break
 		}
 	}
-	return externalIDs, nil
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].ID > candidates[j].ID })
+	if len(candidates) > limit {
+		candidates = candidates[:limit]
+	}
+	return lo.Map(candidates, func(c *customer.Customer, _ int) string { return c.ExternalID }), nil
 }
 
 // checkpointMeters returns the aggregation of each meter a daily total holds, leaving out unsupported

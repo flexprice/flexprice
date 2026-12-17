@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -208,4 +209,48 @@ func TestMeterUsageCheckpointRepository_DeleteAfter(t *testing.T) {
 	dailyTotals, err := repo.ListDailyTotals(ctx, "cust_a", start, start.AddDate(0, 0, 1))
 	require.NoError(t, err)
 	require.Len(t, dailyTotals, 1, "daily totals are not running totals")
+}
+
+func TestMeterUsageCheckpointRepositoryListUncheckpointedCustomerExternalIDs(t *testing.T) {
+	client := newRealPostgresTestClient(t)
+	repo := NewMeterUsageCheckpointRepository(client, logger.NewNoopLogger()).(*meterUsageCheckpointRepository)
+	custRepo := NewCustomerRepository(client, logger.NewNoopLogger(), nil)
+	tenantID := types.GenerateUUIDWithPrefix("tenant")
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unck"), "unck_test")
+
+	makeCust := func(id, ext string, eligible *bool) {
+		c := &customer.Customer{
+			ID: id, ExternalID: ext, EnvironmentID: types.GetEnvironmentID(ctx),
+			BaseModel: types.GetDefaultBaseModel(ctx),
+		}
+		require.NoError(t, custRepo.Create(ctx, c))
+		if eligible != nil {
+			require.NoError(t, custRepo.SetUsageRollupEligible(ctx, id, *eligible))
+		}
+	}
+	tTrue, tFalse := true, false
+	makeCust("cus_001", "ext_001", &tTrue)
+	makeCust("cus_002", "ext_002", &tTrue)
+	makeCust("cus_003", "ext_003", &tTrue)
+	makeCust("cus_004", "ext_004", &tFalse) // ineligible
+	makeCust("cus_005", "ext_005", nil)     // unevaluated
+
+	// Give cus_002 a watermark so it is excluded.
+	_, err := repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
+		CustomerID: "cus_002", To: time.Now().UTC().Truncate(time.Hour),
+	}})
+	require.NoError(t, err)
+
+	got, err := repo.ListUncheckpointedCustomerExternalIDs(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, []string{"ext_003", "ext_001"}, got, "only eligible uncheckpointed customers, newest ID first")
+
+	limited, err := repo.ListUncheckpointedCustomerExternalIDs(ctx, 1)
+	require.NoError(t, err)
+	require.Equal(t, []string{"ext_003"}, limited, "respects limit in descending ID order")
+
+	otherEnv := types.SetEnvironmentID(ctx, "env_other")
+	other, err := repo.ListUncheckpointedCustomerExternalIDs(otherEnv, 10)
+	require.NoError(t, err)
+	require.Empty(t, other, "scoped to environment")
 }

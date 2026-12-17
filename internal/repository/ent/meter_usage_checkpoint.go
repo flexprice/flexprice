@@ -261,6 +261,66 @@ func (r *meterUsageCheckpointRepository) ListMeterUsageCheckpointWatermarks(
 	}), nil
 }
 
+// Lists up to $4 eligible customers with no published watermark, newest first (ULID order), using
+// idx_customers_usage_rollup_eligible backward and meterusagecheckpointwatermark_customer for the anti-join.
+const listUncheckpointedCustomerExternalIDsSQL = `
+SELECT c.external_id
+FROM customers c
+WHERE c.tenant_id = $1
+  AND c.environment_id = $2
+  AND c.status = $3
+  AND c.usage_rollup_eligible = true
+  AND NOT EXISTS (
+    SELECT 1
+    FROM meter_usage_checkpoint_watermarks w
+    WHERE w.tenant_id = c.tenant_id
+      AND w.environment_id = c.environment_id
+      AND w.customer_id = c.id
+      AND w.status = $3
+  )
+ORDER BY c.id DESC
+LIMIT $4`
+
+func (r *meterUsageCheckpointRepository) ListUncheckpointedCustomerExternalIDs(
+	ctx context.Context,
+	limit int,
+) ([]string, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	tenantID, environmentID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	if tenantID == "" || environmentID == "" {
+		return nil, ierr.NewError("tenant and environment are required").Mark(ierr.ErrValidation)
+	}
+	span := StartRepositorySpan(ctx, "meter_usage_checkpoint", "list_uncheckpointed_customer_external_ids", map[string]interface{}{
+		"limit": limit,
+	})
+	defer FinishSpan(span)
+
+	rows, err := r.client.Writer(ctx).QueryContext(ctx, listUncheckpointedCustomerExternalIDsSQL,
+		tenantID, environmentID, string(types.StatusPublished), limit)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to list uncheckpointed customers").Mark(ierr.ErrDatabase)
+	}
+	defer rows.Close()
+
+	var externalIDs []string
+	for rows.Next() {
+		var externalID string
+		if err := rows.Scan(&externalID); err != nil {
+			SetSpanError(span, err)
+			return nil, ierr.WithError(err).WithHint("Failed to read uncheckpointed customer external ID").Mark(ierr.ErrDatabase)
+		}
+		externalIDs = append(externalIDs, externalID)
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to iterate uncheckpointed customers").Mark(ierr.ErrDatabase)
+	}
+	return externalIDs, nil
+}
+
 // Upserts each customer's watermark to its To. An existing watermark moves only while it is still at the
 // From the run read (NULL for a customer that had none), so a retried run never adds usage twice.
 const upsertWatermarksSQL = `

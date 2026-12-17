@@ -869,6 +869,44 @@ func (s *UsageRollupSuite) TestPriceChangeAndPeriodStartSplitDays() {
 	s.Equal("60", total.String(), "12 at 2 + 12 at 3")
 }
 
+type cancelCheckingMeterUsageRepo struct {
+	events.MeterUsageRepository
+	distinctCalls int
+}
+
+func (r *cancelCheckingMeterUsageRepo) GetUsageByRanges(ctx context.Context, _ *events.MeterUsageQueryParams) ([]*events.MeterRangeTotal, error) {
+	return nil, ctx.Err()
+}
+
+func (r *cancelCheckingMeterUsageRepo) GetDistinctMeterIDs(ctx context.Context, params *events.MeterUsageQueryParams) ([]string, error) {
+	r.distinctCalls++
+	return r.MeterUsageRepository.GetDistinctMeterIDs(ctx, params)
+}
+
+func (s *UsageRollupSuite) TestRollupDoesNotFallBackToClickHouseWhenContextCanceled() {
+	ctx := s.GetContext()
+	sub := s.seed(nil)
+	s.clearEligibility(UsageRollupSubscription, sub.ID)
+	s.Require().True(s.eligible(sub))
+
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+
+	params := s.svc.ServiceParams
+	repo := &cancelCheckingMeterUsageRepo{MeterUsageRepository: params.MeterUsageRepo}
+	params.MeterUsageRepo = repo
+
+	_, err := NewMeterUsageService(params).GetSubscriptionMeterUsageWithSub(canceledCtx, sub, &GetSubscriptionMeterUsageRequest{
+		SubscriptionID:  sub.ID,
+		StartTime:       sub.CurrentPeriodStart,
+		EndTime:         sub.CurrentPeriodEnd,
+		IncludeChildren: true,
+		Source:          types.UsageSourceWallet,
+	})
+	s.Require().ErrorIs(err, context.Canceled)
+	s.Zero(repo.distinctCalls, "canceled rollup read must not fall through to ClickHouse GetDistinctMeterIDs")
+}
+
 func TestCheckpointedUsage(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 11, d, 0, 0, 0, 0, time.UTC) }
 	periodStart := day(2).Add(9*time.Hour + 30*time.Minute)

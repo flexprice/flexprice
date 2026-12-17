@@ -75,3 +75,48 @@ func TestUsageCheckpointWorkflow(t *testing.T) {
 		})
 	}
 }
+
+func TestUsageCheckpointWorkflowManualTargeting(t *testing.T) {
+	t.Run("targets one environment and forwards customer IDs and limit", func(t *testing.T) {
+		ts := &testsuite.WorkflowTestSuite{}
+		env := ts.NewTestWorkflowEnvironment()
+		env.RegisterActivityWithOptions(listUsageCheckpointEnvironmentsStub, activity.RegisterOptions{Name: ActivityListUsageCheckpointEnvironments})
+		env.RegisterActivityWithOptions(usageCheckpointEnvironmentStub, activity.RegisterOptions{Name: ActivityCheckpointEnvironmentUsage})
+
+		var got cronModels.UsageCheckpointEnvironmentInput
+		env.OnActivity(ActivityCheckpointEnvironmentUsage, mock.Anything, mock.Anything).Return(
+			func(_ context.Context, input cronModels.UsageCheckpointEnvironmentInput) error {
+				got = input
+				return nil
+			})
+
+		env.ExecuteWorkflow(UsageCheckpointWorkflow, cronModels.UsageCheckpointWorkflowInput{
+			TenantID:            "t_manual",
+			EnvironmentID:       "e_manual",
+			ExternalCustomerIDs: []string{"ext_1", "ext_2"},
+			UncheckpointedLimit: 1000,
+		})
+
+		require.True(t, env.IsWorkflowCompleted())
+		require.NoError(t, env.GetWorkflowError())
+		require.Equal(t, "t_manual", got.TenantID)
+		require.Equal(t, "e_manual", got.EnvironmentID)
+		require.Equal(t, []string{"ext_1", "ext_2"}, got.ExternalCustomerIDs)
+		require.Equal(t, 1000, got.UncheckpointedLimit)
+		require.False(t, got.ScheduledTime.IsZero())
+	})
+
+	t.Run("rejects incomplete manual targeting", func(t *testing.T) {
+		for _, in := range []cronModels.UsageCheckpointWorkflowInput{
+			{TenantID: "t_only"},
+			{EnvironmentID: "e_only"},
+			{ExternalCustomerIDs: []string{"ext_1"}},
+		} {
+			ts := &testsuite.WorkflowTestSuite{}
+			env := ts.NewTestWorkflowEnvironment()
+			env.ExecuteWorkflow(UsageCheckpointWorkflow, in)
+			require.True(t, env.IsWorkflowCompleted())
+			require.Error(t, env.GetWorkflowError())
+		}
+	})
+}

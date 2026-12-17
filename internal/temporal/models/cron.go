@@ -155,7 +155,13 @@ type SelfBillingHourlyWorkflowInput struct{}
 // ===================== Usage Checkpoint =====================
 
 // UsageCheckpointWorkflowInput is the input for UsageCheckpointWorkflow.
-type UsageCheckpointWorkflowInput struct{}
+// All fields are optional: an empty input runs the scheduled hourly job across all enabled environments.
+type UsageCheckpointWorkflowInput struct {
+	TenantID            string   `json:"tenant_id,omitempty"`
+	EnvironmentID       string   `json:"environment_id,omitempty"`
+	ExternalCustomerIDs []string `json:"external_customer_ids,omitempty"`
+	UncheckpointedLimit int      `json:"uncheckpointed_limit,omitempty"`
+}
 
 // UsageCheckpointEnvironment names one tenant environment with usage rollup enabled.
 type UsageCheckpointEnvironment struct {
@@ -165,9 +171,11 @@ type UsageCheckpointEnvironment struct {
 
 // UsageCheckpointEnvironmentInput asks to bring one environment's daily totals up to Cutoff.
 type UsageCheckpointEnvironmentInput struct {
-	TenantID      string    `json:"tenant_id"`
-	EnvironmentID string    `json:"environment_id"`
-	ScheduledTime time.Time `json:"scheduled_time"`
+	TenantID            string    `json:"tenant_id"`
+	EnvironmentID       string    `json:"environment_id"`
+	ScheduledTime       time.Time `json:"scheduled_time"`
+	ExternalCustomerIDs []string  `json:"external_customer_ids,omitempty"`
+	UncheckpointedLimit int       `json:"uncheckpointed_limit,omitempty"`
 }
 
 // ===================== Billing Instalments Due =====================
