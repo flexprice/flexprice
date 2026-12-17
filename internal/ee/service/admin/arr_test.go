@@ -11,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
 	"github.com/flexprice/flexprice/internal/temporal/queries"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,8 @@ type fakeARRService struct {
 
 func (f *fakeARRService) ComputeSubscription(_ context.Context, _ string) error { return nil }
 func (f *fakeARRService) CalcVersion(_ context.Context) int                     { return 1 }
+func (f *fakeARRService) RegisterHandler(_ *pubsubRouter.Router, _ *config.Configuration) {
+}
 func (f *fakeARRService) StartBackfill(ctx context.Context, force bool) (string, bool, error) {
 	envID := types.GetEnvironmentID(ctx)
 	f.calls = append(f.calls, envID)

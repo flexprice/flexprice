@@ -86,6 +86,7 @@ type Configuration struct {
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
 	IntegrationEvents      IntegrationEventsConfig      `mapstructure:"integration_events" validate:"omitempty"`
 	EmailEvents            EmailEventsConfig            `mapstructure:"email_events" validate:"omitempty"`
+	ARREvents              ARREventsConfig              `mapstructure:"arr_events" validate:"omitempty"`
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
@@ -1487,6 +1488,13 @@ type EmailEventsConfig struct {
 	Enabled       bool   `mapstructure:"enabled" default:"true"`
 	ConsumerGroup string `mapstructure:"consumer_group" default:"email-events-consumer"`
 	RateLimit     int64  `mapstructure:"rate_limit" default:"10"`
+}
+
+// ARREventsConfig is the consumer group that updates arr_facts from webhook.topic events.
+type ARREventsConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"true"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"arr-events-consumer"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"50"`
 }
 
 type ResendEmailConfig struct {
