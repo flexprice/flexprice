@@ -737,7 +737,7 @@ func (s *PaymentService) PaymentExistsByGatewayPaymentID(
 // nothing and never in a currency other than the invoice's.
 func validateExternalPaymentForInvoice(payment map[string]interface{}, invoiceResp *dto.InvoiceResponse) error {
 	amount := extractAmountFromPayment(payment)
-	currency := lo.FromPtrOr(extractStringFromMap(payment, "currency"), "")
+	currency, _ := payment["currency"].(string)
 	if amount.IsPositive() && strings.EqualFold(currency, invoiceResp.Currency) {
 		return nil
 	}
