@@ -697,7 +697,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			WithHint("Import domain/settings so portal config defaults are wired").
 			Mark(ierr.ErrSystem)
 	}
-	defaultCustomerPortalConfigMap, err := portalSettingDefault()
+	defaultCustomerPortalValue, err := portalSettingDefault()
 	if err != nil {
 		return nil, err
 	}
@@ -822,7 +822,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		},
 		SettingKeyCustomerPortalConfig: {
 			Key:          SettingKeyCustomerPortalConfig,
-			DefaultValue: defaultCustomerPortalConfigMap,
+			DefaultValue: defaultCustomerPortalValue,
 			Description:  "Configuration for the customer self-service portal (branding, allowed sections, permissions)",
 		},
 		SettingKeyEventIngestionFilter: {
