@@ -330,7 +330,7 @@
       ),
         [#item.at("display_name", default: item.at("plan_display_name", default: "Plan"))], 
         [#interval],
-        [#format-number(item.quantity)],
+        [#item.at("quantity_display", default: format-number(item.quantity))],
         [#amount-display]
       )
     } else {
@@ -344,7 +344,7 @@
         ),
         [#item.at("display_name", default: item.at("plan_display_name", default: "Plan"))], 
         [#interval],
-        [#format-number(item.quantity)],
+        [#item.at("quantity_display", default: format-number(item.quantity))],
         [#amount-display]
       )
     }
@@ -383,7 +383,7 @@
               stroke: none,
               [#text(size: 0.85em, fill: rgb("#666666"), weight: "regular")[└─ #resource_name]],
               [],
-              [#text(size: 0.9em, weight: "medium")[#format-number(usage_value)]],
+              [#text(size: 0.9em, weight: "medium")[#usage_item.at("usage_display", default: format-number(usage_value))]],
             [#text(size: 0.9em, weight: "medium")[#currency #format-currency(cost_value, precision: precision)]]
             )
           }

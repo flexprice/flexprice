@@ -10,7 +10,6 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/arrfact"
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
 
@@ -30,21 +29,17 @@ type ArrFact struct {
 	// PlanID holds the value of the "plan_id" field.
 	PlanID *string `json:"plan_id,omitempty"`
 	// ProductID holds the value of the "product_id" field.
-	ProductID *string `json:"product_id,omitempty"`
-	// LineType holds the value of the "line_type" field.
-	LineType types.ARRLineType `json:"line_type,omitempty"`
-	// LineID holds the value of the "line_id" field.
-	LineID string `json:"line_id,omitempty"`
-	// SegStart holds the value of the "seg_start" field.
-	SegStart time.Time `json:"seg_start,omitempty"`
-	// SegEnd holds the value of the "seg_end" field.
-	SegEnd *time.Time `json:"seg_end,omitempty"`
+	ProductID string `json:"product_id,omitempty"`
+	// SegmentStart holds the value of the "segment_start" field.
+	SegmentStart time.Time `json:"segment_start,omitempty"`
+	// SegmentEnd holds the value of the "segment_end" field.
+	SegmentEnd *time.Time `json:"segment_end,omitempty"`
 	// Currency holds the value of the "currency" field.
 	Currency string `json:"currency,omitempty"`
-	// GrossArr holds the value of the "gross_arr" field.
-	GrossArr decimal.Decimal `json:"gross_arr,omitempty"`
-	// DiscountArr holds the value of the "discount_arr" field.
-	DiscountArr  decimal.Decimal `json:"discount_arr,omitempty"`
+	// GrossAmount holds the value of the "gross_amount" field.
+	GrossAmount decimal.Decimal `json:"gross_amount,omitempty"`
+	// Discount holds the value of the "discount" field.
+	Discount     decimal.Decimal `json:"discount,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -53,11 +48,11 @@ func (*ArrFact) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case arrfact.FieldGrossArr, arrfact.FieldDiscountArr:
+		case arrfact.FieldGrossAmount, arrfact.FieldDiscount:
 			values[i] = new(decimal.Decimal)
-		case arrfact.FieldID, arrfact.FieldTenantID, arrfact.FieldEnvironmentID, arrfact.FieldCustomerID, arrfact.FieldSubscriptionID, arrfact.FieldPlanID, arrfact.FieldProductID, arrfact.FieldLineType, arrfact.FieldLineID, arrfact.FieldCurrency:
+		case arrfact.FieldID, arrfact.FieldTenantID, arrfact.FieldEnvironmentID, arrfact.FieldCustomerID, arrfact.FieldSubscriptionID, arrfact.FieldPlanID, arrfact.FieldProductID, arrfact.FieldCurrency:
 			values[i] = new(sql.NullString)
-		case arrfact.FieldSegStart, arrfact.FieldSegEnd:
+		case arrfact.FieldSegmentStart, arrfact.FieldSegmentEnd:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -115,33 +110,20 @@ func (_m *ArrFact) assignValues(columns []string, values []any) error {
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field product_id", values[i])
 			} else if value.Valid {
-				_m.ProductID = new(string)
-				*_m.ProductID = value.String
+				_m.ProductID = value.String
 			}
-		case arrfact.FieldLineType:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field line_type", values[i])
-			} else if value.Valid {
-				_m.LineType = types.ARRLineType(value.String)
-			}
-		case arrfact.FieldLineID:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field line_id", values[i])
-			} else if value.Valid {
-				_m.LineID = value.String
-			}
-		case arrfact.FieldSegStart:
+		case arrfact.FieldSegmentStart:
 			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field seg_start", values[i])
+				return fmt.Errorf("unexpected type %T for field segment_start", values[i])
 			} else if value.Valid {
-				_m.SegStart = value.Time
+				_m.SegmentStart = value.Time
 			}
-		case arrfact.FieldSegEnd:
+		case arrfact.FieldSegmentEnd:
 			if value, ok := values[i].(*sql.NullTime); !ok {
-				return fmt.Errorf("unexpected type %T for field seg_end", values[i])
+				return fmt.Errorf("unexpected type %T for field segment_end", values[i])
 			} else if value.Valid {
-				_m.SegEnd = new(time.Time)
-				*_m.SegEnd = value.Time
+				_m.SegmentEnd = new(time.Time)
+				*_m.SegmentEnd = value.Time
 			}
 		case arrfact.FieldCurrency:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -149,17 +131,17 @@ func (_m *ArrFact) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Currency = value.String
 			}
-		case arrfact.FieldGrossArr:
+		case arrfact.FieldGrossAmount:
 			if value, ok := values[i].(*decimal.Decimal); !ok {
-				return fmt.Errorf("unexpected type %T for field gross_arr", values[i])
+				return fmt.Errorf("unexpected type %T for field gross_amount", values[i])
 			} else if value != nil {
-				_m.GrossArr = *value
+				_m.GrossAmount = *value
 			}
-		case arrfact.FieldDiscountArr:
+		case arrfact.FieldDiscount:
 			if value, ok := values[i].(*decimal.Decimal); !ok {
-				return fmt.Errorf("unexpected type %T for field discount_arr", values[i])
+				return fmt.Errorf("unexpected type %T for field discount", values[i])
 			} else if value != nil {
-				_m.DiscountArr = *value
+				_m.Discount = *value
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -214,33 +196,25 @@ func (_m *ArrFact) String() string {
 		builder.WriteString(*v)
 	}
 	builder.WriteString(", ")
-	if v := _m.ProductID; v != nil {
-		builder.WriteString("product_id=")
-		builder.WriteString(*v)
-	}
+	builder.WriteString("product_id=")
+	builder.WriteString(_m.ProductID)
 	builder.WriteString(", ")
-	builder.WriteString("line_type=")
-	builder.WriteString(fmt.Sprintf("%v", _m.LineType))
+	builder.WriteString("segment_start=")
+	builder.WriteString(_m.SegmentStart.Format(time.ANSIC))
 	builder.WriteString(", ")
-	builder.WriteString("line_id=")
-	builder.WriteString(_m.LineID)
-	builder.WriteString(", ")
-	builder.WriteString("seg_start=")
-	builder.WriteString(_m.SegStart.Format(time.ANSIC))
-	builder.WriteString(", ")
-	if v := _m.SegEnd; v != nil {
-		builder.WriteString("seg_end=")
+	if v := _m.SegmentEnd; v != nil {
+		builder.WriteString("segment_end=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteString(", ")
 	builder.WriteString("currency=")
 	builder.WriteString(_m.Currency)
 	builder.WriteString(", ")
-	builder.WriteString("gross_arr=")
-	builder.WriteString(fmt.Sprintf("%v", _m.GrossArr))
+	builder.WriteString("gross_amount=")
+	builder.WriteString(fmt.Sprintf("%v", _m.GrossAmount))
 	builder.WriteString(", ")
-	builder.WriteString("discount_arr=")
-	builder.WriteString(fmt.Sprintf("%v", _m.DiscountArr))
+	builder.WriteString("discount=")
+	builder.WriteString(fmt.Sprintf("%v", _m.Discount))
 	builder.WriteByte(')')
 	return builder.String()
 }

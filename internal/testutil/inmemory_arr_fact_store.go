@@ -12,10 +12,11 @@ import (
 )
 
 type arrFactSegmentKey struct {
-	tenantID      string
-	environmentID string
-	lineID        string
-	segStart      string
+	tenantID       string
+	environmentID  string
+	subscriptionID string
+	productID      string
+	segmentStart   string
 }
 
 // InMemoryARRFactStore implements arrfactRepo.Repository.
@@ -51,16 +52,15 @@ func (s *InMemoryARRFactStore) ListBySubscription(ctx context.Context, subscript
 		}
 		results = append(results, arrfact.NewBuilder(f).
 			WithPlanID(clonePtr(f.PlanID())).
-			WithProductID(clonePtr(f.ProductID())).
-			WithSegEnd(clonePtr(f.SegEnd())).
+			WithSegmentEnd(clonePtr(f.SegmentEnd())).
 			Build())
 	}
 
 	sort.Slice(results, func(i, j int) bool {
-		if results[i].LineID() != results[j].LineID() {
-			return results[i].LineID() < results[j].LineID()
+		if results[i].ProductID() != results[j].ProductID() {
+			return results[i].ProductID() < results[j].ProductID()
 		}
-		return results[i].SegStart().Before(results[j].SegStart())
+		return results[i].SegmentStart().Before(results[j].SegmentStart())
 	})
 	return results, nil
 }
@@ -78,21 +78,20 @@ func (s *InMemoryARRFactStore) ApplyDiff(ctx context.Context, upserts []*arrfact
 
 	for _, f := range upserts {
 		key := arrFactSegmentKey{
-			tenantID:      tenantID,
-			environmentID: environmentID,
-			lineID:        f.LineID(),
-			segStart:      f.SegStart().Format("2006-01-02"),
+			tenantID:       tenantID,
+			environmentID:  environmentID,
+			subscriptionID: f.SubscriptionID(),
+			productID:      f.ProductID(),
+			segmentStart:   f.SegmentStart().Format("2006-01-02"),
 		}
 		if existingID, ok := s.byKey[key]; ok {
 			existing := s.byID[existingID]
 			updated := arrfact.NewBuilder(existing).
 				WithPlanID(clonePtr(f.PlanID())).
-				WithProductID(clonePtr(f.ProductID())).
-				WithLineType(f.LineType()).
-				WithSegEnd(clonePtr(f.SegEnd())).
+				WithSegmentEnd(clonePtr(f.SegmentEnd())).
 				WithCurrency(f.Currency()).
-				WithGrossARR(f.GrossARR()).
-				WithDiscountARR(f.DiscountARR()).
+				WithGrossAmount(f.GrossAmount()).
+				WithDiscount(f.Discount()).
 				Build()
 			s.byID[existingID] = updated
 			continue
@@ -112,8 +111,7 @@ func (s *InMemoryARRFactStore) ApplyDiff(ctx context.Context, upserts []*arrfact
 			WithTenantID(tenantID).
 			WithEnvironmentID(environmentID).
 			WithPlanID(clonePtr(f.PlanID())).
-			WithProductID(clonePtr(f.ProductID())).
-			WithSegEnd(clonePtr(f.SegEnd())).
+			WithSegmentEnd(clonePtr(f.SegmentEnd())).
 			Build()
 		s.byID[id] = stored
 		s.byKey[key] = id
@@ -128,10 +126,11 @@ func (s *InMemoryARRFactStore) ApplyDiff(ctx context.Context, upserts []*arrfact
 			continue
 		}
 		key := arrFactSegmentKey{
-			tenantID:      existing.TenantID(),
-			environmentID: existing.EnvironmentID(),
-			lineID:        existing.LineID(),
-			segStart:      existing.SegStart().Format("2006-01-02"),
+			tenantID:       existing.TenantID(),
+			environmentID:  existing.EnvironmentID(),
+			subscriptionID: existing.SubscriptionID(),
+			productID:      existing.ProductID(),
+			segmentStart:   existing.SegmentStart().Format("2006-01-02"),
 		}
 		delete(s.byKey, key)
 		delete(s.byID, id)

@@ -13,7 +13,6 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/arrfact"
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
 
@@ -77,34 +76,22 @@ func (_c *ArrFactCreate) SetNillableProductID(v *string) *ArrFactCreate {
 	return _c
 }
 
-// SetLineType sets the "line_type" field.
-func (_c *ArrFactCreate) SetLineType(v types.ARRLineType) *ArrFactCreate {
-	_c.mutation.SetLineType(v)
+// SetSegmentStart sets the "segment_start" field.
+func (_c *ArrFactCreate) SetSegmentStart(v time.Time) *ArrFactCreate {
+	_c.mutation.SetSegmentStart(v)
 	return _c
 }
 
-// SetLineID sets the "line_id" field.
-func (_c *ArrFactCreate) SetLineID(v string) *ArrFactCreate {
-	_c.mutation.SetLineID(v)
+// SetSegmentEnd sets the "segment_end" field.
+func (_c *ArrFactCreate) SetSegmentEnd(v time.Time) *ArrFactCreate {
+	_c.mutation.SetSegmentEnd(v)
 	return _c
 }
 
-// SetSegStart sets the "seg_start" field.
-func (_c *ArrFactCreate) SetSegStart(v time.Time) *ArrFactCreate {
-	_c.mutation.SetSegStart(v)
-	return _c
-}
-
-// SetSegEnd sets the "seg_end" field.
-func (_c *ArrFactCreate) SetSegEnd(v time.Time) *ArrFactCreate {
-	_c.mutation.SetSegEnd(v)
-	return _c
-}
-
-// SetNillableSegEnd sets the "seg_end" field if the given value is not nil.
-func (_c *ArrFactCreate) SetNillableSegEnd(v *time.Time) *ArrFactCreate {
+// SetNillableSegmentEnd sets the "segment_end" field if the given value is not nil.
+func (_c *ArrFactCreate) SetNillableSegmentEnd(v *time.Time) *ArrFactCreate {
 	if v != nil {
-		_c.SetSegEnd(*v)
+		_c.SetSegmentEnd(*v)
 	}
 	return _c
 }
@@ -115,22 +102,22 @@ func (_c *ArrFactCreate) SetCurrency(v string) *ArrFactCreate {
 	return _c
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (_c *ArrFactCreate) SetGrossArr(v decimal.Decimal) *ArrFactCreate {
-	_c.mutation.SetGrossArr(v)
+// SetGrossAmount sets the "gross_amount" field.
+func (_c *ArrFactCreate) SetGrossAmount(v decimal.Decimal) *ArrFactCreate {
+	_c.mutation.SetGrossAmount(v)
 	return _c
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (_c *ArrFactCreate) SetDiscountArr(v decimal.Decimal) *ArrFactCreate {
-	_c.mutation.SetDiscountArr(v)
+// SetDiscount sets the "discount" field.
+func (_c *ArrFactCreate) SetDiscount(v decimal.Decimal) *ArrFactCreate {
+	_c.mutation.SetDiscount(v)
 	return _c
 }
 
-// SetNillableDiscountArr sets the "discount_arr" field if the given value is not nil.
-func (_c *ArrFactCreate) SetNillableDiscountArr(v *decimal.Decimal) *ArrFactCreate {
+// SetNillableDiscount sets the "discount" field if the given value is not nil.
+func (_c *ArrFactCreate) SetNillableDiscount(v *decimal.Decimal) *ArrFactCreate {
 	if v != nil {
-		_c.SetDiscountArr(*v)
+		_c.SetDiscount(*v)
 	}
 	return _c
 }
@@ -176,9 +163,13 @@ func (_c *ArrFactCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *ArrFactCreate) defaults() {
-	if _, ok := _c.mutation.DiscountArr(); !ok {
-		v := arrfact.DefaultDiscountArr
-		_c.mutation.SetDiscountArr(v)
+	if _, ok := _c.mutation.ProductID(); !ok {
+		v := arrfact.DefaultProductID
+		_c.mutation.SetProductID(v)
+	}
+	if _, ok := _c.mutation.Discount(); !ok {
+		v := arrfact.DefaultDiscount
+		_c.mutation.SetDiscount(v)
 	}
 }
 
@@ -216,33 +207,20 @@ func (_c *ArrFactCreate) check() error {
 			return &ValidationError{Name: "subscription_id", err: fmt.Errorf(`ent: validator failed for field "ArrFact.subscription_id": %w`, err)}
 		}
 	}
-	if _, ok := _c.mutation.LineType(); !ok {
-		return &ValidationError{Name: "line_type", err: errors.New(`ent: missing required field "ArrFact.line_type"`)}
+	if _, ok := _c.mutation.ProductID(); !ok {
+		return &ValidationError{Name: "product_id", err: errors.New(`ent: missing required field "ArrFact.product_id"`)}
 	}
-	if v, ok := _c.mutation.LineType(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "line_type", err: fmt.Errorf(`ent: validator failed for field "ArrFact.line_type": %w`, err)}
-		}
-	}
-	if _, ok := _c.mutation.LineID(); !ok {
-		return &ValidationError{Name: "line_id", err: errors.New(`ent: missing required field "ArrFact.line_id"`)}
-	}
-	if v, ok := _c.mutation.LineID(); ok {
-		if err := arrfact.LineIDValidator(v); err != nil {
-			return &ValidationError{Name: "line_id", err: fmt.Errorf(`ent: validator failed for field "ArrFact.line_id": %w`, err)}
-		}
-	}
-	if _, ok := _c.mutation.SegStart(); !ok {
-		return &ValidationError{Name: "seg_start", err: errors.New(`ent: missing required field "ArrFact.seg_start"`)}
+	if _, ok := _c.mutation.SegmentStart(); !ok {
+		return &ValidationError{Name: "segment_start", err: errors.New(`ent: missing required field "ArrFact.segment_start"`)}
 	}
 	if _, ok := _c.mutation.Currency(); !ok {
 		return &ValidationError{Name: "currency", err: errors.New(`ent: missing required field "ArrFact.currency"`)}
 	}
-	if _, ok := _c.mutation.GrossArr(); !ok {
-		return &ValidationError{Name: "gross_arr", err: errors.New(`ent: missing required field "ArrFact.gross_arr"`)}
+	if _, ok := _c.mutation.GrossAmount(); !ok {
+		return &ValidationError{Name: "gross_amount", err: errors.New(`ent: missing required field "ArrFact.gross_amount"`)}
 	}
-	if _, ok := _c.mutation.DiscountArr(); !ok {
-		return &ValidationError{Name: "discount_arr", err: errors.New(`ent: missing required field "ArrFact.discount_arr"`)}
+	if _, ok := _c.mutation.Discount(); !ok {
+		return &ValidationError{Name: "discount", err: errors.New(`ent: missing required field "ArrFact.discount"`)}
 	}
 	return nil
 }
@@ -302,35 +280,27 @@ func (_c *ArrFactCreate) createSpec() (*ArrFact, *sqlgraph.CreateSpec) {
 	}
 	if value, ok := _c.mutation.ProductID(); ok {
 		_spec.SetField(arrfact.FieldProductID, field.TypeString, value)
-		_node.ProductID = &value
+		_node.ProductID = value
 	}
-	if value, ok := _c.mutation.LineType(); ok {
-		_spec.SetField(arrfact.FieldLineType, field.TypeString, value)
-		_node.LineType = value
+	if value, ok := _c.mutation.SegmentStart(); ok {
+		_spec.SetField(arrfact.FieldSegmentStart, field.TypeTime, value)
+		_node.SegmentStart = value
 	}
-	if value, ok := _c.mutation.LineID(); ok {
-		_spec.SetField(arrfact.FieldLineID, field.TypeString, value)
-		_node.LineID = value
-	}
-	if value, ok := _c.mutation.SegStart(); ok {
-		_spec.SetField(arrfact.FieldSegStart, field.TypeTime, value)
-		_node.SegStart = value
-	}
-	if value, ok := _c.mutation.SegEnd(); ok {
-		_spec.SetField(arrfact.FieldSegEnd, field.TypeTime, value)
-		_node.SegEnd = &value
+	if value, ok := _c.mutation.SegmentEnd(); ok {
+		_spec.SetField(arrfact.FieldSegmentEnd, field.TypeTime, value)
+		_node.SegmentEnd = &value
 	}
 	if value, ok := _c.mutation.Currency(); ok {
 		_spec.SetField(arrfact.FieldCurrency, field.TypeString, value)
 		_node.Currency = value
 	}
-	if value, ok := _c.mutation.GrossArr(); ok {
-		_spec.SetField(arrfact.FieldGrossArr, field.TypeOther, value)
-		_node.GrossArr = value
+	if value, ok := _c.mutation.GrossAmount(); ok {
+		_spec.SetField(arrfact.FieldGrossAmount, field.TypeOther, value)
+		_node.GrossAmount = value
 	}
-	if value, ok := _c.mutation.DiscountArr(); ok {
-		_spec.SetField(arrfact.FieldDiscountArr, field.TypeOther, value)
-		_node.DiscountArr = value
+	if value, ok := _c.mutation.Discount(); ok {
+		_spec.SetField(arrfact.FieldDiscount, field.TypeOther, value)
+		_node.Discount = value
 	}
 	return _node, _spec
 }
@@ -414,63 +384,33 @@ func (u *ArrFactUpsert) UpdateProductID() *ArrFactUpsert {
 	return u
 }
 
-// ClearProductID clears the value of the "product_id" field.
-func (u *ArrFactUpsert) ClearProductID() *ArrFactUpsert {
-	u.SetNull(arrfact.FieldProductID)
+// SetSegmentStart sets the "segment_start" field.
+func (u *ArrFactUpsert) SetSegmentStart(v time.Time) *ArrFactUpsert {
+	u.Set(arrfact.FieldSegmentStart, v)
 	return u
 }
 
-// SetLineType sets the "line_type" field.
-func (u *ArrFactUpsert) SetLineType(v types.ARRLineType) *ArrFactUpsert {
-	u.Set(arrfact.FieldLineType, v)
+// UpdateSegmentStart sets the "segment_start" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateSegmentStart() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldSegmentStart)
 	return u
 }
 
-// UpdateLineType sets the "line_type" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateLineType() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldLineType)
+// SetSegmentEnd sets the "segment_end" field.
+func (u *ArrFactUpsert) SetSegmentEnd(v time.Time) *ArrFactUpsert {
+	u.Set(arrfact.FieldSegmentEnd, v)
 	return u
 }
 
-// SetLineID sets the "line_id" field.
-func (u *ArrFactUpsert) SetLineID(v string) *ArrFactUpsert {
-	u.Set(arrfact.FieldLineID, v)
+// UpdateSegmentEnd sets the "segment_end" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateSegmentEnd() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldSegmentEnd)
 	return u
 }
 
-// UpdateLineID sets the "line_id" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateLineID() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldLineID)
-	return u
-}
-
-// SetSegStart sets the "seg_start" field.
-func (u *ArrFactUpsert) SetSegStart(v time.Time) *ArrFactUpsert {
-	u.Set(arrfact.FieldSegStart, v)
-	return u
-}
-
-// UpdateSegStart sets the "seg_start" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateSegStart() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldSegStart)
-	return u
-}
-
-// SetSegEnd sets the "seg_end" field.
-func (u *ArrFactUpsert) SetSegEnd(v time.Time) *ArrFactUpsert {
-	u.Set(arrfact.FieldSegEnd, v)
-	return u
-}
-
-// UpdateSegEnd sets the "seg_end" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateSegEnd() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldSegEnd)
-	return u
-}
-
-// ClearSegEnd clears the value of the "seg_end" field.
-func (u *ArrFactUpsert) ClearSegEnd() *ArrFactUpsert {
-	u.SetNull(arrfact.FieldSegEnd)
+// ClearSegmentEnd clears the value of the "segment_end" field.
+func (u *ArrFactUpsert) ClearSegmentEnd() *ArrFactUpsert {
+	u.SetNull(arrfact.FieldSegmentEnd)
 	return u
 }
 
@@ -486,27 +426,27 @@ func (u *ArrFactUpsert) UpdateCurrency() *ArrFactUpsert {
 	return u
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (u *ArrFactUpsert) SetGrossArr(v decimal.Decimal) *ArrFactUpsert {
-	u.Set(arrfact.FieldGrossArr, v)
+// SetGrossAmount sets the "gross_amount" field.
+func (u *ArrFactUpsert) SetGrossAmount(v decimal.Decimal) *ArrFactUpsert {
+	u.Set(arrfact.FieldGrossAmount, v)
 	return u
 }
 
-// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateGrossArr() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldGrossArr)
+// UpdateGrossAmount sets the "gross_amount" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateGrossAmount() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldGrossAmount)
 	return u
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (u *ArrFactUpsert) SetDiscountArr(v decimal.Decimal) *ArrFactUpsert {
-	u.Set(arrfact.FieldDiscountArr, v)
+// SetDiscount sets the "discount" field.
+func (u *ArrFactUpsert) SetDiscount(v decimal.Decimal) *ArrFactUpsert {
+	u.Set(arrfact.FieldDiscount, v)
 	return u
 }
 
-// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
-func (u *ArrFactUpsert) UpdateDiscountArr() *ArrFactUpsert {
-	u.SetExcluded(arrfact.FieldDiscountArr)
+// UpdateDiscount sets the "discount" field to the value that was provided on create.
+func (u *ArrFactUpsert) UpdateDiscount() *ArrFactUpsert {
+	u.SetExcluded(arrfact.FieldDiscount)
 	return u
 }
 
@@ -605,73 +545,38 @@ func (u *ArrFactUpsertOne) UpdateProductID() *ArrFactUpsertOne {
 	})
 }
 
-// ClearProductID clears the value of the "product_id" field.
-func (u *ArrFactUpsertOne) ClearProductID() *ArrFactUpsertOne {
+// SetSegmentStart sets the "segment_start" field.
+func (u *ArrFactUpsertOne) SetSegmentStart(v time.Time) *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.ClearProductID()
+		s.SetSegmentStart(v)
 	})
 }
 
-// SetLineType sets the "line_type" field.
-func (u *ArrFactUpsertOne) SetLineType(v types.ARRLineType) *ArrFactUpsertOne {
+// UpdateSegmentStart sets the "segment_start" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateSegmentStart() *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetLineType(v)
+		s.UpdateSegmentStart()
 	})
 }
 
-// UpdateLineType sets the "line_type" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateLineType() *ArrFactUpsertOne {
+// SetSegmentEnd sets the "segment_end" field.
+func (u *ArrFactUpsertOne) SetSegmentEnd(v time.Time) *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateLineType()
+		s.SetSegmentEnd(v)
 	})
 }
 
-// SetLineID sets the "line_id" field.
-func (u *ArrFactUpsertOne) SetLineID(v string) *ArrFactUpsertOne {
+// UpdateSegmentEnd sets the "segment_end" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateSegmentEnd() *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetLineID(v)
+		s.UpdateSegmentEnd()
 	})
 }
 
-// UpdateLineID sets the "line_id" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateLineID() *ArrFactUpsertOne {
+// ClearSegmentEnd clears the value of the "segment_end" field.
+func (u *ArrFactUpsertOne) ClearSegmentEnd() *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateLineID()
-	})
-}
-
-// SetSegStart sets the "seg_start" field.
-func (u *ArrFactUpsertOne) SetSegStart(v time.Time) *ArrFactUpsertOne {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.SetSegStart(v)
-	})
-}
-
-// UpdateSegStart sets the "seg_start" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateSegStart() *ArrFactUpsertOne {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateSegStart()
-	})
-}
-
-// SetSegEnd sets the "seg_end" field.
-func (u *ArrFactUpsertOne) SetSegEnd(v time.Time) *ArrFactUpsertOne {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.SetSegEnd(v)
-	})
-}
-
-// UpdateSegEnd sets the "seg_end" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateSegEnd() *ArrFactUpsertOne {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateSegEnd()
-	})
-}
-
-// ClearSegEnd clears the value of the "seg_end" field.
-func (u *ArrFactUpsertOne) ClearSegEnd() *ArrFactUpsertOne {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.ClearSegEnd()
+		s.ClearSegmentEnd()
 	})
 }
 
@@ -689,31 +594,31 @@ func (u *ArrFactUpsertOne) UpdateCurrency() *ArrFactUpsertOne {
 	})
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (u *ArrFactUpsertOne) SetGrossArr(v decimal.Decimal) *ArrFactUpsertOne {
+// SetGrossAmount sets the "gross_amount" field.
+func (u *ArrFactUpsertOne) SetGrossAmount(v decimal.Decimal) *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetGrossArr(v)
+		s.SetGrossAmount(v)
 	})
 }
 
-// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateGrossArr() *ArrFactUpsertOne {
+// UpdateGrossAmount sets the "gross_amount" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateGrossAmount() *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateGrossArr()
+		s.UpdateGrossAmount()
 	})
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (u *ArrFactUpsertOne) SetDiscountArr(v decimal.Decimal) *ArrFactUpsertOne {
+// SetDiscount sets the "discount" field.
+func (u *ArrFactUpsertOne) SetDiscount(v decimal.Decimal) *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetDiscountArr(v)
+		s.SetDiscount(v)
 	})
 }
 
-// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
-func (u *ArrFactUpsertOne) UpdateDiscountArr() *ArrFactUpsertOne {
+// UpdateDiscount sets the "discount" field to the value that was provided on create.
+func (u *ArrFactUpsertOne) UpdateDiscount() *ArrFactUpsertOne {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateDiscountArr()
+		s.UpdateDiscount()
 	})
 }
 
@@ -979,73 +884,38 @@ func (u *ArrFactUpsertBulk) UpdateProductID() *ArrFactUpsertBulk {
 	})
 }
 
-// ClearProductID clears the value of the "product_id" field.
-func (u *ArrFactUpsertBulk) ClearProductID() *ArrFactUpsertBulk {
+// SetSegmentStart sets the "segment_start" field.
+func (u *ArrFactUpsertBulk) SetSegmentStart(v time.Time) *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.ClearProductID()
+		s.SetSegmentStart(v)
 	})
 }
 
-// SetLineType sets the "line_type" field.
-func (u *ArrFactUpsertBulk) SetLineType(v types.ARRLineType) *ArrFactUpsertBulk {
+// UpdateSegmentStart sets the "segment_start" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateSegmentStart() *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetLineType(v)
+		s.UpdateSegmentStart()
 	})
 }
 
-// UpdateLineType sets the "line_type" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateLineType() *ArrFactUpsertBulk {
+// SetSegmentEnd sets the "segment_end" field.
+func (u *ArrFactUpsertBulk) SetSegmentEnd(v time.Time) *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateLineType()
+		s.SetSegmentEnd(v)
 	})
 }
 
-// SetLineID sets the "line_id" field.
-func (u *ArrFactUpsertBulk) SetLineID(v string) *ArrFactUpsertBulk {
+// UpdateSegmentEnd sets the "segment_end" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateSegmentEnd() *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetLineID(v)
+		s.UpdateSegmentEnd()
 	})
 }
 
-// UpdateLineID sets the "line_id" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateLineID() *ArrFactUpsertBulk {
+// ClearSegmentEnd clears the value of the "segment_end" field.
+func (u *ArrFactUpsertBulk) ClearSegmentEnd() *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateLineID()
-	})
-}
-
-// SetSegStart sets the "seg_start" field.
-func (u *ArrFactUpsertBulk) SetSegStart(v time.Time) *ArrFactUpsertBulk {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.SetSegStart(v)
-	})
-}
-
-// UpdateSegStart sets the "seg_start" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateSegStart() *ArrFactUpsertBulk {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateSegStart()
-	})
-}
-
-// SetSegEnd sets the "seg_end" field.
-func (u *ArrFactUpsertBulk) SetSegEnd(v time.Time) *ArrFactUpsertBulk {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.SetSegEnd(v)
-	})
-}
-
-// UpdateSegEnd sets the "seg_end" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateSegEnd() *ArrFactUpsertBulk {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateSegEnd()
-	})
-}
-
-// ClearSegEnd clears the value of the "seg_end" field.
-func (u *ArrFactUpsertBulk) ClearSegEnd() *ArrFactUpsertBulk {
-	return u.Update(func(s *ArrFactUpsert) {
-		s.ClearSegEnd()
+		s.ClearSegmentEnd()
 	})
 }
 
@@ -1063,31 +933,31 @@ func (u *ArrFactUpsertBulk) UpdateCurrency() *ArrFactUpsertBulk {
 	})
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (u *ArrFactUpsertBulk) SetGrossArr(v decimal.Decimal) *ArrFactUpsertBulk {
+// SetGrossAmount sets the "gross_amount" field.
+func (u *ArrFactUpsertBulk) SetGrossAmount(v decimal.Decimal) *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetGrossArr(v)
+		s.SetGrossAmount(v)
 	})
 }
 
-// UpdateGrossArr sets the "gross_arr" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateGrossArr() *ArrFactUpsertBulk {
+// UpdateGrossAmount sets the "gross_amount" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateGrossAmount() *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateGrossArr()
+		s.UpdateGrossAmount()
 	})
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (u *ArrFactUpsertBulk) SetDiscountArr(v decimal.Decimal) *ArrFactUpsertBulk {
+// SetDiscount sets the "discount" field.
+func (u *ArrFactUpsertBulk) SetDiscount(v decimal.Decimal) *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.SetDiscountArr(v)
+		s.SetDiscount(v)
 	})
 }
 
-// UpdateDiscountArr sets the "discount_arr" field to the value that was provided on create.
-func (u *ArrFactUpsertBulk) UpdateDiscountArr() *ArrFactUpsertBulk {
+// UpdateDiscount sets the "discount" field to the value that was provided on create.
+func (u *ArrFactUpsertBulk) UpdateDiscount() *ArrFactUpsertBulk {
 	return u.Update(func(s *ArrFactUpsert) {
-		s.UpdateDiscountArr()
+		s.UpdateDiscount()
 	})
 }
 

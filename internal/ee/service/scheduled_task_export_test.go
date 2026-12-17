@@ -201,6 +201,7 @@ type exportSchedulerFake struct {
 	deleteErr error
 	startErr  error
 	calls     []string
+	runs      []exportschedule.Run
 }
 
 func (f *exportSchedulerFake) Create(context.Context, *scheduledtask.ScheduledTask) error {
@@ -230,6 +231,7 @@ func (f *exportSchedulerFake) Delete(context.Context, *scheduledtask.ScheduledTa
 
 func (f *exportSchedulerFake) StartRun(_ context.Context, _ *scheduledtask.ScheduledTask, run exportschedule.Run) (string, error) {
 	f.calls = append(f.calls, "start")
+	f.runs = append(f.runs, run)
 	return run.WorkflowID, f.startErr
 }
 
@@ -668,7 +670,7 @@ func TestRun_RejectsArchivedOrDeletedBeforePausedCheck(t *testing.T) {
 	}
 }
 
-func TestRun_OldRowUnchanged(t *testing.T) {
+func TestRun_OldRowOmitsWindow(t *testing.T) {
 	tc := &exportTemporalFake{}
 	repo := &exportRepoFake{task: scheduledRow(nil)}
 	s := newExportService(repo, tc)
@@ -676,8 +678,8 @@ func TestRun_OldRowUnchanged(t *testing.T) {
 	_, err := s.TriggerForceRun(exportCtx(), "st_1", dto.TriggerForceRunRequest{})
 	require.NoError(t, err)
 	input := tc.args[0].(exportWorkflows.ExecuteExportWorkflowInput)
-	require.NotNil(t, input.CustomStartTime)
-	require.NotNil(t, input.CustomEndTime)
+	require.Nil(t, input.CustomStartTime)
+	require.Nil(t, input.CustomEndTime)
 }
 
 func intervalRow(interval types.ScheduledTaskInterval) *scheduledtask.ScheduledTask {
@@ -1268,7 +1270,7 @@ func TestTriggerForceRun_Responses(t *testing.T) {
 		{name: "paused scheduled row", row: disabledRow(types.ScheduledTaskIntervalDaily, kolkata()), wantErr: ierr.IsValidation},
 		{name: "disabled manual row runs", row: disabledRow(types.ScheduledTaskIntervalManual, nil), wantMode: "force run"},
 		{name: "retired interval row", row: intervalRow("15MIN"), wantErr: ierr.IsValidation},
-		{name: "legacy row computes window", row: scheduledRow(nil), wantMode: "force run", wantWindow: true},
+		{name: "legacy row has no window", row: scheduledRow(nil), wantMode: "force run"},
 		{name: "scheduled row has no window", row: scheduledRow(kolkata()), wantMode: "force run"},
 		{
 			name: "custom window", row: scheduledRow(kolkata()),
@@ -1295,9 +1297,13 @@ func TestTriggerForceRun_Responses(t *testing.T) {
 			require.Equal(t, tt.wantMode, resp.Mode)
 			require.NotEmpty(t, resp.WorkflowID)
 			require.Equal(t, tt.wantWindow, resp.StartTime != nil && resp.EndTime != nil)
+			require.Len(t, sched.runs, 1)
+			require.Equal(t, tt.wantWindow, sched.runs[0].Start != nil && sched.runs[0].End != nil)
 			if tt.req.StartTime != nil {
 				require.True(t, resp.StartTime.Equal(start))
 				require.True(t, resp.EndTime.Equal(end))
+				require.True(t, sched.runs[0].Start.Equal(start))
+				require.True(t, sched.runs[0].End.Equal(end))
 			}
 		})
 	}

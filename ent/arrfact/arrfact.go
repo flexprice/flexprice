@@ -24,20 +24,16 @@ const (
 	FieldPlanID = "plan_id"
 	// FieldProductID holds the string denoting the product_id field in the database.
 	FieldProductID = "product_id"
-	// FieldLineType holds the string denoting the line_type field in the database.
-	FieldLineType = "line_type"
-	// FieldLineID holds the string denoting the line_id field in the database.
-	FieldLineID = "line_id"
-	// FieldSegStart holds the string denoting the seg_start field in the database.
-	FieldSegStart = "seg_start"
-	// FieldSegEnd holds the string denoting the seg_end field in the database.
-	FieldSegEnd = "seg_end"
+	// FieldSegmentStart holds the string denoting the segment_start field in the database.
+	FieldSegmentStart = "segment_start"
+	// FieldSegmentEnd holds the string denoting the segment_end field in the database.
+	FieldSegmentEnd = "segment_end"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
-	// FieldGrossArr holds the string denoting the gross_arr field in the database.
-	FieldGrossArr = "gross_arr"
-	// FieldDiscountArr holds the string denoting the discount_arr field in the database.
-	FieldDiscountArr = "discount_arr"
+	// FieldGrossAmount holds the string denoting the gross_amount field in the database.
+	FieldGrossAmount = "gross_amount"
+	// FieldDiscount holds the string denoting the discount field in the database.
+	FieldDiscount = "discount"
 	// Table holds the table name of the arrfact in the database.
 	Table = "arr_facts"
 )
@@ -51,13 +47,11 @@ var Columns = []string{
 	FieldSubscriptionID,
 	FieldPlanID,
 	FieldProductID,
-	FieldLineType,
-	FieldLineID,
-	FieldSegStart,
-	FieldSegEnd,
+	FieldSegmentStart,
+	FieldSegmentEnd,
 	FieldCurrency,
-	FieldGrossArr,
-	FieldDiscountArr,
+	FieldGrossAmount,
+	FieldDiscount,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -79,10 +73,10 @@ var (
 	CustomerIDValidator func(string) error
 	// SubscriptionIDValidator is a validator for the "subscription_id" field. It is called by the builders before save.
 	SubscriptionIDValidator func(string) error
-	// LineIDValidator is a validator for the "line_id" field. It is called by the builders before save.
-	LineIDValidator func(string) error
-	// DefaultDiscountArr holds the default value on creation for the "discount_arr" field.
-	DefaultDiscountArr decimal.Decimal
+	// DefaultProductID holds the default value on creation for the "product_id" field.
+	DefaultProductID string
+	// DefaultDiscount holds the default value on creation for the "discount" field.
+	DefaultDiscount decimal.Decimal
 )
 
 // OrderOption defines the ordering options for the ArrFact queries.
@@ -123,24 +117,14 @@ func ByProductID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProductID, opts...).ToFunc()
 }
 
-// ByLineType orders the results by the line_type field.
-func ByLineType(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLineType, opts...).ToFunc()
+// BySegmentStart orders the results by the segment_start field.
+func BySegmentStart(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSegmentStart, opts...).ToFunc()
 }
 
-// ByLineID orders the results by the line_id field.
-func ByLineID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldLineID, opts...).ToFunc()
-}
-
-// BySegStart orders the results by the seg_start field.
-func BySegStart(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSegStart, opts...).ToFunc()
-}
-
-// BySegEnd orders the results by the seg_end field.
-func BySegEnd(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSegEnd, opts...).ToFunc()
+// BySegmentEnd orders the results by the segment_end field.
+func BySegmentEnd(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSegmentEnd, opts...).ToFunc()
 }
 
 // ByCurrency orders the results by the currency field.
@@ -148,12 +132,12 @@ func ByCurrency(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrency, opts...).ToFunc()
 }
 
-// ByGrossArr orders the results by the gross_arr field.
-func ByGrossArr(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldGrossArr, opts...).ToFunc()
+// ByGrossAmount orders the results by the gross_amount field.
+func ByGrossAmount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldGrossAmount, opts...).ToFunc()
 }
 
-// ByDiscountArr orders the results by the discount_arr field.
-func ByDiscountArr(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldDiscountArr, opts...).ToFunc()
+// ByDiscount orders the results by the discount field.
+func ByDiscount(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDiscount, opts...).ToFunc()
 }

@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
@@ -18,14 +17,12 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 	assert.Empty(t, nilFact.CustomerID())
 	assert.Empty(t, nilFact.SubscriptionID())
 	assert.Nil(t, nilFact.PlanID())
-	assert.Nil(t, nilFact.ProductID())
-	assert.Empty(t, nilFact.LineType())
-	assert.Empty(t, nilFact.LineID())
-	assert.True(t, nilFact.SegStart().IsZero())
-	assert.Nil(t, nilFact.SegEnd())
+	assert.Empty(t, nilFact.ProductID())
+	assert.True(t, nilFact.SegmentStart().IsZero())
+	assert.Nil(t, nilFact.SegmentEnd())
 	assert.Empty(t, nilFact.Currency())
-	assert.True(t, nilFact.GrossARR().Equal(decimal.Zero))
-	assert.True(t, nilFact.DiscountARR().Equal(decimal.Zero))
+	assert.True(t, nilFact.GrossAmount().Equal(decimal.Zero))
+	assert.True(t, nilFact.Discount().Equal(decimal.Zero))
 
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
@@ -36,19 +33,17 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 		WithCustomerID("c1").
 		WithSubscriptionID("sub_1").
 		WithPlanID(lo.ToPtr("plan_1")).
-		WithProductID(lo.ToPtr("prod_1")).
-		WithLineType(types.ARRLineTypeSubscriptionLineItem).
-		WithLineID("sli_1").
-		WithSegStart(start).
-		WithSegEnd(&end).
+		WithProductID("prod_1").
+		WithSegmentStart(start).
+		WithSegmentEnd(&end).
 		WithCurrency("USD").
-		WithGrossARR(decimal.NewFromInt(1200)).
-		WithDiscountARR(decimal.NewFromInt(200)).
+		WithGrossAmount(decimal.NewFromInt(1200)).
+		WithDiscount(decimal.NewFromInt(200)).
 		Build()
 
 	copyFact := NewBuilder(orig).
-		WithGrossARR(decimal.NewFromInt(2400)).
-		WithSegEnd(nil).
+		WithGrossAmount(decimal.NewFromInt(2400)).
+		WithSegmentEnd(nil).
 		Build()
 
 	assert.Equal(t, "arr_1", copyFact.ID())
@@ -57,17 +52,15 @@ func TestARRFact_BuilderAndNilSafety(t *testing.T) {
 	assert.Equal(t, "c1", copyFact.CustomerID())
 	assert.Equal(t, "sub_1", copyFact.SubscriptionID())
 	assert.Equal(t, "plan_1", lo.FromPtr(copyFact.PlanID()))
-	assert.Equal(t, "prod_1", lo.FromPtr(copyFact.ProductID()))
-	assert.Equal(t, types.ARRLineTypeSubscriptionLineItem, copyFact.LineType())
-	assert.Equal(t, "sli_1", copyFact.LineID())
-	assert.Equal(t, start, copyFact.SegStart())
-	assert.Nil(t, copyFact.SegEnd())
+	assert.Equal(t, "prod_1", copyFact.ProductID())
+	assert.Equal(t, start, copyFact.SegmentStart())
+	assert.Nil(t, copyFact.SegmentEnd())
 	assert.Equal(t, "USD", copyFact.Currency())
-	assert.True(t, copyFact.GrossARR().Equal(decimal.NewFromInt(2400)))
-	assert.True(t, copyFact.DiscountARR().Equal(decimal.NewFromInt(200)))
+	assert.True(t, copyFact.GrossAmount().Equal(decimal.NewFromInt(2400)))
+	assert.True(t, copyFact.Discount().Equal(decimal.NewFromInt(200)))
 
-	assert.True(t, orig.GrossARR().Equal(decimal.NewFromInt(1200)))
-	assert.NotNil(t, orig.SegEnd())
+	assert.True(t, orig.GrossAmount().Equal(decimal.NewFromInt(1200)))
+	assert.NotNil(t, orig.SegmentEnd())
 }
 
 func TestARRFact_SameRate(t *testing.T) {
@@ -78,14 +71,12 @@ func TestARRFact_SameRate(t *testing.T) {
 	base := NewBuilder(nil).
 		WithID("arr_1").
 		WithPlanID(lo.ToPtr("plan_1")).
-		WithProductID(lo.ToPtr("prod_1")).
-		WithLineType(types.ARRLineTypeSubscriptionLineItem).
-		WithLineID("sli_1").
-		WithSegStart(start).
-		WithSegEnd(&end1).
+		WithProductID("prod_1").
+		WithSegmentStart(start).
+		WithSegmentEnd(&end1).
 		WithCurrency("USD").
-		WithGrossARR(decimal.NewFromInt(1200)).
-		WithDiscountARR(decimal.NewFromInt(100)).
+		WithGrossAmount(decimal.NewFromInt(1200)).
+		WithDiscount(decimal.NewFromInt(100)).
 		Build()
 
 	tests := []struct {
@@ -117,39 +108,39 @@ func TestARRFact_SameRate(t *testing.T) {
 			a:    base,
 			b: NewBuilder(base).
 				WithID("arr_other").
-				WithGrossARR(decimal.RequireFromString("1200.000000000")).
-				WithDiscountARR(decimal.RequireFromString("100.00")).
+				WithGrossAmount(decimal.RequireFromString("1200.000000000")).
+				WithDiscount(decimal.RequireFromString("100.00")).
 				Build(),
 			want: true,
 		},
 		{
-			name: "both open ended with nil plan and product",
-			a:    NewBuilder(base).WithSegEnd(nil).WithPlanID(nil).WithProductID(nil).Build(),
-			b:    NewBuilder(base).WithSegEnd(nil).WithPlanID(nil).WithProductID(nil).Build(),
+			name: "both open ended with nil plan and empty product",
+			a:    NewBuilder(base).WithSegmentEnd(nil).WithPlanID(nil).WithProductID("").Build(),
+			b:    NewBuilder(base).WithSegmentEnd(nil).WithPlanID(nil).WithProductID("").Build(),
 			want: true,
 		},
 		{
-			name: "segEnd nil vs non-nil",
+			name: "segmentEnd nil vs non-nil",
 			a:    base,
-			b:    NewBuilder(base).WithSegEnd(nil).Build(),
+			b:    NewBuilder(base).WithSegmentEnd(nil).Build(),
 			want: false,
 		},
 		{
-			name: "segEnd differs",
+			name: "segmentEnd differs",
 			a:    base,
-			b:    NewBuilder(base).WithSegEnd(&end2).Build(),
+			b:    NewBuilder(base).WithSegmentEnd(&end2).Build(),
 			want: false,
 		},
 		{
-			name: "grossARR differs",
+			name: "grossAmount differs",
 			a:    base,
-			b:    NewBuilder(base).WithGrossARR(decimal.NewFromInt(1500)).Build(),
+			b:    NewBuilder(base).WithGrossAmount(decimal.NewFromInt(1500)).Build(),
 			want: false,
 		},
 		{
-			name: "discountARR differs",
+			name: "discount differs",
 			a:    base,
-			b:    NewBuilder(base).WithDiscountARR(decimal.Zero).Build(),
+			b:    NewBuilder(base).WithDiscount(decimal.Zero).Build(),
 			want: false,
 		},
 		{
@@ -165,21 +156,15 @@ func TestARRFact_SameRate(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "productID nil vs non-nil",
+			name: "productID empty vs non-empty",
 			a:    base,
-			b:    NewBuilder(base).WithProductID(nil).Build(),
+			b:    NewBuilder(base).WithProductID("").Build(),
 			want: false,
 		},
 		{
 			name: "productID differs",
 			a:    base,
-			b:    NewBuilder(base).WithProductID(lo.ToPtr("prod_2")).Build(),
-			want: false,
-		},
-		{
-			name: "lineType differs",
-			a:    base,
-			b:    NewBuilder(base).WithLineType(types.ARRLineTypeCommitment).Build(),
+			b:    NewBuilder(base).WithProductID("prod_2").Build(),
 			want: false,
 		},
 		{

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	arrFactColumnCount    = 14
+	arrFactColumnCount    = 12
 	maxUpsertRowsPerChunk = 65535 / arrFactColumnCount
 	maxDeleteIDsPerChunk  = 10000
 )
@@ -48,7 +48,7 @@ func (r *repository) ListBySubscription(ctx context.Context, subscriptionID stri
 			entArrFact.EnvironmentID(environmentID),
 			entArrFact.SubscriptionID(subscriptionID),
 		).
-		Order(ent.Asc(entArrFact.FieldLineID), ent.Asc(entArrFact.FieldSegStart)).
+		Order(ent.Asc(entArrFact.FieldProductID), ent.Asc(entArrFact.FieldSegmentStart)).
 		All(ctx)
 	if err != nil {
 		entRepo.SetSpanError(span, err)
@@ -95,32 +95,29 @@ func (r *repository) ApplyDiff(ctx context.Context, upserts []*domainARRFact.ARR
 				SetCustomerID(f.CustomerID()).
 				SetSubscriptionID(f.SubscriptionID()).
 				SetNillablePlanID(f.PlanID()).
-				SetNillableProductID(f.ProductID()).
-				SetLineType(f.LineType()).
-				SetLineID(f.LineID()).
-				SetSegStart(f.SegStart()).
-				SetNillableSegEnd(f.SegEnd()).
+				SetProductID(f.ProductID()).
+				SetSegmentStart(f.SegmentStart()).
+				SetNillableSegmentEnd(f.SegmentEnd()).
 				SetCurrency(f.Currency()).
-				SetGrossArr(f.GrossARR()).
-				SetDiscountArr(f.DiscountARR()))
+				SetGrossAmount(f.GrossAmount()).
+				SetDiscount(f.Discount()))
 		}
 
-		// Explicit Update* so nullable columns (seg_end, plan_id, product_id) reset to NULL via EXCLUDED when omitted.
+		// Explicit Update* so nullable columns (segment_end, plan_id) reset to NULL via EXCLUDED when omitted.
 		err := writer.ArrFact.CreateBulk(bulk...).
 			OnConflictColumns(
 				entArrFact.FieldTenantID,
 				entArrFact.FieldEnvironmentID,
-				entArrFact.FieldLineID,
-				entArrFact.FieldSegStart,
+				entArrFact.FieldSubscriptionID,
+				entArrFact.FieldProductID,
+				entArrFact.FieldSegmentStart,
 			).
 			Update(func(u *ent.ArrFactUpsert) {
 				u.UpdatePlanID().
-					UpdateProductID().
-					UpdateLineType().
-					UpdateSegEnd().
+					UpdateSegmentEnd().
 					UpdateCurrency().
-					UpdateGrossArr().
-					UpdateDiscountArr()
+					UpdateGrossAmount().
+					UpdateDiscount()
 			}).
 			Exec(ctx)
 		if err != nil {

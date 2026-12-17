@@ -865,6 +865,66 @@ func (s *InMemoryMeterUsageStore) GetUsageByCustomerAndMeter(_ context.Context, 
 	return totals, nil
 }
 
+func (s *InMemoryMeterUsageStore) GetUsageByRanges(_ context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterRangeTotal, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	byMeterRange := make(map[string]*events.MeterRangeTotal)
+	seen := make(map[string]struct{})
+	for _, r := range s.records {
+		if !matchRecord(r, &events.MeterUsageQueryParams{TenantID: params.TenantID, EnvironmentID: params.EnvironmentID,
+			ExternalCustomerID: params.ExternalCustomerID, MeterIDs: params.MeterIDs}) {
+			continue
+		}
+		// ClickHouse compares the whole-second timestamp column with whole-second bounds.
+		at := r.Timestamp.Truncate(time.Second)
+		rangeIndex := -1
+		for i, tr := range params.TimeRanges {
+			if !at.Before(tr.Start.Truncate(time.Second)) && at.Before(tr.End.Truncate(time.Second)) {
+				rangeIndex = i
+				break
+			}
+		}
+		if rangeIndex < 0 {
+			continue
+		}
+		key := fmt.Sprintf("%s|%d", r.MeterID, rangeIndex)
+		// An id is counted once per group, as ClickHouse does.
+		if _, dup := seen[key+"|"+r.ID]; dup {
+			continue
+		}
+		seen[key+"|"+r.ID] = struct{}{}
+		t, ok := byMeterRange[key]
+		switch {
+		case !ok:
+			t = &events.MeterRangeTotal{MeterID: r.MeterID, Range: rangeIndex, Quantity: r.QtyTotal}
+			if params.AggregationType == types.AggregationCount {
+				t.Quantity = decimal.NewFromInt(1)
+			}
+			byMeterRange[key] = t
+		case params.AggregationType == types.AggregationCount:
+			t.Quantity = t.Quantity.Add(decimal.NewFromInt(1))
+		case params.AggregationType == types.AggregationMax:
+			if r.QtyTotal.GreaterThan(t.Quantity) {
+				t.Quantity = r.QtyTotal
+			}
+		default:
+			t.Quantity = t.Quantity.Add(r.QtyTotal)
+		}
+	}
+	totals := make([]*events.MeterRangeTotal, 0, len(byMeterRange))
+	for _, t := range byMeterRange {
+		totals = append(totals, t)
+	}
+	sort.Slice(totals, func(i, j int) bool {
+		if totals[i].MeterID != totals[j].MeterID {
+			return totals[i].MeterID < totals[j].MeterID
+		}
+		return totals[i].Range < totals[j].Range
+	})
+	return totals, nil
+}
+
 func (s *InMemoryMeterUsageStore) GetDistinctMeterIDs(_ context.Context, params *events.MeterUsageQueryParams) ([]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

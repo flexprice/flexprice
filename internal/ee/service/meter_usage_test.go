@@ -8333,3 +8333,18 @@ func (s *MeterUsageServiceSuite) TestCommitments_ExpandedRequestsCarryTheTotalWi
 	s.Require().NotNil(resp.TotalCostWithInstalments)
 	s.True(resp.TotalCostWithInstalments.Equal(resp.TotalCost), "with instalments %s, cost %s", resp.TotalCostWithInstalments, resp.TotalCost)
 }
+
+func (s *MeterUsageServiceSuite) TestLogsReportingUnit() {
+	unit := testutil.NewReportingUnit("GB", "GB", "1000000000")
+	data := &AnalyticsData{
+		Features:  map[string]*feature.Feature{"logs": {ID: "logs", ReportingUnit: unit}},
+		Analytics: []*events.DetailedUsageAnalytic{{FeatureID: "logs", TotalUsage: decimal.NewFromInt(25000000000), TotalCost: decimal.NewFromInt(50)}},
+	}
+	response := s.svc.(*meterUsageService).toUsageAnalyticsResponseDTO(s.GetContext(), data, nil, &events.MeterUsageDetailedAnalyticsParams{}, nil, nil)
+	s.Require().Len(response.Items, 1)
+	item := response.Items[0]
+	s.Equal("25", item.TotalUsageDisplay)
+	s.Equal(unit, item.ReportingUnit)
+	s.Equal("25000000000", item.TotalUsage.String())
+	s.Equal("50", item.TotalCost.String())
+}

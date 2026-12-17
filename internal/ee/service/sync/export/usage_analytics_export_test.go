@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/group"
@@ -17,11 +18,13 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 )
 
 // inMemoryUsageAnalyticsGetter is a test double for UsageAnalyticsGetter.
 type inMemoryUsageAnalyticsGetter struct {
 	responses map[string]*dto.GetUsageAnalyticsResponse
+	failures  map[string]error
 	requests  []*dto.GetUsageAnalyticsRequest
 }
 
@@ -35,6 +38,9 @@ func (m *inMemoryUsageAnalyticsGetter) set(externalCustomerID string, resp *dto.
 
 func (m *inMemoryUsageAnalyticsGetter) GetDetailedUsageAnalytics(_ context.Context, req *dto.GetUsageAnalyticsRequest) (*dto.GetUsageAnalyticsResponse, error) {
 	m.requests = append(m.requests, req)
+	if err := m.failures[req.CustomerID]; err != nil {
+		return nil, err
+	}
 	if resp, ok := m.responses[req.ExternalCustomerID]; ok {
 		return resp, nil
 	}
@@ -46,6 +52,7 @@ type usageAnalyticsTestEnv struct {
 	exporter        *UsageAnalyticsExporter
 	customerStore   *testutil.InMemoryCustomerStore
 	eventRepo       *testutil.InMemoryEventStore
+	commitmentStore *testutil.InMemoryCommitmentStore
 	lineItemStore   *testutil.InMemorySubscriptionLineItemStore
 	analyticsGetter *inMemoryUsageAnalyticsGetter
 	req             *dto.ExportRequest
@@ -72,7 +79,8 @@ func newUsageAnalyticsTestEnv(t *testing.T) *usageAnalyticsTestEnv {
 	analyticsGetter := newInMemoryUsageAnalyticsGetter()
 	log := logger.NewNoopLogger()
 
-	exporter := NewUsageAnalyticsExporter(customerStore, eventRepo, lineItemStore, analyticsGetter, log)
+	commitmentStore := testutil.NewInMemoryCommitmentStore()
+	exporter := NewUsageAnalyticsExporter(customerStore, eventRepo, lineItemStore, commitmentStore, analyticsGetter, log)
 
 	now := time.Now().UTC()
 	req := &dto.ExportRequest{
@@ -89,6 +97,7 @@ func newUsageAnalyticsTestEnv(t *testing.T) *usageAnalyticsTestEnv {
 		customerStore:   customerStore,
 		eventRepo:       eventRepo,
 		lineItemStore:   lineItemStore,
+		commitmentStore: commitmentStore,
 		analyticsGetter: analyticsGetter,
 		req:             req,
 		ctx:             ctx,
@@ -159,6 +168,29 @@ func (e *usageAnalyticsTestEnv) addCommitmentTrueUpLineItem(t *testing.T, custom
 	}
 }
 
+func (e *usageAnalyticsTestEnv) addPerPeriodCommitment(t *testing.T, customerID string) {
+	t.Helper()
+	method := types.CommitmentCollectionPerPeriod
+	e.addCommitment(t, &commitment.Commitment{
+		ID:               "cmt-" + customerID,
+		CustomerID:       customerID,
+		SubscriptionID:   "sub-" + customerID,
+		Binding:          true,
+		CollectionMethod: &method,
+		StartDate:        e.req.StartTime,
+		CommitmentStatus: types.CommitmentStatusActive,
+	})
+}
+
+func (e *usageAnalyticsTestEnv) addCommitment(t *testing.T, c *commitment.Commitment) {
+	t.Helper()
+	c.BaseModel = types.GetDefaultBaseModel(e.ctx)
+	c.EnvironmentID = e.envID
+	if _, err := e.commitmentStore.Create(e.ctx, c); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 	staticCols := []string{
 		string(UsageAnalyticsCSVHeadersCustomerName),
@@ -218,6 +250,23 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 			wantRows:  1,
 		},
 		{
+			name: "binding per-period commitment exports a true-up without events",
+			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
+				c := env.addCustomer(t, "cust-v2", "ext-v2", "Idle", nil)
+				env.addPerPeriodCommitment(t, c.ID)
+				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{
+					{FeatureID: "gpu", TotalCost: decimal.NewFromInt(100), Currency: "USD"},
+				})
+			},
+			wantCount: 1,
+			wantRows:  1,
+			assertRow: func(t *testing.T, headers []string, rows [][]string, _ *usageAnalyticsTestEnv) {
+				if got := colVal(t, headers, rows[0], "total_cost"); got != "100" {
+					t.Errorf("true-up cost = %s, want 100", got)
+				}
+			},
+		},
+		{
 			name: "customer without events or commitment true-up produces no rows",
 			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
 				env.addCustomer(t, "cust-idle", "ext-idle", "Idle Corp", nil)
@@ -236,11 +285,12 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 			wantRows:  0,
 		},
 		{
-			name: "single customer single feature row",
+			name: "events and both commitment versions produce one customer row per feature",
 			setup: func(t *testing.T, env *usageAnalyticsTestEnv) {
 				c := env.addCustomer(t, "cust-2", "ext-2", "Acme Corp", nil)
 				env.addEvent(t, c.ExternalID, env.req.StartTime.Add(1*time.Minute))
 				env.addCommitmentTrueUpLineItem(t, c.ID)
+				env.addPerPeriodCommitment(t, c.ID)
 				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{
 					{
 						FeatureID:       "feat-1",
@@ -477,6 +527,103 @@ func TestUsageAnalyticsExporter_PrepareData(t *testing.T) {
 
 			if tc.assertRow != nil {
 				tc.assertRow(t, headers, rows, env)
+			}
+		})
+	}
+}
+
+func TestUsageAnalyticsExporter_AnalyticsFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failID   string
+		filtered bool
+		wantIDs  []string
+	}{
+		{name: "v2 timeout keeps other rows", failID: "v2", wantIDs: []string{"v1", "usage"}},
+		{name: "v1 timeout keeps other rows", failID: "v1", wantIDs: []string{"v2", "usage"}},
+		{name: "usage timeout keeps both commitments", failID: "usage", wantIDs: []string{"v1", "v2"}},
+		{name: "only selected customer times out leaving headers", failID: "v2", filtered: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newUsageAnalyticsTestEnv(t)
+			for _, id := range []string{"usage", "v1", "v2"} {
+				c := env.addCustomer(t, id, "ext-"+id, id, nil)
+				env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "api"}})
+			}
+			env.addEvent(t, "ext-usage", env.req.StartTime.Add(time.Minute))
+			env.addCommitmentTrueUpLineItem(t, "v1")
+			env.addPerPeriodCommitment(t, "v2")
+			env.analyticsGetter.failures = map[string]error{tc.failID: context.DeadlineExceeded}
+			if tc.filtered {
+				env.req.SourceConfig = &types.ExportSourceConfig{CustomerFilter: &types.CustomerFilter{CustomerIDs: []string{tc.failID}}}
+			}
+
+			data, count, err := env.exporter.PrepareData(env.ctx, env.req)
+			require.NoError(t, err)
+			require.Equal(t, len(tc.wantIDs), count)
+			header, rows := parseCSVOutput(t, data)
+			require.Contains(t, header, "customer_id")
+			var ids []string
+			for _, row := range rows {
+				ids = append(ids, colVal(t, header, row, "customer_id"))
+			}
+			require.ElementsMatch(t, tc.wantIDs, ids)
+		})
+	}
+}
+
+func TestUsageAnalyticsExporter_CommitmentWindow(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 0, 1)
+	before := start.Add(-time.Hour)
+	during := start.Add(time.Hour)
+	perPeriod := types.CommitmentCollectionPerPeriod
+	billingTerms := types.CommitmentCollectionBillingTerms
+
+	tests := []struct {
+		name       string
+		from       time.Time
+		until      *time.Time
+		terminated *time.Time
+		method     *types.CommitmentCollectionMethod
+		want       bool
+	}{
+		{name: "ended at start", from: before, until: &start, method: &perPeriod},
+		{name: "starts at end", from: end, method: &perPeriod},
+		{name: "terminated at start", from: before, terminated: &start, method: &perPeriod},
+		{name: "terminated before taking effect", from: during, terminated: &during, method: &perPeriod},
+		{name: "terminated during window", from: before, terminated: &during, method: &perPeriod, want: true},
+		{name: "nonbinding", from: before},
+		{name: "billing terms", from: before, method: &billingTerms},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newUsageAnalyticsTestEnv(t)
+			c := e.addCustomer(t, "cust-1", "ext-1", "Idle", nil)
+			status := types.CommitmentStatusActive
+			if tc.terminated != nil {
+				status = types.CommitmentStatusTerminated
+			}
+			e.addCommitment(t, &commitment.Commitment{
+				ID:               "cmt-1",
+				CustomerID:       c.ID,
+				SubscriptionID:   "sub-1",
+				Binding:          tc.method != nil,
+				CollectionMethod: tc.method,
+				StartDate:        tc.from,
+				EndDate:          tc.until,
+				TerminatedAt:     tc.terminated,
+				CommitmentStatus: status,
+			})
+
+			e.req.StartTime, e.req.EndTime = start, end
+			customers, err := e.exporter.resolveExportCustomers(e.ctx, e.req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(customers) > 0) != tc.want {
+				t.Errorf("got %d customers, want inclusion = %t", len(customers), tc.want)
 			}
 		})
 	}

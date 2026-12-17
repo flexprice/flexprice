@@ -7,7 +7,6 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/flexprice/flexprice/ent/predicate"
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
 
@@ -96,25 +95,14 @@ func ProductID(v string) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldEQ(FieldProductID, v))
 }
 
-// LineType applies equality check predicate on the "line_type" field. It's identical to LineTypeEQ.
-func LineType(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldEQ(FieldLineType, vc))
+// SegmentStart applies equality check predicate on the "segment_start" field. It's identical to SegmentStartEQ.
+func SegmentStart(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldSegmentStart, v))
 }
 
-// LineID applies equality check predicate on the "line_id" field. It's identical to LineIDEQ.
-func LineID(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldLineID, v))
-}
-
-// SegStart applies equality check predicate on the "seg_start" field. It's identical to SegStartEQ.
-func SegStart(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldSegStart, v))
-}
-
-// SegEnd applies equality check predicate on the "seg_end" field. It's identical to SegEndEQ.
-func SegEnd(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldSegEnd, v))
+// SegmentEnd applies equality check predicate on the "segment_end" field. It's identical to SegmentEndEQ.
+func SegmentEnd(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldSegmentEnd, v))
 }
 
 // Currency applies equality check predicate on the "currency" field. It's identical to CurrencyEQ.
@@ -122,14 +110,14 @@ func Currency(v string) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldEQ(FieldCurrency, v))
 }
 
-// GrossArr applies equality check predicate on the "gross_arr" field. It's identical to GrossArrEQ.
-func GrossArr(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldGrossArr, v))
+// GrossAmount applies equality check predicate on the "gross_amount" field. It's identical to GrossAmountEQ.
+func GrossAmount(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldGrossAmount, v))
 }
 
-// DiscountArr applies equality check predicate on the "discount_arr" field. It's identical to DiscountArrEQ.
-func DiscountArr(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldDiscountArr, v))
+// Discount applies equality check predicate on the "discount" field. It's identical to DiscountEQ.
+func Discount(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldDiscount, v))
 }
 
 // TenantIDEQ applies the EQ predicate on the "tenant_id" field.
@@ -522,16 +510,6 @@ func ProductIDHasSuffix(v string) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldHasSuffix(FieldProductID, v))
 }
 
-// ProductIDIsNil applies the IsNil predicate on the "product_id" field.
-func ProductIDIsNil() predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIsNull(FieldProductID))
-}
-
-// ProductIDNotNil applies the NotNil predicate on the "product_id" field.
-func ProductIDNotNil() predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotNull(FieldProductID))
-}
-
 // ProductIDEqualFold applies the EqualFold predicate on the "product_id" field.
 func ProductIDEqualFold(v string) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldEqualFold(FieldProductID, v))
@@ -542,243 +520,94 @@ func ProductIDContainsFold(v string) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldContainsFold(FieldProductID, v))
 }
 
-// LineTypeEQ applies the EQ predicate on the "line_type" field.
-func LineTypeEQ(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldEQ(FieldLineType, vc))
+// SegmentStartEQ applies the EQ predicate on the "segment_start" field.
+func SegmentStartEQ(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldSegmentStart, v))
 }
 
-// LineTypeNEQ applies the NEQ predicate on the "line_type" field.
-func LineTypeNEQ(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldNEQ(FieldLineType, vc))
+// SegmentStartNEQ applies the NEQ predicate on the "segment_start" field.
+func SegmentStartNEQ(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNEQ(FieldSegmentStart, v))
 }
 
-// LineTypeIn applies the In predicate on the "line_type" field.
-func LineTypeIn(vs ...types.ARRLineType) predicate.ArrFact {
-	v := make([]any, len(vs))
-	for i := range v {
-		v[i] = string(vs[i])
-	}
-	return predicate.ArrFact(sql.FieldIn(FieldLineType, v...))
+// SegmentStartIn applies the In predicate on the "segment_start" field.
+func SegmentStartIn(vs ...time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldIn(FieldSegmentStart, vs...))
 }
 
-// LineTypeNotIn applies the NotIn predicate on the "line_type" field.
-func LineTypeNotIn(vs ...types.ARRLineType) predicate.ArrFact {
-	v := make([]any, len(vs))
-	for i := range v {
-		v[i] = string(vs[i])
-	}
-	return predicate.ArrFact(sql.FieldNotIn(FieldLineType, v...))
+// SegmentStartNotIn applies the NotIn predicate on the "segment_start" field.
+func SegmentStartNotIn(vs ...time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNotIn(FieldSegmentStart, vs...))
 }
 
-// LineTypeGT applies the GT predicate on the "line_type" field.
-func LineTypeGT(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldGT(FieldLineType, vc))
+// SegmentStartGT applies the GT predicate on the "segment_start" field.
+func SegmentStartGT(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGT(FieldSegmentStart, v))
 }
 
-// LineTypeGTE applies the GTE predicate on the "line_type" field.
-func LineTypeGTE(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldGTE(FieldLineType, vc))
+// SegmentStartGTE applies the GTE predicate on the "segment_start" field.
+func SegmentStartGTE(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGTE(FieldSegmentStart, v))
 }
 
-// LineTypeLT applies the LT predicate on the "line_type" field.
-func LineTypeLT(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldLT(FieldLineType, vc))
+// SegmentStartLT applies the LT predicate on the "segment_start" field.
+func SegmentStartLT(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLT(FieldSegmentStart, v))
 }
 
-// LineTypeLTE applies the LTE predicate on the "line_type" field.
-func LineTypeLTE(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldLTE(FieldLineType, vc))
+// SegmentStartLTE applies the LTE predicate on the "segment_start" field.
+func SegmentStartLTE(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLTE(FieldSegmentStart, v))
 }
 
-// LineTypeContains applies the Contains predicate on the "line_type" field.
-func LineTypeContains(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldContains(FieldLineType, vc))
+// SegmentEndEQ applies the EQ predicate on the "segment_end" field.
+func SegmentEndEQ(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldSegmentEnd, v))
 }
 
-// LineTypeHasPrefix applies the HasPrefix predicate on the "line_type" field.
-func LineTypeHasPrefix(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldHasPrefix(FieldLineType, vc))
+// SegmentEndNEQ applies the NEQ predicate on the "segment_end" field.
+func SegmentEndNEQ(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNEQ(FieldSegmentEnd, v))
 }
 
-// LineTypeHasSuffix applies the HasSuffix predicate on the "line_type" field.
-func LineTypeHasSuffix(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldHasSuffix(FieldLineType, vc))
+// SegmentEndIn applies the In predicate on the "segment_end" field.
+func SegmentEndIn(vs ...time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldIn(FieldSegmentEnd, vs...))
 }
 
-// LineTypeEqualFold applies the EqualFold predicate on the "line_type" field.
-func LineTypeEqualFold(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldEqualFold(FieldLineType, vc))
+// SegmentEndNotIn applies the NotIn predicate on the "segment_end" field.
+func SegmentEndNotIn(vs ...time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNotIn(FieldSegmentEnd, vs...))
 }
 
-// LineTypeContainsFold applies the ContainsFold predicate on the "line_type" field.
-func LineTypeContainsFold(v types.ARRLineType) predicate.ArrFact {
-	vc := string(v)
-	return predicate.ArrFact(sql.FieldContainsFold(FieldLineType, vc))
+// SegmentEndGT applies the GT predicate on the "segment_end" field.
+func SegmentEndGT(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGT(FieldSegmentEnd, v))
 }
 
-// LineIDEQ applies the EQ predicate on the "line_id" field.
-func LineIDEQ(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldLineID, v))
+// SegmentEndGTE applies the GTE predicate on the "segment_end" field.
+func SegmentEndGTE(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGTE(FieldSegmentEnd, v))
 }
 
-// LineIDNEQ applies the NEQ predicate on the "line_id" field.
-func LineIDNEQ(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNEQ(FieldLineID, v))
+// SegmentEndLT applies the LT predicate on the "segment_end" field.
+func SegmentEndLT(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLT(FieldSegmentEnd, v))
 }
 
-// LineIDIn applies the In predicate on the "line_id" field.
-func LineIDIn(vs ...string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIn(FieldLineID, vs...))
+// SegmentEndLTE applies the LTE predicate on the "segment_end" field.
+func SegmentEndLTE(v time.Time) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLTE(FieldSegmentEnd, v))
 }
 
-// LineIDNotIn applies the NotIn predicate on the "line_id" field.
-func LineIDNotIn(vs ...string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotIn(FieldLineID, vs...))
+// SegmentEndIsNil applies the IsNil predicate on the "segment_end" field.
+func SegmentEndIsNil() predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldIsNull(FieldSegmentEnd))
 }
 
-// LineIDGT applies the GT predicate on the "line_id" field.
-func LineIDGT(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGT(FieldLineID, v))
-}
-
-// LineIDGTE applies the GTE predicate on the "line_id" field.
-func LineIDGTE(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGTE(FieldLineID, v))
-}
-
-// LineIDLT applies the LT predicate on the "line_id" field.
-func LineIDLT(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLT(FieldLineID, v))
-}
-
-// LineIDLTE applies the LTE predicate on the "line_id" field.
-func LineIDLTE(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLTE(FieldLineID, v))
-}
-
-// LineIDContains applies the Contains predicate on the "line_id" field.
-func LineIDContains(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldContains(FieldLineID, v))
-}
-
-// LineIDHasPrefix applies the HasPrefix predicate on the "line_id" field.
-func LineIDHasPrefix(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldHasPrefix(FieldLineID, v))
-}
-
-// LineIDHasSuffix applies the HasSuffix predicate on the "line_id" field.
-func LineIDHasSuffix(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldHasSuffix(FieldLineID, v))
-}
-
-// LineIDEqualFold applies the EqualFold predicate on the "line_id" field.
-func LineIDEqualFold(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEqualFold(FieldLineID, v))
-}
-
-// LineIDContainsFold applies the ContainsFold predicate on the "line_id" field.
-func LineIDContainsFold(v string) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldContainsFold(FieldLineID, v))
-}
-
-// SegStartEQ applies the EQ predicate on the "seg_start" field.
-func SegStartEQ(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldSegStart, v))
-}
-
-// SegStartNEQ applies the NEQ predicate on the "seg_start" field.
-func SegStartNEQ(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNEQ(FieldSegStart, v))
-}
-
-// SegStartIn applies the In predicate on the "seg_start" field.
-func SegStartIn(vs ...time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIn(FieldSegStart, vs...))
-}
-
-// SegStartNotIn applies the NotIn predicate on the "seg_start" field.
-func SegStartNotIn(vs ...time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotIn(FieldSegStart, vs...))
-}
-
-// SegStartGT applies the GT predicate on the "seg_start" field.
-func SegStartGT(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGT(FieldSegStart, v))
-}
-
-// SegStartGTE applies the GTE predicate on the "seg_start" field.
-func SegStartGTE(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGTE(FieldSegStart, v))
-}
-
-// SegStartLT applies the LT predicate on the "seg_start" field.
-func SegStartLT(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLT(FieldSegStart, v))
-}
-
-// SegStartLTE applies the LTE predicate on the "seg_start" field.
-func SegStartLTE(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLTE(FieldSegStart, v))
-}
-
-// SegEndEQ applies the EQ predicate on the "seg_end" field.
-func SegEndEQ(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldSegEnd, v))
-}
-
-// SegEndNEQ applies the NEQ predicate on the "seg_end" field.
-func SegEndNEQ(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNEQ(FieldSegEnd, v))
-}
-
-// SegEndIn applies the In predicate on the "seg_end" field.
-func SegEndIn(vs ...time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIn(FieldSegEnd, vs...))
-}
-
-// SegEndNotIn applies the NotIn predicate on the "seg_end" field.
-func SegEndNotIn(vs ...time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotIn(FieldSegEnd, vs...))
-}
-
-// SegEndGT applies the GT predicate on the "seg_end" field.
-func SegEndGT(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGT(FieldSegEnd, v))
-}
-
-// SegEndGTE applies the GTE predicate on the "seg_end" field.
-func SegEndGTE(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGTE(FieldSegEnd, v))
-}
-
-// SegEndLT applies the LT predicate on the "seg_end" field.
-func SegEndLT(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLT(FieldSegEnd, v))
-}
-
-// SegEndLTE applies the LTE predicate on the "seg_end" field.
-func SegEndLTE(v time.Time) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLTE(FieldSegEnd, v))
-}
-
-// SegEndIsNil applies the IsNil predicate on the "seg_end" field.
-func SegEndIsNil() predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIsNull(FieldSegEnd))
-}
-
-// SegEndNotNil applies the NotNil predicate on the "seg_end" field.
-func SegEndNotNil() predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotNull(FieldSegEnd))
+// SegmentEndNotNil applies the NotNil predicate on the "segment_end" field.
+func SegmentEndNotNil() predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNotNull(FieldSegmentEnd))
 }
 
 // CurrencyEQ applies the EQ predicate on the "currency" field.
@@ -846,84 +675,84 @@ func CurrencyContainsFold(v string) predicate.ArrFact {
 	return predicate.ArrFact(sql.FieldContainsFold(FieldCurrency, v))
 }
 
-// GrossArrEQ applies the EQ predicate on the "gross_arr" field.
-func GrossArrEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldGrossArr, v))
+// GrossAmountEQ applies the EQ predicate on the "gross_amount" field.
+func GrossAmountEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldGrossAmount, v))
 }
 
-// GrossArrNEQ applies the NEQ predicate on the "gross_arr" field.
-func GrossArrNEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNEQ(FieldGrossArr, v))
+// GrossAmountNEQ applies the NEQ predicate on the "gross_amount" field.
+func GrossAmountNEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNEQ(FieldGrossAmount, v))
 }
 
-// GrossArrIn applies the In predicate on the "gross_arr" field.
-func GrossArrIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIn(FieldGrossArr, vs...))
+// GrossAmountIn applies the In predicate on the "gross_amount" field.
+func GrossAmountIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldIn(FieldGrossAmount, vs...))
 }
 
-// GrossArrNotIn applies the NotIn predicate on the "gross_arr" field.
-func GrossArrNotIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotIn(FieldGrossArr, vs...))
+// GrossAmountNotIn applies the NotIn predicate on the "gross_amount" field.
+func GrossAmountNotIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNotIn(FieldGrossAmount, vs...))
 }
 
-// GrossArrGT applies the GT predicate on the "gross_arr" field.
-func GrossArrGT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGT(FieldGrossArr, v))
+// GrossAmountGT applies the GT predicate on the "gross_amount" field.
+func GrossAmountGT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGT(FieldGrossAmount, v))
 }
 
-// GrossArrGTE applies the GTE predicate on the "gross_arr" field.
-func GrossArrGTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGTE(FieldGrossArr, v))
+// GrossAmountGTE applies the GTE predicate on the "gross_amount" field.
+func GrossAmountGTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGTE(FieldGrossAmount, v))
 }
 
-// GrossArrLT applies the LT predicate on the "gross_arr" field.
-func GrossArrLT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLT(FieldGrossArr, v))
+// GrossAmountLT applies the LT predicate on the "gross_amount" field.
+func GrossAmountLT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLT(FieldGrossAmount, v))
 }
 
-// GrossArrLTE applies the LTE predicate on the "gross_arr" field.
-func GrossArrLTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLTE(FieldGrossArr, v))
+// GrossAmountLTE applies the LTE predicate on the "gross_amount" field.
+func GrossAmountLTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLTE(FieldGrossAmount, v))
 }
 
-// DiscountArrEQ applies the EQ predicate on the "discount_arr" field.
-func DiscountArrEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldEQ(FieldDiscountArr, v))
+// DiscountEQ applies the EQ predicate on the "discount" field.
+func DiscountEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldEQ(FieldDiscount, v))
 }
 
-// DiscountArrNEQ applies the NEQ predicate on the "discount_arr" field.
-func DiscountArrNEQ(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNEQ(FieldDiscountArr, v))
+// DiscountNEQ applies the NEQ predicate on the "discount" field.
+func DiscountNEQ(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNEQ(FieldDiscount, v))
 }
 
-// DiscountArrIn applies the In predicate on the "discount_arr" field.
-func DiscountArrIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldIn(FieldDiscountArr, vs...))
+// DiscountIn applies the In predicate on the "discount" field.
+func DiscountIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldIn(FieldDiscount, vs...))
 }
 
-// DiscountArrNotIn applies the NotIn predicate on the "discount_arr" field.
-func DiscountArrNotIn(vs ...decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldNotIn(FieldDiscountArr, vs...))
+// DiscountNotIn applies the NotIn predicate on the "discount" field.
+func DiscountNotIn(vs ...decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldNotIn(FieldDiscount, vs...))
 }
 
-// DiscountArrGT applies the GT predicate on the "discount_arr" field.
-func DiscountArrGT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGT(FieldDiscountArr, v))
+// DiscountGT applies the GT predicate on the "discount" field.
+func DiscountGT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGT(FieldDiscount, v))
 }
 
-// DiscountArrGTE applies the GTE predicate on the "discount_arr" field.
-func DiscountArrGTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldGTE(FieldDiscountArr, v))
+// DiscountGTE applies the GTE predicate on the "discount" field.
+func DiscountGTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldGTE(FieldDiscount, v))
 }
 
-// DiscountArrLT applies the LT predicate on the "discount_arr" field.
-func DiscountArrLT(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLT(FieldDiscountArr, v))
+// DiscountLT applies the LT predicate on the "discount" field.
+func DiscountLT(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLT(FieldDiscount, v))
 }
 
-// DiscountArrLTE applies the LTE predicate on the "discount_arr" field.
-func DiscountArrLTE(v decimal.Decimal) predicate.ArrFact {
-	return predicate.ArrFact(sql.FieldLTE(FieldDiscountArr, v))
+// DiscountLTE applies the LTE predicate on the "discount" field.
+func DiscountLTE(v decimal.Decimal) predicate.ArrFact {
+	return predicate.ArrFact(sql.FieldLTE(FieldDiscount, v))
 }
 
 // And groups predicates with the AND operator between them.

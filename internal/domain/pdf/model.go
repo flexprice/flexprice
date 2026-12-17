@@ -111,6 +111,7 @@ type LineItemData struct {
 	PeriodStart     CustomTime               `json:"period_start"`
 	PeriodEnd       CustomTime               `json:"period_end"`
 	Amount          float64                  `json:"amount"` // Positive for charges, negative for discounts
+	QuantityDisplay string                   `json:"quantity_display,omitempty"`
 	Quantity        float64                  `json:"quantity"`
 	Currency        string                   `json:"currency"`
 	Type            string                   `json:"type"` // "subscription", "addon", "discount", "tax"

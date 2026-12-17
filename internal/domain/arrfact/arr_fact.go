@@ -3,11 +3,10 @@ package arrfact
 import (
 	"time"
 
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
 
-// ARRFact is one segment of a subscription line or commitment with a constant annualized rate.
+// ARRFact is one segment of a subscription's product with a constant annualized rate.
 type ARRFact struct {
 	id             string
 	tenantID       string
@@ -15,14 +14,12 @@ type ARRFact struct {
 	customerID     string
 	subscriptionID string
 	planID         *string
-	productID      *string
-	lineType       types.ARRLineType
-	lineID         string
-	segStart       time.Time
-	segEnd         *time.Time
+	productID      string
+	segmentStart   time.Time
+	segmentEnd     *time.Time
 	currency       string
-	grossARR       decimal.Decimal
-	discountARR    decimal.Decimal
+	grossAmount    decimal.Decimal
+	discount       decimal.Decimal
 }
 
 func (f *ARRFact) ID() string {
@@ -67,39 +64,25 @@ func (f *ARRFact) PlanID() *string {
 	return f.planID
 }
 
-func (f *ARRFact) ProductID() *string {
+func (f *ARRFact) ProductID() string {
 	if f == nil {
-		return nil
+		return ""
 	}
 	return f.productID
 }
 
-func (f *ARRFact) LineType() types.ARRLineType {
-	if f == nil {
-		return ""
-	}
-	return f.lineType
-}
-
-func (f *ARRFact) LineID() string {
-	if f == nil {
-		return ""
-	}
-	return f.lineID
-}
-
-func (f *ARRFact) SegStart() time.Time {
+func (f *ARRFact) SegmentStart() time.Time {
 	if f == nil {
 		return time.Time{}
 	}
-	return f.segStart
+	return f.segmentStart
 }
 
-func (f *ARRFact) SegEnd() *time.Time {
+func (f *ARRFact) SegmentEnd() *time.Time {
 	if f == nil {
 		return nil
 	}
-	return f.segEnd
+	return f.segmentEnd
 }
 
 func (f *ARRFact) Currency() string {
@@ -109,18 +92,18 @@ func (f *ARRFact) Currency() string {
 	return f.currency
 }
 
-func (f *ARRFact) GrossARR() decimal.Decimal {
+func (f *ARRFact) GrossAmount() decimal.Decimal {
 	if f == nil {
 		return decimal.Zero
 	}
-	return f.grossARR
+	return f.grossAmount
 }
 
-func (f *ARRFact) DiscountARR() decimal.Decimal {
+func (f *ARRFact) Discount() decimal.Decimal {
 	if f == nil {
 		return decimal.Zero
 	}
-	return f.discountARR
+	return f.discount
 }
 
 // SameRate reports whether two segments have identical mutable attributes for diffing.
@@ -128,16 +111,16 @@ func (f *ARRFact) SameRate(o *ARRFact) bool {
 	if f == nil || o == nil {
 		return f == o
 	}
-	if (f.segEnd == nil) != (o.segEnd == nil) {
+	if (f.segmentEnd == nil) != (o.segmentEnd == nil) {
 		return false
 	}
-	if f.segEnd != nil && !f.segEnd.Equal(*o.segEnd) {
+	if f.segmentEnd != nil && !f.segmentEnd.Equal(*o.segmentEnd) {
 		return false
 	}
-	if !f.grossARR.Equal(o.grossARR) {
+	if !f.grossAmount.Equal(o.grossAmount) {
 		return false
 	}
-	if !f.discountARR.Equal(o.discountARR) {
+	if !f.discount.Equal(o.discount) {
 		return false
 	}
 	if (f.planID == nil) != (o.planID == nil) {
@@ -146,13 +129,7 @@ func (f *ARRFact) SameRate(o *ARRFact) bool {
 	if f.planID != nil && *f.planID != *o.planID {
 		return false
 	}
-	if (f.productID == nil) != (o.productID == nil) {
-		return false
-	}
-	if f.productID != nil && *f.productID != *o.productID {
-		return false
-	}
-	if f.lineType != o.lineType {
+	if f.productID != o.productID {
 		return false
 	}
 	if f.currency != o.currency {
@@ -205,28 +182,18 @@ func (b *Builder) WithPlanID(planID *string) *Builder {
 	return b
 }
 
-func (b *Builder) WithProductID(productID *string) *Builder {
+func (b *Builder) WithProductID(productID string) *Builder {
 	b.fact.productID = productID
 	return b
 }
 
-func (b *Builder) WithLineType(lineType types.ARRLineType) *Builder {
-	b.fact.lineType = lineType
+func (b *Builder) WithSegmentStart(segmentStart time.Time) *Builder {
+	b.fact.segmentStart = segmentStart
 	return b
 }
 
-func (b *Builder) WithLineID(lineID string) *Builder {
-	b.fact.lineID = lineID
-	return b
-}
-
-func (b *Builder) WithSegStart(segStart time.Time) *Builder {
-	b.fact.segStart = segStart
-	return b
-}
-
-func (b *Builder) WithSegEnd(segEnd *time.Time) *Builder {
-	b.fact.segEnd = segEnd
+func (b *Builder) WithSegmentEnd(segmentEnd *time.Time) *Builder {
+	b.fact.segmentEnd = segmentEnd
 	return b
 }
 
@@ -235,13 +202,13 @@ func (b *Builder) WithCurrency(currency string) *Builder {
 	return b
 }
 
-func (b *Builder) WithGrossARR(grossARR decimal.Decimal) *Builder {
-	b.fact.grossARR = grossARR
+func (b *Builder) WithGrossAmount(grossAmount decimal.Decimal) *Builder {
+	b.fact.grossAmount = grossAmount
 	return b
 }
 
-func (b *Builder) WithDiscountARR(discountARR decimal.Decimal) *Builder {
-	b.fact.discountARR = discountARR
+func (b *Builder) WithDiscount(discount decimal.Decimal) *Builder {
+	b.fact.discount = discount
 	return b
 }
 

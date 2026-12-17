@@ -301,15 +301,8 @@ func (s *commitmentService) prepare(
 
 	c := req.ToCommitment(ctx, cc.Sub)
 	if c.ProductID != nil {
-		p, err := s.ProductRepo.GetByID(ctx, *c.ProductID)
-		if err != nil && !ierr.IsNotFound(err) {
+		if err := s.validateProduct(ctx, *c.ProductID); err != nil {
 			return nil, nil, err
-		}
-		if p == nil || p.Status() != types.StatusPublished {
-			return nil, nil, ierr.NewError("product not found").
-				WithHint("Product not found").
-				WithReportableDetails(map[string]any{"product_id": *c.ProductID}).
-				Mark(ierr.ErrValidation)
 		}
 	}
 	if err := s.validateAgainstSubscription(ctx, c, req.OveragePrice, cc, opts); err != nil {
@@ -512,6 +505,22 @@ func (s *commitmentService) Update(
 			b.WithMetadata(req.Metadata)
 		}
 
+		if req.ProductID != nil && *req.ProductID != "" && *req.ProductID != lo.FromPtr(c.ProductID) {
+			if lo.FromPtr(c.ProductID) != "" {
+				return ierr.NewError("product_id cannot be changed").
+					WithHint("A commitment's product can be set once and never changed").
+					WithReportableDetails(map[string]any{
+						"commitment_id": id,
+						"product_id":    *c.ProductID,
+					}).
+					Mark(ierr.ErrValidation)
+			}
+			if err := s.validateProduct(txCtx, *req.ProductID); err != nil {
+				return err
+			}
+			b.WithProductID(req.ProductID)
+		}
+
 		updated, err = s.CommitmentRepo.Update(txCtx, b.Build())
 		return err
 	})
@@ -521,6 +530,20 @@ func (s *commitmentService) Update(
 
 	s.publishSystemEvent(ctx, types.WebhookEventCommitmentUpdated, updated)
 	return s.response(ctx, updated)
+}
+
+func (s *commitmentService) validateProduct(ctx context.Context, productID string) error {
+	p, err := s.ProductRepo.GetByID(ctx, productID)
+	if err != nil && !ierr.IsNotFound(err) {
+		return err
+	}
+	if p == nil || p.Status() != types.StatusPublished {
+		return ierr.NewError("product not found").
+			WithHint("Product not found").
+			WithReportableDetails(map[string]any{"product_id": productID}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
 }
 
 // Terminate ends an active commitment at effective_at, which defaults to now and may not be in the future. A

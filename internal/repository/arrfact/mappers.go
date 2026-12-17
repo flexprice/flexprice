@@ -19,13 +19,11 @@ func FromEnt(e *ent.ArrFact) *domainARRFact.ARRFact {
 		WithSubscriptionID(e.SubscriptionID).
 		WithPlanID(e.PlanID).
 		WithProductID(e.ProductID).
-		WithLineType(e.LineType).
-		WithLineID(e.LineID).
-		WithSegStart(e.SegStart).
-		WithSegEnd(e.SegEnd).
+		WithSegmentStart(e.SegmentStart).
+		WithSegmentEnd(e.SegmentEnd).
 		WithCurrency(e.Currency).
-		WithGrossARR(e.GrossArr).
-		WithDiscountARR(e.DiscountArr).
+		WithGrossAmount(e.GrossAmount).
+		WithDiscount(e.Discount).
 		Build()
 }
 

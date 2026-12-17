@@ -13,7 +13,6 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/predicate"
-	"github.com/flexprice/flexprice/internal/types"
 	"github.com/shopspring/decimal"
 )
 
@@ -64,71 +63,37 @@ func (_u *ArrFactUpdate) SetNillableProductID(v *string) *ArrFactUpdate {
 	return _u
 }
 
-// ClearProductID clears the value of the "product_id" field.
-func (_u *ArrFactUpdate) ClearProductID() *ArrFactUpdate {
-	_u.mutation.ClearProductID()
+// SetSegmentStart sets the "segment_start" field.
+func (_u *ArrFactUpdate) SetSegmentStart(v time.Time) *ArrFactUpdate {
+	_u.mutation.SetSegmentStart(v)
 	return _u
 }
 
-// SetLineType sets the "line_type" field.
-func (_u *ArrFactUpdate) SetLineType(v types.ARRLineType) *ArrFactUpdate {
-	_u.mutation.SetLineType(v)
-	return _u
-}
-
-// SetNillableLineType sets the "line_type" field if the given value is not nil.
-func (_u *ArrFactUpdate) SetNillableLineType(v *types.ARRLineType) *ArrFactUpdate {
+// SetNillableSegmentStart sets the "segment_start" field if the given value is not nil.
+func (_u *ArrFactUpdate) SetNillableSegmentStart(v *time.Time) *ArrFactUpdate {
 	if v != nil {
-		_u.SetLineType(*v)
+		_u.SetSegmentStart(*v)
 	}
 	return _u
 }
 
-// SetLineID sets the "line_id" field.
-func (_u *ArrFactUpdate) SetLineID(v string) *ArrFactUpdate {
-	_u.mutation.SetLineID(v)
+// SetSegmentEnd sets the "segment_end" field.
+func (_u *ArrFactUpdate) SetSegmentEnd(v time.Time) *ArrFactUpdate {
+	_u.mutation.SetSegmentEnd(v)
 	return _u
 }
 
-// SetNillableLineID sets the "line_id" field if the given value is not nil.
-func (_u *ArrFactUpdate) SetNillableLineID(v *string) *ArrFactUpdate {
+// SetNillableSegmentEnd sets the "segment_end" field if the given value is not nil.
+func (_u *ArrFactUpdate) SetNillableSegmentEnd(v *time.Time) *ArrFactUpdate {
 	if v != nil {
-		_u.SetLineID(*v)
+		_u.SetSegmentEnd(*v)
 	}
 	return _u
 }
 
-// SetSegStart sets the "seg_start" field.
-func (_u *ArrFactUpdate) SetSegStart(v time.Time) *ArrFactUpdate {
-	_u.mutation.SetSegStart(v)
-	return _u
-}
-
-// SetNillableSegStart sets the "seg_start" field if the given value is not nil.
-func (_u *ArrFactUpdate) SetNillableSegStart(v *time.Time) *ArrFactUpdate {
-	if v != nil {
-		_u.SetSegStart(*v)
-	}
-	return _u
-}
-
-// SetSegEnd sets the "seg_end" field.
-func (_u *ArrFactUpdate) SetSegEnd(v time.Time) *ArrFactUpdate {
-	_u.mutation.SetSegEnd(v)
-	return _u
-}
-
-// SetNillableSegEnd sets the "seg_end" field if the given value is not nil.
-func (_u *ArrFactUpdate) SetNillableSegEnd(v *time.Time) *ArrFactUpdate {
-	if v != nil {
-		_u.SetSegEnd(*v)
-	}
-	return _u
-}
-
-// ClearSegEnd clears the value of the "seg_end" field.
-func (_u *ArrFactUpdate) ClearSegEnd() *ArrFactUpdate {
-	_u.mutation.ClearSegEnd()
+// ClearSegmentEnd clears the value of the "segment_end" field.
+func (_u *ArrFactUpdate) ClearSegmentEnd() *ArrFactUpdate {
+	_u.mutation.ClearSegmentEnd()
 	return _u
 }
 
@@ -146,30 +111,30 @@ func (_u *ArrFactUpdate) SetNillableCurrency(v *string) *ArrFactUpdate {
 	return _u
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (_u *ArrFactUpdate) SetGrossArr(v decimal.Decimal) *ArrFactUpdate {
-	_u.mutation.SetGrossArr(v)
+// SetGrossAmount sets the "gross_amount" field.
+func (_u *ArrFactUpdate) SetGrossAmount(v decimal.Decimal) *ArrFactUpdate {
+	_u.mutation.SetGrossAmount(v)
 	return _u
 }
 
-// SetNillableGrossArr sets the "gross_arr" field if the given value is not nil.
-func (_u *ArrFactUpdate) SetNillableGrossArr(v *decimal.Decimal) *ArrFactUpdate {
+// SetNillableGrossAmount sets the "gross_amount" field if the given value is not nil.
+func (_u *ArrFactUpdate) SetNillableGrossAmount(v *decimal.Decimal) *ArrFactUpdate {
 	if v != nil {
-		_u.SetGrossArr(*v)
+		_u.SetGrossAmount(*v)
 	}
 	return _u
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (_u *ArrFactUpdate) SetDiscountArr(v decimal.Decimal) *ArrFactUpdate {
-	_u.mutation.SetDiscountArr(v)
+// SetDiscount sets the "discount" field.
+func (_u *ArrFactUpdate) SetDiscount(v decimal.Decimal) *ArrFactUpdate {
+	_u.mutation.SetDiscount(v)
 	return _u
 }
 
-// SetNillableDiscountArr sets the "discount_arr" field if the given value is not nil.
-func (_u *ArrFactUpdate) SetNillableDiscountArr(v *decimal.Decimal) *ArrFactUpdate {
+// SetNillableDiscount sets the "discount" field if the given value is not nil.
+func (_u *ArrFactUpdate) SetNillableDiscount(v *decimal.Decimal) *ArrFactUpdate {
 	if v != nil {
-		_u.SetDiscountArr(*v)
+		_u.SetDiscount(*v)
 	}
 	return _u
 }
@@ -206,25 +171,7 @@ func (_u *ArrFactUpdate) ExecX(ctx context.Context) {
 	}
 }
 
-// check runs all checks and user-defined validators on the builder.
-func (_u *ArrFactUpdate) check() error {
-	if v, ok := _u.mutation.LineType(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "line_type", err: fmt.Errorf(`ent: validator failed for field "ArrFact.line_type": %w`, err)}
-		}
-	}
-	if v, ok := _u.mutation.LineID(); ok {
-		if err := arrfact.LineIDValidator(v); err != nil {
-			return &ValidationError{Name: "line_id", err: fmt.Errorf(`ent: validator failed for field "ArrFact.line_id": %w`, err)}
-		}
-	}
-	return nil
-}
-
 func (_u *ArrFactUpdate) sqlSave(ctx context.Context) (_node int, err error) {
-	if err := _u.check(); err != nil {
-		return _node, err
-	}
 	_spec := sqlgraph.NewUpdateSpec(arrfact.Table, arrfact.Columns, sqlgraph.NewFieldSpec(arrfact.FieldID, field.TypeString))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
@@ -242,32 +189,23 @@ func (_u *ArrFactUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.ProductID(); ok {
 		_spec.SetField(arrfact.FieldProductID, field.TypeString, value)
 	}
-	if _u.mutation.ProductIDCleared() {
-		_spec.ClearField(arrfact.FieldProductID, field.TypeString)
+	if value, ok := _u.mutation.SegmentStart(); ok {
+		_spec.SetField(arrfact.FieldSegmentStart, field.TypeTime, value)
 	}
-	if value, ok := _u.mutation.LineType(); ok {
-		_spec.SetField(arrfact.FieldLineType, field.TypeString, value)
+	if value, ok := _u.mutation.SegmentEnd(); ok {
+		_spec.SetField(arrfact.FieldSegmentEnd, field.TypeTime, value)
 	}
-	if value, ok := _u.mutation.LineID(); ok {
-		_spec.SetField(arrfact.FieldLineID, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.SegStart(); ok {
-		_spec.SetField(arrfact.FieldSegStart, field.TypeTime, value)
-	}
-	if value, ok := _u.mutation.SegEnd(); ok {
-		_spec.SetField(arrfact.FieldSegEnd, field.TypeTime, value)
-	}
-	if _u.mutation.SegEndCleared() {
-		_spec.ClearField(arrfact.FieldSegEnd, field.TypeTime)
+	if _u.mutation.SegmentEndCleared() {
+		_spec.ClearField(arrfact.FieldSegmentEnd, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(arrfact.FieldCurrency, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.GrossArr(); ok {
-		_spec.SetField(arrfact.FieldGrossArr, field.TypeOther, value)
+	if value, ok := _u.mutation.GrossAmount(); ok {
+		_spec.SetField(arrfact.FieldGrossAmount, field.TypeOther, value)
 	}
-	if value, ok := _u.mutation.DiscountArr(); ok {
-		_spec.SetField(arrfact.FieldDiscountArr, field.TypeOther, value)
+	if value, ok := _u.mutation.Discount(); ok {
+		_spec.SetField(arrfact.FieldDiscount, field.TypeOther, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -323,71 +261,37 @@ func (_u *ArrFactUpdateOne) SetNillableProductID(v *string) *ArrFactUpdateOne {
 	return _u
 }
 
-// ClearProductID clears the value of the "product_id" field.
-func (_u *ArrFactUpdateOne) ClearProductID() *ArrFactUpdateOne {
-	_u.mutation.ClearProductID()
+// SetSegmentStart sets the "segment_start" field.
+func (_u *ArrFactUpdateOne) SetSegmentStart(v time.Time) *ArrFactUpdateOne {
+	_u.mutation.SetSegmentStart(v)
 	return _u
 }
 
-// SetLineType sets the "line_type" field.
-func (_u *ArrFactUpdateOne) SetLineType(v types.ARRLineType) *ArrFactUpdateOne {
-	_u.mutation.SetLineType(v)
-	return _u
-}
-
-// SetNillableLineType sets the "line_type" field if the given value is not nil.
-func (_u *ArrFactUpdateOne) SetNillableLineType(v *types.ARRLineType) *ArrFactUpdateOne {
+// SetNillableSegmentStart sets the "segment_start" field if the given value is not nil.
+func (_u *ArrFactUpdateOne) SetNillableSegmentStart(v *time.Time) *ArrFactUpdateOne {
 	if v != nil {
-		_u.SetLineType(*v)
+		_u.SetSegmentStart(*v)
 	}
 	return _u
 }
 
-// SetLineID sets the "line_id" field.
-func (_u *ArrFactUpdateOne) SetLineID(v string) *ArrFactUpdateOne {
-	_u.mutation.SetLineID(v)
+// SetSegmentEnd sets the "segment_end" field.
+func (_u *ArrFactUpdateOne) SetSegmentEnd(v time.Time) *ArrFactUpdateOne {
+	_u.mutation.SetSegmentEnd(v)
 	return _u
 }
 
-// SetNillableLineID sets the "line_id" field if the given value is not nil.
-func (_u *ArrFactUpdateOne) SetNillableLineID(v *string) *ArrFactUpdateOne {
+// SetNillableSegmentEnd sets the "segment_end" field if the given value is not nil.
+func (_u *ArrFactUpdateOne) SetNillableSegmentEnd(v *time.Time) *ArrFactUpdateOne {
 	if v != nil {
-		_u.SetLineID(*v)
+		_u.SetSegmentEnd(*v)
 	}
 	return _u
 }
 
-// SetSegStart sets the "seg_start" field.
-func (_u *ArrFactUpdateOne) SetSegStart(v time.Time) *ArrFactUpdateOne {
-	_u.mutation.SetSegStart(v)
-	return _u
-}
-
-// SetNillableSegStart sets the "seg_start" field if the given value is not nil.
-func (_u *ArrFactUpdateOne) SetNillableSegStart(v *time.Time) *ArrFactUpdateOne {
-	if v != nil {
-		_u.SetSegStart(*v)
-	}
-	return _u
-}
-
-// SetSegEnd sets the "seg_end" field.
-func (_u *ArrFactUpdateOne) SetSegEnd(v time.Time) *ArrFactUpdateOne {
-	_u.mutation.SetSegEnd(v)
-	return _u
-}
-
-// SetNillableSegEnd sets the "seg_end" field if the given value is not nil.
-func (_u *ArrFactUpdateOne) SetNillableSegEnd(v *time.Time) *ArrFactUpdateOne {
-	if v != nil {
-		_u.SetSegEnd(*v)
-	}
-	return _u
-}
-
-// ClearSegEnd clears the value of the "seg_end" field.
-func (_u *ArrFactUpdateOne) ClearSegEnd() *ArrFactUpdateOne {
-	_u.mutation.ClearSegEnd()
+// ClearSegmentEnd clears the value of the "segment_end" field.
+func (_u *ArrFactUpdateOne) ClearSegmentEnd() *ArrFactUpdateOne {
+	_u.mutation.ClearSegmentEnd()
 	return _u
 }
 
@@ -405,30 +309,30 @@ func (_u *ArrFactUpdateOne) SetNillableCurrency(v *string) *ArrFactUpdateOne {
 	return _u
 }
 
-// SetGrossArr sets the "gross_arr" field.
-func (_u *ArrFactUpdateOne) SetGrossArr(v decimal.Decimal) *ArrFactUpdateOne {
-	_u.mutation.SetGrossArr(v)
+// SetGrossAmount sets the "gross_amount" field.
+func (_u *ArrFactUpdateOne) SetGrossAmount(v decimal.Decimal) *ArrFactUpdateOne {
+	_u.mutation.SetGrossAmount(v)
 	return _u
 }
 
-// SetNillableGrossArr sets the "gross_arr" field if the given value is not nil.
-func (_u *ArrFactUpdateOne) SetNillableGrossArr(v *decimal.Decimal) *ArrFactUpdateOne {
+// SetNillableGrossAmount sets the "gross_amount" field if the given value is not nil.
+func (_u *ArrFactUpdateOne) SetNillableGrossAmount(v *decimal.Decimal) *ArrFactUpdateOne {
 	if v != nil {
-		_u.SetGrossArr(*v)
+		_u.SetGrossAmount(*v)
 	}
 	return _u
 }
 
-// SetDiscountArr sets the "discount_arr" field.
-func (_u *ArrFactUpdateOne) SetDiscountArr(v decimal.Decimal) *ArrFactUpdateOne {
-	_u.mutation.SetDiscountArr(v)
+// SetDiscount sets the "discount" field.
+func (_u *ArrFactUpdateOne) SetDiscount(v decimal.Decimal) *ArrFactUpdateOne {
+	_u.mutation.SetDiscount(v)
 	return _u
 }
 
-// SetNillableDiscountArr sets the "discount_arr" field if the given value is not nil.
-func (_u *ArrFactUpdateOne) SetNillableDiscountArr(v *decimal.Decimal) *ArrFactUpdateOne {
+// SetNillableDiscount sets the "discount" field if the given value is not nil.
+func (_u *ArrFactUpdateOne) SetNillableDiscount(v *decimal.Decimal) *ArrFactUpdateOne {
 	if v != nil {
-		_u.SetDiscountArr(*v)
+		_u.SetDiscount(*v)
 	}
 	return _u
 }
@@ -478,25 +382,7 @@ func (_u *ArrFactUpdateOne) ExecX(ctx context.Context) {
 	}
 }
 
-// check runs all checks and user-defined validators on the builder.
-func (_u *ArrFactUpdateOne) check() error {
-	if v, ok := _u.mutation.LineType(); ok {
-		if err := v.Validate(); err != nil {
-			return &ValidationError{Name: "line_type", err: fmt.Errorf(`ent: validator failed for field "ArrFact.line_type": %w`, err)}
-		}
-	}
-	if v, ok := _u.mutation.LineID(); ok {
-		if err := arrfact.LineIDValidator(v); err != nil {
-			return &ValidationError{Name: "line_id", err: fmt.Errorf(`ent: validator failed for field "ArrFact.line_id": %w`, err)}
-		}
-	}
-	return nil
-}
-
 func (_u *ArrFactUpdateOne) sqlSave(ctx context.Context) (_node *ArrFact, err error) {
-	if err := _u.check(); err != nil {
-		return _node, err
-	}
 	_spec := sqlgraph.NewUpdateSpec(arrfact.Table, arrfact.Columns, sqlgraph.NewFieldSpec(arrfact.FieldID, field.TypeString))
 	id, ok := _u.mutation.ID()
 	if !ok {
@@ -531,32 +417,23 @@ func (_u *ArrFactUpdateOne) sqlSave(ctx context.Context) (_node *ArrFact, err er
 	if value, ok := _u.mutation.ProductID(); ok {
 		_spec.SetField(arrfact.FieldProductID, field.TypeString, value)
 	}
-	if _u.mutation.ProductIDCleared() {
-		_spec.ClearField(arrfact.FieldProductID, field.TypeString)
+	if value, ok := _u.mutation.SegmentStart(); ok {
+		_spec.SetField(arrfact.FieldSegmentStart, field.TypeTime, value)
 	}
-	if value, ok := _u.mutation.LineType(); ok {
-		_spec.SetField(arrfact.FieldLineType, field.TypeString, value)
+	if value, ok := _u.mutation.SegmentEnd(); ok {
+		_spec.SetField(arrfact.FieldSegmentEnd, field.TypeTime, value)
 	}
-	if value, ok := _u.mutation.LineID(); ok {
-		_spec.SetField(arrfact.FieldLineID, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.SegStart(); ok {
-		_spec.SetField(arrfact.FieldSegStart, field.TypeTime, value)
-	}
-	if value, ok := _u.mutation.SegEnd(); ok {
-		_spec.SetField(arrfact.FieldSegEnd, field.TypeTime, value)
-	}
-	if _u.mutation.SegEndCleared() {
-		_spec.ClearField(arrfact.FieldSegEnd, field.TypeTime)
+	if _u.mutation.SegmentEndCleared() {
+		_spec.ClearField(arrfact.FieldSegmentEnd, field.TypeTime)
 	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(arrfact.FieldCurrency, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.GrossArr(); ok {
-		_spec.SetField(arrfact.FieldGrossArr, field.TypeOther, value)
+	if value, ok := _u.mutation.GrossAmount(); ok {
+		_spec.SetField(arrfact.FieldGrossAmount, field.TypeOther, value)
 	}
-	if value, ok := _u.mutation.DiscountArr(); ok {
-		_spec.SetField(arrfact.FieldDiscountArr, field.TypeOther, value)
+	if value, ok := _u.mutation.Discount(); ok {
+		_spec.SetField(arrfact.FieldDiscount, field.TypeOther, value)
 	}
 	_node = &ArrFact{config: _u.config}
 	_spec.Assign = _node.assignValues
