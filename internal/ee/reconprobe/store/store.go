@@ -40,6 +40,8 @@ type ReconStore interface {
 	ListOpenFindings(ctx context.Context, checkName string) ([]core.Finding, error)
 	SaveRunAndResults(ctx context.Context, in core.SaveRunInput) (core.SaveRunResult, error)
 	MarkFindingsNotified(ctx context.Context, findingIDs []string, notifiedAt time.Time) error
+	ListPendingRecoveries(ctx context.Context, checkName string, notBefore time.Time, limit int) ([]core.Finding, error)
+	MarkRecoveryNotified(ctx context.Context, findingIDs []string, at time.Time) error
 	GetLatestRuns(ctx context.Context) (map[string]core.RunSummary, error)
 	CountOpenFindingsByCheck(ctx context.Context) (map[string]int, error)
 	GetDigestStats(ctx context.Context, since, until time.Time) (core.DigestStats, error)

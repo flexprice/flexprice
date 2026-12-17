@@ -170,7 +170,7 @@ SELECT id, check_name, fingerprint, tenant_id, environment_id, customer_id,
        entity_type, entity_id, verdict, severity, failed_hop, lag_ms,
        expected_value, actual_value, drift_value, amount_at_risk, currency,
        chain_json, state, consecutive_hits, first_seen_at, last_seen_at,
-       resolved_at, last_notified_at, notify_count
+       resolved_at, last_notified_at, notify_count, recovery_notified_at
 FROM recon_findings
 WHERE check_name = $1 AND state = 'open'
 ORDER BY first_seen_at ASC, id ASC;`
@@ -329,7 +329,8 @@ ON CONFLICT (fingerprint) DO UPDATE SET
 	first_seen_at    = CASE WHEN recon_findings.state = 'resolved' THEN EXCLUDED.first_seen_at ELSE recon_findings.first_seen_at END,
 	resolved_at      = CASE WHEN recon_findings.state = 'resolved' THEN NULL ELSE recon_findings.resolved_at END,
 	last_notified_at = CASE WHEN recon_findings.state = 'resolved' THEN NULL ELSE recon_findings.last_notified_at END,
-	notify_count     = CASE WHEN recon_findings.state = 'resolved' THEN 0 ELSE recon_findings.notify_count END;`,
+	notify_count     = CASE WHEN recon_findings.state = 'resolved' THEN 0 ELSE recon_findings.notify_count END,
+	recovery_notified_at = CASE WHEN recon_findings.state = 'resolved' THEN NULL ELSE recon_findings.recovery_notified_at END;`,
 				findingID,
 				eval.CheckName,
 				eval.Fingerprint,
@@ -367,7 +368,7 @@ RETURNING id, check_name, fingerprint, tenant_id, environment_id, customer_id,
           entity_type, entity_id, verdict, severity, failed_hop, lag_ms,
           expected_value, actual_value, drift_value, amount_at_risk, currency,
           chain_json, state, consecutive_hits, first_seen_at, last_seen_at,
-          resolved_at, last_notified_at, notify_count;`,
+          resolved_at, last_notified_at, notify_count, recovery_notified_at;`,
 			now, in.Run.CheckName, pq.Array(resolvedFPs),
 		)
 		if err != nil {
@@ -468,6 +469,64 @@ WHERE id = ANY($2);`,
 	)
 	if err != nil {
 		return fmt.Errorf("store: mark findings notified: %w", err)
+	}
+	return nil
+}
+
+// ListPendingRecoveries returns resolved findings of checkName that were announced as
+// open (notify_count > 0) but whose recovery notice has not been delivered yet, and that
+// resolved at or after notBefore. Oldest first, at most limit rows.
+func (s *PostgresStore) ListPendingRecoveries(ctx context.Context, checkName string, notBefore time.Time, limit int) ([]core.Finding, error) {
+	if limit < 1 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, check_name, fingerprint, tenant_id, environment_id, customer_id,
+       entity_type, entity_id, verdict, severity, failed_hop, lag_ms,
+       expected_value, actual_value, drift_value, amount_at_risk, currency,
+       chain_json, state, consecutive_hits, first_seen_at, last_seen_at,
+       resolved_at, last_notified_at, notify_count, recovery_notified_at
+FROM recon_findings
+WHERE check_name = $1
+  AND state = 'resolved'
+  AND notify_count > 0
+  AND recovery_notified_at IS NULL
+  AND resolved_at >= $2
+ORDER BY resolved_at ASC, id ASC
+LIMIT $3;`, checkName, notBefore.UTC(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list pending recoveries: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []core.Finding
+	for rows.Next() {
+		f, err := scanFinding(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate pending recoveries: %w", err)
+	}
+	return out, nil
+}
+
+// MarkRecoveryNotified records that a recovery notice covering findingIDs was delivered.
+// Only resolved rows are touched, so a finding that reopened meanwhile is left alone.
+func (s *PostgresStore) MarkRecoveryNotified(ctx context.Context, findingIDs []string, at time.Time) error {
+	if len(findingIDs) == 0 {
+		return nil
+	}
+	_, err := s.db.ExecContext(ctx, `
+UPDATE recon_findings
+SET recovery_notified_at = $1
+WHERE id = ANY($2) AND state = 'resolved';`,
+		at.UTC(), pq.Array(findingIDs),
+	)
+	if err != nil {
+		return fmt.Errorf("store: mark recovery notified: %w", err)
 	}
 	return nil
 }
@@ -763,14 +822,14 @@ func scanFinding(sc rowScanner) (core.Finding, error) {
 	var lagMs sql.NullInt64
 	var expVal, actVal, driftVal, riskVal sql.NullString
 	var chainRaw []byte
-	var resolvedAt, lastNotifiedAt sql.NullTime
+	var resolvedAt, lastNotifiedAt, recoveryNotifiedAt sql.NullTime
 
 	err := sc.Scan(
 		&f.ID, &f.CheckName, &f.Fingerprint, &f.TenantID, &f.EnvironmentID, &customerID,
 		&f.EntityType, &f.EntityID, &verdict, &severity, &f.FailedHop, &lagMs,
 		&expVal, &actVal, &driftVal, &riskVal, &currency,
 		&chainRaw, &state, &f.ConsecutiveHits, &f.FirstSeenAt, &f.LastSeenAt,
-		&resolvedAt, &lastNotifiedAt, &f.NotifyCount,
+		&resolvedAt, &lastNotifiedAt, &f.NotifyCount, &recoveryNotifiedAt,
 	)
 	if err != nil {
 		return core.Finding{}, fmt.Errorf("store: scan finding: %w", err)
@@ -813,6 +872,10 @@ func scanFinding(sc rowScanner) (core.Finding, error) {
 	if lastNotifiedAt.Valid {
 		t := lastNotifiedAt.Time.UTC()
 		f.LastNotifiedAt = &t
+	}
+	if recoveryNotifiedAt.Valid {
+		t := recoveryNotifiedAt.Time.UTC()
+		f.RecoveryNotifiedAt = &t
 	}
 	if len(chainRaw) > 0 {
 		if err := json.Unmarshal(chainRaw, &f.Hops); err != nil {

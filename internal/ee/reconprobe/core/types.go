@@ -190,6 +190,8 @@ type Finding struct {
 	ResolvedAt      *time.Time       `json:"resolved_at,omitempty"`
 	LastNotifiedAt  *time.Time       `json:"last_notified_at,omitempty"`
 	NotifyCount     int              `json:"notify_count"`
+	// RecoveryNotifiedAt is set once a recovery notice covering this finding was delivered.
+	RecoveryNotifiedAt *time.Time `json:"recovery_notified_at,omitempty"`
 }
 
 // RunStatus represents the execution status of a check run.

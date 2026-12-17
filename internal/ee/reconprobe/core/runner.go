@@ -21,6 +21,7 @@ type RunnerStore interface {
 	GetWatermark(ctx context.Context, checkName string) (time.Time, bool, error)
 	ListOpenFindings(ctx context.Context, checkName string) ([]Finding, error)
 	SaveRunAndResults(ctx context.Context, in SaveRunInput) (SaveRunResult, error)
+	ListPendingRecoveries(ctx context.Context, checkName string, notBefore time.Time, limit int) ([]Finding, error)
 	GetLatestRuns(ctx context.Context) (map[string]RunSummary, error)
 	CountOpenFindingsByCheck(ctx context.Context) (map[string]int, error)
 	GetDigestStats(ctx context.Context, since, until time.Time) (DigestStats, error)
@@ -42,7 +43,9 @@ type RunnerConfig struct {
 	HolderID                      string
 	RetentionEvaluationsMonths    int
 	RetentionResolvedFindingsDays int
-	DailyDigestUTCHour            int // 0..23; negative disables daily digest loop
+	DailyDigestUTCHour            int           // 0..23; negative disables daily digest loop
+	RecoveryMaxAge                time.Duration // pending recovery notices older than this are dropped (default 7d)
+	RecoveryBatchLimit            int           // max pending recoveries re-offered per tick (default 500)
 	MaintenanceInterval           time.Duration
 	Now                           func() time.Time
 	Logger                        *slog.Logger
@@ -87,6 +90,12 @@ func NewRunner(reg *Registry, src sources.Sources, st RunnerStore, inc IncidentH
 	}
 	if cfg.RetentionResolvedFindingsDays <= 0 {
 		cfg.RetentionResolvedFindingsDays = 180
+	}
+	if cfg.RecoveryMaxAge <= 0 {
+		cfg.RecoveryMaxAge = 7 * 24 * time.Hour
+	}
+	if cfg.RecoveryBatchLimit <= 0 {
+		cfg.RecoveryBatchLimit = 500
 	}
 	if cfg.MaintenanceInterval <= 0 {
 		cfg.MaintenanceInterval = 24 * time.Hour
@@ -456,12 +465,43 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	r.recordRunSuccess(checkName, finishedAt, len(saveRes.OpenFindings))
 
 	if r.incidents != nil {
+		saveRes.ResolvedFindings = r.withPendingRecoveries(ctx, checkName, saveRes.ResolvedFindings, finishedAt)
 		if err := r.incidents.ProcessRun(ctx, checkName, policy.Alerting, saveRes, finishedAt); err != nil {
 			r.log.Error("incident processing failed", "check", checkName, "run_id", summary.RunID, "error", err)
 		}
 	}
 
 	return summary, evals, nil
+}
+
+// withPendingRecoveries merges findings whose recovery notice has not been delivered yet
+// (for example because Slack failed on an earlier tick or the process restarted) into the
+// freshly resolved ones, de-duplicated by finding ID. Recovery notices are therefore driven
+// by durable store state rather than only by the run that resolved a finding. A listing
+// failure is logged and the run's own resolved findings are still processed.
+func (r *Runner) withPendingRecoveries(ctx context.Context, checkName string, resolved []Finding, now time.Time) []Finding {
+	pending, err := r.store.ListPendingRecoveries(ctx, checkName, now.Add(-r.cfg.RecoveryMaxAge), r.cfg.RecoveryBatchLimit)
+	if err != nil {
+		r.log.Error("failed to list pending recoveries", "check", checkName, "error", err)
+		return resolved
+	}
+	if len(pending) == 0 {
+		return resolved
+	}
+	seen := make(map[string]struct{}, len(resolved)+len(pending))
+	merged := make([]Finding, 0, len(resolved)+len(pending))
+	for _, f := range resolved {
+		seen[f.ID] = struct{}{}
+		merged = append(merged, f)
+	}
+	for _, f := range pending {
+		if _, dup := seen[f.ID]; dup {
+			continue
+		}
+		seen[f.ID] = struct{}{}
+		merged = append(merged, f)
+	}
+	return merged
 }
 
 func (r *Runner) computeWindow(ctx context.Context, checkName string, policy Policy, opts RunOnceOptions, now time.Time) (Window, bool, error) {

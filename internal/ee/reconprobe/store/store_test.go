@@ -58,6 +58,13 @@ func TestEmbeddedMigrations(t *testing.T) {
 	if files[0].Version != "0001_init.sql" {
 		t.Fatalf("expected first migration 0001_init.sql, got %q", files[0].Version)
 	}
+	if len(files) < 2 || files[1].Version != "0002_recovery_notified.sql" {
+		t.Fatalf("expected second migration 0002_recovery_notified.sql, got %+v", files)
+	}
+	if !strings.Contains(files[1].SQL, "ADD COLUMN IF NOT EXISTS recovery_notified_at") ||
+		!strings.Contains(files[1].SQL, "CREATE INDEX IF NOT EXISTS idx_recon_findings_pending_recovery") {
+		t.Errorf("migration 0002 must be idempotent and add recovery_notified_at plus its partial index")
+	}
 	requiredTables := []string{
 		"recon_leases",
 		"recon_watermarks",
@@ -333,6 +340,92 @@ func runStoreContractSuite(t *testing.T, ctx context.Context, st ReconStore) {
 	}
 	if digest.TotalRuns != 3 || digest.ResolvedInWindow != 1 || digest.P50LagMs == nil || digest.WorstDrift == nil {
 		t.Fatalf("unexpected digest stats: %+v", digest)
+	}
+
+	// Pending recoveries: the resolved finding was announced (notify_count=1) and its
+	// recovery notice is outstanding until MarkRecoveryNotified.
+	resolvedAt := base.Add(10 * time.Minute)
+	pendingTests := []struct {
+		name      string
+		checkName string
+		notBefore time.Time
+		limit     int
+		want      int
+	}{
+		{"pending within age", "test_check", resolvedAt.Add(-time.Hour), 10, 1},
+		{"resolved exactly at the bound is kept", "test_check", resolvedAt, 10, 1},
+		{"aged out", "test_check", resolvedAt.Add(time.Second), 10, 0},
+		{"zero limit", "test_check", resolvedAt.Add(-time.Hour), 0, 0},
+		{"other check", "other_check", resolvedAt.Add(-time.Hour), 10, 0},
+	}
+	for _, tt := range pendingTests {
+		got, err := st.ListPendingRecoveries(ctx, tt.checkName, tt.notBefore, tt.limit)
+		if err != nil {
+			t.Fatalf("ListPendingRecoveries(%s): %v", tt.name, err)
+		}
+		if len(got) != tt.want {
+			t.Fatalf("ListPendingRecoveries(%s) = %d rows, want %d", tt.name, len(got), tt.want)
+		}
+		if tt.want == 1 && (got[0].ID != res3.ResolvedFindings[0].ID || got[0].NotifyCount != 1 || got[0].RecoveryNotifiedAt != nil) {
+			t.Fatalf("ListPendingRecoveries(%s) unexpected row: %+v", tt.name, got[0])
+		}
+	}
+	if err := st.MarkRecoveryNotified(ctx, nil, resolvedAt); err != nil {
+		t.Fatalf("MarkRecoveryNotified(empty): %v", err)
+	}
+	if err := st.MarkRecoveryNotified(ctx, []string{res3.ResolvedFindings[0].ID}, resolvedAt.Add(time.Minute)); err != nil {
+		t.Fatalf("MarkRecoveryNotified: %v", err)
+	}
+	if got, err := st.ListPendingRecoveries(ctx, "test_check", time.Time{}, 10); err != nil || len(got) != 0 {
+		t.Fatalf("ListPendingRecoveries after mark = (%d rows, %v), want (0, nil)", len(got), err)
+	}
+
+	// A resolved finding that is never announced (notify_count=0) is never pending, and a
+	// reopened finding clears recovery_notified_at so its next recovery is announced again.
+	reopen, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+		Run: core.RunSummary{
+			RunID: "run_4", CheckName: "test_check", Status: core.RunStatusOK,
+			StartedAt: base.Add(11 * time.Minute), FinishedAt: base.Add(11 * time.Minute),
+		},
+		Evaluations: []core.Evaluation{{
+			CheckName: "test_check", TenantID: "t1", EnvironmentID: "env1",
+			EntityType: "wallet", EntityID: "w_bad", Fingerprint: "fp_bad",
+			Verdict: core.VerdictMissed, Severity: core.SeverityCritical, FailedHop: "webhook_delivered",
+		}},
+		Now: base.Add(11 * time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("SaveRunAndResults reopen: %v", err)
+	}
+	if len(reopen.OpenFindings) != 1 || reopen.OpenFindings[0].RecoveryNotifiedAt != nil || reopen.OpenFindings[0].NotifyCount != 0 {
+		t.Fatalf("reopened finding must reset notification state, got %+v", reopen.OpenFindings)
+	}
+	resolveAgain, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+		Run: core.RunSummary{
+			RunID: "run_5", CheckName: "test_check", Status: core.RunStatusOK,
+			StartedAt: base.Add(12 * time.Minute), FinishedAt: base.Add(12 * time.Minute),
+		},
+		OpenEntities: []core.OpenEntityRef{{FindingID: reopen.OpenFindings[0].ID, Fingerprint: "fp_bad", EntityType: "wallet", EntityID: "w_bad"}},
+		Evaluations: []core.Evaluation{{
+			CheckName: "test_check", TenantID: "t1", EnvironmentID: "env1",
+			EntityType: "wallet", EntityID: "w_bad", Fingerprint: "fp_bad", Verdict: core.VerdictOK,
+		}},
+		Now: base.Add(12 * time.Minute),
+	})
+	if err != nil || len(resolveAgain.ResolvedFindings) != 1 {
+		t.Fatalf("SaveRunAndResults resolve again = (%+v, %v)", resolveAgain, err)
+	}
+	if got, err := st.ListPendingRecoveries(ctx, "test_check", time.Time{}, 10); err != nil || len(got) != 0 {
+		t.Fatalf("never-announced finding must not be pending, got (%d rows, %v)", len(got), err)
+	}
+	if err := st.MarkFindingsNotified(ctx, []string{reopen.OpenFindings[0].ID}, base.Add(13*time.Minute)); err != nil {
+		t.Fatalf("MarkFindingsNotified (resolved row): %v", err)
+	}
+	if got, err := st.ListPendingRecoveries(ctx, "test_check", time.Time{}, 10); err != nil || len(got) != 1 || got[0].ID != reopen.OpenFindings[0].ID {
+		t.Fatalf("announced resolved finding must be pending, got (%+v, %v)", got, err)
+	}
+	if err := st.MarkRecoveryNotified(ctx, []string{reopen.OpenFindings[0].ID}, base.Add(14*time.Minute)); err != nil {
+		t.Fatalf("MarkRecoveryNotified #2: %v", err)
 	}
 
 	// Prune old resolved findings.

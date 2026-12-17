@@ -24,6 +24,8 @@ type spyNotifier struct {
 	infra     []incident.InfraAlert
 	digests   []core.DigestStats
 	failNext  error
+	// failResolved, when set, makes NotifyResolved fail without recording a delivery.
+	failResolved error
 }
 
 func (s *spyNotifier) NotifyIncident(_ context.Context, g incident.IncidentGroup) error {
@@ -41,6 +43,9 @@ func (s *spyNotifier) NotifyIncident(_ context.Context, g incident.IncidentGroup
 func (s *spyNotifier) NotifyResolved(_ context.Context, g incident.ResolvedGroup) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failResolved != nil {
+		return s.failResolved
+	}
 	s.resolved = append(s.resolved, g)
 	return nil
 }
@@ -60,16 +65,27 @@ func (s *spyNotifier) NotifyDigest(_ context.Context, d core.DigestStats) error 
 }
 
 type spyMarker struct {
-	mu     sync.Mutex
-	marked map[string]time.Time
-	counts map[string]int
+	mu        sync.Mutex
+	marked    map[string]time.Time
+	counts    map[string]int
+	recovered map[string]time.Time
 }
 
 func newSpyMarker() *spyMarker {
 	return &spyMarker{
-		marked: make(map[string]time.Time),
-		counts: make(map[string]int),
+		marked:    make(map[string]time.Time),
+		counts:    make(map[string]int),
+		recovered: make(map[string]time.Time),
 	}
+}
+
+func (m *spyMarker) MarkRecoveryNotified(_ context.Context, ids []string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range ids {
+		m.recovered[id] = at
+	}
+	return nil
 }
 
 func (m *spyMarker) MarkFindingsNotified(_ context.Context, ids []string, at time.Time) error {

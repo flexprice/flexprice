@@ -298,7 +298,8 @@ CREATE TABLE recon_findings (
     last_seen_at     TIMESTAMPTZ NOT NULL,
     resolved_at      TIMESTAMPTZ,
     last_notified_at TIMESTAMPTZ,
-    notify_count     INT NOT NULL DEFAULT 0
+    notify_count     INT NOT NULL DEFAULT 0,
+    recovery_notified_at TIMESTAMPTZ -- added by 0002_recovery_notified.sql; NULL until the recovery notice is delivered
 );
 
 CREATE INDEX idx_recon_findings_open
@@ -364,6 +365,7 @@ Adopts the state-machine principles from [`internal/ee/e2eprobe/incident/tracker
 - **Grouping Key:** `(check_name, tenant_id, environment_id, failed_hop)`. If Svix or Temporal stalls across 120 wallets for tenant `t_acme`, `reconprobe` sends **1 grouped Slack message** listing affected count (`120`), worst lag/overshoot, and top 3 full chain traces — never 120 messages.
 - **Reminder Cadence (`renotify_every`, default `4h`):** Re-posts a compact reminder while a group remains open.
 - **Auto-Resolution:** When all findings in a notified group transition to `resolved`, posts a single green recovery summary with total duration.
+  - **Durable recovery retry:** Recovery notices are driven by store state, not only by the run that resolved a finding. `recon_findings.recovery_notified_at` (migration `0002_recovery_notified.sql`) stays `NULL` until a recovery notice is delivered; each tick the runner merges resolved findings that were announced (`notify_count > 0`), have no `recovery_notified_at`, and resolved within the last 7 days into the tracker's input, and the tracker sets `recovery_notified_at` only after `NotifyResolved` succeeds. A Slack failure or restart therefore delays the notice instead of losing it. A group that opens again suppresses the notice until it is fully clear, and groups that were never announced are never retried.
 - **Daily Digest:** Once per day (configurable UTC hour), posts a concise rollup: checks run, total evaluations, open findings, p50/p95 lag, and worst overshoot across the last 24h.
 - **Check Health / Infra Guard:** If a check fails `N` consecutive runs (default `3`) due to DB/CH/Temporal query errors, posts a dedicated `[RECON INFRA]` Slack warning (complemented by external `/healthz` monitoring if RDS or the pod itself dies).
 
@@ -608,6 +610,7 @@ checks:
   - `reconprobe validate --config ...` — validates YAML, DB/CH/Temporal connectivity, and read-only permissions.
 - **Helm (`internal/ee/infrastructure/helm/flexprice/templates/reconprobe/`):**
   - Single-replica `Deployment` (`replicas: 1`, `strategy.rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }`, mirroring `templates/probe/deployment.yaml`), ConfigMap for `config.yaml`, Secret for DSNs & Slack webhook, liveness/readiness probes on `/healthz`.
+  - **HTTP exposure (security assumption):** `/healthz` and `/status` are deliberately unauthenticated. `reconprobe` always runs inside the internal network: expose it with a `ClusterIP` Service only, with no public Ingress or LoadBalancer. If that assumption changes, add a token or move the endpoints to an internal-only listener first (tracked by a `TODO(security)` in `httpserver/http.go`).
   - **One-time RDS provisioning:**
     1. `CREATE DATABASE reconprobe;` + dedicated `reconprobe_rw` role owning only `reconprobe`.
     2. Dedicated `reconprobe_ro` role on Flexprice DB with `GRANT SELECT` only and `ALTER ROLE reconprobe_ro SET default_transaction_read_only = on; ALTER ROLE reconprobe_ro SET statement_timeout = '15s';`.

@@ -237,6 +237,7 @@ func (m *MemoryStore) SaveRunAndResults(_ context.Context, in core.SaveRunInput)
 					existing.ResolvedAt = nil
 					existing.LastNotifiedAt = nil
 					existing.NotifyCount = 0
+					existing.RecoveryNotifiedAt = nil
 				default:
 					existing.ConsecutiveHits++
 				}
@@ -286,6 +287,48 @@ func (m *MemoryStore) SaveRunAndResults(_ context.Context, in core.SaveRunInput)
 		OpenFindings:     openFindings,
 		ResolvedFindings: resolved,
 	}, nil
+}
+
+// ListPendingRecoveries mirrors PostgresStore.ListPendingRecoveries.
+func (m *MemoryStore) ListPendingRecoveries(_ context.Context, checkName string, notBefore time.Time, limit int) ([]core.Finding, error) {
+	if limit < 1 {
+		return nil, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	notBefore = notBefore.UTC()
+	var out []core.Finding
+	for _, f := range m.findings {
+		if f.CheckName != checkName || f.State != core.FindingResolved || f.NotifyCount < 1 ||
+			f.RecoveryNotifiedAt != nil || f.ResolvedAt == nil || f.ResolvedAt.Before(notBefore) {
+			continue
+		}
+		out = append(out, cloneFinding(*f))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].ResolvedAt.Equal(*out[j].ResolvedAt) {
+			return out[i].ResolvedAt.Before(*out[j].ResolvedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// MarkRecoveryNotified mirrors PostgresStore.MarkRecoveryNotified.
+func (m *MemoryStore) MarkRecoveryNotified(_ context.Context, findingIDs []string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := at.UTC()
+	for _, id := range findingIDs {
+		if f, ok := m.findingsByID[id]; ok && f.State == core.FindingResolved {
+			cp := t
+			f.RecoveryNotifiedAt = &cp
+		}
+	}
+	return nil
 }
 
 func (m *MemoryStore) MarkFindingsNotified(_ context.Context, findingIDs []string, notifiedAt time.Time) error {
@@ -497,6 +540,10 @@ func cloneFinding(f core.Finding) core.Finding {
 	if f.LastNotifiedAt != nil {
 		t := *f.LastNotifiedAt
 		f.LastNotifiedAt = &t
+	}
+	if f.RecoveryNotifiedAt != nil {
+		t := *f.RecoveryNotifiedAt
+		f.RecoveryNotifiedAt = &t
 	}
 	return f
 }

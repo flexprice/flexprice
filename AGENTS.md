@@ -106,7 +106,7 @@ Writes to registered entities return their rows. New fields on a registered doma
 Each connection belongs to one billing entity. Lookups return only the connection of the entity in ctx and return none when ctx has no entity but owned connections exist. Scope once at the service entry point with `ScopeToCustomer`, `ScopeToInvoice`, `ScopeToSubscription`, `ScopeToPayment` or `ScopeToConnection` and pass that ctx down.
 
 ### Observability
-Log through the injected `internal/logger` with ctx first. `Error` always carries an `"error"` field. `Warn` is for bootstrap only; a recovered or skipped condition is `Info`. Log meaningful state changes, failures and operational decisions with their ids, at the boundary that owns the failure. Details: `internal/logger/README.md`. Lint LL001–LL010 (`make lint-ci`).
+Log through the injected `internal/logger` with ctx first. `Error` always carries an `"error"` field. `Warn` is for bootstrap only; a recovered or skipped condition is `Info`. Log meaningful state changes, failures and operational decisions with their ids, at the boundary that owns the failure. Details: `internal/logger/README.md`. Lint LL001–LL010 (`make lint-ci`). The standalone `internal/ee/reconprobe` module (own `go.mod`) is the exception: it uses `log/slog`, not `internal/logger`, and always logs errors with the literal `"error"` key.
 
 ## Code shape
 

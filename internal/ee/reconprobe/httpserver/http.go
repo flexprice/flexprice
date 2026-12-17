@@ -67,6 +67,9 @@ func New(addr string, st StoreProbe, runner HealthProvider, lg *slog.Logger) *Se
 		log:    lg,
 		mux:    http.NewServeMux(),
 	}
+	// TODO(security): /healthz and /status are unauthenticated by design. reconprobe must
+	// only be reachable on the internal network (ClusterIP service, no public ingress).
+	// Revisit with a bearer token or an internal-only listener if that assumption changes.
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /status", s.handleStatus)
 	return s
