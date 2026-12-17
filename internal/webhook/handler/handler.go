@@ -117,6 +117,10 @@ func (h *handler) DeliverWebhook(ctx context.Context, event *types.WebhookEvent)
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, event.EnvironmentID)
 	ctx = context.WithValue(ctx, types.CtxUserID, event.UserID)
 
+	if h.skipInternalEvent(ctx, event) {
+		return nil
+	}
+
 	eventID := event.ID
 	h.logger.Debug(ctx, "delivering webhook synchronously",
 		"event_id", eventID,
@@ -241,6 +245,10 @@ func (h *handler) processMessage(ctx context.Context, msg *message.Message) erro
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, event.EnvironmentID)
 	ctx = context.WithValue(ctx, types.CtxUserID, event.UserID)
 
+	if h.skipInternalEvent(ctx, &event) {
+		return nil
+	}
+
 	h.logger.Debug(ctx, "consumed webhook from topic and delivering",
 		"topic", h.config.Topic,
 		"message_uuid", msg.UUID,
@@ -263,6 +271,27 @@ func (h *handler) processMessage(ctx context.Context, msg *message.Message) erro
 	}
 
 	return nil
+}
+
+func (h *handler) skipInternalEvent(ctx context.Context, event *types.WebhookEvent) bool {
+	if !lo.Contains(types.InternalWebhookEvents, event.EventName) {
+		return false
+	}
+	if h.systemEventRepo != nil && event.ID != "" {
+		if err := h.systemEventRepo.OnDelivered(ctx, event.ID, nil); err != nil {
+			h.logger.Info(ctx, "system_events OnDelivered failed for internal event",
+				"error", err,
+				"event_id", event.ID,
+				"event_name", event.EventName,
+			)
+		}
+	}
+	h.logger.Debug(ctx, "skipping internal event for customer webhook delivery",
+		"event_id", event.ID,
+		"event_name", event.EventName,
+		"tenant_id", event.TenantID,
+	)
+	return true
 }
 
 // deliverSvix sends a webhook via Svix.

@@ -157,9 +157,13 @@ func TestAbsorbDeliveryError_RealErrorNoPanicWithoutRepo(t *testing.T) {
 	})
 }
 
-type stubBuilders struct{ err error }
+type stubBuilders struct {
+	err    error
+	called bool
+}
 
-func (f stubBuilders) GetBuilder(types.WebhookEventName) (payload.PayloadBuilder, error) {
+func (f *stubBuilders) GetBuilder(types.WebhookEventName) (payload.PayloadBuilder, error) {
+	f.called = true
 	return nil, f.err
 }
 
@@ -187,7 +191,7 @@ func TestProcessMessage_CountsSubscribedDeliveries(t *testing.T) {
 			}
 			h := &handler{
 				config:  &config.Webhook{Enabled: true, Tenants: tenants},
-				factory: stubBuilders{err: tt.buildErr},
+				factory: &stubBuilders{err: tt.buildErr},
 				logger:  testLogger(t),
 			}
 			event, err := json.Marshal(types.WebhookEvent{
@@ -207,4 +211,68 @@ func TestProcessMessage_CountsSubscribedDeliveries(t *testing.T) {
 			}))
 		})
 	}
+}
+
+func TestSkipsInternalEvents(t *testing.T) {
+	r := metricstest.Install(t)
+	buildErr := errors.New("builder must not run for internal events")
+
+	tests := []struct {
+		name        string
+		eventName   types.WebhookEventName
+		svixEnabled bool
+		wantCalled  bool
+		wantErr     bool
+	}{
+		{name: "price_sync native", eventName: types.WebhookEventPriceSyncCompleted, svixEnabled: false},
+		{name: "price_sync svix", eventName: types.WebhookEventPriceSyncCompleted, svixEnabled: true},
+		{name: "product_assigned native", eventName: types.WebhookEventPriceProductAssigned, svixEnabled: false},
+		{name: "product_assigned svix", eventName: types.WebhookEventPriceProductAssigned, svixEnabled: true},
+		{name: "external native still builds", eventName: types.WebhookEventCustomerCreated, svixEnabled: false, wantCalled: true, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			builders := &stubBuilders{err: buildErr}
+			h := &handler{
+				config: &config.Webhook{
+					Enabled: true,
+					Svix:    config.Svix{Enabled: tt.svixEnabled},
+					Tenants: map[string]config.TenantWebhookConfig{
+						"ten_internal": {Enabled: true},
+					},
+				},
+				// svixClient stays nil; calling deliverSvix would panic.
+				factory: builders,
+				logger:  testLogger(t),
+			}
+			event := types.WebhookEvent{
+				ID:            "sev_internal",
+				TenantID:      "ten_internal",
+				EnvironmentID: "env_internal",
+				EventName:     tt.eventName,
+				Timestamp:     time.Now().UTC(),
+			}
+
+			err := h.DeliverWebhook(context.Background(), &event)
+			if tt.wantErr {
+				require.ErrorIs(t, err, buildErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tt.wantCalled, builders.called)
+
+			builders.called = false
+			raw, err := json.Marshal(event)
+			require.NoError(t, err)
+			require.NoError(t, h.processMessage(context.Background(), message.NewMessage(event.ID, raw)))
+			require.Equal(t, tt.wantCalled, builders.called)
+		})
+	}
+
+	require.Zero(t, r.Sum("webhook.outbound.deliveries", map[string]string{
+		"tenant_id": "ten_internal",
+		"transport": "svix",
+		"outcome":   "error",
+	}))
 }
