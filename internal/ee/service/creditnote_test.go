@@ -1248,6 +1248,51 @@ func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_RefundCapacityRecheck() 
 		"expected wallet balance %s, got %s", expectedBalance, walletAfter.Balance)
 }
 
+func (s *CreditNoteServiceSuite) TestLineItemCreditCap_IgnoresFinalizedNegativeLines() {
+	// A finalized note from before line amounts had to be positive: -30 on line_1, 50 on line_2.
+	legacy := &creditnote.CreditNote{
+		ID:               "cn_legacy_negative_line",
+		CustomerID:       s.testData.customer.ID,
+		InvoiceID:        s.testData.invoices.finalized.ID,
+		CreditNoteNumber: "CN-LEGACY-NEGATIVE-LINE",
+		CreditNoteStatus: types.CreditNoteStatusFinalized,
+		CreditNoteType:   types.CreditNoteTypeRefund,
+		Reason:           types.CreditNoteReasonBillingError,
+		Currency:         "USD",
+		TotalAmount:      decimal.NewFromFloat(20.00),
+		LineItems: []*creditnote.CreditNoteLineItem{
+			{
+				ID:                "legacy_negative_line_1",
+				InvoiceLineItemID: "line_1",
+				Amount:            decimal.NewFromFloat(-30.00),
+				Currency:          "USD",
+				BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
+			},
+			{
+				ID:                "legacy_negative_line_2",
+				InvoiceLineItemID: "line_2",
+				Amount:            decimal.NewFromFloat(50.00),
+				Currency:          "USD",
+				BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
+			},
+		},
+		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+	}
+	s.Require().NoError(s.GetStores().CreditNoteRepo.CreateWithLineItems(s.GetContext(), legacy))
+
+	idempotencyKey := "legacy-negative-line-follow-up"
+	_, err := s.service.CreateCreditNote(s.GetContext(), &dto.CreateCreditNoteRequest{
+		InvoiceID:      s.testData.invoices.finalized.ID,
+		Reason:         types.CreditNoteReasonUnsatisfactory,
+		IdempotencyKey: &idempotencyKey,
+		LineItems: []dto.CreateCreditNoteLineItemRequest{
+			{InvoiceLineItemID: "line_1", Amount: decimal.NewFromFloat(60.00)},
+		},
+	})
+	s.Error(err)
+	s.Contains(err.Error(), "credit amount too high for line item")
+}
+
 func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_LineCreditRecheck() {
 	// Two drafts, each within line_1's 50 charge and together within the invoice's 110
 	// refundable, whose combined credit on line_1 (80) exceeds what that line charged.

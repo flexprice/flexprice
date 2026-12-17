@@ -1118,7 +1118,8 @@ func (s *creditNoteService) validateLineCredit(
 
 // finalizedCreditByInvoiceLine sums the credit finalized credit notes have given back on each
 // line of the invoice. Drafts give nothing back until finalized, which re-checks them; voided
-// credit notes no longer count.
+// credit notes no longer count. Negative lines finalized before amounts had to be positive are
+// skipped so they cannot raise a line's limit.
 func (s *creditNoteService) finalizedCreditByInvoiceLine(ctx context.Context, invoiceID string) (map[string]decimal.Decimal, error) {
 	filter := types.NewNoLimitCreditNoteFilter()
 	filter.InvoiceID = invoiceID
@@ -1132,6 +1133,9 @@ func (s *creditNoteService) finalizedCreditByInvoiceLine(ctx context.Context, in
 	creditedByLineID := make(map[string]decimal.Decimal)
 	for _, cn := range creditNotes {
 		for _, lineItem := range cn.LineItems {
+			if !lineItem.Amount.IsPositive() {
+				continue
+			}
 			creditedByLineID[lineItem.InvoiceLineItemID] = creditedByLineID[lineItem.InvoiceLineItemID].Add(lineItem.Amount)
 		}
 	}
