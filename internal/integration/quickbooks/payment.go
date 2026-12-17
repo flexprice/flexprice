@@ -85,10 +85,7 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 
 	amount, ok := invoiceAllocation(qbPayment, qbInvoiceID)
 	if !ok {
-		s.logger.Info(ctx, "QuickBooks payment line covers several transactions, so the invoice's share is unknown; skipping",
-			"quickbooks_payment_id", qbPaymentID,
-			"quickbooks_invoice_id", qbInvoiceID)
-		return nil
+		return errUnknownInvoiceAllocation(qbPaymentID, qbInvoiceID)
 	}
 
 	// Find Flexprice invoice via mapping
@@ -295,6 +292,19 @@ func invoiceAllocation(qbPayment *PaymentResponse, qbInvoiceID string) (decimal.
 		allocated = allocated.Add(decimal.NewFromFloat(line.Amount))
 	}
 	return allocated, true
+}
+
+// errUnknownInvoiceAllocation fails the webhook with a server error, so nothing is recorded and a later delivery can
+// still import the payment. Recording only part of it would mark it imported, and the dedupe on the QuickBooks payment
+// ID would drop the rest for good.
+func errUnknownInvoiceAllocation(qbPaymentID, qbInvoiceID string) error {
+	return ierr.NewError("QuickBooks payment line covers several transactions").
+		WithHint("Apply the QuickBooks payment to each invoice on its own line so its share of the invoice is known").
+		WithReportableDetails(map[string]interface{}{
+			"quickbooks_payment_id": qbPaymentID,
+			"quickbooks_invoice_id": qbInvoiceID,
+		}).
+		Mark(ierr.ErrInvalidOperation)
 }
 
 // reconcileInvoiceWithExternalPayment reconciles an invoice with an external QuickBooks payment

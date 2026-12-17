@@ -317,13 +317,14 @@ func TestHandleExternalPaymentFromWebhook_RecordsInvoiceAllocation(t *testing.T)
 		name        string
 		lines       []PaymentLine
 		wantApplied string
-		wantSkipped bool
+		wantUnknown bool
 	}{
 		{name: "one invoice", lines: []PaymentLine{invoiceLine(40, "qb_inv_1")}, wantApplied: "40"},
 		{name: "split across two invoices", lines: []PaymentLine{invoiceLine(40, "qb_inv_1"), invoiceLine(60, "qb_inv_2")}, wantApplied: "40"},
 		{name: "invoice beside a credit memo", lines: []PaymentLine{invoiceLine(40, "qb_inv_1"), creditMemoLine}, wantApplied: "40"},
 		{name: "two lines on the same invoice", lines: []PaymentLine{invoiceLine(30.1, "qb_inv_1"), invoiceLine(9.9, "qb_inv_1"), invoiceLine(60, "qb_inv_2")}, wantApplied: "40"},
-		{name: "one line over two invoices is not split", lines: []PaymentLine{invoiceLine(100, "qb_inv_1", "qb_inv_2")}, wantSkipped: true},
+		{name: "one line over two invoices is not split", lines: []PaymentLine{invoiceLine(100, "qb_inv_1", "qb_inv_2")}, wantUnknown: true},
+		{name: "own line beside a shared line is not split", lines: []PaymentLine{invoiceLine(40, "qb_inv_1"), invoiceLine(60, "qb_inv_1", "qb_inv_2")}, wantUnknown: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -335,13 +336,16 @@ func TestHandleExternalPaymentFromWebhook_RecordsInvoiceAllocation(t *testing.T)
 				Logger:                       log,
 			})
 
-			require.NoError(t, svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, &fakeDB{payments: payments}))
+			err := svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, &fakeDB{payments: payments})
 
-			if tt.wantSkipped {
+			if tt.wantUnknown {
+				require.Error(t, err)
+				require.False(t, ierr.IsValidation(err), "the webhook must answer a server error, not 400")
 				require.Empty(t, payments.byID)
 				require.Empty(t, invoices.applied)
 				return
 			}
+			require.NoError(t, err)
 			want := decimal.RequireFromString(tt.wantApplied)
 			require.Len(t, payments.amounts, 1)
 			for _, recorded := range payments.amounts {
@@ -351,4 +355,38 @@ func TestHandleExternalPaymentFromWebhook_RecordsInvoiceAllocation(t *testing.T)
 			require.True(t, want.Equal(invoices.applied[0]), "applied %s", invoices.applied[0])
 		})
 	}
+}
+
+// A payment whose share of the invoice is unknown is left unrecorded, so a later delivery with its lines split per
+// invoice records the invoice's full share.
+func TestHandleExternalPaymentFromWebhook_UnknownAllocationIsImportedOnRedelivery(t *testing.T) {
+	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
+	require.NoError(t, err)
+
+	qbClient := &fakeQBClient{payment: &PaymentResponse{ID: "qb_pay_1", TotalAmt: 100, Line: []PaymentLine{
+		{Amount: 40, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}}},
+		{Amount: 60, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}, {TxnId: "qb_inv_2", TxnType: "Invoice"}}},
+	}}}
+	payments := newFakePaymentService()
+	invoices := &fakeInvoiceService{}
+	db := &fakeDB{payments: payments}
+	svc := NewPaymentService(PaymentServiceParams{
+		Client:                       qbClient,
+		EntityIntegrationMappingRepo: fakeMappingRepo{},
+		Logger:                       log,
+	})
+
+	require.Error(t, svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, db))
+	require.Empty(t, payments.byID)
+
+	qbClient.payment = &PaymentResponse{ID: "qb_pay_1", TotalAmt: 100, Line: []PaymentLine{
+		{Amount: 40, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}}},
+		{Amount: 25, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}}},
+		{Amount: 35, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_2", TxnType: "Invoice"}}},
+	}}
+	require.NoError(t, svc.HandleExternalPaymentFromWebhook(context.Background(), "qb_pay_1", payments, invoices, db))
+
+	want := decimal.NewFromInt(65)
+	require.Len(t, invoices.applied, 1)
+	require.True(t, want.Equal(invoices.applied[0]), "applied %s", invoices.applied[0])
 }
