@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
+	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 )
@@ -628,8 +629,8 @@ func (s *customerPortalService) validatePropertyKeys(ctx context.Context, req dt
 }
 
 // usageProperties returns the tenant's portal usage-property config, or nil when unset.
-func (s *customerPortalService) usageProperties(ctx context.Context) (*types.CustomerPortalUsageProperties, error) {
-	cfg, err := GetSetting[types.CustomerPortalConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyCustomerPortalConfig)
+func (s *customerPortalService) usageProperties(ctx context.Context) (*domainSettings.CustomerPortalUsageProperties, error) {
+	cfg, err := GetSetting[domainSettings.CustomerPortalConfig](&settingsService{ServiceParams: s.ServiceParams}, ctx, types.SettingKeyCustomerPortalConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -640,7 +641,7 @@ func (s *customerPortalService) usageProperties(ctx context.Context) (*types.Cus
 }
 
 // visiblePropertyKey reports whether portal users may group or filter by the property key.
-func visiblePropertyKey(key string, cfg *types.CustomerPortalUsageProperties, aggregationKeys map[string]struct{}) bool {
+func visiblePropertyKey(key string, cfg *domainSettings.CustomerPortalUsageProperties, aggregationKeys map[string]struct{}) bool {
 	if _, ok := aggregationKeys[key]; ok {
 		return false
 	}
