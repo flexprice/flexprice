@@ -197,6 +197,17 @@ func (s *BillingActivities) UpdateCurrentPeriodActivity(
 		return nil, err
 	}
 
+	children, err := s.groupedInvoicingChildren(ctx, sub)
+	if err != nil {
+		return nil, err
+	}
+	// A retry after the period advanced must not consume the next boundary's schedule.
+	if sub.SubscriptionStatus == types.SubscriptionStatusActive && !sub.CurrentPeriodEnd.After(input.PeriodStart) {
+		if err := s.subscriptionService.ProcessPendingMarkupChanges(ctx, sub, children, sub.CurrentPeriodEnd); err != nil {
+			return nil, err
+		}
+	}
+
 	// Update to the new current period
 	sub.CurrentPeriodStart = input.PeriodStart
 	sub.CurrentPeriodEnd = input.PeriodEnd
@@ -216,9 +227,16 @@ func (s *BillingActivities) UpdateCurrentPeriodActivity(
 		"new_period_start", input.PeriodStart,
 		"new_period_end", input.PeriodEnd)
 
-	children, err := s.advanceGroupedInvoicingChildrenPeriod(ctx, sub, input.PeriodStart, input.PeriodEnd)
-	if err != nil {
-		return nil, err
+	for _, child := range children {
+		child.CurrentPeriodStart = input.PeriodStart
+		child.CurrentPeriodEnd = input.PeriodEnd
+		if err := s.serviceParams.SubRepo.Update(ctx, child); err != nil {
+			s.logger.Error(ctx, "failed to update grouped_invoicing child period",
+				"error", err,
+				"child_subscription_id", child.ID,
+				"parent_subscription_id", sub.ID)
+			return nil, err
+		}
 	}
 	s.refreshEntitlementGrantsAfterRollover(ctx, append([]*subscription.Subscription{sub}, children...)...)
 
@@ -268,11 +286,9 @@ func (s *BillingActivities) hasNeverResetGrant(ctx context.Context, sub *subscri
 	})
 }
 
-func (s *BillingActivities) advanceGroupedInvoicingChildrenPeriod(
+func (s *BillingActivities) groupedInvoicingChildren(
 	ctx context.Context,
 	parent *subscription.Subscription,
-	periodStart time.Time,
-	periodEnd time.Time,
 ) ([]*subscription.Subscription, error) {
 	if parent.SubscriptionType != types.SubscriptionTypeParent {
 		return nil, nil
@@ -293,18 +309,6 @@ func (s *BillingActivities) advanceGroupedInvoicingChildrenPeriod(
 			"error", err,
 			"parent_subscription_id", parent.ID)
 		return nil, err
-	}
-
-	for _, child := range children {
-		child.CurrentPeriodStart = periodStart
-		child.CurrentPeriodEnd = periodEnd
-		if err := s.serviceParams.SubRepo.Update(ctx, child); err != nil {
-			s.logger.Error(ctx, "failed to update grouped_invoicing child period",
-				"error", err,
-				"child_subscription_id", child.ID,
-				"parent_subscription_id", parent.ID)
-			return nil, err
-		}
 	}
 
 	return children, nil
