@@ -50,8 +50,8 @@ type Repository interface {
 	// auto-cancellation is enabled by the environment setting or a customer or subscription override.
 	ListEnvironmentsForAutoCancellation(ctx context.Context) ([]types.TenantEnvironment, error)
 
-	// MarkOverdueGatedSubscriptionsIncomplete moves active payment-gated subscriptions with an unpaid
-	// renewal invoice due within their grace period before asOf to incomplete and returns their IDs.
+	// MarkOverdueGatedSubscriptionsIncomplete returns the IDs of active payment-gated subscriptions
+	// moved to incomplete for a cycle invoice within grace or an advance renewal past grace.
 	// graceDays is the environment value; subscription and customer overrides take precedence.
 	MarkOverdueGatedSubscriptionsIncomplete(ctx context.Context, asOf time.Time, graceDays int) ([]string, error)
 }

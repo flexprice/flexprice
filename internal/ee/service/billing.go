@@ -1664,6 +1664,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 	periodEnd := params.PeriodEnd
 	referencePoint := params.ReferencePoint
 	excludeInvoiceID := params.ExcludeInvoiceID
+	isRenewal := params.BillingReason == types.InvoiceBillingReasonSubscriptionRenewal
 	asOf := resolveAsOf(params)
 	// Validate that the billing period respects subscription end date
 	if err := s.validatePeriodAgainstSubscriptionEndDate(sub, periodStart); err != nil {
@@ -1680,6 +1681,9 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 			return nil, err
 		}
 	}
+	if isRenewal {
+		lineItems = renewalLineItems(lineItems, periodStart, periodEnd)
+	}
 	sub.LineItems = lineItems
 
 	// Attach prices so cost calculations (CalculateFixedCharges, tiers, etc.) have the full price object.
@@ -1687,14 +1691,14 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		return nil, err
 	}
 
-	// Previews stay read-only and bill from the stored grant usage.
-	if !referencePoint.IsPreview() && s.EntitlementGrantRepo != nil {
+	// Previews stay read-only and bill from the stored grant usage; a renewal bills no usage.
+	if !referencePoint.IsPreview() && !isRenewal && s.EntitlementGrantRepo != nil {
 		if err := s.refreshEntitlementGrantsForInvoice(ctx, sub, periodStart, periodEnd, asOf); err != nil {
 			return nil, err
 		}
 	}
 
-	// nothing to invoice default response 0$ invoice
+	// Pass BillingReason so provisional draft due dates for renewals count from PeriodStart instead of PeriodEnd.
 	zeroAmountInvoice, err := s.CreateInvoiceRequestForCharges(ctx, &dto.CreateInvoiceRequestForChargesParams{
 		Subscription:   sub,
 		Result:         nil,
@@ -1703,6 +1707,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		Description:    "",
 		Metadata:       types.Metadata{},
 		ReferencePoint: params.ReferencePoint,
+		BillingReason:  params.BillingReason,
 	})
 	if err != nil {
 		return nil, err
@@ -1735,7 +1740,8 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 
 	var instalments []dto.CreateInvoiceLineItemRequest
 	instalmentTotal := decimal.Zero
-	if billAt, ok := instalmentBillAt(referencePoint, periodStart, periodEnd); ok {
+	// Instalments are not advance charges, so the closing cycle invoice bills them, not the renewal.
+	if billAt, ok := instalmentBillAt(referencePoint, periodStart, periodEnd); ok && !isRenewal {
 		if instalments, instalmentTotal, err = s.dueInstalmentLines(ctx, sub, billAt); err != nil {
 			return nil, err
 		}
@@ -1759,6 +1765,10 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		}
 
 		if len(advanceLineItems) == 0 && len(instalments) == 0 {
+			// A renewal bills its grouped children even when the parent has no advance charges of its own.
+			if isRenewal {
+				return s.mergeGroupedInvoicingChildren(ctx, sub, zeroAmountInvoice, params)
+			}
 			return zeroAmountInvoice, nil
 		}
 
@@ -1788,6 +1798,16 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 			return nil, err
 		}
 
+		if params.BillingReason == types.InvoiceBillingReasonSubscriptionCycle && len(classification.NextPeriodAdvance) > 0 {
+			renewalBills, err := s.renewalBillsNextPeriod(ctx, sub, nextPeriodStart)
+			if err != nil {
+				return nil, err
+			}
+			if renewalBills {
+				classification.NextPeriodAdvance = nil
+			}
+		}
+
 		// Then, process advance charges for next period
 		advanceLineItems, err := s.FilterLineItemsToBeInvoiced(ctx, &dto.FilterLineItemsToBeInvoicedParams{
 			Subscription:     sub,
@@ -1804,7 +1824,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		combinedLineItems := append(arrearLineItems, advanceLineItems...)
 		if len(combinedLineItems) == 0 && len(instalments) == 0 {
 			// A parent that ended this period has nothing of its own left, but still bills its children.
-			return s.mergeGroupedInvoicingChildren(ctx, sub, zeroAmountInvoice, periodStart, periodEnd, referencePoint)
+			return s.mergeGroupedInvoicingChildren(ctx, sub, zeroAmountInvoice, params)
 		}
 
 		// For current period arrear charges (meter_usage path when enabled for
@@ -1979,7 +1999,7 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 	calculationResult.FixedCharges = append(calculationResult.FixedCharges, instalments...)
 	calculationResult.TotalAmount = calculationResult.TotalAmount.Add(instalmentTotal)
 
-	// Create invoice request for the calculated charges
+	// Pass BillingReason so provisional draft due dates for renewals count from PeriodStart instead of PeriodEnd.
 	invReq, err := s.CreateInvoiceRequestForCharges(ctx, &dto.CreateInvoiceRequestForChargesParams{
 		Subscription:   sub,
 		Result:         calculationResult,
@@ -1987,12 +2007,13 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		PeriodEnd:      periodEnd,
 		Metadata:       metadata,
 		ReferencePoint: referencePoint,
+		BillingReason:  params.BillingReason,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	return s.mergeGroupedInvoicingChildren(ctx, sub, invReq, periodStart, periodEnd, referencePoint)
+	return s.mergeGroupedInvoicingChildren(ctx, sub, invReq, params)
 }
 
 // mergeGroupedInvoicingChildren adds a parent's grouped_invoicing children's charges to its invoice request.
@@ -2000,8 +2021,7 @@ func (s *billingService) mergeGroupedInvoicingChildren(
 	ctx context.Context,
 	sub *subscription.Subscription,
 	invReq *dto.CreateInvoiceRequest,
-	periodStart, periodEnd time.Time,
-	referencePoint types.InvoiceReferencePoint,
+	params *dto.PrepareSubscriptionInvoiceRequestParams,
 ) (*dto.CreateInvoiceRequest, error) {
 	if sub.SubscriptionType == types.SubscriptionTypeParent {
 		children, err := getGroupedInvoicingChildren(ctx, s.ServiceParams, sub, false)
@@ -2010,6 +2030,10 @@ func (s *billingService) mergeGroupedInvoicingChildren(
 		}
 
 		for _, child := range children {
+			// A child that ends or cancels by the renewal date has no advance charges in the renewed period.
+			if params.BillingReason == types.InvoiceBillingReasonSubscriptionRenewal && cancelsBy(child, params.PeriodStart) {
+				continue
+			}
 			// NOTE: ExcludeInvoiceID and OpeningInvoiceAdjustmentAmount from the parent params
 			// are intentionally not forwarded here.
 			//   - ExcludeInvoiceID: child subscriptions maintain their own invoice history;
@@ -2018,9 +2042,10 @@ func (s *billingService) mergeGroupedInvoicingChildren(
 			//     parent subscription's line items, not to grouped-invoicing children.
 			childReq, err := s.PrepareSubscriptionInvoiceRequest(ctx, &dto.PrepareSubscriptionInvoiceRequestParams{
 				Subscription:   child,
-				PeriodStart:    periodStart,
-				PeriodEnd:      periodEnd,
-				ReferencePoint: referencePoint,
+				PeriodStart:    params.PeriodStart,
+				PeriodEnd:      params.PeriodEnd,
+				ReferencePoint: params.ReferencePoint,
+				BillingReason:  params.BillingReason,
 			})
 			if err != nil {
 				return nil, err
@@ -3771,4 +3796,33 @@ func listActiveLineItems(
 	filter.ActiveFilter = true
 	filter.CurrentPeriodStart = &from
 	return repo.List(ctx, filter)
+}
+
+// renewalBillsNextPeriod reports whether an advance renewal invoice bills the advance charges of the period starting at
+// nextPeriodStart, so the closing cycle invoice leaves them out. Grouped children follow their parent's renewal.
+func (s *billingService) renewalBillsNextPeriod(ctx context.Context, sub *subscription.Subscription, nextPeriodStart time.Time) (bool, error) {
+	// While the period is open, positive lead days keep advance charges off the draft.
+	// If lead days were turned off after issuance, fall through to check whether a computed renewal already owns them.
+	periodOpen := clock.Now().Before(nextPeriodStart)
+	if periodOpen {
+		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+		config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+		if err != nil {
+			return false, err
+		}
+		if config.RenewalInvoiceLeadDays > 0 {
+			return true, nil
+		}
+	}
+
+	ownerID := sub.ID
+	if sub.SubscriptionType == types.SubscriptionTypeGroupedInvoicing && sub.ParentSubscriptionID != nil {
+		ownerID = *sub.ParentSubscriptionID
+	}
+
+	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, ownerID, nextPeriodStart)
+	if err != nil {
+		return false, err
+	}
+	return renewalBillsAdvanceCharges(renewal), nil
 }

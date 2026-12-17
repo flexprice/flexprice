@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/utils"
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -5845,13 +5846,19 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 		return nil
 	}
 
-	sub, err := s.SubRepo.Get(ctx, lo.FromPtr(inv.SubscriptionID))
+	sub, err := s.SubRepo.Get(types.WithForceWriter(ctx), lo.FromPtr(inv.SubscriptionID))
 	if err != nil {
 		return err
 	}
 
 	// Renewals only gate payment-gated subscriptions; the grants cron applies everyone else's.
-	if reason == types.InvoiceBillingReasonSubscriptionCycle && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
+	isRecurring := reason == types.InvoiceBillingReasonSubscriptionCycle || reason == types.InvoiceBillingReasonSubscriptionRenewal
+	if isRecurring && !types.PaymentBehavior(sub.PaymentBehavior).IsIncompleteType() {
+		return nil
+	}
+
+	// An advance renewal paid before its period starts leaves current status and grants untouched.
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal && (inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart)) {
 		return nil
 	}
 
@@ -9025,4 +9032,303 @@ func (s *subscriptionService) validateAddonAttachSubscriptionEntitlementGrant(ct
 			return r.Entitlement
 		}),
 	})
+}
+
+const renewalSubscriptionPageSize = 100
+
+// RaiseDueRenewalInvoices drafts, computes, and (when auto-finalize is on) finalizes and collects
+// the advance renewal invoice of each eligible subscription inside its renewal_invoice_lead_days window.
+func (s *subscriptionService) RaiseDueRenewalInvoices(ctx context.Context) error {
+	configs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeySubscriptionConfig)
+	if err != nil {
+		return err
+	}
+
+	var failures []error
+	for _, stored := range configs {
+		if ctx.Err() != nil {
+			break
+		}
+		if stored.TenantID == "" || stored.EnvironmentID == "" {
+			continue
+		}
+
+		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, stored.TenantID), stored.EnvironmentID)
+		config, err := utils.ToStruct[types.SubscriptionConfig](stored.Config)
+		if err != nil {
+			s.Logger.Error(envCtx, "failed to read subscription config for renewal invoices", "error", err)
+			failures = append(failures, err)
+			continue
+		}
+		if config.RenewalInvoiceLeadDays <= 0 {
+			continue
+		}
+
+		if err := s.raiseEnvironmentRenewalInvoices(envCtx, config.RenewalInvoiceLeadDays); err != nil {
+			s.Logger.Error(envCtx, "failed to raise renewal invoices for environment", "error", err)
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (s *subscriptionService) raiseEnvironmentRenewalInvoices(ctx context.Context, leadDays int) error {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	invoiceConfig, err := GetSetting[types.InvoiceConfig](settingsSvc, ctx, types.SettingKeyInvoiceConfig)
+	if err != nil {
+		return err
+	}
+
+	now := clock.Now()
+	filter := &types.SubscriptionFilter{
+		QueryFilter: &types.QueryFilter{
+			Limit:  lo.ToPtr(renewalSubscriptionPageSize),
+			Status: lo.ToPtr(types.StatusPublished),
+		},
+		CurrentPeriodEndGT: &now,
+		SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive},
+		SubscriptionTypes: []types.SubscriptionType{
+			types.SubscriptionTypeStandalone,
+			types.SubscriptionTypeParent,
+		},
+		TimeRangeFilter: &types.TimeRangeFilter{
+			EndTime: lo.ToPtr(now.AddDate(0, 0, leadDays)),
+		},
+		Sort: []*types.SortCondition{
+			{Field: "current_period_end", Direction: types.SortDirectionAsc},
+			{Field: "id", Direction: types.SortDirectionAsc},
+		},
+	}
+
+	for offset := 0; ; offset += renewalSubscriptionPageSize {
+		filter.QueryFilter.Offset = lo.ToPtr(offset)
+		subs, err := s.SubRepo.List(ctx, filter)
+		if err != nil {
+			return err
+		}
+
+		for _, sub := range subs {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			subCtx := types.SetUserID(ctx, sub.CreatedBy)
+			if err := s.raiseRenewalInvoice(subCtx, sub, leadDays, invoiceConfig.AutoFinalize); err != nil {
+				s.Logger.Error(subCtx, "failed to raise renewal invoice",
+					"error", err,
+					"subscription_id", sub.ID,
+					"renews_at", sub.CurrentPeriodEnd)
+			}
+		}
+
+		if len(subs) < renewalSubscriptionPageSize {
+			return nil
+		}
+	}
+}
+
+// raiseRenewalInvoice drafts, computes, and optionally finalizes and collects the subscription's renewal invoice.
+func (s *subscriptionService) raiseRenewalInvoice(ctx context.Context, sub *subscription.Subscription, leadDays int, autoFinalize bool) error {
+	ctx = types.WithForceWriter(ctx)
+	inv, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodEnd)
+	if err != nil {
+		return err
+	}
+	if inv == nil {
+		inv, err = s.renewalDraft(ctx, sub.ID, leadDays)
+		if err != nil || inv == nil {
+			return err
+		}
+	}
+	if inv.InvoiceStatus != types.InvoiceStatusDraft {
+		return nil
+	}
+
+	invoices := NewInvoiceService(s.ServiceParams)
+	if inv.LastComputedAt == nil {
+		computed, skipped, err := invoices.ComputeInvoice(ctx, inv.ID, nil)
+		if err != nil || skipped {
+			return err
+		}
+		s.Logger.Info(ctx, "raised advance renewal invoice",
+			"subscription_id", sub.ID,
+			"invoice_id", inv.ID,
+			"period_start", lo.FromPtr(computed.PeriodStart))
+	}
+
+	if !autoFinalize {
+		return nil
+	}
+	payment := dto.NewPaymentParametersFromSubscription(sub.CollectionMethod, sub.PaymentBehavior, sub.GatewayPaymentMethodID)
+	return invoices.ProcessDraftInvoice(ctx, inv.ID, payment.NormalizePaymentParameters(), sub, types.InvoiceFlowRenewal)
+}
+
+// renewalDraft creates and returns a renewal draft for the subscription if eligible, or returns an existing one.
+func (s *subscriptionService) renewalDraft(ctx context.Context, subscriptionID string, leadDays int) (*invoice.Invoice, error) {
+	var result *invoice.Invoice
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		// Locked so a cancellation or change committing now is seen before the renewal is drafted.
+		sub, err := s.SubRepo.GetForUpdate(txCtx, subscriptionID)
+		if err != nil {
+			return err
+		}
+
+		existing, err := findRenewalInvoice(txCtx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodEnd)
+		if err != nil || existing != nil {
+			result = existing
+			return err
+		}
+
+		periodEnd, eligible, err := s.renewalPeriodEnd(txCtx, sub, leadDays, clock.Now())
+		if err != nil || !eligible {
+			return err
+		}
+
+		draft, err := NewInvoiceService(s.ServiceParams).CreateDraftInvoiceForSubscription(txCtx, dto.CreateSubscriptionDraftInvoiceRequest{
+			SubscriptionID: sub.ID,
+			PeriodStart:    sub.CurrentPeriodEnd,
+			PeriodEnd:      periodEnd,
+			ReferencePoint: types.ReferencePointPeriodStart,
+			BillingReason:  types.InvoiceBillingReasonSubscriptionRenewal,
+		})
+		if err != nil {
+			return err
+		}
+		result = &draft.Invoice
+		return nil
+	})
+	return result, err
+}
+
+// renewalPeriodEnd returns the end of the period a renewal invoice would bill, and whether the subscription may receive
+// one now: it is active, renews into that period inside the lead window, the lead is shorter than both periods, and its
+// own line items in that period bill only in advance.
+func (s *subscriptionService) renewalPeriodEnd(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	leadDays int,
+	now time.Time,
+) (time.Time, bool, error) {
+	renewsAt := sub.CurrentPeriodEnd
+	windowOpensAt := renewsAt.AddDate(0, 0, -leadDays)
+
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive ||
+		(sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent) {
+		return time.Time{}, false, nil
+	}
+	if now.Before(windowOpensAt) || !now.Before(renewsAt) || !windowOpensAt.After(sub.CurrentPeriodStart) {
+		return time.Time{}, false, nil
+	}
+	if cancelsBy(sub, renewsAt) {
+		return time.Time{}, false, nil
+	}
+
+	periodEnd, err := types.NextBillingDate(&types.NextBillingDateParams{
+		CurrentPeriodStart:  renewsAt,
+		BillingAnchor:       sub.BillingAnchor,
+		Unit:                sub.BillingPeriodCount,
+		Period:              sub.BillingPeriod,
+		SubscriptionEndDate: sub.EndDate,
+		Timezone:            sub.Timezone,
+	})
+	if err != nil {
+		return time.Time{}, false, ierr.WithError(err).
+			WithHint("Failed to calculate the renewal period").
+			Mark(ierr.ErrSystem)
+	}
+	if !renewsAt.AddDate(0, 0, leadDays).Before(periodEnd) {
+		return time.Time{}, false, nil
+	}
+
+	lineItems, err := listActiveLineItems(ctx, s.SubscriptionLineItemRepo, sub.ID, renewsAt)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	for _, item := range renewalLineItems(lineItems, renewsAt, periodEnd) {
+		if item.InvoiceCadence != types.InvoiceCadenceAdvance {
+			return time.Time{}, false, nil
+		}
+	}
+	return periodEnd, true, nil
+}
+
+// findRenewalInvoice returns the subscription's renewal invoice for the period starting at periodStart, voided
+// included, or nil when there is none.
+func findRenewalInvoice(ctx context.Context, repo invoice.Repository, subscriptionID string, periodStart time.Time) (*invoice.Invoice, error) {
+	filter := renewalInvoiceFilter()
+	filter.Limit = lo.ToPtr(1)
+	filter.SubscriptionID = subscriptionID
+	filter.PeriodStartGTE = &periodStart
+	filter.PeriodStartLTE = &periodStart
+
+	// Read from the writer: at the period boundary a replica can miss a renewal computed moments ago.
+	renewals, err := repo.List(types.WithForceWriter(ctx), filter)
+	if err != nil || len(renewals) == 0 {
+		return nil, err
+	}
+	return renewals[0], nil
+}
+
+// findRenewalCoveringTime returns the renewal invoice whose period [period_start, period_end) contains at.
+func findRenewalCoveringTime(ctx context.Context, repo invoice.Repository, subscriptionID string, at time.Time) (*invoice.Invoice, error) {
+	filter := renewalInvoiceFilter()
+	filter.Limit = lo.ToPtr(1)
+	filter.SubscriptionID = subscriptionID
+	filter.PeriodStartLTE = &at
+	filter.PeriodEndGT = &at
+
+	renewals, err := repo.List(types.WithForceWriter(ctx), filter)
+	if err != nil || len(renewals) == 0 {
+		return nil, err
+	}
+	return renewals[0], nil
+}
+
+func renewalInvoiceFilter() *types.InvoiceFilter {
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.InvoiceType = types.InvoiceTypeSubscription
+	filter.BillingReason = types.InvoiceBillingReasonSubscriptionRenewal
+	filter.InvoiceStatus = []types.InvoiceStatus{
+		types.InvoiceStatusDraft,
+		types.InvoiceStatusFinalized,
+		types.InvoiceStatusSkipped,
+		types.InvoiceStatusVoided,
+	}
+	filter.SkipLineItems = true
+	filter.Sort = []*types.SortCondition{
+		{Field: "period_start", Direction: types.SortDirectionDesc},
+		{Field: "created_at", Direction: types.SortDirectionAsc},
+	}
+	return filter
+}
+
+// renewalBillsAdvanceCharges reports whether a renewal invoice computed charges, which it keeps even once voided.
+func renewalBillsAdvanceCharges(renewal *invoice.Invoice) bool {
+	return renewal != nil && renewal.LastComputedAt != nil && renewal.InvoiceStatus != types.InvoiceStatusSkipped
+}
+
+// renewalLineItems keeps the line items that bill in [periodStart, periodEnd). A line ending at periodStart leaves the
+// period to its replacement.
+func renewalLineItems(lineItems []*subscription.SubscriptionLineItem, periodStart, periodEnd time.Time) []*subscription.SubscriptionLineItem {
+	applicable := make([]*subscription.SubscriptionLineItem, 0, len(lineItems))
+	for _, item := range lineItems {
+		if !item.StartDate.Before(periodEnd) {
+			continue
+		}
+		if !item.EndDate.IsZero() && !item.EndDate.After(periodStart) {
+			continue
+		}
+		applicable = append(applicable, item)
+	}
+	return applicable
+}
+
+func cancelsBy(sub *subscription.Subscription, at time.Time) bool {
+	if endsBy(sub.EndDate, at) || endsBy(sub.CancelAt, at) {
+		return true
+	}
+	return sub.CancelAtPeriodEnd && (sub.CancelAt == nil || !sub.CancelAt.After(at))
+}
+
+func endsBy(end *time.Time, at time.Time) bool {
+	return end != nil && !end.After(at)
 }

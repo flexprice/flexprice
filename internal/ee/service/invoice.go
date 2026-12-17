@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/flexprice/flexprice/internal/domain/payment"
 	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/payment"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -633,7 +634,8 @@ func subscriptionReferencePoint(reason types.InvoiceBillingReason) types.Invoice
 		types.InvoiceBillingReasonSubscriptionTrialEnd,
 		types.InvoiceBillingReasonSubscriptionTrialStart,
 		types.InvoiceBillingReasonSubscriptionUpdate,
-		types.InvoiceBillingReasonSubscriptionResume:
+		types.InvoiceBillingReasonSubscriptionResume,
+		types.InvoiceBillingReasonSubscriptionRenewal:
 		return types.ReferencePointPeriodStart
 	case types.InvoiceBillingReasonProration:
 		return types.ReferencePointCancel
@@ -705,6 +707,12 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		}
 	}
 
+	// A renewal is computed once; computed or skipped renewals keep their outcome so a credit note or void corrects them.
+	isRenewal := types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal
+	if isRenewal && (inv.LastComputedAt != nil || inv.InvoiceStatus == types.InvoiceStatusSkipped) {
+		return inv, inv.InvoiceStatus == types.InvoiceStatusSkipped, nil
+	}
+
 	// 2. Compute the request OUTSIDE the lock (expensive for subscription invoices).
 	var applyReq *dto.InvoiceComputeRequest
 	var periodLineItems []*subscription.SubscriptionLineItem
@@ -739,6 +747,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			ReferencePoint:   refPoint,
 			ExcludeInvoiceID: inv.ID,
 			LineItems:        periodLineItems,
+			BillingReason:    types.InvoiceBillingReason(inv.BillingReason),
 		}
 
 		if req != nil {
@@ -777,6 +786,12 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			return lockErr
 		}
 
+		// Re-check under the row lock in case another worker computed or skipped this renewal concurrently.
+		if isRenewal && (inv.LastComputedAt != nil || inv.InvoiceStatus == types.InvoiceStatusSkipped) {
+			skipped = inv.InvoiceStatus == types.InvoiceStatusSkipped
+			return nil
+		}
+
 		gatedSession, sessionOwned, lockErr := s.isInvoiceGatedOnCheckout(txCtx, inv, req.SourceID())
 		if lockErr != nil {
 			return lockErr
@@ -800,6 +815,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			// Finalized/voided between our initial read and the lock — nothing to do.
 			return nil
 		}
+		computedAt := clock.Now()
 		computed = true
 
 		// The math below runs in the denomination; credits applied at expiry must survive recompute.
@@ -826,8 +842,10 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 		if inv.InvoiceType == types.InvoiceTypeSubscription && inv.Subtotal.IsZero() && !lo.SomeBy(inv.LineItems, func(item *invoice.InvoiceLineItem) bool {
 			return item != nil && !item.Amount.IsZero()
 		}) && !isTrialStart && !creditsAppliedToDraft.IsPositive() {
-			now := clock.Now()
-			inv.LastComputedAt = &now
+			// A skipped renewal never owns advance charges, even if later voided.
+			if !isRenewal {
+				inv.LastComputedAt = &computedAt
+			}
 			inv.InvoiceStatus = types.InvoiceStatusSkipped
 			// A closed period with nothing to bill is never finalized, so its paused advance credit is given here.
 			if err := s.creditPausedAdvanceCharges(txCtx, inv); err != nil {
@@ -890,8 +908,7 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			}
 		}
 
-		now := clock.Now()
-		inv.LastComputedAt = &now
+		inv.LastComputedAt = &computedAt
 
 		return s.InvoiceRepo.Update(txCtx, inv)
 	})
@@ -1469,8 +1486,14 @@ func issueSubscriptionInvoice(ctx context.Context, params ServiceParams, inv *in
 	if err != nil {
 		return ierr.WithError(err).WithHint("Failed to get invoice configuration").Mark(ierr.ErrValidation)
 	}
+	// A renewal is issued when finalized, while its due date counts from the renewal date.
+	dueFrom := issueDate
+	if types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal && inv.PeriodStart != nil {
+		issueDate = finalizedAt
+		dueFrom = *inv.PeriodStart
+	}
 	inv.IssueDate = &issueDate
-	inv.DueDate = lo.ToPtr(subscriptionInvoiceDueDate(sub, invoiceConfig, issueDate))
+	inv.DueDate = lo.ToPtr(subscriptionInvoiceDueDate(sub, invoiceConfig, dueFrom))
 	return nil
 }
 
@@ -1515,6 +1538,12 @@ func (s *invoiceService) performFinalizeInvoiceActions(ctx context.Context, inv 
 		// Re-check status after acquiring lock
 		if lockedInv.InvoiceStatus != types.InvoiceStatusDraft {
 			return ierr.NewError("invoice is not in draft status").WithHint("invoice was finalized concurrently").Mark(ierr.ErrValidation)
+		}
+		// An interrupted renewal draft with no computed charges must be computed before it can be finalized.
+		if lockedInv.BillingReason == string(types.InvoiceBillingReasonSubscriptionRenewal) && lockedInv.LastComputedAt == nil {
+			return ierr.NewError("renewal invoice has not been computed").
+				WithHint("Compute the renewal invoice before finalizing it").
+				Mark(ierr.ErrValidation)
 		}
 
 		// Freeze the rate first so every fiat column below uses the sealed rate.
@@ -1789,7 +1818,10 @@ func (s *invoiceService) IsInvoiceFinalizationDue(ctx context.Context, inv *invo
 		return false, nil
 	}
 
-	if inv.InvoiceType == types.InvoiceTypeSubscription && inv.PeriodStart != nil && inv.PeriodEnd != nil {
+	// Future-period renewals do not wait for credits expiring during the upcoming period.
+	if inv.InvoiceType == types.InvoiceTypeSubscription &&
+		inv.BillingReason != string(types.InvoiceBillingReasonSubscriptionRenewal) &&
+		inv.PeriodStart != nil && inv.PeriodEnd != nil {
 		pending, err := NewWalletService(s.ServiceParams).HasPendingExpiringCredit(ctx, inv.CustomerID, inv.DenominationCurrency(), *inv.PeriodStart, *inv.PeriodEnd)
 		if err != nil {
 			return false, err
@@ -4827,6 +4859,17 @@ func (s *invoiceService) reconcileLineItems(
 	return result, nil
 }
 
+// validateRecalculableReason rejects advance renewal invoices, which keep the charges they were issued with.
+func validateRecalculableReason(inv *invoice.Invoice) error {
+	if types.InvoiceBillingReason(inv.BillingReason) != types.InvoiceBillingReasonSubscriptionRenewal {
+		return nil
+	}
+	return ierr.NewError("advance renewal invoices cannot be recalculated").
+		WithHint("Advance renewal invoices cannot be recalculated. Use a credit note or void to correct one").
+		WithReportableDetails(map[string]interface{}{"invoice_id": inv.ID}).
+		Mark(ierr.ErrValidation)
+}
+
 // RecalculateInvoiceV2 recalculates a draft subscription invoice in-place (replaces line items, reapplies credits/coupons/taxes).
 func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, finalize bool) (*dto.InvoiceResponse, error) {
 	s.Logger.Info(ctx, "recalculating invoice v2 (draft)", "invoice_id", id)
@@ -4834,6 +4877,9 @@ func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, fi
 	// Get the invoice with its line items
 	inv, err := s.getInvoiceWithLineItems(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateRecalculableReason(inv); err != nil {
 		return nil, err
 	}
 
@@ -4898,6 +4944,7 @@ func (s *invoiceService) RecalculateInvoiceV2(ctx context.Context, id string, fi
 			PeriodStart:    *inv.PeriodStart,
 			PeriodEnd:      *inv.PeriodEnd,
 			ReferencePoint: referencePoint,
+			BillingReason:  types.InvoiceBillingReason(inv.BillingReason),
 			// Exclude THIS invoice from FilterLineItemsToBeInvoiced's already-invoiced check
 			// otherwise the draft's own line items (which sit in [periodStart, periodEnd)) get filtered out of
 			// the fresh compute and the recalc returns $0. Was silently masked pre-fan-out because tests exercised draft rows with
@@ -5010,6 +5057,9 @@ func (s *invoiceService) RecalculateInvoice(ctx context.Context, id string) (*dt
 
 	inv, err := s.InvoiceRepo.Get(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateRecalculableReason(inv); err != nil {
 		return nil, err
 	}
 

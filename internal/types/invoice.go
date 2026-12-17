@@ -321,12 +321,19 @@ const (
 	// InvoiceBillingReasonCommitmentTermination bills what terminating a commitment owes: its cancellation fee, its
 	// billing-terms settlement, or both.
 	InvoiceBillingReasonCommitmentTermination InvoiceBillingReason = "COMMITMENT_TERMINATION"
+
+	// InvoiceBillingReasonSubscriptionRenewal bills the next period's advance charges before the renewal date when
+	// renewal_invoice_lead_days is set. Compute: advance charges of [period_start, period_end) (ReferencePointPeriodStart),
+	// computed once and only before period_start. Its due date counts from period_start, and once computed it, not the
+	// closing cycle invoice, bills those charges and gates the period's access and recurring credits.
+	InvoiceBillingReasonSubscriptionRenewal InvoiceBillingReason = "SUBSCRIPTION_RENEWAL"
 )
 
 // PaymentRenewalReasons groups invoices reported as renewal payments.
 var PaymentRenewalReasons = []InvoiceBillingReason{
 	InvoiceBillingReasonSubscriptionCycle,
 	InvoiceBillingReasonAutoInvoiceThreshold,
+	InvoiceBillingReasonSubscriptionRenewal,
 }
 
 // PaymentNewSubscriptionReasons groups invoices reported as new subscription payments.
@@ -361,6 +368,7 @@ func (r InvoiceBillingReason) Validate() error {
 		InvoiceBillingReasonSubscriptionResume,
 		InvoiceBillingReasonBillingTerms,
 		InvoiceBillingReasonCommitmentTermination,
+		InvoiceBillingReasonSubscriptionRenewal,
 	}
 
 	if r != "" && !lo.Contains(allowed, r) {
@@ -397,6 +405,7 @@ func (r InvoiceBillingReason) IsPaymentGatingAllowedInvoiceReason() bool {
 		InvoiceBillingReasonSubscriptionTrialEnd,
 		InvoiceBillingReasonSubscriptionUpdate,
 		InvoiceBillingReasonSubscriptionCycle,
+		InvoiceBillingReasonSubscriptionRenewal,
 	}, r)
 }
 

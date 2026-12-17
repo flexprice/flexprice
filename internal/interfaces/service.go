@@ -212,6 +212,9 @@ type SubscriptionService interface {
 	ProcessAutoCancellationSubscriptions(ctx context.Context) error
 	// ProcessOverdueSubscriptionInvoices marks subscriptions incomplete for renewal invoices within due date + grace.
 	ProcessOverdueSubscriptionInvoices(ctx context.Context) error
+
+	// RaiseDueRenewalInvoices drafts and computes the advance renewal invoices due inside renewal_invoice_lead_days.
+	RaiseDueRenewalInvoices(ctx context.Context) error
 	// Renewal due alert methods
 	ProcessSubscriptionRenewalDueAlert(ctx context.Context, referenceTime time.Time) error
 
