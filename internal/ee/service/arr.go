@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/arrfact"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/coupon_association"
@@ -12,6 +13,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
+	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
@@ -26,6 +28,7 @@ type ARRService interface {
 	ComputeSubscription(ctx context.Context, subscriptionID string) error
 	CalcVersion(ctx context.Context) int
 	StartBackfill(ctx context.Context, force bool) (workflowID string, started bool, err error)
+	RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration)
 }
 
 type arrService struct {
