@@ -230,6 +230,9 @@ func LoadBytesWithLookup(raw []byte, lookup func(string) (string, bool)) (*Confi
 	}
 
 	expandYAMLNode(&doc, lookup)
+	if err := validateExpandedScopeNodes(&doc); err != nil {
+		return nil, err
+	}
 	marshaled, err := yaml.Marshal(&doc)
 	if err != nil {
 		return nil, fmt.Errorf("config: marshal expanded yaml: %w", err)
@@ -266,6 +269,54 @@ func expandYAMLNode(n *yaml.Node, lookup func(string) (string, bool)) {
 	}
 	for _, child := range n.Content {
 		expandYAMLNode(child, lookup)
+	}
+}
+
+func validateExpandedScopeNodes(doc *yaml.Node) error {
+	root := doc
+	if root != nil && root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
+		root = root.Content[0]
+	}
+	if root == nil || root.Kind != yaml.MappingNode {
+		return nil
+	}
+	scopeNode := mappingValue(root, "scope")
+	if scopeNode == nil || scopeNode.Kind != yaml.MappingNode {
+		return nil
+	}
+	for _, field := range []string{"tenant_allowlist", "tenant_excludelist"} {
+		seq := mappingValue(scopeNode, field)
+		if seq == nil || seq.Kind != yaml.SequenceNode {
+			continue
+		}
+		for i, item := range seq.Content {
+			if item.Kind != yaml.ScalarNode {
+				continue
+			}
+			isNull := item.Tag == "!!null" || (item.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 && isYAMLNull(item.Value))
+			if isNull || strings.TrimSpace(item.Value) == "" {
+				return fmt.Errorf("config validation failed: scope.%s[%d] must not be empty or null", field, i)
+			}
+		}
+	}
+	return nil
+}
+
+func mappingValue(m *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func isYAMLNull(v string) bool {
+	switch strings.TrimSpace(v) {
+	case "", "~", "null", "Null", "NULL":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -331,6 +382,17 @@ func (c *Config) Validate() error {
 	}
 	if c.Slack.InfraErrorThreshold < 1 {
 		errs = append(errs, fmt.Errorf("slack.infra_error_threshold must be >= 1, got %d", c.Slack.InfraErrorThreshold))
+	}
+
+	for i, id := range c.Scope.TenantAllowlist {
+		if strings.TrimSpace(id) == "" {
+			errs = append(errs, fmt.Errorf("scope.tenant_allowlist[%d] must not be empty", i))
+		}
+	}
+	for i, id := range c.Scope.TenantExcludelist {
+		if strings.TrimSpace(id) == "" {
+			errs = append(errs, fmt.Errorf("scope.tenant_excludelist[%d] must not be empty", i))
+		}
 	}
 
 	wa := c.Checks.WalletAlerts

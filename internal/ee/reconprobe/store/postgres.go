@@ -52,15 +52,33 @@ func (s *PostgresStore) Close() error {
 	return s.db.Close()
 }
 
+const migrateAdvisoryLockKey int64 = 0x7265636f6e6d6967 // "reconmig"
+
 // Migrate applies all embedded SQL migrations idempotently using recon_schema_migrations,
-// and ensures current + next month evaluation partitions exist.
+// and ensures current + next month evaluation partitions exist. A session-level advisory
+// lock serializes concurrent callers across the entire bootstrap sequence.
 func (s *PostgresStore) Migrate(ctx context.Context) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("store: acquire migration connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, migrateAdvisoryLockKey); err != nil {
+		return fmt.Errorf("store: acquire migration advisory lock: %w", err)
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, _ = conn.ExecContext(unlockCtx, `SELECT pg_advisory_unlock($1)`, migrateAdvisoryLockKey)
+	}()
+
 	const createTracking = `
 CREATE TABLE IF NOT EXISTS recon_schema_migrations (
 	version    TEXT PRIMARY KEY,
 	applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );`
-	if _, err := s.db.ExecContext(ctx, createTracking); err != nil {
+	if _, err := conn.ExecContext(ctx, createTracking); err != nil {
 		return fmt.Errorf("store: create migration tracking table: %w", err)
 	}
 
@@ -71,7 +89,7 @@ CREATE TABLE IF NOT EXISTS recon_schema_migrations (
 
 	for _, mf := range files {
 		var exists bool
-		err := s.db.QueryRowContext(ctx,
+		err := conn.QueryRowContext(ctx,
 			`SELECT EXISTS(SELECT 1 FROM recon_schema_migrations WHERE version = $1)`, mf.Version,
 		).Scan(&exists)
 		if err != nil {
@@ -81,7 +99,7 @@ CREATE TABLE IF NOT EXISTS recon_schema_migrations (
 			continue
 		}
 
-		tx, err := s.db.BeginTx(ctx, nil)
+		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("store: begin migration %q: %w", mf.Version, err)
 		}
@@ -831,7 +849,8 @@ func (s *PostgresStore) PruneResolvedFindings(ctx context.Context, olderThan tim
 	}
 	res, err := s.db.ExecContext(ctx, `
 DELETE FROM recon_findings
-WHERE id IN (
+WHERE state = 'resolved' AND resolved_at < $1
+  AND id IN (
 	SELECT id FROM recon_findings
 	WHERE state = 'resolved' AND resolved_at < $1
 	LIMIT $2

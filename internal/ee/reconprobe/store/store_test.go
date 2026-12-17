@@ -732,3 +732,39 @@ func TestMarkRecoveryNotifiedIgnoresSupersededResolution(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveRunDuplicateFingerprintMatchesPostgres(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemoryStore()
+	now := time.Date(2026, time.December, 16, 14, 0, 0, 0, time.UTC)
+
+	missed := core.Evaluation{
+		CheckName: "chk", TenantID: "t1", EnvironmentID: "env1",
+		EntityType: "wallet", EntityID: "w1", Fingerprint: "fp_dup",
+		Verdict: core.VerdictMissed, Severity: core.SeverityCritical, FailedHop: "hop",
+	}
+	okEval := missed
+	okEval.Verdict, okEval.Severity, okEval.FailedHop = core.VerdictOK, "", ""
+
+	if _, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+		Run:         core.RunSummary{RunID: "r1", CheckName: "chk", Status: core.RunStatusOK, StartedAt: now, FinishedAt: now},
+		Evaluations: []core.Evaluation{missed},
+		Now:         now,
+	}); err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	later := now.Add(time.Minute)
+	res, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+		Run:          core.RunSummary{RunID: "r2", CheckName: "chk", Status: core.RunStatusOK, StartedAt: later, FinishedAt: later},
+		OpenEntities: []core.OpenEntityRef{{Fingerprint: "fp_dup"}},
+		Evaluations:  []core.Evaluation{okEval, missed},
+		Now:          later,
+	})
+	if err != nil {
+		t.Fatalf("duplicate batch: %v", err)
+	}
+	if len(res.OpenFindings) != 0 || len(res.ResolvedFindings) != 1 {
+		t.Fatalf("expected finding resolved consistently with Postgres, open=%d resolved=%d", len(res.OpenFindings), len(res.ResolvedFindings))
+	}
+}

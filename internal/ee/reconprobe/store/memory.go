@@ -184,20 +184,15 @@ func (m *MemoryStore) SaveRunAndResults(_ context.Context, in core.SaveRunInput)
 		}
 	}
 
-	var resolved []core.Finding
+	var resolvedFPs []string
 	resolvedSeen := make(map[string]struct{})
 
 	for _, eval := range in.Evaluations {
 		if eval.Verdict == core.VerdictOK && eval.Fingerprint != "" {
 			if _, wasOpen := openByFP[eval.Fingerprint]; wasOpen {
 				if _, dup := resolvedSeen[eval.Fingerprint]; !dup {
-					if f, ok := m.findings[eval.Fingerprint]; ok && f.CheckName == in.Run.CheckName && f.State == core.FindingOpen {
-						resolvedSeen[eval.Fingerprint] = struct{}{}
-						f.State = core.FindingResolved
-						t := now
-						f.ResolvedAt = &t
-						resolved = append(resolved, cloneFinding(*f))
-					}
+					resolvedSeen[eval.Fingerprint] = struct{}{}
+					resolvedFPs = append(resolvedFPs, eval.Fingerprint)
 				}
 			}
 		}
@@ -269,6 +264,17 @@ func (m *MemoryStore) SaveRunAndResults(_ context.Context, in core.SaveRunInput)
 				m.findings[eval.Fingerprint] = f
 				m.findingsByID[f.ID] = f
 			}
+		}
+	}
+
+	// Resolve open findings after applying all upserts to match PostgresStore.SaveRunAndResults.
+	var resolved []core.Finding
+	for _, fp := range resolvedFPs {
+		if f, ok := m.findings[fp]; ok && f.CheckName == in.Run.CheckName && f.State == core.FindingOpen {
+			f.State = core.FindingResolved
+			t := now
+			f.ResolvedAt = &t
+			resolved = append(resolved, cloneFinding(*f))
 		}
 	}
 

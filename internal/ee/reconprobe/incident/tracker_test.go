@@ -309,6 +309,32 @@ func TestTrackerInfraErrorsThresholdAndBackoff(t *testing.T) {
 	}
 }
 
+func TestTrackerNopNotifierDoesNotMarkFindings(t *testing.T) {
+	marker := newSpyMarker()
+	tr := incident.NewTracker(incident.NopNotifier{}, marker, incident.TrackerConfig{})
+	now := time.Date(2026, time.December, 16, 14, 0, 0, 0, time.UTC)
+	resolvedAt := now.Add(time.Minute)
+
+	open := core.Finding{
+		ID: "f1", CheckName: "wallet_alerts", TenantID: "t1", EnvironmentID: "env1",
+		FailedHop: "hop", Severity: core.SeverityCritical, ConsecutiveHits: 1,
+		State: core.FindingOpen, FirstSeenAt: now, LastSeenAt: now,
+	}
+	if err := tr.ProcessRun(context.Background(), "wallet_alerts", core.AlertingPolicy{AfterHitsCritical: 1}, core.SaveRunResult{OpenFindings: []core.Finding{open}}, now); err != nil {
+		t.Fatalf("ProcessRun open: %v", err)
+	}
+	resolved := open
+	resolved.State = core.FindingResolved
+	resolved.ResolvedAt = &resolvedAt
+	resolved.NotifyCount = 1
+	if err := tr.ProcessRun(context.Background(), "wallet_alerts", core.AlertingPolicy{AfterHitsCritical: 1}, core.SaveRunResult{ResolvedFindings: []core.Finding{resolved}}, resolvedAt); err != nil {
+		t.Fatalf("ProcessRun resolved: %v", err)
+	}
+	if len(marker.marked) != 0 || len(marker.recovered) != 0 {
+		t.Fatalf("expected NopNotifier not to mark delivery metadata, marked=%v recovered=%v", marker.marked, marker.recovered)
+	}
+}
+
 func TestSlackNotifierWebhookPayloadAndSecretSafety(t *testing.T) {
 	ctx := context.Background()
 

@@ -217,3 +217,67 @@ store:
 		t.Fatalf("expected trimmed webhook_url, got %q", cfgTrim.Slack.WebhookURL)
 	}
 }
+
+func TestScopeListRejectsEmptyOrNullExpandedEntries(t *testing.T) {
+	tests := []struct {
+		name    string
+		yaml    string
+		env     map[string]string
+		wantErr bool
+		wantLen int
+	}{
+		{
+			name:    "unset env var in allowlist rejected",
+			yaml:    "scope:\n  tenant_allowlist:\n    - ${TENANT}\n",
+			wantErr: true,
+		},
+		{
+			name:    "unset env var in excludelist rejected",
+			yaml:    "scope:\n  tenant_excludelist:\n    - ${TENANT}\n",
+			wantErr: true,
+		},
+		{
+			name:    "explicit null in allowlist rejected",
+			yaml:    "scope:\n  tenant_allowlist:\n    - null\n",
+			wantErr: true,
+		},
+		{
+			name:    "explicit quoted empty string rejected",
+			yaml:    "scope:\n  tenant_allowlist:\n    - \"\"\n",
+			wantErr: true,
+		},
+		{
+			name:    "explicit empty list allowed",
+			yaml:    "scope:\n  tenant_allowlist: []\n",
+			wantErr: false,
+			wantLen: 0,
+		},
+		{
+			name:    "populated env var allowed",
+			yaml:    "scope:\n  tenant_allowlist:\n    - ${TENANT}\n",
+			env:     map[string]string{"TENANT": "t_canary"},
+			wantErr: false,
+			wantLen: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := LoadBytesWithLookup([]byte(tt.yaml), func(k string) (string, bool) {
+				v, ok := tt.env[k]
+				return v, ok
+			})
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got cfg.Scope=%+v", cfg.Scope)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(cfg.Scope.TenantAllowlist) != tt.wantLen {
+				t.Fatalf("len(TenantAllowlist) = %d, want %d", len(cfg.Scope.TenantAllowlist), tt.wantLen)
+			}
+		})
+	}
+}

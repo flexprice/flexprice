@@ -86,6 +86,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		Addr:              s.addr,
 		Handler:           s.mux,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
 	}
 
 	errCh := make(chan error, 1)
@@ -151,9 +152,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	var latestRuns map[string]core.RunSummary
 	if s.store != nil {
-		if runs, err := s.store.GetLatestRuns(ctx); err == nil {
-			latestRuns = runs
+		runs, err := s.store.GetLatestRuns(ctx)
+		if err != nil {
+			s.log.ErrorContext(ctx, "status latest runs query failed", "error", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "store_unavailable"})
+			return
 		}
+		latestRuns = runs
 	}
 
 	var startedAt time.Time

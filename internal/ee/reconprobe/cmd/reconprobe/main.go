@@ -218,6 +218,10 @@ func cmdOnce(ctx context.Context, args []string, lg *slog.Logger) error {
 		}
 	}
 
+	if summary.Status == core.RunStatusSkipped {
+		return fmt.Errorf("check %q did not run: lease held by another runner", *checkName)
+	}
+
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(map[string]any{

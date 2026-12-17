@@ -607,7 +607,7 @@ checks:
 - **CLI:**
   - `reconprobe run --config /etc/reconprobe/config.yaml` — runs migrations & partition setup on `reconprobe` DB, starts HTTP server (`/healthz`, `/status`) and per-check scheduler.
   - `reconprobe once --check wallet_alerts --from ... --to ... --dry-run` — one-shot backfill or local verification without posting to Slack.
-  - `reconprobe validate --config ...` — validates YAML, DB/CH/Temporal connectivity, and read-only permissions.
+  - `reconprobe validate --config ...` — validates YAML configuration and optionally pings the destination `reconprobe` store when `store.dsn` is set (source Postgres, ClickHouse, and Temporal connectivity checks and read-only permission validation are deferred).
 - **Helm (`internal/ee/infrastructure/helm/flexprice/templates/reconprobe/`):**
   - Single-replica `Deployment` (`replicas: 1`, `strategy.rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }`, mirroring `templates/probe/deployment.yaml`), ConfigMap for `config.yaml`, Secret for DSNs & Slack webhook, liveness/readiness probes on `/healthz`.
   - **HTTP exposure (security assumption):** `/healthz` and `/status` are deliberately unauthenticated. `reconprobe` always runs inside the internal network: expose it with a `ClusterIP` Service only, with no public Ingress or LoadBalancer. If that assumption changes, add a token or move the endpoints to an internal-only listener first (tracked by a `TODO(security)` in `httpserver/http.go`).

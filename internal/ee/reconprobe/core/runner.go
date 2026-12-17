@@ -318,25 +318,26 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
 	}
-	// The tick deadline starts here, at lease acquisition, so setup latency
-	// (window computation, finding discovery) shrinks the check budget instead
-	// of pushing execution past the fenced lease expiry.
-	tickDeadline := time.Now().Add(timeout)
+	// The tick context starts here, before lease acquisition, so setup latency
+	// (lease acquisition, window computation, finding discovery) is bounded by
+	// and shares the same tick budget as check execution.
+	tickCtx, cancelTick := context.WithTimeout(ctx, timeout)
+	defer cancelTick()
 
 	// Acquire per-check lease unless running in dry-run mode.
 	if !opts.DryRun && r.store != nil {
 		leaseTTL := timeout + 30*time.Second
-		acquired, err := r.store.AcquireLease(ctx, checkName, r.cfg.HolderID, leaseTTL, startedAt)
+		acquired, err := r.store.AcquireLease(tickCtx, checkName, r.cfg.HolderID, leaseTTL, startedAt)
 		if err != nil {
 			r.recordInfraFailure(ctx, checkName, fmt.Errorf("acquire lease: %w", err), startedAt)
 			return RunSummary{}, nil, fmt.Errorf("core: acquire lease for %q: %w", checkName, err)
 		}
 		if !acquired {
 			r.log.Info("check lease held by another runner; skipping tick", "check", checkName, "holder", r.cfg.HolderID)
-			return RunSummary{CheckName: checkName, Status: RunStatusOK, StartedAt: startedAt, FinishedAt: r.now().UTC()}, nil, nil
+			return RunSummary{CheckName: checkName, Status: RunStatusSkipped, StartedAt: startedAt, FinishedAt: r.now().UTC()}, nil, nil
 		}
 		defer func() {
-			relCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			relCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
 			if err := r.store.ReleaseLease(relCtx, checkName, r.cfg.HolderID); err != nil {
 				r.log.Warn("failed to release check lease", "check", checkName, "holder", r.cfg.HolderID, "error", err)
@@ -345,7 +346,7 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	}
 
 	// Compute evaluation window.
-	win, skip, err := r.computeWindow(ctx, checkName, policy, opts, startedAt)
+	win, skip, err := r.computeWindow(tickCtx, checkName, policy, opts, startedAt)
 	if err != nil {
 		if !opts.DryRun {
 			r.recordInfraFailure(ctx, checkName, fmt.Errorf("compute window: %w", err), startedAt)
@@ -362,7 +363,7 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 
 	// Load currently open findings so delayed actions can auto-resolve.
 	if r.store != nil {
-		openFindings, err := r.store.ListOpenFindings(ctx, checkName)
+		openFindings, err := r.store.ListOpenFindings(tickCtx, checkName)
 		if err != nil {
 			if !opts.DryRun {
 				r.recordInfraFailure(ctx, checkName, fmt.Errorf("list open findings: %w", err), startedAt)
@@ -387,9 +388,7 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	}
 
 	// Execute check with timeout and panic recovery.
-	checkCtx, cancel := context.WithDeadline(ctx, tickDeadline)
-	evals, runErr := r.executeSafe(checkCtx, chk, win)
-	cancel()
+	evals, runErr := r.executeSafe(tickCtx, chk, win)
 
 	finishedAt := r.now().UTC()
 	durationMs := finishedAt.Sub(startedAt).Milliseconds()
@@ -465,7 +464,7 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	r.recordRunSuccess(checkName, finishedAt, len(saveRes.OpenFindings))
 
 	if r.incidents != nil {
-		saveRes.ResolvedFindings = r.withPendingRecoveries(ctx, checkName, saveRes.ResolvedFindings, finishedAt)
+		saveRes.ResolvedFindings = r.withPendingRecoveries(ctx, checkName, finishedAt)
 		if err := r.incidents.ProcessRun(ctx, checkName, policy.Alerting, saveRes, finishedAt); err != nil {
 			r.log.Error("incident processing failed", "check", checkName, "run_id", summary.RunID, "error", err)
 		}
@@ -474,34 +473,18 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	return summary, evals, nil
 }
 
-// withPendingRecoveries merges findings whose recovery notice has not been delivered yet
-// (for example because Slack failed on an earlier tick or the process restarted) into the
-// freshly resolved ones, de-duplicated by finding ID. Recovery notices are therefore driven
-// by durable store state rather than only by the run that resolved a finding. A listing
-// failure is logged and the run's own resolved findings are still processed.
-func (r *Runner) withPendingRecoveries(ctx context.Context, checkName string, resolved []Finding, now time.Time) []Finding {
+// withPendingRecoveries selects whole alert groups whose recovery notice has not been
+// delivered yet from the durable store after SaveRunAndResults commits. Returning only
+// this selection prevents splitting a group when RecoveryBatchLimit omits its older rows,
+// and returning nil on error defers all recovery notices to the next tick rather than
+// emitting partial notices.
+func (r *Runner) withPendingRecoveries(ctx context.Context, checkName string, now time.Time) []Finding {
 	pending, err := r.store.ListPendingRecoveries(ctx, checkName, now.Add(-r.cfg.RecoveryMaxAge), r.cfg.RecoveryBatchLimit)
 	if err != nil {
 		r.log.Error("failed to list pending recoveries", "check", checkName, "error", err)
-		return resolved
+		return nil
 	}
-	if len(pending) == 0 {
-		return resolved
-	}
-	seen := make(map[string]struct{}, len(resolved)+len(pending))
-	merged := make([]Finding, 0, len(resolved)+len(pending))
-	for _, f := range resolved {
-		seen[f.ID] = struct{}{}
-		merged = append(merged, f)
-	}
-	for _, f := range pending {
-		if _, dup := seen[f.ID]; dup {
-			continue
-		}
-		seen[f.ID] = struct{}{}
-		merged = append(merged, f)
-	}
-	return merged
+	return pending
 }
 
 func (r *Runner) computeWindow(ctx context.Context, checkName string, policy Policy, opts RunOnceOptions, now time.Time) (Window, bool, error) {
@@ -571,12 +554,13 @@ func (r *Runner) computeWindow(ctx context.Context, checkName string, policy Pol
 func (r *Runner) executeSafe(ctx context.Context, chk Check, w Window) (evals []Evaluation, err error) {
 	defer func() {
 		if rec := recover(); rec != nil {
+			err = fmt.Errorf("panic in check %q: %v", chk.Name(), rec)
 			r.log.Error("panic recovered inside check execution",
 				"check", chk.Name(),
 				"panic", fmt.Sprint(rec),
+				"error", err,
 				"stack", string(debug.Stack()),
 			)
-			err = fmt.Errorf("panic in check %q: %v", chk.Name(), rec)
 		}
 	}()
 	return chk.Run(ctx, w, r.src)

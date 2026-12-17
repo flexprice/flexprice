@@ -209,6 +209,9 @@ func TestRunnerSweepModeAndAutoResolution(t *testing.T) {
 	if _, found, _ := st.GetWatermark(ctx, "credit_expiry"); found {
 		t.Fatal("sweep mode should not persist a watermark")
 	}
+	if err := st.MarkFindingsNotified(ctx, []string{inc.runResults[0].OpenFindings[0].ID}, now); err != nil {
+		t.Fatalf("MarkFindingsNotified: %v", err)
+	}
 
 	now = now.Add(15 * time.Minute)
 	if _, _, err := runner.RunOnce(ctx, "credit_expiry", core.RunOnceOptions{}); err != nil {
@@ -321,8 +324,12 @@ func TestRunnerLeaseContentionAndDryRunAndBackfill(t *testing.T) {
 	if ok, _ := st.AcquireLease(ctx, "wallet_alerts", "holder-other", 2*time.Minute, now); !ok {
 		t.Fatal("failed to pre-acquire lease")
 	}
-	if _, _, err := runner.RunOnce(ctx, "wallet_alerts", core.RunOnceOptions{}); err != nil {
+	skippedSummary, _, err := runner.RunOnce(ctx, "wallet_alerts", core.RunOnceOptions{})
+	if err != nil {
 		t.Fatalf("RunOnce under contention: %v", err)
+	}
+	if skippedSummary.Status != core.RunStatusSkipped {
+		t.Fatalf("expected status %q under contention, got %q", core.RunStatusSkipped, skippedSummary.Status)
 	}
 	if called != 0 {
 		t.Fatalf("expected check not to run when lease is held, called=%d", called)
@@ -359,16 +366,19 @@ func TestRunnerLeaseContentionAndDryRunAndBackfill(t *testing.T) {
 // discovery (which runs after the lease), so the deadline test needs no real waiting.
 type stampedStore struct {
 	*store.MemoryStore
-	leaseAt, discoveredAt time.Time
+	leaseAt, discoveredAt                 time.Time
+	leaseHasDeadline, discoverHasDeadline bool
 }
 
 func (s *stampedStore) AcquireLease(ctx context.Context, checkName, holderID string, ttl time.Duration, now time.Time) (bool, error) {
 	s.leaseAt = time.Now()
+	_, s.leaseHasDeadline = ctx.Deadline()
 	return s.MemoryStore.AcquireLease(ctx, checkName, holderID, ttl, now)
 }
 
 func (s *stampedStore) ListOpenFindings(ctx context.Context, checkName string) ([]core.Finding, error) {
 	s.discoveredAt = time.Now()
+	_, s.discoverHasDeadline = ctx.Deadline()
 	return s.MemoryStore.ListOpenFindings(ctx, checkName)
 }
 
@@ -406,6 +416,9 @@ func TestRunnerCheckDeadlineStartsAtLeaseAcquisition(t *testing.T) {
 			if wantTimeout <= 0 {
 				wantTimeout = 2 * time.Minute
 			}
+			if !st.leaseHasDeadline || !st.discoverHasDeadline {
+				t.Fatalf("expected setup calls to carry tick deadline (lease=%v discover=%v)", st.leaseHasDeadline, st.discoverHasDeadline)
+			}
 			if st.discoveredAt.Before(st.leaseAt) {
 				t.Fatalf("discovery (%v) ran before lease acquisition (%v)", st.discoveredAt, st.leaseAt)
 			}
@@ -416,6 +429,79 @@ func TestRunnerCheckDeadlineStartsAtLeaseAcquisition(t *testing.T) {
 			}
 		})
 	}
+	// Whole-group selection under RecoveryBatchLimit: when older group A fills the batch,
+	// group B's freshly resolved row must not be emitted without B's older pending row.
+	t.Run("whole group recovery defers omitted group", func(t *testing.T) {
+		ctx := context.Background()
+		st := store.NewMemoryStore()
+		inc := &fakeIncidentHandler{}
+		base := time.Date(2026, time.December, 16, 16, 0, 0, 0, time.UTC)
+		now := base
+
+		makeEval := func(tenant, fp string, verdict core.Verdict) core.Evaluation {
+			return core.Evaluation{
+				CheckName: "chk", TenantID: tenant, EnvironmentID: "env1",
+				EntityType: "wallet", EntityID: fp, Fingerprint: fp,
+				Verdict: verdict, Severity: core.SeverityCritical, FailedHop: "hop",
+			}
+		}
+		openRes, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+			Run: core.RunSummary{RunID: "r1", CheckName: "chk", Status: core.RunStatusOK, StartedAt: base, FinishedAt: base},
+			Evaluations: []core.Evaluation{
+				makeEval("tA", "a1", core.VerdictMissed),
+				makeEval("tB", "b1", core.VerdictMissed),
+				makeEval("tB", "b2", core.VerdictMissed),
+			},
+			Now: base,
+		})
+		if err != nil {
+			t.Fatalf("seed open: %v", err)
+		}
+		var ids []string
+		for _, f := range openRes.OpenFindings {
+			ids = append(ids, f.ID)
+		}
+		if err := st.MarkFindingsNotified(ctx, ids, base); err != nil {
+			t.Fatalf("MarkFindingsNotified: %v", err)
+		}
+		// Resolve a1 (group A) and b1 (group B) earlier; b2 stays open so B is not ready yet.
+		now = base.Add(time.Minute)
+		if _, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+			Run: core.RunSummary{RunID: "r2", CheckName: "chk", Status: core.RunStatusOK, StartedAt: now, FinishedAt: now},
+			OpenEntities: []core.OpenEntityRef{
+				{Fingerprint: "a1"}, {Fingerprint: "b1"},
+			},
+			Evaluations: []core.Evaluation{
+				makeEval("tA", "a1", core.VerdictOK),
+				makeEval("tB", "b1", core.VerdictOK),
+			},
+			Now: now,
+		}); err != nil {
+			t.Fatalf("resolve a1,b1: %v", err)
+		}
+
+		// Next tick resolves b2 with RecoveryBatchLimit=1: only group A (a1) is returned, not partial b2.
+		now = base.Add(2 * time.Minute)
+		chk := &fakeCheck{
+			name:   "chk",
+			policy: core.Policy{Enabled: true, Timeout: time.Minute},
+			fn: func(context.Context, core.Window, sources.Sources) ([]core.Evaluation, error) {
+				return []core.Evaluation{makeEval("tB", "b2", core.VerdictOK)}, nil
+			},
+		}
+		reg := core.NewRegistry()
+		_ = reg.Register(chk)
+		runner := core.NewRunner(reg, sources.NewNopSources(sources.Scope{}), st, inc, core.RunnerConfig{
+			Now:                func() time.Time { return now },
+			RecoveryBatchLimit: 1,
+		})
+		if _, _, err := runner.RunOnce(ctx, "chk", core.RunOnceOptions{}); err != nil {
+			t.Fatalf("RunOnce: %v", err)
+		}
+		if len(inc.runResults) != 1 || len(inc.runResults[0].ResolvedFindings) != 1 || inc.runResults[0].ResolvedFindings[0].Fingerprint != "a1" {
+			t.Fatalf("expected only whole group A [a1], got %+v", inc.runResults)
+		}
+	})
 }
 
 func TestRunnerHealthFreshness(t *testing.T) {

@@ -198,8 +198,9 @@ type Finding struct {
 type RunStatus string
 
 const (
-	RunStatusOK    RunStatus = "ok"
-	RunStatusError RunStatus = "error"
+	RunStatusOK      RunStatus = "ok"
+	RunStatusError   RunStatus = "error"
+	RunStatusSkipped RunStatus = "skipped"
 )
 
 // RunSummary mirrors a row in recon_runs.

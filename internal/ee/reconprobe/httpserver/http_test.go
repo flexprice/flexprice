@@ -104,3 +104,31 @@ func TestHealthzAndStatusEndpoints(t *testing.T) {
 		t.Fatalf("expected 503 when check heartbeat is stale, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+type failingRunsStore struct {
+	*store.MemoryStore
+	err error
+}
+
+func (f failingRunsStore) GetLatestRuns(context.Context) (map[string]core.RunSummary, error) {
+	return nil, f.err
+}
+
+func TestStatusReturns503WhenGetLatestRunsFails(t *testing.T) {
+	srv := httpserver.New(":0", failingRunsStore{MemoryStore: store.NewMemoryStore(), err: errors.New("db timeout")}, nil, nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/status", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "db timeout") {
+		t.Fatalf("status leaked internal error: %s", rec.Body.String())
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if body["error"] != "store_unavailable" {
+		t.Fatalf("expected store_unavailable, got %+v", body)
+	}
+}

@@ -47,6 +47,12 @@ func NewTracker(notifier Notifier, marker FindingMarker, cfg TrackerConfig) *Tra
 	if notifier == nil {
 		notifier = NopNotifier{}
 	}
+	// Shadow mode (no notification destination configured) must never persist
+	// delivery metadata, so enabling Slack later does not suppress live alerts
+	// or emit recovery notices for incidents that were never posted.
+	if _, isNop := notifier.(NopNotifier); isNop {
+		marker = nil
+	}
 	if cfg.RenotifyEvery <= 0 {
 		cfg.RenotifyEvery = 4 * time.Hour
 	}
