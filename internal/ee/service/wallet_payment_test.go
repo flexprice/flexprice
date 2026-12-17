@@ -984,3 +984,30 @@ func (s *WalletPaymentServiceSuite) TestProcessInvoicePaymentWithWallets_Postpai
 		})
 	}
 }
+
+// A price-restricted wallet pays at most the invoice's remaining balance, even when its line item totals are larger.
+func (s *WalletPaymentServiceSuite) TestCalculateAllowedPaymentAmount_CappedAtRemaining() {
+	usageOnly := &wallet.Wallet{
+		Balance: decimal.NewFromInt(500),
+		Config:  types.WalletConfig{AllowedPriceTypes: []types.WalletConfigPriceType{types.WalletConfigPriceTypeUsage}},
+	}
+	priceTypeAmounts := map[string]decimal.Decimal{
+		string(types.PRICE_TYPE_USAGE): decimal.NewFromInt(100),
+		string(types.PRICE_TYPE_FIXED): decimal.Zero,
+	}
+	tests := []struct {
+		name      string
+		remaining int64
+		want      int64
+	}{
+		{name: "after a partial payment", remaining: 40, want: 40},
+		{name: "nothing paid yet", remaining: 100, want: 100},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			svc := s.service.(*walletPaymentService)
+			got := svc.calculateAllowedPaymentAmount(usageOnly, priceTypeAmounts, decimal.NewFromInt(tt.remaining))
+			s.True(decimal.NewFromInt(tt.want).Equal(got), "got %s", got)
+		})
+	}
+}
