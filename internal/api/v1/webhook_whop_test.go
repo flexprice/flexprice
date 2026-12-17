@@ -36,12 +36,9 @@ func signWhopWebhookTestPayload(secretB64, webhookID, timestamp, body string) st
 	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
-// setupWhopWebhookHandler builds a WebhookHandler wired to a real integration.Factory
-// backed by an in-memory connection repository containing one published Whop
-// connection per webhook secret ("" for one with no secret), returning their ids in order.
-// All non-Whop service dependencies are left nil: when signature verification fails,
-// HandleWhopWebhook must return before touching any of them, so a nil-dereference
-// would itself prove the processing path was reached.
+// setupWhopWebhookHandler wires a real integration.Factory to one published Whop connection
+// per webhook secret ("" for none) and returns their ids. Other services stay nil, so reaching
+// event processing after a failed verification panics.
 func setupWhopWebhookHandler(t *testing.T, webhookSecrets ...string) (*WebhookHandler, []string) {
 	t.Helper()
 
