@@ -16,6 +16,11 @@ import (
 func (s *invoiceService) startCheckoutOnOneOffInvoice(ctx context.Context, req dto.CreateInvoiceRequest) (*dto.InvoiceResponse, error) {
 	req.SourceType = types.InvoiceSourceTypeCheckout
 
+	// Before the draft: compute debits prepaid credits, which a rejected retry would only void.
+	if err := ensureCheckoutIdempotencyKeyNotSpent(ctx, s.ServiceParams, req.Checkout.IdempotencyKey); err != nil {
+		return nil, err
+	}
+
 	draft, err := s.CreateEmptyDraftInvoice(ctx, req.ToDraftRequest())
 	if err != nil {
 		return nil, err

@@ -343,12 +343,17 @@ func (s *InMemoryCheckoutSessionStore) GetByIdempotencyKey(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
+	var latest *domainCheckout.CheckoutSession
 	for _, item := range items {
-		if item.IdempotencyKey != nil && *item.IdempotencyKey == key &&
-			(item.CheckoutStatus == types.CheckoutStatusInitiated ||
-				item.CheckoutStatus == types.CheckoutStatusPending) {
-			return item, nil
+		if item.IdempotencyKey == nil || *item.IdempotencyKey != key || item.Status != types.StatusPublished {
+			continue
+		}
+		if latest == nil || item.CreatedAt.After(latest.CreatedAt) {
+			latest = item
 		}
 	}
-	return nil, ierr.NewError("checkout session not found").Mark(ierr.ErrNotFound)
+	if latest == nil {
+		return nil, ierr.NewError("checkout session not found").Mark(ierr.ErrNotFound)
+	}
+	return latest, nil
 }

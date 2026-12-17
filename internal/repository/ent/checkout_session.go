@@ -244,14 +244,14 @@ func (r *checkoutSessionRepository) GetByIdempotencyKey(ctx context.Context, key
 			entCheckout.TenantID(types.GetTenantID(ctx)),
 			entCheckout.EnvironmentID(types.GetEnvironmentID(ctx)),
 			entCheckout.StatusEQ(string(types.StatusPublished)),
-			entCheckout.CheckoutStatusIn(types.ActiveCheckoutStatuses()...),
 		).
+		Order(ent.Desc(entCheckout.FieldCreatedAt)).
 		First(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		if ent.IsNotFound(err) {
 			return nil, ierr.WithError(err).
-				WithHint("no active checkout session found for idempotency key").
+				WithHint("no checkout session found for idempotency key").
 				Mark(ierr.ErrNotFound)
 		}
 		return nil, ierr.WithError(err).WithHint("get by idempotency key failed").Mark(ierr.ErrDatabase)

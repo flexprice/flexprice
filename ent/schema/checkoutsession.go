@@ -120,12 +120,17 @@ func (CheckoutSession) Fields() []ent.Field {
 
 func (CheckoutSession) Indexes() []ent.Index {
 	return []ent.Index{
-		// Unique only while active (initiated|pending). After terminal state, key is reusable.
+		// Unique only while active (initiated|pending). Rows written before terminal sessions
+		// kept their key may repeat it, so the service rejects terminal-held keys instead.
 		index.Fields("tenant_id", "environment_id", "idempotency_key").
 			Unique().
 			StorageKey(Idx_checkout_session_idempotency_key_active).
 			Annotations(entsql.IndexWhere(
 				"((idempotency_key IS NOT NULL) AND ((checkout_status)::text = ANY (ARRAY[('initiated'::character varying)::text, ('pending'::character varying)::text])))")),
+		// Idempotency lookup across every checkout status, checked before a session has side effects.
+		index.Fields("tenant_id", "environment_id", "idempotency_key").
+			StorageKey("idx_checkout_session_idempotency_key").
+			Annotations(entsql.IndexWhere("(idempotency_key IS NOT NULL)")),
 		// Customer history lookup
 		index.Fields("tenant_id", "environment_id", "customer_id").
 			StorageKey("idx_checkout_session_customer"),

@@ -25,9 +25,9 @@ type Repository interface {
 	// Count returns the number of sessions matching the filter.
 	Count(ctx context.Context, filter *types.CheckoutSessionFilter) (int, error)
 
-	// GetByIdempotencyKey returns the active (initiated|pending) session for the key.
+	// GetByIdempotencyKey returns the most recent session for the key, in any checkout status.
 	// tenant_id and environment_id are extracted from ctx.
-	// Returns ierr.ErrNotFound if no active session exists.
+	// Returns ierr.ErrNotFound if no session holds the key.
 	GetByIdempotencyKey(ctx context.Context, key string) (*CheckoutSession, error)
 
 	// GetByCheckoutInvoiceID returns the active (initiated|pending) session gating the
