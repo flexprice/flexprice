@@ -181,9 +181,9 @@ func (r *connectionRepository) GetByProvider(ctx context.Context, provider types
 		return nil, err
 	}
 
-	c, err := domainConnection.ForProvider(ctx, connections, provider)
+	conn, err := domainConnection.ForProvider(ctx, connections, provider)
 	if err != nil {
-		if ierr.IsNotFound(err) && lo.ContainsBy(connections, func(c *domainConnection.Connection) bool { return c.ProviderType == provider }) {
+		if ierr.IsNotFound(err) && lo.ContainsBy(connections, func(other *domainConnection.Connection) bool { return other.ProviderType == provider }) {
 			r.log.Info(ctx, "no connection for billing entity",
 				"tenant_id", types.GetTenantID(ctx),
 				"billing_entity_id", types.GetBillingEntityID(ctx),
@@ -195,7 +195,7 @@ func (r *connectionRepository) GetByProvider(ctx context.Context, provider types
 	}
 
 	SetSpanSuccess(span)
-	return c, nil
+	return conn, nil
 }
 
 // ListPublishedByProvider returns every published connection for a provider across all tenants and
