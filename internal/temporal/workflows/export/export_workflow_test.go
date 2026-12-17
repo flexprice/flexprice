@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	syncExport "github.com/flexprice/flexprice/internal/ee/service/sync/export"
 	"github.com/flexprice/flexprice/internal/temporal/activities/export"
 	"github.com/flexprice/flexprice/internal/types"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
@@ -30,6 +32,10 @@ func createTaskStub(context.Context, export.CreateTaskInput) (*export.CreateTask
 func updateStatusStub(context.Context, export.UpdateTaskStatusInput) error { return nil }
 
 func exportDataStub(context.Context, export.ExportDataInput) (*export.ExportDataOutput, error) {
+	return nil, nil
+}
+
+func exportToDestinationsStub(context.Context, export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error) {
 	return nil, nil
 }
 
@@ -150,6 +156,13 @@ type deliveryRun struct {
 	// Returns the error for each UpdateTaskStatus call, given the 1-based count of calls with that status.
 	statusErr   func(in export.UpdateTaskStatusInput, nth int) error
 	completeErr error
+	// Returned by RecordDeliveries when set.
+	recordErr error
+	// Overrides default activity result.
+	results func(in export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error)
+	destIn  []export.ExportDataToDestinationsInput
+	// Count of RecordDeliveries calls made before CompleteTask ran.
+	recordedBeforeComplete int
 }
 
 func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailErr error) *deliveryRun {
@@ -162,6 +175,7 @@ func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailE
 	register(createTaskStub, "CreateTask")
 	register(updateStatusStub, "UpdateTaskStatus")
 	register(exportDataStub, "ExportData")
+	register(exportToDestinationsStub, "ExportDataToDestinations")
 	register(completeTaskStub, "CompleteTask")
 	register(sendEmailsStub, "SendExportEmails")
 	register(recordDeliveriesStub, "RecordDeliveries")
@@ -185,8 +199,26 @@ func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailE
 			return r.statusErr(in, nth)
 		})
 	r.env.OnActivity("CompleteTask", mock.Anything, mock.Anything).Return(
-		func(context.Context, export.CompleteTaskInput) error { return r.completeErr })
-	r.env.OnActivity("ExportData", mock.Anything, mock.Anything).Return(&export.ExportDataOutput{FileURL: "f", RecordCount: 3}, exportErr)
+		func(context.Context, export.CompleteTaskInput) error {
+			r.recordedBeforeComplete = len(r.recorded)
+			return r.completeErr
+		})
+	r.env.OnActivity("ExportData", mock.Anything, mock.Anything).Return(&export.ExportDataOutput{FileURL: "s3://b/p/events.csv", RecordCount: 3}, exportErr)
+	r.env.OnActivity("ExportDataToDestinations", mock.Anything, mock.Anything).Return(
+		func(_ context.Context, in export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error) {
+			r.destIn = append(r.destIn, in)
+			if r.results != nil {
+				return r.results(in)
+			}
+			if exportErr != nil {
+				return nil, exportErr
+			}
+			out := &export.ExportDataToDestinationsOutput{ExportDataOutput: export.ExportDataOutput{FileURL: "f", RecordCount: 3}}
+			for _, d := range in.Destinations {
+				out.Deliveries = append(out.Deliveries, scheduledtask.NewDestinationDelivery(d, "k", types.ExportDeliveryStatusDelivered, "", time.Now()))
+			}
+			return out, nil
+		})
 	r.env.OnActivity("SendExportEmails", mock.Anything, mock.Anything).Return(
 		func(_ context.Context, in export.SendExportEmailsInput) (*export.SendExportEmailsOutput, error) {
 			r.emailIn = append(r.emailIn, in)
@@ -202,7 +234,7 @@ func newDeliveryRun(details export.ScheduledTaskDetails, exportErr error, emailE
 	r.env.OnActivity("RecordDeliveries", mock.Anything, mock.Anything).Return(
 		func(_ context.Context, in export.RecordDeliveriesInput) error {
 			r.recorded = append(r.recorded, in)
-			return nil
+			return r.recordErr
 		})
 	return r
 }
@@ -214,7 +246,7 @@ func (r *deliveryRun) run() {
 func TestExecuteExportWorkflow_SuccessEmailsAndRecordsOnce(t *testing.T) {
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Name: "rev", Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1",
-		JobConfig:       &types.S3JobConfig{Bucket: "b", KeyPrefix: "p/"},
+		JobConfig:       &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}},
 		EmailRecipients: []string{"a@x.com", "b@x.com"},
 	}, nil, nil)
 	r.run()
@@ -234,7 +266,7 @@ func TestExecuteExportWorkflow_SuccessEmailsAndRecordsOnce(t *testing.T) {
 func TestExecuteExportWorkflow_GCSConnectionDeliveryType(t *testing.T) {
 	r := newDeliveryRun(export.ScheduledTaskDetails{
 		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1",
-		JobConfig: &types.S3JobConfig{Bucket: "b", Provider: types.SecretProviderGCS},
+		JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Provider: types.SecretProviderGCS}},
 	}, nil, nil)
 	r.run()
 
@@ -440,4 +472,176 @@ func TestExecuteExportWorkflow_FailedStatusWriteIsRetried(t *testing.T) {
 		}
 	}
 	require.Equal(t, 2, failedWrites)
+}
+
+func s3Dest(conn, bucket string) types.ExportDestination {
+	return types.ExportDestination{ConnectionID: conn, ExportStorage: types.ExportStorage{Bucket: bucket, KeyPrefix: "p/", Provider: types.SecretProviderS3}}
+}
+
+func TestWorkflow_MultiDestination_Partial(t *testing.T) {
+	a, b := s3Dest("c1", "bkt-a"), s3Dest("c2", "bkt-b")
+	r := newDeliveryRun(export.ScheduledTaskDetails{
+		Interval: types.ScheduledTaskIntervalDaily, Destinations: []types.ExportDestination{a, b},
+		EmailRecipients: []string{"a@x.com"},
+	}, nil, nil)
+	r.results = func(export.ExportDataToDestinationsInput) (*export.ExportDataToDestinationsOutput, error) {
+		return &export.ExportDataToDestinationsOutput{
+			ExportDataOutput: export.ExportDataOutput{FileURL: "first", RecordCount: 3},
+			Deliveries: []types.ExportDelivery{
+				scheduledtask.NewDestinationDelivery(a, "p/k", types.ExportDeliveryStatusDelivered, "", time.Now()),
+				scheduledtask.NewDestinationDelivery(b, "", types.ExportDeliveryStatusFailed, "denied", time.Now()),
+			},
+		}, nil
+	}
+	r.run()
+
+	require.NoError(t, r.env.GetWorkflowError())
+	require.Equal(t, types.TaskStatusCompleted, r.emailIn[0].RunStatus)
+	require.Equal(t, 1, r.recordedBeforeComplete)
+	require.Len(t, r.recorded, 2)
+	require.Len(t, r.recorded[0].Deliveries, 2)
+	require.Equal(t, "p/k", r.recorded[0].Deliveries[0].ObjectKey)
+	ds := r.recorded[1].Deliveries
+	require.Len(t, ds, 3)
+	require.Equal(t, types.ExportDeliveryStatusDelivered, ds[0].Status)
+	require.Equal(t, "bkt-a/p/", ds[0].Target)
+	require.Equal(t, "c1", ds[0].ConnectionID)
+	require.Equal(t, "p/k", ds[0].ObjectKey)
+	require.Equal(t, types.ExportDeliveryStatusFailed, ds[1].Status)
+	require.Equal(t, "denied", ds[1].Detail)
+	require.Equal(t, "c2", ds[1].ConnectionID)
+	require.Equal(t, types.ExportDeliveryTypeEmail, ds[2].Type)
+
+	require.Len(t, r.emailIn, 1)
+	require.Equal(t, 2, r.emailIn[0].DestinationCount)
+	require.Equal(t, []string{"bkt-b/p/"}, r.emailIn[0].FailedDestinations)
+
+	var out ExecuteExportWorkflowOutput
+	require.NoError(t, r.env.GetWorkflowResult(&out))
+	require.Equal(t, "first", out.FileURL)
+}
+
+func TestWorkflow_MultiDestination_AllFail(t *testing.T) {
+	r := newDeliveryRun(export.ScheduledTaskDetails{
+		Interval:     types.ScheduledTaskIntervalDaily,
+		Destinations: []types.ExportDestination{s3Dest("c1", "a"), s3Dest("c2", "b")},
+	}, errors.New("every destination failed"), nil)
+	r.run()
+
+	require.Error(t, r.env.GetWorkflowError())
+	require.Equal(t, types.TaskStatusFailed, r.statuses[len(r.statuses)-1].Status)
+	require.Len(t, r.recorded, 1)
+	require.Equal(t, types.ExportDeliveryStatusFailed, r.recorded[0].Deliveries[0].Status)
+}
+
+func TestWorkflow_SingleDestinationUsesExportData(t *testing.T) {
+	cfg := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}}
+	dest := scheduledtask.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
+	r := newDeliveryRun(export.ScheduledTaskDetails{
+		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
+		Destinations: []types.ExportDestination{dest},
+	}, nil, nil)
+	r.run()
+
+	require.NoError(t, r.env.GetWorkflowError())
+	require.Empty(t, r.destIn)
+	require.Equal(t, 1, r.recordedBeforeComplete)
+	for _, rec := range r.recorded {
+		require.Len(t, rec.Deliveries, 1)
+		require.Equal(t, "b/p/", rec.Deliveries[0].Target)
+		require.Equal(t, "p/events.csv", rec.Deliveries[0].ObjectKey)
+		require.NotNil(t, rec.Deliveries[0].Destination)
+		require.Equal(t, "conn_1", rec.Deliveries[0].Destination.ConnectionID)
+	}
+}
+
+func TestWorkflow_SnapshotFailureFailsRun(t *testing.T) {
+	cfg := &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/", Region: "us-east-1"}}
+	dest := scheduledtask.DestinationFromJobConfig("conn_1", cfg, types.SecretProviderS3)
+	r := newDeliveryRun(export.ScheduledTaskDetails{
+		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", JobConfig: cfg,
+		Destinations: []types.ExportDestination{dest}, EmailRecipients: []string{"a@x.com"},
+	}, nil, nil)
+	r.recordErr = errors.New("db down")
+	r.run()
+
+	require.Error(t, r.env.GetWorkflowError())
+	require.Equal(t, 0, r.recordedBeforeComplete)
+	require.Equal(t, types.TaskStatusFailed, r.statuses[len(r.statuses)-1].Status)
+	require.Len(t, r.emailIn, 1)
+	require.True(t, r.emailIn[0].FileDelivered)
+	require.Equal(t, types.TaskStatusFailed, r.emailIn[0].RunStatus)
+	require.Equal(t, 3, r.emailIn[0].RecordCount)
+	require.Equal(t, 1, r.emailIn[0].DestinationCount)
+	require.Empty(t, r.emailIn[0].FailedDestinations)
+}
+
+func TestWorkflow_ManagedCopyKeepsFileDelivery(t *testing.T) {
+	r := newDeliveryRun(export.ScheduledTaskDetails{Interval: types.ScheduledTaskIntervalDaily, ManagedCopy: true}, nil, nil)
+	r.run()
+
+	require.NoError(t, r.env.GetWorkflowError())
+	require.Empty(t, r.destIn)
+	require.Len(t, r.recorded[0].Deliveries, 1)
+	require.Equal(t, types.ExportDeliveryTypeFlexprice, r.recorded[0].Deliveries[0].Type)
+}
+
+func TestWorkflow_Orphaned(t *testing.T) {
+	r := newDeliveryRun(export.ScheduledTaskDetails{
+		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1", Orphaned: true,
+	}, nil, nil)
+	r.run()
+
+	require.Error(t, r.env.GetWorkflowError())
+	require.Empty(t, r.destIn)
+	last := r.statuses[len(r.statuses)-1]
+	require.Equal(t, types.TaskStatusFailed, last.Status)
+	require.Equal(t, "This export has no destination. Add one to run it.", last.Error)
+	require.Equal(t, "This export has no destination. Add one to run it.", r.recorded[0].Deliveries[0].Detail)
+}
+
+func TestWorkflow_HeavyTimeoutScales(t *testing.T) {
+	tests := []struct {
+		name  string
+		count int
+		want  time.Duration
+	}{
+		{"none", 0, 30 * time.Minute},
+		{"one", 1, 30 * time.Minute},
+		{"two", 2, 40 * time.Minute},
+		{"three", 3, 50 * time.Minute},
+		{"capped", 6, 62*time.Minute + 6*time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var dests []types.ExportDestination
+			for i := 0; i < tt.count; i++ {
+				dests = append(dests, s3Dest(fmt.Sprintf("c%d", i), fmt.Sprintf("b%d", i)))
+			}
+			r := newDeliveryRun(export.ScheduledTaskDetails{Interval: types.ScheduledTaskIntervalDaily, Destinations: dests}, nil, nil)
+			r.env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, _ converter.EncodedValues) {
+				if info.ActivityType.Name == "ExportDataToDestinations" || info.ActivityType.Name == "ExportData" {
+					require.Equal(t, tt.want, info.StartToCloseTimeout)
+				}
+			})
+			r.run()
+
+			require.NoError(t, r.env.GetWorkflowError())
+			require.Equal(t, tt.count > 1, len(r.destIn) == 1)
+		})
+	}
+}
+
+func TestWorkflow_PreChangeVersionUsesExportData(t *testing.T) {
+	r := newDeliveryRun(export.ScheduledTaskDetails{
+		Interval: types.ScheduledTaskIntervalDaily, ConnectionID: "conn_1",
+		JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", KeyPrefix: "p/"}},
+	}, nil, nil)
+	r.env.OnGetVersion("export-multi-destination", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+	r.run()
+
+	require.NoError(t, r.env.GetWorkflowError())
+	require.Empty(t, r.destIn)
+	require.Len(t, r.recorded[0].Deliveries, 1)
+	require.Equal(t, "b/p/", r.recorded[0].Deliveries[0].Target)
 }

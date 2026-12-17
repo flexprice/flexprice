@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -25,21 +26,21 @@ func newTestClient(t *testing.T, cfg config.OpenRouterConfig, handler http.Handl
 	return newClient(cfg, httpclient.NewClientWithConfig(httpclient.ClientConfig{Timeout: 5 * time.Second}), logger.NewNoopLogger())
 }
 
-func pdfRequest() *Request {
-	return &Request{
+func pdfRequest() *chat.Request {
+	return &chat.Request{
 		Model: "test/model",
-		Messages: []Message{{
-			Role: RoleUser,
-			Content: []ContentPart{
-				{Type: ContentTypeText, Text: "extract"},
-				{Type: ContentTypeFile, File: &FilePart{Filename: "c.pdf", FileData: "data:application/pdf;base64,JVBERi0xLjQ="}},
+		Messages: []chat.Message{{
+			Role: chat.RoleUser,
+			Content: []chat.ContentPart{
+				{Type: chat.ContentTypeText, Text: "extract"},
+				{Type: chat.ContentTypeFile, File: &chat.FilePart{Filename: "c.pdf", FileData: "data:application/pdf;base64,JVBERi0xLjQ="}},
 			},
 		}},
 	}
 }
 
 func TestComplete_Success(t *testing.T) {
-	var got Request
+	var got request
 	var gotAuth string
 	c := newTestClient(t, config.OpenRouterConfig{APIKey: "sk-test", ZDR: true},
 		func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +55,7 @@ func TestComplete_Success(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Bearer sk-test", gotAuth)
 	require.Equal(t, `{"ok":true}`, resp.Content)
-	require.Equal(t, &Usage{PromptTokens: 10, CompletionTokens: 5, CostUSD: 0.0123}, resp.Usage)
+	require.Equal(t, &chat.Usage{PromptTokens: 10, CompletionTokens: 5, CostUSD: 0.0123}, resp.Usage)
 
 	require.NotNil(t, got.Provider)
 	require.Equal(t, dataCollectionDeny, got.Provider.DataCollection)
@@ -64,7 +65,7 @@ func TestComplete_Success(t *testing.T) {
 }
 
 func TestComplete_SendsConfiguredDataPolicy(t *testing.T) {
-	var got Request
+	var got request
 	c := newTestClient(t, config.OpenRouterConfig{APIKey: "sk-test", DataCollection: "allow"}, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		require.NoError(t, json.Unmarshal(body, &got))
@@ -83,11 +84,11 @@ func TestComplete_Errors(t *testing.T) {
 		cfg     config.OpenRouterConfig
 		status  int
 		body    string
-		req     *Request
+		req     *chat.Request
 		matches func(error) bool
 	}{
 		{name: "missing api key", cfg: config.OpenRouterConfig{}, req: pdfRequest(), matches: ierr.IsServiceUnavailable},
-		{name: "missing model", cfg: config.OpenRouterConfig{APIKey: "k"}, req: &Request{}, matches: ierr.IsValidation},
+		{name: "missing model", cfg: config.OpenRouterConfig{APIKey: "k"}, req: &chat.Request{}, matches: ierr.IsValidation},
 		{name: "rate limited", cfg: config.OpenRouterConfig{APIKey: "k"}, status: http.StatusTooManyRequests, body: `{}`, req: pdfRequest(), matches: ierr.IsTooManyRequests},
 		{name: "no credits", cfg: config.OpenRouterConfig{APIKey: "k"}, status: http.StatusPaymentRequired, body: `{}`, req: pdfRequest(), matches: ierr.IsServiceUnavailable},
 		{name: "bad request", cfg: config.OpenRouterConfig{APIKey: "k"}, status: http.StatusBadRequest, body: `{}`, req: pdfRequest(), matches: ierr.IsInvalidOperation},

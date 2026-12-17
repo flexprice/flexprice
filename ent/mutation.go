@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
+	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/auth"
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
@@ -115,6 +116,7 @@ const (
 	TypeAlertSettings                    = "AlertSettings"
 	TypeAlias                            = "Alias"
 	TypeAnalyticsView                    = "AnalyticsView"
+	TypeArrFact                          = "ArrFact"
 	TypeAuth                             = "Auth"
 	TypeBankTransaction                  = "BankTransaction"
 	TypeBillingEntity                    = "BillingEntity"
@@ -7784,6 +7786,919 @@ func (m *AnalyticsViewMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown AnalyticsView edge %s", name)
 }
 
+// ArrFactMutation represents an operation that mutates the ArrFact nodes in the graph.
+type ArrFactMutation struct {
+	config
+	op              Op
+	typ             string
+	id              *string
+	tenant_id       *string
+	environment_id  *string
+	customer_id     *string
+	subscription_id *string
+	plan_id         *string
+	product_id      *string
+	segment_start   *time.Time
+	segment_end     *time.Time
+	currency        *string
+	gross_amount    *decimal.Decimal
+	discount        *decimal.Decimal
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*ArrFact, error)
+	predicates      []predicate.ArrFact
+}
+
+var _ ent.Mutation = (*ArrFactMutation)(nil)
+
+// arrfactOption allows management of the mutation configuration using functional options.
+type arrfactOption func(*ArrFactMutation)
+
+// newArrFactMutation creates new mutation for the ArrFact entity.
+func newArrFactMutation(c config, op Op, opts ...arrfactOption) *ArrFactMutation {
+	m := &ArrFactMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeArrFact,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withArrFactID sets the ID field of the mutation.
+func withArrFactID(id string) arrfactOption {
+	return func(m *ArrFactMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ArrFact
+		)
+		m.oldValue = func(ctx context.Context) (*ArrFact, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ArrFact.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withArrFact sets the old ArrFact of the mutation.
+func withArrFact(node *ArrFact) arrfactOption {
+	return func(m *ArrFactMutation) {
+		m.oldValue = func(context.Context) (*ArrFact, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ArrFactMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ArrFactMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of ArrFact entities.
+func (m *ArrFactMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ArrFactMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ArrFactMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ArrFact.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *ArrFactMutation) SetTenantID(s string) {
+	m.tenant_id = &s
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *ArrFactMutation) TenantID() (r string, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldTenantID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *ArrFactMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (m *ArrFactMutation) SetEnvironmentID(s string) {
+	m.environment_id = &s
+}
+
+// EnvironmentID returns the value of the "environment_id" field in the mutation.
+func (m *ArrFactMutation) EnvironmentID() (r string, exists bool) {
+	v := m.environment_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEnvironmentID returns the old "environment_id" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldEnvironmentID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEnvironmentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEnvironmentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEnvironmentID: %w", err)
+	}
+	return oldValue.EnvironmentID, nil
+}
+
+// ResetEnvironmentID resets all changes to the "environment_id" field.
+func (m *ArrFactMutation) ResetEnvironmentID() {
+	m.environment_id = nil
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (m *ArrFactMutation) SetCustomerID(s string) {
+	m.customer_id = &s
+}
+
+// CustomerID returns the value of the "customer_id" field in the mutation.
+func (m *ArrFactMutation) CustomerID() (r string, exists bool) {
+	v := m.customer_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCustomerID returns the old "customer_id" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldCustomerID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCustomerID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCustomerID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCustomerID: %w", err)
+	}
+	return oldValue.CustomerID, nil
+}
+
+// ResetCustomerID resets all changes to the "customer_id" field.
+func (m *ArrFactMutation) ResetCustomerID() {
+	m.customer_id = nil
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (m *ArrFactMutation) SetSubscriptionID(s string) {
+	m.subscription_id = &s
+}
+
+// SubscriptionID returns the value of the "subscription_id" field in the mutation.
+func (m *ArrFactMutation) SubscriptionID() (r string, exists bool) {
+	v := m.subscription_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubscriptionID returns the old "subscription_id" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldSubscriptionID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubscriptionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubscriptionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubscriptionID: %w", err)
+	}
+	return oldValue.SubscriptionID, nil
+}
+
+// ResetSubscriptionID resets all changes to the "subscription_id" field.
+func (m *ArrFactMutation) ResetSubscriptionID() {
+	m.subscription_id = nil
+}
+
+// SetPlanID sets the "plan_id" field.
+func (m *ArrFactMutation) SetPlanID(s string) {
+	m.plan_id = &s
+}
+
+// PlanID returns the value of the "plan_id" field in the mutation.
+func (m *ArrFactMutation) PlanID() (r string, exists bool) {
+	v := m.plan_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPlanID returns the old "plan_id" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldPlanID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPlanID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPlanID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPlanID: %w", err)
+	}
+	return oldValue.PlanID, nil
+}
+
+// ClearPlanID clears the value of the "plan_id" field.
+func (m *ArrFactMutation) ClearPlanID() {
+	m.plan_id = nil
+	m.clearedFields[arrfact.FieldPlanID] = struct{}{}
+}
+
+// PlanIDCleared returns if the "plan_id" field was cleared in this mutation.
+func (m *ArrFactMutation) PlanIDCleared() bool {
+	_, ok := m.clearedFields[arrfact.FieldPlanID]
+	return ok
+}
+
+// ResetPlanID resets all changes to the "plan_id" field.
+func (m *ArrFactMutation) ResetPlanID() {
+	m.plan_id = nil
+	delete(m.clearedFields, arrfact.FieldPlanID)
+}
+
+// SetProductID sets the "product_id" field.
+func (m *ArrFactMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *ArrFactMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldProductID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *ArrFactMutation) ResetProductID() {
+	m.product_id = nil
+}
+
+// SetSegmentStart sets the "segment_start" field.
+func (m *ArrFactMutation) SetSegmentStart(t time.Time) {
+	m.segment_start = &t
+}
+
+// SegmentStart returns the value of the "segment_start" field in the mutation.
+func (m *ArrFactMutation) SegmentStart() (r time.Time, exists bool) {
+	v := m.segment_start
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSegmentStart returns the old "segment_start" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldSegmentStart(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSegmentStart is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSegmentStart requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSegmentStart: %w", err)
+	}
+	return oldValue.SegmentStart, nil
+}
+
+// ResetSegmentStart resets all changes to the "segment_start" field.
+func (m *ArrFactMutation) ResetSegmentStart() {
+	m.segment_start = nil
+}
+
+// SetSegmentEnd sets the "segment_end" field.
+func (m *ArrFactMutation) SetSegmentEnd(t time.Time) {
+	m.segment_end = &t
+}
+
+// SegmentEnd returns the value of the "segment_end" field in the mutation.
+func (m *ArrFactMutation) SegmentEnd() (r time.Time, exists bool) {
+	v := m.segment_end
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSegmentEnd returns the old "segment_end" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldSegmentEnd(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSegmentEnd is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSegmentEnd requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSegmentEnd: %w", err)
+	}
+	return oldValue.SegmentEnd, nil
+}
+
+// ClearSegmentEnd clears the value of the "segment_end" field.
+func (m *ArrFactMutation) ClearSegmentEnd() {
+	m.segment_end = nil
+	m.clearedFields[arrfact.FieldSegmentEnd] = struct{}{}
+}
+
+// SegmentEndCleared returns if the "segment_end" field was cleared in this mutation.
+func (m *ArrFactMutation) SegmentEndCleared() bool {
+	_, ok := m.clearedFields[arrfact.FieldSegmentEnd]
+	return ok
+}
+
+// ResetSegmentEnd resets all changes to the "segment_end" field.
+func (m *ArrFactMutation) ResetSegmentEnd() {
+	m.segment_end = nil
+	delete(m.clearedFields, arrfact.FieldSegmentEnd)
+}
+
+// SetCurrency sets the "currency" field.
+func (m *ArrFactMutation) SetCurrency(s string) {
+	m.currency = &s
+}
+
+// Currency returns the value of the "currency" field in the mutation.
+func (m *ArrFactMutation) Currency() (r string, exists bool) {
+	v := m.currency
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCurrency returns the old "currency" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldCurrency(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCurrency is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCurrency requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCurrency: %w", err)
+	}
+	return oldValue.Currency, nil
+}
+
+// ResetCurrency resets all changes to the "currency" field.
+func (m *ArrFactMutation) ResetCurrency() {
+	m.currency = nil
+}
+
+// SetGrossAmount sets the "gross_amount" field.
+func (m *ArrFactMutation) SetGrossAmount(d decimal.Decimal) {
+	m.gross_amount = &d
+}
+
+// GrossAmount returns the value of the "gross_amount" field in the mutation.
+func (m *ArrFactMutation) GrossAmount() (r decimal.Decimal, exists bool) {
+	v := m.gross_amount
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGrossAmount returns the old "gross_amount" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldGrossAmount(ctx context.Context) (v decimal.Decimal, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGrossAmount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGrossAmount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGrossAmount: %w", err)
+	}
+	return oldValue.GrossAmount, nil
+}
+
+// ResetGrossAmount resets all changes to the "gross_amount" field.
+func (m *ArrFactMutation) ResetGrossAmount() {
+	m.gross_amount = nil
+}
+
+// SetDiscount sets the "discount" field.
+func (m *ArrFactMutation) SetDiscount(d decimal.Decimal) {
+	m.discount = &d
+}
+
+// Discount returns the value of the "discount" field in the mutation.
+func (m *ArrFactMutation) Discount() (r decimal.Decimal, exists bool) {
+	v := m.discount
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDiscount returns the old "discount" field's value of the ArrFact entity.
+// If the ArrFact object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ArrFactMutation) OldDiscount(ctx context.Context) (v decimal.Decimal, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDiscount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDiscount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDiscount: %w", err)
+	}
+	return oldValue.Discount, nil
+}
+
+// ResetDiscount resets all changes to the "discount" field.
+func (m *ArrFactMutation) ResetDiscount() {
+	m.discount = nil
+}
+
+// Where appends a list predicates to the ArrFactMutation builder.
+func (m *ArrFactMutation) Where(ps ...predicate.ArrFact) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ArrFactMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ArrFactMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ArrFact, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ArrFactMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ArrFactMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ArrFact).
+func (m *ArrFactMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ArrFactMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.tenant_id != nil {
+		fields = append(fields, arrfact.FieldTenantID)
+	}
+	if m.environment_id != nil {
+		fields = append(fields, arrfact.FieldEnvironmentID)
+	}
+	if m.customer_id != nil {
+		fields = append(fields, arrfact.FieldCustomerID)
+	}
+	if m.subscription_id != nil {
+		fields = append(fields, arrfact.FieldSubscriptionID)
+	}
+	if m.plan_id != nil {
+		fields = append(fields, arrfact.FieldPlanID)
+	}
+	if m.product_id != nil {
+		fields = append(fields, arrfact.FieldProductID)
+	}
+	if m.segment_start != nil {
+		fields = append(fields, arrfact.FieldSegmentStart)
+	}
+	if m.segment_end != nil {
+		fields = append(fields, arrfact.FieldSegmentEnd)
+	}
+	if m.currency != nil {
+		fields = append(fields, arrfact.FieldCurrency)
+	}
+	if m.gross_amount != nil {
+		fields = append(fields, arrfact.FieldGrossAmount)
+	}
+	if m.discount != nil {
+		fields = append(fields, arrfact.FieldDiscount)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ArrFactMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case arrfact.FieldTenantID:
+		return m.TenantID()
+	case arrfact.FieldEnvironmentID:
+		return m.EnvironmentID()
+	case arrfact.FieldCustomerID:
+		return m.CustomerID()
+	case arrfact.FieldSubscriptionID:
+		return m.SubscriptionID()
+	case arrfact.FieldPlanID:
+		return m.PlanID()
+	case arrfact.FieldProductID:
+		return m.ProductID()
+	case arrfact.FieldSegmentStart:
+		return m.SegmentStart()
+	case arrfact.FieldSegmentEnd:
+		return m.SegmentEnd()
+	case arrfact.FieldCurrency:
+		return m.Currency()
+	case arrfact.FieldGrossAmount:
+		return m.GrossAmount()
+	case arrfact.FieldDiscount:
+		return m.Discount()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ArrFactMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case arrfact.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case arrfact.FieldEnvironmentID:
+		return m.OldEnvironmentID(ctx)
+	case arrfact.FieldCustomerID:
+		return m.OldCustomerID(ctx)
+	case arrfact.FieldSubscriptionID:
+		return m.OldSubscriptionID(ctx)
+	case arrfact.FieldPlanID:
+		return m.OldPlanID(ctx)
+	case arrfact.FieldProductID:
+		return m.OldProductID(ctx)
+	case arrfact.FieldSegmentStart:
+		return m.OldSegmentStart(ctx)
+	case arrfact.FieldSegmentEnd:
+		return m.OldSegmentEnd(ctx)
+	case arrfact.FieldCurrency:
+		return m.OldCurrency(ctx)
+	case arrfact.FieldGrossAmount:
+		return m.OldGrossAmount(ctx)
+	case arrfact.FieldDiscount:
+		return m.OldDiscount(ctx)
+	}
+	return nil, fmt.Errorf("unknown ArrFact field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ArrFactMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case arrfact.FieldTenantID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case arrfact.FieldEnvironmentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEnvironmentID(v)
+		return nil
+	case arrfact.FieldCustomerID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCustomerID(v)
+		return nil
+	case arrfact.FieldSubscriptionID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubscriptionID(v)
+		return nil
+	case arrfact.FieldPlanID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPlanID(v)
+		return nil
+	case arrfact.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
+		return nil
+	case arrfact.FieldSegmentStart:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSegmentStart(v)
+		return nil
+	case arrfact.FieldSegmentEnd:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSegmentEnd(v)
+		return nil
+	case arrfact.FieldCurrency:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCurrency(v)
+		return nil
+	case arrfact.FieldGrossAmount:
+		v, ok := value.(decimal.Decimal)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGrossAmount(v)
+		return nil
+	case arrfact.FieldDiscount:
+		v, ok := value.(decimal.Decimal)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDiscount(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ArrFact field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ArrFactMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ArrFactMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ArrFactMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown ArrFact numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ArrFactMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(arrfact.FieldPlanID) {
+		fields = append(fields, arrfact.FieldPlanID)
+	}
+	if m.FieldCleared(arrfact.FieldSegmentEnd) {
+		fields = append(fields, arrfact.FieldSegmentEnd)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ArrFactMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ArrFactMutation) ClearField(name string) error {
+	switch name {
+	case arrfact.FieldPlanID:
+		m.ClearPlanID()
+		return nil
+	case arrfact.FieldSegmentEnd:
+		m.ClearSegmentEnd()
+		return nil
+	}
+	return fmt.Errorf("unknown ArrFact nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ArrFactMutation) ResetField(name string) error {
+	switch name {
+	case arrfact.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case arrfact.FieldEnvironmentID:
+		m.ResetEnvironmentID()
+		return nil
+	case arrfact.FieldCustomerID:
+		m.ResetCustomerID()
+		return nil
+	case arrfact.FieldSubscriptionID:
+		m.ResetSubscriptionID()
+		return nil
+	case arrfact.FieldPlanID:
+		m.ResetPlanID()
+		return nil
+	case arrfact.FieldProductID:
+		m.ResetProductID()
+		return nil
+	case arrfact.FieldSegmentStart:
+		m.ResetSegmentStart()
+		return nil
+	case arrfact.FieldSegmentEnd:
+		m.ResetSegmentEnd()
+		return nil
+	case arrfact.FieldCurrency:
+		m.ResetCurrency()
+		return nil
+	case arrfact.FieldGrossAmount:
+		m.ResetGrossAmount()
+		return nil
+	case arrfact.FieldDiscount:
+		m.ResetDiscount()
+		return nil
+	}
+	return fmt.Errorf("unknown ArrFact field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ArrFactMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ArrFactMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ArrFactMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ArrFactMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ArrFactMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ArrFactMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ArrFactMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ArrFact unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ArrFactMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ArrFact edge %s", name)
+}
+
 // AuthMutation represents an operation that mutates the Auth nodes in the graph.
 type AuthMutation struct {
 	config
@@ -10198,6 +11113,7 @@ type BillingEntityMutation struct {
 	invoice_number_prefix *string
 	billing_details       *types.BillingDetails
 	metadata              *map[string]string
+	settings              **types.SettingsOverride
 	clearedFields         map[string]struct{}
 	done                  bool
 	oldValue              func(context.Context) (*BillingEntity, error)
@@ -10792,6 +11708,55 @@ func (m *BillingEntityMutation) ResetMetadata() {
 	delete(m.clearedFields, billingentity.FieldMetadata)
 }
 
+// SetSettings sets the "settings" field.
+func (m *BillingEntityMutation) SetSettings(to *types.SettingsOverride) {
+	m.settings = &to
+}
+
+// Settings returns the value of the "settings" field in the mutation.
+func (m *BillingEntityMutation) Settings() (r *types.SettingsOverride, exists bool) {
+	v := m.settings
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSettings returns the old "settings" field's value of the BillingEntity entity.
+// If the BillingEntity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *BillingEntityMutation) OldSettings(ctx context.Context) (v *types.SettingsOverride, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSettings is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSettings requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSettings: %w", err)
+	}
+	return oldValue.Settings, nil
+}
+
+// ClearSettings clears the value of the "settings" field.
+func (m *BillingEntityMutation) ClearSettings() {
+	m.settings = nil
+	m.clearedFields[billingentity.FieldSettings] = struct{}{}
+}
+
+// SettingsCleared returns if the "settings" field was cleared in this mutation.
+func (m *BillingEntityMutation) SettingsCleared() bool {
+	_, ok := m.clearedFields[billingentity.FieldSettings]
+	return ok
+}
+
+// ResetSettings resets all changes to the "settings" field.
+func (m *BillingEntityMutation) ResetSettings() {
+	m.settings = nil
+	delete(m.clearedFields, billingentity.FieldSettings)
+}
+
 // Where appends a list predicates to the BillingEntityMutation builder.
 func (m *BillingEntityMutation) Where(ps ...predicate.BillingEntity) {
 	m.predicates = append(m.predicates, ps...)
@@ -10826,7 +11791,7 @@ func (m *BillingEntityMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *BillingEntityMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.tenant_id != nil {
 		fields = append(fields, billingentity.FieldTenantID)
 	}
@@ -10863,6 +11828,9 @@ func (m *BillingEntityMutation) Fields() []string {
 	if m.metadata != nil {
 		fields = append(fields, billingentity.FieldMetadata)
 	}
+	if m.settings != nil {
+		fields = append(fields, billingentity.FieldSettings)
+	}
 	return fields
 }
 
@@ -10895,6 +11863,8 @@ func (m *BillingEntityMutation) Field(name string) (ent.Value, bool) {
 		return m.BillingDetails()
 	case billingentity.FieldMetadata:
 		return m.Metadata()
+	case billingentity.FieldSettings:
+		return m.Settings()
 	}
 	return nil, false
 }
@@ -10928,6 +11898,8 @@ func (m *BillingEntityMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldBillingDetails(ctx)
 	case billingentity.FieldMetadata:
 		return m.OldMetadata(ctx)
+	case billingentity.FieldSettings:
+		return m.OldSettings(ctx)
 	}
 	return nil, fmt.Errorf("unknown BillingEntity field %s", name)
 }
@@ -11021,6 +11993,13 @@ func (m *BillingEntityMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetMetadata(v)
 		return nil
+	case billingentity.FieldSettings:
+		v, ok := value.(*types.SettingsOverride)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSettings(v)
+		return nil
 	}
 	return fmt.Errorf("unknown BillingEntity field %s", name)
 }
@@ -11063,6 +12042,9 @@ func (m *BillingEntityMutation) ClearedFields() []string {
 	if m.FieldCleared(billingentity.FieldMetadata) {
 		fields = append(fields, billingentity.FieldMetadata)
 	}
+	if m.FieldCleared(billingentity.FieldSettings) {
+		fields = append(fields, billingentity.FieldSettings)
+	}
 	return fields
 }
 
@@ -11088,6 +12070,9 @@ func (m *BillingEntityMutation) ClearField(name string) error {
 		return nil
 	case billingentity.FieldMetadata:
 		m.ClearMetadata()
+		return nil
+	case billingentity.FieldSettings:
+		m.ClearSettings()
 		return nil
 	}
 	return fmt.Errorf("unknown BillingEntity nullable field %s", name)
@@ -11132,6 +12117,9 @@ func (m *BillingEntityMutation) ResetField(name string) error {
 		return nil
 	case billingentity.FieldMetadata:
 		m.ResetMetadata()
+		return nil
+	case billingentity.FieldSettings:
+		m.ResetSettings()
 		return nil
 	}
 	return fmt.Errorf("unknown BillingEntity field %s", name)
@@ -17414,6 +18402,7 @@ type CommitmentMutation struct {
 	environment_id       *string
 	subscription_id      *string
 	customer_id          *string
+	product_id           *string
 	name                 *string
 	invoice_label        *string
 	invoice_description  *string
@@ -17912,6 +18901,55 @@ func (m *CommitmentMutation) OldCustomerID(ctx context.Context) (v string, err e
 // ResetCustomerID resets all changes to the "customer_id" field.
 func (m *CommitmentMutation) ResetCustomerID() {
 	m.customer_id = nil
+}
+
+// SetProductID sets the "product_id" field.
+func (m *CommitmentMutation) SetProductID(s string) {
+	m.product_id = &s
+}
+
+// ProductID returns the value of the "product_id" field in the mutation.
+func (m *CommitmentMutation) ProductID() (r string, exists bool) {
+	v := m.product_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProductID returns the old "product_id" field's value of the Commitment entity.
+// If the Commitment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommitmentMutation) OldProductID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProductID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProductID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProductID: %w", err)
+	}
+	return oldValue.ProductID, nil
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (m *CommitmentMutation) ClearProductID() {
+	m.product_id = nil
+	m.clearedFields[commitment.FieldProductID] = struct{}{}
+}
+
+// ProductIDCleared returns if the "product_id" field was cleared in this mutation.
+func (m *CommitmentMutation) ProductIDCleared() bool {
+	_, ok := m.clearedFields[commitment.FieldProductID]
+	return ok
+}
+
+// ResetProductID resets all changes to the "product_id" field.
+func (m *CommitmentMutation) ResetProductID() {
+	m.product_id = nil
+	delete(m.clearedFields, commitment.FieldProductID)
 }
 
 // SetName sets the "name" field.
@@ -19040,7 +20078,7 @@ func (m *CommitmentMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *CommitmentMutation) Fields() []string {
-	fields := make([]string, 0, 34)
+	fields := make([]string, 0, 35)
 	if m.tenant_id != nil {
 		fields = append(fields, commitment.FieldTenantID)
 	}
@@ -19067,6 +20105,9 @@ func (m *CommitmentMutation) Fields() []string {
 	}
 	if m.customer_id != nil {
 		fields = append(fields, commitment.FieldCustomerID)
+	}
+	if m.product_id != nil {
+		fields = append(fields, commitment.FieldProductID)
 	}
 	if m.name != nil {
 		fields = append(fields, commitment.FieldName)
@@ -19169,6 +20210,8 @@ func (m *CommitmentMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionID()
 	case commitment.FieldCustomerID:
 		return m.CustomerID()
+	case commitment.FieldProductID:
+		return m.ProductID()
 	case commitment.FieldName:
 		return m.Name()
 	case commitment.FieldInvoiceLabel:
@@ -19246,6 +20289,8 @@ func (m *CommitmentMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldSubscriptionID(ctx)
 	case commitment.FieldCustomerID:
 		return m.OldCustomerID(ctx)
+	case commitment.FieldProductID:
+		return m.OldProductID(ctx)
 	case commitment.FieldName:
 		return m.OldName(ctx)
 	case commitment.FieldInvoiceLabel:
@@ -19367,6 +20412,13 @@ func (m *CommitmentMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCustomerID(v)
+		return nil
+	case commitment.FieldProductID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProductID(v)
 		return nil
 	case commitment.FieldName:
 		v, ok := value.(string)
@@ -19597,6 +20649,9 @@ func (m *CommitmentMutation) ClearedFields() []string {
 	if m.FieldCleared(commitment.FieldEnvironmentID) {
 		fields = append(fields, commitment.FieldEnvironmentID)
 	}
+	if m.FieldCleared(commitment.FieldProductID) {
+		fields = append(fields, commitment.FieldProductID)
+	}
 	if m.FieldCleared(commitment.FieldInvoiceDescription) {
 		fields = append(fields, commitment.FieldInvoiceDescription)
 	}
@@ -19655,6 +20710,9 @@ func (m *CommitmentMutation) ClearField(name string) error {
 		return nil
 	case commitment.FieldEnvironmentID:
 		m.ClearEnvironmentID()
+		return nil
+	case commitment.FieldProductID:
+		m.ClearProductID()
 		return nil
 	case commitment.FieldInvoiceDescription:
 		m.ClearInvoiceDescription()
@@ -19726,6 +20784,9 @@ func (m *CommitmentMutation) ResetField(name string) error {
 		return nil
 	case commitment.FieldCustomerID:
 		m.ResetCustomerID()
+		return nil
+	case commitment.FieldProductID:
+		m.ResetProductID()
 		return nil
 	case commitment.FieldName:
 		m.ResetName()
@@ -89411,6 +90472,8 @@ type ScheduledTaskMutation struct {
 	schedule             **types.ExportSchedule
 	source_config        **types.ExportSourceConfig
 	email_config         **types.ExportEmailConfig
+	destinations         *[]types.ExportDestination
+	appenddestinations   []types.ExportDestination
 	origin               *types.ExportOrigin
 	clearedFields        map[string]struct{}
 	done                 bool
@@ -90264,6 +91327,71 @@ func (m *ScheduledTaskMutation) ResetEmailConfig() {
 	delete(m.clearedFields, scheduledtask.FieldEmailConfig)
 }
 
+// SetDestinations sets the "destinations" field.
+func (m *ScheduledTaskMutation) SetDestinations(td []types.ExportDestination) {
+	m.destinations = &td
+	m.appenddestinations = nil
+}
+
+// Destinations returns the value of the "destinations" field in the mutation.
+func (m *ScheduledTaskMutation) Destinations() (r []types.ExportDestination, exists bool) {
+	v := m.destinations
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDestinations returns the old "destinations" field's value of the ScheduledTask entity.
+// If the ScheduledTask object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ScheduledTaskMutation) OldDestinations(ctx context.Context) (v []types.ExportDestination, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDestinations is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDestinations requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDestinations: %w", err)
+	}
+	return oldValue.Destinations, nil
+}
+
+// AppendDestinations adds td to the "destinations" field.
+func (m *ScheduledTaskMutation) AppendDestinations(td []types.ExportDestination) {
+	m.appenddestinations = append(m.appenddestinations, td...)
+}
+
+// AppendedDestinations returns the list of values that were appended to the "destinations" field in this mutation.
+func (m *ScheduledTaskMutation) AppendedDestinations() ([]types.ExportDestination, bool) {
+	if len(m.appenddestinations) == 0 {
+		return nil, false
+	}
+	return m.appenddestinations, true
+}
+
+// ClearDestinations clears the value of the "destinations" field.
+func (m *ScheduledTaskMutation) ClearDestinations() {
+	m.destinations = nil
+	m.appenddestinations = nil
+	m.clearedFields[scheduledtask.FieldDestinations] = struct{}{}
+}
+
+// DestinationsCleared returns if the "destinations" field was cleared in this mutation.
+func (m *ScheduledTaskMutation) DestinationsCleared() bool {
+	_, ok := m.clearedFields[scheduledtask.FieldDestinations]
+	return ok
+}
+
+// ResetDestinations resets all changes to the "destinations" field.
+func (m *ScheduledTaskMutation) ResetDestinations() {
+	m.destinations = nil
+	m.appenddestinations = nil
+	delete(m.clearedFields, scheduledtask.FieldDestinations)
+}
+
 // SetOrigin sets the "origin" field.
 func (m *ScheduledTaskMutation) SetOrigin(to types.ExportOrigin) {
 	m.origin = &to
@@ -90334,7 +91462,7 @@ func (m *ScheduledTaskMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ScheduledTaskMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.tenant_id != nil {
 		fields = append(fields, scheduledtask.FieldTenantID)
 	}
@@ -90386,6 +91514,9 @@ func (m *ScheduledTaskMutation) Fields() []string {
 	if m.email_config != nil {
 		fields = append(fields, scheduledtask.FieldEmailConfig)
 	}
+	if m.destinations != nil {
+		fields = append(fields, scheduledtask.FieldDestinations)
+	}
 	if m.origin != nil {
 		fields = append(fields, scheduledtask.FieldOrigin)
 	}
@@ -90431,6 +91562,8 @@ func (m *ScheduledTaskMutation) Field(name string) (ent.Value, bool) {
 		return m.SourceConfig()
 	case scheduledtask.FieldEmailConfig:
 		return m.EmailConfig()
+	case scheduledtask.FieldDestinations:
+		return m.Destinations()
 	case scheduledtask.FieldOrigin:
 		return m.Origin()
 	}
@@ -90476,6 +91609,8 @@ func (m *ScheduledTaskMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldSourceConfig(ctx)
 	case scheduledtask.FieldEmailConfig:
 		return m.OldEmailConfig(ctx)
+	case scheduledtask.FieldDestinations:
+		return m.OldDestinations(ctx)
 	case scheduledtask.FieldOrigin:
 		return m.OldOrigin(ctx)
 	}
@@ -90606,6 +91741,13 @@ func (m *ScheduledTaskMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEmailConfig(v)
 		return nil
+	case scheduledtask.FieldDestinations:
+		v, ok := value.([]types.ExportDestination)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDestinations(v)
+		return nil
 	case scheduledtask.FieldOrigin:
 		v, ok := value.(types.ExportOrigin)
 		if !ok {
@@ -90673,6 +91815,9 @@ func (m *ScheduledTaskMutation) ClearedFields() []string {
 	if m.FieldCleared(scheduledtask.FieldEmailConfig) {
 		fields = append(fields, scheduledtask.FieldEmailConfig)
 	}
+	if m.FieldCleared(scheduledtask.FieldDestinations) {
+		fields = append(fields, scheduledtask.FieldDestinations)
+	}
 	return fields
 }
 
@@ -90716,6 +91861,9 @@ func (m *ScheduledTaskMutation) ClearField(name string) error {
 		return nil
 	case scheduledtask.FieldEmailConfig:
 		m.ClearEmailConfig()
+		return nil
+	case scheduledtask.FieldDestinations:
+		m.ClearDestinations()
 		return nil
 	}
 	return fmt.Errorf("unknown ScheduledTask nullable field %s", name)
@@ -90775,6 +91923,9 @@ func (m *ScheduledTaskMutation) ResetField(name string) error {
 		return nil
 	case scheduledtask.FieldEmailConfig:
 		m.ResetEmailConfig()
+		return nil
+	case scheduledtask.FieldDestinations:
+		m.ResetDestinations()
 		return nil
 	case scheduledtask.FieldOrigin:
 		m.ResetOrigin()

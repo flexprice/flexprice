@@ -52,6 +52,13 @@ func (bb *Builder) Classify(classification types.MatchClassification, at time.Ti
 	return bb
 }
 
+// Unclassify returns a pending line to matching: no classification yet.
+func (bb *Builder) Unclassify(at time.Time) *Builder {
+	bb.b.Classification, bb.b.ClassifiedAt, bb.b.Suggestions = "", nil, nil
+	bb.b.UpdatedAt = at
+	return bb
+}
+
 // Reopen returns an ignored line to pending for reason.
 func (bb *Builder) Reopen(reason string, at time.Time) *Builder {
 	bb.b.ReconciliationStatus = types.BankTransactionStatusPending

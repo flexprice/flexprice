@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/emaillog"
@@ -19,6 +21,7 @@ type EmailLogCreate struct {
 	config
 	mutation *EmailLogMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -454,6 +457,7 @@ func (_c *EmailLogCreate) createSpec() (*EmailLog, *sqlgraph.CreateSpec) {
 		_node = &EmailLog{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(emaillog.Table, sqlgraph.NewFieldSpec(emaillog.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -561,11 +565,507 @@ func (_c *EmailLogCreate) createSpec() (*EmailLog, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.EmailLog.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EmailLogUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EmailLogCreate) OnConflict(opts ...sql.ConflictOption) *EmailLogUpsertOne {
+	_c.conflict = opts
+	return &EmailLogUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.EmailLog.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EmailLogCreate) OnConflictColumns(columns ...string) *EmailLogUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EmailLogUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// EmailLogUpsertOne is the builder for "upsert"-ing
+	//  one EmailLog node.
+	EmailLogUpsertOne struct {
+		create *EmailLogCreate
+	}
+
+	// EmailLogUpsert is the "OnConflict" setter.
+	EmailLogUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *EmailLogUpsert) SetStatus(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateStatus() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EmailLogUpsert) SetUpdatedAt(v time.Time) *EmailLogUpsert {
+	u.Set(emaillog.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateUpdatedAt() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EmailLogUpsert) SetUpdatedBy(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateUpdatedBy() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EmailLogUpsert) ClearUpdatedBy() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldUpdatedBy)
+	return u
+}
+
+// SetProviderMessageID sets the "provider_message_id" field.
+func (u *EmailLogUpsert) SetProviderMessageID(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldProviderMessageID, v)
+	return u
+}
+
+// UpdateProviderMessageID sets the "provider_message_id" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateProviderMessageID() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldProviderMessageID)
+	return u
+}
+
+// ClearProviderMessageID clears the value of the "provider_message_id" field.
+func (u *EmailLogUpsert) ClearProviderMessageID() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldProviderMessageID)
+	return u
+}
+
+// SetDeliveryStatus sets the "delivery_status" field.
+func (u *EmailLogUpsert) SetDeliveryStatus(v types.EmailDeliveryStatus) *EmailLogUpsert {
+	u.Set(emaillog.FieldDeliveryStatus, v)
+	return u
+}
+
+// UpdateDeliveryStatus sets the "delivery_status" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateDeliveryStatus() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldDeliveryStatus)
+	return u
+}
+
+// SetStatusReason sets the "status_reason" field.
+func (u *EmailLogUpsert) SetStatusReason(v string) *EmailLogUpsert {
+	u.Set(emaillog.FieldStatusReason, v)
+	return u
+}
+
+// UpdateStatusReason sets the "status_reason" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateStatusReason() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldStatusReason)
+	return u
+}
+
+// ClearStatusReason clears the value of the "status_reason" field.
+func (u *EmailLogUpsert) ClearStatusReason() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldStatusReason)
+	return u
+}
+
+// SetSentAt sets the "sent_at" field.
+func (u *EmailLogUpsert) SetSentAt(v time.Time) *EmailLogUpsert {
+	u.Set(emaillog.FieldSentAt, v)
+	return u
+}
+
+// UpdateSentAt sets the "sent_at" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateSentAt() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldSentAt)
+	return u
+}
+
+// ClearSentAt clears the value of the "sent_at" field.
+func (u *EmailLogUpsert) ClearSentAt() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldSentAt)
+	return u
+}
+
+// SetDeliveredAt sets the "delivered_at" field.
+func (u *EmailLogUpsert) SetDeliveredAt(v time.Time) *EmailLogUpsert {
+	u.Set(emaillog.FieldDeliveredAt, v)
+	return u
+}
+
+// UpdateDeliveredAt sets the "delivered_at" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateDeliveredAt() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldDeliveredAt)
+	return u
+}
+
+// ClearDeliveredAt clears the value of the "delivered_at" field.
+func (u *EmailLogUpsert) ClearDeliveredAt() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldDeliveredAt)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EmailLogUpsert) SetMetadata(v types.Metadata) *EmailLogUpsert {
+	u.Set(emaillog.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EmailLogUpsert) UpdateMetadata() *EmailLogUpsert {
+	u.SetExcluded(emaillog.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EmailLogUpsert) ClearMetadata() *EmailLogUpsert {
+	u.SetNull(emaillog.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.EmailLog.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(emaillog.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EmailLogUpsertOne) UpdateNewValues() *EmailLogUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(emaillog.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(emaillog.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(emaillog.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(emaillog.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(emaillog.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(emaillog.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(emaillog.FieldEntityID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(emaillog.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.TemplateKey(); exists {
+			s.SetIgnore(emaillog.FieldTemplateKey)
+		}
+		if _, exists := u.create.mutation.Trigger(); exists {
+			s.SetIgnore(emaillog.FieldTrigger)
+		}
+		if _, exists := u.create.mutation.FromAddress(); exists {
+			s.SetIgnore(emaillog.FieldFromAddress)
+		}
+		if _, exists := u.create.mutation.ReplyTo(); exists {
+			s.SetIgnore(emaillog.FieldReplyTo)
+		}
+		if _, exists := u.create.mutation.ToAddresses(); exists {
+			s.SetIgnore(emaillog.FieldToAddresses)
+		}
+		if _, exists := u.create.mutation.CcAddresses(); exists {
+			s.SetIgnore(emaillog.FieldCcAddresses)
+		}
+		if _, exists := u.create.mutation.Subject(); exists {
+			s.SetIgnore(emaillog.FieldSubject)
+		}
+		if _, exists := u.create.mutation.Provider(); exists {
+			s.SetIgnore(emaillog.FieldProvider)
+		}
+		if _, exists := u.create.mutation.IdempotencyKey(); exists {
+			s.SetIgnore(emaillog.FieldIdempotencyKey)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.EmailLog.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *EmailLogUpsertOne) Ignore() *EmailLogUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EmailLogUpsertOne) DoNothing() *EmailLogUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EmailLogCreate.OnConflict
+// documentation for more info.
+func (u *EmailLogUpsertOne) Update(set func(*EmailLogUpsert)) *EmailLogUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EmailLogUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EmailLogUpsertOne) SetStatus(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateStatus() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EmailLogUpsertOne) SetUpdatedAt(v time.Time) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateUpdatedAt() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EmailLogUpsertOne) SetUpdatedBy(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateUpdatedBy() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EmailLogUpsertOne) ClearUpdatedBy() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetProviderMessageID sets the "provider_message_id" field.
+func (u *EmailLogUpsertOne) SetProviderMessageID(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetProviderMessageID(v)
+	})
+}
+
+// UpdateProviderMessageID sets the "provider_message_id" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateProviderMessageID() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateProviderMessageID()
+	})
+}
+
+// ClearProviderMessageID clears the value of the "provider_message_id" field.
+func (u *EmailLogUpsertOne) ClearProviderMessageID() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearProviderMessageID()
+	})
+}
+
+// SetDeliveryStatus sets the "delivery_status" field.
+func (u *EmailLogUpsertOne) SetDeliveryStatus(v types.EmailDeliveryStatus) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetDeliveryStatus(v)
+	})
+}
+
+// UpdateDeliveryStatus sets the "delivery_status" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateDeliveryStatus() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateDeliveryStatus()
+	})
+}
+
+// SetStatusReason sets the "status_reason" field.
+func (u *EmailLogUpsertOne) SetStatusReason(v string) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetStatusReason(v)
+	})
+}
+
+// UpdateStatusReason sets the "status_reason" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateStatusReason() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateStatusReason()
+	})
+}
+
+// ClearStatusReason clears the value of the "status_reason" field.
+func (u *EmailLogUpsertOne) ClearStatusReason() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearStatusReason()
+	})
+}
+
+// SetSentAt sets the "sent_at" field.
+func (u *EmailLogUpsertOne) SetSentAt(v time.Time) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetSentAt(v)
+	})
+}
+
+// UpdateSentAt sets the "sent_at" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateSentAt() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateSentAt()
+	})
+}
+
+// ClearSentAt clears the value of the "sent_at" field.
+func (u *EmailLogUpsertOne) ClearSentAt() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearSentAt()
+	})
+}
+
+// SetDeliveredAt sets the "delivered_at" field.
+func (u *EmailLogUpsertOne) SetDeliveredAt(v time.Time) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetDeliveredAt(v)
+	})
+}
+
+// UpdateDeliveredAt sets the "delivered_at" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateDeliveredAt() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateDeliveredAt()
+	})
+}
+
+// ClearDeliveredAt clears the value of the "delivered_at" field.
+func (u *EmailLogUpsertOne) ClearDeliveredAt() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearDeliveredAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EmailLogUpsertOne) SetMetadata(v types.Metadata) *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EmailLogUpsertOne) UpdateMetadata() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EmailLogUpsertOne) ClearMetadata() *EmailLogUpsertOne {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *EmailLogUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EmailLogCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EmailLogUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *EmailLogUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: EmailLogUpsertOne.ID is not supported by MySQL driver. Use EmailLogUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *EmailLogUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // EmailLogCreateBulk is the builder for creating many EmailLog entities in bulk.
 type EmailLogCreateBulk struct {
 	config
 	err      error
 	builders []*EmailLogCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the EmailLog entities in the database.
@@ -595,6 +1095,7 @@ func (_c *EmailLogCreateBulk) Save(ctx context.Context) ([]*EmailLog, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -641,6 +1142,336 @@ func (_c *EmailLogCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *EmailLogCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.EmailLog.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EmailLogUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EmailLogCreateBulk) OnConflict(opts ...sql.ConflictOption) *EmailLogUpsertBulk {
+	_c.conflict = opts
+	return &EmailLogUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.EmailLog.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EmailLogCreateBulk) OnConflictColumns(columns ...string) *EmailLogUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EmailLogUpsertBulk{
+		create: _c,
+	}
+}
+
+// EmailLogUpsertBulk is the builder for "upsert"-ing
+// a bulk of EmailLog nodes.
+type EmailLogUpsertBulk struct {
+	create *EmailLogCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.EmailLog.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(emaillog.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EmailLogUpsertBulk) UpdateNewValues() *EmailLogUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(emaillog.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(emaillog.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(emaillog.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(emaillog.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(emaillog.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(emaillog.FieldEntityType)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(emaillog.FieldEntityID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(emaillog.FieldCustomerID)
+			}
+			if _, exists := b.mutation.TemplateKey(); exists {
+				s.SetIgnore(emaillog.FieldTemplateKey)
+			}
+			if _, exists := b.mutation.Trigger(); exists {
+				s.SetIgnore(emaillog.FieldTrigger)
+			}
+			if _, exists := b.mutation.FromAddress(); exists {
+				s.SetIgnore(emaillog.FieldFromAddress)
+			}
+			if _, exists := b.mutation.ReplyTo(); exists {
+				s.SetIgnore(emaillog.FieldReplyTo)
+			}
+			if _, exists := b.mutation.ToAddresses(); exists {
+				s.SetIgnore(emaillog.FieldToAddresses)
+			}
+			if _, exists := b.mutation.CcAddresses(); exists {
+				s.SetIgnore(emaillog.FieldCcAddresses)
+			}
+			if _, exists := b.mutation.Subject(); exists {
+				s.SetIgnore(emaillog.FieldSubject)
+			}
+			if _, exists := b.mutation.Provider(); exists {
+				s.SetIgnore(emaillog.FieldProvider)
+			}
+			if _, exists := b.mutation.IdempotencyKey(); exists {
+				s.SetIgnore(emaillog.FieldIdempotencyKey)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.EmailLog.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *EmailLogUpsertBulk) Ignore() *EmailLogUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EmailLogUpsertBulk) DoNothing() *EmailLogUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EmailLogCreateBulk.OnConflict
+// documentation for more info.
+func (u *EmailLogUpsertBulk) Update(set func(*EmailLogUpsert)) *EmailLogUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EmailLogUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EmailLogUpsertBulk) SetStatus(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateStatus() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EmailLogUpsertBulk) SetUpdatedAt(v time.Time) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateUpdatedAt() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EmailLogUpsertBulk) SetUpdatedBy(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateUpdatedBy() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EmailLogUpsertBulk) ClearUpdatedBy() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetProviderMessageID sets the "provider_message_id" field.
+func (u *EmailLogUpsertBulk) SetProviderMessageID(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetProviderMessageID(v)
+	})
+}
+
+// UpdateProviderMessageID sets the "provider_message_id" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateProviderMessageID() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateProviderMessageID()
+	})
+}
+
+// ClearProviderMessageID clears the value of the "provider_message_id" field.
+func (u *EmailLogUpsertBulk) ClearProviderMessageID() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearProviderMessageID()
+	})
+}
+
+// SetDeliveryStatus sets the "delivery_status" field.
+func (u *EmailLogUpsertBulk) SetDeliveryStatus(v types.EmailDeliveryStatus) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetDeliveryStatus(v)
+	})
+}
+
+// UpdateDeliveryStatus sets the "delivery_status" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateDeliveryStatus() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateDeliveryStatus()
+	})
+}
+
+// SetStatusReason sets the "status_reason" field.
+func (u *EmailLogUpsertBulk) SetStatusReason(v string) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetStatusReason(v)
+	})
+}
+
+// UpdateStatusReason sets the "status_reason" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateStatusReason() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateStatusReason()
+	})
+}
+
+// ClearStatusReason clears the value of the "status_reason" field.
+func (u *EmailLogUpsertBulk) ClearStatusReason() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearStatusReason()
+	})
+}
+
+// SetSentAt sets the "sent_at" field.
+func (u *EmailLogUpsertBulk) SetSentAt(v time.Time) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetSentAt(v)
+	})
+}
+
+// UpdateSentAt sets the "sent_at" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateSentAt() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateSentAt()
+	})
+}
+
+// ClearSentAt clears the value of the "sent_at" field.
+func (u *EmailLogUpsertBulk) ClearSentAt() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearSentAt()
+	})
+}
+
+// SetDeliveredAt sets the "delivered_at" field.
+func (u *EmailLogUpsertBulk) SetDeliveredAt(v time.Time) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetDeliveredAt(v)
+	})
+}
+
+// UpdateDeliveredAt sets the "delivered_at" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateDeliveredAt() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateDeliveredAt()
+	})
+}
+
+// ClearDeliveredAt clears the value of the "delivered_at" field.
+func (u *EmailLogUpsertBulk) ClearDeliveredAt() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearDeliveredAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EmailLogUpsertBulk) SetMetadata(v types.Metadata) *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EmailLogUpsertBulk) UpdateMetadata() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EmailLogUpsertBulk) ClearMetadata() *EmailLogUpsertBulk {
+	return u.Update(func(s *EmailLogUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *EmailLogUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the EmailLogCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EmailLogCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EmailLogUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

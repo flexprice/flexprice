@@ -85,12 +85,12 @@ func featureFilterFn(ctx context.Context, f *feature.Feature, filter interface{}
 		}
 	}
 
-	// Filter by status - if no status is specified, only show published features
+	// Match FeatureQueryOptions.ApplyStatusFilter for historical invoice lookups.
 	if filter_.Status != nil {
 		if f.Status != *filter_.Status {
 			return false
 		}
-	} else if f.Status == types.StatusArchived {
+	} else if f.Status != types.StatusPublished && f.Status != types.StatusArchived {
 		return false
 	}
 

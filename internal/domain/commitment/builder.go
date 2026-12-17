@@ -40,6 +40,11 @@ func (b *commitmentBuilder) WithInvoiceDescription(v *string) *commitmentBuilder
 	return b
 }
 
+func (b *commitmentBuilder) WithProductID(v *string) *commitmentBuilder {
+	b.c.ProductID = v
+	return b
+}
+
 func (b *commitmentBuilder) WithMetadata(m types.Metadata) *commitmentBuilder {
 	b.c.Metadata = m
 	return b

@@ -19,7 +19,7 @@ DEFAULT_URL = "https://spec.speakeasy.com/flexprice/prod/swagger-json-with-code-
 SAMPLE_LANGS = {"go", "python", "typescript"}
 HTTP_METHODS = {"get", "put", "post", "delete", "patch", "head", "options", "trace"}
 # Added on top of the base spec by the SDK overlay and the code samples.
-ADDED_KEYS = {"x-codeSamples", "x-speakeasy-name-override"}
+ADDED_KEYS = {"x-codeSamples", "x-speakeasy-name-override", "x-speakeasy-unknown-values"}
 
 
 def strip_added(node):

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/accountingperiod"
@@ -18,6 +20,7 @@ type AccountingPeriodCreate struct {
 	config
 	mutation *AccountingPeriodMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -242,6 +245,7 @@ func (_c *AccountingPeriodCreate) createSpec() (*AccountingPeriod, *sqlgraph.Cre
 		_node = &AccountingPeriod{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(accountingperiod.Table, sqlgraph.NewFieldSpec(accountingperiod.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -285,11 +289,279 @@ func (_c *AccountingPeriodCreate) createSpec() (*AccountingPeriod, *sqlgraph.Cre
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AccountingPeriod.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AccountingPeriodUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AccountingPeriodCreate) OnConflict(opts ...sql.ConflictOption) *AccountingPeriodUpsertOne {
+	_c.conflict = opts
+	return &AccountingPeriodUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AccountingPeriod.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AccountingPeriodCreate) OnConflictColumns(columns ...string) *AccountingPeriodUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AccountingPeriodUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// AccountingPeriodUpsertOne is the builder for "upsert"-ing
+	//  one AccountingPeriod node.
+	AccountingPeriodUpsertOne struct {
+		create *AccountingPeriodCreate
+	}
+
+	// AccountingPeriodUpsert is the "OnConflict" setter.
+	AccountingPeriodUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *AccountingPeriodUpsert) SetStatus(v string) *AccountingPeriodUpsert {
+	u.Set(accountingperiod.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AccountingPeriodUpsert) UpdateStatus() *AccountingPeriodUpsert {
+	u.SetExcluded(accountingperiod.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AccountingPeriodUpsert) SetUpdatedAt(v time.Time) *AccountingPeriodUpsert {
+	u.Set(accountingperiod.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AccountingPeriodUpsert) UpdateUpdatedAt() *AccountingPeriodUpsert {
+	u.SetExcluded(accountingperiod.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AccountingPeriodUpsert) SetUpdatedBy(v string) *AccountingPeriodUpsert {
+	u.Set(accountingperiod.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AccountingPeriodUpsert) UpdateUpdatedBy() *AccountingPeriodUpsert {
+	u.SetExcluded(accountingperiod.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AccountingPeriodUpsert) ClearUpdatedBy() *AccountingPeriodUpsert {
+	u.SetNull(accountingperiod.FieldUpdatedBy)
+	return u
+}
+
+// SetPeriodStatus sets the "period_status" field.
+func (u *AccountingPeriodUpsert) SetPeriodStatus(v string) *AccountingPeriodUpsert {
+	u.Set(accountingperiod.FieldPeriodStatus, v)
+	return u
+}
+
+// UpdatePeriodStatus sets the "period_status" field to the value that was provided on create.
+func (u *AccountingPeriodUpsert) UpdatePeriodStatus() *AccountingPeriodUpsert {
+	u.SetExcluded(accountingperiod.FieldPeriodStatus)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.AccountingPeriod.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(accountingperiod.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AccountingPeriodUpsertOne) UpdateNewValues() *AccountingPeriodUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(accountingperiod.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(accountingperiod.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(accountingperiod.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(accountingperiod.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(accountingperiod.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.PeriodStart(); exists {
+			s.SetIgnore(accountingperiod.FieldPeriodStart)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AccountingPeriod.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *AccountingPeriodUpsertOne) Ignore() *AccountingPeriodUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AccountingPeriodUpsertOne) DoNothing() *AccountingPeriodUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AccountingPeriodCreate.OnConflict
+// documentation for more info.
+func (u *AccountingPeriodUpsertOne) Update(set func(*AccountingPeriodUpsert)) *AccountingPeriodUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AccountingPeriodUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AccountingPeriodUpsertOne) SetStatus(v string) *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AccountingPeriodUpsertOne) UpdateStatus() *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AccountingPeriodUpsertOne) SetUpdatedAt(v time.Time) *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AccountingPeriodUpsertOne) UpdateUpdatedAt() *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AccountingPeriodUpsertOne) SetUpdatedBy(v string) *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AccountingPeriodUpsertOne) UpdateUpdatedBy() *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AccountingPeriodUpsertOne) ClearUpdatedBy() *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetPeriodStatus sets the "period_status" field.
+func (u *AccountingPeriodUpsertOne) SetPeriodStatus(v string) *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.SetPeriodStatus(v)
+	})
+}
+
+// UpdatePeriodStatus sets the "period_status" field to the value that was provided on create.
+func (u *AccountingPeriodUpsertOne) UpdatePeriodStatus() *AccountingPeriodUpsertOne {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.UpdatePeriodStatus()
+	})
+}
+
+// Exec executes the query.
+func (u *AccountingPeriodUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AccountingPeriodCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AccountingPeriodUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *AccountingPeriodUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: AccountingPeriodUpsertOne.ID is not supported by MySQL driver. Use AccountingPeriodUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *AccountingPeriodUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // AccountingPeriodCreateBulk is the builder for creating many AccountingPeriod entities in bulk.
 type AccountingPeriodCreateBulk struct {
 	config
 	err      error
 	builders []*AccountingPeriodCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the AccountingPeriod entities in the database.
@@ -319,6 +591,7 @@ func (_c *AccountingPeriodCreateBulk) Save(ctx context.Context) ([]*AccountingPe
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -365,6 +638,198 @@ func (_c *AccountingPeriodCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *AccountingPeriodCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AccountingPeriod.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AccountingPeriodUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AccountingPeriodCreateBulk) OnConflict(opts ...sql.ConflictOption) *AccountingPeriodUpsertBulk {
+	_c.conflict = opts
+	return &AccountingPeriodUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AccountingPeriod.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AccountingPeriodCreateBulk) OnConflictColumns(columns ...string) *AccountingPeriodUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AccountingPeriodUpsertBulk{
+		create: _c,
+	}
+}
+
+// AccountingPeriodUpsertBulk is the builder for "upsert"-ing
+// a bulk of AccountingPeriod nodes.
+type AccountingPeriodUpsertBulk struct {
+	create *AccountingPeriodCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.AccountingPeriod.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(accountingperiod.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AccountingPeriodUpsertBulk) UpdateNewValues() *AccountingPeriodUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(accountingperiod.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(accountingperiod.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(accountingperiod.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(accountingperiod.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(accountingperiod.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.PeriodStart(); exists {
+				s.SetIgnore(accountingperiod.FieldPeriodStart)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AccountingPeriod.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *AccountingPeriodUpsertBulk) Ignore() *AccountingPeriodUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AccountingPeriodUpsertBulk) DoNothing() *AccountingPeriodUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AccountingPeriodCreateBulk.OnConflict
+// documentation for more info.
+func (u *AccountingPeriodUpsertBulk) Update(set func(*AccountingPeriodUpsert)) *AccountingPeriodUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AccountingPeriodUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AccountingPeriodUpsertBulk) SetStatus(v string) *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AccountingPeriodUpsertBulk) UpdateStatus() *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AccountingPeriodUpsertBulk) SetUpdatedAt(v time.Time) *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AccountingPeriodUpsertBulk) UpdateUpdatedAt() *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AccountingPeriodUpsertBulk) SetUpdatedBy(v string) *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AccountingPeriodUpsertBulk) UpdateUpdatedBy() *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AccountingPeriodUpsertBulk) ClearUpdatedBy() *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetPeriodStatus sets the "period_status" field.
+func (u *AccountingPeriodUpsertBulk) SetPeriodStatus(v string) *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.SetPeriodStatus(v)
+	})
+}
+
+// UpdatePeriodStatus sets the "period_status" field to the value that was provided on create.
+func (u *AccountingPeriodUpsertBulk) UpdatePeriodStatus() *AccountingPeriodUpsertBulk {
+	return u.Update(func(s *AccountingPeriodUpsert) {
+		s.UpdatePeriodStatus()
+	})
+}
+
+// Exec executes the query.
+func (u *AccountingPeriodUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the AccountingPeriodCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AccountingPeriodCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AccountingPeriodUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

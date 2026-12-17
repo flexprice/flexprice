@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/connection"
+
 	cockroachErrors "github.com/cockroachdb/errors"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -152,6 +154,7 @@ func TestResolver_SignerFor(t *testing.T) {
 	}{
 		{"gcs invoice uses GCS.SignerServiceAccountEmail", ProviderGCS, PurposeInvoice, "invoice-signer@flexprice-project.iam.gserviceaccount.com"},
 		{"gcs export uses FlexpriceGCSExports.SignerServiceAccountEmail", ProviderGCS, PurposeExport, "export-signer@flexprice-project.iam.gserviceaccount.com"},
+		{"gcs public asset has no signer", ProviderGCS, PurposePublicAsset, ""},
 		{"s3 invoice has no signer", ProviderS3, PurposeInvoice, ""},
 		{"s3 export has no signer", ProviderS3, PurposeExport, ""},
 	}
@@ -318,20 +321,20 @@ func TestResolver_Imports_RejectsWhenDisabled(t *testing.T) {
 }
 
 type fakeConnStorageProvider struct {
-	export func(ctx context.Context, connectionID string, dest *types.S3JobConfig) (Storage, error)
+	export func(ctx context.Context, conn *connection.Connection, dest *types.S3JobConfig) (Storage, error)
 }
 
 func (f *fakeConnStorageProvider) GetStorageProvider(context.Context, string) (Storage, error) {
 	return nil, nil
 }
-func (f *fakeConnStorageProvider) GetStorageProviderExport(ctx context.Context, connectionID string, dest *types.S3JobConfig) (Storage, error) {
-	return f.export(ctx, connectionID, dest)
+func (f *fakeConnStorageProvider) GetStorageProviderExport(ctx context.Context, conn *connection.Connection, dest *types.S3JobConfig) (Storage, error) {
+	return f.export(ctx, conn, dest)
 }
 
 func TestResolver_ForConnectionExport(t *testing.T) {
 	t.Run("nil connSvc fails loud", func(t *testing.T) {
 		r := newTestResolver(t, ProviderS3, testConfig()) // connSvc left nil
-		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{Bucket: "bucket", Region: "us-east-1"})
+		_, err := r.ForConnectionExport(context.Background(), &connection.Connection{ID: "conn_1"}, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "bucket", Region: "us-east-1"}})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "connection storage is not configured")
 	})
@@ -339,11 +342,11 @@ func TestResolver_ForConnectionExport(t *testing.T) {
 	t.Run("empty bucket fails loud before delegation", func(t *testing.T) {
 		called := false
 		r := newTestResolver(t, ProviderS3, testConfig())
-		r.connSvc = &fakeConnStorageProvider{export: func(context.Context, string, *types.S3JobConfig) (Storage, error) {
+		r.connSvc = &fakeConnStorageProvider{export: func(context.Context, *connection.Connection, *types.S3JobConfig) (Storage, error) {
 			called = true
 			return nil, nil
 		}}
-		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{Region: "us-east-1"})
+		_, err := r.ForConnectionExport(context.Background(), &connection.Connection{ID: "conn_1"}, &types.S3JobConfig{ExportStorage: types.ExportStorage{Region: "us-east-1"}})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "missing bucket")
 		assert.False(t, called, "must not delegate when bucket empty")
@@ -352,36 +355,33 @@ func TestResolver_ForConnectionExport(t *testing.T) {
 	t.Run("empty region delegates (managed GCS has no region)", func(t *testing.T) {
 		called := false
 		r := newTestResolver(t, ProviderS3, testConfig())
-		r.connSvc = &fakeConnStorageProvider{export: func(_ context.Context, _ string, dest *types.S3JobConfig) (Storage, error) {
+		r.connSvc = &fakeConnStorageProvider{export: func(_ context.Context, _ *connection.Connection, dest *types.S3JobConfig) (Storage, error) {
 			called = true
 			assert.Equal(t, "gcs-bucket", dest.Bucket)
 			assert.Empty(t, dest.Region)
 			return nil, nil
 		}}
-		_, err := r.ForConnectionExport(context.Background(), "conn_1", &types.S3JobConfig{Bucket: "gcs-bucket"})
+		_, err := r.ForConnectionExport(context.Background(), &connection.Connection{ID: "conn_1"}, &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "gcs-bucket"}})
 		require.NoError(t, err)
 		assert.True(t, called)
 	})
 
 	t.Run("delegates job_config destination through to provider", func(t *testing.T) {
 		var got *types.S3JobConfig
-		var gotConn string
+		var gotConn *connection.Connection
+		connNine := &connection.Connection{ID: "conn_9"}
 		r := newTestResolver(t, ProviderS3, testConfig())
-		r.connSvc = &fakeConnStorageProvider{export: func(_ context.Context, connID string, dest *types.S3JobConfig) (Storage, error) {
-			gotConn, got = connID, dest
+		r.connSvc = &fakeConnStorageProvider{export: func(_ context.Context, c *connection.Connection, dest *types.S3JobConfig) (Storage, error) {
+			gotConn, got = c, dest
 			return nil, nil
 		}}
 		dest := &types.S3JobConfig{
-			Bucket:       "byob-bucket",
-			Region:       "ap-south-1",
-			Encryption:   types.S3EncryptionTypeAES256,
-			Compression:  types.S3CompressionTypeGzip,
-			EndpointURL:  "https://blr1.kos.olakrutrimsvc.com",
-			UsePathStyle: true,
+			ExportStorage: types.ExportStorage{Bucket: "byob-bucket", Region: "ap-south-1", Encryption: types.S3EncryptionTypeAES256, EndpointURL: "https://blr1.kos.olakrutrimsvc.com", UsePathStyle: true},
+			Compression:   types.S3CompressionTypeGzip,
 		}
-		_, err := r.ForConnectionExport(context.Background(), "conn_9", dest)
+		_, err := r.ForConnectionExport(context.Background(), connNine, dest)
 		require.NoError(t, err)
-		assert.Equal(t, "conn_9", gotConn)
+		assert.Same(t, connNine, gotConn, "factory must get the caller's connection, not reload")
 		assert.Equal(t, dest, got)
 		assert.Equal(t, "https://blr1.kos.olakrutrimsvc.com", got.EndpointURL)
 		assert.True(t, got.UsePathStyle)

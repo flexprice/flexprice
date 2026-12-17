@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/alertsettings"
@@ -19,6 +21,7 @@ type AlertSettingsCreate struct {
 	config
 	mutation *AlertSettingsMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -316,6 +319,7 @@ func (_c *AlertSettingsCreate) createSpec() (*AlertSettings, *sqlgraph.CreateSpe
 		_node = &AlertSettings{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(alertsettings.Table, sqlgraph.NewFieldSpec(alertsettings.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -375,11 +379,314 @@ func (_c *AlertSettingsCreate) createSpec() (*AlertSettings, *sqlgraph.CreateSpe
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AlertSettings.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AlertSettingsUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AlertSettingsCreate) OnConflict(opts ...sql.ConflictOption) *AlertSettingsUpsertOne {
+	_c.conflict = opts
+	return &AlertSettingsUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AlertSettings.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AlertSettingsCreate) OnConflictColumns(columns ...string) *AlertSettingsUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AlertSettingsUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// AlertSettingsUpsertOne is the builder for "upsert"-ing
+	//  one AlertSettings node.
+	AlertSettingsUpsertOne struct {
+		create *AlertSettingsCreate
+	}
+
+	// AlertSettingsUpsert is the "OnConflict" setter.
+	AlertSettingsUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *AlertSettingsUpsert) SetStatus(v string) *AlertSettingsUpsert {
+	u.Set(alertsettings.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AlertSettingsUpsert) UpdateStatus() *AlertSettingsUpsert {
+	u.SetExcluded(alertsettings.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AlertSettingsUpsert) SetUpdatedAt(v time.Time) *AlertSettingsUpsert {
+	u.Set(alertsettings.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AlertSettingsUpsert) UpdateUpdatedAt() *AlertSettingsUpsert {
+	u.SetExcluded(alertsettings.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AlertSettingsUpsert) SetUpdatedBy(v string) *AlertSettingsUpsert {
+	u.Set(alertsettings.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AlertSettingsUpsert) UpdateUpdatedBy() *AlertSettingsUpsert {
+	u.SetExcluded(alertsettings.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AlertSettingsUpsert) ClearUpdatedBy() *AlertSettingsUpsert {
+	u.SetNull(alertsettings.FieldUpdatedBy)
+	return u
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *AlertSettingsUpsert) SetEnabled(v bool) *AlertSettingsUpsert {
+	u.Set(alertsettings.FieldEnabled, v)
+	return u
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *AlertSettingsUpsert) UpdateEnabled() *AlertSettingsUpsert {
+	u.SetExcluded(alertsettings.FieldEnabled)
+	return u
+}
+
+// SetConfig sets the "config" field.
+func (u *AlertSettingsUpsert) SetConfig(v types.AlertSettings) *AlertSettingsUpsert {
+	u.Set(alertsettings.FieldConfig, v)
+	return u
+}
+
+// UpdateConfig sets the "config" field to the value that was provided on create.
+func (u *AlertSettingsUpsert) UpdateConfig() *AlertSettingsUpsert {
+	u.SetExcluded(alertsettings.FieldConfig)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.AlertSettings.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(alertsettings.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AlertSettingsUpsertOne) UpdateNewValues() *AlertSettingsUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(alertsettings.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(alertsettings.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(alertsettings.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(alertsettings.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(alertsettings.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(alertsettings.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(alertsettings.FieldEntityID)
+		}
+		if _, exists := u.create.mutation.ParentEntityType(); exists {
+			s.SetIgnore(alertsettings.FieldParentEntityType)
+		}
+		if _, exists := u.create.mutation.ParentEntityID(); exists {
+			s.SetIgnore(alertsettings.FieldParentEntityID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AlertSettings.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *AlertSettingsUpsertOne) Ignore() *AlertSettingsUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AlertSettingsUpsertOne) DoNothing() *AlertSettingsUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AlertSettingsCreate.OnConflict
+// documentation for more info.
+func (u *AlertSettingsUpsertOne) Update(set func(*AlertSettingsUpsert)) *AlertSettingsUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AlertSettingsUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AlertSettingsUpsertOne) SetStatus(v string) *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AlertSettingsUpsertOne) UpdateStatus() *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AlertSettingsUpsertOne) SetUpdatedAt(v time.Time) *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AlertSettingsUpsertOne) UpdateUpdatedAt() *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AlertSettingsUpsertOne) SetUpdatedBy(v string) *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AlertSettingsUpsertOne) UpdateUpdatedBy() *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AlertSettingsUpsertOne) ClearUpdatedBy() *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *AlertSettingsUpsertOne) SetEnabled(v bool) *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetEnabled(v)
+	})
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *AlertSettingsUpsertOne) UpdateEnabled() *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateEnabled()
+	})
+}
+
+// SetConfig sets the "config" field.
+func (u *AlertSettingsUpsertOne) SetConfig(v types.AlertSettings) *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetConfig(v)
+	})
+}
+
+// UpdateConfig sets the "config" field to the value that was provided on create.
+func (u *AlertSettingsUpsertOne) UpdateConfig() *AlertSettingsUpsertOne {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateConfig()
+	})
+}
+
+// Exec executes the query.
+func (u *AlertSettingsUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AlertSettingsCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AlertSettingsUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *AlertSettingsUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: AlertSettingsUpsertOne.ID is not supported by MySQL driver. Use AlertSettingsUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *AlertSettingsUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // AlertSettingsCreateBulk is the builder for creating many AlertSettings entities in bulk.
 type AlertSettingsCreateBulk struct {
 	config
 	err      error
 	builders []*AlertSettingsCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the AlertSettings entities in the database.
@@ -409,6 +716,7 @@ func (_c *AlertSettingsCreateBulk) Save(ctx context.Context) ([]*AlertSettings, 
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -455,6 +763,221 @@ func (_c *AlertSettingsCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *AlertSettingsCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AlertSettings.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AlertSettingsUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AlertSettingsCreateBulk) OnConflict(opts ...sql.ConflictOption) *AlertSettingsUpsertBulk {
+	_c.conflict = opts
+	return &AlertSettingsUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AlertSettings.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AlertSettingsCreateBulk) OnConflictColumns(columns ...string) *AlertSettingsUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AlertSettingsUpsertBulk{
+		create: _c,
+	}
+}
+
+// AlertSettingsUpsertBulk is the builder for "upsert"-ing
+// a bulk of AlertSettings nodes.
+type AlertSettingsUpsertBulk struct {
+	create *AlertSettingsCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.AlertSettings.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(alertsettings.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AlertSettingsUpsertBulk) UpdateNewValues() *AlertSettingsUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(alertsettings.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(alertsettings.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(alertsettings.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(alertsettings.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(alertsettings.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(alertsettings.FieldEntityType)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(alertsettings.FieldEntityID)
+			}
+			if _, exists := b.mutation.ParentEntityType(); exists {
+				s.SetIgnore(alertsettings.FieldParentEntityType)
+			}
+			if _, exists := b.mutation.ParentEntityID(); exists {
+				s.SetIgnore(alertsettings.FieldParentEntityID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AlertSettings.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *AlertSettingsUpsertBulk) Ignore() *AlertSettingsUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AlertSettingsUpsertBulk) DoNothing() *AlertSettingsUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AlertSettingsCreateBulk.OnConflict
+// documentation for more info.
+func (u *AlertSettingsUpsertBulk) Update(set func(*AlertSettingsUpsert)) *AlertSettingsUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AlertSettingsUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AlertSettingsUpsertBulk) SetStatus(v string) *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AlertSettingsUpsertBulk) UpdateStatus() *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AlertSettingsUpsertBulk) SetUpdatedAt(v time.Time) *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AlertSettingsUpsertBulk) UpdateUpdatedAt() *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AlertSettingsUpsertBulk) SetUpdatedBy(v string) *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AlertSettingsUpsertBulk) UpdateUpdatedBy() *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AlertSettingsUpsertBulk) ClearUpdatedBy() *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *AlertSettingsUpsertBulk) SetEnabled(v bool) *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetEnabled(v)
+	})
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *AlertSettingsUpsertBulk) UpdateEnabled() *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateEnabled()
+	})
+}
+
+// SetConfig sets the "config" field.
+func (u *AlertSettingsUpsertBulk) SetConfig(v types.AlertSettings) *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.SetConfig(v)
+	})
+}
+
+// UpdateConfig sets the "config" field to the value that was provided on create.
+func (u *AlertSettingsUpsertBulk) UpdateConfig() *AlertSettingsUpsertBulk {
+	return u.Update(func(s *AlertSettingsUpsert) {
+		s.UpdateConfig()
+	})
+}
+
+// Exec executes the query.
+func (u *AlertSettingsUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the AlertSettingsCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AlertSettingsCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AlertSettingsUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

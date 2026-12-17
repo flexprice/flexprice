@@ -820,7 +820,7 @@ func (s *connectionService) validateStorageReachable(ctx context.Context, conn *
 	}
 
 	// Customer-owned S3 carries only keys; each export is probed against its own bucket.
-	isManaged := conn.SyncConfig != nil && conn.SyncConfig.Storage != nil && conn.SyncConfig.Storage.IsFlexpriceManaged
+	isManaged := conn.IsFlexpriceManagedStorage()
 	if conn.ProviderType == types.SecretProviderS3 && !isManaged {
 		return s.IntegrationFactory.ValidateS3Credentials(conn)
 	}
@@ -854,6 +854,33 @@ func (s *connectionService) validateStorageReachable(ctx context.Context, conn *
 			"error", err)
 	}
 
+	return nil
+}
+
+// checkExportDestination accepts published customer S3 connections only.
+func checkExportDestination(conn *connection.Connection) error {
+	if conn.Status != types.StatusPublished {
+		return ierr.NewError("connection is not active").
+			WithHint("Choose a published storage connection").
+			WithReportableDetails(map[string]interface{}{"connection_id": conn.ID}).
+			Mark(ierr.ErrValidation)
+	}
+	if conn.IsFlexpriceManagedStorage() {
+		return ierr.NewError("Flexprice-managed storage cannot be a destination").
+			WithHint("Remove destinations to export to Flexprice storage.").
+			WithReportableDetails(map[string]interface{}{"connection_id": conn.ID}).
+			Mark(ierr.ErrValidation)
+	}
+	if conn.ProviderType == types.SecretProviderGCS {
+		return ierr.NewError("custom GCS storage is not supported").
+			WithHint("Only Flexprice-managed GCS storage is supported").
+			Mark(ierr.ErrValidation)
+	}
+	if conn.ProviderType != types.SecretProviderS3 {
+		return ierr.NewError("This connection is not a storage connection.").
+			WithHint("Choose an S3 storage connection.").
+			Mark(ierr.ErrValidation)
+	}
 	return nil
 }
 
@@ -899,7 +926,7 @@ func (s *connectionService) GetConnections(ctx context.Context, filter *types.Co
 
 // Forces bucket/prefix to prevent cross-tenant access.
 func (s *connectionService) applyManagedStorageConfig(ctx context.Context, conn *connection.Connection) error {
-	if conn.SyncConfig == nil || conn.SyncConfig.Storage == nil || !conn.SyncConfig.Storage.IsFlexpriceManaged {
+	if !conn.IsFlexpriceManagedStorage() {
 		return nil
 	}
 
@@ -1188,13 +1215,6 @@ func (s *connectionService) DeleteConnection(ctx context.Context, id string) err
 		return err
 	}
 
-	// Get all scheduled tasks for the connection
-	schedTasks, err := s.ScheduledTaskRepo.GetByConnection(ctx, conn.ID)
-	if err != nil {
-		s.Logger.Error(ctx, "failed to get scheduled tasks by connection", "error", err, "connection_id", id)
-		return err
-	}
-
 	scheduledTaskService := NewScheduledTaskService(
 		s.ScheduledTaskRepo,
 		s.TaskRepo,
@@ -1209,14 +1229,9 @@ func (s *connectionService) DeleteConnection(ctx context.Context, id string) err
 		nil,
 	)
 
-	// Scheduled tasks cleanup
-	for _, schedTask := range schedTasks {
-		if err := scheduledTaskService.DeleteScheduledTask(ctx, schedTask.ID); err != nil {
-			s.Logger.Error(ctx, "failed to delete scheduled task", "error", err, "scheduled_task_id", schedTask.ID)
-			return ierr.WithError(err).
-				WithHint("Failed to delete scheduled task").
-				Mark(ierr.ErrDatabase)
-		}
+	if err := scheduledTaskService.RemoveConnection(ctx, conn.ID); err != nil {
+		s.Logger.Error(ctx, "failed to remove connection from exports", "error", err, "connection_id", id)
+		return err
 	}
 
 	conn.UpdatedAt = clock.Now()

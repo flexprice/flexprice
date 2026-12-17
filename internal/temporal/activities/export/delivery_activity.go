@@ -86,7 +86,9 @@ type SendExportEmailsInput struct {
 	WindowEnd       time.Time
 	RecordCount     int
 	// FileDelivered is true when the file was written.
-	FileDelivered bool
+	FileDelivered      bool
+	DestinationCount   int
+	FailedDestinations []string
 }
 
 // SendExportEmailsOutput holds one delivery per recipient.
@@ -229,6 +231,8 @@ func (a *DeliveryActivity) admit(ctx context.Context, in SendExportEmailsInput, 
 func (a *DeliveryActivity) compose(in SendExportEmailsInput) (render.Content, error) {
 	state := "failed"
 	switch {
+	case in.RunStatus == types.TaskStatusCompleted && len(in.FailedDestinations) > 0:
+		state = "partial"
 	case in.RunStatus == types.TaskStatusCompleted:
 		state = "completed"
 	case in.FileDelivered:
@@ -244,8 +248,26 @@ func (a *DeliveryActivity) compose(in SendExportEmailsInput) (render.Content, er
 		WindowStart: in.WindowStart,
 		WindowEnd:   in.WindowEnd,
 		Rows:        in.RecordCount,
+		Summary:     destinationSummary(in.DestinationCount, in.FailedDestinations),
 		ViewURL:     link,
 	})
+}
+
+func destinationSummary(count int, failedTargets []string) string {
+	if count < 2 {
+		return ""
+	}
+
+	failed := make([]string, 0, len(failedTargets))
+	for _, target := range failedTargets {
+		failed = append(failed, sanitizeName(target))
+	}
+
+	summary := fmt.Sprintf("Delivered to %d of %d destinations", count-len(failed), count)
+	if len(failed) == 0 {
+		return summary
+	}
+	return summary + ". Failed: " + strings.Join(failed, ", ")
 }
 
 func exportLabel(in SendExportEmailsInput) string {
@@ -298,7 +320,7 @@ func (a *DeliveryActivity) RecordDeliveries(ctx context.Context, in RecordDelive
 	}
 	ctx = types.SetUserID(ctx, userID)
 
-	if err := a.taskRepo.SetTaskMetadataKey(ctx, in.TaskID, "deliveries", in.Deliveries); err != nil {
+	if err := a.taskRepo.SetTaskMetadataKey(ctx, in.TaskID, task.MetadataKeyDeliveries, in.Deliveries); err != nil {
 		a.logger.Error(ctx, "failed to record deliveries", "error", err, "task_id", in.TaskID)
 		return ierr.WithError(err).WithHint("Failed to record deliveries").Mark(ierr.ErrDatabase)
 	}

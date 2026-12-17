@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/couponapplication"
@@ -22,6 +24,7 @@ type InvoiceLineItemCreate struct {
 	config
 	mutation *InvoiceLineItemMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -679,6 +682,7 @@ func (_c *InvoiceLineItemCreate) createSpec() (*InvoiceLineItem, *sqlgraph.Creat
 		_node = &InvoiceLineItem{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(invoicelineitem.Table, sqlgraph.NewFieldSpec(invoicelineitem.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -867,11 +871,772 @@ func (_c *InvoiceLineItemCreate) createSpec() (*InvoiceLineItem, *sqlgraph.Creat
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.InvoiceLineItem.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.InvoiceLineItemUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *InvoiceLineItemCreate) OnConflict(opts ...sql.ConflictOption) *InvoiceLineItemUpsertOne {
+	_c.conflict = opts
+	return &InvoiceLineItemUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.InvoiceLineItem.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *InvoiceLineItemCreate) OnConflictColumns(columns ...string) *InvoiceLineItemUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &InvoiceLineItemUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// InvoiceLineItemUpsertOne is the builder for "upsert"-ing
+	//  one InvoiceLineItem node.
+	InvoiceLineItemUpsertOne struct {
+		create *InvoiceLineItemCreate
+	}
+
+	// InvoiceLineItemUpsert is the "OnConflict" setter.
+	InvoiceLineItemUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *InvoiceLineItemUpsert) SetStatus(v string) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateStatus() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceLineItemUpsert) SetUpdatedAt(v time.Time) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateUpdatedAt() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceLineItemUpsert) SetUpdatedBy(v string) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateUpdatedBy() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceLineItemUpsert) ClearUpdatedBy() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldUpdatedBy)
+	return u
+}
+
+// SetAmount sets the "amount" field.
+func (u *InvoiceLineItemUpsert) SetAmount(v decimal.Decimal) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldAmount, v)
+	return u
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateAmount() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldAmount)
+	return u
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *InvoiceLineItemUpsert) SetQuantity(v decimal.Decimal) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldQuantity, v)
+	return u
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateQuantity() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldQuantity)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *InvoiceLineItemUpsert) SetCurrency(v string) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateCurrency() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldCurrency)
+	return u
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *InvoiceLineItemUpsert) SetPeriodStart(v time.Time) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldPeriodStart, v)
+	return u
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdatePeriodStart() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldPeriodStart)
+	return u
+}
+
+// ClearPeriodStart clears the value of the "period_start" field.
+func (u *InvoiceLineItemUpsert) ClearPeriodStart() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldPeriodStart)
+	return u
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *InvoiceLineItemUpsert) SetPeriodEnd(v time.Time) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldPeriodEnd, v)
+	return u
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdatePeriodEnd() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldPeriodEnd)
+	return u
+}
+
+// ClearPeriodEnd clears the value of the "period_end" field.
+func (u *InvoiceLineItemUpsert) ClearPeriodEnd() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldPeriodEnd)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceLineItemUpsert) SetMetadata(v map[string]string) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateMetadata() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceLineItemUpsert) ClearMetadata() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldMetadata)
+	return u
+}
+
+// SetCommitmentInfo sets the "commitment_info" field.
+func (u *InvoiceLineItemUpsert) SetCommitmentInfo(v *types.CommitmentInfo) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldCommitmentInfo, v)
+	return u
+}
+
+// UpdateCommitmentInfo sets the "commitment_info" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateCommitmentInfo() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldCommitmentInfo)
+	return u
+}
+
+// ClearCommitmentInfo clears the value of the "commitment_info" field.
+func (u *InvoiceLineItemUpsert) ClearCommitmentInfo() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldCommitmentInfo)
+	return u
+}
+
+// SetPrepaidCreditsApplied sets the "prepaid_credits_applied" field.
+func (u *InvoiceLineItemUpsert) SetPrepaidCreditsApplied(v decimal.Decimal) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldPrepaidCreditsApplied, v)
+	return u
+}
+
+// UpdatePrepaidCreditsApplied sets the "prepaid_credits_applied" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdatePrepaidCreditsApplied() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldPrepaidCreditsApplied)
+	return u
+}
+
+// ClearPrepaidCreditsApplied clears the value of the "prepaid_credits_applied" field.
+func (u *InvoiceLineItemUpsert) ClearPrepaidCreditsApplied() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldPrepaidCreditsApplied)
+	return u
+}
+
+// SetLineItemDiscount sets the "line_item_discount" field.
+func (u *InvoiceLineItemUpsert) SetLineItemDiscount(v decimal.Decimal) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldLineItemDiscount, v)
+	return u
+}
+
+// UpdateLineItemDiscount sets the "line_item_discount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateLineItemDiscount() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldLineItemDiscount)
+	return u
+}
+
+// ClearLineItemDiscount clears the value of the "line_item_discount" field.
+func (u *InvoiceLineItemUpsert) ClearLineItemDiscount() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldLineItemDiscount)
+	return u
+}
+
+// SetInvoiceLevelDiscount sets the "invoice_level_discount" field.
+func (u *InvoiceLineItemUpsert) SetInvoiceLevelDiscount(v decimal.Decimal) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldInvoiceLevelDiscount, v)
+	return u
+}
+
+// UpdateInvoiceLevelDiscount sets the "invoice_level_discount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateInvoiceLevelDiscount() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldInvoiceLevelDiscount)
+	return u
+}
+
+// ClearInvoiceLevelDiscount clears the value of the "invoice_level_discount" field.
+func (u *InvoiceLineItemUpsert) ClearInvoiceLevelDiscount() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldInvoiceLevelDiscount)
+	return u
+}
+
+// SetAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field.
+func (u *InvoiceLineItemUpsert) SetAdjustedEntitlementQuantity(v decimal.Decimal) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldAdjustedEntitlementQuantity, v)
+	return u
+}
+
+// UpdateAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateAdjustedEntitlementQuantity() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldAdjustedEntitlementQuantity)
+	return u
+}
+
+// ClearAdjustedEntitlementQuantity clears the value of the "adjusted_entitlement_quantity" field.
+func (u *InvoiceLineItemUpsert) ClearAdjustedEntitlementQuantity() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldAdjustedEntitlementQuantity)
+	return u
+}
+
+// SetCustomCurrency sets the "custom_currency" field.
+func (u *InvoiceLineItemUpsert) SetCustomCurrency(v *types.CustomCurrencyLineItem) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldCustomCurrency, v)
+	return u
+}
+
+// UpdateCustomCurrency sets the "custom_currency" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateCustomCurrency() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldCustomCurrency)
+	return u
+}
+
+// ClearCustomCurrency clears the value of the "custom_currency" field.
+func (u *InvoiceLineItemUpsert) ClearCustomCurrency() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldCustomCurrency)
+	return u
+}
+
+// SetFxConversion sets the "fx_conversion" field.
+func (u *InvoiceLineItemUpsert) SetFxConversion(v *types.FxConversion) *InvoiceLineItemUpsert {
+	u.Set(invoicelineitem.FieldFxConversion, v)
+	return u
+}
+
+// UpdateFxConversion sets the "fx_conversion" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsert) UpdateFxConversion() *InvoiceLineItemUpsert {
+	u.SetExcluded(invoicelineitem.FieldFxConversion)
+	return u
+}
+
+// ClearFxConversion clears the value of the "fx_conversion" field.
+func (u *InvoiceLineItemUpsert) ClearFxConversion() *InvoiceLineItemUpsert {
+	u.SetNull(invoicelineitem.FieldFxConversion)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.InvoiceLineItem.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(invoicelineitem.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *InvoiceLineItemUpsertOne) UpdateNewValues() *InvoiceLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(invoicelineitem.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(invoicelineitem.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(invoicelineitem.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(invoicelineitem.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(invoicelineitem.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.InvoiceID(); exists {
+			s.SetIgnore(invoicelineitem.FieldInvoiceID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(invoicelineitem.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.SubscriptionID(); exists {
+			s.SetIgnore(invoicelineitem.FieldSubscriptionID)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(invoicelineitem.FieldEntityID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(invoicelineitem.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.PlanDisplayName(); exists {
+			s.SetIgnore(invoicelineitem.FieldPlanDisplayName)
+		}
+		if _, exists := u.create.mutation.PriceID(); exists {
+			s.SetIgnore(invoicelineitem.FieldPriceID)
+		}
+		if _, exists := u.create.mutation.PriceType(); exists {
+			s.SetIgnore(invoicelineitem.FieldPriceType)
+		}
+		if _, exists := u.create.mutation.MeterID(); exists {
+			s.SetIgnore(invoicelineitem.FieldMeterID)
+		}
+		if _, exists := u.create.mutation.MeterDisplayName(); exists {
+			s.SetIgnore(invoicelineitem.FieldMeterDisplayName)
+		}
+		if _, exists := u.create.mutation.PriceUnitID(); exists {
+			s.SetIgnore(invoicelineitem.FieldPriceUnitID)
+		}
+		if _, exists := u.create.mutation.PriceUnit(); exists {
+			s.SetIgnore(invoicelineitem.FieldPriceUnit)
+		}
+		if _, exists := u.create.mutation.PriceUnitAmount(); exists {
+			s.SetIgnore(invoicelineitem.FieldPriceUnitAmount)
+		}
+		if _, exists := u.create.mutation.DisplayName(); exists {
+			s.SetIgnore(invoicelineitem.FieldDisplayName)
+		}
+		if _, exists := u.create.mutation.SubscriptionLineItemID(); exists {
+			s.SetIgnore(invoicelineitem.FieldSubscriptionLineItemID)
+		}
+		if _, exists := u.create.mutation.CommitmentID(); exists {
+			s.SetIgnore(invoicelineitem.FieldCommitmentID)
+		}
+		if _, exists := u.create.mutation.BillingInstalmentID(); exists {
+			s.SetIgnore(invoicelineitem.FieldBillingInstalmentID)
+		}
+		if _, exists := u.create.mutation.ParentLineItemID(); exists {
+			s.SetIgnore(invoicelineitem.FieldParentLineItemID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.InvoiceLineItem.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *InvoiceLineItemUpsertOne) Ignore() *InvoiceLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *InvoiceLineItemUpsertOne) DoNothing() *InvoiceLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the InvoiceLineItemCreate.OnConflict
+// documentation for more info.
+func (u *InvoiceLineItemUpsertOne) Update(set func(*InvoiceLineItemUpsert)) *InvoiceLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&InvoiceLineItemUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *InvoiceLineItemUpsertOne) SetStatus(v string) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateStatus() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceLineItemUpsertOne) SetUpdatedAt(v time.Time) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateUpdatedAt() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceLineItemUpsertOne) SetUpdatedBy(v string) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateUpdatedBy() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceLineItemUpsertOne) ClearUpdatedBy() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *InvoiceLineItemUpsertOne) SetAmount(v decimal.Decimal) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateAmount() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *InvoiceLineItemUpsertOne) SetQuantity(v decimal.Decimal) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetQuantity(v)
+	})
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateQuantity() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateQuantity()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *InvoiceLineItemUpsertOne) SetCurrency(v string) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateCurrency() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *InvoiceLineItemUpsertOne) SetPeriodStart(v time.Time) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetPeriodStart(v)
+	})
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdatePeriodStart() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdatePeriodStart()
+	})
+}
+
+// ClearPeriodStart clears the value of the "period_start" field.
+func (u *InvoiceLineItemUpsertOne) ClearPeriodStart() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearPeriodStart()
+	})
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *InvoiceLineItemUpsertOne) SetPeriodEnd(v time.Time) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetPeriodEnd(v)
+	})
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdatePeriodEnd() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdatePeriodEnd()
+	})
+}
+
+// ClearPeriodEnd clears the value of the "period_end" field.
+func (u *InvoiceLineItemUpsertOne) ClearPeriodEnd() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearPeriodEnd()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceLineItemUpsertOne) SetMetadata(v map[string]string) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateMetadata() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceLineItemUpsertOne) ClearMetadata() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetCommitmentInfo sets the "commitment_info" field.
+func (u *InvoiceLineItemUpsertOne) SetCommitmentInfo(v *types.CommitmentInfo) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetCommitmentInfo(v)
+	})
+}
+
+// UpdateCommitmentInfo sets the "commitment_info" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateCommitmentInfo() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateCommitmentInfo()
+	})
+}
+
+// ClearCommitmentInfo clears the value of the "commitment_info" field.
+func (u *InvoiceLineItemUpsertOne) ClearCommitmentInfo() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearCommitmentInfo()
+	})
+}
+
+// SetPrepaidCreditsApplied sets the "prepaid_credits_applied" field.
+func (u *InvoiceLineItemUpsertOne) SetPrepaidCreditsApplied(v decimal.Decimal) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetPrepaidCreditsApplied(v)
+	})
+}
+
+// UpdatePrepaidCreditsApplied sets the "prepaid_credits_applied" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdatePrepaidCreditsApplied() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdatePrepaidCreditsApplied()
+	})
+}
+
+// ClearPrepaidCreditsApplied clears the value of the "prepaid_credits_applied" field.
+func (u *InvoiceLineItemUpsertOne) ClearPrepaidCreditsApplied() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearPrepaidCreditsApplied()
+	})
+}
+
+// SetLineItemDiscount sets the "line_item_discount" field.
+func (u *InvoiceLineItemUpsertOne) SetLineItemDiscount(v decimal.Decimal) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetLineItemDiscount(v)
+	})
+}
+
+// UpdateLineItemDiscount sets the "line_item_discount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateLineItemDiscount() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateLineItemDiscount()
+	})
+}
+
+// ClearLineItemDiscount clears the value of the "line_item_discount" field.
+func (u *InvoiceLineItemUpsertOne) ClearLineItemDiscount() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearLineItemDiscount()
+	})
+}
+
+// SetInvoiceLevelDiscount sets the "invoice_level_discount" field.
+func (u *InvoiceLineItemUpsertOne) SetInvoiceLevelDiscount(v decimal.Decimal) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetInvoiceLevelDiscount(v)
+	})
+}
+
+// UpdateInvoiceLevelDiscount sets the "invoice_level_discount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateInvoiceLevelDiscount() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateInvoiceLevelDiscount()
+	})
+}
+
+// ClearInvoiceLevelDiscount clears the value of the "invoice_level_discount" field.
+func (u *InvoiceLineItemUpsertOne) ClearInvoiceLevelDiscount() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearInvoiceLevelDiscount()
+	})
+}
+
+// SetAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field.
+func (u *InvoiceLineItemUpsertOne) SetAdjustedEntitlementQuantity(v decimal.Decimal) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetAdjustedEntitlementQuantity(v)
+	})
+}
+
+// UpdateAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateAdjustedEntitlementQuantity() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateAdjustedEntitlementQuantity()
+	})
+}
+
+// ClearAdjustedEntitlementQuantity clears the value of the "adjusted_entitlement_quantity" field.
+func (u *InvoiceLineItemUpsertOne) ClearAdjustedEntitlementQuantity() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearAdjustedEntitlementQuantity()
+	})
+}
+
+// SetCustomCurrency sets the "custom_currency" field.
+func (u *InvoiceLineItemUpsertOne) SetCustomCurrency(v *types.CustomCurrencyLineItem) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetCustomCurrency(v)
+	})
+}
+
+// UpdateCustomCurrency sets the "custom_currency" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateCustomCurrency() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateCustomCurrency()
+	})
+}
+
+// ClearCustomCurrency clears the value of the "custom_currency" field.
+func (u *InvoiceLineItemUpsertOne) ClearCustomCurrency() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearCustomCurrency()
+	})
+}
+
+// SetFxConversion sets the "fx_conversion" field.
+func (u *InvoiceLineItemUpsertOne) SetFxConversion(v *types.FxConversion) *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetFxConversion(v)
+	})
+}
+
+// UpdateFxConversion sets the "fx_conversion" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertOne) UpdateFxConversion() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateFxConversion()
+	})
+}
+
+// ClearFxConversion clears the value of the "fx_conversion" field.
+func (u *InvoiceLineItemUpsertOne) ClearFxConversion() *InvoiceLineItemUpsertOne {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearFxConversion()
+	})
+}
+
+// Exec executes the query.
+func (u *InvoiceLineItemUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for InvoiceLineItemCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *InvoiceLineItemUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *InvoiceLineItemUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: InvoiceLineItemUpsertOne.ID is not supported by MySQL driver. Use InvoiceLineItemUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *InvoiceLineItemUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // InvoiceLineItemCreateBulk is the builder for creating many InvoiceLineItem entities in bulk.
 type InvoiceLineItemCreateBulk struct {
 	config
 	err      error
 	builders []*InvoiceLineItemCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the InvoiceLineItem entities in the database.
@@ -901,6 +1666,7 @@ func (_c *InvoiceLineItemCreateBulk) Save(ctx context.Context) ([]*InvoiceLineIt
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -947,6 +1713,487 @@ func (_c *InvoiceLineItemCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *InvoiceLineItemCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.InvoiceLineItem.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.InvoiceLineItemUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *InvoiceLineItemCreateBulk) OnConflict(opts ...sql.ConflictOption) *InvoiceLineItemUpsertBulk {
+	_c.conflict = opts
+	return &InvoiceLineItemUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.InvoiceLineItem.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *InvoiceLineItemCreateBulk) OnConflictColumns(columns ...string) *InvoiceLineItemUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &InvoiceLineItemUpsertBulk{
+		create: _c,
+	}
+}
+
+// InvoiceLineItemUpsertBulk is the builder for "upsert"-ing
+// a bulk of InvoiceLineItem nodes.
+type InvoiceLineItemUpsertBulk struct {
+	create *InvoiceLineItemCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.InvoiceLineItem.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(invoicelineitem.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *InvoiceLineItemUpsertBulk) UpdateNewValues() *InvoiceLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(invoicelineitem.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(invoicelineitem.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(invoicelineitem.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(invoicelineitem.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(invoicelineitem.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.InvoiceID(); exists {
+				s.SetIgnore(invoicelineitem.FieldInvoiceID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(invoicelineitem.FieldCustomerID)
+			}
+			if _, exists := b.mutation.SubscriptionID(); exists {
+				s.SetIgnore(invoicelineitem.FieldSubscriptionID)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(invoicelineitem.FieldEntityID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(invoicelineitem.FieldEntityType)
+			}
+			if _, exists := b.mutation.PlanDisplayName(); exists {
+				s.SetIgnore(invoicelineitem.FieldPlanDisplayName)
+			}
+			if _, exists := b.mutation.PriceID(); exists {
+				s.SetIgnore(invoicelineitem.FieldPriceID)
+			}
+			if _, exists := b.mutation.PriceType(); exists {
+				s.SetIgnore(invoicelineitem.FieldPriceType)
+			}
+			if _, exists := b.mutation.MeterID(); exists {
+				s.SetIgnore(invoicelineitem.FieldMeterID)
+			}
+			if _, exists := b.mutation.MeterDisplayName(); exists {
+				s.SetIgnore(invoicelineitem.FieldMeterDisplayName)
+			}
+			if _, exists := b.mutation.PriceUnitID(); exists {
+				s.SetIgnore(invoicelineitem.FieldPriceUnitID)
+			}
+			if _, exists := b.mutation.PriceUnit(); exists {
+				s.SetIgnore(invoicelineitem.FieldPriceUnit)
+			}
+			if _, exists := b.mutation.PriceUnitAmount(); exists {
+				s.SetIgnore(invoicelineitem.FieldPriceUnitAmount)
+			}
+			if _, exists := b.mutation.DisplayName(); exists {
+				s.SetIgnore(invoicelineitem.FieldDisplayName)
+			}
+			if _, exists := b.mutation.SubscriptionLineItemID(); exists {
+				s.SetIgnore(invoicelineitem.FieldSubscriptionLineItemID)
+			}
+			if _, exists := b.mutation.CommitmentID(); exists {
+				s.SetIgnore(invoicelineitem.FieldCommitmentID)
+			}
+			if _, exists := b.mutation.BillingInstalmentID(); exists {
+				s.SetIgnore(invoicelineitem.FieldBillingInstalmentID)
+			}
+			if _, exists := b.mutation.ParentLineItemID(); exists {
+				s.SetIgnore(invoicelineitem.FieldParentLineItemID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.InvoiceLineItem.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *InvoiceLineItemUpsertBulk) Ignore() *InvoiceLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *InvoiceLineItemUpsertBulk) DoNothing() *InvoiceLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the InvoiceLineItemCreateBulk.OnConflict
+// documentation for more info.
+func (u *InvoiceLineItemUpsertBulk) Update(set func(*InvoiceLineItemUpsert)) *InvoiceLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&InvoiceLineItemUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *InvoiceLineItemUpsertBulk) SetStatus(v string) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateStatus() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceLineItemUpsertBulk) SetUpdatedAt(v time.Time) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateUpdatedAt() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceLineItemUpsertBulk) SetUpdatedBy(v string) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateUpdatedBy() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceLineItemUpsertBulk) ClearUpdatedBy() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *InvoiceLineItemUpsertBulk) SetAmount(v decimal.Decimal) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateAmount() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *InvoiceLineItemUpsertBulk) SetQuantity(v decimal.Decimal) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetQuantity(v)
+	})
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateQuantity() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateQuantity()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *InvoiceLineItemUpsertBulk) SetCurrency(v string) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateCurrency() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *InvoiceLineItemUpsertBulk) SetPeriodStart(v time.Time) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetPeriodStart(v)
+	})
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdatePeriodStart() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdatePeriodStart()
+	})
+}
+
+// ClearPeriodStart clears the value of the "period_start" field.
+func (u *InvoiceLineItemUpsertBulk) ClearPeriodStart() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearPeriodStart()
+	})
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *InvoiceLineItemUpsertBulk) SetPeriodEnd(v time.Time) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetPeriodEnd(v)
+	})
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdatePeriodEnd() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdatePeriodEnd()
+	})
+}
+
+// ClearPeriodEnd clears the value of the "period_end" field.
+func (u *InvoiceLineItemUpsertBulk) ClearPeriodEnd() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearPeriodEnd()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceLineItemUpsertBulk) SetMetadata(v map[string]string) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateMetadata() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceLineItemUpsertBulk) ClearMetadata() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetCommitmentInfo sets the "commitment_info" field.
+func (u *InvoiceLineItemUpsertBulk) SetCommitmentInfo(v *types.CommitmentInfo) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetCommitmentInfo(v)
+	})
+}
+
+// UpdateCommitmentInfo sets the "commitment_info" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateCommitmentInfo() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateCommitmentInfo()
+	})
+}
+
+// ClearCommitmentInfo clears the value of the "commitment_info" field.
+func (u *InvoiceLineItemUpsertBulk) ClearCommitmentInfo() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearCommitmentInfo()
+	})
+}
+
+// SetPrepaidCreditsApplied sets the "prepaid_credits_applied" field.
+func (u *InvoiceLineItemUpsertBulk) SetPrepaidCreditsApplied(v decimal.Decimal) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetPrepaidCreditsApplied(v)
+	})
+}
+
+// UpdatePrepaidCreditsApplied sets the "prepaid_credits_applied" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdatePrepaidCreditsApplied() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdatePrepaidCreditsApplied()
+	})
+}
+
+// ClearPrepaidCreditsApplied clears the value of the "prepaid_credits_applied" field.
+func (u *InvoiceLineItemUpsertBulk) ClearPrepaidCreditsApplied() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearPrepaidCreditsApplied()
+	})
+}
+
+// SetLineItemDiscount sets the "line_item_discount" field.
+func (u *InvoiceLineItemUpsertBulk) SetLineItemDiscount(v decimal.Decimal) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetLineItemDiscount(v)
+	})
+}
+
+// UpdateLineItemDiscount sets the "line_item_discount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateLineItemDiscount() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateLineItemDiscount()
+	})
+}
+
+// ClearLineItemDiscount clears the value of the "line_item_discount" field.
+func (u *InvoiceLineItemUpsertBulk) ClearLineItemDiscount() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearLineItemDiscount()
+	})
+}
+
+// SetInvoiceLevelDiscount sets the "invoice_level_discount" field.
+func (u *InvoiceLineItemUpsertBulk) SetInvoiceLevelDiscount(v decimal.Decimal) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetInvoiceLevelDiscount(v)
+	})
+}
+
+// UpdateInvoiceLevelDiscount sets the "invoice_level_discount" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateInvoiceLevelDiscount() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateInvoiceLevelDiscount()
+	})
+}
+
+// ClearInvoiceLevelDiscount clears the value of the "invoice_level_discount" field.
+func (u *InvoiceLineItemUpsertBulk) ClearInvoiceLevelDiscount() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearInvoiceLevelDiscount()
+	})
+}
+
+// SetAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field.
+func (u *InvoiceLineItemUpsertBulk) SetAdjustedEntitlementQuantity(v decimal.Decimal) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetAdjustedEntitlementQuantity(v)
+	})
+}
+
+// UpdateAdjustedEntitlementQuantity sets the "adjusted_entitlement_quantity" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateAdjustedEntitlementQuantity() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateAdjustedEntitlementQuantity()
+	})
+}
+
+// ClearAdjustedEntitlementQuantity clears the value of the "adjusted_entitlement_quantity" field.
+func (u *InvoiceLineItemUpsertBulk) ClearAdjustedEntitlementQuantity() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearAdjustedEntitlementQuantity()
+	})
+}
+
+// SetCustomCurrency sets the "custom_currency" field.
+func (u *InvoiceLineItemUpsertBulk) SetCustomCurrency(v *types.CustomCurrencyLineItem) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetCustomCurrency(v)
+	})
+}
+
+// UpdateCustomCurrency sets the "custom_currency" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateCustomCurrency() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateCustomCurrency()
+	})
+}
+
+// ClearCustomCurrency clears the value of the "custom_currency" field.
+func (u *InvoiceLineItemUpsertBulk) ClearCustomCurrency() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearCustomCurrency()
+	})
+}
+
+// SetFxConversion sets the "fx_conversion" field.
+func (u *InvoiceLineItemUpsertBulk) SetFxConversion(v *types.FxConversion) *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.SetFxConversion(v)
+	})
+}
+
+// UpdateFxConversion sets the "fx_conversion" field to the value that was provided on create.
+func (u *InvoiceLineItemUpsertBulk) UpdateFxConversion() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.UpdateFxConversion()
+	})
+}
+
+// ClearFxConversion clears the value of the "fx_conversion" field.
+func (u *InvoiceLineItemUpsertBulk) ClearFxConversion() *InvoiceLineItemUpsertBulk {
+	return u.Update(func(s *InvoiceLineItemUpsert) {
+		s.ClearFxConversion()
+	})
+}
+
+// Exec executes the query.
+func (u *InvoiceLineItemUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the InvoiceLineItemCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for InvoiceLineItemCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *InvoiceLineItemUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

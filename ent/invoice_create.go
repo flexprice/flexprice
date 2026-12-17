@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/couponapplication"
@@ -22,6 +24,7 @@ type InvoiceCreate struct {
 	config
 	mutation *InvoiceMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -906,6 +909,7 @@ func (_c *InvoiceCreate) createSpec() (*Invoice, *sqlgraph.CreateSpec) {
 		_node = &Invoice{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(invoice.Table, sqlgraph.NewFieldSpec(invoice.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -1141,11 +1145,1594 @@ func (_c *InvoiceCreate) createSpec() (*Invoice, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Invoice.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.InvoiceUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *InvoiceCreate) OnConflict(opts ...sql.ConflictOption) *InvoiceUpsertOne {
+	_c.conflict = opts
+	return &InvoiceUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Invoice.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *InvoiceCreate) OnConflictColumns(columns ...string) *InvoiceUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &InvoiceUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// InvoiceUpsertOne is the builder for "upsert"-ing
+	//  one Invoice node.
+	InvoiceUpsertOne struct {
+		create *InvoiceCreate
+	}
+
+	// InvoiceUpsert is the "OnConflict" setter.
+	InvoiceUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *InvoiceUpsert) SetStatus(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateStatus() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceUpsert) SetUpdatedAt(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateUpdatedAt() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceUpsert) SetUpdatedBy(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateUpdatedBy() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceUpsert) ClearUpdatedBy() *InvoiceUpsert {
+	u.SetNull(invoice.FieldUpdatedBy)
+	return u
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *InvoiceUpsert) SetSubscriptionID(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldSubscriptionID, v)
+	return u
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateSubscriptionID() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldSubscriptionID)
+	return u
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *InvoiceUpsert) ClearSubscriptionID() *InvoiceUpsert {
+	u.SetNull(invoice.FieldSubscriptionID)
+	return u
+}
+
+// SetInvoiceStatus sets the "invoice_status" field.
+func (u *InvoiceUpsert) SetInvoiceStatus(v types.InvoiceStatus) *InvoiceUpsert {
+	u.Set(invoice.FieldInvoiceStatus, v)
+	return u
+}
+
+// UpdateInvoiceStatus sets the "invoice_status" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateInvoiceStatus() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldInvoiceStatus)
+	return u
+}
+
+// SetPaymentStatus sets the "payment_status" field.
+func (u *InvoiceUpsert) SetPaymentStatus(v types.PaymentStatus) *InvoiceUpsert {
+	u.Set(invoice.FieldPaymentStatus, v)
+	return u
+}
+
+// UpdatePaymentStatus sets the "payment_status" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdatePaymentStatus() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldPaymentStatus)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *InvoiceUpsert) SetCurrency(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateCurrency() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldCurrency)
+	return u
+}
+
+// SetAmountDue sets the "amount_due" field.
+func (u *InvoiceUpsert) SetAmountDue(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldAmountDue, v)
+	return u
+}
+
+// UpdateAmountDue sets the "amount_due" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateAmountDue() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldAmountDue)
+	return u
+}
+
+// SetAmountPaid sets the "amount_paid" field.
+func (u *InvoiceUpsert) SetAmountPaid(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldAmountPaid, v)
+	return u
+}
+
+// UpdateAmountPaid sets the "amount_paid" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateAmountPaid() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldAmountPaid)
+	return u
+}
+
+// SetAmountRemaining sets the "amount_remaining" field.
+func (u *InvoiceUpsert) SetAmountRemaining(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldAmountRemaining, v)
+	return u
+}
+
+// UpdateAmountRemaining sets the "amount_remaining" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateAmountRemaining() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldAmountRemaining)
+	return u
+}
+
+// SetSubtotal sets the "subtotal" field.
+func (u *InvoiceUpsert) SetSubtotal(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldSubtotal, v)
+	return u
+}
+
+// UpdateSubtotal sets the "subtotal" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateSubtotal() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldSubtotal)
+	return u
+}
+
+// ClearSubtotal clears the value of the "subtotal" field.
+func (u *InvoiceUpsert) ClearSubtotal() *InvoiceUpsert {
+	u.SetNull(invoice.FieldSubtotal)
+	return u
+}
+
+// SetAdjustmentAmount sets the "adjustment_amount" field.
+func (u *InvoiceUpsert) SetAdjustmentAmount(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldAdjustmentAmount, v)
+	return u
+}
+
+// UpdateAdjustmentAmount sets the "adjustment_amount" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateAdjustmentAmount() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldAdjustmentAmount)
+	return u
+}
+
+// ClearAdjustmentAmount clears the value of the "adjustment_amount" field.
+func (u *InvoiceUpsert) ClearAdjustmentAmount() *InvoiceUpsert {
+	u.SetNull(invoice.FieldAdjustmentAmount)
+	return u
+}
+
+// SetRefundedAmount sets the "refunded_amount" field.
+func (u *InvoiceUpsert) SetRefundedAmount(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldRefundedAmount, v)
+	return u
+}
+
+// UpdateRefundedAmount sets the "refunded_amount" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateRefundedAmount() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldRefundedAmount)
+	return u
+}
+
+// ClearRefundedAmount clears the value of the "refunded_amount" field.
+func (u *InvoiceUpsert) ClearRefundedAmount() *InvoiceUpsert {
+	u.SetNull(invoice.FieldRefundedAmount)
+	return u
+}
+
+// SetTotalTax sets the "total_tax" field.
+func (u *InvoiceUpsert) SetTotalTax(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldTotalTax, v)
+	return u
+}
+
+// UpdateTotalTax sets the "total_tax" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateTotalTax() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldTotalTax)
+	return u
+}
+
+// ClearTotalTax clears the value of the "total_tax" field.
+func (u *InvoiceUpsert) ClearTotalTax() *InvoiceUpsert {
+	u.SetNull(invoice.FieldTotalTax)
+	return u
+}
+
+// SetTotalDiscount sets the "total_discount" field.
+func (u *InvoiceUpsert) SetTotalDiscount(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldTotalDiscount, v)
+	return u
+}
+
+// UpdateTotalDiscount sets the "total_discount" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateTotalDiscount() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldTotalDiscount)
+	return u
+}
+
+// ClearTotalDiscount clears the value of the "total_discount" field.
+func (u *InvoiceUpsert) ClearTotalDiscount() *InvoiceUpsert {
+	u.SetNull(invoice.FieldTotalDiscount)
+	return u
+}
+
+// SetTotal sets the "total" field.
+func (u *InvoiceUpsert) SetTotal(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldTotal, v)
+	return u
+}
+
+// UpdateTotal sets the "total" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateTotal() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldTotal)
+	return u
+}
+
+// ClearTotal clears the value of the "total" field.
+func (u *InvoiceUpsert) ClearTotal() *InvoiceUpsert {
+	u.SetNull(invoice.FieldTotal)
+	return u
+}
+
+// SetCustomCurrency sets the "custom_currency" field.
+func (u *InvoiceUpsert) SetCustomCurrency(v *types.CustomCurrency) *InvoiceUpsert {
+	u.Set(invoice.FieldCustomCurrency, v)
+	return u
+}
+
+// UpdateCustomCurrency sets the "custom_currency" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateCustomCurrency() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldCustomCurrency)
+	return u
+}
+
+// ClearCustomCurrency clears the value of the "custom_currency" field.
+func (u *InvoiceUpsert) ClearCustomCurrency() *InvoiceUpsert {
+	u.SetNull(invoice.FieldCustomCurrency)
+	return u
+}
+
+// SetFxConversion sets the "fx_conversion" field.
+func (u *InvoiceUpsert) SetFxConversion(v *types.FxConversion) *InvoiceUpsert {
+	u.Set(invoice.FieldFxConversion, v)
+	return u
+}
+
+// UpdateFxConversion sets the "fx_conversion" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateFxConversion() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldFxConversion)
+	return u
+}
+
+// ClearFxConversion clears the value of the "fx_conversion" field.
+func (u *InvoiceUpsert) ClearFxConversion() *InvoiceUpsert {
+	u.SetNull(invoice.FieldFxConversion)
+	return u
+}
+
+// SetBillingEntity sets the "billing_entity" field.
+func (u *InvoiceUpsert) SetBillingEntity(v *types.InvoiceBillingEntity) *InvoiceUpsert {
+	u.Set(invoice.FieldBillingEntity, v)
+	return u
+}
+
+// UpdateBillingEntity sets the "billing_entity" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateBillingEntity() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldBillingEntity)
+	return u
+}
+
+// ClearBillingEntity clears the value of the "billing_entity" field.
+func (u *InvoiceUpsert) ClearBillingEntity() *InvoiceUpsert {
+	u.SetNull(invoice.FieldBillingEntity)
+	return u
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *InvoiceUpsert) SetBillingEntityID(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldBillingEntityID, v)
+	return u
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateBillingEntityID() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldBillingEntityID)
+	return u
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *InvoiceUpsert) ClearBillingEntityID() *InvoiceUpsert {
+	u.SetNull(invoice.FieldBillingEntityID)
+	return u
+}
+
+// SetDescription sets the "description" field.
+func (u *InvoiceUpsert) SetDescription(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldDescription, v)
+	return u
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateDescription() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldDescription)
+	return u
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *InvoiceUpsert) ClearDescription() *InvoiceUpsert {
+	u.SetNull(invoice.FieldDescription)
+	return u
+}
+
+// SetDueDate sets the "due_date" field.
+func (u *InvoiceUpsert) SetDueDate(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldDueDate, v)
+	return u
+}
+
+// UpdateDueDate sets the "due_date" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateDueDate() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldDueDate)
+	return u
+}
+
+// ClearDueDate clears the value of the "due_date" field.
+func (u *InvoiceUpsert) ClearDueDate() *InvoiceUpsert {
+	u.SetNull(invoice.FieldDueDate)
+	return u
+}
+
+// SetPaidAt sets the "paid_at" field.
+func (u *InvoiceUpsert) SetPaidAt(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldPaidAt, v)
+	return u
+}
+
+// UpdatePaidAt sets the "paid_at" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdatePaidAt() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldPaidAt)
+	return u
+}
+
+// ClearPaidAt clears the value of the "paid_at" field.
+func (u *InvoiceUpsert) ClearPaidAt() *InvoiceUpsert {
+	u.SetNull(invoice.FieldPaidAt)
+	return u
+}
+
+// SetVoidedAt sets the "voided_at" field.
+func (u *InvoiceUpsert) SetVoidedAt(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldVoidedAt, v)
+	return u
+}
+
+// UpdateVoidedAt sets the "voided_at" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateVoidedAt() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldVoidedAt)
+	return u
+}
+
+// ClearVoidedAt clears the value of the "voided_at" field.
+func (u *InvoiceUpsert) ClearVoidedAt() *InvoiceUpsert {
+	u.SetNull(invoice.FieldVoidedAt)
+	return u
+}
+
+// SetFinalizedAt sets the "finalized_at" field.
+func (u *InvoiceUpsert) SetFinalizedAt(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldFinalizedAt, v)
+	return u
+}
+
+// UpdateFinalizedAt sets the "finalized_at" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateFinalizedAt() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldFinalizedAt)
+	return u
+}
+
+// ClearFinalizedAt clears the value of the "finalized_at" field.
+func (u *InvoiceUpsert) ClearFinalizedAt() *InvoiceUpsert {
+	u.SetNull(invoice.FieldFinalizedAt)
+	return u
+}
+
+// SetIssueDate sets the "issue_date" field.
+func (u *InvoiceUpsert) SetIssueDate(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldIssueDate, v)
+	return u
+}
+
+// UpdateIssueDate sets the "issue_date" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateIssueDate() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldIssueDate)
+	return u
+}
+
+// ClearIssueDate clears the value of the "issue_date" field.
+func (u *InvoiceUpsert) ClearIssueDate() *InvoiceUpsert {
+	u.SetNull(invoice.FieldIssueDate)
+	return u
+}
+
+// SetLastComputedAt sets the "last_computed_at" field.
+func (u *InvoiceUpsert) SetLastComputedAt(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldLastComputedAt, v)
+	return u
+}
+
+// UpdateLastComputedAt sets the "last_computed_at" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateLastComputedAt() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldLastComputedAt)
+	return u
+}
+
+// ClearLastComputedAt clears the value of the "last_computed_at" field.
+func (u *InvoiceUpsert) ClearLastComputedAt() *InvoiceUpsert {
+	u.SetNull(invoice.FieldLastComputedAt)
+	return u
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *InvoiceUpsert) SetPeriodEnd(v time.Time) *InvoiceUpsert {
+	u.Set(invoice.FieldPeriodEnd, v)
+	return u
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdatePeriodEnd() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldPeriodEnd)
+	return u
+}
+
+// ClearPeriodEnd clears the value of the "period_end" field.
+func (u *InvoiceUpsert) ClearPeriodEnd() *InvoiceUpsert {
+	u.SetNull(invoice.FieldPeriodEnd)
+	return u
+}
+
+// SetInvoicePdfURL sets the "invoice_pdf_url" field.
+func (u *InvoiceUpsert) SetInvoicePdfURL(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldInvoicePdfURL, v)
+	return u
+}
+
+// UpdateInvoicePdfURL sets the "invoice_pdf_url" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateInvoicePdfURL() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldInvoicePdfURL)
+	return u
+}
+
+// ClearInvoicePdfURL clears the value of the "invoice_pdf_url" field.
+func (u *InvoiceUpsert) ClearInvoicePdfURL() *InvoiceUpsert {
+	u.SetNull(invoice.FieldInvoicePdfURL)
+	return u
+}
+
+// SetBillingReason sets the "billing_reason" field.
+func (u *InvoiceUpsert) SetBillingReason(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldBillingReason, v)
+	return u
+}
+
+// UpdateBillingReason sets the "billing_reason" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateBillingReason() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldBillingReason)
+	return u
+}
+
+// ClearBillingReason clears the value of the "billing_reason" field.
+func (u *InvoiceUpsert) ClearBillingReason() *InvoiceUpsert {
+	u.SetNull(invoice.FieldBillingReason)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceUpsert) SetMetadata(v map[string]string) *InvoiceUpsert {
+	u.Set(invoice.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateMetadata() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceUpsert) ClearMetadata() *InvoiceUpsert {
+	u.SetNull(invoice.FieldMetadata)
+	return u
+}
+
+// SetVersion sets the "version" field.
+func (u *InvoiceUpsert) SetVersion(v int) *InvoiceUpsert {
+	u.Set(invoice.FieldVersion, v)
+	return u
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateVersion() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldVersion)
+	return u
+}
+
+// AddVersion adds v to the "version" field.
+func (u *InvoiceUpsert) AddVersion(v int) *InvoiceUpsert {
+	u.Add(invoice.FieldVersion, v)
+	return u
+}
+
+// SetInvoiceNumber sets the "invoice_number" field.
+func (u *InvoiceUpsert) SetInvoiceNumber(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldInvoiceNumber, v)
+	return u
+}
+
+// UpdateInvoiceNumber sets the "invoice_number" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateInvoiceNumber() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldInvoiceNumber)
+	return u
+}
+
+// ClearInvoiceNumber clears the value of the "invoice_number" field.
+func (u *InvoiceUpsert) ClearInvoiceNumber() *InvoiceUpsert {
+	u.SetNull(invoice.FieldInvoiceNumber)
+	return u
+}
+
+// SetBillingSequence sets the "billing_sequence" field.
+func (u *InvoiceUpsert) SetBillingSequence(v int) *InvoiceUpsert {
+	u.Set(invoice.FieldBillingSequence, v)
+	return u
+}
+
+// UpdateBillingSequence sets the "billing_sequence" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateBillingSequence() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldBillingSequence)
+	return u
+}
+
+// AddBillingSequence adds v to the "billing_sequence" field.
+func (u *InvoiceUpsert) AddBillingSequence(v int) *InvoiceUpsert {
+	u.Add(invoice.FieldBillingSequence, v)
+	return u
+}
+
+// ClearBillingSequence clears the value of the "billing_sequence" field.
+func (u *InvoiceUpsert) ClearBillingSequence() *InvoiceUpsert {
+	u.SetNull(invoice.FieldBillingSequence)
+	return u
+}
+
+// SetTotalPrepaidCreditsApplied sets the "total_prepaid_credits_applied" field.
+func (u *InvoiceUpsert) SetTotalPrepaidCreditsApplied(v decimal.Decimal) *InvoiceUpsert {
+	u.Set(invoice.FieldTotalPrepaidCreditsApplied, v)
+	return u
+}
+
+// UpdateTotalPrepaidCreditsApplied sets the "total_prepaid_credits_applied" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateTotalPrepaidCreditsApplied() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldTotalPrepaidCreditsApplied)
+	return u
+}
+
+// ClearTotalPrepaidCreditsApplied clears the value of the "total_prepaid_credits_applied" field.
+func (u *InvoiceUpsert) ClearTotalPrepaidCreditsApplied() *InvoiceUpsert {
+	u.SetNull(invoice.FieldTotalPrepaidCreditsApplied)
+	return u
+}
+
+// SetIdempotencyKey sets the "idempotency_key" field.
+func (u *InvoiceUpsert) SetIdempotencyKey(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldIdempotencyKey, v)
+	return u
+}
+
+// UpdateIdempotencyKey sets the "idempotency_key" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateIdempotencyKey() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldIdempotencyKey)
+	return u
+}
+
+// ClearIdempotencyKey clears the value of the "idempotency_key" field.
+func (u *InvoiceUpsert) ClearIdempotencyKey() *InvoiceUpsert {
+	u.SetNull(invoice.FieldIdempotencyKey)
+	return u
+}
+
+// SetRecalculatedInvoiceID sets the "recalculated_invoice_id" field.
+func (u *InvoiceUpsert) SetRecalculatedInvoiceID(v string) *InvoiceUpsert {
+	u.Set(invoice.FieldRecalculatedInvoiceID, v)
+	return u
+}
+
+// UpdateRecalculatedInvoiceID sets the "recalculated_invoice_id" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateRecalculatedInvoiceID() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldRecalculatedInvoiceID)
+	return u
+}
+
+// ClearRecalculatedInvoiceID clears the value of the "recalculated_invoice_id" field.
+func (u *InvoiceUpsert) ClearRecalculatedInvoiceID() *InvoiceUpsert {
+	u.SetNull(invoice.FieldRecalculatedInvoiceID)
+	return u
+}
+
+// SetIsManuallyEdited sets the "is_manually_edited" field.
+func (u *InvoiceUpsert) SetIsManuallyEdited(v bool) *InvoiceUpsert {
+	u.Set(invoice.FieldIsManuallyEdited, v)
+	return u
+}
+
+// UpdateIsManuallyEdited sets the "is_manually_edited" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateIsManuallyEdited() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldIsManuallyEdited)
+	return u
+}
+
+// SetTaxExemptionReasonCode sets the "tax_exemption_reason_code" field.
+func (u *InvoiceUpsert) SetTaxExemptionReasonCode(v types.TaxExemptionReasonCode) *InvoiceUpsert {
+	u.Set(invoice.FieldTaxExemptionReasonCode, v)
+	return u
+}
+
+// UpdateTaxExemptionReasonCode sets the "tax_exemption_reason_code" field to the value that was provided on create.
+func (u *InvoiceUpsert) UpdateTaxExemptionReasonCode() *InvoiceUpsert {
+	u.SetExcluded(invoice.FieldTaxExemptionReasonCode)
+	return u
+}
+
+// ClearTaxExemptionReasonCode clears the value of the "tax_exemption_reason_code" field.
+func (u *InvoiceUpsert) ClearTaxExemptionReasonCode() *InvoiceUpsert {
+	u.SetNull(invoice.FieldTaxExemptionReasonCode)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Invoice.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(invoice.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *InvoiceUpsertOne) UpdateNewValues() *InvoiceUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(invoice.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(invoice.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(invoice.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(invoice.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(invoice.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(invoice.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.SubscriptionCustomerID(); exists {
+			s.SetIgnore(invoice.FieldSubscriptionCustomerID)
+		}
+		if _, exists := u.create.mutation.InvoiceType(); exists {
+			s.SetIgnore(invoice.FieldInvoiceType)
+		}
+		if _, exists := u.create.mutation.BillingPeriod(); exists {
+			s.SetIgnore(invoice.FieldBillingPeriod)
+		}
+		if _, exists := u.create.mutation.PeriodStart(); exists {
+			s.SetIgnore(invoice.FieldPeriodStart)
+		}
+		if _, exists := u.create.mutation.SourceType(); exists {
+			s.SetIgnore(invoice.FieldSourceType)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Invoice.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *InvoiceUpsertOne) Ignore() *InvoiceUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *InvoiceUpsertOne) DoNothing() *InvoiceUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the InvoiceCreate.OnConflict
+// documentation for more info.
+func (u *InvoiceUpsertOne) Update(set func(*InvoiceUpsert)) *InvoiceUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&InvoiceUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *InvoiceUpsertOne) SetStatus(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateStatus() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceUpsertOne) SetUpdatedAt(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateUpdatedAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceUpsertOne) SetUpdatedBy(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateUpdatedBy() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceUpsertOne) ClearUpdatedBy() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *InvoiceUpsertOne) SetSubscriptionID(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateSubscriptionID() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *InvoiceUpsertOne) ClearSubscriptionID() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearSubscriptionID()
+	})
+}
+
+// SetInvoiceStatus sets the "invoice_status" field.
+func (u *InvoiceUpsertOne) SetInvoiceStatus(v types.InvoiceStatus) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetInvoiceStatus(v)
+	})
+}
+
+// UpdateInvoiceStatus sets the "invoice_status" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateInvoiceStatus() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateInvoiceStatus()
+	})
+}
+
+// SetPaymentStatus sets the "payment_status" field.
+func (u *InvoiceUpsertOne) SetPaymentStatus(v types.PaymentStatus) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetPaymentStatus(v)
+	})
+}
+
+// UpdatePaymentStatus sets the "payment_status" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdatePaymentStatus() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdatePaymentStatus()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *InvoiceUpsertOne) SetCurrency(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateCurrency() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetAmountDue sets the "amount_due" field.
+func (u *InvoiceUpsertOne) SetAmountDue(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetAmountDue(v)
+	})
+}
+
+// UpdateAmountDue sets the "amount_due" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateAmountDue() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateAmountDue()
+	})
+}
+
+// SetAmountPaid sets the "amount_paid" field.
+func (u *InvoiceUpsertOne) SetAmountPaid(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetAmountPaid(v)
+	})
+}
+
+// UpdateAmountPaid sets the "amount_paid" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateAmountPaid() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateAmountPaid()
+	})
+}
+
+// SetAmountRemaining sets the "amount_remaining" field.
+func (u *InvoiceUpsertOne) SetAmountRemaining(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetAmountRemaining(v)
+	})
+}
+
+// UpdateAmountRemaining sets the "amount_remaining" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateAmountRemaining() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateAmountRemaining()
+	})
+}
+
+// SetSubtotal sets the "subtotal" field.
+func (u *InvoiceUpsertOne) SetSubtotal(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetSubtotal(v)
+	})
+}
+
+// UpdateSubtotal sets the "subtotal" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateSubtotal() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateSubtotal()
+	})
+}
+
+// ClearSubtotal clears the value of the "subtotal" field.
+func (u *InvoiceUpsertOne) ClearSubtotal() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearSubtotal()
+	})
+}
+
+// SetAdjustmentAmount sets the "adjustment_amount" field.
+func (u *InvoiceUpsertOne) SetAdjustmentAmount(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetAdjustmentAmount(v)
+	})
+}
+
+// UpdateAdjustmentAmount sets the "adjustment_amount" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateAdjustmentAmount() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateAdjustmentAmount()
+	})
+}
+
+// ClearAdjustmentAmount clears the value of the "adjustment_amount" field.
+func (u *InvoiceUpsertOne) ClearAdjustmentAmount() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearAdjustmentAmount()
+	})
+}
+
+// SetRefundedAmount sets the "refunded_amount" field.
+func (u *InvoiceUpsertOne) SetRefundedAmount(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetRefundedAmount(v)
+	})
+}
+
+// UpdateRefundedAmount sets the "refunded_amount" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateRefundedAmount() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateRefundedAmount()
+	})
+}
+
+// ClearRefundedAmount clears the value of the "refunded_amount" field.
+func (u *InvoiceUpsertOne) ClearRefundedAmount() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearRefundedAmount()
+	})
+}
+
+// SetTotalTax sets the "total_tax" field.
+func (u *InvoiceUpsertOne) SetTotalTax(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTotalTax(v)
+	})
+}
+
+// UpdateTotalTax sets the "total_tax" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateTotalTax() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTotalTax()
+	})
+}
+
+// ClearTotalTax clears the value of the "total_tax" field.
+func (u *InvoiceUpsertOne) ClearTotalTax() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTotalTax()
+	})
+}
+
+// SetTotalDiscount sets the "total_discount" field.
+func (u *InvoiceUpsertOne) SetTotalDiscount(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTotalDiscount(v)
+	})
+}
+
+// UpdateTotalDiscount sets the "total_discount" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateTotalDiscount() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTotalDiscount()
+	})
+}
+
+// ClearTotalDiscount clears the value of the "total_discount" field.
+func (u *InvoiceUpsertOne) ClearTotalDiscount() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTotalDiscount()
+	})
+}
+
+// SetTotal sets the "total" field.
+func (u *InvoiceUpsertOne) SetTotal(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTotal(v)
+	})
+}
+
+// UpdateTotal sets the "total" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateTotal() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTotal()
+	})
+}
+
+// ClearTotal clears the value of the "total" field.
+func (u *InvoiceUpsertOne) ClearTotal() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTotal()
+	})
+}
+
+// SetCustomCurrency sets the "custom_currency" field.
+func (u *InvoiceUpsertOne) SetCustomCurrency(v *types.CustomCurrency) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetCustomCurrency(v)
+	})
+}
+
+// UpdateCustomCurrency sets the "custom_currency" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateCustomCurrency() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateCustomCurrency()
+	})
+}
+
+// ClearCustomCurrency clears the value of the "custom_currency" field.
+func (u *InvoiceUpsertOne) ClearCustomCurrency() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearCustomCurrency()
+	})
+}
+
+// SetFxConversion sets the "fx_conversion" field.
+func (u *InvoiceUpsertOne) SetFxConversion(v *types.FxConversion) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetFxConversion(v)
+	})
+}
+
+// UpdateFxConversion sets the "fx_conversion" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateFxConversion() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateFxConversion()
+	})
+}
+
+// ClearFxConversion clears the value of the "fx_conversion" field.
+func (u *InvoiceUpsertOne) ClearFxConversion() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearFxConversion()
+	})
+}
+
+// SetBillingEntity sets the "billing_entity" field.
+func (u *InvoiceUpsertOne) SetBillingEntity(v *types.InvoiceBillingEntity) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetBillingEntity(v)
+	})
+}
+
+// UpdateBillingEntity sets the "billing_entity" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateBillingEntity() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateBillingEntity()
+	})
+}
+
+// ClearBillingEntity clears the value of the "billing_entity" field.
+func (u *InvoiceUpsertOne) ClearBillingEntity() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearBillingEntity()
+	})
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *InvoiceUpsertOne) SetBillingEntityID(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetBillingEntityID(v)
+	})
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateBillingEntityID() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateBillingEntityID()
+	})
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *InvoiceUpsertOne) ClearBillingEntityID() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearBillingEntityID()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *InvoiceUpsertOne) SetDescription(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateDescription() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *InvoiceUpsertOne) ClearDescription() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetDueDate sets the "due_date" field.
+func (u *InvoiceUpsertOne) SetDueDate(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetDueDate(v)
+	})
+}
+
+// UpdateDueDate sets the "due_date" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateDueDate() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateDueDate()
+	})
+}
+
+// ClearDueDate clears the value of the "due_date" field.
+func (u *InvoiceUpsertOne) ClearDueDate() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearDueDate()
+	})
+}
+
+// SetPaidAt sets the "paid_at" field.
+func (u *InvoiceUpsertOne) SetPaidAt(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetPaidAt(v)
+	})
+}
+
+// UpdatePaidAt sets the "paid_at" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdatePaidAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdatePaidAt()
+	})
+}
+
+// ClearPaidAt clears the value of the "paid_at" field.
+func (u *InvoiceUpsertOne) ClearPaidAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearPaidAt()
+	})
+}
+
+// SetVoidedAt sets the "voided_at" field.
+func (u *InvoiceUpsertOne) SetVoidedAt(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetVoidedAt(v)
+	})
+}
+
+// UpdateVoidedAt sets the "voided_at" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateVoidedAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateVoidedAt()
+	})
+}
+
+// ClearVoidedAt clears the value of the "voided_at" field.
+func (u *InvoiceUpsertOne) ClearVoidedAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearVoidedAt()
+	})
+}
+
+// SetFinalizedAt sets the "finalized_at" field.
+func (u *InvoiceUpsertOne) SetFinalizedAt(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetFinalizedAt(v)
+	})
+}
+
+// UpdateFinalizedAt sets the "finalized_at" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateFinalizedAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateFinalizedAt()
+	})
+}
+
+// ClearFinalizedAt clears the value of the "finalized_at" field.
+func (u *InvoiceUpsertOne) ClearFinalizedAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearFinalizedAt()
+	})
+}
+
+// SetIssueDate sets the "issue_date" field.
+func (u *InvoiceUpsertOne) SetIssueDate(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetIssueDate(v)
+	})
+}
+
+// UpdateIssueDate sets the "issue_date" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateIssueDate() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateIssueDate()
+	})
+}
+
+// ClearIssueDate clears the value of the "issue_date" field.
+func (u *InvoiceUpsertOne) ClearIssueDate() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearIssueDate()
+	})
+}
+
+// SetLastComputedAt sets the "last_computed_at" field.
+func (u *InvoiceUpsertOne) SetLastComputedAt(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetLastComputedAt(v)
+	})
+}
+
+// UpdateLastComputedAt sets the "last_computed_at" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateLastComputedAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateLastComputedAt()
+	})
+}
+
+// ClearLastComputedAt clears the value of the "last_computed_at" field.
+func (u *InvoiceUpsertOne) ClearLastComputedAt() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearLastComputedAt()
+	})
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *InvoiceUpsertOne) SetPeriodEnd(v time.Time) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetPeriodEnd(v)
+	})
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdatePeriodEnd() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdatePeriodEnd()
+	})
+}
+
+// ClearPeriodEnd clears the value of the "period_end" field.
+func (u *InvoiceUpsertOne) ClearPeriodEnd() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearPeriodEnd()
+	})
+}
+
+// SetInvoicePdfURL sets the "invoice_pdf_url" field.
+func (u *InvoiceUpsertOne) SetInvoicePdfURL(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetInvoicePdfURL(v)
+	})
+}
+
+// UpdateInvoicePdfURL sets the "invoice_pdf_url" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateInvoicePdfURL() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateInvoicePdfURL()
+	})
+}
+
+// ClearInvoicePdfURL clears the value of the "invoice_pdf_url" field.
+func (u *InvoiceUpsertOne) ClearInvoicePdfURL() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearInvoicePdfURL()
+	})
+}
+
+// SetBillingReason sets the "billing_reason" field.
+func (u *InvoiceUpsertOne) SetBillingReason(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetBillingReason(v)
+	})
+}
+
+// UpdateBillingReason sets the "billing_reason" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateBillingReason() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateBillingReason()
+	})
+}
+
+// ClearBillingReason clears the value of the "billing_reason" field.
+func (u *InvoiceUpsertOne) ClearBillingReason() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearBillingReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceUpsertOne) SetMetadata(v map[string]string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateMetadata() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceUpsertOne) ClearMetadata() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetVersion sets the "version" field.
+func (u *InvoiceUpsertOne) SetVersion(v int) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetVersion(v)
+	})
+}
+
+// AddVersion adds v to the "version" field.
+func (u *InvoiceUpsertOne) AddVersion(v int) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.AddVersion(v)
+	})
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateVersion() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateVersion()
+	})
+}
+
+// SetInvoiceNumber sets the "invoice_number" field.
+func (u *InvoiceUpsertOne) SetInvoiceNumber(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetInvoiceNumber(v)
+	})
+}
+
+// UpdateInvoiceNumber sets the "invoice_number" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateInvoiceNumber() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateInvoiceNumber()
+	})
+}
+
+// ClearInvoiceNumber clears the value of the "invoice_number" field.
+func (u *InvoiceUpsertOne) ClearInvoiceNumber() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearInvoiceNumber()
+	})
+}
+
+// SetBillingSequence sets the "billing_sequence" field.
+func (u *InvoiceUpsertOne) SetBillingSequence(v int) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetBillingSequence(v)
+	})
+}
+
+// AddBillingSequence adds v to the "billing_sequence" field.
+func (u *InvoiceUpsertOne) AddBillingSequence(v int) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.AddBillingSequence(v)
+	})
+}
+
+// UpdateBillingSequence sets the "billing_sequence" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateBillingSequence() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateBillingSequence()
+	})
+}
+
+// ClearBillingSequence clears the value of the "billing_sequence" field.
+func (u *InvoiceUpsertOne) ClearBillingSequence() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearBillingSequence()
+	})
+}
+
+// SetTotalPrepaidCreditsApplied sets the "total_prepaid_credits_applied" field.
+func (u *InvoiceUpsertOne) SetTotalPrepaidCreditsApplied(v decimal.Decimal) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTotalPrepaidCreditsApplied(v)
+	})
+}
+
+// UpdateTotalPrepaidCreditsApplied sets the "total_prepaid_credits_applied" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateTotalPrepaidCreditsApplied() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTotalPrepaidCreditsApplied()
+	})
+}
+
+// ClearTotalPrepaidCreditsApplied clears the value of the "total_prepaid_credits_applied" field.
+func (u *InvoiceUpsertOne) ClearTotalPrepaidCreditsApplied() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTotalPrepaidCreditsApplied()
+	})
+}
+
+// SetIdempotencyKey sets the "idempotency_key" field.
+func (u *InvoiceUpsertOne) SetIdempotencyKey(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetIdempotencyKey(v)
+	})
+}
+
+// UpdateIdempotencyKey sets the "idempotency_key" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateIdempotencyKey() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateIdempotencyKey()
+	})
+}
+
+// ClearIdempotencyKey clears the value of the "idempotency_key" field.
+func (u *InvoiceUpsertOne) ClearIdempotencyKey() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearIdempotencyKey()
+	})
+}
+
+// SetRecalculatedInvoiceID sets the "recalculated_invoice_id" field.
+func (u *InvoiceUpsertOne) SetRecalculatedInvoiceID(v string) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetRecalculatedInvoiceID(v)
+	})
+}
+
+// UpdateRecalculatedInvoiceID sets the "recalculated_invoice_id" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateRecalculatedInvoiceID() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateRecalculatedInvoiceID()
+	})
+}
+
+// ClearRecalculatedInvoiceID clears the value of the "recalculated_invoice_id" field.
+func (u *InvoiceUpsertOne) ClearRecalculatedInvoiceID() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearRecalculatedInvoiceID()
+	})
+}
+
+// SetIsManuallyEdited sets the "is_manually_edited" field.
+func (u *InvoiceUpsertOne) SetIsManuallyEdited(v bool) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetIsManuallyEdited(v)
+	})
+}
+
+// UpdateIsManuallyEdited sets the "is_manually_edited" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateIsManuallyEdited() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateIsManuallyEdited()
+	})
+}
+
+// SetTaxExemptionReasonCode sets the "tax_exemption_reason_code" field.
+func (u *InvoiceUpsertOne) SetTaxExemptionReasonCode(v types.TaxExemptionReasonCode) *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTaxExemptionReasonCode(v)
+	})
+}
+
+// UpdateTaxExemptionReasonCode sets the "tax_exemption_reason_code" field to the value that was provided on create.
+func (u *InvoiceUpsertOne) UpdateTaxExemptionReasonCode() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTaxExemptionReasonCode()
+	})
+}
+
+// ClearTaxExemptionReasonCode clears the value of the "tax_exemption_reason_code" field.
+func (u *InvoiceUpsertOne) ClearTaxExemptionReasonCode() *InvoiceUpsertOne {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTaxExemptionReasonCode()
+	})
+}
+
+// Exec executes the query.
+func (u *InvoiceUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for InvoiceCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *InvoiceUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *InvoiceUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: InvoiceUpsertOne.ID is not supported by MySQL driver. Use InvoiceUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *InvoiceUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // InvoiceCreateBulk is the builder for creating many Invoice entities in bulk.
 type InvoiceCreateBulk struct {
 	config
 	err      error
 	builders []*InvoiceCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Invoice entities in the database.
@@ -1175,6 +2762,7 @@ func (_c *InvoiceCreateBulk) Save(ctx context.Context) ([]*Invoice, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -1221,6 +2809,913 @@ func (_c *InvoiceCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *InvoiceCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Invoice.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.InvoiceUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *InvoiceCreateBulk) OnConflict(opts ...sql.ConflictOption) *InvoiceUpsertBulk {
+	_c.conflict = opts
+	return &InvoiceUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Invoice.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *InvoiceCreateBulk) OnConflictColumns(columns ...string) *InvoiceUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &InvoiceUpsertBulk{
+		create: _c,
+	}
+}
+
+// InvoiceUpsertBulk is the builder for "upsert"-ing
+// a bulk of Invoice nodes.
+type InvoiceUpsertBulk struct {
+	create *InvoiceCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Invoice.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(invoice.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *InvoiceUpsertBulk) UpdateNewValues() *InvoiceUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(invoice.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(invoice.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(invoice.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(invoice.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(invoice.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(invoice.FieldCustomerID)
+			}
+			if _, exists := b.mutation.SubscriptionCustomerID(); exists {
+				s.SetIgnore(invoice.FieldSubscriptionCustomerID)
+			}
+			if _, exists := b.mutation.InvoiceType(); exists {
+				s.SetIgnore(invoice.FieldInvoiceType)
+			}
+			if _, exists := b.mutation.BillingPeriod(); exists {
+				s.SetIgnore(invoice.FieldBillingPeriod)
+			}
+			if _, exists := b.mutation.PeriodStart(); exists {
+				s.SetIgnore(invoice.FieldPeriodStart)
+			}
+			if _, exists := b.mutation.SourceType(); exists {
+				s.SetIgnore(invoice.FieldSourceType)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Invoice.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *InvoiceUpsertBulk) Ignore() *InvoiceUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *InvoiceUpsertBulk) DoNothing() *InvoiceUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the InvoiceCreateBulk.OnConflict
+// documentation for more info.
+func (u *InvoiceUpsertBulk) Update(set func(*InvoiceUpsert)) *InvoiceUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&InvoiceUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *InvoiceUpsertBulk) SetStatus(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateStatus() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceUpsertBulk) SetUpdatedAt(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateUpdatedAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceUpsertBulk) SetUpdatedBy(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateUpdatedBy() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceUpsertBulk) ClearUpdatedBy() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *InvoiceUpsertBulk) SetSubscriptionID(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateSubscriptionID() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *InvoiceUpsertBulk) ClearSubscriptionID() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearSubscriptionID()
+	})
+}
+
+// SetInvoiceStatus sets the "invoice_status" field.
+func (u *InvoiceUpsertBulk) SetInvoiceStatus(v types.InvoiceStatus) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetInvoiceStatus(v)
+	})
+}
+
+// UpdateInvoiceStatus sets the "invoice_status" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateInvoiceStatus() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateInvoiceStatus()
+	})
+}
+
+// SetPaymentStatus sets the "payment_status" field.
+func (u *InvoiceUpsertBulk) SetPaymentStatus(v types.PaymentStatus) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetPaymentStatus(v)
+	})
+}
+
+// UpdatePaymentStatus sets the "payment_status" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdatePaymentStatus() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdatePaymentStatus()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *InvoiceUpsertBulk) SetCurrency(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateCurrency() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetAmountDue sets the "amount_due" field.
+func (u *InvoiceUpsertBulk) SetAmountDue(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetAmountDue(v)
+	})
+}
+
+// UpdateAmountDue sets the "amount_due" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateAmountDue() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateAmountDue()
+	})
+}
+
+// SetAmountPaid sets the "amount_paid" field.
+func (u *InvoiceUpsertBulk) SetAmountPaid(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetAmountPaid(v)
+	})
+}
+
+// UpdateAmountPaid sets the "amount_paid" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateAmountPaid() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateAmountPaid()
+	})
+}
+
+// SetAmountRemaining sets the "amount_remaining" field.
+func (u *InvoiceUpsertBulk) SetAmountRemaining(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetAmountRemaining(v)
+	})
+}
+
+// UpdateAmountRemaining sets the "amount_remaining" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateAmountRemaining() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateAmountRemaining()
+	})
+}
+
+// SetSubtotal sets the "subtotal" field.
+func (u *InvoiceUpsertBulk) SetSubtotal(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetSubtotal(v)
+	})
+}
+
+// UpdateSubtotal sets the "subtotal" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateSubtotal() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateSubtotal()
+	})
+}
+
+// ClearSubtotal clears the value of the "subtotal" field.
+func (u *InvoiceUpsertBulk) ClearSubtotal() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearSubtotal()
+	})
+}
+
+// SetAdjustmentAmount sets the "adjustment_amount" field.
+func (u *InvoiceUpsertBulk) SetAdjustmentAmount(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetAdjustmentAmount(v)
+	})
+}
+
+// UpdateAdjustmentAmount sets the "adjustment_amount" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateAdjustmentAmount() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateAdjustmentAmount()
+	})
+}
+
+// ClearAdjustmentAmount clears the value of the "adjustment_amount" field.
+func (u *InvoiceUpsertBulk) ClearAdjustmentAmount() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearAdjustmentAmount()
+	})
+}
+
+// SetRefundedAmount sets the "refunded_amount" field.
+func (u *InvoiceUpsertBulk) SetRefundedAmount(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetRefundedAmount(v)
+	})
+}
+
+// UpdateRefundedAmount sets the "refunded_amount" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateRefundedAmount() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateRefundedAmount()
+	})
+}
+
+// ClearRefundedAmount clears the value of the "refunded_amount" field.
+func (u *InvoiceUpsertBulk) ClearRefundedAmount() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearRefundedAmount()
+	})
+}
+
+// SetTotalTax sets the "total_tax" field.
+func (u *InvoiceUpsertBulk) SetTotalTax(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTotalTax(v)
+	})
+}
+
+// UpdateTotalTax sets the "total_tax" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateTotalTax() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTotalTax()
+	})
+}
+
+// ClearTotalTax clears the value of the "total_tax" field.
+func (u *InvoiceUpsertBulk) ClearTotalTax() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTotalTax()
+	})
+}
+
+// SetTotalDiscount sets the "total_discount" field.
+func (u *InvoiceUpsertBulk) SetTotalDiscount(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTotalDiscount(v)
+	})
+}
+
+// UpdateTotalDiscount sets the "total_discount" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateTotalDiscount() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTotalDiscount()
+	})
+}
+
+// ClearTotalDiscount clears the value of the "total_discount" field.
+func (u *InvoiceUpsertBulk) ClearTotalDiscount() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTotalDiscount()
+	})
+}
+
+// SetTotal sets the "total" field.
+func (u *InvoiceUpsertBulk) SetTotal(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTotal(v)
+	})
+}
+
+// UpdateTotal sets the "total" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateTotal() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTotal()
+	})
+}
+
+// ClearTotal clears the value of the "total" field.
+func (u *InvoiceUpsertBulk) ClearTotal() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTotal()
+	})
+}
+
+// SetCustomCurrency sets the "custom_currency" field.
+func (u *InvoiceUpsertBulk) SetCustomCurrency(v *types.CustomCurrency) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetCustomCurrency(v)
+	})
+}
+
+// UpdateCustomCurrency sets the "custom_currency" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateCustomCurrency() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateCustomCurrency()
+	})
+}
+
+// ClearCustomCurrency clears the value of the "custom_currency" field.
+func (u *InvoiceUpsertBulk) ClearCustomCurrency() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearCustomCurrency()
+	})
+}
+
+// SetFxConversion sets the "fx_conversion" field.
+func (u *InvoiceUpsertBulk) SetFxConversion(v *types.FxConversion) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetFxConversion(v)
+	})
+}
+
+// UpdateFxConversion sets the "fx_conversion" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateFxConversion() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateFxConversion()
+	})
+}
+
+// ClearFxConversion clears the value of the "fx_conversion" field.
+func (u *InvoiceUpsertBulk) ClearFxConversion() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearFxConversion()
+	})
+}
+
+// SetBillingEntity sets the "billing_entity" field.
+func (u *InvoiceUpsertBulk) SetBillingEntity(v *types.InvoiceBillingEntity) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetBillingEntity(v)
+	})
+}
+
+// UpdateBillingEntity sets the "billing_entity" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateBillingEntity() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateBillingEntity()
+	})
+}
+
+// ClearBillingEntity clears the value of the "billing_entity" field.
+func (u *InvoiceUpsertBulk) ClearBillingEntity() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearBillingEntity()
+	})
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *InvoiceUpsertBulk) SetBillingEntityID(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetBillingEntityID(v)
+	})
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateBillingEntityID() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateBillingEntityID()
+	})
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *InvoiceUpsertBulk) ClearBillingEntityID() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearBillingEntityID()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *InvoiceUpsertBulk) SetDescription(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateDescription() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *InvoiceUpsertBulk) ClearDescription() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetDueDate sets the "due_date" field.
+func (u *InvoiceUpsertBulk) SetDueDate(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetDueDate(v)
+	})
+}
+
+// UpdateDueDate sets the "due_date" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateDueDate() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateDueDate()
+	})
+}
+
+// ClearDueDate clears the value of the "due_date" field.
+func (u *InvoiceUpsertBulk) ClearDueDate() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearDueDate()
+	})
+}
+
+// SetPaidAt sets the "paid_at" field.
+func (u *InvoiceUpsertBulk) SetPaidAt(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetPaidAt(v)
+	})
+}
+
+// UpdatePaidAt sets the "paid_at" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdatePaidAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdatePaidAt()
+	})
+}
+
+// ClearPaidAt clears the value of the "paid_at" field.
+func (u *InvoiceUpsertBulk) ClearPaidAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearPaidAt()
+	})
+}
+
+// SetVoidedAt sets the "voided_at" field.
+func (u *InvoiceUpsertBulk) SetVoidedAt(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetVoidedAt(v)
+	})
+}
+
+// UpdateVoidedAt sets the "voided_at" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateVoidedAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateVoidedAt()
+	})
+}
+
+// ClearVoidedAt clears the value of the "voided_at" field.
+func (u *InvoiceUpsertBulk) ClearVoidedAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearVoidedAt()
+	})
+}
+
+// SetFinalizedAt sets the "finalized_at" field.
+func (u *InvoiceUpsertBulk) SetFinalizedAt(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetFinalizedAt(v)
+	})
+}
+
+// UpdateFinalizedAt sets the "finalized_at" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateFinalizedAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateFinalizedAt()
+	})
+}
+
+// ClearFinalizedAt clears the value of the "finalized_at" field.
+func (u *InvoiceUpsertBulk) ClearFinalizedAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearFinalizedAt()
+	})
+}
+
+// SetIssueDate sets the "issue_date" field.
+func (u *InvoiceUpsertBulk) SetIssueDate(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetIssueDate(v)
+	})
+}
+
+// UpdateIssueDate sets the "issue_date" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateIssueDate() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateIssueDate()
+	})
+}
+
+// ClearIssueDate clears the value of the "issue_date" field.
+func (u *InvoiceUpsertBulk) ClearIssueDate() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearIssueDate()
+	})
+}
+
+// SetLastComputedAt sets the "last_computed_at" field.
+func (u *InvoiceUpsertBulk) SetLastComputedAt(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetLastComputedAt(v)
+	})
+}
+
+// UpdateLastComputedAt sets the "last_computed_at" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateLastComputedAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateLastComputedAt()
+	})
+}
+
+// ClearLastComputedAt clears the value of the "last_computed_at" field.
+func (u *InvoiceUpsertBulk) ClearLastComputedAt() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearLastComputedAt()
+	})
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *InvoiceUpsertBulk) SetPeriodEnd(v time.Time) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetPeriodEnd(v)
+	})
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdatePeriodEnd() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdatePeriodEnd()
+	})
+}
+
+// ClearPeriodEnd clears the value of the "period_end" field.
+func (u *InvoiceUpsertBulk) ClearPeriodEnd() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearPeriodEnd()
+	})
+}
+
+// SetInvoicePdfURL sets the "invoice_pdf_url" field.
+func (u *InvoiceUpsertBulk) SetInvoicePdfURL(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetInvoicePdfURL(v)
+	})
+}
+
+// UpdateInvoicePdfURL sets the "invoice_pdf_url" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateInvoicePdfURL() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateInvoicePdfURL()
+	})
+}
+
+// ClearInvoicePdfURL clears the value of the "invoice_pdf_url" field.
+func (u *InvoiceUpsertBulk) ClearInvoicePdfURL() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearInvoicePdfURL()
+	})
+}
+
+// SetBillingReason sets the "billing_reason" field.
+func (u *InvoiceUpsertBulk) SetBillingReason(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetBillingReason(v)
+	})
+}
+
+// UpdateBillingReason sets the "billing_reason" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateBillingReason() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateBillingReason()
+	})
+}
+
+// ClearBillingReason clears the value of the "billing_reason" field.
+func (u *InvoiceUpsertBulk) ClearBillingReason() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearBillingReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceUpsertBulk) SetMetadata(v map[string]string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateMetadata() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceUpsertBulk) ClearMetadata() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetVersion sets the "version" field.
+func (u *InvoiceUpsertBulk) SetVersion(v int) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetVersion(v)
+	})
+}
+
+// AddVersion adds v to the "version" field.
+func (u *InvoiceUpsertBulk) AddVersion(v int) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.AddVersion(v)
+	})
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateVersion() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateVersion()
+	})
+}
+
+// SetInvoiceNumber sets the "invoice_number" field.
+func (u *InvoiceUpsertBulk) SetInvoiceNumber(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetInvoiceNumber(v)
+	})
+}
+
+// UpdateInvoiceNumber sets the "invoice_number" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateInvoiceNumber() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateInvoiceNumber()
+	})
+}
+
+// ClearInvoiceNumber clears the value of the "invoice_number" field.
+func (u *InvoiceUpsertBulk) ClearInvoiceNumber() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearInvoiceNumber()
+	})
+}
+
+// SetBillingSequence sets the "billing_sequence" field.
+func (u *InvoiceUpsertBulk) SetBillingSequence(v int) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetBillingSequence(v)
+	})
+}
+
+// AddBillingSequence adds v to the "billing_sequence" field.
+func (u *InvoiceUpsertBulk) AddBillingSequence(v int) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.AddBillingSequence(v)
+	})
+}
+
+// UpdateBillingSequence sets the "billing_sequence" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateBillingSequence() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateBillingSequence()
+	})
+}
+
+// ClearBillingSequence clears the value of the "billing_sequence" field.
+func (u *InvoiceUpsertBulk) ClearBillingSequence() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearBillingSequence()
+	})
+}
+
+// SetTotalPrepaidCreditsApplied sets the "total_prepaid_credits_applied" field.
+func (u *InvoiceUpsertBulk) SetTotalPrepaidCreditsApplied(v decimal.Decimal) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTotalPrepaidCreditsApplied(v)
+	})
+}
+
+// UpdateTotalPrepaidCreditsApplied sets the "total_prepaid_credits_applied" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateTotalPrepaidCreditsApplied() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTotalPrepaidCreditsApplied()
+	})
+}
+
+// ClearTotalPrepaidCreditsApplied clears the value of the "total_prepaid_credits_applied" field.
+func (u *InvoiceUpsertBulk) ClearTotalPrepaidCreditsApplied() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTotalPrepaidCreditsApplied()
+	})
+}
+
+// SetIdempotencyKey sets the "idempotency_key" field.
+func (u *InvoiceUpsertBulk) SetIdempotencyKey(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetIdempotencyKey(v)
+	})
+}
+
+// UpdateIdempotencyKey sets the "idempotency_key" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateIdempotencyKey() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateIdempotencyKey()
+	})
+}
+
+// ClearIdempotencyKey clears the value of the "idempotency_key" field.
+func (u *InvoiceUpsertBulk) ClearIdempotencyKey() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearIdempotencyKey()
+	})
+}
+
+// SetRecalculatedInvoiceID sets the "recalculated_invoice_id" field.
+func (u *InvoiceUpsertBulk) SetRecalculatedInvoiceID(v string) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetRecalculatedInvoiceID(v)
+	})
+}
+
+// UpdateRecalculatedInvoiceID sets the "recalculated_invoice_id" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateRecalculatedInvoiceID() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateRecalculatedInvoiceID()
+	})
+}
+
+// ClearRecalculatedInvoiceID clears the value of the "recalculated_invoice_id" field.
+func (u *InvoiceUpsertBulk) ClearRecalculatedInvoiceID() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearRecalculatedInvoiceID()
+	})
+}
+
+// SetIsManuallyEdited sets the "is_manually_edited" field.
+func (u *InvoiceUpsertBulk) SetIsManuallyEdited(v bool) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetIsManuallyEdited(v)
+	})
+}
+
+// UpdateIsManuallyEdited sets the "is_manually_edited" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateIsManuallyEdited() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateIsManuallyEdited()
+	})
+}
+
+// SetTaxExemptionReasonCode sets the "tax_exemption_reason_code" field.
+func (u *InvoiceUpsertBulk) SetTaxExemptionReasonCode(v types.TaxExemptionReasonCode) *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.SetTaxExemptionReasonCode(v)
+	})
+}
+
+// UpdateTaxExemptionReasonCode sets the "tax_exemption_reason_code" field to the value that was provided on create.
+func (u *InvoiceUpsertBulk) UpdateTaxExemptionReasonCode() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.UpdateTaxExemptionReasonCode()
+	})
+}
+
+// ClearTaxExemptionReasonCode clears the value of the "tax_exemption_reason_code" field.
+func (u *InvoiceUpsertBulk) ClearTaxExemptionReasonCode() *InvoiceUpsertBulk {
+	return u.Update(func(s *InvoiceUpsert) {
+		s.ClearTaxExemptionReasonCode()
+	})
+}
+
+// Exec executes the query.
+func (u *InvoiceUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the InvoiceCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for InvoiceCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *InvoiceUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

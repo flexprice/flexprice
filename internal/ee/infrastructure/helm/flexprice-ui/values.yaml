@@ -28,6 +28,8 @@ serviceAccount:
   annotations: {}
 # Delete stale bucket objects
 prune: false
+# Gzip text assets at rest
+gzip: true
 asHook: true
 maxOldSpaceMb: 6144
 resources:

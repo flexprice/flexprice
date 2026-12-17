@@ -98,7 +98,7 @@ func requireSuperAdminToReadSAMLConfig(ctx context.Context, key types.SettingKey
 	return nil
 }
 
-// rejectAPIReadOnlySetting refuses any settings API write or delete of a key only Flexprice changes.
+// rejectAPIReadOnlySetting refuses any settings API write or delete of a key that only its own flow changes.
 // To protect some fields of a key the API may still write, use apiImmutableSettingFields.
 func rejectAPIReadOnlySetting(key types.SettingKey) error {
 	switch key {
@@ -109,6 +109,10 @@ func rejectAPIReadOnlySetting(key types.SettingKey) error {
 	case types.SettingKeyFeatureConfigs:
 		return ierr.NewError("feature_configs cannot be changed through the settings API").
 			WithHint("Change a feature through its own setting, such as collections_config").
+			Mark(ierr.ErrValidation)
+	case types.SettingKeyBrandingConfig:
+		return ierr.NewError("branding_config cannot be changed through the settings API").
+			WithHint("Upload or remove the logo and icon through the environment branding endpoints").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -416,8 +420,12 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 		return getSettingByKey[types.CollectionsConfig](s, ctx, key)
 	case types.SettingKeyTransactionsConfig:
 		return getSettingByKey[types.TransactionsConfig](s, ctx, key)
+	case types.SettingKeyARRConfig:
+		return getSettingByKey[types.FeatureConfig](s, ctx, key)
 	case types.SettingKeyFeatureConfigs:
 		return s.getFeatureConfigs(ctx)
+	case types.SettingKeyBrandingConfig:
+		return getSettingByKey[types.BrandingConfig](s, ctx, key)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -509,6 +517,8 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
 	case types.SettingKeyTransactionsConfig:
 		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
+	case types.SettingKeyARRConfig:
+		return updateSettingByKey[types.FeatureConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).

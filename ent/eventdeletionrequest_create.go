@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/eventdeletionrequest"
@@ -19,6 +21,7 @@ type EventDeletionRequestCreate struct {
 	config
 	mutation *EventDeletionRequestMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -461,6 +464,7 @@ func (_c *EventDeletionRequestCreate) createSpec() (*EventDeletionRequest, *sqlg
 		_node = &EventDeletionRequest{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(eventdeletionrequest.Table, sqlgraph.NewFieldSpec(eventdeletionrequest.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -568,11 +572,723 @@ func (_c *EventDeletionRequestCreate) createSpec() (*EventDeletionRequest, *sqlg
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.EventDeletionRequest.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EventDeletionRequestUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EventDeletionRequestCreate) OnConflict(opts ...sql.ConflictOption) *EventDeletionRequestUpsertOne {
+	_c.conflict = opts
+	return &EventDeletionRequestUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.EventDeletionRequest.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EventDeletionRequestCreate) OnConflictColumns(columns ...string) *EventDeletionRequestUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EventDeletionRequestUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// EventDeletionRequestUpsertOne is the builder for "upsert"-ing
+	//  one EventDeletionRequest node.
+	EventDeletionRequestUpsertOne struct {
+		create *EventDeletionRequestCreate
+	}
+
+	// EventDeletionRequestUpsert is the "OnConflict" setter.
+	EventDeletionRequestUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *EventDeletionRequestUpsert) SetStatus(v string) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateStatus() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EventDeletionRequestUpsert) SetUpdatedAt(v time.Time) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateUpdatedAt() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EventDeletionRequestUpsert) SetUpdatedBy(v string) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateUpdatedBy() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EventDeletionRequestUpsert) ClearUpdatedBy() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldUpdatedBy)
+	return u
+}
+
+// SetDeletionStatus sets the "deletion_status" field.
+func (u *EventDeletionRequestUpsert) SetDeletionStatus(v types.EventDeletionStatus) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldDeletionStatus, v)
+	return u
+}
+
+// UpdateDeletionStatus sets the "deletion_status" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateDeletionStatus() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldDeletionStatus)
+	return u
+}
+
+// SetCompletedAt sets the "completed_at" field.
+func (u *EventDeletionRequestUpsert) SetCompletedAt(v time.Time) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldCompletedAt, v)
+	return u
+}
+
+// UpdateCompletedAt sets the "completed_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateCompletedAt() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldCompletedAt)
+	return u
+}
+
+// ClearCompletedAt clears the value of the "completed_at" field.
+func (u *EventDeletionRequestUpsert) ClearCompletedAt() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldCompletedAt)
+	return u
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *EventDeletionRequestUpsert) SetFailedAt(v time.Time) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldFailedAt, v)
+	return u
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateFailedAt() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldFailedAt)
+	return u
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *EventDeletionRequestUpsert) ClearFailedAt() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldFailedAt)
+	return u
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *EventDeletionRequestUpsert) SetFailureReason(v string) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldFailureReason, v)
+	return u
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateFailureReason() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldFailureReason)
+	return u
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *EventDeletionRequestUpsert) ClearFailureReason() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldFailureReason)
+	return u
+}
+
+// SetScope sets the "scope" field.
+func (u *EventDeletionRequestUpsert) SetScope(v *types.EventDeletionScope) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldScope, v)
+	return u
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateScope() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldScope)
+	return u
+}
+
+// ClearScope clears the value of the "scope" field.
+func (u *EventDeletionRequestUpsert) ClearScope() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldScope)
+	return u
+}
+
+// SetStep sets the "step" field.
+func (u *EventDeletionRequestUpsert) SetStep(v types.EventDeletionStep) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldStep, v)
+	return u
+}
+
+// UpdateStep sets the "step" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateStep() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldStep)
+	return u
+}
+
+// ClearStep clears the value of the "step" field.
+func (u *EventDeletionRequestUpsert) ClearStep() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldStep)
+	return u
+}
+
+// SetManifestRows sets the "manifest_rows" field.
+func (u *EventDeletionRequestUpsert) SetManifestRows(v uint64) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldManifestRows, v)
+	return u
+}
+
+// UpdateManifestRows sets the "manifest_rows" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateManifestRows() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldManifestRows)
+	return u
+}
+
+// AddManifestRows adds v to the "manifest_rows" field.
+func (u *EventDeletionRequestUpsert) AddManifestRows(v uint64) *EventDeletionRequestUpsert {
+	u.Add(eventdeletionrequest.FieldManifestRows, v)
+	return u
+}
+
+// SetManifestEvents sets the "manifest_events" field.
+func (u *EventDeletionRequestUpsert) SetManifestEvents(v uint64) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldManifestEvents, v)
+	return u
+}
+
+// UpdateManifestEvents sets the "manifest_events" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateManifestEvents() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldManifestEvents)
+	return u
+}
+
+// AddManifestEvents adds v to the "manifest_events" field.
+func (u *EventDeletionRequestUpsert) AddManifestEvents(v uint64) *EventDeletionRequestUpsert {
+	u.Add(eventdeletionrequest.FieldManifestEvents, v)
+	return u
+}
+
+// SetDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field.
+func (u *EventDeletionRequestUpsert) SetDeletedMeterUsageRows(v uint64) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldDeletedMeterUsageRows, v)
+	return u
+}
+
+// UpdateDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateDeletedMeterUsageRows() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldDeletedMeterUsageRows)
+	return u
+}
+
+// AddDeletedMeterUsageRows adds v to the "deleted_meter_usage_rows" field.
+func (u *EventDeletionRequestUpsert) AddDeletedMeterUsageRows(v uint64) *EventDeletionRequestUpsert {
+	u.Add(eventdeletionrequest.FieldDeletedMeterUsageRows, v)
+	return u
+}
+
+// SetMutationAttempts sets the "mutation_attempts" field.
+func (u *EventDeletionRequestUpsert) SetMutationAttempts(v map[string]int) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldMutationAttempts, v)
+	return u
+}
+
+// UpdateMutationAttempts sets the "mutation_attempts" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateMutationAttempts() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldMutationAttempts)
+	return u
+}
+
+// ClearMutationAttempts clears the value of the "mutation_attempts" field.
+func (u *EventDeletionRequestUpsert) ClearMutationAttempts() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldMutationAttempts)
+	return u
+}
+
+// SetLastError sets the "last_error" field.
+func (u *EventDeletionRequestUpsert) SetLastError(v string) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldLastError, v)
+	return u
+}
+
+// UpdateLastError sets the "last_error" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateLastError() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldLastError)
+	return u
+}
+
+// ClearLastError clears the value of the "last_error" field.
+func (u *EventDeletionRequestUpsert) ClearLastError() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldLastError)
+	return u
+}
+
+// SetRecheck sets the "recheck" field.
+func (u *EventDeletionRequestUpsert) SetRecheck(v *types.EventDeletionRecheck) *EventDeletionRequestUpsert {
+	u.Set(eventdeletionrequest.FieldRecheck, v)
+	return u
+}
+
+// UpdateRecheck sets the "recheck" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsert) UpdateRecheck() *EventDeletionRequestUpsert {
+	u.SetExcluded(eventdeletionrequest.FieldRecheck)
+	return u
+}
+
+// ClearRecheck clears the value of the "recheck" field.
+func (u *EventDeletionRequestUpsert) ClearRecheck() *EventDeletionRequestUpsert {
+	u.SetNull(eventdeletionrequest.FieldRecheck)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.EventDeletionRequest.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(eventdeletionrequest.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EventDeletionRequestUpsertOne) UpdateNewValues() *EventDeletionRequestUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.RequestID(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldRequestID)
+		}
+		if _, exists := u.create.mutation.ExternalCustomerID(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldExternalCustomerID)
+		}
+		if _, exists := u.create.mutation.PeriodStart(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldPeriodStart)
+		}
+		if _, exists := u.create.mutation.PeriodEnd(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldPeriodEnd)
+		}
+		if _, exists := u.create.mutation.StartedAt(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldStartedAt)
+		}
+		if _, exists := u.create.mutation.SkipPayload(); exists {
+			s.SetIgnore(eventdeletionrequest.FieldSkipPayload)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.EventDeletionRequest.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *EventDeletionRequestUpsertOne) Ignore() *EventDeletionRequestUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EventDeletionRequestUpsertOne) DoNothing() *EventDeletionRequestUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EventDeletionRequestCreate.OnConflict
+// documentation for more info.
+func (u *EventDeletionRequestUpsertOne) Update(set func(*EventDeletionRequestUpsert)) *EventDeletionRequestUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EventDeletionRequestUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EventDeletionRequestUpsertOne) SetStatus(v string) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateStatus() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EventDeletionRequestUpsertOne) SetUpdatedAt(v time.Time) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateUpdatedAt() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EventDeletionRequestUpsertOne) SetUpdatedBy(v string) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateUpdatedBy() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EventDeletionRequestUpsertOne) ClearUpdatedBy() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetDeletionStatus sets the "deletion_status" field.
+func (u *EventDeletionRequestUpsertOne) SetDeletionStatus(v types.EventDeletionStatus) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetDeletionStatus(v)
+	})
+}
+
+// UpdateDeletionStatus sets the "deletion_status" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateDeletionStatus() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateDeletionStatus()
+	})
+}
+
+// SetCompletedAt sets the "completed_at" field.
+func (u *EventDeletionRequestUpsertOne) SetCompletedAt(v time.Time) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetCompletedAt(v)
+	})
+}
+
+// UpdateCompletedAt sets the "completed_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateCompletedAt() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateCompletedAt()
+	})
+}
+
+// ClearCompletedAt clears the value of the "completed_at" field.
+func (u *EventDeletionRequestUpsertOne) ClearCompletedAt() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearCompletedAt()
+	})
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *EventDeletionRequestUpsertOne) SetFailedAt(v time.Time) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetFailedAt(v)
+	})
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateFailedAt() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateFailedAt()
+	})
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *EventDeletionRequestUpsertOne) ClearFailedAt() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearFailedAt()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *EventDeletionRequestUpsertOne) SetFailureReason(v string) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateFailureReason() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *EventDeletionRequestUpsertOne) ClearFailureReason() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// SetScope sets the "scope" field.
+func (u *EventDeletionRequestUpsertOne) SetScope(v *types.EventDeletionScope) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetScope(v)
+	})
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateScope() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateScope()
+	})
+}
+
+// ClearScope clears the value of the "scope" field.
+func (u *EventDeletionRequestUpsertOne) ClearScope() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearScope()
+	})
+}
+
+// SetStep sets the "step" field.
+func (u *EventDeletionRequestUpsertOne) SetStep(v types.EventDeletionStep) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetStep(v)
+	})
+}
+
+// UpdateStep sets the "step" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateStep() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateStep()
+	})
+}
+
+// ClearStep clears the value of the "step" field.
+func (u *EventDeletionRequestUpsertOne) ClearStep() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearStep()
+	})
+}
+
+// SetManifestRows sets the "manifest_rows" field.
+func (u *EventDeletionRequestUpsertOne) SetManifestRows(v uint64) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetManifestRows(v)
+	})
+}
+
+// AddManifestRows adds v to the "manifest_rows" field.
+func (u *EventDeletionRequestUpsertOne) AddManifestRows(v uint64) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.AddManifestRows(v)
+	})
+}
+
+// UpdateManifestRows sets the "manifest_rows" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateManifestRows() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateManifestRows()
+	})
+}
+
+// SetManifestEvents sets the "manifest_events" field.
+func (u *EventDeletionRequestUpsertOne) SetManifestEvents(v uint64) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetManifestEvents(v)
+	})
+}
+
+// AddManifestEvents adds v to the "manifest_events" field.
+func (u *EventDeletionRequestUpsertOne) AddManifestEvents(v uint64) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.AddManifestEvents(v)
+	})
+}
+
+// UpdateManifestEvents sets the "manifest_events" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateManifestEvents() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateManifestEvents()
+	})
+}
+
+// SetDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field.
+func (u *EventDeletionRequestUpsertOne) SetDeletedMeterUsageRows(v uint64) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetDeletedMeterUsageRows(v)
+	})
+}
+
+// AddDeletedMeterUsageRows adds v to the "deleted_meter_usage_rows" field.
+func (u *EventDeletionRequestUpsertOne) AddDeletedMeterUsageRows(v uint64) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.AddDeletedMeterUsageRows(v)
+	})
+}
+
+// UpdateDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateDeletedMeterUsageRows() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateDeletedMeterUsageRows()
+	})
+}
+
+// SetMutationAttempts sets the "mutation_attempts" field.
+func (u *EventDeletionRequestUpsertOne) SetMutationAttempts(v map[string]int) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetMutationAttempts(v)
+	})
+}
+
+// UpdateMutationAttempts sets the "mutation_attempts" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateMutationAttempts() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateMutationAttempts()
+	})
+}
+
+// ClearMutationAttempts clears the value of the "mutation_attempts" field.
+func (u *EventDeletionRequestUpsertOne) ClearMutationAttempts() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearMutationAttempts()
+	})
+}
+
+// SetLastError sets the "last_error" field.
+func (u *EventDeletionRequestUpsertOne) SetLastError(v string) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetLastError(v)
+	})
+}
+
+// UpdateLastError sets the "last_error" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateLastError() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateLastError()
+	})
+}
+
+// ClearLastError clears the value of the "last_error" field.
+func (u *EventDeletionRequestUpsertOne) ClearLastError() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearLastError()
+	})
+}
+
+// SetRecheck sets the "recheck" field.
+func (u *EventDeletionRequestUpsertOne) SetRecheck(v *types.EventDeletionRecheck) *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetRecheck(v)
+	})
+}
+
+// UpdateRecheck sets the "recheck" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertOne) UpdateRecheck() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateRecheck()
+	})
+}
+
+// ClearRecheck clears the value of the "recheck" field.
+func (u *EventDeletionRequestUpsertOne) ClearRecheck() *EventDeletionRequestUpsertOne {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearRecheck()
+	})
+}
+
+// Exec executes the query.
+func (u *EventDeletionRequestUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EventDeletionRequestCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EventDeletionRequestUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *EventDeletionRequestUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: EventDeletionRequestUpsertOne.ID is not supported by MySQL driver. Use EventDeletionRequestUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *EventDeletionRequestUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // EventDeletionRequestCreateBulk is the builder for creating many EventDeletionRequest entities in bulk.
 type EventDeletionRequestCreateBulk struct {
 	config
 	err      error
 	builders []*EventDeletionRequestCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the EventDeletionRequest entities in the database.
@@ -602,6 +1318,7 @@ func (_c *EventDeletionRequestCreateBulk) Save(ctx context.Context) ([]*EventDel
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -648,6 +1365,444 @@ func (_c *EventDeletionRequestCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *EventDeletionRequestCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.EventDeletionRequest.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EventDeletionRequestUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EventDeletionRequestCreateBulk) OnConflict(opts ...sql.ConflictOption) *EventDeletionRequestUpsertBulk {
+	_c.conflict = opts
+	return &EventDeletionRequestUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.EventDeletionRequest.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EventDeletionRequestCreateBulk) OnConflictColumns(columns ...string) *EventDeletionRequestUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EventDeletionRequestUpsertBulk{
+		create: _c,
+	}
+}
+
+// EventDeletionRequestUpsertBulk is the builder for "upsert"-ing
+// a bulk of EventDeletionRequest nodes.
+type EventDeletionRequestUpsertBulk struct {
+	create *EventDeletionRequestCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.EventDeletionRequest.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(eventdeletionrequest.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EventDeletionRequestUpsertBulk) UpdateNewValues() *EventDeletionRequestUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.RequestID(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldRequestID)
+			}
+			if _, exists := b.mutation.ExternalCustomerID(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldExternalCustomerID)
+			}
+			if _, exists := b.mutation.PeriodStart(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldPeriodStart)
+			}
+			if _, exists := b.mutation.PeriodEnd(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldPeriodEnd)
+			}
+			if _, exists := b.mutation.StartedAt(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldStartedAt)
+			}
+			if _, exists := b.mutation.SkipPayload(); exists {
+				s.SetIgnore(eventdeletionrequest.FieldSkipPayload)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.EventDeletionRequest.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *EventDeletionRequestUpsertBulk) Ignore() *EventDeletionRequestUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EventDeletionRequestUpsertBulk) DoNothing() *EventDeletionRequestUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EventDeletionRequestCreateBulk.OnConflict
+// documentation for more info.
+func (u *EventDeletionRequestUpsertBulk) Update(set func(*EventDeletionRequestUpsert)) *EventDeletionRequestUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EventDeletionRequestUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EventDeletionRequestUpsertBulk) SetStatus(v string) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateStatus() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EventDeletionRequestUpsertBulk) SetUpdatedAt(v time.Time) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateUpdatedAt() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EventDeletionRequestUpsertBulk) SetUpdatedBy(v string) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateUpdatedBy() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EventDeletionRequestUpsertBulk) ClearUpdatedBy() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetDeletionStatus sets the "deletion_status" field.
+func (u *EventDeletionRequestUpsertBulk) SetDeletionStatus(v types.EventDeletionStatus) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetDeletionStatus(v)
+	})
+}
+
+// UpdateDeletionStatus sets the "deletion_status" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateDeletionStatus() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateDeletionStatus()
+	})
+}
+
+// SetCompletedAt sets the "completed_at" field.
+func (u *EventDeletionRequestUpsertBulk) SetCompletedAt(v time.Time) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetCompletedAt(v)
+	})
+}
+
+// UpdateCompletedAt sets the "completed_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateCompletedAt() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateCompletedAt()
+	})
+}
+
+// ClearCompletedAt clears the value of the "completed_at" field.
+func (u *EventDeletionRequestUpsertBulk) ClearCompletedAt() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearCompletedAt()
+	})
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *EventDeletionRequestUpsertBulk) SetFailedAt(v time.Time) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetFailedAt(v)
+	})
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateFailedAt() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateFailedAt()
+	})
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *EventDeletionRequestUpsertBulk) ClearFailedAt() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearFailedAt()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *EventDeletionRequestUpsertBulk) SetFailureReason(v string) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateFailureReason() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *EventDeletionRequestUpsertBulk) ClearFailureReason() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// SetScope sets the "scope" field.
+func (u *EventDeletionRequestUpsertBulk) SetScope(v *types.EventDeletionScope) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetScope(v)
+	})
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateScope() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateScope()
+	})
+}
+
+// ClearScope clears the value of the "scope" field.
+func (u *EventDeletionRequestUpsertBulk) ClearScope() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearScope()
+	})
+}
+
+// SetStep sets the "step" field.
+func (u *EventDeletionRequestUpsertBulk) SetStep(v types.EventDeletionStep) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetStep(v)
+	})
+}
+
+// UpdateStep sets the "step" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateStep() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateStep()
+	})
+}
+
+// ClearStep clears the value of the "step" field.
+func (u *EventDeletionRequestUpsertBulk) ClearStep() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearStep()
+	})
+}
+
+// SetManifestRows sets the "manifest_rows" field.
+func (u *EventDeletionRequestUpsertBulk) SetManifestRows(v uint64) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetManifestRows(v)
+	})
+}
+
+// AddManifestRows adds v to the "manifest_rows" field.
+func (u *EventDeletionRequestUpsertBulk) AddManifestRows(v uint64) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.AddManifestRows(v)
+	})
+}
+
+// UpdateManifestRows sets the "manifest_rows" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateManifestRows() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateManifestRows()
+	})
+}
+
+// SetManifestEvents sets the "manifest_events" field.
+func (u *EventDeletionRequestUpsertBulk) SetManifestEvents(v uint64) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetManifestEvents(v)
+	})
+}
+
+// AddManifestEvents adds v to the "manifest_events" field.
+func (u *EventDeletionRequestUpsertBulk) AddManifestEvents(v uint64) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.AddManifestEvents(v)
+	})
+}
+
+// UpdateManifestEvents sets the "manifest_events" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateManifestEvents() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateManifestEvents()
+	})
+}
+
+// SetDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field.
+func (u *EventDeletionRequestUpsertBulk) SetDeletedMeterUsageRows(v uint64) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetDeletedMeterUsageRows(v)
+	})
+}
+
+// AddDeletedMeterUsageRows adds v to the "deleted_meter_usage_rows" field.
+func (u *EventDeletionRequestUpsertBulk) AddDeletedMeterUsageRows(v uint64) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.AddDeletedMeterUsageRows(v)
+	})
+}
+
+// UpdateDeletedMeterUsageRows sets the "deleted_meter_usage_rows" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateDeletedMeterUsageRows() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateDeletedMeterUsageRows()
+	})
+}
+
+// SetMutationAttempts sets the "mutation_attempts" field.
+func (u *EventDeletionRequestUpsertBulk) SetMutationAttempts(v map[string]int) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetMutationAttempts(v)
+	})
+}
+
+// UpdateMutationAttempts sets the "mutation_attempts" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateMutationAttempts() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateMutationAttempts()
+	})
+}
+
+// ClearMutationAttempts clears the value of the "mutation_attempts" field.
+func (u *EventDeletionRequestUpsertBulk) ClearMutationAttempts() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearMutationAttempts()
+	})
+}
+
+// SetLastError sets the "last_error" field.
+func (u *EventDeletionRequestUpsertBulk) SetLastError(v string) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetLastError(v)
+	})
+}
+
+// UpdateLastError sets the "last_error" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateLastError() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateLastError()
+	})
+}
+
+// ClearLastError clears the value of the "last_error" field.
+func (u *EventDeletionRequestUpsertBulk) ClearLastError() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearLastError()
+	})
+}
+
+// SetRecheck sets the "recheck" field.
+func (u *EventDeletionRequestUpsertBulk) SetRecheck(v *types.EventDeletionRecheck) *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.SetRecheck(v)
+	})
+}
+
+// UpdateRecheck sets the "recheck" field to the value that was provided on create.
+func (u *EventDeletionRequestUpsertBulk) UpdateRecheck() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.UpdateRecheck()
+	})
+}
+
+// ClearRecheck clears the value of the "recheck" field.
+func (u *EventDeletionRequestUpsertBulk) ClearRecheck() *EventDeletionRequestUpsertBulk {
+	return u.Update(func(s *EventDeletionRequestUpsert) {
+		s.ClearRecheck()
+	})
+}
+
+// Exec executes the query.
+func (u *EventDeletionRequestUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the EventDeletionRequestCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EventDeletionRequestCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EventDeletionRequestUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

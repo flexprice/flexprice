@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/wallettransaction"
@@ -20,6 +22,7 @@ type WalletTransactionCreate struct {
 	config
 	mutation *WalletTransactionMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -569,6 +572,7 @@ func (_c *WalletTransactionCreate) createSpec() (*WalletTransaction, *sqlgraph.C
 		_node = &WalletTransaction{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(wallettransaction.Table, sqlgraph.NewFieldSpec(wallettransaction.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -700,11 +704,784 @@ func (_c *WalletTransactionCreate) createSpec() (*WalletTransaction, *sqlgraph.C
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.WalletTransaction.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.WalletTransactionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *WalletTransactionCreate) OnConflict(opts ...sql.ConflictOption) *WalletTransactionUpsertOne {
+	_c.conflict = opts
+	return &WalletTransactionUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.WalletTransaction.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *WalletTransactionCreate) OnConflictColumns(columns ...string) *WalletTransactionUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &WalletTransactionUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// WalletTransactionUpsertOne is the builder for "upsert"-ing
+	//  one WalletTransaction node.
+	WalletTransactionUpsertOne struct {
+		create *WalletTransactionCreate
+	}
+
+	// WalletTransactionUpsert is the "OnConflict" setter.
+	WalletTransactionUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *WalletTransactionUpsert) SetStatus(v string) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateStatus() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WalletTransactionUpsert) SetUpdatedAt(v time.Time) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateUpdatedAt() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WalletTransactionUpsert) SetUpdatedBy(v string) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateUpdatedBy() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WalletTransactionUpsert) ClearUpdatedBy() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldUpdatedBy)
+	return u
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *WalletTransactionUpsert) SetCustomerID(v string) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldCustomerID, v)
+	return u
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateCustomerID() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldCustomerID)
+	return u
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *WalletTransactionUpsert) ClearCustomerID() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldCustomerID)
+	return u
+}
+
+// SetType sets the "type" field.
+func (u *WalletTransactionUpsert) SetType(v types.TransactionType) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldType, v)
+	return u
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateType() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldType)
+	return u
+}
+
+// SetAmount sets the "amount" field.
+func (u *WalletTransactionUpsert) SetAmount(v decimal.Decimal) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldAmount, v)
+	return u
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateAmount() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldAmount)
+	return u
+}
+
+// SetCreditAmount sets the "credit_amount" field.
+func (u *WalletTransactionUpsert) SetCreditAmount(v decimal.Decimal) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldCreditAmount, v)
+	return u
+}
+
+// UpdateCreditAmount sets the "credit_amount" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateCreditAmount() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldCreditAmount)
+	return u
+}
+
+// SetCreditBalanceBefore sets the "credit_balance_before" field.
+func (u *WalletTransactionUpsert) SetCreditBalanceBefore(v decimal.Decimal) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldCreditBalanceBefore, v)
+	return u
+}
+
+// UpdateCreditBalanceBefore sets the "credit_balance_before" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateCreditBalanceBefore() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldCreditBalanceBefore)
+	return u
+}
+
+// SetCreditBalanceAfter sets the "credit_balance_after" field.
+func (u *WalletTransactionUpsert) SetCreditBalanceAfter(v decimal.Decimal) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldCreditBalanceAfter, v)
+	return u
+}
+
+// UpdateCreditBalanceAfter sets the "credit_balance_after" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateCreditBalanceAfter() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldCreditBalanceAfter)
+	return u
+}
+
+// SetReferenceType sets the "reference_type" field.
+func (u *WalletTransactionUpsert) SetReferenceType(v types.WalletTxReferenceType) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldReferenceType, v)
+	return u
+}
+
+// UpdateReferenceType sets the "reference_type" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateReferenceType() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldReferenceType)
+	return u
+}
+
+// ClearReferenceType clears the value of the "reference_type" field.
+func (u *WalletTransactionUpsert) ClearReferenceType() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldReferenceType)
+	return u
+}
+
+// SetReferenceID sets the "reference_id" field.
+func (u *WalletTransactionUpsert) SetReferenceID(v string) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldReferenceID, v)
+	return u
+}
+
+// UpdateReferenceID sets the "reference_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateReferenceID() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldReferenceID)
+	return u
+}
+
+// ClearReferenceID clears the value of the "reference_id" field.
+func (u *WalletTransactionUpsert) ClearReferenceID() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldReferenceID)
+	return u
+}
+
+// SetDescription sets the "description" field.
+func (u *WalletTransactionUpsert) SetDescription(v string) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldDescription, v)
+	return u
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateDescription() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldDescription)
+	return u
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *WalletTransactionUpsert) ClearDescription() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldDescription)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *WalletTransactionUpsert) SetMetadata(v map[string]string) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateMetadata() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *WalletTransactionUpsert) ClearMetadata() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldMetadata)
+	return u
+}
+
+// SetTransactionStatus sets the "transaction_status" field.
+func (u *WalletTransactionUpsert) SetTransactionStatus(v types.TransactionStatus) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldTransactionStatus, v)
+	return u
+}
+
+// UpdateTransactionStatus sets the "transaction_status" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateTransactionStatus() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldTransactionStatus)
+	return u
+}
+
+// SetCreditsAvailable sets the "credits_available" field.
+func (u *WalletTransactionUpsert) SetCreditsAvailable(v decimal.Decimal) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldCreditsAvailable, v)
+	return u
+}
+
+// UpdateCreditsAvailable sets the "credits_available" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateCreditsAvailable() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldCreditsAvailable)
+	return u
+}
+
+// SetPriority sets the "priority" field.
+func (u *WalletTransactionUpsert) SetPriority(v int) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldPriority, v)
+	return u
+}
+
+// UpdatePriority sets the "priority" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdatePriority() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldPriority)
+	return u
+}
+
+// AddPriority adds v to the "priority" field.
+func (u *WalletTransactionUpsert) AddPriority(v int) *WalletTransactionUpsert {
+	u.Add(wallettransaction.FieldPriority, v)
+	return u
+}
+
+// ClearPriority clears the value of the "priority" field.
+func (u *WalletTransactionUpsert) ClearPriority() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldPriority)
+	return u
+}
+
+// SetSourceType sets the "source_type" field.
+func (u *WalletTransactionUpsert) SetSourceType(v types.WalletTxSourceType) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldSourceType, v)
+	return u
+}
+
+// UpdateSourceType sets the "source_type" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateSourceType() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldSourceType)
+	return u
+}
+
+// ClearSourceType clears the value of the "source_type" field.
+func (u *WalletTransactionUpsert) ClearSourceType() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldSourceType)
+	return u
+}
+
+// SetSourceID sets the "source_id" field.
+func (u *WalletTransactionUpsert) SetSourceID(v string) *WalletTransactionUpsert {
+	u.Set(wallettransaction.FieldSourceID, v)
+	return u
+}
+
+// UpdateSourceID sets the "source_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsert) UpdateSourceID() *WalletTransactionUpsert {
+	u.SetExcluded(wallettransaction.FieldSourceID)
+	return u
+}
+
+// ClearSourceID clears the value of the "source_id" field.
+func (u *WalletTransactionUpsert) ClearSourceID() *WalletTransactionUpsert {
+	u.SetNull(wallettransaction.FieldSourceID)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.WalletTransaction.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(wallettransaction.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *WalletTransactionUpsertOne) UpdateNewValues() *WalletTransactionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(wallettransaction.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(wallettransaction.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(wallettransaction.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(wallettransaction.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(wallettransaction.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.WalletID(); exists {
+			s.SetIgnore(wallettransaction.FieldWalletID)
+		}
+		if _, exists := u.create.mutation.ExpiryDate(); exists {
+			s.SetIgnore(wallettransaction.FieldExpiryDate)
+		}
+		if _, exists := u.create.mutation.Currency(); exists {
+			s.SetIgnore(wallettransaction.FieldCurrency)
+		}
+		if _, exists := u.create.mutation.ConversionRate(); exists {
+			s.SetIgnore(wallettransaction.FieldConversionRate)
+		}
+		if _, exists := u.create.mutation.TopupConversionRate(); exists {
+			s.SetIgnore(wallettransaction.FieldTopupConversionRate)
+		}
+		if _, exists := u.create.mutation.IdempotencyKey(); exists {
+			s.SetIgnore(wallettransaction.FieldIdempotencyKey)
+		}
+		if _, exists := u.create.mutation.TransactionReason(); exists {
+			s.SetIgnore(wallettransaction.FieldTransactionReason)
+		}
+		if _, exists := u.create.mutation.ParentTransactionID(); exists {
+			s.SetIgnore(wallettransaction.FieldParentTransactionID)
+		}
+		if _, exists := u.create.mutation.ConsumptionBreakdown(); exists {
+			s.SetIgnore(wallettransaction.FieldConsumptionBreakdown)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.WalletTransaction.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *WalletTransactionUpsertOne) Ignore() *WalletTransactionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *WalletTransactionUpsertOne) DoNothing() *WalletTransactionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the WalletTransactionCreate.OnConflict
+// documentation for more info.
+func (u *WalletTransactionUpsertOne) Update(set func(*WalletTransactionUpsert)) *WalletTransactionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&WalletTransactionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *WalletTransactionUpsertOne) SetStatus(v string) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateStatus() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WalletTransactionUpsertOne) SetUpdatedAt(v time.Time) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateUpdatedAt() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WalletTransactionUpsertOne) SetUpdatedBy(v string) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateUpdatedBy() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WalletTransactionUpsertOne) ClearUpdatedBy() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *WalletTransactionUpsertOne) SetCustomerID(v string) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateCustomerID() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *WalletTransactionUpsertOne) ClearCustomerID() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearCustomerID()
+	})
+}
+
+// SetType sets the "type" field.
+func (u *WalletTransactionUpsertOne) SetType(v types.TransactionType) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetType(v)
+	})
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateType() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateType()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *WalletTransactionUpsertOne) SetAmount(v decimal.Decimal) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateAmount() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetCreditAmount sets the "credit_amount" field.
+func (u *WalletTransactionUpsertOne) SetCreditAmount(v decimal.Decimal) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCreditAmount(v)
+	})
+}
+
+// UpdateCreditAmount sets the "credit_amount" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateCreditAmount() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCreditAmount()
+	})
+}
+
+// SetCreditBalanceBefore sets the "credit_balance_before" field.
+func (u *WalletTransactionUpsertOne) SetCreditBalanceBefore(v decimal.Decimal) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCreditBalanceBefore(v)
+	})
+}
+
+// UpdateCreditBalanceBefore sets the "credit_balance_before" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateCreditBalanceBefore() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCreditBalanceBefore()
+	})
+}
+
+// SetCreditBalanceAfter sets the "credit_balance_after" field.
+func (u *WalletTransactionUpsertOne) SetCreditBalanceAfter(v decimal.Decimal) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCreditBalanceAfter(v)
+	})
+}
+
+// UpdateCreditBalanceAfter sets the "credit_balance_after" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateCreditBalanceAfter() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCreditBalanceAfter()
+	})
+}
+
+// SetReferenceType sets the "reference_type" field.
+func (u *WalletTransactionUpsertOne) SetReferenceType(v types.WalletTxReferenceType) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetReferenceType(v)
+	})
+}
+
+// UpdateReferenceType sets the "reference_type" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateReferenceType() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateReferenceType()
+	})
+}
+
+// ClearReferenceType clears the value of the "reference_type" field.
+func (u *WalletTransactionUpsertOne) ClearReferenceType() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearReferenceType()
+	})
+}
+
+// SetReferenceID sets the "reference_id" field.
+func (u *WalletTransactionUpsertOne) SetReferenceID(v string) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetReferenceID(v)
+	})
+}
+
+// UpdateReferenceID sets the "reference_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateReferenceID() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateReferenceID()
+	})
+}
+
+// ClearReferenceID clears the value of the "reference_id" field.
+func (u *WalletTransactionUpsertOne) ClearReferenceID() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearReferenceID()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *WalletTransactionUpsertOne) SetDescription(v string) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateDescription() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *WalletTransactionUpsertOne) ClearDescription() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *WalletTransactionUpsertOne) SetMetadata(v map[string]string) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateMetadata() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *WalletTransactionUpsertOne) ClearMetadata() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetTransactionStatus sets the "transaction_status" field.
+func (u *WalletTransactionUpsertOne) SetTransactionStatus(v types.TransactionStatus) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetTransactionStatus(v)
+	})
+}
+
+// UpdateTransactionStatus sets the "transaction_status" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateTransactionStatus() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateTransactionStatus()
+	})
+}
+
+// SetCreditsAvailable sets the "credits_available" field.
+func (u *WalletTransactionUpsertOne) SetCreditsAvailable(v decimal.Decimal) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCreditsAvailable(v)
+	})
+}
+
+// UpdateCreditsAvailable sets the "credits_available" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateCreditsAvailable() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCreditsAvailable()
+	})
+}
+
+// SetPriority sets the "priority" field.
+func (u *WalletTransactionUpsertOne) SetPriority(v int) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetPriority(v)
+	})
+}
+
+// AddPriority adds v to the "priority" field.
+func (u *WalletTransactionUpsertOne) AddPriority(v int) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.AddPriority(v)
+	})
+}
+
+// UpdatePriority sets the "priority" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdatePriority() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdatePriority()
+	})
+}
+
+// ClearPriority clears the value of the "priority" field.
+func (u *WalletTransactionUpsertOne) ClearPriority() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearPriority()
+	})
+}
+
+// SetSourceType sets the "source_type" field.
+func (u *WalletTransactionUpsertOne) SetSourceType(v types.WalletTxSourceType) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetSourceType(v)
+	})
+}
+
+// UpdateSourceType sets the "source_type" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateSourceType() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateSourceType()
+	})
+}
+
+// ClearSourceType clears the value of the "source_type" field.
+func (u *WalletTransactionUpsertOne) ClearSourceType() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearSourceType()
+	})
+}
+
+// SetSourceID sets the "source_id" field.
+func (u *WalletTransactionUpsertOne) SetSourceID(v string) *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetSourceID(v)
+	})
+}
+
+// UpdateSourceID sets the "source_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsertOne) UpdateSourceID() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateSourceID()
+	})
+}
+
+// ClearSourceID clears the value of the "source_id" field.
+func (u *WalletTransactionUpsertOne) ClearSourceID() *WalletTransactionUpsertOne {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearSourceID()
+	})
+}
+
+// Exec executes the query.
+func (u *WalletTransactionUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for WalletTransactionCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *WalletTransactionUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *WalletTransactionUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: WalletTransactionUpsertOne.ID is not supported by MySQL driver. Use WalletTransactionUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *WalletTransactionUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // WalletTransactionCreateBulk is the builder for creating many WalletTransaction entities in bulk.
 type WalletTransactionCreateBulk struct {
 	config
 	err      error
 	builders []*WalletTransactionCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the WalletTransaction entities in the database.
@@ -734,6 +1511,7 @@ func (_c *WalletTransactionCreateBulk) Save(ctx context.Context) ([]*WalletTrans
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -780,6 +1558,481 @@ func (_c *WalletTransactionCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *WalletTransactionCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.WalletTransaction.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.WalletTransactionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *WalletTransactionCreateBulk) OnConflict(opts ...sql.ConflictOption) *WalletTransactionUpsertBulk {
+	_c.conflict = opts
+	return &WalletTransactionUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.WalletTransaction.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *WalletTransactionCreateBulk) OnConflictColumns(columns ...string) *WalletTransactionUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &WalletTransactionUpsertBulk{
+		create: _c,
+	}
+}
+
+// WalletTransactionUpsertBulk is the builder for "upsert"-ing
+// a bulk of WalletTransaction nodes.
+type WalletTransactionUpsertBulk struct {
+	create *WalletTransactionCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.WalletTransaction.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(wallettransaction.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *WalletTransactionUpsertBulk) UpdateNewValues() *WalletTransactionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(wallettransaction.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(wallettransaction.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(wallettransaction.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(wallettransaction.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(wallettransaction.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.WalletID(); exists {
+				s.SetIgnore(wallettransaction.FieldWalletID)
+			}
+			if _, exists := b.mutation.ExpiryDate(); exists {
+				s.SetIgnore(wallettransaction.FieldExpiryDate)
+			}
+			if _, exists := b.mutation.Currency(); exists {
+				s.SetIgnore(wallettransaction.FieldCurrency)
+			}
+			if _, exists := b.mutation.ConversionRate(); exists {
+				s.SetIgnore(wallettransaction.FieldConversionRate)
+			}
+			if _, exists := b.mutation.TopupConversionRate(); exists {
+				s.SetIgnore(wallettransaction.FieldTopupConversionRate)
+			}
+			if _, exists := b.mutation.IdempotencyKey(); exists {
+				s.SetIgnore(wallettransaction.FieldIdempotencyKey)
+			}
+			if _, exists := b.mutation.TransactionReason(); exists {
+				s.SetIgnore(wallettransaction.FieldTransactionReason)
+			}
+			if _, exists := b.mutation.ParentTransactionID(); exists {
+				s.SetIgnore(wallettransaction.FieldParentTransactionID)
+			}
+			if _, exists := b.mutation.ConsumptionBreakdown(); exists {
+				s.SetIgnore(wallettransaction.FieldConsumptionBreakdown)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.WalletTransaction.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *WalletTransactionUpsertBulk) Ignore() *WalletTransactionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *WalletTransactionUpsertBulk) DoNothing() *WalletTransactionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the WalletTransactionCreateBulk.OnConflict
+// documentation for more info.
+func (u *WalletTransactionUpsertBulk) Update(set func(*WalletTransactionUpsert)) *WalletTransactionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&WalletTransactionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *WalletTransactionUpsertBulk) SetStatus(v string) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateStatus() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WalletTransactionUpsertBulk) SetUpdatedAt(v time.Time) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateUpdatedAt() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WalletTransactionUpsertBulk) SetUpdatedBy(v string) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateUpdatedBy() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WalletTransactionUpsertBulk) ClearUpdatedBy() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *WalletTransactionUpsertBulk) SetCustomerID(v string) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateCustomerID() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *WalletTransactionUpsertBulk) ClearCustomerID() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearCustomerID()
+	})
+}
+
+// SetType sets the "type" field.
+func (u *WalletTransactionUpsertBulk) SetType(v types.TransactionType) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetType(v)
+	})
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateType() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateType()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *WalletTransactionUpsertBulk) SetAmount(v decimal.Decimal) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateAmount() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetCreditAmount sets the "credit_amount" field.
+func (u *WalletTransactionUpsertBulk) SetCreditAmount(v decimal.Decimal) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCreditAmount(v)
+	})
+}
+
+// UpdateCreditAmount sets the "credit_amount" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateCreditAmount() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCreditAmount()
+	})
+}
+
+// SetCreditBalanceBefore sets the "credit_balance_before" field.
+func (u *WalletTransactionUpsertBulk) SetCreditBalanceBefore(v decimal.Decimal) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCreditBalanceBefore(v)
+	})
+}
+
+// UpdateCreditBalanceBefore sets the "credit_balance_before" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateCreditBalanceBefore() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCreditBalanceBefore()
+	})
+}
+
+// SetCreditBalanceAfter sets the "credit_balance_after" field.
+func (u *WalletTransactionUpsertBulk) SetCreditBalanceAfter(v decimal.Decimal) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCreditBalanceAfter(v)
+	})
+}
+
+// UpdateCreditBalanceAfter sets the "credit_balance_after" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateCreditBalanceAfter() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCreditBalanceAfter()
+	})
+}
+
+// SetReferenceType sets the "reference_type" field.
+func (u *WalletTransactionUpsertBulk) SetReferenceType(v types.WalletTxReferenceType) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetReferenceType(v)
+	})
+}
+
+// UpdateReferenceType sets the "reference_type" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateReferenceType() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateReferenceType()
+	})
+}
+
+// ClearReferenceType clears the value of the "reference_type" field.
+func (u *WalletTransactionUpsertBulk) ClearReferenceType() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearReferenceType()
+	})
+}
+
+// SetReferenceID sets the "reference_id" field.
+func (u *WalletTransactionUpsertBulk) SetReferenceID(v string) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetReferenceID(v)
+	})
+}
+
+// UpdateReferenceID sets the "reference_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateReferenceID() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateReferenceID()
+	})
+}
+
+// ClearReferenceID clears the value of the "reference_id" field.
+func (u *WalletTransactionUpsertBulk) ClearReferenceID() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearReferenceID()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *WalletTransactionUpsertBulk) SetDescription(v string) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateDescription() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *WalletTransactionUpsertBulk) ClearDescription() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *WalletTransactionUpsertBulk) SetMetadata(v map[string]string) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateMetadata() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *WalletTransactionUpsertBulk) ClearMetadata() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetTransactionStatus sets the "transaction_status" field.
+func (u *WalletTransactionUpsertBulk) SetTransactionStatus(v types.TransactionStatus) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetTransactionStatus(v)
+	})
+}
+
+// UpdateTransactionStatus sets the "transaction_status" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateTransactionStatus() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateTransactionStatus()
+	})
+}
+
+// SetCreditsAvailable sets the "credits_available" field.
+func (u *WalletTransactionUpsertBulk) SetCreditsAvailable(v decimal.Decimal) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetCreditsAvailable(v)
+	})
+}
+
+// UpdateCreditsAvailable sets the "credits_available" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateCreditsAvailable() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateCreditsAvailable()
+	})
+}
+
+// SetPriority sets the "priority" field.
+func (u *WalletTransactionUpsertBulk) SetPriority(v int) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetPriority(v)
+	})
+}
+
+// AddPriority adds v to the "priority" field.
+func (u *WalletTransactionUpsertBulk) AddPriority(v int) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.AddPriority(v)
+	})
+}
+
+// UpdatePriority sets the "priority" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdatePriority() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdatePriority()
+	})
+}
+
+// ClearPriority clears the value of the "priority" field.
+func (u *WalletTransactionUpsertBulk) ClearPriority() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearPriority()
+	})
+}
+
+// SetSourceType sets the "source_type" field.
+func (u *WalletTransactionUpsertBulk) SetSourceType(v types.WalletTxSourceType) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetSourceType(v)
+	})
+}
+
+// UpdateSourceType sets the "source_type" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateSourceType() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateSourceType()
+	})
+}
+
+// ClearSourceType clears the value of the "source_type" field.
+func (u *WalletTransactionUpsertBulk) ClearSourceType() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearSourceType()
+	})
+}
+
+// SetSourceID sets the "source_id" field.
+func (u *WalletTransactionUpsertBulk) SetSourceID(v string) *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.SetSourceID(v)
+	})
+}
+
+// UpdateSourceID sets the "source_id" field to the value that was provided on create.
+func (u *WalletTransactionUpsertBulk) UpdateSourceID() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.UpdateSourceID()
+	})
+}
+
+// ClearSourceID clears the value of the "source_id" field.
+func (u *WalletTransactionUpsertBulk) ClearSourceID() *WalletTransactionUpsertBulk {
+	return u.Update(func(s *WalletTransactionUpsert) {
+		s.ClearSourceID()
+	})
+}
+
+// Exec executes the query.
+func (u *WalletTransactionUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the WalletTransactionCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for WalletTransactionCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *WalletTransactionUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/subscription"
@@ -19,6 +21,7 @@ type SubscriptionPauseCreate struct {
 	config
 	mutation *SubscriptionPauseMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -454,6 +457,7 @@ func (_c *SubscriptionPauseCreate) createSpec() (*SubscriptionPause, *sqlgraph.C
 		_node = &SubscriptionPause{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(subscriptionpause.Table, sqlgraph.NewFieldSpec(subscriptionpause.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -554,11 +558,653 @@ func (_c *SubscriptionPauseCreate) createSpec() (*SubscriptionPause, *sqlgraph.C
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.SubscriptionPause.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SubscriptionPauseUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SubscriptionPauseCreate) OnConflict(opts ...sql.ConflictOption) *SubscriptionPauseUpsertOne {
+	_c.conflict = opts
+	return &SubscriptionPauseUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.SubscriptionPause.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SubscriptionPauseCreate) OnConflictColumns(columns ...string) *SubscriptionPauseUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SubscriptionPauseUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// SubscriptionPauseUpsertOne is the builder for "upsert"-ing
+	//  one SubscriptionPause node.
+	SubscriptionPauseUpsertOne struct {
+		create *SubscriptionPauseCreate
+	}
+
+	// SubscriptionPauseUpsert is the "OnConflict" setter.
+	SubscriptionPauseUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionPauseUpsert) SetStatus(v string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateStatus() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionPauseUpsert) SetUpdatedAt(v time.Time) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateUpdatedAt() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionPauseUpsert) SetUpdatedBy(v string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateUpdatedBy() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionPauseUpsert) ClearUpdatedBy() *SubscriptionPauseUpsert {
+	u.SetNull(subscriptionpause.FieldUpdatedBy)
+	return u
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *SubscriptionPauseUpsert) SetSubscriptionID(v string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldSubscriptionID, v)
+	return u
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateSubscriptionID() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldSubscriptionID)
+	return u
+}
+
+// SetPauseStatus sets the "pause_status" field.
+func (u *SubscriptionPauseUpsert) SetPauseStatus(v string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldPauseStatus, v)
+	return u
+}
+
+// UpdatePauseStatus sets the "pause_status" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdatePauseStatus() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldPauseStatus)
+	return u
+}
+
+// SetPauseMode sets the "pause_mode" field.
+func (u *SubscriptionPauseUpsert) SetPauseMode(v string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldPauseMode, v)
+	return u
+}
+
+// UpdatePauseMode sets the "pause_mode" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdatePauseMode() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldPauseMode)
+	return u
+}
+
+// SetResumeMode sets the "resume_mode" field.
+func (u *SubscriptionPauseUpsert) SetResumeMode(v string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldResumeMode, v)
+	return u
+}
+
+// UpdateResumeMode sets the "resume_mode" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateResumeMode() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldResumeMode)
+	return u
+}
+
+// ClearResumeMode clears the value of the "resume_mode" field.
+func (u *SubscriptionPauseUpsert) ClearResumeMode() *SubscriptionPauseUpsert {
+	u.SetNull(subscriptionpause.FieldResumeMode)
+	return u
+}
+
+// SetProrationBehavior sets the "proration_behavior" field.
+func (u *SubscriptionPauseUpsert) SetProrationBehavior(v string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldProrationBehavior, v)
+	return u
+}
+
+// UpdateProrationBehavior sets the "proration_behavior" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateProrationBehavior() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldProrationBehavior)
+	return u
+}
+
+// SetProrationCreditApplied sets the "proration_credit_applied" field.
+func (u *SubscriptionPauseUpsert) SetProrationCreditApplied(v bool) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldProrationCreditApplied, v)
+	return u
+}
+
+// UpdateProrationCreditApplied sets the "proration_credit_applied" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateProrationCreditApplied() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldProrationCreditApplied)
+	return u
+}
+
+// SetPauseStart sets the "pause_start" field.
+func (u *SubscriptionPauseUpsert) SetPauseStart(v time.Time) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldPauseStart, v)
+	return u
+}
+
+// UpdatePauseStart sets the "pause_start" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdatePauseStart() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldPauseStart)
+	return u
+}
+
+// SetPauseEnd sets the "pause_end" field.
+func (u *SubscriptionPauseUpsert) SetPauseEnd(v time.Time) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldPauseEnd, v)
+	return u
+}
+
+// UpdatePauseEnd sets the "pause_end" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdatePauseEnd() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldPauseEnd)
+	return u
+}
+
+// ClearPauseEnd clears the value of the "pause_end" field.
+func (u *SubscriptionPauseUpsert) ClearPauseEnd() *SubscriptionPauseUpsert {
+	u.SetNull(subscriptionpause.FieldPauseEnd)
+	return u
+}
+
+// SetResumedAt sets the "resumed_at" field.
+func (u *SubscriptionPauseUpsert) SetResumedAt(v time.Time) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldResumedAt, v)
+	return u
+}
+
+// UpdateResumedAt sets the "resumed_at" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateResumedAt() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldResumedAt)
+	return u
+}
+
+// ClearResumedAt clears the value of the "resumed_at" field.
+func (u *SubscriptionPauseUpsert) ClearResumedAt() *SubscriptionPauseUpsert {
+	u.SetNull(subscriptionpause.FieldResumedAt)
+	return u
+}
+
+// SetOriginalPeriodStart sets the "original_period_start" field.
+func (u *SubscriptionPauseUpsert) SetOriginalPeriodStart(v time.Time) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldOriginalPeriodStart, v)
+	return u
+}
+
+// UpdateOriginalPeriodStart sets the "original_period_start" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateOriginalPeriodStart() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldOriginalPeriodStart)
+	return u
+}
+
+// SetOriginalPeriodEnd sets the "original_period_end" field.
+func (u *SubscriptionPauseUpsert) SetOriginalPeriodEnd(v time.Time) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldOriginalPeriodEnd, v)
+	return u
+}
+
+// UpdateOriginalPeriodEnd sets the "original_period_end" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateOriginalPeriodEnd() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldOriginalPeriodEnd)
+	return u
+}
+
+// SetReason sets the "reason" field.
+func (u *SubscriptionPauseUpsert) SetReason(v string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldReason, v)
+	return u
+}
+
+// UpdateReason sets the "reason" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateReason() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldReason)
+	return u
+}
+
+// ClearReason clears the value of the "reason" field.
+func (u *SubscriptionPauseUpsert) ClearReason() *SubscriptionPauseUpsert {
+	u.SetNull(subscriptionpause.FieldReason)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionPauseUpsert) SetMetadata(v map[string]string) *SubscriptionPauseUpsert {
+	u.Set(subscriptionpause.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsert) UpdateMetadata() *SubscriptionPauseUpsert {
+	u.SetExcluded(subscriptionpause.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionPauseUpsert) ClearMetadata() *SubscriptionPauseUpsert {
+	u.SetNull(subscriptionpause.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionPause.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(subscriptionpause.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SubscriptionPauseUpsertOne) UpdateNewValues() *SubscriptionPauseUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(subscriptionpause.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(subscriptionpause.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(subscriptionpause.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(subscriptionpause.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(subscriptionpause.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionPause.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *SubscriptionPauseUpsertOne) Ignore() *SubscriptionPauseUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SubscriptionPauseUpsertOne) DoNothing() *SubscriptionPauseUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SubscriptionPauseCreate.OnConflict
+// documentation for more info.
+func (u *SubscriptionPauseUpsertOne) Update(set func(*SubscriptionPauseUpsert)) *SubscriptionPauseUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SubscriptionPauseUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionPauseUpsertOne) SetStatus(v string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateStatus() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionPauseUpsertOne) SetUpdatedAt(v time.Time) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateUpdatedAt() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionPauseUpsertOne) SetUpdatedBy(v string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateUpdatedBy() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionPauseUpsertOne) ClearUpdatedBy() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *SubscriptionPauseUpsertOne) SetSubscriptionID(v string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateSubscriptionID() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// SetPauseStatus sets the "pause_status" field.
+func (u *SubscriptionPauseUpsertOne) SetPauseStatus(v string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetPauseStatus(v)
+	})
+}
+
+// UpdatePauseStatus sets the "pause_status" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdatePauseStatus() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdatePauseStatus()
+	})
+}
+
+// SetPauseMode sets the "pause_mode" field.
+func (u *SubscriptionPauseUpsertOne) SetPauseMode(v string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetPauseMode(v)
+	})
+}
+
+// UpdatePauseMode sets the "pause_mode" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdatePauseMode() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdatePauseMode()
+	})
+}
+
+// SetResumeMode sets the "resume_mode" field.
+func (u *SubscriptionPauseUpsertOne) SetResumeMode(v string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetResumeMode(v)
+	})
+}
+
+// UpdateResumeMode sets the "resume_mode" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateResumeMode() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateResumeMode()
+	})
+}
+
+// ClearResumeMode clears the value of the "resume_mode" field.
+func (u *SubscriptionPauseUpsertOne) ClearResumeMode() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearResumeMode()
+	})
+}
+
+// SetProrationBehavior sets the "proration_behavior" field.
+func (u *SubscriptionPauseUpsertOne) SetProrationBehavior(v string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetProrationBehavior(v)
+	})
+}
+
+// UpdateProrationBehavior sets the "proration_behavior" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateProrationBehavior() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateProrationBehavior()
+	})
+}
+
+// SetProrationCreditApplied sets the "proration_credit_applied" field.
+func (u *SubscriptionPauseUpsertOne) SetProrationCreditApplied(v bool) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetProrationCreditApplied(v)
+	})
+}
+
+// UpdateProrationCreditApplied sets the "proration_credit_applied" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateProrationCreditApplied() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateProrationCreditApplied()
+	})
+}
+
+// SetPauseStart sets the "pause_start" field.
+func (u *SubscriptionPauseUpsertOne) SetPauseStart(v time.Time) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetPauseStart(v)
+	})
+}
+
+// UpdatePauseStart sets the "pause_start" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdatePauseStart() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdatePauseStart()
+	})
+}
+
+// SetPauseEnd sets the "pause_end" field.
+func (u *SubscriptionPauseUpsertOne) SetPauseEnd(v time.Time) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetPauseEnd(v)
+	})
+}
+
+// UpdatePauseEnd sets the "pause_end" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdatePauseEnd() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdatePauseEnd()
+	})
+}
+
+// ClearPauseEnd clears the value of the "pause_end" field.
+func (u *SubscriptionPauseUpsertOne) ClearPauseEnd() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearPauseEnd()
+	})
+}
+
+// SetResumedAt sets the "resumed_at" field.
+func (u *SubscriptionPauseUpsertOne) SetResumedAt(v time.Time) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetResumedAt(v)
+	})
+}
+
+// UpdateResumedAt sets the "resumed_at" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateResumedAt() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateResumedAt()
+	})
+}
+
+// ClearResumedAt clears the value of the "resumed_at" field.
+func (u *SubscriptionPauseUpsertOne) ClearResumedAt() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearResumedAt()
+	})
+}
+
+// SetOriginalPeriodStart sets the "original_period_start" field.
+func (u *SubscriptionPauseUpsertOne) SetOriginalPeriodStart(v time.Time) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetOriginalPeriodStart(v)
+	})
+}
+
+// UpdateOriginalPeriodStart sets the "original_period_start" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateOriginalPeriodStart() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateOriginalPeriodStart()
+	})
+}
+
+// SetOriginalPeriodEnd sets the "original_period_end" field.
+func (u *SubscriptionPauseUpsertOne) SetOriginalPeriodEnd(v time.Time) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetOriginalPeriodEnd(v)
+	})
+}
+
+// UpdateOriginalPeriodEnd sets the "original_period_end" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateOriginalPeriodEnd() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateOriginalPeriodEnd()
+	})
+}
+
+// SetReason sets the "reason" field.
+func (u *SubscriptionPauseUpsertOne) SetReason(v string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetReason(v)
+	})
+}
+
+// UpdateReason sets the "reason" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateReason() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateReason()
+	})
+}
+
+// ClearReason clears the value of the "reason" field.
+func (u *SubscriptionPauseUpsertOne) ClearReason() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionPauseUpsertOne) SetMetadata(v map[string]string) *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertOne) UpdateMetadata() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionPauseUpsertOne) ClearMetadata() *SubscriptionPauseUpsertOne {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *SubscriptionPauseUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SubscriptionPauseCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SubscriptionPauseUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *SubscriptionPauseUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: SubscriptionPauseUpsertOne.ID is not supported by MySQL driver. Use SubscriptionPauseUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *SubscriptionPauseUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // SubscriptionPauseCreateBulk is the builder for creating many SubscriptionPause entities in bulk.
 type SubscriptionPauseCreateBulk struct {
 	config
 	err      error
 	builders []*SubscriptionPauseCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the SubscriptionPause entities in the database.
@@ -588,6 +1234,7 @@ func (_c *SubscriptionPauseCreateBulk) Save(ctx context.Context) ([]*Subscriptio
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -634,6 +1281,398 @@ func (_c *SubscriptionPauseCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *SubscriptionPauseCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.SubscriptionPause.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SubscriptionPauseUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SubscriptionPauseCreateBulk) OnConflict(opts ...sql.ConflictOption) *SubscriptionPauseUpsertBulk {
+	_c.conflict = opts
+	return &SubscriptionPauseUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.SubscriptionPause.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SubscriptionPauseCreateBulk) OnConflictColumns(columns ...string) *SubscriptionPauseUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SubscriptionPauseUpsertBulk{
+		create: _c,
+	}
+}
+
+// SubscriptionPauseUpsertBulk is the builder for "upsert"-ing
+// a bulk of SubscriptionPause nodes.
+type SubscriptionPauseUpsertBulk struct {
+	create *SubscriptionPauseCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.SubscriptionPause.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(subscriptionpause.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SubscriptionPauseUpsertBulk) UpdateNewValues() *SubscriptionPauseUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(subscriptionpause.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(subscriptionpause.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(subscriptionpause.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(subscriptionpause.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(subscriptionpause.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionPause.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *SubscriptionPauseUpsertBulk) Ignore() *SubscriptionPauseUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SubscriptionPauseUpsertBulk) DoNothing() *SubscriptionPauseUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SubscriptionPauseCreateBulk.OnConflict
+// documentation for more info.
+func (u *SubscriptionPauseUpsertBulk) Update(set func(*SubscriptionPauseUpsert)) *SubscriptionPauseUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SubscriptionPauseUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionPauseUpsertBulk) SetStatus(v string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateStatus() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionPauseUpsertBulk) SetUpdatedAt(v time.Time) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateUpdatedAt() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionPauseUpsertBulk) SetUpdatedBy(v string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateUpdatedBy() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionPauseUpsertBulk) ClearUpdatedBy() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *SubscriptionPauseUpsertBulk) SetSubscriptionID(v string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateSubscriptionID() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// SetPauseStatus sets the "pause_status" field.
+func (u *SubscriptionPauseUpsertBulk) SetPauseStatus(v string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetPauseStatus(v)
+	})
+}
+
+// UpdatePauseStatus sets the "pause_status" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdatePauseStatus() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdatePauseStatus()
+	})
+}
+
+// SetPauseMode sets the "pause_mode" field.
+func (u *SubscriptionPauseUpsertBulk) SetPauseMode(v string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetPauseMode(v)
+	})
+}
+
+// UpdatePauseMode sets the "pause_mode" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdatePauseMode() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdatePauseMode()
+	})
+}
+
+// SetResumeMode sets the "resume_mode" field.
+func (u *SubscriptionPauseUpsertBulk) SetResumeMode(v string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetResumeMode(v)
+	})
+}
+
+// UpdateResumeMode sets the "resume_mode" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateResumeMode() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateResumeMode()
+	})
+}
+
+// ClearResumeMode clears the value of the "resume_mode" field.
+func (u *SubscriptionPauseUpsertBulk) ClearResumeMode() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearResumeMode()
+	})
+}
+
+// SetProrationBehavior sets the "proration_behavior" field.
+func (u *SubscriptionPauseUpsertBulk) SetProrationBehavior(v string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetProrationBehavior(v)
+	})
+}
+
+// UpdateProrationBehavior sets the "proration_behavior" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateProrationBehavior() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateProrationBehavior()
+	})
+}
+
+// SetProrationCreditApplied sets the "proration_credit_applied" field.
+func (u *SubscriptionPauseUpsertBulk) SetProrationCreditApplied(v bool) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetProrationCreditApplied(v)
+	})
+}
+
+// UpdateProrationCreditApplied sets the "proration_credit_applied" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateProrationCreditApplied() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateProrationCreditApplied()
+	})
+}
+
+// SetPauseStart sets the "pause_start" field.
+func (u *SubscriptionPauseUpsertBulk) SetPauseStart(v time.Time) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetPauseStart(v)
+	})
+}
+
+// UpdatePauseStart sets the "pause_start" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdatePauseStart() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdatePauseStart()
+	})
+}
+
+// SetPauseEnd sets the "pause_end" field.
+func (u *SubscriptionPauseUpsertBulk) SetPauseEnd(v time.Time) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetPauseEnd(v)
+	})
+}
+
+// UpdatePauseEnd sets the "pause_end" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdatePauseEnd() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdatePauseEnd()
+	})
+}
+
+// ClearPauseEnd clears the value of the "pause_end" field.
+func (u *SubscriptionPauseUpsertBulk) ClearPauseEnd() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearPauseEnd()
+	})
+}
+
+// SetResumedAt sets the "resumed_at" field.
+func (u *SubscriptionPauseUpsertBulk) SetResumedAt(v time.Time) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetResumedAt(v)
+	})
+}
+
+// UpdateResumedAt sets the "resumed_at" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateResumedAt() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateResumedAt()
+	})
+}
+
+// ClearResumedAt clears the value of the "resumed_at" field.
+func (u *SubscriptionPauseUpsertBulk) ClearResumedAt() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearResumedAt()
+	})
+}
+
+// SetOriginalPeriodStart sets the "original_period_start" field.
+func (u *SubscriptionPauseUpsertBulk) SetOriginalPeriodStart(v time.Time) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetOriginalPeriodStart(v)
+	})
+}
+
+// UpdateOriginalPeriodStart sets the "original_period_start" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateOriginalPeriodStart() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateOriginalPeriodStart()
+	})
+}
+
+// SetOriginalPeriodEnd sets the "original_period_end" field.
+func (u *SubscriptionPauseUpsertBulk) SetOriginalPeriodEnd(v time.Time) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetOriginalPeriodEnd(v)
+	})
+}
+
+// UpdateOriginalPeriodEnd sets the "original_period_end" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateOriginalPeriodEnd() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateOriginalPeriodEnd()
+	})
+}
+
+// SetReason sets the "reason" field.
+func (u *SubscriptionPauseUpsertBulk) SetReason(v string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetReason(v)
+	})
+}
+
+// UpdateReason sets the "reason" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateReason() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateReason()
+	})
+}
+
+// ClearReason clears the value of the "reason" field.
+func (u *SubscriptionPauseUpsertBulk) ClearReason() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionPauseUpsertBulk) SetMetadata(v map[string]string) *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionPauseUpsertBulk) UpdateMetadata() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionPauseUpsertBulk) ClearMetadata() *SubscriptionPauseUpsertBulk {
+	return u.Update(func(s *SubscriptionPauseUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *SubscriptionPauseUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the SubscriptionPauseCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SubscriptionPauseCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SubscriptionPauseUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

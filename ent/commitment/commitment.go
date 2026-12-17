@@ -32,6 +32,8 @@ const (
 	FieldSubscriptionID = "subscription_id"
 	// FieldCustomerID holds the string denoting the customer_id field in the database.
 	FieldCustomerID = "customer_id"
+	// FieldProductID holds the string denoting the product_id field in the database.
+	FieldProductID = "product_id"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
 	// FieldInvoiceLabel holds the string denoting the invoice_label field in the database.
@@ -98,6 +100,7 @@ var Columns = []string{
 	FieldEnvironmentID,
 	FieldSubscriptionID,
 	FieldCustomerID,
+	FieldProductID,
 	FieldName,
 	FieldInvoiceLabel,
 	FieldInvoiceDescription,
@@ -229,6 +232,11 @@ func BySubscriptionID(opts ...sql.OrderTermOption) OrderOption {
 // ByCustomerID orders the results by the customer_id field.
 func ByCustomerID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCustomerID, opts...).ToFunc()
+}
+
+// ByProductID orders the results by the product_id field.
+func ByProductID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProductID, opts...).ToFunc()
 }
 
 // ByName orders the results by the name field.
