@@ -1946,6 +1946,7 @@ func (s *PaymentServiceSuite) TestProcessPayment_AmountWithinInvoiceRemaining() 
 		{name: "offline beside an in-flight payment", method: types.PaymentMethodTypeOffline, amount: 40, other: types.PaymentStatusProcessing, otherAt: 70, wantErr: true},
 		{name: "offline beside a succeeded payment not yet applied", method: types.PaymentMethodTypeOffline, amount: 40, other: types.PaymentStatusSucceeded, otherAt: 70, wantErr: true},
 		{name: "offline that fits beside an in-flight payment", method: types.PaymentMethodTypeOffline, amount: 30, other: types.PaymentStatusProcessing, otherAt: 70},
+		{name: "offline that fits beside a succeeded payment not yet applied", method: types.PaymentMethodTypeOffline, amount: 30, other: types.PaymentStatusSucceeded, otherAt: 70},
 		{name: "offline beside a failed payment", method: types.PaymentMethodTypeOffline, amount: 100, other: types.PaymentStatusFailed, otherAt: 100},
 		{name: "offline for the exact remaining balance", method: types.PaymentMethodTypeOffline, amount: 100},
 	}

@@ -76,25 +76,18 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 		return err
 	}
 
-	// Find invoice references in payment lines
-	var qbInvoiceID string
-	var paymentAmount float64
-	for _, line := range qbPayment.Line {
-		for _, txn := range line.LinkedTxn {
-			if txn.TxnType == "Invoice" {
-				qbInvoiceID = txn.TxnId
-				paymentAmount = line.Amount // Get actual payment amount
-				break
-			}
-		}
-		if qbInvoiceID != "" {
-			break
-		}
-	}
-
+	qbInvoiceID := firstLinkedInvoiceID(qbPayment)
 	if qbInvoiceID == "" {
 		s.logger.Debug(ctx, "no invoice linked to QuickBooks payment, skipping",
 			"quickbooks_payment_id", qbPaymentID)
+		return nil
+	}
+
+	amount, ok := invoiceAllocation(qbPayment, qbInvoiceID)
+	if !ok {
+		s.logger.Info(ctx, "QuickBooks payment line covers several transactions, so the invoice's share is unknown; skipping",
+			"quickbooks_payment_id", qbPaymentID,
+			"quickbooks_invoice_id", qbInvoiceID)
 		return nil
 	}
 
@@ -119,15 +112,14 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 		"flexprice_invoice_id", flexpriceInvoiceID,
 		"quickbooks_invoice_id", qbInvoiceID,
 		"quickbooks_payment_id", qbPaymentID,
-		"payment_amount", paymentAmount)
+		"payment_amount", amount)
 
-	amount := decimal.NewFromFloat(paymentAmount)
 	applied := false
 	err = db.WithTx(ctx, func(txCtx context.Context) error {
 		if lockErr := db.LockWithWait(txCtx, postgres.LockRequest{Key: "quickbooks_payment:" + qbPayment.ID}); lockErr != nil {
 			return lockErr
 		}
-		created, createErr := s.createExternalPaymentRecord(txCtx, qbPayment, qbInvoiceID, invoiceMapping.ID, flexpriceInvoiceID, paymentService, invoiceService)
+		created, createErr := s.createExternalPaymentRecord(txCtx, qbPayment, qbInvoiceID, invoiceMapping.ID, flexpriceInvoiceID, amount, paymentService, invoiceService)
 		if createErr != nil || !created {
 			return createErr
 		}
@@ -163,7 +155,7 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 // createExternalPaymentRecord records the QuickBooks payment as succeeded.
 // It must run under the payment lock and returns true only when this call
 // moved an unfinished payment to succeeded.
-func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPayment *PaymentResponse, qbInvoiceID, entityMappingID, invoiceID string, paymentService interfaces.PaymentService, invoiceService interfaces.InvoiceService) (bool, error) {
+func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPayment *PaymentResponse, qbInvoiceID, entityMappingID, invoiceID string, amount decimal.Decimal, paymentService interfaces.PaymentService, invoiceService interfaces.InvoiceService) (bool, error) {
 	// Any row with this gateway ID was already processed.
 	filter := types.NewNoLimitPaymentFilter()
 	filter.GatewayPaymentID = &qbPayment.ID
@@ -174,14 +166,6 @@ func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPaym
 	if listResp != nil && len(listResp.Items) > 0 {
 		return false, nil
 	}
-
-	// Extract actual payment amount from payment lines
-	var paymentAmount float64
-	for _, line := range qbPayment.Line {
-		paymentAmount += line.Amount
-	}
-
-	amount := decimal.NewFromFloat(paymentAmount)
 
 	// Get invoice to get currency
 	invoiceResp, err := invoiceService.GetInvoice(ctx, invoiceID)
@@ -276,6 +260,41 @@ func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPaym
 		"amount", amount)
 
 	return true, nil
+}
+
+// firstLinkedInvoiceID returns the first QuickBooks invoice the payment is applied to.
+func firstLinkedInvoiceID(qbPayment *PaymentResponse) string {
+	for _, line := range qbPayment.Line {
+		for _, txn := range line.LinkedTxn {
+			if txn.TxnType == "Invoice" {
+				return txn.TxnId
+			}
+		}
+	}
+	return ""
+}
+
+// invoiceAllocation returns the amount the payment applies to one QuickBooks invoice: the sum of the lines linked to
+// it. Lines for other invoices, credit memos and any unapplied remainder are not part of it. ok is false when a line
+// links the invoice together with other transactions, because QuickBooks gives one amount for the whole line.
+func invoiceAllocation(qbPayment *PaymentResponse, qbInvoiceID string) (decimal.Decimal, bool) {
+	allocated := decimal.Zero
+	for _, line := range qbPayment.Line {
+		linksInvoice := false
+		for _, txn := range line.LinkedTxn {
+			if txn.TxnType == "Invoice" && txn.TxnId == qbInvoiceID {
+				linksInvoice = true
+			}
+		}
+		if !linksInvoice {
+			continue
+		}
+		if len(line.LinkedTxn) > 1 {
+			return decimal.Zero, false
+		}
+		allocated = allocated.Add(decimal.NewFromFloat(line.Amount))
+	}
+	return allocated, true
 }
 
 // reconcileInvoiceWithExternalPayment reconciles an invoice with an external QuickBooks payment
