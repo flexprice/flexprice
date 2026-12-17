@@ -3655,6 +3655,11 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{SystemEventsColumns[1], SystemEventsColumns[7]},
 			},
+			{
+				Name:    "idx_system_events_tenant_env_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{SystemEventsColumns[1], SystemEventsColumns[7], SystemEventsColumns[3]},
+			},
 		},
 	}
 	// TasksColumns holds the columns for the "tasks" table.
