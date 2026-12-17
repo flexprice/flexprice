@@ -474,6 +474,7 @@ func (s *addonChangeService) billedOnActivation(ctx context.Context, sub *subscr
 
 	filter := types.NewNoLimitInvoiceFilter()
 	filter.SubscriptionID = sub.ID
+	filter.InvoiceType = types.InvoiceTypeSubscription
 	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusFinalized}
 	openingInvoices, err := s.InvoiceRepo.Count(ctx, filter)
 	if err != nil {

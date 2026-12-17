@@ -951,6 +951,35 @@ func (s *SubscriptionServiceSuite) TestAddonChange_CheckoutDraftAttach_ProratesT
 	s.Len(s.oneOffInvoicesFor(sub.ID), 1)
 }
 
+func (s *SubscriptionServiceSuite) TestAddonChange_DraftWithOneOffInvoice_RaisesNoInvoice() {
+	ctx := s.GetContext()
+	sub := s.draftMonthlySubscription()
+	s.seedFixedPriceAddon("addon_draft_one_off", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
+
+	subscriptionID := sub.ID
+	oneOff := &invoice.Invoice{
+		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:     sub.CustomerID,
+		SubscriptionID: &subscriptionID,
+		InvoiceType:    types.InvoiceTypeOneOff,
+		InvoiceStatus:  types.InvoiceStatusFinalized,
+		Currency:       sub.Currency,
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, oneOff))
+
+	config, settled, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
+		Subscription: sub,
+		Adds:         []AddonAdd{s.addEntry("addon_draft_one_off", sub.CurrentPeriodStart)},
+	})
+	s.Require().NoError(err)
+
+	s.True(config.getQuote().NetAmount().IsZero(), "a one-off invoice is not the opening invoice, so activation still bills the addon")
+	s.Empty(settled.GetChanged())
+	s.Len(s.oneOffInvoicesFor(sub.ID), 1)
+}
+
 func (s *SubscriptionServiceSuite) TestAddonChange_DraftRemove_CreditsNothing() {
 	ctx := s.GetContext()
 	sub := s.draftMonthlySubscription()
