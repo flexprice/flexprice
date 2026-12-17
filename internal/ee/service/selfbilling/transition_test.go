@@ -751,6 +751,24 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Equal(t, active, stored.InternalStatus)
 	})
 
+	t.Run("foreign scope tenant with unchanged status is a no-op", func(t *testing.T) {
+		fc := newFakeClient()
+		s, d := newTestService(fc)
+		require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+			ID:             "t1",
+			Name:           "t1",
+			Status:         types.StatusPublished,
+			InternalStatus: active,
+			BillingScope:   "partner",
+		}))
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
+		require.NoError(t, err)
+		assert.Equal(t, active, got.InternalStatus)
+		assert.Empty(t, fc.activatedSubs)
+		assert.Empty(t, fc.cancelledSubs)
+	})
+
 	t.Run("foreign scope tenant rejects custom trial options", func(t *testing.T) {
 		s, d := newTestService(newFakeClient())
 		require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
