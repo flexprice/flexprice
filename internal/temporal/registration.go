@@ -83,6 +83,7 @@ type cronActivityBundle struct {
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
 	staleExportSweep             *cronActivities.StaleExportSweepActivities
+	arrReplay                    *cronActivities.ARRReplayActivities
 }
 
 // RegisterWorkflowsAndActivities registers all workflows and activities with the temporal service
@@ -394,6 +395,7 @@ func RegisterWorkflowsAndActivities(
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
 		staleExportSweep:             cronActivities.NewStaleExportSweepActivities(params.TaskRepo, params.ScheduledTaskRepo, params.Logger),
+		arrReplay:                    cronActivities.NewARRReplayActivities(arrService, params.Logger),
 	}
 
 	// Get all task queues and register workflows/activities for each
@@ -736,6 +738,7 @@ func buildWorkerConfig(
 			cronWorkflows.BillingInstalmentsDueWorkflow,
 			cronWorkflows.EmailDispatchWorkflow,
 			cronWorkflows.StaleExportSweepWorkflow,
+			cronWorkflows.ARRReplayCron,
 		)
 		activitiesList = append(activitiesList,
 			cron.creditGrant.ProcessScheduledCreditGrantApplicationsActivity,
@@ -767,6 +770,7 @@ func buildWorkerConfig(
 			cron.commitment.BillDueInstalmentsActivity,
 			cron.emailDispatch.DispatchEmailsActivity,
 			cron.staleExportSweep.SweepStaleExportRunsActivity,
+			cron.arrReplay.TriggerARRReplayActivity,
 		)
 
 	case types.TemporalTaskQueueBilling:

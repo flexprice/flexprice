@@ -10,6 +10,7 @@ import (
 	admindto "github.com/flexprice/flexprice/internal/api/dto/admin"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/settings"
+	"github.com/flexprice/flexprice/internal/ee/service"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
@@ -27,6 +28,7 @@ import (
 )
 
 type fakeARRService struct {
+	real    service.ARRService
 	calls   []string
 	forces  []bool
 	skipEnv map[string]bool
@@ -35,6 +37,12 @@ type fakeARRService struct {
 
 func (f *fakeARRService) ComputeSubscription(_ context.Context, _ string) error { return nil }
 func (f *fakeARRService) CalcVersion(_ context.Context) int { return 1 }
+func (f *fakeARRService) StartReplay(_ context.Context, _ time.Time) (string, bool, error) {
+	return "", false, nil
+}
+func (f *fakeARRService) ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
+	return f.real.ListEnabledEnvironments(ctx)
+}
 func (f *fakeARRService) ResolveEventTarget(_ context.Context, _ types.WebhookEventName, _ json.RawMessage) (string, types.ARRComputeScope, string, error) {
 	return "", "", "", nil
 }
@@ -77,7 +85,7 @@ func newARRAdminTestService(t *testing.T) (*arrService, *fakeARRService, *fakeTe
 	d.withEnvironment(t, settingsTenantID, "env_1")
 	d.withEnvironment(t, settingsTenantID, "env_2")
 
-	fakeARR := &fakeARRService{skipEnv: map[string]bool{}, errEnv: map[string]error{}}
+	fakeARR := &fakeARRService{real: service.NewARRService(d.params), skipEnv: map[string]bool{}, errEnv: map[string]error{}}
 	fakeClient := &fakeTemporalSDKClient{}
 	svc := &arrService{
 		ServiceParams: d.params,

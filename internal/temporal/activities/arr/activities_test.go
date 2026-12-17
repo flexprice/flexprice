@@ -39,6 +39,12 @@ func (s *stubARRService) CalcVersion(_ context.Context) int { return 1 }
 func (s *stubARRService) StartBackfill(_ context.Context, _ bool) (string, bool, error) {
 	return "", false, nil
 }
+func (s *stubARRService) StartReplay(_ context.Context, _ time.Time) (string, bool, error) {
+	return "", false, nil
+}
+func (s *stubARRService) ListEnabledEnvironments(_ context.Context) ([]types.TenantEnvironment, error) {
+	return nil, nil
+}
 func (s *stubARRService) RegisterHandler(_ *pubsubRouter.Router, _ *config.Configuration) {}
 func (s *stubARRService) ResolveEventTarget(ctx context.Context, eventName types.WebhookEventName, payload json.RawMessage) (string, types.ARRComputeScope, string, error) {
 	if s.resolveFn != nil {

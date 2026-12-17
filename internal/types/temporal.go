@@ -125,6 +125,7 @@ const (
 	TemporalRevenueRecognitionBackfillWorkflow             TemporalWorkflowType = "RevenueRecognitionBackfillWorkflow"
 	TemporalRevenueRecognitionWorkflow                     TemporalWorkflowType = "RevenueRecognitionWorkflow"
 	TemporalARRComputeWorkflow                             TemporalWorkflowType = "ARRCompute"
+	TemporalARRReplayCronWorkflow                          TemporalWorkflowType = "ARRReplayCron"
 )
 
 // temporalCronWorkflowTypes is the single list of schedule/worker cron workflows (keeps
@@ -145,6 +146,7 @@ var temporalCronWorkflowTypes = []TemporalWorkflowType{
 	TemporalMarketplaceUsageReportWorkflow,
 	TemporalRevenueRecognitionBackfillWorkflow,
 	TemporalRevenueRecognitionWorkflow,
+	TemporalARRReplayCronWorkflow,
 }
 
 var workflowTypesExcludedFromTrackingCore = []TemporalWorkflowType{
