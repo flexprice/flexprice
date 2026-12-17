@@ -11,6 +11,7 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	"github.com/samber/lo"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 )
@@ -99,43 +100,51 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 		return "", false, nil
 	}
 
-	filter := types.NewNoLimitWorkflowExecutionFilter()
+	filter := types.NewDefaultWorkflowExecutionFilter()
 	filter.WorkflowType = types.TemporalARRComputeWorkflow.String()
+	filter.WorkflowStatus = string(types.WorkflowExecutionStatusCompleted)
 	filter.Entity = "environment"
 	filter.EntityID = envID
-
-	execs, err := s.WorkflowExecutionRepo.ListAll(ctx, filter)
-	if err != nil {
-		return "", false, err
-	}
+	filter.Limit = lo.ToPtr(arrEnvironmentPageSize)
 
 	var (
 		latestReplayEnd time.Time
 		latestBackfill  time.Time
 	)
-	for _, exec := range execs {
-		if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
-			continue
+	for offset := 0; latestReplayEnd.IsZero(); offset += arrEnvironmentPageSize {
+		filter.Offset = lo.ToPtr(offset)
+		execs, err := s.WorkflowExecutionRepo.List(ctx, filter)
+		if err != nil {
+			return "", false, err
 		}
-		if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
-			var end time.Time
-			switch t := exec.Metadata["window_end"].(type) {
-			case time.Time:
-				end = t
-			case *time.Time:
-				if t != nil {
-					end = *t
+		for _, exec := range execs {
+			if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
+				continue
+			}
+			if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
+				var end time.Time
+				switch t := exec.Metadata["window_end"].(type) {
+				case time.Time:
+					end = t
+				case *time.Time:
+					if t != nil {
+						end = *t
+					}
+				case string:
+					end, _ = time.Parse(time.RFC3339Nano, t)
 				}
-			case string:
-				end, _ = time.Parse(time.RFC3339Nano, t)
+				if !end.IsZero() && end.After(latestReplayEnd) {
+					latestReplayEnd = end
+					break
+				}
+				continue
 			}
-			if !end.IsZero() && end.After(latestReplayEnd) {
-				latestReplayEnd = end
+			if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) && exec.StartTime.After(latestBackfill) {
+				latestBackfill = exec.StartTime
 			}
-			continue
 		}
-		if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) && exec.StartTime.After(latestBackfill) {
-			latestBackfill = exec.StartTime
+		if len(execs) < arrEnvironmentPageSize {
+			break
 		}
 	}
 

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sort"
 	"testing"
 	"time"
 
@@ -33,7 +34,39 @@ func (r *stubWorkflowExecutionRepo) GetMany(_ context.Context, _ []workflowexecu
 	return nil, nil
 }
 func (r *stubWorkflowExecutionRepo) List(ctx context.Context, filter *types.WorkflowExecutionFilter) ([]*workflowexecution.WorkflowExecution, error) {
-	return r.ListAll(ctx, filter)
+	rows, err := r.ListAll(ctx, filter)
+	if err != nil || filter == nil {
+		return rows, err
+	}
+	if filter.WorkflowStatus != "" {
+		var filtered []*workflowexecution.WorkflowExecution
+		for _, row := range rows {
+			if string(row.WorkflowStatus) == filter.WorkflowStatus {
+				filtered = append(filtered, row)
+			}
+		}
+		rows = filtered
+	}
+	if filter.QueryFilter != nil && filter.QueryFilter.Sort != nil && *filter.QueryFilter.Sort == "start_time" {
+		desc := filter.QueryFilter.Order != nil && *filter.QueryFilter.Order == "desc"
+		sort.Slice(rows, func(i, j int) bool {
+			if desc {
+				return rows[i].StartTime.After(rows[j].StartTime)
+			}
+			return rows[i].StartTime.Before(rows[j].StartTime)
+		})
+	}
+	if filter.QueryFilter != nil {
+		offset := filter.GetOffset()
+		if offset >= len(rows) {
+			return nil, nil
+		}
+		rows = rows[offset:]
+		if limit := filter.GetLimit(); limit > 0 && len(rows) > limit {
+			rows = rows[:limit]
+		}
+	}
+	return rows, nil
 }
 func (r *stubWorkflowExecutionRepo) Count(_ context.Context, _ *types.WorkflowExecutionFilter) (int, error) {
 	return len(r.rows), nil

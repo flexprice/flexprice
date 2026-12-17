@@ -36,7 +36,7 @@ type fakeARRService struct {
 }
 
 func (f *fakeARRService) ComputeSubscription(_ context.Context, _ string) error { return nil }
-func (f *fakeARRService) CalcVersion(_ context.Context) int { return 1 }
+func (f *fakeARRService) CalcVersion(_ context.Context) int                     { return 1 }
 func (f *fakeARRService) StartReplay(_ context.Context, _ time.Time) (string, bool, error) {
 	return "", false, nil
 }
