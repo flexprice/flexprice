@@ -30,6 +30,16 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 			Mark(ierr.ErrValidation)
 	}
 
+	enabled, err := NewSettingsService(s.ServiceParams).IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	if err != nil {
+		return "", false, err
+	}
+	if !enabled {
+		return "", false, ierr.NewError("ARR is disabled for this environment").
+			WithHint("Enable ARR before running a backfill").
+			Mark(ierr.ErrValidation)
+	}
+
 	version := s.CalcVersion(ctx)
 	workflowID := fmt.Sprintf("arr-backfill-%s-v%d", envID, version)
 
@@ -92,7 +102,7 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 		ARRCalcVersion: version,
 	}
 
-	_, err := temporalSvc.StartWorkflow(ctx, opts, types.TemporalARRComputeWorkflow, input)
+	_, err = temporalSvc.StartWorkflow(ctx, opts, types.TemporalARRComputeWorkflow, input)
 	if err != nil {
 		_, isAlreadyStarted := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err)
 		if isAlreadyStarted || ierr.IsAlreadyExists(err) {
