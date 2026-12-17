@@ -411,9 +411,11 @@ func (s *addonChangeService) quote(ctx context.Context, config *addonChangeConfi
 	config.quote = emptyProrationSummary(sub)
 	config.periodStart = sub.CurrentPeriodEnd
 
-	// A draft has not been billed yet: activation invoices every line item it holds then, so a
-	// change before activation owes no proration charge or credit of its own.
-	if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
+	billedOnActivation, err := s.billedOnActivation(ctx, sub)
+	if err != nil {
+		return err
+	}
+	if billedOnActivation {
 		return nil
 	}
 
@@ -460,6 +462,24 @@ func (s *addonChangeService) quote(ctx context.Context, config *addonChangeConfi
 
 	config.idemKey = s.idempotencyKey(config)
 	return nil
+}
+
+// billedOnActivation reports whether activation will bill every line item the subscription holds, so
+// a change before then owes no proration charge or credit of its own. A draft gated by checkout
+// already priced its opening invoice, and completing the checkout does not reprice it.
+func (s *addonChangeService) billedOnActivation(ctx context.Context, sub *subscription.Subscription) (bool, error) {
+	if sub.SubscriptionStatus != types.SubscriptionStatusDraft {
+		return false, nil
+	}
+
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.SubscriptionID = sub.ID
+	filter.InvoiceStatus = []types.InvoiceStatus{types.InvoiceStatusDraft, types.InvoiceStatusFinalized}
+	openingInvoices, err := s.InvoiceRepo.Count(ctx, filter)
+	if err != nil {
+		return false, err
+	}
+	return openingInvoices == 0, nil
 }
 
 func (s *addonChangeService) prorationGroups(ctx context.Context, config *addonChangeConfig) ([]prorationGroup, error) {

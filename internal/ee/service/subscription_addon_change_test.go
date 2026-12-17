@@ -921,6 +921,36 @@ func (s *SubscriptionServiceSuite) TestAddonChange_DraftAttach_RaisesNoInvoice()
 	s.Len(s.addonLineItemsFor(sub.ID, "addon_draft_attach"), 1, "the addon is still attached")
 }
 
+func (s *SubscriptionServiceSuite) TestAddonChange_CheckoutDraftAttach_ProratesTheAddon() {
+	ctx := s.GetContext()
+	sub := s.draftMonthlySubscription()
+	s.seedFixedPriceAddon("addon_checkout_draft", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
+
+	subscriptionID := sub.ID
+	opening := &invoice.Invoice{
+		ID:             types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:     sub.CustomerID,
+		SubscriptionID: &subscriptionID,
+		InvoiceType:    types.InvoiceTypeSubscription,
+		InvoiceStatus:  types.InvoiceStatusDraft,
+		SourceType:     types.InvoiceSourceTypeCheckout,
+		Currency:       sub.Currency,
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, opening))
+
+	config, settled, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
+		Subscription: sub,
+		Adds:         []AddonAdd{s.addEntry("addon_checkout_draft", sub.CurrentPeriodStart)},
+	})
+	s.Require().NoError(err)
+
+	s.True(config.getQuote().NetAmount().IsPositive(), "the checkout invoice was priced before the addon, so the addon is prorated")
+	s.NotEmpty(settled.GetChanged())
+	s.Len(s.oneOffInvoicesFor(sub.ID), 1)
+}
+
 func (s *SubscriptionServiceSuite) TestAddonChange_DraftRemove_CreditsNothing() {
 	ctx := s.GetContext()
 	sub := s.draftMonthlySubscription()
