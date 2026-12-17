@@ -58,6 +58,10 @@ type CreatePriceRequest struct {
 	// ParentPriceID is the id of the parent price for this price
 	ParentPriceID string `json:"-"`
 
+	// OverriddenPriceID and OverrideSource are set by the service on a subscription's override.
+	OverriddenPriceID string                    `json:"-"`
+	OverrideSource    types.PriceOverrideSource `json:"-"`
+
 	// GroupID is the id of the group to add the price to
 	GroupID string `json:"group_id,omitempty"`
 
@@ -543,6 +547,8 @@ func (r *CreatePriceRequest) ToPrice(ctx context.Context) (*priceDomain.Price, e
 		GroupID:            r.GroupID,
 		ProductID:          r.ProductID,
 	}
+	price.OverriddenPriceID = r.OverriddenPriceID
+	price.OverrideSource = r.OverrideSource
 
 	// Set type-specific fields
 	if r.PriceUnitType == types.PRICE_UNIT_TYPE_CUSTOM {
