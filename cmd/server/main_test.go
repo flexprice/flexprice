@@ -8,7 +8,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/alias"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
 	customersuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/customer"
 	invoicesuggestion "github.com/flexprice/flexprice/internal/ee/agents/services/suggestion/invoice"
@@ -71,7 +71,7 @@ func TestStartTemporalWorkerStopsAfterScheduleFailure(t *testing.T) {
 	temporalSvc := &startupRollbackTemporalService{}
 	temporalClient := failingScheduleTemporalClient{}
 	lc := fxtest.NewLifecycle(t)
-	startTemporalWorker(lc, logger.NewNoopLogger(), temporalClient, temporalSvc, service.ServiceParams{}, nil, nil, nil)
+	startTemporalWorker(lc, logger.NewNoopLogger(), temporalClient, temporalSvc, service.ServiceParams{}, nil, nil, nil, nil)
 
 	err := lc.Start(context.Background())
 	if !errors.Is(err, errEnsureSchedules) {
@@ -146,7 +146,7 @@ func TestContractIngestServiceProviders(t *testing.T) {
 			func() alias.Repository { return testutil.NewInMemoryAliasStore() },
 			contractsvc.NewContractService,
 			reducto.NewClient,
-			openrouter.NewClient,
+			providers.NewClient,
 			customersuggestion.NewCustomerSuggestionService,
 			provideContractExtractionService,
 			contractsvc.NewContractIngestService,
@@ -158,21 +158,21 @@ func TestContractIngestServiceProviders(t *testing.T) {
 	assert.NotNil(t, ingest)
 }
 
-func TestBankTransactionSuggestionServiceProviders(t *testing.T) {
-	var suggest banktransactionsvc.BankTransactionSuggestionService
+func TestBankTransactionServiceProviders(t *testing.T) {
+	var svc banktransactionsvc.BankTransactionService
 	app := fxtest.New(t,
 		fx.Supply(&config.Configuration{}, logger.NewNoopLogger(), service.ServiceParams{}),
 		fx.Provide(
 			func() interfaces.CustomerService { return nil },
 			func() alias.Repository { return testutil.NewInMemoryAliasStore() },
-			openrouter.NewClient,
+			providers.NewClient,
 			customersuggestion.NewCustomerSuggestionService,
 			invoicesuggestion.NewInvoiceSuggestionService,
-			banktransactionsvc.NewBankTransactionSuggestionService,
+			banktransactionsvc.NewBankTransactionService,
 		),
-		fx.Populate(&suggest),
+		fx.Populate(&svc),
 	)
 	app.RequireStart().RequireStop()
 
-	assert.NotNil(t, suggest)
+	assert.NotNil(t, svc)
 }

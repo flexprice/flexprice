@@ -16,19 +16,15 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Behavior contract for the event export path after the feature_usage → meter_usage
-// migration: EventExporter reads from meter_usage. meter_usage does NOT carry price,
-// subscription, or feature identifiers, so these columns are emitted empty:
-//   - SubscriptionID, SubLineItemID, PriceID, CustomerID, FeatureID, PeriodID
-//   - ProvisionalUsageCharges (was price.Amount * qty in the feature_usage export)
-// The CSV header row is preserved (schema-stable) so downstream consumers don't
-// see a shape change.
+// MeterUsageEventsExporter reads meter_usage, which has no price, subscription or feature IDs:
+// SubscriptionID, SubLineItemID, PriceID, CustomerID, FeatureID, PeriodID and
+// ProvisionalUsageCharges are emitted empty, and the CSV header stays unchanged.
 
-func newExporterWithMeterUsage(t *testing.T) (*EventExporter, *testutil.InMemoryMeterUsageStore) {
+func newExporterWithMeterUsage(t *testing.T) (*MeterUsageEventsExporter, *testutil.InMemoryMeterUsageStore) {
 	t.Helper()
 	muStore := testutil.NewInMemoryMeterUsageStore()
 	log := logger.NewNoopLogger()
-	return NewEventExporter(muStore, testutil.NewInMemoryPriceStore(), nil, nil, log), muStore
+	return NewMeterUsageEventsExporter(muStore, testutil.NewInMemoryPriceStore(), nil, nil, log), muStore
 }
 
 func exportRequest(tenantID, envID string, now time.Time) *dto.ExportRequest {
@@ -65,10 +61,10 @@ func seedMeterUsage(t *testing.T, ctx context.Context, store *testutil.InMemoryM
 	}
 }
 
-// TestEventExporter_PrepareData_MapsMeterUsageRow verifies a single meter_usage row
+// TestMeterUsageEventsExporter_PrepareData_MapsMeterUsageRow verifies a single meter_usage row
 // is converted to one CSV record with the correct field mapping, and that
 // feature_usage-only columns are emitted blank (behavior contract above).
-func TestEventExporter_PrepareData_MapsMeterUsageRow(t *testing.T) {
+func TestMeterUsageEventsExporter_PrepareData_MapsMeterUsageRow(t *testing.T) {
 	tenantID := "tenant-1"
 	envID := "env-1"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
@@ -113,11 +109,11 @@ func TestEventExporter_PrepareData_MapsMeterUsageRow(t *testing.T) {
 	}
 }
 
-// TestEventExporter_PrepareData_LeavesFeatureUsageOnlyColumnsBlank locks in the
+// TestMeterUsageEventsExporter_PrepareData_LeavesFeatureUsageOnlyColumnsBlank locks in the
 // behavior that price/subscription/feature/customer columns are emitted blank
 // under the meter_usage pipeline. If cost derivation is re-added later, this
 // test must be updated in the same PR.
-func TestEventExporter_PrepareData_LeavesFeatureUsageOnlyColumnsBlank(t *testing.T) {
+func TestMeterUsageEventsExporter_PrepareData_LeavesFeatureUsageOnlyColumnsBlank(t *testing.T) {
 	tenantID := "tenant-2"
 	envID := "env-2"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
@@ -153,11 +149,11 @@ func TestEventExporter_PrepareData_LeavesFeatureUsageOnlyColumnsBlank(t *testing
 	}
 }
 
-// TestEventExporter_CSVHeadersStable verifies the CSV schema is stable —
+// TestMeterUsageEventsExporter_CSVHeadersStable verifies the CSV schema is stable —
 // downstream consumers depend on the header row not changing across releases,
 // including the provisional_usage_charges column (kept in the schema even
 // though the value is currently blank).
-func TestEventExporter_CSVHeadersStable(t *testing.T) {
+func TestMeterUsageEventsExporter_CSVHeadersStable(t *testing.T) {
 	tenantID := "tenant-3"
 	envID := "env-3"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
@@ -186,10 +182,10 @@ func TestEventExporter_CSVHeadersStable(t *testing.T) {
 	}
 }
 
-// TestEventExporter_PrepareData_EmptyProducesHeaderOnly verifies that an empty
+// TestMeterUsageEventsExporter_PrepareData_EmptyProducesHeaderOnly verifies that an empty
 // data set still produces a header-only CSV with count=0 — downstream jobs
 // must not choke on the sentinel empty export.
-func TestEventExporter_PrepareData_EmptyProducesHeaderOnly(t *testing.T) {
+func TestMeterUsageEventsExporter_PrepareData_EmptyProducesHeaderOnly(t *testing.T) {
 	tenantID := "tenant-4"
 	envID := "env-4"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
@@ -209,10 +205,10 @@ func TestEventExporter_PrepareData_EmptyProducesHeaderOnly(t *testing.T) {
 	}
 }
 
-// TestEventExporter_PrepareData_BatchesAcrossPages verifies that PrepareData
+// TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages verifies that PrepareData
 // paginates via GetMeterUsageForExport (batchSize=500 in impl) — seeding
 // > batchSize rows produces the full row count in the output CSV.
-func TestEventExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
+func TestMeterUsageEventsExporter_PrepareData_BatchesAcrossPages(t *testing.T) {
 	tenantID := "tenant-5"
 	envID := "env-5"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
@@ -281,9 +277,9 @@ func (r *countOverrideMeterUsageRepo) GetMeterUsageForExport(ctx context.Context
 	return r.MeterUsageRepository.GetMeterUsageForExport(ctx, startTime, endTime, batchSize, offset)
 }
 
-// TestEventExporter_PrepareData_RejectsOverVolumeLimit verifies the cheap count
+// TestMeterUsageEventsExporter_PrepareData_RejectsOverVolumeLimit verifies the cheap count
 // gate fails closed before any paged meter_usage fetch.
-func TestEventExporter_PrepareData_RejectsOverVolumeLimit(t *testing.T) {
+func TestMeterUsageEventsExporter_PrepareData_RejectsOverVolumeLimit(t *testing.T) {
 	tenantID := "tenant-volume"
 	envID := "env-volume"
 	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), envID)
@@ -294,7 +290,7 @@ func TestEventExporter_PrepareData_RejectsOverVolumeLimit(t *testing.T) {
 		MeterUsageRepository: store,
 		count:                maxExportRows + 1,
 	}
-	exporter := NewEventExporter(repo, testutil.NewInMemoryPriceStore(), nil, nil, logger.NewNoopLogger())
+	exporter := NewMeterUsageEventsExporter(repo, testutil.NewInMemoryPriceStore(), nil, nil, logger.NewNoopLogger())
 
 	_, _, err := exporter.PrepareData(ctx, exportRequest(tenantID, envID, now))
 	if err == nil {
@@ -302,5 +298,56 @@ func TestEventExporter_PrepareData_RejectsOverVolumeLimit(t *testing.T) {
 	}
 	if repo.fetchCalls != 0 {
 		t.Fatalf("expected no paged fetches after volume rejection, got %d", repo.fetchCalls)
+	}
+}
+
+func TestEventsExporter_WriteData(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant-1"), "env-1")
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	store := testutil.NewInMemoryEventStore()
+	exporter := NewEventsExporter(store, logger.NewNoopLogger())
+	request := &dto.ExportRequest{TenantID: "tenant-1", EnvID: "env-1", StartTime: start, EndTime: end, EntityType: types.ScheduledTaskEntityTypeRawEvents}
+
+	var buf strings.Builder
+	count, err := exporter.WriteData(ctx, request, &buf)
+	if err != nil || count != 0 || !strings.HasPrefix(buf.String(), "id,tenant_id,environment_id,external_customer_id,customer_id,event_name,source,timestamp,ingested_at,properties") {
+		t.Fatalf("empty export: count=%d err=%v csv=%q", count, err, buf.String())
+	}
+
+	// 1201 events share one timestamp so paging must tie-break on id; one sits on each window edge.
+	seeded := make([]*events.Event, 0, 1203)
+	for i := 0; i < 1201; i++ {
+		seeded = append(seeded, &events.Event{ID: fmt.Sprintf("evt-%04d", i), TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Source: "sdk", ExternalCustomerID: "cust-1", CustomerID: "cus_1", Timestamp: start.Add(time.Minute + 125*time.Millisecond), IngestedAt: start.Add(time.Minute + 125*time.Millisecond), Properties: map[string]interface{}{"k": "v"}})
+	}
+	seeded = append(seeded,
+		&events.Event{ID: "evt-start", TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Timestamp: start},
+		&events.Event{ID: "evt-end", TenantID: "tenant-1", EnvironmentID: "env-1", EventName: "api_call", Timestamp: end},
+	)
+	if err := store.BulkInsertEvents(ctx, seeded); err != nil {
+		t.Fatalf("seed events: %v", err)
+	}
+
+	csvBytes, count, err := exporter.PrepareData(ctx, request)
+	if err != nil {
+		t.Fatalf("PrepareData: %v", err)
+	}
+	var records []*EventCSV
+	if err := gocsv.UnmarshalBytes(csvBytes, &records); err != nil {
+		t.Fatalf("unmarshal CSV: %v", err)
+	}
+	ids := make(map[string]*EventCSV, len(records))
+	for _, r := range records {
+		ids[r.ID] = r
+	}
+	if count != 1202 || len(records) != 1202 || len(ids) != 1202 {
+		t.Fatalf("want 1202 unique rows, got count=%d rows=%d unique=%d", count, len(records), len(ids))
+	}
+	if ids["evt-start"] == nil || ids["evt-end"] != nil {
+		t.Errorf("window must include start and exclude end")
+	}
+	got := ids["evt-0007"]
+	if got.CustomerID != "cus_1" || got.ExternalCustomerID != "cust-1" || got.Source != "sdk" || got.Properties != `{"k":"v"}` || got.Timestamp != "2026-12-01T00:01:00.125Z" || got.IngestedAt != "2026-12-01T00:01:00.125Z" {
+		t.Errorf("row mapping: %+v", got)
 	}
 }

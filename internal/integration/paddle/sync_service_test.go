@@ -1043,6 +1043,9 @@ func (m *mockSubscriptionService) PreviewPlanChange(ctx context.Context, subscri
 func (m *mockSubscriptionService) ExecutePlanChange(ctx context.Context, subscriptionID string, req apidto.SubscriptionChangeV2Request, effectiveAt time.Time) (*apidto.SubscriptionChangeV2Response, error) {
 	return nil, nil
 }
+func (m *mockSubscriptionService) ProcessPendingMarkupChanges(ctx context.Context, sub *subscription.Subscription, groupedChildren []*subscription.Subscription, boundary time.Time) error {
+	return nil
+}
 func (m *mockSubscriptionService) ExecuteScheduledPlanChangeV2(ctx context.Context, schedule *subscription.SubscriptionSchedule, config *subscription.PlanChangeV2Configuration, sub *subscription.Subscription) error {
 	return nil
 }
@@ -1081,6 +1084,8 @@ func (m *mockSubscriptionService) MarkSubscriptionIncomplete(ctx context.Context
 }
 func (m *mockSubscriptionService) HasMarketplaceMapping(ctx context.Context, subscriptionID string) (bool, error) {
 	return false, nil
+}
+func (m *mockSubscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Context, sub *subscription.Subscription) {
 }
 func (m *mockSubscriptionService) ProcessSubscriptionRenewalDueAlert(ctx context.Context, _ time.Time) error {
 	return nil

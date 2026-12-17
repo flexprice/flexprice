@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/customerdeletioncategory"
@@ -19,6 +21,7 @@ type CustomerDeletionCategoryCreate struct {
 	config
 	mutation *CustomerDeletionCategoryMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -296,6 +299,7 @@ func (_c *CustomerDeletionCategoryCreate) createSpec() (*CustomerDeletionCategor
 		_node = &CustomerDeletionCategory{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(customerdeletioncategory.Table, sqlgraph.NewFieldSpec(customerdeletioncategory.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -355,11 +359,445 @@ func (_c *CustomerDeletionCategoryCreate) createSpec() (*CustomerDeletionCategor
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CustomerDeletionCategory.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CustomerDeletionCategoryUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CustomerDeletionCategoryCreate) OnConflict(opts ...sql.ConflictOption) *CustomerDeletionCategoryUpsertOne {
+	_c.conflict = opts
+	return &CustomerDeletionCategoryUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CustomerDeletionCategory.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CustomerDeletionCategoryCreate) OnConflictColumns(columns ...string) *CustomerDeletionCategoryUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CustomerDeletionCategoryUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CustomerDeletionCategoryUpsertOne is the builder for "upsert"-ing
+	//  one CustomerDeletionCategory node.
+	CustomerDeletionCategoryUpsertOne struct {
+		create *CustomerDeletionCategoryCreate
+	}
+
+	// CustomerDeletionCategoryUpsert is the "OnConflict" setter.
+	CustomerDeletionCategoryUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CustomerDeletionCategoryUpsert) SetStatus(v string) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateStatus() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerDeletionCategoryUpsert) SetUpdatedAt(v time.Time) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateUpdatedAt() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerDeletionCategoryUpsert) SetUpdatedBy(v string) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateUpdatedBy() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerDeletionCategoryUpsert) ClearUpdatedBy() *CustomerDeletionCategoryUpsert {
+	u.SetNull(customerdeletioncategory.FieldUpdatedBy)
+	return u
+}
+
+// SetRequestID sets the "request_id" field.
+func (u *CustomerDeletionCategoryUpsert) SetRequestID(v string) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldRequestID, v)
+	return u
+}
+
+// UpdateRequestID sets the "request_id" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateRequestID() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldRequestID)
+	return u
+}
+
+// SetCategory sets the "category" field.
+func (u *CustomerDeletionCategoryUpsert) SetCategory(v types.CustomerDeletionCategoryType) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldCategory, v)
+	return u
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateCategory() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldCategory)
+	return u
+}
+
+// SetDisposition sets the "disposition" field.
+func (u *CustomerDeletionCategoryUpsert) SetDisposition(v types.CustomerDeletionDisposition) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldDisposition, v)
+	return u
+}
+
+// UpdateDisposition sets the "disposition" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateDisposition() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldDisposition)
+	return u
+}
+
+// SetLegalBasis sets the "legal_basis" field.
+func (u *CustomerDeletionCategoryUpsert) SetLegalBasis(v string) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldLegalBasis, v)
+	return u
+}
+
+// UpdateLegalBasis sets the "legal_basis" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateLegalBasis() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldLegalBasis)
+	return u
+}
+
+// ClearLegalBasis clears the value of the "legal_basis" field.
+func (u *CustomerDeletionCategoryUpsert) ClearLegalBasis() *CustomerDeletionCategoryUpsert {
+	u.SetNull(customerdeletioncategory.FieldLegalBasis)
+	return u
+}
+
+// SetVerifiedAt sets the "verified_at" field.
+func (u *CustomerDeletionCategoryUpsert) SetVerifiedAt(v time.Time) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldVerifiedAt, v)
+	return u
+}
+
+// UpdateVerifiedAt sets the "verified_at" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateVerifiedAt() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldVerifiedAt)
+	return u
+}
+
+// ClearVerifiedAt clears the value of the "verified_at" field.
+func (u *CustomerDeletionCategoryUpsert) ClearVerifiedAt() *CustomerDeletionCategoryUpsert {
+	u.SetNull(customerdeletioncategory.FieldVerifiedAt)
+	return u
+}
+
+// SetVerificationResult sets the "verification_result" field.
+func (u *CustomerDeletionCategoryUpsert) SetVerificationResult(v map[string]interface{}) *CustomerDeletionCategoryUpsert {
+	u.Set(customerdeletioncategory.FieldVerificationResult, v)
+	return u
+}
+
+// UpdateVerificationResult sets the "verification_result" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsert) UpdateVerificationResult() *CustomerDeletionCategoryUpsert {
+	u.SetExcluded(customerdeletioncategory.FieldVerificationResult)
+	return u
+}
+
+// ClearVerificationResult clears the value of the "verification_result" field.
+func (u *CustomerDeletionCategoryUpsert) ClearVerificationResult() *CustomerDeletionCategoryUpsert {
+	u.SetNull(customerdeletioncategory.FieldVerificationResult)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.CustomerDeletionCategory.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(customerdeletioncategory.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CustomerDeletionCategoryUpsertOne) UpdateNewValues() *CustomerDeletionCategoryUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(customerdeletioncategory.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(customerdeletioncategory.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(customerdeletioncategory.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(customerdeletioncategory.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(customerdeletioncategory.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CustomerDeletionCategory.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CustomerDeletionCategoryUpsertOne) Ignore() *CustomerDeletionCategoryUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CustomerDeletionCategoryUpsertOne) DoNothing() *CustomerDeletionCategoryUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CustomerDeletionCategoryCreate.OnConflict
+// documentation for more info.
+func (u *CustomerDeletionCategoryUpsertOne) Update(set func(*CustomerDeletionCategoryUpsert)) *CustomerDeletionCategoryUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CustomerDeletionCategoryUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetStatus(v string) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateStatus() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetUpdatedAt(v time.Time) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateUpdatedAt() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetUpdatedBy(v string) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateUpdatedBy() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerDeletionCategoryUpsertOne) ClearUpdatedBy() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetRequestID sets the "request_id" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetRequestID(v string) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetRequestID(v)
+	})
+}
+
+// UpdateRequestID sets the "request_id" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateRequestID() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateRequestID()
+	})
+}
+
+// SetCategory sets the "category" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetCategory(v types.CustomerDeletionCategoryType) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetCategory(v)
+	})
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateCategory() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateCategory()
+	})
+}
+
+// SetDisposition sets the "disposition" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetDisposition(v types.CustomerDeletionDisposition) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetDisposition(v)
+	})
+}
+
+// UpdateDisposition sets the "disposition" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateDisposition() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateDisposition()
+	})
+}
+
+// SetLegalBasis sets the "legal_basis" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetLegalBasis(v string) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetLegalBasis(v)
+	})
+}
+
+// UpdateLegalBasis sets the "legal_basis" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateLegalBasis() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateLegalBasis()
+	})
+}
+
+// ClearLegalBasis clears the value of the "legal_basis" field.
+func (u *CustomerDeletionCategoryUpsertOne) ClearLegalBasis() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.ClearLegalBasis()
+	})
+}
+
+// SetVerifiedAt sets the "verified_at" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetVerifiedAt(v time.Time) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetVerifiedAt(v)
+	})
+}
+
+// UpdateVerifiedAt sets the "verified_at" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateVerifiedAt() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateVerifiedAt()
+	})
+}
+
+// ClearVerifiedAt clears the value of the "verified_at" field.
+func (u *CustomerDeletionCategoryUpsertOne) ClearVerifiedAt() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.ClearVerifiedAt()
+	})
+}
+
+// SetVerificationResult sets the "verification_result" field.
+func (u *CustomerDeletionCategoryUpsertOne) SetVerificationResult(v map[string]interface{}) *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetVerificationResult(v)
+	})
+}
+
+// UpdateVerificationResult sets the "verification_result" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertOne) UpdateVerificationResult() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateVerificationResult()
+	})
+}
+
+// ClearVerificationResult clears the value of the "verification_result" field.
+func (u *CustomerDeletionCategoryUpsertOne) ClearVerificationResult() *CustomerDeletionCategoryUpsertOne {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.ClearVerificationResult()
+	})
+}
+
+// Exec executes the query.
+func (u *CustomerDeletionCategoryUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CustomerDeletionCategoryCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CustomerDeletionCategoryUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CustomerDeletionCategoryUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CustomerDeletionCategoryUpsertOne.ID is not supported by MySQL driver. Use CustomerDeletionCategoryUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CustomerDeletionCategoryUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CustomerDeletionCategoryCreateBulk is the builder for creating many CustomerDeletionCategory entities in bulk.
 type CustomerDeletionCategoryCreateBulk struct {
 	config
 	err      error
 	builders []*CustomerDeletionCategoryCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the CustomerDeletionCategory entities in the database.
@@ -389,6 +827,7 @@ func (_c *CustomerDeletionCategoryCreateBulk) Save(ctx context.Context) ([]*Cust
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -435,6 +874,286 @@ func (_c *CustomerDeletionCategoryCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CustomerDeletionCategoryCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CustomerDeletionCategory.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CustomerDeletionCategoryUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CustomerDeletionCategoryCreateBulk) OnConflict(opts ...sql.ConflictOption) *CustomerDeletionCategoryUpsertBulk {
+	_c.conflict = opts
+	return &CustomerDeletionCategoryUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CustomerDeletionCategory.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CustomerDeletionCategoryCreateBulk) OnConflictColumns(columns ...string) *CustomerDeletionCategoryUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CustomerDeletionCategoryUpsertBulk{
+		create: _c,
+	}
+}
+
+// CustomerDeletionCategoryUpsertBulk is the builder for "upsert"-ing
+// a bulk of CustomerDeletionCategory nodes.
+type CustomerDeletionCategoryUpsertBulk struct {
+	create *CustomerDeletionCategoryCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.CustomerDeletionCategory.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(customerdeletioncategory.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateNewValues() *CustomerDeletionCategoryUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(customerdeletioncategory.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(customerdeletioncategory.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(customerdeletioncategory.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(customerdeletioncategory.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(customerdeletioncategory.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CustomerDeletionCategory.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CustomerDeletionCategoryUpsertBulk) Ignore() *CustomerDeletionCategoryUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CustomerDeletionCategoryUpsertBulk) DoNothing() *CustomerDeletionCategoryUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CustomerDeletionCategoryCreateBulk.OnConflict
+// documentation for more info.
+func (u *CustomerDeletionCategoryUpsertBulk) Update(set func(*CustomerDeletionCategoryUpsert)) *CustomerDeletionCategoryUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CustomerDeletionCategoryUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetStatus(v string) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateStatus() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetUpdatedAt(v time.Time) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateUpdatedAt() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetUpdatedBy(v string) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateUpdatedBy() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerDeletionCategoryUpsertBulk) ClearUpdatedBy() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetRequestID sets the "request_id" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetRequestID(v string) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetRequestID(v)
+	})
+}
+
+// UpdateRequestID sets the "request_id" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateRequestID() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateRequestID()
+	})
+}
+
+// SetCategory sets the "category" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetCategory(v types.CustomerDeletionCategoryType) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetCategory(v)
+	})
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateCategory() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateCategory()
+	})
+}
+
+// SetDisposition sets the "disposition" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetDisposition(v types.CustomerDeletionDisposition) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetDisposition(v)
+	})
+}
+
+// UpdateDisposition sets the "disposition" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateDisposition() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateDisposition()
+	})
+}
+
+// SetLegalBasis sets the "legal_basis" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetLegalBasis(v string) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetLegalBasis(v)
+	})
+}
+
+// UpdateLegalBasis sets the "legal_basis" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateLegalBasis() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateLegalBasis()
+	})
+}
+
+// ClearLegalBasis clears the value of the "legal_basis" field.
+func (u *CustomerDeletionCategoryUpsertBulk) ClearLegalBasis() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.ClearLegalBasis()
+	})
+}
+
+// SetVerifiedAt sets the "verified_at" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetVerifiedAt(v time.Time) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetVerifiedAt(v)
+	})
+}
+
+// UpdateVerifiedAt sets the "verified_at" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateVerifiedAt() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateVerifiedAt()
+	})
+}
+
+// ClearVerifiedAt clears the value of the "verified_at" field.
+func (u *CustomerDeletionCategoryUpsertBulk) ClearVerifiedAt() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.ClearVerifiedAt()
+	})
+}
+
+// SetVerificationResult sets the "verification_result" field.
+func (u *CustomerDeletionCategoryUpsertBulk) SetVerificationResult(v map[string]interface{}) *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.SetVerificationResult(v)
+	})
+}
+
+// UpdateVerificationResult sets the "verification_result" field to the value that was provided on create.
+func (u *CustomerDeletionCategoryUpsertBulk) UpdateVerificationResult() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.UpdateVerificationResult()
+	})
+}
+
+// ClearVerificationResult clears the value of the "verification_result" field.
+func (u *CustomerDeletionCategoryUpsertBulk) ClearVerificationResult() *CustomerDeletionCategoryUpsertBulk {
+	return u.Update(func(s *CustomerDeletionCategoryUpsert) {
+		s.ClearVerificationResult()
+	})
+}
+
+// Exec executes the query.
+func (u *CustomerDeletionCategoryUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CustomerDeletionCategoryCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CustomerDeletionCategoryCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CustomerDeletionCategoryUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

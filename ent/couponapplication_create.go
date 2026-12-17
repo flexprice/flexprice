@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/coupon"
@@ -24,6 +26,7 @@ type CouponApplicationCreate struct {
 	config
 	mutation *CouponApplicationMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -438,6 +441,7 @@ func (_c *CouponApplicationCreate) createSpec() (*CouponApplication, *sqlgraph.C
 		_node = &CouponApplication{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(couponapplication.Table, sqlgraph.NewFieldSpec(couponapplication.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -597,11 +601,600 @@ func (_c *CouponApplicationCreate) createSpec() (*CouponApplication, *sqlgraph.C
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CouponApplication.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CouponApplicationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CouponApplicationCreate) OnConflict(opts ...sql.ConflictOption) *CouponApplicationUpsertOne {
+	_c.conflict = opts
+	return &CouponApplicationUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CouponApplication.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CouponApplicationCreate) OnConflictColumns(columns ...string) *CouponApplicationUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CouponApplicationUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CouponApplicationUpsertOne is the builder for "upsert"-ing
+	//  one CouponApplication node.
+	CouponApplicationUpsertOne struct {
+		create *CouponApplicationCreate
+	}
+
+	// CouponApplicationUpsert is the "OnConflict" setter.
+	CouponApplicationUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CouponApplicationUpsert) SetStatus(v string) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateStatus() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CouponApplicationUpsert) SetUpdatedAt(v time.Time) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateUpdatedAt() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CouponApplicationUpsert) SetUpdatedBy(v string) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateUpdatedBy() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CouponApplicationUpsert) ClearUpdatedBy() *CouponApplicationUpsert {
+	u.SetNull(couponapplication.FieldUpdatedBy)
+	return u
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (u *CouponApplicationUpsert) SetInvoiceLineItemID(v string) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldInvoiceLineItemID, v)
+	return u
+}
+
+// UpdateInvoiceLineItemID sets the "invoice_line_item_id" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateInvoiceLineItemID() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldInvoiceLineItemID)
+	return u
+}
+
+// ClearInvoiceLineItemID clears the value of the "invoice_line_item_id" field.
+func (u *CouponApplicationUpsert) ClearInvoiceLineItemID() *CouponApplicationUpsert {
+	u.SetNull(couponapplication.FieldInvoiceLineItemID)
+	return u
+}
+
+// SetOriginalPrice sets the "original_price" field.
+func (u *CouponApplicationUpsert) SetOriginalPrice(v decimal.Decimal) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldOriginalPrice, v)
+	return u
+}
+
+// UpdateOriginalPrice sets the "original_price" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateOriginalPrice() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldOriginalPrice)
+	return u
+}
+
+// SetFinalPrice sets the "final_price" field.
+func (u *CouponApplicationUpsert) SetFinalPrice(v decimal.Decimal) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldFinalPrice, v)
+	return u
+}
+
+// UpdateFinalPrice sets the "final_price" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateFinalPrice() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldFinalPrice)
+	return u
+}
+
+// SetDiscountedAmount sets the "discounted_amount" field.
+func (u *CouponApplicationUpsert) SetDiscountedAmount(v decimal.Decimal) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldDiscountedAmount, v)
+	return u
+}
+
+// UpdateDiscountedAmount sets the "discounted_amount" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateDiscountedAmount() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldDiscountedAmount)
+	return u
+}
+
+// SetDiscountType sets the "discount_type" field.
+func (u *CouponApplicationUpsert) SetDiscountType(v string) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldDiscountType, v)
+	return u
+}
+
+// UpdateDiscountType sets the "discount_type" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateDiscountType() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldDiscountType)
+	return u
+}
+
+// SetDiscountPercentage sets the "discount_percentage" field.
+func (u *CouponApplicationUpsert) SetDiscountPercentage(v decimal.Decimal) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldDiscountPercentage, v)
+	return u
+}
+
+// UpdateDiscountPercentage sets the "discount_percentage" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateDiscountPercentage() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldDiscountPercentage)
+	return u
+}
+
+// ClearDiscountPercentage clears the value of the "discount_percentage" field.
+func (u *CouponApplicationUpsert) ClearDiscountPercentage() *CouponApplicationUpsert {
+	u.SetNull(couponapplication.FieldDiscountPercentage)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *CouponApplicationUpsert) SetCurrency(v string) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateCurrency() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldCurrency)
+	return u
+}
+
+// ClearCurrency clears the value of the "currency" field.
+func (u *CouponApplicationUpsert) ClearCurrency() *CouponApplicationUpsert {
+	u.SetNull(couponapplication.FieldCurrency)
+	return u
+}
+
+// SetCouponSnapshot sets the "coupon_snapshot" field.
+func (u *CouponApplicationUpsert) SetCouponSnapshot(v map[string]interface{}) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldCouponSnapshot, v)
+	return u
+}
+
+// UpdateCouponSnapshot sets the "coupon_snapshot" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateCouponSnapshot() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldCouponSnapshot)
+	return u
+}
+
+// ClearCouponSnapshot clears the value of the "coupon_snapshot" field.
+func (u *CouponApplicationUpsert) ClearCouponSnapshot() *CouponApplicationUpsert {
+	u.SetNull(couponapplication.FieldCouponSnapshot)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CouponApplicationUpsert) SetMetadata(v map[string]string) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateMetadata() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CouponApplicationUpsert) ClearMetadata() *CouponApplicationUpsert {
+	u.SetNull(couponapplication.FieldMetadata)
+	return u
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *CouponApplicationUpsert) SetSubscriptionID(v string) *CouponApplicationUpsert {
+	u.Set(couponapplication.FieldSubscriptionID, v)
+	return u
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *CouponApplicationUpsert) UpdateSubscriptionID() *CouponApplicationUpsert {
+	u.SetExcluded(couponapplication.FieldSubscriptionID)
+	return u
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *CouponApplicationUpsert) ClearSubscriptionID() *CouponApplicationUpsert {
+	u.SetNull(couponapplication.FieldSubscriptionID)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.CouponApplication.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(couponapplication.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CouponApplicationUpsertOne) UpdateNewValues() *CouponApplicationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(couponapplication.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(couponapplication.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(couponapplication.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(couponapplication.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(couponapplication.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CouponID(); exists {
+			s.SetIgnore(couponapplication.FieldCouponID)
+		}
+		if _, exists := u.create.mutation.CouponAssociationID(); exists {
+			s.SetIgnore(couponapplication.FieldCouponAssociationID)
+		}
+		if _, exists := u.create.mutation.InvoiceID(); exists {
+			s.SetIgnore(couponapplication.FieldInvoiceID)
+		}
+		if _, exists := u.create.mutation.AppliedAt(); exists {
+			s.SetIgnore(couponapplication.FieldAppliedAt)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CouponApplication.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CouponApplicationUpsertOne) Ignore() *CouponApplicationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CouponApplicationUpsertOne) DoNothing() *CouponApplicationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CouponApplicationCreate.OnConflict
+// documentation for more info.
+func (u *CouponApplicationUpsertOne) Update(set func(*CouponApplicationUpsert)) *CouponApplicationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CouponApplicationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CouponApplicationUpsertOne) SetStatus(v string) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateStatus() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CouponApplicationUpsertOne) SetUpdatedAt(v time.Time) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateUpdatedAt() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CouponApplicationUpsertOne) SetUpdatedBy(v string) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateUpdatedBy() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CouponApplicationUpsertOne) ClearUpdatedBy() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (u *CouponApplicationUpsertOne) SetInvoiceLineItemID(v string) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetInvoiceLineItemID(v)
+	})
+}
+
+// UpdateInvoiceLineItemID sets the "invoice_line_item_id" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateInvoiceLineItemID() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateInvoiceLineItemID()
+	})
+}
+
+// ClearInvoiceLineItemID clears the value of the "invoice_line_item_id" field.
+func (u *CouponApplicationUpsertOne) ClearInvoiceLineItemID() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearInvoiceLineItemID()
+	})
+}
+
+// SetOriginalPrice sets the "original_price" field.
+func (u *CouponApplicationUpsertOne) SetOriginalPrice(v decimal.Decimal) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetOriginalPrice(v)
+	})
+}
+
+// UpdateOriginalPrice sets the "original_price" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateOriginalPrice() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateOriginalPrice()
+	})
+}
+
+// SetFinalPrice sets the "final_price" field.
+func (u *CouponApplicationUpsertOne) SetFinalPrice(v decimal.Decimal) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetFinalPrice(v)
+	})
+}
+
+// UpdateFinalPrice sets the "final_price" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateFinalPrice() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateFinalPrice()
+	})
+}
+
+// SetDiscountedAmount sets the "discounted_amount" field.
+func (u *CouponApplicationUpsertOne) SetDiscountedAmount(v decimal.Decimal) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetDiscountedAmount(v)
+	})
+}
+
+// UpdateDiscountedAmount sets the "discounted_amount" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateDiscountedAmount() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateDiscountedAmount()
+	})
+}
+
+// SetDiscountType sets the "discount_type" field.
+func (u *CouponApplicationUpsertOne) SetDiscountType(v string) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetDiscountType(v)
+	})
+}
+
+// UpdateDiscountType sets the "discount_type" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateDiscountType() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateDiscountType()
+	})
+}
+
+// SetDiscountPercentage sets the "discount_percentage" field.
+func (u *CouponApplicationUpsertOne) SetDiscountPercentage(v decimal.Decimal) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetDiscountPercentage(v)
+	})
+}
+
+// UpdateDiscountPercentage sets the "discount_percentage" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateDiscountPercentage() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateDiscountPercentage()
+	})
+}
+
+// ClearDiscountPercentage clears the value of the "discount_percentage" field.
+func (u *CouponApplicationUpsertOne) ClearDiscountPercentage() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearDiscountPercentage()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *CouponApplicationUpsertOne) SetCurrency(v string) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateCurrency() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// ClearCurrency clears the value of the "currency" field.
+func (u *CouponApplicationUpsertOne) ClearCurrency() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearCurrency()
+	})
+}
+
+// SetCouponSnapshot sets the "coupon_snapshot" field.
+func (u *CouponApplicationUpsertOne) SetCouponSnapshot(v map[string]interface{}) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetCouponSnapshot(v)
+	})
+}
+
+// UpdateCouponSnapshot sets the "coupon_snapshot" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateCouponSnapshot() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateCouponSnapshot()
+	})
+}
+
+// ClearCouponSnapshot clears the value of the "coupon_snapshot" field.
+func (u *CouponApplicationUpsertOne) ClearCouponSnapshot() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearCouponSnapshot()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CouponApplicationUpsertOne) SetMetadata(v map[string]string) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateMetadata() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CouponApplicationUpsertOne) ClearMetadata() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *CouponApplicationUpsertOne) SetSubscriptionID(v string) *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *CouponApplicationUpsertOne) UpdateSubscriptionID() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *CouponApplicationUpsertOne) ClearSubscriptionID() *CouponApplicationUpsertOne {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearSubscriptionID()
+	})
+}
+
+// Exec executes the query.
+func (u *CouponApplicationUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CouponApplicationCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CouponApplicationUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CouponApplicationUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CouponApplicationUpsertOne.ID is not supported by MySQL driver. Use CouponApplicationUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CouponApplicationUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CouponApplicationCreateBulk is the builder for creating many CouponApplication entities in bulk.
 type CouponApplicationCreateBulk struct {
 	config
 	err      error
 	builders []*CouponApplicationCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the CouponApplication entities in the database.
@@ -631,6 +1224,7 @@ func (_c *CouponApplicationCreateBulk) Save(ctx context.Context) ([]*CouponAppli
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -677,6 +1271,375 @@ func (_c *CouponApplicationCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CouponApplicationCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CouponApplication.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CouponApplicationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CouponApplicationCreateBulk) OnConflict(opts ...sql.ConflictOption) *CouponApplicationUpsertBulk {
+	_c.conflict = opts
+	return &CouponApplicationUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CouponApplication.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CouponApplicationCreateBulk) OnConflictColumns(columns ...string) *CouponApplicationUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CouponApplicationUpsertBulk{
+		create: _c,
+	}
+}
+
+// CouponApplicationUpsertBulk is the builder for "upsert"-ing
+// a bulk of CouponApplication nodes.
+type CouponApplicationUpsertBulk struct {
+	create *CouponApplicationCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.CouponApplication.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(couponapplication.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CouponApplicationUpsertBulk) UpdateNewValues() *CouponApplicationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(couponapplication.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(couponapplication.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(couponapplication.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(couponapplication.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(couponapplication.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CouponID(); exists {
+				s.SetIgnore(couponapplication.FieldCouponID)
+			}
+			if _, exists := b.mutation.CouponAssociationID(); exists {
+				s.SetIgnore(couponapplication.FieldCouponAssociationID)
+			}
+			if _, exists := b.mutation.InvoiceID(); exists {
+				s.SetIgnore(couponapplication.FieldInvoiceID)
+			}
+			if _, exists := b.mutation.AppliedAt(); exists {
+				s.SetIgnore(couponapplication.FieldAppliedAt)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CouponApplication.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CouponApplicationUpsertBulk) Ignore() *CouponApplicationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CouponApplicationUpsertBulk) DoNothing() *CouponApplicationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CouponApplicationCreateBulk.OnConflict
+// documentation for more info.
+func (u *CouponApplicationUpsertBulk) Update(set func(*CouponApplicationUpsert)) *CouponApplicationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CouponApplicationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CouponApplicationUpsertBulk) SetStatus(v string) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateStatus() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CouponApplicationUpsertBulk) SetUpdatedAt(v time.Time) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateUpdatedAt() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CouponApplicationUpsertBulk) SetUpdatedBy(v string) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateUpdatedBy() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CouponApplicationUpsertBulk) ClearUpdatedBy() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (u *CouponApplicationUpsertBulk) SetInvoiceLineItemID(v string) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetInvoiceLineItemID(v)
+	})
+}
+
+// UpdateInvoiceLineItemID sets the "invoice_line_item_id" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateInvoiceLineItemID() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateInvoiceLineItemID()
+	})
+}
+
+// ClearInvoiceLineItemID clears the value of the "invoice_line_item_id" field.
+func (u *CouponApplicationUpsertBulk) ClearInvoiceLineItemID() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearInvoiceLineItemID()
+	})
+}
+
+// SetOriginalPrice sets the "original_price" field.
+func (u *CouponApplicationUpsertBulk) SetOriginalPrice(v decimal.Decimal) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetOriginalPrice(v)
+	})
+}
+
+// UpdateOriginalPrice sets the "original_price" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateOriginalPrice() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateOriginalPrice()
+	})
+}
+
+// SetFinalPrice sets the "final_price" field.
+func (u *CouponApplicationUpsertBulk) SetFinalPrice(v decimal.Decimal) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetFinalPrice(v)
+	})
+}
+
+// UpdateFinalPrice sets the "final_price" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateFinalPrice() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateFinalPrice()
+	})
+}
+
+// SetDiscountedAmount sets the "discounted_amount" field.
+func (u *CouponApplicationUpsertBulk) SetDiscountedAmount(v decimal.Decimal) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetDiscountedAmount(v)
+	})
+}
+
+// UpdateDiscountedAmount sets the "discounted_amount" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateDiscountedAmount() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateDiscountedAmount()
+	})
+}
+
+// SetDiscountType sets the "discount_type" field.
+func (u *CouponApplicationUpsertBulk) SetDiscountType(v string) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetDiscountType(v)
+	})
+}
+
+// UpdateDiscountType sets the "discount_type" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateDiscountType() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateDiscountType()
+	})
+}
+
+// SetDiscountPercentage sets the "discount_percentage" field.
+func (u *CouponApplicationUpsertBulk) SetDiscountPercentage(v decimal.Decimal) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetDiscountPercentage(v)
+	})
+}
+
+// UpdateDiscountPercentage sets the "discount_percentage" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateDiscountPercentage() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateDiscountPercentage()
+	})
+}
+
+// ClearDiscountPercentage clears the value of the "discount_percentage" field.
+func (u *CouponApplicationUpsertBulk) ClearDiscountPercentage() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearDiscountPercentage()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *CouponApplicationUpsertBulk) SetCurrency(v string) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateCurrency() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// ClearCurrency clears the value of the "currency" field.
+func (u *CouponApplicationUpsertBulk) ClearCurrency() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearCurrency()
+	})
+}
+
+// SetCouponSnapshot sets the "coupon_snapshot" field.
+func (u *CouponApplicationUpsertBulk) SetCouponSnapshot(v map[string]interface{}) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetCouponSnapshot(v)
+	})
+}
+
+// UpdateCouponSnapshot sets the "coupon_snapshot" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateCouponSnapshot() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateCouponSnapshot()
+	})
+}
+
+// ClearCouponSnapshot clears the value of the "coupon_snapshot" field.
+func (u *CouponApplicationUpsertBulk) ClearCouponSnapshot() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearCouponSnapshot()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CouponApplicationUpsertBulk) SetMetadata(v map[string]string) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateMetadata() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CouponApplicationUpsertBulk) ClearMetadata() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *CouponApplicationUpsertBulk) SetSubscriptionID(v string) *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *CouponApplicationUpsertBulk) UpdateSubscriptionID() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// ClearSubscriptionID clears the value of the "subscription_id" field.
+func (u *CouponApplicationUpsertBulk) ClearSubscriptionID() *CouponApplicationUpsertBulk {
+	return u.Update(func(s *CouponApplicationUpsert) {
+		s.ClearSubscriptionID()
+	})
+}
+
+// Exec executes the query.
+func (u *CouponApplicationUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CouponApplicationCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CouponApplicationCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CouponApplicationUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

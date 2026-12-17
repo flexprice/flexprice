@@ -1,13 +1,14 @@
 // changedlines reads `file:line:col: message` diagnostics on stdin and keeps
 // codelint findings on lines added or edited since the merge base with -base
 // (every line of an untracked file counts), plus every loglint finding under
-// internal/, which is a whole-repo gate. It exits 1 when anything is kept.
+// internal/, which is a whole-repo gate. Only blocking findings exit 1.
 package main
 
 import (
 	"bufio"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,10 +22,6 @@ var (
 	// Only our analyzers' findings are filtered; anything else in diagnostic
 	// form is a compiler error and is always shown.
 	findingPattern = regexp.MustCompile(`^(?:warning: )?(?:LL|CL)\d{3}:`)
-	// loglint findings under internal/ pass the line filter: that tree must stay
-	// clean, the same scope `make lint-ci` has always vetted. cmd/ is judged on
-	// changed lines like codelint, so its pre-existing deprecations do not block.
-	wholeRepoPattern = regexp.MustCompile(`^LL\d{3}:`)
 	// codelint appends "(lines N-M)" to a finding about a span, such as a
 	// whole comment group; the finding is kept when any line of the span changed.
 	spanPattern       = regexp.MustCompile(`\(lines (\d+)-(\d+)\)$`)
@@ -68,9 +65,21 @@ func main() {
 	}
 
 	cwd, _ := os.Getwd()
+	kept, err := changed.filter(cwd, os.Stdin, os.Stdout)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "changedlines: reading diagnostics:", err)
+		os.Exit(2)
+	}
+	if kept > 0 {
+		fmt.Fprintf(os.Stderr, "%d finding(s): loglint on %s, codelint on lines changed since %s\n", kept, wholeRepoRoot, *base)
+		os.Exit(1)
+	}
+}
+
+func (c changes) filter(cwd string, input io.Reader, output io.Writer) (int, error) {
 	kept := 0
 	packageHeader := ""
-	scanner := bufio.NewScanner(os.Stdin)
+	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -86,22 +95,29 @@ func main() {
 			// A compiler error or tool failure, whatever line it names: never hide it,
 			// and keep the package header that says where it came from.
 			if packageHeader != "" {
-				fmt.Println(packageHeader)
+				fmt.Fprintln(output, packageHeader)
 				packageHeader = ""
 			}
-			fmt.Println(line)
+			fmt.Fprintln(output, line)
 			kept++
 			continue
 		}
-		if strings.HasPrefix(match[3], "warning:") {
+		if strings.HasPrefix(match[3], "warning: LL") {
 			// loglint's LL008 is advisory; lint-ci drops it too.
 			continue
 		}
 		path := relative(cwd, match[1])
-		if wholeRepoPattern.MatchString(match[3]) && strings.HasPrefix(path, wholeRepoRoot) {
-			fmt.Println(line)
-			kept++
-			continue
+		if strings.HasPrefix(match[3], "LL") {
+			// Loglint covers all of internal/ and changed lines in cmd/.
+			// Additional codelint packages must not expand its scope.
+			if strings.HasPrefix(path, wholeRepoRoot) {
+				fmt.Fprintln(output, line)
+				kept++
+				continue
+			}
+			if !strings.HasPrefix(path, "cmd/") {
+				continue
+			}
 		}
 		first, _ := strconv.Atoi(match[2])
 		last := first
@@ -109,19 +125,15 @@ func main() {
 			first, _ = strconv.Atoi(span[1])
 			last, _ = strconv.Atoi(span[2])
 		}
-		if changed.overlaps(relative(cwd, match[1]), first, last) {
-			fmt.Println(line)
+		if !c.overlaps(path, first, last) {
+			continue
+		}
+		fmt.Fprintln(output, line)
+		if !strings.HasPrefix(match[3], "warning: CL") {
 			kept++
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		fmt.Fprintln(os.Stderr, "changedlines: reading diagnostics:", err)
-		os.Exit(2)
-	}
-	if kept > 0 {
-		fmt.Fprintf(os.Stderr, "%d finding(s): loglint on %s, codelint on lines changed since %s\n", kept, wholeRepoRoot, *base)
-		os.Exit(1)
-	}
+	return kept, scanner.Err()
 }
 
 func changesSince(base string) (changes, error) {

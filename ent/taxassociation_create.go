@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/taxassociation"
@@ -19,6 +21,7 @@ type TaxAssociationCreate struct {
 	config
 	mutation *TaxAssociationMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -376,6 +379,7 @@ func (_c *TaxAssociationCreate) createSpec() (*TaxAssociation, *sqlgraph.CreateS
 		_node = &TaxAssociation{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(taxassociation.Table, sqlgraph.NewFieldSpec(taxassociation.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -451,11 +455,506 @@ func (_c *TaxAssociationCreate) createSpec() (*TaxAssociation, *sqlgraph.CreateS
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.TaxAssociation.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.TaxAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *TaxAssociationCreate) OnConflict(opts ...sql.ConflictOption) *TaxAssociationUpsertOne {
+	_c.conflict = opts
+	return &TaxAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.TaxAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *TaxAssociationCreate) OnConflictColumns(columns ...string) *TaxAssociationUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &TaxAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// TaxAssociationUpsertOne is the builder for "upsert"-ing
+	//  one TaxAssociation node.
+	TaxAssociationUpsertOne struct {
+		create *TaxAssociationCreate
+	}
+
+	// TaxAssociationUpsert is the "OnConflict" setter.
+	TaxAssociationUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *TaxAssociationUpsert) SetStatus(v string) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateStatus() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *TaxAssociationUpsert) SetUpdatedAt(v time.Time) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateUpdatedAt() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *TaxAssociationUpsert) SetUpdatedBy(v string) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateUpdatedBy() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *TaxAssociationUpsert) ClearUpdatedBy() *TaxAssociationUpsert {
+	u.SetNull(taxassociation.FieldUpdatedBy)
+	return u
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *TaxAssociationUpsert) SetEntityID(v string) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldEntityID, v)
+	return u
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateEntityID() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldEntityID)
+	return u
+}
+
+// SetPriority sets the "priority" field.
+func (u *TaxAssociationUpsert) SetPriority(v int) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldPriority, v)
+	return u
+}
+
+// UpdatePriority sets the "priority" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdatePriority() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldPriority)
+	return u
+}
+
+// AddPriority adds v to the "priority" field.
+func (u *TaxAssociationUpsert) AddPriority(v int) *TaxAssociationUpsert {
+	u.Add(taxassociation.FieldPriority, v)
+	return u
+}
+
+// SetAutoApply sets the "auto_apply" field.
+func (u *TaxAssociationUpsert) SetAutoApply(v bool) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldAutoApply, v)
+	return u
+}
+
+// UpdateAutoApply sets the "auto_apply" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateAutoApply() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldAutoApply)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *TaxAssociationUpsert) SetMetadata(v map[string]string) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateMetadata() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *TaxAssociationUpsert) ClearMetadata() *TaxAssociationUpsert {
+	u.SetNull(taxassociation.FieldMetadata)
+	return u
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *TaxAssociationUpsert) SetStartDate(v time.Time) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldStartDate, v)
+	return u
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateStartDate() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldStartDate)
+	return u
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *TaxAssociationUpsert) ClearStartDate() *TaxAssociationUpsert {
+	u.SetNull(taxassociation.FieldStartDate)
+	return u
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *TaxAssociationUpsert) SetEndDate(v time.Time) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldEndDate, v)
+	return u
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateEndDate() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldEndDate)
+	return u
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *TaxAssociationUpsert) ClearEndDate() *TaxAssociationUpsert {
+	u.SetNull(taxassociation.FieldEndDate)
+	return u
+}
+
+// SetTaxBehavior sets the "tax_behavior" field.
+func (u *TaxAssociationUpsert) SetTaxBehavior(v types.TaxBehavior) *TaxAssociationUpsert {
+	u.Set(taxassociation.FieldTaxBehavior, v)
+	return u
+}
+
+// UpdateTaxBehavior sets the "tax_behavior" field to the value that was provided on create.
+func (u *TaxAssociationUpsert) UpdateTaxBehavior() *TaxAssociationUpsert {
+	u.SetExcluded(taxassociation.FieldTaxBehavior)
+	return u
+}
+
+// ClearTaxBehavior clears the value of the "tax_behavior" field.
+func (u *TaxAssociationUpsert) ClearTaxBehavior() *TaxAssociationUpsert {
+	u.SetNull(taxassociation.FieldTaxBehavior)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.TaxAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(taxassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *TaxAssociationUpsertOne) UpdateNewValues() *TaxAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(taxassociation.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(taxassociation.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(taxassociation.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(taxassociation.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(taxassociation.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.TaxRateID(); exists {
+			s.SetIgnore(taxassociation.FieldTaxRateID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(taxassociation.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.Currency(); exists {
+			s.SetIgnore(taxassociation.FieldCurrency)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.TaxAssociation.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *TaxAssociationUpsertOne) Ignore() *TaxAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *TaxAssociationUpsertOne) DoNothing() *TaxAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the TaxAssociationCreate.OnConflict
+// documentation for more info.
+func (u *TaxAssociationUpsertOne) Update(set func(*TaxAssociationUpsert)) *TaxAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&TaxAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *TaxAssociationUpsertOne) SetStatus(v string) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateStatus() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *TaxAssociationUpsertOne) SetUpdatedAt(v time.Time) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateUpdatedAt() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *TaxAssociationUpsertOne) SetUpdatedBy(v string) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateUpdatedBy() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *TaxAssociationUpsertOne) ClearUpdatedBy() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *TaxAssociationUpsertOne) SetEntityID(v string) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateEntityID() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// SetPriority sets the "priority" field.
+func (u *TaxAssociationUpsertOne) SetPriority(v int) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetPriority(v)
+	})
+}
+
+// AddPriority adds v to the "priority" field.
+func (u *TaxAssociationUpsertOne) AddPriority(v int) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.AddPriority(v)
+	})
+}
+
+// UpdatePriority sets the "priority" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdatePriority() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdatePriority()
+	})
+}
+
+// SetAutoApply sets the "auto_apply" field.
+func (u *TaxAssociationUpsertOne) SetAutoApply(v bool) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetAutoApply(v)
+	})
+}
+
+// UpdateAutoApply sets the "auto_apply" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateAutoApply() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateAutoApply()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *TaxAssociationUpsertOne) SetMetadata(v map[string]string) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateMetadata() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *TaxAssociationUpsertOne) ClearMetadata() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *TaxAssociationUpsertOne) SetStartDate(v time.Time) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateStartDate() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *TaxAssociationUpsertOne) ClearStartDate() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *TaxAssociationUpsertOne) SetEndDate(v time.Time) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateEndDate() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *TaxAssociationUpsertOne) ClearEndDate() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetTaxBehavior sets the "tax_behavior" field.
+func (u *TaxAssociationUpsertOne) SetTaxBehavior(v types.TaxBehavior) *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetTaxBehavior(v)
+	})
+}
+
+// UpdateTaxBehavior sets the "tax_behavior" field to the value that was provided on create.
+func (u *TaxAssociationUpsertOne) UpdateTaxBehavior() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateTaxBehavior()
+	})
+}
+
+// ClearTaxBehavior clears the value of the "tax_behavior" field.
+func (u *TaxAssociationUpsertOne) ClearTaxBehavior() *TaxAssociationUpsertOne {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearTaxBehavior()
+	})
+}
+
+// Exec executes the query.
+func (u *TaxAssociationUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for TaxAssociationCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *TaxAssociationUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *TaxAssociationUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: TaxAssociationUpsertOne.ID is not supported by MySQL driver. Use TaxAssociationUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *TaxAssociationUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // TaxAssociationCreateBulk is the builder for creating many TaxAssociation entities in bulk.
 type TaxAssociationCreateBulk struct {
 	config
 	err      error
 	builders []*TaxAssociationCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the TaxAssociation entities in the database.
@@ -485,6 +984,7 @@ func (_c *TaxAssociationCreateBulk) Save(ctx context.Context) ([]*TaxAssociation
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -531,6 +1031,323 @@ func (_c *TaxAssociationCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *TaxAssociationCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.TaxAssociation.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.TaxAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *TaxAssociationCreateBulk) OnConflict(opts ...sql.ConflictOption) *TaxAssociationUpsertBulk {
+	_c.conflict = opts
+	return &TaxAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.TaxAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *TaxAssociationCreateBulk) OnConflictColumns(columns ...string) *TaxAssociationUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &TaxAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// TaxAssociationUpsertBulk is the builder for "upsert"-ing
+// a bulk of TaxAssociation nodes.
+type TaxAssociationUpsertBulk struct {
+	create *TaxAssociationCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.TaxAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(taxassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *TaxAssociationUpsertBulk) UpdateNewValues() *TaxAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(taxassociation.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(taxassociation.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(taxassociation.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(taxassociation.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(taxassociation.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.TaxRateID(); exists {
+				s.SetIgnore(taxassociation.FieldTaxRateID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(taxassociation.FieldEntityType)
+			}
+			if _, exists := b.mutation.Currency(); exists {
+				s.SetIgnore(taxassociation.FieldCurrency)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.TaxAssociation.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *TaxAssociationUpsertBulk) Ignore() *TaxAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *TaxAssociationUpsertBulk) DoNothing() *TaxAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the TaxAssociationCreateBulk.OnConflict
+// documentation for more info.
+func (u *TaxAssociationUpsertBulk) Update(set func(*TaxAssociationUpsert)) *TaxAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&TaxAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *TaxAssociationUpsertBulk) SetStatus(v string) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateStatus() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *TaxAssociationUpsertBulk) SetUpdatedAt(v time.Time) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateUpdatedAt() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *TaxAssociationUpsertBulk) SetUpdatedBy(v string) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateUpdatedBy() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *TaxAssociationUpsertBulk) ClearUpdatedBy() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *TaxAssociationUpsertBulk) SetEntityID(v string) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateEntityID() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// SetPriority sets the "priority" field.
+func (u *TaxAssociationUpsertBulk) SetPriority(v int) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetPriority(v)
+	})
+}
+
+// AddPriority adds v to the "priority" field.
+func (u *TaxAssociationUpsertBulk) AddPriority(v int) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.AddPriority(v)
+	})
+}
+
+// UpdatePriority sets the "priority" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdatePriority() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdatePriority()
+	})
+}
+
+// SetAutoApply sets the "auto_apply" field.
+func (u *TaxAssociationUpsertBulk) SetAutoApply(v bool) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetAutoApply(v)
+	})
+}
+
+// UpdateAutoApply sets the "auto_apply" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateAutoApply() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateAutoApply()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *TaxAssociationUpsertBulk) SetMetadata(v map[string]string) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateMetadata() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *TaxAssociationUpsertBulk) ClearMetadata() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *TaxAssociationUpsertBulk) SetStartDate(v time.Time) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateStartDate() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *TaxAssociationUpsertBulk) ClearStartDate() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *TaxAssociationUpsertBulk) SetEndDate(v time.Time) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateEndDate() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *TaxAssociationUpsertBulk) ClearEndDate() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetTaxBehavior sets the "tax_behavior" field.
+func (u *TaxAssociationUpsertBulk) SetTaxBehavior(v types.TaxBehavior) *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.SetTaxBehavior(v)
+	})
+}
+
+// UpdateTaxBehavior sets the "tax_behavior" field to the value that was provided on create.
+func (u *TaxAssociationUpsertBulk) UpdateTaxBehavior() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.UpdateTaxBehavior()
+	})
+}
+
+// ClearTaxBehavior clears the value of the "tax_behavior" field.
+func (u *TaxAssociationUpsertBulk) ClearTaxBehavior() *TaxAssociationUpsertBulk {
+	return u.Update(func(s *TaxAssociationUpsert) {
+		s.ClearTaxBehavior()
+	})
+}
+
+// Exec executes the query.
+func (u *TaxAssociationUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the TaxAssociationCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for TaxAssociationCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *TaxAssociationUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -1656,3 +1656,15 @@ func (r *invoiceRepository) GetInvoicePaymentStatus(ctx context.Context) (*types
 	SetSpanSuccess(span)
 	return &result, nil
 }
+
+// searchedInvoiceIDs selects the ids of this tenant and environment's published invoices whose number contains search.
+// Other tables filter by it as a subquery.
+func searchedInvoiceIDs(ctx context.Context, search string) *sql.Selector {
+	t := sql.Table(invoice.Table)
+	return sql.Select(t.C(invoice.FieldID)).From(t).Where(sql.And(
+		sql.EQ(t.C(invoice.FieldTenantID), types.GetTenantID(ctx)),
+		sql.EQ(t.C(invoice.FieldEnvironmentID), types.GetEnvironmentID(ctx)),
+		sql.EQ(t.C(invoice.FieldStatus), string(types.StatusPublished)),
+		sql.ContainsFold(t.C(invoice.FieldInvoiceNumber), search),
+	))
+}

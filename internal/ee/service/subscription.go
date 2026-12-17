@@ -349,6 +349,12 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		}
 	}
 
+	if sub.MarkupPercent != nil {
+		if err = s.applyMarkup(ctx, sub, lineItems, priceMap); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := s.validateLineItemCommitments(ctx, lineItems); err != nil {
 		return nil, err
 	}
@@ -1638,6 +1644,7 @@ func buildOverridePriceRequest(originalPrice *dto.PriceResponse, override dto.Ov
 		DisplayName:          originalPrice.DisplayName,      // Preserve original price display name
 		PriceUnitType:        originalPrice.PriceUnitType,    // Always copy from original (cannot be changed)
 		ProductID:            originalPrice.ProductID,
+		OverrideSource:       types.PriceOverrideSourceManual,
 		SkipEntityValidation: true,
 	}
 	if override.BucketSize == dto.BucketSizeNone {
@@ -2511,21 +2518,10 @@ func (s *subscriptionService) CancelSubscription(
 		}
 	}
 
-	// Gate on the resulting status, not the request's cancellation type: only an immediate
-	// cancellation sets Cancelled here. end_of_period and scheduled_date both set CancelAt but leave
-	// the subscription active until the cancellation schedule processor fires, so flushing now would
-	// report a final usage window for a subscription that has not ended yet.
-	if subscription.SubscriptionStatus == types.SubscriptionStatusCancelled && subscription.CancelAt != nil {
-		mapped, err := s.HasMarketplaceMapping(ctx, subscription.ID)
-		if err != nil {
-			s.Logger.Error(ctx, "failed to look up marketplace mappings for subscription flush",
-				"error", err,
-				"subscription_id", subscription.ID)
-		}
-		if mapped {
-			s.triggerMarketplaceSubscriptionFinalUsageFlushWorkflow(ctx, subscription.ID, *subscription.CancelAt)
-		}
-	}
+	// Gated on the resulting status, not the request's cancellation type: only an immediate
+	// cancellation sets Cancelled here. end_of_period and scheduled_date leave the subscription
+	// active, and their flush starts when the cancellation actually fires.
+	s.StartMarketplaceFlushOnCancellation(ctx, subscription)
 
 	// Step 11: Build response
 	response := &dto.CancelSubscriptionResponse{
@@ -3759,6 +3755,11 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 		return s.SubRepo.Update(ctx, sub)
 	}
 
+	// Apply at the first closed boundary, even when catching up several periods.
+	if err := s.ProcessPendingMarkupChanges(ctx, sub, groupedChildren, periods[0].end); err != nil {
+		return err
+	}
+
 	isSubscriptionCancelled := false
 	var cancelledGroupedChildren []*subscription.Subscription
 	// Use db's WithTx for atomic operations
@@ -3949,12 +3950,43 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 
 	if isSubscriptionCancelled {
 		s.PublishCancellationEvents(ctx, sub)
+		s.StartMarketplaceFlushOnCancellation(ctx, sub)
 		for _, child := range cancelledGroupedChildren {
 			NotifySubscriptionChanged(ctx, s.ServiceParams, child.ID)
 			s.PublishCancellationEvents(ctx, child)
 		}
 	}
 
+	return nil
+}
+
+// ProcessPendingMarkupChanges applies each subscription's own schedule before renewal.
+func (s *subscriptionService) ProcessPendingMarkupChanges(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	groupedChildren []*subscription.Subscription,
+	boundary time.Time,
+) error {
+	// A parent's cancellation cascades to its children, including their schedules.
+	if end := subscriptionEndDate(sub); end != nil && !end.After(boundary) {
+		groupedChildren = nil
+	}
+	subs := lo.KeyBy(groupedChildren, func(child *subscription.Subscription) string { return child.ID })
+	subs[sub.ID] = sub
+	schedules, err := s.SubScheduleRepo.List(types.WithForceWriter(ctx), &types.SubscriptionScheduleFilter{
+		SubscriptionIDs: lo.Keys(subs),
+		ScheduleType:    []types.SubscriptionScheduleChangeType{types.SubscriptionScheduleChangeTypeMarkupChange},
+		PendingOnly:     true,
+		ScheduledAtEnd:  &boundary,
+	})
+	if err != nil {
+		return err
+	}
+	for _, schedule := range schedules {
+		if err := s.processPendingMarkupChange(ctx, subs[schedule.SubscriptionID], boundary); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -8931,7 +8963,7 @@ func (s *subscriptionService) runPaddleSubscriptionSync(ctx context.Context, sub
 
 func (s *subscriptionService) HasMarketplaceMapping(ctx context.Context, subscriptionID string) (bool, error) {
 	mappings, err := s.EntityIntegrationMappingRepo.List(ctx, &types.EntityIntegrationMappingFilter{
-		QueryFilter: &types.QueryFilter{Limit: lo.ToPtr(1)},
+		QueryFilter: types.NewNoLimitPublishedQueryFilter(),
 		EntityID:    subscriptionID,
 		EntityType:  types.IntegrationEntityTypeSubscription,
 		ProviderTypes: []string{
@@ -8946,12 +8978,9 @@ func (s *subscriptionService) HasMarketplaceMapping(ctx context.Context, subscri
 	return len(mappings) > 0, nil
 }
 
-// triggerMarketplaceSubscriptionFinalUsageFlushWorkflow starts the cancellation flush, which reports
-// the subscription's outstanding marketplace usage and archives its mappings.
-//
-// cancelAt must be the marketplace's own cancellation instant, taken from the cancellation request,
-// not the time Flexprice processed it. The latter is always the later of the two, and reporting
-// against it would place the final usage after the cancellation the provider recorded.
+// triggerMarketplaceSubscriptionFinalUsageFlushWorkflow starts the cancellation flush. cancelAt must be
+// the marketplace's own cancellation instant, not the time Flexprice processed it: the later instant
+// would place the final usage after the cancellation the provider recorded.
 func (s *subscriptionService) triggerMarketplaceSubscriptionFinalUsageFlushWorkflow(ctx context.Context, subscriptionID string, cancelAt time.Time) {
 	temporalSvc := temporalservice.GetGlobalTemporalService()
 	if temporalSvc == nil {
@@ -9331,4 +9360,45 @@ func cancelsBy(sub *subscription.Subscription, at time.Time) bool {
 
 func endsBy(end *time.Time, at time.Time) bool {
 	return end != nil && !end.After(at)
+}
+
+// StartMarketplaceFlushOnCancellation starts the final usage flush for a cancelled, marketplace-linked
+// subscription, ending at CancelAt or else EndDate. Inside a transaction it starts only after commit:
+// a plan change cancels the old subscription in its own transaction, and a rollback must not report
+// final usage for a subscription that stays active.
+func (s *subscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Context, sub *subscription.Subscription) {
+	if sub.SubscriptionStatus != types.SubscriptionStatusCancelled {
+		return
+	}
+
+	endedAt := sub.CancelAt
+	if endedAt == nil {
+		endedAt = sub.EndDate
+	}
+	if endedAt == nil {
+		return
+	}
+
+	// The hook runs after the transaction has finished, so it must not read through it.
+	flushCtx := types.WithoutDBTransaction(ctx)
+	startFlush := func() {
+		mapped, err := s.HasMarketplaceMapping(flushCtx, sub.ID)
+		if err != nil {
+			s.Logger.Error(flushCtx, "failed to look up marketplace mappings for subscription flush",
+				"error", err,
+				"subscription_id", sub.ID)
+			return
+		}
+		if !mapped {
+			s.Logger.Info(flushCtx, "no published marketplace mapping, skipping marketplace subscription flush",
+				"subscription_id", sub.ID)
+			return
+		}
+
+		s.triggerMarketplaceSubscriptionFinalUsageFlushWorkflow(flushCtx, sub.ID, *endedAt)
+	}
+
+	if !types.RegisterPostCommit(ctx, startFlush) {
+		startFlush()
+	}
 }

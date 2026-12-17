@@ -18,7 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/dynamodb"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers"
 	"github.com/flexprice/flexprice/internal/ee/agents/providers/reducto"
 	"github.com/flexprice/flexprice/internal/ee/agents/services/extraction"
 	contractagent "github.com/flexprice/flexprice/internal/ee/agents/services/extraction/contract"
@@ -245,6 +245,7 @@ func main() {
 			repository.NewAnalyticsViewRepository,
 			repository.NewReportsRepository,
 			repository.NewRevenueFactRepository,
+			repository.NewARRFactRepository,
 			repository.NewSelfBillingClickHouseRepository,
 			repository.NewSelfBillingPostgresRepository,
 			repository.NewEventDeletionRequestRepository,
@@ -361,6 +362,7 @@ func main() {
 			provideBillingEntityScope,
 			service.NewHostedInvoiceTokenService,
 			service.NewHostedInvoiceService,
+			service.NewPublicAssetService,
 			service.NewEmailNotificationService,
 			service.NewCouponService,
 			service.NewCommitmentService,
@@ -369,11 +371,11 @@ func main() {
 			service.NewProductService,
 			contractsvc.NewContractService,
 			reducto.NewClient,
-			openrouter.NewClient,
+			providers.NewClient,
 			customersuggestion.NewCustomerSuggestionService,
 			provideContractExtractionService,
 			invoicesuggestion.NewInvoiceSuggestionService,
-			banktransactionsvc.NewBankTransactionSuggestionService,
+			banktransactionsvc.NewBankTransactionService,
 			contractsvc.NewContractIngestService,
 			pobsvc.NewPerformanceObligationService,
 			accountingperiodsvc.NewAccountingPeriodService,
@@ -459,6 +461,7 @@ func provideHandlers(
 	entitlementService service.EntitlementService,
 	paymentService service.PaymentService,
 	paymentProcessorService service.PaymentProcessorService,
+	bankTransactionService banktransactionsvc.BankTransactionService,
 	taskService service.TaskService,
 	secretService service.SecretService,
 	onboardingService service.OnboardingService,
@@ -506,6 +509,7 @@ func provideHandlers(
 	costsheetUsageTrackingService service.CostSheetUsageTrackingService,
 	customerPortalService service.CustomerPortalService,
 	hostedInvoiceService service.HostedInvoiceService,
+	publicAssetService service.PublicAssetService,
 	emailNotificationService service.EmailNotificationService,
 	dashboardService service.DashboardService,
 	workflowService service.WorkflowService,
@@ -546,6 +550,7 @@ func provideHandlers(
 		Reminders:                v1.NewReminderHandler(reminderService, logger),
 		Entitlement:              v1.NewEntitlementHandler(entitlementService, logger),
 		Payment:                  v1.NewPaymentHandler(paymentService, paymentProcessorService, logger),
+		BankTransaction:          v1.NewBankTransactionHandler(bankTransactionService),
 		Task:                     v1.NewTaskHandler(taskService, temporalService, logger),
 		Secret:                   v1.NewSecretHandler(secretService, logger),
 		Tax:                      v1.NewTaxHandler(taxService, logger),
@@ -585,6 +590,7 @@ func provideHandlers(
 		CustomerPortal:           v1.NewCustomerPortalHandler(customerPortalService, logger),
 		SelfBilling:              v1.NewSelfBillingHandler(selfBillingService),
 		HostedInvoice:            v1.NewHostedInvoiceHandler(hostedInvoiceService, logger),
+		PublicAsset:              v1.NewPublicAssetHandler(publicAssetService, logger),
 		EmailNotification:        v1.NewEmailNotificationHandler(emailNotificationService, logger),
 		Dashboard:                v1.NewDashboardHandler(dashboardService, logger),
 		Workflow:                 v1.NewWorkflowHandler(workflowService, logger),
@@ -739,6 +745,7 @@ func startServer(
 	params service.ServiceParams,
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
+	bankTransactions banktransactionsvc.BankTransactionService,
 ) {
 	mode := cfg.Deployment.Mode
 	if mode == "" {
@@ -755,7 +762,7 @@ func startServer(
 		// Register all handlers and start router once
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, true)
 		startRouter(lc, router, log)
-		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest)
+		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions)
 
 		// Registered last so fx's reverse-order stop drains HTTP before deps close.
 		startAPIServer(lc, r, cfg, log)
@@ -773,7 +780,7 @@ func startServer(
 		// consumed and delivered via Svix/native in the same process.
 		registerRouterHandlers(router, webhookService, integrationEventService, onboardingService, eventConsumptionSvc, costSheetUsageSvc, walletBalanceAlertSvc, usageRollupBenchmarkSvc, rawEventConsumptionSvc, meterUsageTrackingSvc, activityConsumer, emailNotificationService, cfg, false)
 		startRouter(lc, router, log)
-		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest)
+		startTemporalWorker(lc, log, temporalClient, temporalService, params, webhookService, chStore, contractIngest, bankTransactions)
 	case types.ModeConsumer:
 		if consumer == nil {
 			log.Fatal(context.Background(), "Kafka consumer required for consumer mode")
@@ -798,6 +805,7 @@ func startTemporalWorker(
 	webhookService *webhook.WebhookService,
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
+	bankTransactions banktransactionsvc.BankTransactionService,
 ) {
 	lc.Append(fx.Hook{
 		OnStart: func(ctx context.Context) (err error) {
@@ -825,7 +833,7 @@ func startTemporalWorker(
 			}()
 
 			// Register workflows and activities first (this creates the workers)
-			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore, contractIngest); err != nil {
+			if err := temporal.RegisterWorkflowsAndActivities(temporalService, params, webhookService, chStore, contractIngest, bankTransactions); err != nil {
 				return fmt.Errorf("failed to register workflows and activities: %w", err)
 			}
 

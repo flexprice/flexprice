@@ -38,6 +38,8 @@ type Commitment struct {
 	SubscriptionID string `json:"subscription_id,omitempty"`
 	// CustomerID holds the value of the "customer_id" field.
 	CustomerID string `json:"customer_id,omitempty"`
+	// ProductID holds the value of the "product_id" field.
+	ProductID *string `json:"product_id,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
 	// InvoiceLabel holds the value of the "invoice_label" field.
@@ -106,7 +108,7 @@ func (*Commitment) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case commitment.FieldPriority:
 			values[i] = new(sql.NullInt64)
-		case commitment.FieldID, commitment.FieldTenantID, commitment.FieldStatus, commitment.FieldCreatedBy, commitment.FieldUpdatedBy, commitment.FieldEnvironmentID, commitment.FieldSubscriptionID, commitment.FieldCustomerID, commitment.FieldName, commitment.FieldInvoiceLabel, commitment.FieldInvoiceDescription, commitment.FieldCurrency, commitment.FieldScopeEntityType, commitment.FieldScopeEntityID, commitment.FieldType, commitment.FieldCommittedPriceID, commitment.FieldOveragePriceID, commitment.FieldMeasurement, commitment.FieldTimezone, commitment.FieldCollectionMethod, commitment.FieldInstalmentInvoicing, commitment.FieldOnEarlyTermination, commitment.FieldCommitmentStatus, commitment.FieldIdempotencyKey:
+		case commitment.FieldID, commitment.FieldTenantID, commitment.FieldStatus, commitment.FieldCreatedBy, commitment.FieldUpdatedBy, commitment.FieldEnvironmentID, commitment.FieldSubscriptionID, commitment.FieldCustomerID, commitment.FieldProductID, commitment.FieldName, commitment.FieldInvoiceLabel, commitment.FieldInvoiceDescription, commitment.FieldCurrency, commitment.FieldScopeEntityType, commitment.FieldScopeEntityID, commitment.FieldType, commitment.FieldCommittedPriceID, commitment.FieldOveragePriceID, commitment.FieldMeasurement, commitment.FieldTimezone, commitment.FieldCollectionMethod, commitment.FieldInstalmentInvoicing, commitment.FieldOnEarlyTermination, commitment.FieldCommitmentStatus, commitment.FieldIdempotencyKey:
 			values[i] = new(sql.NullString)
 		case commitment.FieldCreatedAt, commitment.FieldUpdatedAt, commitment.FieldStartDate, commitment.FieldEndDate, commitment.FieldTerminatedAt:
 			values[i] = new(sql.NullTime)
@@ -186,6 +188,13 @@ func (_m *Commitment) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field customer_id", values[i])
 			} else if value.Valid {
 				_m.CustomerID = value.String
+			}
+		case commitment.FieldProductID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field product_id", values[i])
+			} else if value.Valid {
+				_m.ProductID = new(string)
+				*_m.ProductID = value.String
 			}
 		case commitment.FieldName:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -411,6 +420,11 @@ func (_m *Commitment) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("customer_id=")
 	builder.WriteString(_m.CustomerID)
+	builder.WriteString(", ")
+	if v := _m.ProductID; v != nil {
+		builder.WriteString("product_id=")
+		builder.WriteString(*v)
+	}
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)

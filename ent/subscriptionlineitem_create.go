@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/couponassociation"
@@ -22,6 +24,7 @@ type SubscriptionLineItemCreate struct {
 	config
 	mutation *SubscriptionLineItemMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -728,6 +731,7 @@ func (_c *SubscriptionLineItemCreate) createSpec() (*SubscriptionLineItem, *sqlg
 		_node = &SubscriptionLineItem{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(subscriptionlineitem.Table, sqlgraph.NewFieldSpec(subscriptionlineitem.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -920,11 +924,1168 @@ func (_c *SubscriptionLineItemCreate) createSpec() (*SubscriptionLineItem, *sqlg
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.SubscriptionLineItem.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SubscriptionLineItemUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SubscriptionLineItemCreate) OnConflict(opts ...sql.ConflictOption) *SubscriptionLineItemUpsertOne {
+	_c.conflict = opts
+	return &SubscriptionLineItemUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.SubscriptionLineItem.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SubscriptionLineItemCreate) OnConflictColumns(columns ...string) *SubscriptionLineItemUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SubscriptionLineItemUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// SubscriptionLineItemUpsertOne is the builder for "upsert"-ing
+	//  one SubscriptionLineItem node.
+	SubscriptionLineItemUpsertOne struct {
+		create *SubscriptionLineItemCreate
+	}
+
+	// SubscriptionLineItemUpsert is the "OnConflict" setter.
+	SubscriptionLineItemUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionLineItemUpsert) SetStatus(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateStatus() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionLineItemUpsert) SetUpdatedAt(v time.Time) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateUpdatedAt() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionLineItemUpsert) SetUpdatedBy(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateUpdatedBy() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionLineItemUpsert) ClearUpdatedBy() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldUpdatedBy)
+	return u
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *SubscriptionLineItemUpsert) SetEntityID(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldEntityID, v)
+	return u
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateEntityID() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldEntityID)
+	return u
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *SubscriptionLineItemUpsert) ClearEntityID() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldEntityID)
+	return u
+}
+
+// SetPlanDisplayName sets the "plan_display_name" field.
+func (u *SubscriptionLineItemUpsert) SetPlanDisplayName(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldPlanDisplayName, v)
+	return u
+}
+
+// UpdatePlanDisplayName sets the "plan_display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdatePlanDisplayName() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldPlanDisplayName)
+	return u
+}
+
+// ClearPlanDisplayName clears the value of the "plan_display_name" field.
+func (u *SubscriptionLineItemUpsert) ClearPlanDisplayName() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldPlanDisplayName)
+	return u
+}
+
+// SetPriceID sets the "price_id" field.
+func (u *SubscriptionLineItemUpsert) SetPriceID(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldPriceID, v)
+	return u
+}
+
+// UpdatePriceID sets the "price_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdatePriceID() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldPriceID)
+	return u
+}
+
+// SetPriceType sets the "price_type" field.
+func (u *SubscriptionLineItemUpsert) SetPriceType(v types.PriceType) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldPriceType, v)
+	return u
+}
+
+// UpdatePriceType sets the "price_type" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdatePriceType() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldPriceType)
+	return u
+}
+
+// ClearPriceType clears the value of the "price_type" field.
+func (u *SubscriptionLineItemUpsert) ClearPriceType() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldPriceType)
+	return u
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *SubscriptionLineItemUpsert) SetMeterID(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldMeterID, v)
+	return u
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateMeterID() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldMeterID)
+	return u
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *SubscriptionLineItemUpsert) ClearMeterID() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldMeterID)
+	return u
+}
+
+// SetMeterDisplayName sets the "meter_display_name" field.
+func (u *SubscriptionLineItemUpsert) SetMeterDisplayName(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldMeterDisplayName, v)
+	return u
+}
+
+// UpdateMeterDisplayName sets the "meter_display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateMeterDisplayName() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldMeterDisplayName)
+	return u
+}
+
+// ClearMeterDisplayName clears the value of the "meter_display_name" field.
+func (u *SubscriptionLineItemUpsert) ClearMeterDisplayName() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldMeterDisplayName)
+	return u
+}
+
+// SetPriceUnitID sets the "price_unit_id" field.
+func (u *SubscriptionLineItemUpsert) SetPriceUnitID(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldPriceUnitID, v)
+	return u
+}
+
+// UpdatePriceUnitID sets the "price_unit_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdatePriceUnitID() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldPriceUnitID)
+	return u
+}
+
+// ClearPriceUnitID clears the value of the "price_unit_id" field.
+func (u *SubscriptionLineItemUpsert) ClearPriceUnitID() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldPriceUnitID)
+	return u
+}
+
+// SetPriceUnit sets the "price_unit" field.
+func (u *SubscriptionLineItemUpsert) SetPriceUnit(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldPriceUnit, v)
+	return u
+}
+
+// UpdatePriceUnit sets the "price_unit" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdatePriceUnit() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldPriceUnit)
+	return u
+}
+
+// ClearPriceUnit clears the value of the "price_unit" field.
+func (u *SubscriptionLineItemUpsert) ClearPriceUnit() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldPriceUnit)
+	return u
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *SubscriptionLineItemUpsert) SetDisplayName(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldDisplayName, v)
+	return u
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateDisplayName() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldDisplayName)
+	return u
+}
+
+// ClearDisplayName clears the value of the "display_name" field.
+func (u *SubscriptionLineItemUpsert) ClearDisplayName() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldDisplayName)
+	return u
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *SubscriptionLineItemUpsert) SetQuantity(v decimal.Decimal) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldQuantity, v)
+	return u
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateQuantity() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldQuantity)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *SubscriptionLineItemUpsert) SetCurrency(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCurrency() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCurrency)
+	return u
+}
+
+// SetBillingPeriod sets the "billing_period" field.
+func (u *SubscriptionLineItemUpsert) SetBillingPeriod(v types.BillingPeriod) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldBillingPeriod, v)
+	return u
+}
+
+// UpdateBillingPeriod sets the "billing_period" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateBillingPeriod() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldBillingPeriod)
+	return u
+}
+
+// SetBillingPeriodCount sets the "billing_period_count" field.
+func (u *SubscriptionLineItemUpsert) SetBillingPeriodCount(v int) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldBillingPeriodCount, v)
+	return u
+}
+
+// UpdateBillingPeriodCount sets the "billing_period_count" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateBillingPeriodCount() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldBillingPeriodCount)
+	return u
+}
+
+// AddBillingPeriodCount adds v to the "billing_period_count" field.
+func (u *SubscriptionLineItemUpsert) AddBillingPeriodCount(v int) *SubscriptionLineItemUpsert {
+	u.Add(subscriptionlineitem.FieldBillingPeriodCount, v)
+	return u
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *SubscriptionLineItemUpsert) SetStartDate(v time.Time) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldStartDate, v)
+	return u
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateStartDate() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldStartDate)
+	return u
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *SubscriptionLineItemUpsert) ClearStartDate() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldStartDate)
+	return u
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *SubscriptionLineItemUpsert) SetEndDate(v time.Time) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldEndDate, v)
+	return u
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateEndDate() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldEndDate)
+	return u
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *SubscriptionLineItemUpsert) ClearEndDate() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldEndDate)
+	return u
+}
+
+// SetSuccessorLineItemID sets the "successor_line_item_id" field.
+func (u *SubscriptionLineItemUpsert) SetSuccessorLineItemID(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldSuccessorLineItemID, v)
+	return u
+}
+
+// UpdateSuccessorLineItemID sets the "successor_line_item_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateSuccessorLineItemID() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldSuccessorLineItemID)
+	return u
+}
+
+// ClearSuccessorLineItemID clears the value of the "successor_line_item_id" field.
+func (u *SubscriptionLineItemUpsert) ClearSuccessorLineItemID() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldSuccessorLineItemID)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionLineItemUpsert) SetMetadata(v map[string]string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateMetadata() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionLineItemUpsert) ClearMetadata() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldMetadata)
+	return u
+}
+
+// SetCommitmentAmount sets the "commitment_amount" field.
+func (u *SubscriptionLineItemUpsert) SetCommitmentAmount(v decimal.Decimal) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCommitmentAmount, v)
+	return u
+}
+
+// UpdateCommitmentAmount sets the "commitment_amount" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCommitmentAmount() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCommitmentAmount)
+	return u
+}
+
+// ClearCommitmentAmount clears the value of the "commitment_amount" field.
+func (u *SubscriptionLineItemUpsert) ClearCommitmentAmount() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldCommitmentAmount)
+	return u
+}
+
+// SetCommitmentQuantity sets the "commitment_quantity" field.
+func (u *SubscriptionLineItemUpsert) SetCommitmentQuantity(v decimal.Decimal) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCommitmentQuantity, v)
+	return u
+}
+
+// UpdateCommitmentQuantity sets the "commitment_quantity" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCommitmentQuantity() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCommitmentQuantity)
+	return u
+}
+
+// ClearCommitmentQuantity clears the value of the "commitment_quantity" field.
+func (u *SubscriptionLineItemUpsert) ClearCommitmentQuantity() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldCommitmentQuantity)
+	return u
+}
+
+// SetCommitmentType sets the "commitment_type" field.
+func (u *SubscriptionLineItemUpsert) SetCommitmentType(v string) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCommitmentType, v)
+	return u
+}
+
+// UpdateCommitmentType sets the "commitment_type" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCommitmentType() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCommitmentType)
+	return u
+}
+
+// ClearCommitmentType clears the value of the "commitment_type" field.
+func (u *SubscriptionLineItemUpsert) ClearCommitmentType() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldCommitmentType)
+	return u
+}
+
+// SetCommitmentOverageFactor sets the "commitment_overage_factor" field.
+func (u *SubscriptionLineItemUpsert) SetCommitmentOverageFactor(v decimal.Decimal) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCommitmentOverageFactor, v)
+	return u
+}
+
+// UpdateCommitmentOverageFactor sets the "commitment_overage_factor" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCommitmentOverageFactor() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCommitmentOverageFactor)
+	return u
+}
+
+// ClearCommitmentOverageFactor clears the value of the "commitment_overage_factor" field.
+func (u *SubscriptionLineItemUpsert) ClearCommitmentOverageFactor() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldCommitmentOverageFactor)
+	return u
+}
+
+// SetCommitmentTrueUpEnabled sets the "commitment_true_up_enabled" field.
+func (u *SubscriptionLineItemUpsert) SetCommitmentTrueUpEnabled(v bool) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCommitmentTrueUpEnabled, v)
+	return u
+}
+
+// UpdateCommitmentTrueUpEnabled sets the "commitment_true_up_enabled" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCommitmentTrueUpEnabled() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCommitmentTrueUpEnabled)
+	return u
+}
+
+// SetCommitmentWindowed sets the "commitment_windowed" field.
+func (u *SubscriptionLineItemUpsert) SetCommitmentWindowed(v bool) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCommitmentWindowed, v)
+	return u
+}
+
+// UpdateCommitmentWindowed sets the "commitment_windowed" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCommitmentWindowed() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCommitmentWindowed)
+	return u
+}
+
+// SetCommitmentDuration sets the "commitment_duration" field.
+func (u *SubscriptionLineItemUpsert) SetCommitmentDuration(v types.BillingPeriod) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCommitmentDuration, v)
+	return u
+}
+
+// UpdateCommitmentDuration sets the "commitment_duration" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCommitmentDuration() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCommitmentDuration)
+	return u
+}
+
+// ClearCommitmentDuration clears the value of the "commitment_duration" field.
+func (u *SubscriptionLineItemUpsert) ClearCommitmentDuration() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldCommitmentDuration)
+	return u
+}
+
+// SetCommitmentTimeBuckets sets the "commitment_time_buckets" field.
+func (u *SubscriptionLineItemUpsert) SetCommitmentTimeBuckets(v types.TimeOfDayBuckets) *SubscriptionLineItemUpsert {
+	u.Set(subscriptionlineitem.FieldCommitmentTimeBuckets, v)
+	return u
+}
+
+// UpdateCommitmentTimeBuckets sets the "commitment_time_buckets" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsert) UpdateCommitmentTimeBuckets() *SubscriptionLineItemUpsert {
+	u.SetExcluded(subscriptionlineitem.FieldCommitmentTimeBuckets)
+	return u
+}
+
+// ClearCommitmentTimeBuckets clears the value of the "commitment_time_buckets" field.
+func (u *SubscriptionLineItemUpsert) ClearCommitmentTimeBuckets() *SubscriptionLineItemUpsert {
+	u.SetNull(subscriptionlineitem.FieldCommitmentTimeBuckets)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionLineItem.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(subscriptionlineitem.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SubscriptionLineItemUpsertOne) UpdateNewValues() *SubscriptionLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.SubscriptionID(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldSubscriptionID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.InvoiceCadence(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldInvoiceCadence)
+		}
+		if _, exists := u.create.mutation.SubscriptionPhaseID(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldSubscriptionPhaseID)
+		}
+		if _, exists := u.create.mutation.AddonAssociationID(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldAddonAssociationID)
+		}
+		if _, exists := u.create.mutation.PredecessorLineItemID(); exists {
+			s.SetIgnore(subscriptionlineitem.FieldPredecessorLineItemID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionLineItem.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *SubscriptionLineItemUpsertOne) Ignore() *SubscriptionLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SubscriptionLineItemUpsertOne) DoNothing() *SubscriptionLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SubscriptionLineItemCreate.OnConflict
+// documentation for more info.
+func (u *SubscriptionLineItemUpsertOne) Update(set func(*SubscriptionLineItemUpsert)) *SubscriptionLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SubscriptionLineItemUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionLineItemUpsertOne) SetStatus(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateStatus() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionLineItemUpsertOne) SetUpdatedAt(v time.Time) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateUpdatedAt() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionLineItemUpsertOne) SetUpdatedBy(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateUpdatedBy() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionLineItemUpsertOne) ClearUpdatedBy() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *SubscriptionLineItemUpsertOne) SetEntityID(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateEntityID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *SubscriptionLineItemUpsertOne) ClearEntityID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearEntityID()
+	})
+}
+
+// SetPlanDisplayName sets the "plan_display_name" field.
+func (u *SubscriptionLineItemUpsertOne) SetPlanDisplayName(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPlanDisplayName(v)
+	})
+}
+
+// UpdatePlanDisplayName sets the "plan_display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdatePlanDisplayName() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePlanDisplayName()
+	})
+}
+
+// ClearPlanDisplayName clears the value of the "plan_display_name" field.
+func (u *SubscriptionLineItemUpsertOne) ClearPlanDisplayName() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearPlanDisplayName()
+	})
+}
+
+// SetPriceID sets the "price_id" field.
+func (u *SubscriptionLineItemUpsertOne) SetPriceID(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPriceID(v)
+	})
+}
+
+// UpdatePriceID sets the "price_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdatePriceID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePriceID()
+	})
+}
+
+// SetPriceType sets the "price_type" field.
+func (u *SubscriptionLineItemUpsertOne) SetPriceType(v types.PriceType) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPriceType(v)
+	})
+}
+
+// UpdatePriceType sets the "price_type" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdatePriceType() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePriceType()
+	})
+}
+
+// ClearPriceType clears the value of the "price_type" field.
+func (u *SubscriptionLineItemUpsertOne) ClearPriceType() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearPriceType()
+	})
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *SubscriptionLineItemUpsertOne) SetMeterID(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetMeterID(v)
+	})
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateMeterID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateMeterID()
+	})
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *SubscriptionLineItemUpsertOne) ClearMeterID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearMeterID()
+	})
+}
+
+// SetMeterDisplayName sets the "meter_display_name" field.
+func (u *SubscriptionLineItemUpsertOne) SetMeterDisplayName(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetMeterDisplayName(v)
+	})
+}
+
+// UpdateMeterDisplayName sets the "meter_display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateMeterDisplayName() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateMeterDisplayName()
+	})
+}
+
+// ClearMeterDisplayName clears the value of the "meter_display_name" field.
+func (u *SubscriptionLineItemUpsertOne) ClearMeterDisplayName() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearMeterDisplayName()
+	})
+}
+
+// SetPriceUnitID sets the "price_unit_id" field.
+func (u *SubscriptionLineItemUpsertOne) SetPriceUnitID(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPriceUnitID(v)
+	})
+}
+
+// UpdatePriceUnitID sets the "price_unit_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdatePriceUnitID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePriceUnitID()
+	})
+}
+
+// ClearPriceUnitID clears the value of the "price_unit_id" field.
+func (u *SubscriptionLineItemUpsertOne) ClearPriceUnitID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearPriceUnitID()
+	})
+}
+
+// SetPriceUnit sets the "price_unit" field.
+func (u *SubscriptionLineItemUpsertOne) SetPriceUnit(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPriceUnit(v)
+	})
+}
+
+// UpdatePriceUnit sets the "price_unit" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdatePriceUnit() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePriceUnit()
+	})
+}
+
+// ClearPriceUnit clears the value of the "price_unit" field.
+func (u *SubscriptionLineItemUpsertOne) ClearPriceUnit() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearPriceUnit()
+	})
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *SubscriptionLineItemUpsertOne) SetDisplayName(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetDisplayName(v)
+	})
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateDisplayName() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateDisplayName()
+	})
+}
+
+// ClearDisplayName clears the value of the "display_name" field.
+func (u *SubscriptionLineItemUpsertOne) ClearDisplayName() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearDisplayName()
+	})
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *SubscriptionLineItemUpsertOne) SetQuantity(v decimal.Decimal) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetQuantity(v)
+	})
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateQuantity() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateQuantity()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *SubscriptionLineItemUpsertOne) SetCurrency(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCurrency() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetBillingPeriod sets the "billing_period" field.
+func (u *SubscriptionLineItemUpsertOne) SetBillingPeriod(v types.BillingPeriod) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetBillingPeriod(v)
+	})
+}
+
+// UpdateBillingPeriod sets the "billing_period" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateBillingPeriod() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateBillingPeriod()
+	})
+}
+
+// SetBillingPeriodCount sets the "billing_period_count" field.
+func (u *SubscriptionLineItemUpsertOne) SetBillingPeriodCount(v int) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetBillingPeriodCount(v)
+	})
+}
+
+// AddBillingPeriodCount adds v to the "billing_period_count" field.
+func (u *SubscriptionLineItemUpsertOne) AddBillingPeriodCount(v int) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.AddBillingPeriodCount(v)
+	})
+}
+
+// UpdateBillingPeriodCount sets the "billing_period_count" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateBillingPeriodCount() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateBillingPeriodCount()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *SubscriptionLineItemUpsertOne) SetStartDate(v time.Time) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateStartDate() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *SubscriptionLineItemUpsertOne) ClearStartDate() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *SubscriptionLineItemUpsertOne) SetEndDate(v time.Time) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateEndDate() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *SubscriptionLineItemUpsertOne) ClearEndDate() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetSuccessorLineItemID sets the "successor_line_item_id" field.
+func (u *SubscriptionLineItemUpsertOne) SetSuccessorLineItemID(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetSuccessorLineItemID(v)
+	})
+}
+
+// UpdateSuccessorLineItemID sets the "successor_line_item_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateSuccessorLineItemID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateSuccessorLineItemID()
+	})
+}
+
+// ClearSuccessorLineItemID clears the value of the "successor_line_item_id" field.
+func (u *SubscriptionLineItemUpsertOne) ClearSuccessorLineItemID() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearSuccessorLineItemID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionLineItemUpsertOne) SetMetadata(v map[string]string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateMetadata() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionLineItemUpsertOne) ClearMetadata() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetCommitmentAmount sets the "commitment_amount" field.
+func (u *SubscriptionLineItemUpsertOne) SetCommitmentAmount(v decimal.Decimal) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentAmount(v)
+	})
+}
+
+// UpdateCommitmentAmount sets the "commitment_amount" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCommitmentAmount() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentAmount()
+	})
+}
+
+// ClearCommitmentAmount clears the value of the "commitment_amount" field.
+func (u *SubscriptionLineItemUpsertOne) ClearCommitmentAmount() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentAmount()
+	})
+}
+
+// SetCommitmentQuantity sets the "commitment_quantity" field.
+func (u *SubscriptionLineItemUpsertOne) SetCommitmentQuantity(v decimal.Decimal) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentQuantity(v)
+	})
+}
+
+// UpdateCommitmentQuantity sets the "commitment_quantity" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCommitmentQuantity() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentQuantity()
+	})
+}
+
+// ClearCommitmentQuantity clears the value of the "commitment_quantity" field.
+func (u *SubscriptionLineItemUpsertOne) ClearCommitmentQuantity() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentQuantity()
+	})
+}
+
+// SetCommitmentType sets the "commitment_type" field.
+func (u *SubscriptionLineItemUpsertOne) SetCommitmentType(v string) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentType(v)
+	})
+}
+
+// UpdateCommitmentType sets the "commitment_type" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCommitmentType() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentType()
+	})
+}
+
+// ClearCommitmentType clears the value of the "commitment_type" field.
+func (u *SubscriptionLineItemUpsertOne) ClearCommitmentType() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentType()
+	})
+}
+
+// SetCommitmentOverageFactor sets the "commitment_overage_factor" field.
+func (u *SubscriptionLineItemUpsertOne) SetCommitmentOverageFactor(v decimal.Decimal) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentOverageFactor(v)
+	})
+}
+
+// UpdateCommitmentOverageFactor sets the "commitment_overage_factor" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCommitmentOverageFactor() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentOverageFactor()
+	})
+}
+
+// ClearCommitmentOverageFactor clears the value of the "commitment_overage_factor" field.
+func (u *SubscriptionLineItemUpsertOne) ClearCommitmentOverageFactor() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentOverageFactor()
+	})
+}
+
+// SetCommitmentTrueUpEnabled sets the "commitment_true_up_enabled" field.
+func (u *SubscriptionLineItemUpsertOne) SetCommitmentTrueUpEnabled(v bool) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentTrueUpEnabled(v)
+	})
+}
+
+// UpdateCommitmentTrueUpEnabled sets the "commitment_true_up_enabled" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCommitmentTrueUpEnabled() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentTrueUpEnabled()
+	})
+}
+
+// SetCommitmentWindowed sets the "commitment_windowed" field.
+func (u *SubscriptionLineItemUpsertOne) SetCommitmentWindowed(v bool) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentWindowed(v)
+	})
+}
+
+// UpdateCommitmentWindowed sets the "commitment_windowed" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCommitmentWindowed() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentWindowed()
+	})
+}
+
+// SetCommitmentDuration sets the "commitment_duration" field.
+func (u *SubscriptionLineItemUpsertOne) SetCommitmentDuration(v types.BillingPeriod) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentDuration(v)
+	})
+}
+
+// UpdateCommitmentDuration sets the "commitment_duration" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCommitmentDuration() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentDuration()
+	})
+}
+
+// ClearCommitmentDuration clears the value of the "commitment_duration" field.
+func (u *SubscriptionLineItemUpsertOne) ClearCommitmentDuration() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentDuration()
+	})
+}
+
+// SetCommitmentTimeBuckets sets the "commitment_time_buckets" field.
+func (u *SubscriptionLineItemUpsertOne) SetCommitmentTimeBuckets(v types.TimeOfDayBuckets) *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentTimeBuckets(v)
+	})
+}
+
+// UpdateCommitmentTimeBuckets sets the "commitment_time_buckets" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertOne) UpdateCommitmentTimeBuckets() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentTimeBuckets()
+	})
+}
+
+// ClearCommitmentTimeBuckets clears the value of the "commitment_time_buckets" field.
+func (u *SubscriptionLineItemUpsertOne) ClearCommitmentTimeBuckets() *SubscriptionLineItemUpsertOne {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentTimeBuckets()
+	})
+}
+
+// Exec executes the query.
+func (u *SubscriptionLineItemUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SubscriptionLineItemCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SubscriptionLineItemUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *SubscriptionLineItemUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: SubscriptionLineItemUpsertOne.ID is not supported by MySQL driver. Use SubscriptionLineItemUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *SubscriptionLineItemUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // SubscriptionLineItemCreateBulk is the builder for creating many SubscriptionLineItem entities in bulk.
 type SubscriptionLineItemCreateBulk struct {
 	config
 	err      error
 	builders []*SubscriptionLineItemCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the SubscriptionLineItem entities in the database.
@@ -954,6 +2115,7 @@ func (_c *SubscriptionLineItemCreateBulk) Save(ctx context.Context) ([]*Subscrip
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -1000,6 +2162,685 @@ func (_c *SubscriptionLineItemCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *SubscriptionLineItemCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.SubscriptionLineItem.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SubscriptionLineItemUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SubscriptionLineItemCreateBulk) OnConflict(opts ...sql.ConflictOption) *SubscriptionLineItemUpsertBulk {
+	_c.conflict = opts
+	return &SubscriptionLineItemUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.SubscriptionLineItem.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SubscriptionLineItemCreateBulk) OnConflictColumns(columns ...string) *SubscriptionLineItemUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SubscriptionLineItemUpsertBulk{
+		create: _c,
+	}
+}
+
+// SubscriptionLineItemUpsertBulk is the builder for "upsert"-ing
+// a bulk of SubscriptionLineItem nodes.
+type SubscriptionLineItemUpsertBulk struct {
+	create *SubscriptionLineItemCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.SubscriptionLineItem.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(subscriptionlineitem.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SubscriptionLineItemUpsertBulk) UpdateNewValues() *SubscriptionLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.SubscriptionID(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldSubscriptionID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldCustomerID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldEntityType)
+			}
+			if _, exists := b.mutation.InvoiceCadence(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldInvoiceCadence)
+			}
+			if _, exists := b.mutation.SubscriptionPhaseID(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldSubscriptionPhaseID)
+			}
+			if _, exists := b.mutation.AddonAssociationID(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldAddonAssociationID)
+			}
+			if _, exists := b.mutation.PredecessorLineItemID(); exists {
+				s.SetIgnore(subscriptionlineitem.FieldPredecessorLineItemID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionLineItem.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *SubscriptionLineItemUpsertBulk) Ignore() *SubscriptionLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SubscriptionLineItemUpsertBulk) DoNothing() *SubscriptionLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SubscriptionLineItemCreateBulk.OnConflict
+// documentation for more info.
+func (u *SubscriptionLineItemUpsertBulk) Update(set func(*SubscriptionLineItemUpsert)) *SubscriptionLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SubscriptionLineItemUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionLineItemUpsertBulk) SetStatus(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateStatus() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionLineItemUpsertBulk) SetUpdatedAt(v time.Time) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateUpdatedAt() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionLineItemUpsertBulk) SetUpdatedBy(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateUpdatedBy() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearUpdatedBy() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *SubscriptionLineItemUpsertBulk) SetEntityID(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateEntityID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearEntityID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearEntityID()
+	})
+}
+
+// SetPlanDisplayName sets the "plan_display_name" field.
+func (u *SubscriptionLineItemUpsertBulk) SetPlanDisplayName(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPlanDisplayName(v)
+	})
+}
+
+// UpdatePlanDisplayName sets the "plan_display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdatePlanDisplayName() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePlanDisplayName()
+	})
+}
+
+// ClearPlanDisplayName clears the value of the "plan_display_name" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearPlanDisplayName() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearPlanDisplayName()
+	})
+}
+
+// SetPriceID sets the "price_id" field.
+func (u *SubscriptionLineItemUpsertBulk) SetPriceID(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPriceID(v)
+	})
+}
+
+// UpdatePriceID sets the "price_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdatePriceID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePriceID()
+	})
+}
+
+// SetPriceType sets the "price_type" field.
+func (u *SubscriptionLineItemUpsertBulk) SetPriceType(v types.PriceType) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPriceType(v)
+	})
+}
+
+// UpdatePriceType sets the "price_type" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdatePriceType() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePriceType()
+	})
+}
+
+// ClearPriceType clears the value of the "price_type" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearPriceType() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearPriceType()
+	})
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *SubscriptionLineItemUpsertBulk) SetMeterID(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetMeterID(v)
+	})
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateMeterID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateMeterID()
+	})
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearMeterID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearMeterID()
+	})
+}
+
+// SetMeterDisplayName sets the "meter_display_name" field.
+func (u *SubscriptionLineItemUpsertBulk) SetMeterDisplayName(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetMeterDisplayName(v)
+	})
+}
+
+// UpdateMeterDisplayName sets the "meter_display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateMeterDisplayName() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateMeterDisplayName()
+	})
+}
+
+// ClearMeterDisplayName clears the value of the "meter_display_name" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearMeterDisplayName() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearMeterDisplayName()
+	})
+}
+
+// SetPriceUnitID sets the "price_unit_id" field.
+func (u *SubscriptionLineItemUpsertBulk) SetPriceUnitID(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPriceUnitID(v)
+	})
+}
+
+// UpdatePriceUnitID sets the "price_unit_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdatePriceUnitID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePriceUnitID()
+	})
+}
+
+// ClearPriceUnitID clears the value of the "price_unit_id" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearPriceUnitID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearPriceUnitID()
+	})
+}
+
+// SetPriceUnit sets the "price_unit" field.
+func (u *SubscriptionLineItemUpsertBulk) SetPriceUnit(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetPriceUnit(v)
+	})
+}
+
+// UpdatePriceUnit sets the "price_unit" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdatePriceUnit() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdatePriceUnit()
+	})
+}
+
+// ClearPriceUnit clears the value of the "price_unit" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearPriceUnit() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearPriceUnit()
+	})
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *SubscriptionLineItemUpsertBulk) SetDisplayName(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetDisplayName(v)
+	})
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateDisplayName() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateDisplayName()
+	})
+}
+
+// ClearDisplayName clears the value of the "display_name" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearDisplayName() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearDisplayName()
+	})
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *SubscriptionLineItemUpsertBulk) SetQuantity(v decimal.Decimal) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetQuantity(v)
+	})
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateQuantity() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateQuantity()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCurrency(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCurrency() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetBillingPeriod sets the "billing_period" field.
+func (u *SubscriptionLineItemUpsertBulk) SetBillingPeriod(v types.BillingPeriod) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetBillingPeriod(v)
+	})
+}
+
+// UpdateBillingPeriod sets the "billing_period" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateBillingPeriod() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateBillingPeriod()
+	})
+}
+
+// SetBillingPeriodCount sets the "billing_period_count" field.
+func (u *SubscriptionLineItemUpsertBulk) SetBillingPeriodCount(v int) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetBillingPeriodCount(v)
+	})
+}
+
+// AddBillingPeriodCount adds v to the "billing_period_count" field.
+func (u *SubscriptionLineItemUpsertBulk) AddBillingPeriodCount(v int) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.AddBillingPeriodCount(v)
+	})
+}
+
+// UpdateBillingPeriodCount sets the "billing_period_count" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateBillingPeriodCount() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateBillingPeriodCount()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *SubscriptionLineItemUpsertBulk) SetStartDate(v time.Time) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateStartDate() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearStartDate() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *SubscriptionLineItemUpsertBulk) SetEndDate(v time.Time) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateEndDate() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearEndDate() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetSuccessorLineItemID sets the "successor_line_item_id" field.
+func (u *SubscriptionLineItemUpsertBulk) SetSuccessorLineItemID(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetSuccessorLineItemID(v)
+	})
+}
+
+// UpdateSuccessorLineItemID sets the "successor_line_item_id" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateSuccessorLineItemID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateSuccessorLineItemID()
+	})
+}
+
+// ClearSuccessorLineItemID clears the value of the "successor_line_item_id" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearSuccessorLineItemID() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearSuccessorLineItemID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionLineItemUpsertBulk) SetMetadata(v map[string]string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateMetadata() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearMetadata() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetCommitmentAmount sets the "commitment_amount" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCommitmentAmount(v decimal.Decimal) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentAmount(v)
+	})
+}
+
+// UpdateCommitmentAmount sets the "commitment_amount" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCommitmentAmount() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentAmount()
+	})
+}
+
+// ClearCommitmentAmount clears the value of the "commitment_amount" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearCommitmentAmount() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentAmount()
+	})
+}
+
+// SetCommitmentQuantity sets the "commitment_quantity" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCommitmentQuantity(v decimal.Decimal) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentQuantity(v)
+	})
+}
+
+// UpdateCommitmentQuantity sets the "commitment_quantity" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCommitmentQuantity() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentQuantity()
+	})
+}
+
+// ClearCommitmentQuantity clears the value of the "commitment_quantity" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearCommitmentQuantity() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentQuantity()
+	})
+}
+
+// SetCommitmentType sets the "commitment_type" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCommitmentType(v string) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentType(v)
+	})
+}
+
+// UpdateCommitmentType sets the "commitment_type" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCommitmentType() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentType()
+	})
+}
+
+// ClearCommitmentType clears the value of the "commitment_type" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearCommitmentType() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentType()
+	})
+}
+
+// SetCommitmentOverageFactor sets the "commitment_overage_factor" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCommitmentOverageFactor(v decimal.Decimal) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentOverageFactor(v)
+	})
+}
+
+// UpdateCommitmentOverageFactor sets the "commitment_overage_factor" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCommitmentOverageFactor() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentOverageFactor()
+	})
+}
+
+// ClearCommitmentOverageFactor clears the value of the "commitment_overage_factor" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearCommitmentOverageFactor() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentOverageFactor()
+	})
+}
+
+// SetCommitmentTrueUpEnabled sets the "commitment_true_up_enabled" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCommitmentTrueUpEnabled(v bool) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentTrueUpEnabled(v)
+	})
+}
+
+// UpdateCommitmentTrueUpEnabled sets the "commitment_true_up_enabled" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCommitmentTrueUpEnabled() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentTrueUpEnabled()
+	})
+}
+
+// SetCommitmentWindowed sets the "commitment_windowed" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCommitmentWindowed(v bool) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentWindowed(v)
+	})
+}
+
+// UpdateCommitmentWindowed sets the "commitment_windowed" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCommitmentWindowed() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentWindowed()
+	})
+}
+
+// SetCommitmentDuration sets the "commitment_duration" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCommitmentDuration(v types.BillingPeriod) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentDuration(v)
+	})
+}
+
+// UpdateCommitmentDuration sets the "commitment_duration" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCommitmentDuration() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentDuration()
+	})
+}
+
+// ClearCommitmentDuration clears the value of the "commitment_duration" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearCommitmentDuration() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentDuration()
+	})
+}
+
+// SetCommitmentTimeBuckets sets the "commitment_time_buckets" field.
+func (u *SubscriptionLineItemUpsertBulk) SetCommitmentTimeBuckets(v types.TimeOfDayBuckets) *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.SetCommitmentTimeBuckets(v)
+	})
+}
+
+// UpdateCommitmentTimeBuckets sets the "commitment_time_buckets" field to the value that was provided on create.
+func (u *SubscriptionLineItemUpsertBulk) UpdateCommitmentTimeBuckets() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.UpdateCommitmentTimeBuckets()
+	})
+}
+
+// ClearCommitmentTimeBuckets clears the value of the "commitment_time_buckets" field.
+func (u *SubscriptionLineItemUpsertBulk) ClearCommitmentTimeBuckets() *SubscriptionLineItemUpsertBulk {
+	return u.Update(func(s *SubscriptionLineItemUpsert) {
+		s.ClearCommitmentTimeBuckets()
+	})
+}
+
+// Exec executes the query.
+func (u *SubscriptionLineItemUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the SubscriptionLineItemCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SubscriptionLineItemCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SubscriptionLineItemUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -46,7 +46,9 @@ const (
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
 	SettingKeyTransactionsConfig          SettingKey = "transactions_config"
+	SettingKeyARRConfig                   SettingKey = "arr_config"
 	SettingKeyFeatureConfigs              SettingKey = "feature_configs"
+	SettingKeyBrandingConfig              SettingKey = "branding_config"
 )
 
 // IsTenantLevel reports whether the setting applies across all environments.
@@ -85,7 +87,9 @@ func (s *SettingKey) Validate() error {
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
 		SettingKeyTransactionsConfig,
+		SettingKeyARRConfig,
 		SettingKeyFeatureConfigs,
+		SettingKeyBrandingConfig,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -116,9 +120,11 @@ type SubscriptionConfig struct {
 	RenewalInvoiceLeadDays int `json:"renewal_invoice_lead_days" validate:"min=0"`
 }
 
-// SettingsOverride holds the environment settings a customer or subscription overrides; unset fields inherit.
+// SettingsOverride holds the environment settings a customer, subscription or billing entity overrides; unset fields inherit.
 type SettingsOverride struct {
 	SubscriptionConfig *SubscriptionConfigOverride `json:"subscription_config,omitempty"`
+	// BrandingConfig is set only on billing entities, through their branding endpoints.
+	BrandingConfig *BrandingConfig `json:"branding_config,omitempty" swaggerignore:"true"`
 }
 
 // SubscriptionConfigOverride is the overridable subset of SubscriptionConfig.
@@ -1048,6 +1054,16 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Transactions (payments and reconciliation)",
 		},
+		SettingKeyARRConfig: {
+			Key:          SettingKeyARRConfig,
+			DefaultValue: map[string]interface{}{"enabled": false},
+			Description:  "Enable ARR Waterfall analytics",
+		},
+		SettingKeyBrandingConfig: {
+			Key:          SettingKeyBrandingConfig,
+			DefaultValue: map[string]interface{}{},
+			Description:  "Logo and icon image keys of the environment; set only by the environment branding endpoints",
+		},
 	}, nil
 }
 
@@ -1264,6 +1280,20 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		}
 		return cfg.Validate()
 
+	case SettingKeyARRConfig:
+		cfg, err := utils.ToStruct[FeatureConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
+	case SettingKeyBrandingConfig:
+		cfg, err := utils.ToStruct[BrandingConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
 	default:
 		return ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
@@ -1452,6 +1482,7 @@ const (
 	FeatureFlagDunning      FeatureFlag = "dunning"
 	FeatureFlagRevRec       FeatureFlag = "revrec"
 	FeatureFlagTransactions FeatureFlag = "transactions"
+	FeatureFlagARR          FeatureFlag = "arr"
 )
 
 func AllFeatureFlags() []FeatureFlag {
@@ -1459,6 +1490,7 @@ func AllFeatureFlags() []FeatureFlag {
 		FeatureFlagDunning,
 		FeatureFlagRevRec,
 		FeatureFlagTransactions,
+		FeatureFlagARR,
 	}
 }
 
@@ -1466,6 +1498,7 @@ var featureFlagSettings = map[FeatureFlag]SettingKey{
 	FeatureFlagDunning:      SettingKeyCollectionsConfig,
 	FeatureFlagRevRec:       SettingKeyRevenueRecognitionConfig,
 	FeatureFlagTransactions: SettingKeyTransactionsConfig,
+	FeatureFlagARR:          SettingKeyARRConfig,
 }
 
 func (f FeatureFlag) SettingKey() SettingKey {
@@ -1483,6 +1516,10 @@ func FeatureFlagForSetting(key SettingKey) (FeatureFlag, bool) {
 
 type FeatureConfig struct {
 	Enabled bool `json:"enabled" mapstructure:"enabled"`
+}
+
+func (c FeatureConfig) Validate() error {
+	return nil
 }
 
 func (f FeatureFlag) Validate() error {
@@ -1548,4 +1585,44 @@ func (c EmailNotificationConfig) Validate() error {
 // AutoSends reports whether finalizing a document of this type emails the customer.
 func (c EmailNotificationConfig) AutoSends(entity SystemEntityType) bool {
 	return c.Enabled && c.AutoSend.Enabled && lo.Contains(c.AutoSend.Entities, entity)
+}
+
+// BrandingConfig holds the environment's branding image keys; nil means not uploaded.
+type BrandingConfig struct {
+	LogoKey *string `json:"logo_key,omitempty"`
+	IconKey *string `json:"icon_key,omitempty"`
+}
+
+func (c BrandingConfig) Validate() error {
+	return nil
+}
+
+// SetKey sets the image key of one asset; nil clears it.
+func (c *BrandingConfig) SetKey(asset BrandingAsset, key *string) {
+	if asset == BrandingAssetLogo {
+		c.LogoKey = key
+		return
+	}
+	c.IconKey = key
+}
+
+// BrandingAsset names one of the two branding images an environment or billing entity can carry.
+type BrandingAsset string
+
+const (
+	BrandingAssetLogo BrandingAsset = "logo"
+	BrandingAssetIcon BrandingAsset = "icon"
+)
+
+// Validate requires the asset to be logo or icon.
+func (a BrandingAsset) Validate() error {
+	if a == "" {
+		return ierr.NewError("asset is required").
+			WithHint("Asset must be logo or icon").
+			Mark(ierr.ErrValidation)
+	}
+	return validateEnum("asset", a, []BrandingAsset{
+		BrandingAssetLogo,
+		BrandingAssetIcon,
+	})
 }

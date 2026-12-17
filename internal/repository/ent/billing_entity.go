@@ -260,6 +260,42 @@ func applyBillingEntityFilter(query *ent.BillingEntityQuery, f *types.BillingEnt
 	return query
 }
 
+// UpdateSettings writes only the settings column; nil clears it.
+func (r *billingEntityRepository) UpdateSettings(ctx context.Context, id string, settings *types.SettingsOverride) error {
+	span := StartRepositorySpan(ctx, "billing_entity", "update_settings", map[string]interface{}{
+		"billing_entity_id": id,
+	})
+	defer FinishSpan(span)
+
+	update := r.client.Writer(ctx).BillingEntity.UpdateOneID(id).
+		Where(
+			entbillingentity.TenantID(types.GetTenantID(ctx)),
+			entbillingentity.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entbillingentity.Status(string(types.StatusPublished)),
+		).
+		SetUpdatedAt(clock.Now()).
+		SetUpdatedBy(types.GetUserID(ctx))
+	if settings != nil {
+		update.SetSettings(settings)
+	} else {
+		update.ClearSettings()
+	}
+	if _, err := update.Save(ctx); err != nil {
+		SetSpanError(span, err)
+		if ent.IsNotFound(err) {
+			return ierr.WithError(err).
+				WithHintf("Billing entity %s was not found", id).
+				Mark(ierr.ErrNotFound)
+		}
+		return ierr.WithError(err).
+			WithHint("Failed to update billing entity settings").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return nil
+}
+
 func billingEntityFromEnt(e *ent.BillingEntity) *domain.BillingEntity {
 	if e == nil {
 		return nil
@@ -272,6 +308,7 @@ func billingEntityFromEnt(e *ent.BillingEntity) *domain.BillingEntity {
 		BillingDetails:      e.BillingDetails,
 		Metadata:            e.Metadata,
 		EnvironmentID:       e.EnvironmentID,
+		Settings:            e.Settings,
 		BaseModel: types.BaseModel{
 			TenantID:  e.TenantID,
 			Status:    types.Status(e.Status),

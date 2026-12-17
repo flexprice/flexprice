@@ -466,12 +466,12 @@ func (r *EventRepository) GetEvents(ctx context.Context, params *events.GetEvent
 		args = append(args, params.EventName)
 	}
 	if !params.StartTime.IsZero() {
-		baseQuery += " AND timestamp >= ?"
-		args = append(args, params.StartTime)
+		baseQuery += " AND timestamp >= " + millisParam
+		args = append(args, params.StartTime.UnixMilli())
 	}
 	if !params.EndTime.IsZero() {
-		baseQuery += " AND timestamp <= ?"
-		args = append(args, params.EndTime)
+		baseQuery += " AND timestamp <= " + millisParam
+		args = append(args, params.EndTime.UnixMilli())
 	}
 	if params.Source != "" {
 		baseQuery += " AND source = ?"
@@ -486,11 +486,11 @@ func (r *EventRepository) GetEvents(ctx context.Context, params *events.GetEvent
 
 	// Handle pagination and real-time refresh using composite keys
 	if params.IterFirst != nil {
-		baseQuery += " AND (timestamp, id) > (?, ?)"
-		args = append(args, params.IterFirst.Timestamp, params.IterFirst.ID)
+		baseQuery += " AND (timestamp, id) > (" + millisParam + ", ?)"
+		args = append(args, params.IterFirst.Timestamp.UnixMilli(), params.IterFirst.ID)
 	} else if params.IterLast != nil {
-		baseQuery += " AND (timestamp, id) < (?, ?)"
-		args = append(args, params.IterLast.Timestamp, params.IterLast.ID)
+		baseQuery += " AND (timestamp, id) < (" + millisParam + ", ?)"
+		args = append(args, params.IterLast.Timestamp.UnixMilli(), params.IterLast.ID)
 	}
 
 	// Count total if requested
@@ -585,6 +585,12 @@ func (r *EventRepository) GetEvents(ctx context.Context, params *events.GetEvent
 		}
 
 		eventsList = append(eventsList, &event)
+	}
+	if err := rows.Err(); err != nil {
+		SetSpanError(span, err)
+		return nil, 0, ierr.WithError(err).
+			WithHint("Failed to read events").
+			Mark(ierr.ErrDatabase)
 	}
 
 	SetSpanSuccess(span)

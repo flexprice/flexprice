@@ -343,6 +343,10 @@ type SubscriptionFilter struct {
 	InvoicingCustomerIDs []string `json:"invoicing_customer_ids,omitempty" form:"invoicing_customer_ids"`
 	// PlanID filters by plan ID
 	PlanID string `json:"plan_id,omitempty" form:"plan_id"`
+
+	// IDAfter keeps subscriptions whose ID sorts after it. With Sort "id" it pages by key, which reads each row once
+	// where an offset re-reads every row before the page.
+	IDAfter string `json:"-" form:"-"`
 	// SubscriptionStatus filters by subscription status
 	SubscriptionStatus []SubscriptionStatus `json:"subscription_status,omitempty" form:"subscription_status"`
 	// BillingCadence filters by billing cadence
@@ -533,12 +537,14 @@ func (s SubscriptionChangeType) Validate() error {
 type SubscriptionScheduleChangeType string
 
 const (
+	SubscriptionScheduleChangeTypeMarkupChange SubscriptionScheduleChangeType = "markup_change"
 	SubscriptionScheduleChangeTypePlanChange   SubscriptionScheduleChangeType = "plan_change"
 	SubscriptionScheduleChangeTypeCancellation SubscriptionScheduleChangeType = "cancellation"
 )
 
 var SubscriptionScheduleChangeTypeValues = []SubscriptionScheduleChangeType{
 	SubscriptionScheduleChangeTypePlanChange,
+	SubscriptionScheduleChangeTypeMarkupChange,
 	SubscriptionScheduleChangeTypeCancellation,
 }
 
@@ -549,7 +555,7 @@ func (s SubscriptionScheduleChangeType) String() string {
 func (s SubscriptionScheduleChangeType) Validate() error {
 	if s != "" && !lo.Contains(SubscriptionScheduleChangeTypeValues, s) {
 		return ierr.NewError("invalid subscription schedule change type").
-			WithHint("Subscription schedule change type must be plan_change or cancellation").
+			WithHint("Subscription schedule change type must be plan_change, markup_change or cancellation").
 			WithReportableDetails(map[string]any{
 				"allowed_values": SubscriptionScheduleChangeTypeValues,
 				"provided_value": s,

@@ -98,6 +98,11 @@ data:
     {{- if .Values.s3.invoice.keyPrefix }}
         key_prefix: {{ .Values.s3.invoice.keyPrefix | quote }}
     {{- end }}
+      public_asset:
+        bucket: {{ .Values.s3.publicAsset.bucket | quote }}
+
+    assets:
+      base_url: {{ .Values.assets.baseUrl | quote }}
     
     cache:
       enabled: {{ .Values.cache.enabled }}

@@ -420,6 +420,148 @@ definitions:
     - metrics
     - shape
     type: object
+  banktransaction.AutoMatch:
+    properties:
+      confirmed:
+        $ref: '#/definitions/banktransaction.MatchTally'
+      customer_payments:
+        $ref: '#/definitions/banktransaction.MatchTally'
+      pending:
+        $ref: '#/definitions/banktransaction.MatchTally'
+    type: object
+  banktransaction.DetectedBankAccount:
+    properties:
+      account_number_masked:
+        type: string
+      label:
+        type: string
+      source:
+        $ref: '#/definitions/types.BankAccountSource'
+    type: object
+  banktransaction.Line:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
+          a request's value is ignored.
+        type: string
+    required:
+    - invoice_id
+    type: object
+  banktransaction.MatchTally:
+    properties:
+      amount:
+        type: string
+      count:
+        type: integer
+    type: object
+  banktransaction.Split:
+    properties:
+      customer_name:
+        description: CustomerName is the confirmed customer's name when the line was
+          confirmed.
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/schema.Line'
+        type: array
+      unapplied_amount:
+        type: string
+    type: object
+  banktransaction.StatementFile:
+    properties:
+      content_sha256:
+        type: string
+      currencies:
+        items:
+          type: string
+        type: array
+      file_name:
+        type: string
+      first_imported_at:
+        type: string
+      lines:
+        type: integer
+      pending:
+        type: integer
+    type: object
+  banktransaction.StatementRow:
+    properties:
+      amount:
+        type: string
+      balance:
+        type: string
+      currency:
+        type: string
+      error:
+        type: string
+      existing_bank_transaction_id:
+        description: ExistingBankTransactionID is the line an already imported row
+          was imported as.
+        type: string
+      idempotency_key:
+        description: IdempotencyKey identifies the row's transaction, so the same
+          transaction in two files gets the same key.
+        type: string
+      index:
+        type: integer
+      narration:
+        type: string
+      payer:
+        type: string
+      payer_account:
+        description: PayerAccount is the payer's account number, when the statement
+          has a payer account column.
+        type: string
+      payer_guessed:
+        description: PayerGuessed is set when the payer was read out of the narration,
+          not a payer column.
+        type: boolean
+      reference:
+        type: string
+      status:
+        $ref: '#/definitions/types.StatementRowStatus'
+      transaction_id:
+        type: string
+      value_date:
+        type: string
+    type: object
+  banktransaction.Summary:
+    properties:
+      auto_match:
+        additionalProperties:
+          $ref: '#/definitions/banktransaction.AutoMatch'
+        description: AutoMatch says, per currency, how the customer payments among
+          the bank lines were matched.
+        type: object
+      available_currencies:
+        description: AvailableCurrencies are the currencies under every filter but
+          currency, sorted.
+        items:
+          type: string
+        type: array
+      counts:
+        additionalProperties:
+          type: integer
+        type: object
+      matched_in_range:
+        additionalProperties:
+          type: string
+        description: MatchedInRange is what confirmed lines applied to invoices; their
+          unapplied amounts are left out.
+        type: object
+      needs_review_amount:
+        additionalProperties:
+          type: string
+        type: object
+      unmatched_cash:
+        additionalProperties:
+          type: string
+        type: object
+    type: object
   billingterm.Instalment:
     properties:
       amount:
@@ -1451,6 +1593,77 @@ definitions:
     - plan_id
     - resource_id
     type: object
+  BankTransactionReasonRequest:
+    properties:
+      reason:
+        maxLength: 500
+        type: string
+    type: object
+  BankTransactionResponse:
+    properties:
+      amount:
+        type: string
+      classification:
+        $ref: '#/definitions/types.MatchClassification'
+      classified_at:
+        type: string
+      confirmed_at:
+        type: string
+      confirmed_by:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      currency:
+        type: string
+      customer_id:
+        type: string
+      environment_id:
+        type: string
+      file_name:
+        type: string
+      file_sha256:
+        type: string
+      id:
+        type: string
+      idempotency_key:
+        description: 'IdempotencyKey dedupes a line: the bank''s transaction id within
+          its account when the statement has one, else the row''s content.'
+        type: string
+      narration:
+        type: string
+      payer_name:
+        type: string
+      reconciliation_reason:
+        description: ReconciliationReason is the reason a person gave for the last
+          ignore or reopen; the audit log keeps every one.
+        type: string
+      reconciliation_status:
+        $ref: '#/definitions/types.BankTransactionStatus'
+      source:
+        allOf:
+        - $ref: '#/definitions/types.BankTransactionSource'
+        description: Source is how the line reached flexprice.
+      split:
+        $ref: '#/definitions/banktransaction.Split'
+      status:
+        $ref: '#/definitions/types.Status'
+      suggestions:
+        description: Suggestions is what matching suggests, one entry per type; CustomerID
+          and Split hold only what a person chose.
+        items:
+          $ref: '#/definitions/suggestion.Suggestion'
+        type: array
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+      value_date:
+        type: string
+    type: object
   BillingCycleInfo:
     properties:
       billing_anchor:
@@ -1590,6 +1803,17 @@ definitions:
         items:
           $ref: '#/definitions/billingterm.Instalment'
         type: array
+    type: object
+  BrandingResponse:
+    properties:
+      icon_url:
+        description: IconURL is omitted when no icon is uploaded or the deployment
+          has no assets.base_url.
+        type: string
+      logo_url:
+        description: LogoURL is omitted when no logo is uploaded or the deployment
+          has no assets.base_url.
+        type: string
     type: object
   BucketSummary:
     properties:
@@ -2327,6 +2551,8 @@ definitions:
         type: string
       priority:
         type: integer
+      product_id:
+        type: string
       scope_entity_id:
         type: string
       scope_entity_type:
@@ -2482,8 +2708,23 @@ definitions:
     type: object
   ConfigurationDetails:
     properties:
+      markup_change:
+        $ref: '#/definitions/SubModifyMarkupParams'
       plan_change:
         $ref: '#/definitions/PlanChangeScheduleDetails'
+    type: object
+  ConfirmBankTransactionRequest:
+    properties:
+      customer_id:
+        type: string
+      lines:
+        items:
+          $ref: '#/definitions/banktransaction.Line'
+        maxItems: 100
+        minItems: 1
+        type: array
+    required:
+    - lines
     type: object
   ContractAssociationResponse:
     properties:
@@ -3198,6 +3439,8 @@ definitions:
         $ref: '#/definitions/CommitmentPriceInput'
       priority:
         type: integer
+      product_id:
+        type: string
       scope:
         $ref: '#/definitions/CommitmentScopeInput'
       start_date:
@@ -4251,6 +4494,11 @@ definitions:
     properties:
       connection_id:
         type: string
+      destinations:
+        description: Storage targets; excludes connection_id.
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         allOf:
         - $ref: '#/definitions/types.ExportEmailConfig'
@@ -4498,6 +4746,11 @@ definitions:
           $ref: '#/definitions/CreateSubscriptionLineItemRequest'
         type: array
       lookup_key:
+        type: string
+      markup_percent:
+        description: |-
+          MarkupPercent raises every usage price from the plan by this percentage for this subscription.
+          Greater than 0 and at most 1000, with at most 2 decimal places. Cannot be used with phases.
         type: string
       metadata:
         additionalProperties:
@@ -5688,6 +5941,8 @@ definitions:
         $ref: '#/definitions/SubModifyInheritanceRequest'
       line_item_change_params:
         $ref: '#/definitions/SubModifyLineItemChangeRequest'
+      markup_params:
+        $ref: '#/definitions/SubModifyMarkupParams'
       quantity_change_params:
         $ref: '#/definitions/SubModifyQuantityChangeRequest'
       tax_params:
@@ -5888,6 +6143,12 @@ definitions:
       metric_name:
         description: -> services.report's metricName (always "{service_name}/usage_fee")
         type: string
+      metric_value_type:
+        allOf:
+        - $ref: '#/definitions/types.GCPMetricValueType'
+        description: |-
+          MetricValueType must match the metric's value type in the product's service configuration.
+          Omitted means INT64. Stored on the plan mapping, so only the plan's first agreement sets it.
       service_name:
         description: -> services.report URL's service_name; identifies the product
         type: string
@@ -6711,6 +6972,8 @@ definitions:
     type: object
   InvoiceLineItemResponse:
     properties:
+      quantity_display:
+        type: string
       adjusted_entitlement_quantity:
         description: |-
           adjusted_entitlement_quantity is the entitlement-covered portion deducted from raw usage.
@@ -7451,6 +7714,17 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  ListBankTransactionsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/BankTransactionResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+      summary:
+        $ref: '#/definitions/banktransaction.Summary'
+    type: object
   ListBillingEntitiesResponse:
     properties:
       items:
@@ -7571,6 +7845,15 @@ definitions:
       items:
         items:
           $ref: '#/definitions/SecretResponse'
+        type: array
+      pagination:
+        $ref: '#/definitions/types.PaginationResponse'
+    type: object
+  ListStatementImportsResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/banktransaction.StatementFile'
         type: array
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
@@ -8218,6 +8501,18 @@ definitions:
         description: MinQuantity is the minimum quantity of the price
         type: string
         x-nullable: true
+      overridden_price_id:
+        description: |-
+          OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
+          from. Set only when override_source is MARKUP.
+        type: string
+      override_source:
+        allOf:
+        - $ref: '#/definitions/types.PriceOverrideSource'
+        description: |-
+          OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing
+          set by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on
+          prices.
       parent_price_id:
         description: ParentPriceID references the root price (always set for price
           lineage tracking)
@@ -8785,6 +9080,32 @@ definitions:
       subscription:
         $ref: '#/definitions/SubscriptionResponse'
     type: object
+  RetryStatementMatchingRequest:
+    properties:
+      all_pending:
+        description: AllPending resets every pending line no person has handled, whatever
+          matching made of it.
+        type: boolean
+    type: object
+  RetryStatementMatchingResponse:
+    properties:
+      classifications:
+        additionalProperties:
+          type: integer
+        type: object
+      classified:
+        type: integer
+      created_at:
+        type: string
+      file_name:
+        type: string
+      file_sha256:
+        type: string
+      reset:
+        type: integer
+      total:
+        type: integer
+    type: object
   RevenueAnalyticsRequest:
     properties:
       allocation_policy:
@@ -9154,6 +9475,9 @@ definitions:
         type: boolean
       email:
         $ref: '#/definitions/ExportEmailCapability'
+      multi_destination:
+        description: MultiDestination enables several destinations.
+        type: boolean
     type: object
   ScheduledTaskResponse:
     properties:
@@ -9161,6 +9485,10 @@ definitions:
         type: string
       created_at:
         type: string
+      destinations:
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         $ref: '#/definitions/types.ExportEmailConfig'
       enabled:
@@ -9472,6 +9800,58 @@ definitions:
           additional context)
         type: string
     type: object
+  StatementImportProgressResponse:
+    properties:
+      classifications:
+        additionalProperties:
+          type: integer
+        type: object
+      classified:
+        type: integer
+      created_at:
+        type: string
+      file_name:
+        type: string
+      file_sha256:
+        type: string
+      total:
+        type: integer
+    type: object
+  StatementImportResponse:
+    properties:
+      account:
+        $ref: '#/definitions/banktransaction.DetectedBankAccount'
+      counts:
+        additionalProperties:
+          type: integer
+        type: object
+      date_order:
+        $ref: '#/definitions/types.StatementDateOrder'
+      detected_currency:
+        description: 'DetectedCurrency is the currency the title block names ("Currency:
+          INR"); rows with none of their own take it.'
+        type: string
+      file_name:
+        type: string
+      file_sha256:
+        type: string
+      headers:
+        description: Headers are the cells of the header row, the values a mapping
+          can name.
+        items:
+          type: string
+        type: array
+      line_ids:
+        items:
+          type: string
+        type: array
+      mapping:
+        $ref: '#/definitions/types.StatementMapping'
+      rows:
+        items:
+          $ref: '#/definitions/banktransaction.StatementRow'
+        type: array
+    type: object
   StripePaymentGatewayOptions:
     properties:
       allow_promotion_codes:
@@ -9594,6 +9974,32 @@ definitions:
         type: array
     required:
     - line_items
+    type: object
+  SubModifyMarkupAction:
+    enum:
+    - set
+    - remove
+    type: string
+    x-enum-varnames:
+    - SubModifyMarkupActionSet
+    - SubModifyMarkupActionRemove
+  SubModifyMarkupParams:
+    properties:
+      action:
+        allOf:
+        - $ref: '#/definitions/SubModifyMarkupAction'
+        description: Required. "set" to add or change the markup; "remove" to bill
+          the standard rates again.
+      change_at:
+        allOf:
+        - $ref: '#/definitions/types.ScheduleType'
+        description: When to apply the change. Defaults to immediate.
+      markup_percent:
+        description: Required for the set action. Greater than 0 and at most 1000,
+          with at most 2 decimal places.
+        type: string
+    required:
+    - action
     type: object
   SubModifyQuantityChangeRequest:
     properties:
@@ -10093,6 +10499,12 @@ definitions:
           CheckoutSession is set on pay-first execute when payment must be collected
           before line-item changes apply. Reuses CheckoutSessionResponse (payment_action
           at session root). Omitted for pay-later and preview.
+      is_scheduled:
+        type: boolean
+      schedule_id:
+        type: string
+      scheduled_at:
+        type: string
       subscription:
         allOf:
         - $ref: '#/definitions/SubscriptionResponse'
@@ -10108,6 +10520,7 @@ definitions:
     - tax
     - addon
     - line_item_change
+    - markup
     type: string
     x-enum-varnames:
     - SubscriptionModifyTypeInheritance
@@ -10118,6 +10531,7 @@ definitions:
     - SubscriptionModifyTypeTax
     - SubscriptionModifyTypeAddon
     - SubscriptionModifyTypeLineItemChange
+    - SubscriptionModifyTypeMarkup
   SubscriptionPauseResponse:
     description: Response object containing subscription pause information
     properties:
@@ -10470,6 +10884,10 @@ definitions:
       lookup_key:
         description: LookupKey is the key used to lookup the subscription in our system
         type: string
+      markup_percent:
+        description: MarkupPercent is the percentage added to the plan's usage prices.
+          Nil means no markup.
+        type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
       overage_factor:
@@ -10691,6 +11109,10 @@ definitions:
         type: array
       lookup_key:
         description: LookupKey is the key used to lookup the subscription in our system
+        type: string
+      markup_percent:
+        description: MarkupPercent is the percentage added to the plan's usage prices.
+          Nil means no markup.
         type: string
       metadata:
         $ref: '#/definitions/types.Metadata'
@@ -11435,6 +11857,8 @@ definitions:
         maxLength: 255
         minLength: 1
         type: string
+      product_id:
+        type: string
     type: object
   UpdateCostsheetRequest:
     properties:
@@ -11822,6 +12246,11 @@ definitions:
     type: object
   UpdateScheduledTaskRequest:
     properties:
+      destinations:
+        description: Nil keeps; empty uses Flexprice storage.
+        items:
+          $ref: '#/definitions/types.ExportDestination'
+        type: array
       email_config:
         allOf:
         - $ref: '#/definitions/types.ExportEmailConfig'
@@ -12317,6 +12746,8 @@ definitions:
     type: object
   UsageBreakdownItem:
     properties:
+      usage_display:
+        type: string
       cost:
         description: cost is the cost attributed to this group for the line item
         type: string
@@ -14513,9 +14944,9 @@ definitions:
     - DebugTrackerStatusAttributed
   types.Duration:
     enum:
-    - 7200000000000
     - 3600000000000
     - 604800000000000
+    - 7200000000000
     properties:
       unit:
         $ref: '#/definitions/types.DurationUnit'
@@ -14523,9 +14954,9 @@ definitions:
         type: integer
     type: object
     x-enum-varnames:
-    - ExportWorkflowTimeout
     - EntitlementGrantMinDuration
     - CollectionsPaidWindow
+    - ExportWorkflowTimeout
   types.DurationUnit:
     enum:
     - second
@@ -16298,8 +16729,7 @@ definitions:
   types.ReportingUnit:
     properties:
       conversion_rate:
-        description: 'Multiplier: reporting_unit_value = unit_value * conversion_rate;
-          must be > 0'
+        description: Base units per reporting unit. Must be positive.
         type: string
       unit_plural:
         description: Display unit label, plural (e.g. "seconds")
@@ -16401,20 +16831,16 @@ definitions:
   types.S3JobConfig:
     properties:
       bucket:
-        description: S3 bucket name
+        description: Bucket name.
         type: string
       compression:
         allOf:
         - $ref: '#/definitions/types.S3CompressionType'
         description: 'Compression type: "gzip", "none" (default: "none")'
       encryption:
-        allOf:
-        - $ref: '#/definitions/types.S3EncryptionType'
-        description: 'Encryption type: "AES256", "aws:kms", "aws:kms:dsse" (default:
-          "AES256")'
+        $ref: '#/definitions/types.S3EncryptionType'
       endpoint_url:
-        description: Custom S3-compatible endpoint URL; must be https on a publicly
-          routable host
+        description: Public https S3-compatible endpoint.
         type: string
       export_metadata_fields:
         description: Optional user-selected metadata columns
@@ -16422,17 +16848,17 @@ definitions:
           $ref: '#/definitions/types.ExportMetadataField'
         type: array
       key_prefix:
-        description: Optional prefix for S3 keys (e.g., "flexprice-exports/")
+        description: Optional object key prefix.
         type: string
       provider:
         allOf:
         - $ref: '#/definitions/types.SecretProvider'
         description: Empty means S3 for back-compat.
       region:
-        description: AWS region (e.g., "us-west-2")
+        description: Cloud region, e.g. us-west-2.
         type: string
       use_path_style:
-        description: Use path-style addressing (required for MinIO)
+        description: Path-style addressing, needed for MinIO.
         type: boolean
     type: object
   types.ScheduleStatus:
@@ -16460,6 +16886,7 @@ definitions:
   types.ScheduledTaskEntityType:
     enum:
     - events
+    - raw_events
     - invoice
     - credit_topups
     - wallet_debits
@@ -16473,6 +16900,7 @@ definitions:
     type: string
     x-enum-varnames:
     - ScheduledTaskEntityTypeEvents
+    - ScheduledTaskEntityTypeRawEvents
     - ScheduledTaskEntityTypeInvoice
     - ScheduledTaskEntityTypeCreditTopups
     - ScheduledTaskEntityTypeWalletDebits
@@ -16855,10 +17283,12 @@ definitions:
     type: object
   types.SubscriptionScheduleChangeType:
     enum:
+    - markup_change
     - plan_change
     - cancellation
     type: string
     x-enum-varnames:
+    - SubscriptionScheduleChangeTypeMarkupChange
     - SubscriptionScheduleChangeTypePlanChange
     - SubscriptionScheduleChangeTypeCancellation
   types.SubscriptionStatus:
@@ -18230,6 +18660,18 @@ definitions:
         description: MinQuantity is the minimum quantity of the price
         type: string
         x-nullable: true
+      overridden_price_id:
+        description: |-
+          OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed
+          from. Set only when override_source is MARKUP.
+        type: string
+      override_source:
+        allOf:
+        - $ref: '#/definitions/types.PriceOverrideSource'
+        description: |-
+          OverrideSource is how this subscription's override of a plan or add-on price was made: MANUAL is pricing
+          set by hand, MARKUP is the plan or add-on price plus the subscription's markup. Empty on plan and add-on
+          prices.
       parent_price_id:
         description: ParentPriceID references the root price (always set for price
           lineage tracking)
@@ -18360,6 +18802,19 @@ definitions:
         type: string
       status:
         $ref: '#/definitions/types.Status'
+    type: object
+  schema.Line:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        description: InvoiceNumber is the invoice's number, set when the line is confirmed;
+          a request's value is ignored.
+        type: string
+    required:
+    - invoice_id
     type: object
   subscription.SubscriptionLineItem:
     properties:
@@ -18557,6 +19012,82 @@ definitions:
       updated_by:
         type: string
     type: object
+  suggestion.CustomerCandidate:
+    properties:
+      customer_id:
+        type: string
+      email:
+        type: string
+      evidence:
+        $ref: '#/definitions/suggestion.SuggestionEvidence'
+      name:
+        type: string
+    type: object
+  suggestion.CustomerSuggestion:
+    properties:
+      candidates:
+        items:
+          $ref: '#/definitions/suggestion.CustomerCandidate'
+        type: array
+    type: object
+  suggestion.InvoiceCandidate:
+    properties:
+      amount:
+        type: string
+      invoice_id:
+        type: string
+      invoice_number:
+        type: string
+    type: object
+  suggestion.InvoiceSuggestion:
+    properties:
+      evidence:
+        $ref: '#/definitions/suggestion.SuggestionEvidence'
+      invoices:
+        items:
+          $ref: '#/definitions/suggestion.InvoiceCandidate'
+        type: array
+      unapplied_amount:
+        type: string
+    type: object
+  suggestion.Suggestion:
+    properties:
+      customer:
+        $ref: '#/definitions/suggestion.CustomerSuggestion'
+      invoice:
+        $ref: '#/definitions/suggestion.InvoiceSuggestion'
+      type:
+        $ref: '#/definitions/types.SuggestionType'
+    type: object
+  suggestion.SuggestionEvidence:
+    properties:
+      confidence:
+        type: integer
+      model:
+        type: string
+      reason:
+        type: string
+      signals:
+        items:
+          type: string
+        type: array
+      source:
+        $ref: '#/definitions/types.SuggestionSource'
+      steps:
+        type: integer
+    type: object
+  types.BankAccountSource:
+    enum:
+    - statement
+    - column
+    - filename
+    - none
+    type: string
+    x-enum-varnames:
+    - BankAccountSourceStatement
+    - BankAccountSourceColumn
+    - BankAccountSourceFilename
+    - BankAccountSourceNone
   types.BankDetails:
     properties:
       account_type:
@@ -18570,6 +19101,22 @@ definitions:
       last4:
         type: string
     type: object
+  types.BankTransactionSource:
+    enum:
+    - statement_upload
+    type: string
+    x-enum-varnames:
+    - BankTransactionSourceStatementUpload
+  types.BankTransactionStatus:
+    enum:
+    - pending
+    - confirmed
+    - ignored
+    type: string
+    x-enum-varnames:
+    - BankTransactionStatusPending
+    - BankTransactionStatusConfirmed
+    - BankTransactionStatusIgnored
   types.CardDetails:
     properties:
       brand:
@@ -18776,6 +19323,32 @@ definitions:
     - EventDeletionStepCompleting
     - EventDeletionStepRechecking
     - EventDeletionStepDone
+  types.ExportDestination:
+    properties:
+      bucket:
+        description: Bucket name.
+        type: string
+      connection_id:
+        type: string
+      encryption:
+        $ref: '#/definitions/types.S3EncryptionType'
+      endpoint_url:
+        description: Public https S3-compatible endpoint.
+        type: string
+      key_prefix:
+        description: Optional object key prefix.
+        type: string
+      provider:
+        allOf:
+        - $ref: '#/definitions/types.SecretProvider'
+        description: Empty means S3 for back-compat.
+      region:
+        description: Cloud region, e.g. us-west-2.
+        type: string
+      use_path_style:
+        description: Path-style addressing, needed for MinIO.
+        type: boolean
+    type: object
   types.ExportEmailConfig:
     properties:
       recipients:
@@ -18829,6 +19402,14 @@ definitions:
       view_id:
         type: string
     type: object
+  types.GCPMetricValueType:
+    enum:
+    - INT64
+    - DOUBLE
+    type: string
+    x-enum-varnames:
+    - GCPMetricValueTypeInt64
+    - GCPMetricValueTypeDouble
   types.InstrumentDetails:
     properties:
       bank:
@@ -18868,6 +19449,36 @@ definitions:
       pagination:
         $ref: '#/definitions/types.PaginationResponse'
     type: object
+  types.MatchClassification:
+    enum:
+    - exact_match
+    - partial_payment
+    - multiple_invoices
+    - overpayment
+    - likely_match
+    - ambiguous_match
+    - unknown_customer
+    - customer_unclear
+    - no_matching_invoice
+    - double_payment
+    - currency_mismatch
+    - not_customer_payment
+    - suggestion_failed
+    type: string
+    x-enum-varnames:
+    - MatchClassificationExactMatch
+    - MatchClassificationPartialPayment
+    - MatchClassificationMultipleInvoices
+    - MatchClassificationOverpayment
+    - MatchClassificationLikelyMatch
+    - MatchClassificationAmbiguousMatch
+    - MatchClassificationUnknownCustomer
+    - MatchClassificationCustomerUnclear
+    - MatchClassificationNoMatchingInvoice
+    - MatchClassificationDoublePayment
+    - MatchClassificationCurrencyMismatch
+    - MatchClassificationNotCustomerPayment
+    - MatchClassificationSuggestionFailed
   types.OutboundOptions:
     properties:
       sync_automatically:
@@ -18918,6 +19529,26 @@ definitions:
     - PaymentTermsTypeDueOnReceipt
     - PaymentTermsTypeEndOfMonth
     - PaymentTermsTypeEndOfNextMonth
+  types.PaymentView:
+    enum:
+    - all
+    - needs_review
+    - matched
+    - excluded
+    type: string
+    x-enum-varnames:
+    - PaymentViewAll
+    - PaymentViewNeedsReview
+    - PaymentViewMatched
+    - PaymentViewExcluded
+  types.PriceOverrideSource:
+    enum:
+    - MANUAL
+    - MARKUP
+    type: string
+    x-enum-varnames:
+    - PriceOverrideSourceManual
+    - PriceOverrideSourceMarkup
   types.ReminderStatus:
     enum:
     - pending
@@ -18981,6 +19612,46 @@ definitions:
     required:
     - shape
     type: object
+  types.StatementDateOrder:
+    enum:
+    - day_first
+    - month_first
+    type: string
+    x-enum-varnames:
+    - StatementDateOrderDayFirst
+    - StatementDateOrderMonthFirst
+  types.StatementMapping:
+    additionalProperties:
+      type: string
+    type: object
+  types.StatementRowStatus:
+    enum:
+    - new
+    - already_imported
+    - debit_ignored
+    - unparseable
+    type: string
+    x-enum-varnames:
+    - StatementRowStatusNew
+    - StatementRowStatusAlreadyImported
+    - StatementRowStatusDebitIgnored
+    - StatementRowStatusUnparseable
+  types.SuggestionSource:
+    enum:
+    - ai
+    - rules
+    type: string
+    x-enum-varnames:
+    - SuggestionSourceAI
+    - SuggestionSourceRules
+  types.SuggestionType:
+    enum:
+    - customer
+    - invoice
+    type: string
+    x-enum-varnames:
+    - SuggestionTypeCustomer
+    - SuggestionTypeInvoice
   types.UPIDetails:
     properties:
       vpa:
@@ -21230,6 +21901,147 @@ paths:
       summary: Update a billing entity
       tags:
       - Billing Entities
+  /billing-entities/{id}/branding:
+    get:
+      description: Get the billing entity's own logo and icon URLs; a URL is omitted
+        when that asset is not uploaded. An entity with either asset uses only its
+        own; one with none uses its environment's.
+      operationId: getBillingEntityBranding
+      parameters:
+      - description: Billing entity ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Billing entities not enabled
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a billing entity's logo and icon
+      tags:
+      - Billing Entities
+      x-scope: read
+  /billing-entities/{id}/branding/{asset}:
+    delete:
+      description: Remove the billing entity's logo or icon. Image URLs handed out
+        earlier keep working.
+      operationId: removeBillingEntityBrandingAsset
+      parameters:
+      - description: Billing entity ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Asset
+        enum:
+        - logo
+        - icon
+        in: path
+        name: asset
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Invalid asset or billing entities not enabled
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Remove a billing entity logo or icon
+      tags:
+      - Billing Entities
+      x-scope: delete
+    put:
+      consumes:
+      - multipart/form-data
+      description: Upload the billing entity's logo or icon as a PNG or JPEG of at
+        most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least
+        128 px on each side; at most 4,000,000 pixels. An entity with either asset
+        uses only its own; one with none uses its environment's.
+      operationId: uploadBillingEntityBrandingAsset
+      parameters:
+      - description: Billing entity ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Asset
+        enum:
+        - logo
+        - icon
+        in: path
+        name: asset
+        required: true
+        type: string
+      - description: PNG or JPEG image
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Invalid image or billing entities not enabled
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Server error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Upload a billing entity logo or icon
+      tags:
+      - Billing Entities
+      x-scope: write
   /billing-entities/enable:
     post:
       consumes:
@@ -24644,6 +25456,145 @@ paths:
       tags:
       - Entitlements
       x-scope: read
+  /environments/{id}/branding:
+    get:
+      description: Get the environment's logo and icon URLs; a URL is omitted when
+        that asset is not uploaded.
+      operationId: getEnvironmentBranding
+      parameters:
+      - description: Environment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get an environment's logo and icon
+      tags:
+      - Environments
+      x-scope: read
+  /environments/{id}/branding/{asset}:
+    delete:
+      description: Remove the environment's logo or icon. Image URLs handed out earlier
+        keep working.
+      operationId: removeEnvironmentBrandingAsset
+      parameters:
+      - description: Environment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Asset
+        enum:
+        - logo
+        - icon
+        in: path
+        name: asset
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Remove an environment logo or icon
+      tags:
+      - Environments
+      x-scope: delete
+    put:
+      consumes:
+      - multipart/form-data
+      description: Upload the environment's logo or icon as a PNG or JPEG of at most
+        512 KB. An icon must be square and at least 128 x 128 px; a logo at least
+        128 px on each side; at most 4,000,000 pixels. Replaces the current asset.
+      operationId: uploadEnvironmentBrandingAsset
+      parameters:
+      - description: Environment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Asset
+        enum:
+        - logo
+        - icon
+        in: path
+        name: asset
+        required: true
+        type: string
+      - description: PNG or JPEG image
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BrandingResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Upload an environment logo or icon
+      tags:
+      - Environments
+      x-scope: write
   /environments/{id}/clone:
     post:
       consumes:
@@ -31246,6 +32197,488 @@ paths:
       summary: Update a tenant
       tags:
       - Tenants
+  /transactions:
+    get:
+      description: 'Use to list bank statement lines, newest money first. view picks
+        a tab: needs_review is every pending line, matched is confirmed lines, excluded
+        is ignored lines. q searches the payer, narration and amount; file_sha256
+        (repeated, from GET /transactions/imports) keeps only those files'' lines.
+        expand=summary adds tab counts and per-currency totals, never summed across
+        currencies.'
+      operationId: listTransactions
+      parameters:
+      - collectionFormat: csv
+        in: query
+        items:
+          enum:
+          - exact_match
+          - partial_payment
+          - multiple_invoices
+          - overpayment
+          - likely_match
+          - ambiguous_match
+          - unknown_customer
+          - customer_unclear
+          - no_matching_invoice
+          - double_payment
+          - currency_mismatch
+          - not_customer_payment
+          - suggestion_failed
+          type: string
+        name: classification
+        type: array
+      - in: query
+        maxLength: 10
+        name: currency
+        type: string
+      - in: query
+        maxLength: 50
+        name: customer_id
+        type: string
+      - in: query
+        name: expand
+        type: string
+      - collectionFormat: csv
+        in: query
+        items:
+          type: string
+        name: file_sha256
+        type: array
+      - in: query
+        maximum: 1000
+        minimum: 1
+        name: limit
+        type: integer
+      - in: query
+        minimum: 0
+        name: offset
+        type: integer
+      - enum:
+        - asc
+        - desc
+        in: query
+        name: order
+        type: string
+      - in: query
+        maxLength: 200
+        name: q
+        type: string
+      - in: query
+        name: received_from
+        type: string
+      - in: query
+        name: received_to
+        type: string
+      - enum:
+        - pending
+        - confirmed
+        - ignored
+        in: query
+        name: reconciliation_status
+        type: string
+        x-enum-varnames:
+        - BankTransactionStatusPending
+        - BankTransactionStatusConfirmed
+        - BankTransactionStatusIgnored
+      - in: query
+        name: sort
+        type: string
+      - enum:
+        - published
+        - deleted
+        - archived
+        - suppressed
+        in: query
+        name: status
+        type: string
+        x-enum-varnames:
+        - StatusPublished
+        - StatusDeleted
+        - StatusArchived
+        - StatusSuppressed
+      - enum:
+        - all
+        - needs_review
+        - matched
+        - excluded
+        in: query
+        name: view
+        type: string
+        x-enum-varnames:
+        - PaymentViewAll
+        - PaymentViewNeedsReview
+        - PaymentViewMatched
+        - PaymentViewExcluded
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListBankTransactionsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List transactions
+      tags:
+      - Transactions
+  /transactions/{id}:
+    get:
+      description: 'Use to show one bank statement line: the line as read, what matching
+        suggests, and once confirmed the customer and the split.'
+      operationId: getBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a bank transaction
+      tags:
+      - Transactions
+  /transactions/{id}/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Use when a person settles which customer a pending line paid and
+        how much goes to each invoice. Pays every invoice in lines through a succeeded
+        offline payment, in one transaction; what the lines leave stays on the bank
+        line as unapplied. Every invoice must be the customer's, finalized, in the
+        line's currency and owe at least its amount. Confirming again with the same
+        customer and lines returns the line; anything else on a confirmed or ignored
+        line is a 409. Confirmed is final.
+      operationId: confirmBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Customer and invoice amounts
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/ConfirmBankTransactionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Confirm a bank transaction
+      tags:
+      - Transactions
+  /transactions/{id}/ignore:
+    post:
+      consumes:
+      - application/json
+      description: 'Use for money that is not a customer payment (a processor payout,
+        a refund, interest): sets a pending line aside with a reason. Ignoring an
+        ignored line returns it; a confirmed line is a 409.'
+      operationId: ignoreBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Why
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/BankTransactionReasonRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Ignore a bank transaction
+      tags:
+      - Transactions
+  /transactions/{id}/reopen:
+    post:
+      consumes:
+      - application/json
+      description: Use to return an ignored line to pending, with a reason. Reopening
+        a pending line returns it; a confirmed line is a 409.
+      operationId: reopenBankTransaction
+      parameters:
+      - description: Bank transaction ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Why
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/BankTransactionReasonRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/BankTransactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Reopen a bank transaction
+      tags:
+      - Transactions
+  /transactions/imports:
+    get:
+      description: Use to list the statement files imported in this environment, newest
+        first, with their lines, the lines still pending and their currencies. Filter
+        GET /transactions by a file with file_sha256.
+      operationId: listStatementImports
+      parameters:
+      - description: Page size, default 50, at most 1000
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ListStatementImportsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: List statement imports
+      tags:
+      - Transactions
+  /transactions/imports/{file_sha256}/progress:
+    get:
+      description: 'Use while an imported statement''s lines are being classified,
+        to drive a progress screen: total lines and how many are classified (lines
+        a person already decided count as classified), with counts per classification.'
+      operationId: getStatementImportProgress
+      parameters:
+      - description: The file's file_sha256, from the import response
+        in: path
+        name: file_sha256
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportProgressResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Get a statement import's progress
+      tags:
+      - Transactions
+  /transactions/imports/{file_sha256}/retry:
+    post:
+      consumes:
+      - application/json
+      description: Use when matching failed for some of an imported statement's lines
+        (classification suggestion_failed), for example because the AI provider was
+        out of credit or slow. Those lines go back to matching under the same 5-minute
+        budget; poll the import's progress until classified equals total. Confirmed,
+        ignored and person-edited lines are left alone. With all_pending, every pending
+        line no person has handled (no customer or split chosen, not confirmed or
+        ignored) goes back to matching, whatever matching made of it. A call with
+        nothing to reset while some lines are still unclassified returns reset 0 and
+        starts a run for them. When the run cannot be started the call fails with
+        503 and every reset line goes back to what it was, so it can be retried.
+      operationId: retryStatementMatching
+      parameters:
+      - description: The file's file_sha256, from the import response
+        in: path
+        name: file_sha256
+        required: true
+        type: string
+      - description: 'all_pending: match again every pending line no person handled'
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/RetryStatementMatchingRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/RetryStatementMatchingResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Retry matching for a statement's failed lines
+      tags:
+      - Transactions
+  /transactions/imports/commit:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 'Use to import a statement after its preview: reads it again with
+        the choices sent and writes its new credits as pending bank transactions,
+        then suggests a customer and invoices for them in the background (poll GET
+        /transactions/imports/{file_sha256}/progress). Rows already imported are skipped.
+        Nothing reaches payments or invoices until a line is confirmed.'
+      operationId: commitStatementImport
+      parameters:
+      - description: Statement, CSV or .xlsx, up to 10 MB
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Columns to set, as a JSON object of field to header name; fields
+          not sent keep their detected column
+        in: formData
+        name: mapping
+        type: string
+      - description: day_first or month_first
+        in: formData
+        name: date_order
+        type: string
+      - description: Currency of the statement's amounts, when it does not say
+        in: formData
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Import a bank statement
+      tags:
+      - Transactions
+  /transactions/imports/preview:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 'Use before importing, to show what importing a statement would
+        do row by row. Reads CSV or .xlsx (the console converts other spreadsheets
+        to .xlsx first), finds the header row, maps the columns and reads the bank
+        account and currency. Rows already imported are marked already_imported. Nothing
+        is stored: to change a choice, send the file again with it.'
+      operationId: previewStatementImport
+      parameters:
+      - description: Statement, CSV or .xlsx, up to 10 MB
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Columns to set, as a JSON object of field to header name; fields
+          not sent keep their detected column
+        in: formData
+        name: mapping
+        type: string
+      - description: day_first or month_first
+        in: formData
+        name: date_order
+        type: string
+      - description: Currency of the statement's amounts, when it does not say
+        in: formData
+        name: currency
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/StatementImportResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/errors.ErrorResponse'
+      security:
+      - ApiKeyAuth: []
+      summary: Preview a bank statement
+      tags:
+      - Transactions
+      x-scope: read
   /usage-records/search:
     post:
       consumes:

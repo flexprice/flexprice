@@ -43,7 +43,7 @@ func (f *scriptedCustomers) Suggest(ctx context.Context, req *customersuggestion
 type SuggestSuite struct {
 	testutil.BaseServiceTestSuite
 	customers *scriptedCustomers
-	svc       BankTransactionSuggestionService
+	svc       *bankTransactionService
 }
 
 func TestSuggestSuite(t *testing.T) {
@@ -64,7 +64,7 @@ func (s *SuggestSuite) SetupTest() {
 	}
 	rules := customersuggestion.NewCustomerSuggestionService(nil, service.NewCustomerService(params), st.AliasRepo, cfg, s.GetLogger())
 	s.customers = &scriptedCustomers{SuggestionService: rules, ai: map[string]*suggestiondomain.CustomerSuggestion{}}
-	s.svc = NewBankTransactionSuggestionService(params, s.customers, invoicesuggestion.NewInvoiceSuggestionService())
+	s.svc = NewBankTransactionService(params, s.customers, invoicesuggestion.NewInvoiceSuggestionService()).(*bankTransactionService)
 }
 
 func (s *SuggestSuite) customer(id, name string) {
@@ -164,7 +164,7 @@ func (s *SuggestSuite) TestClassify() {
 	}
 	ids := s.lines(lo.Map(tests, func(tt row, _ int) *bankline.BankTransaction { return tt.line })...)
 
-	s.Require().NoError(s.svc.Classify(ctx, ids))
+	s.Require().NoError(s.svc.classify(ctx, ids))
 
 	for _, tt := range tests {
 		got, err := s.GetStores().BankTransactionRepo.Get(ctx, tt.line.ID)
@@ -201,8 +201,8 @@ func (s *SuggestSuite) TestClassify_LeavesHandledLinesAlone() {
 		&bankline.BankTransaction{ID: "btxn_new", PayerName: "ACME CORP", Amount: decimal.NewFromInt(100)},
 	)
 
-	s.Require().NoError(s.svc.Classify(ctx, ids))
-	s.Require().NoError(s.svc.Classify(ctx, ids))
+	s.Require().NoError(s.svc.classify(ctx, ids))
+	s.Require().NoError(s.svc.classify(ctx, ids))
 
 	s.Equal(1, s.customers.calls, "the retry finds nothing left to classify")
 	for id, want := range map[string]types.MatchClassification{
@@ -228,7 +228,7 @@ func (s *SuggestSuite) TestClassify_AliasOfAnArchivedCustomerFallsBack() {
 		SourceID: "btxn_old", EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 	ids := s.lines(&bankline.BankTransaction{ID: "btxn_kept", PayerName: "Kept Payments", Amount: decimal.NewFromInt(100)})
 
-	s.Require().NoError(s.svc.Classify(ctx, ids))
+	s.Require().NoError(s.svc.classify(ctx, ids))
 
 	got, err := s.GetStores().BankTransactionRepo.Get(ctx, "btxn_kept")
 	s.Require().NoError(err)

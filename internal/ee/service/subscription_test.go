@@ -33,6 +33,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -11809,6 +11810,186 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_StartsOnAWholeSecond()
 	for _, item := range items {
 		s.False(item.StartDate.After(whole), "line item %s starts %s", item.ID, item.StartDate)
 	}
+}
+
+func (s *SubscriptionServiceSuite) TestCreateSubscription_Markup() {
+	ctx := s.GetContext()
+	prices := s.testData.prices
+	resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		StartDate:          lo.ToPtr(s.testData.now),
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+		MarkupPercent:      lo.ToPtr(decimal.RequireFromString("25")),
+		OverrideLineItems: []dto.OverrideLineItemRequest{
+			{PriceID: prices.storage.ID, Amount: lo.ToPtr(decimal.RequireFromString("0.5"))},
+			{PriceID: prices.storageArchive.ID, TransformQuantity: &price.TransformQuantity{DivideBy: 10, Round: types.ROUND_UP}},
+		},
+		LineItems: []dto.CreateSubscriptionLineItemRequest{{PriceID: prices.storageArchiveAnnual.ID}},
+	})
+	s.Require().NoError(err)
+
+	lineItems, err := s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, &subscription.Subscription{ID: resp.ID})
+	s.Require().NoError(err)
+	billed := make(map[string]*price.Price, len(lineItems))
+	for _, li := range lineItems {
+		p, err := s.GetStores().PriceRepo.Get(ctx, li.PriceID)
+		s.Require().NoError(err)
+
+		source := p.ID
+		if p.EntityType == types.PRICE_ENTITY_TYPE_SUBSCRIPTION {
+			source = p.ParentPriceID
+		}
+		billed[source] = p
+	}
+
+	tests := []struct {
+		name       string
+		source     *price.Price
+		markedUp   bool
+		wantOrigin types.PriceOverrideSource
+		wantAmount string
+		wantTier   string
+	}{
+		{name: "plan usage price is billed from a marked-up copy", source: prices.apiCalls, markedUp: true, wantOrigin: types.PriceOverrideSourceMarkup, wantTier: "0.025"},
+		{name: "fixed price stays on the plan price", source: prices.fixedMonthly, wantAmount: "10"},
+		{name: "override with a rate keeps the hand-typed rate", source: prices.storage, wantOrigin: types.PriceOverrideSourceManual, wantAmount: "0.5"},
+		{name: "override without a rate keeps the plan rate", source: prices.storageArchive, wantOrigin: types.PriceOverrideSourceManual, wantAmount: "0.03"},
+		{name: "plan usage price added as a line item is marked up", source: prices.storageArchiveAnnual, markedUp: true, wantOrigin: types.PriceOverrideSourceMarkup, wantAmount: "0.3125"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			p, ok := billed[tt.source.ID]
+			s.Require().True(ok, "no line item bills %s", tt.source.ID)
+			s.Equal(tt.markedUp, p.IsMarkedUp())
+			s.Equal(tt.wantOrigin, p.OverrideSource)
+			// Only a marked-up copy is derived from a price version; a manual override has none.
+			s.Equal(tt.markedUp, p.OverriddenPriceID != "")
+			if tt.wantAmount != "" {
+				s.True(p.Amount.Equal(decimal.RequireFromString(tt.wantAmount)), "amount %s", p.Amount)
+			}
+			if tt.wantTier != "" {
+				s.True(p.Tiers[0].UnitAmount.Equal(decimal.RequireFromString(tt.wantTier)), "first tier %s", p.Tiers[0].UnitAmount)
+			}
+		})
+	}
+}
+
+func TestMarkupOverride(t *testing.T) {
+	dec := decimal.RequireFromString
+	tiers := func(amounts ...string) price.JSONBTiers {
+		out := make(price.JSONBTiers, len(amounts))
+		for i, amount := range amounts {
+			out[i] = price.PriceTier{UnitAmount: dec(amount)}
+		}
+		return out
+	}
+	unitAmounts := func(tiers []dto.CreatePriceTier) []string {
+		return lo.Map(tiers, func(tier dto.CreatePriceTier, _ int) string { return tier.UnitAmount.String() })
+	}
+
+	firstTier := tiers("0.020", "0.015")
+	firstTier[0].UpTo = lo.ToPtr(uint64(10000))
+	firstTier[0].FlatAmount = lo.ToPtr(dec("5"))
+
+	tests := []struct {
+		name            string
+		price           *price.Price
+		percent         string
+		wantAmount      string
+		wantTiers       []string
+		wantUnitAmount  string
+		wantUnitTiers   []string
+		wantFirstUpTo   uint64
+		wantFirstFlat   string
+		wantNoFiatValue bool
+	}{
+		{name: "flat", price: &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: dec("0.010")}, percent: "25", wantAmount: "0.0125"},
+		{name: "two-place percent", price: &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: dec("0.010")}, percent: "33.33", wantAmount: "0.013333"},
+		{name: "rounds to 15 places", price: &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: dec("0.000000000000001")}, percent: "33.33", wantAmount: "0.000000000000001"},
+		{name: "package", price: &price.Price{BillingModel: types.BILLING_MODEL_PACKAGE, Amount: dec("10")}, percent: "100", wantAmount: "20"},
+		{name: "tiered", price: &price.Price{BillingModel: types.BILLING_MODEL_TIERED, Tiers: firstTier}, percent: "25", wantTiers: []string{"0.025", "0.01875"}, wantFirstUpTo: 10000, wantFirstFlat: "6.25"},
+		{name: "custom unit flat", price: &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, PriceUnitType: types.PRICE_UNIT_TYPE_CUSTOM, Amount: dec("7"), PriceUnitAmount: lo.ToPtr(dec("2"))}, percent: "50", wantUnitAmount: "3", wantNoFiatValue: true},
+		{name: "custom unit tiered", price: &price.Price{BillingModel: types.BILLING_MODEL_TIERED, PriceUnitType: types.PRICE_UNIT_TYPE_CUSTOM, Tiers: tiers("9"), PriceUnitTiers: tiers("0.4")}, percent: "25", wantUnitTiers: []string{"0.5"}, wantNoFiatValue: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.price.ID = "price_plan"
+			got := markupOverride(&dto.PriceResponse{Price: tt.price}, dec(tt.percent))
+
+			require.Equal(t, "price_plan", got.PriceID)
+			require.Empty(t, got.BillingModel)
+			require.Empty(t, got.TierMode)
+			require.Empty(t, got.BucketSize)
+			require.Nil(t, got.TransformQuantity)
+
+			if tt.wantAmount != "" {
+				require.Equal(t, tt.wantAmount, got.Amount.String())
+			}
+			if tt.wantUnitAmount != "" {
+				require.Equal(t, tt.wantUnitAmount, got.PriceUnitAmount.String())
+			}
+			if tt.wantNoFiatValue {
+				require.Nil(t, got.Amount)
+				require.Empty(t, got.Tiers)
+			}
+			require.Equal(t, tt.wantTiers, lo.Ternary(len(got.Tiers) == 0, nil, unitAmounts(got.Tiers)))
+			require.Equal(t, tt.wantUnitTiers, lo.Ternary(len(got.PriceUnitTiers) == 0, nil, unitAmounts(got.PriceUnitTiers)))
+			if tt.wantFirstFlat != "" {
+				require.Equal(t, tt.wantFirstUpTo, *got.Tiers[0].UpTo)
+				require.Equal(t, tt.wantFirstFlat, got.Tiers[0].FlatAmount.String())
+				require.Nil(t, got.Tiers[1].UpTo)
+				require.Nil(t, got.Tiers[1].FlatAmount)
+			}
+		})
+	}
+}
+
+func TestBuildMarkupPriceRequest(t *testing.T) {
+	dec := decimal.RequireFromString
+	planPrice := &price.Price{
+		ID:                "price_v2",
+		ParentPriceID:     "price_v1",
+		Type:              types.PRICE_TYPE_USAGE,
+		BillingModel:      types.BILLING_MODEL_PACKAGE,
+		Amount:            dec("0.012"),
+		TransformQuantity: price.JSONBTransformQuantity{DivideBy: 100},
+		MeterID:           "meter_1",
+		GroupID:           "group_1",
+		StartDate:         lo.ToPtr(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)),
+	}
+
+	req, err := buildMarkupPriceRequest(&dto.PriceResponse{Price: planPrice}, dec("25"), "subs_1")
+	require.NoError(t, err)
+
+	require.Equal(t, types.PRICE_ENTITY_TYPE_SUBSCRIPTION, req.EntityType)
+	require.Equal(t, "subs_1", req.EntityID)
+	require.Equal(t, "price_v1", req.ParentPriceID)
+	require.Equal(t, "price_v2", req.OverriddenPriceID)
+	require.Equal(t, types.PriceOverrideSourceMarkup, req.OverrideSource)
+	require.Equal(t, "0.015", req.Amount.String())
+	require.Equal(t, 100, req.TransformQuantity.DivideBy)
+	require.Equal(t, "meter_1", req.MeterID)
+	require.Equal(t, "group_1", req.GroupID, "group-scoped commitments still cover the copy")
+	require.Equal(t, planPrice.StartDate, req.StartDate, "draft activation keeps the plan price's start")
+}
+
+func TestHideMarkupFromCustomer(t *testing.T) {
+	copied := &price.Price{ID: "price_copy", OverriddenPriceID: "price_v1", OverrideSource: types.PriceOverrideSourceMarkup}
+	resp := &dto.SubscriptionResponse{Subscription: &subscription.Subscription{
+		MarkupPercent: lo.ToPtr(decimal.NewFromInt(25)),
+		LineItems:     []*subscription.SubscriptionLineItem{{PriceID: copied.ID, Price: copied}},
+	}}
+
+	hideMarkupFromCustomer(resp)
+
+	require.Nil(t, resp.MarkupPercent)
+	require.Empty(t, copied.OverriddenPriceID)
+	require.Empty(t, copied.OverrideSource)
 }
 
 type SubscriptionRenewalInvoiceSuite struct {

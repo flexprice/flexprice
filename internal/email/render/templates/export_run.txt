@@ -1,6 +1,7 @@
 {{define "body"}}Export: {{.Name}}
 Status: {{.Badge}}
 {{if .Note}}{{.Note}}
+{{end}}{{if .Summary}}{{.Summary}}
 {{end}}Data: {{.Window}}
 {{if .Delivered}}Rows: {{.Rows}}
 {{end}}

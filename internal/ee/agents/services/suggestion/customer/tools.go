@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/cockroachdb/errors"
-	"github.com/flexprice/flexprice/internal/ee/agents/providers/openrouter"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/samber/lo"
 )
@@ -19,8 +19,8 @@ type toolOutput struct {
 	Error     string            `json:"error,omitempty"`
 }
 
-func (s *CustomerSuggestionService) tools() []openrouter.Tool {
-	return []openrouter.Tool{
+func (s *CustomerSuggestionService) tools() []chat.Tool {
+	return []chat.Tool{
 		s.tool(toolSearchByName,
 			"Find customers whose name contains the query, case-insensitive. Call it again with variants of the name.",
 			s.object(map[string]any{
@@ -68,11 +68,11 @@ func (s *CustomerSuggestionService) tools() []openrouter.Tool {
 	}
 }
 
-func (s *CustomerSuggestionService) tool(name, description string, params map[string]any) openrouter.Tool {
+func (s *CustomerSuggestionService) tool(name, description string, params map[string]any) chat.Tool {
 	raw, _ := json.Marshal(params)
-	return openrouter.Tool{
-		Type: openrouter.ToolTypeFunction,
-		Function: openrouter.ToolFunction{
+	return chat.Tool{
+		Type: chat.ToolTypeFunction,
+		Function: chat.ToolFunction{
 			Name:        name,
 			Description: description,
 			Parameters:  raw,
@@ -99,7 +99,7 @@ func (s *CustomerSuggestionService) str(description string) map[string]any {
 // runTool executes one lookup tool and returns its JSON result. Bad arguments, refused searches and unknown
 // customers go back to the model so it can try again. A failed lookup aborts the run, so it is never
 // mistaken for "no customer matched".
-func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter.ToolCall, seen map[string]*CustomerRecord) (string, error) {
+func (s *CustomerSuggestionService) runTool(ctx context.Context, call chat.ToolCall, seen map[string]*CustomerRecord) (string, error) {
 	out, err := s.dispatch(ctx, call)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return "", ierr.WithError(ctxErr).
@@ -121,7 +121,7 @@ func (s *CustomerSuggestionService) runTool(ctx context.Context, call openrouter
 	return string(b), nil
 }
 
-func (s *CustomerSuggestionService) dispatch(ctx context.Context, call openrouter.ToolCall) (toolOutput, error) {
+func (s *CustomerSuggestionService) dispatch(ctx context.Context, call chat.ToolCall) (toolOutput, error) {
 	switch call.Function.Name {
 	case toolSearchByName:
 		var args nameSearchArgs

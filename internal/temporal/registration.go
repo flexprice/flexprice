@@ -5,6 +5,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
 	"github.com/flexprice/flexprice/internal/ee/service/revenue"
 	"github.com/flexprice/flexprice/internal/ee/service/selfbilling"
@@ -13,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/integration/gcpmarketplace"
 	addonActivities "github.com/flexprice/flexprice/internal/temporal/activities/addon"
 	alertActivities "github.com/flexprice/flexprice/internal/temporal/activities/alerts"
+	bankTransactionActivities "github.com/flexprice/flexprice/internal/temporal/activities/banktransaction"
 	billingEntityActivities "github.com/flexprice/flexprice/internal/temporal/activities/billingentity"
 	chargebeeActivities "github.com/flexprice/flexprice/internal/temporal/activities/chargebee"
 	contractActivities "github.com/flexprice/flexprice/internal/temporal/activities/contract"
@@ -88,6 +90,7 @@ func RegisterWorkflowsAndActivities(
 	webhookService *webhook.WebhookService,
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
+	bankTransactions banktransactionsvc.BankTransactionService,
 ) error {
 	// Create workflow tracking activity (follows standard activity pattern)
 	workflowTrackingActivities := workflowActivities.NewWorkflowTrackingActivities(
@@ -130,6 +133,8 @@ func RegisterWorkflowsAndActivities(
 	// entity type export path.
 	meterUsageService := service.NewMeterUsageService(params)
 
+	entityScope := service.NewBillingEntityService(params)
+
 	// Create wallet service for credit usage export
 	walletService := service.NewWalletService(params)
 	exportActivity := exportActivities.NewExportActivity(
@@ -147,6 +152,7 @@ func RegisterWorkflowsAndActivities(
 		meterUsageService,
 		params.EventRepo,
 		params.SubscriptionLineItemRepo,
+		params.CommitmentRepo,
 		params.RevenueFactRepo,
 		service.NewAnalyticsService(params),
 	)
@@ -159,8 +165,6 @@ func RegisterWorkflowsAndActivities(
 		params.Config,
 		params.Logger,
 	)
-
-	entityScope := service.NewBillingEntityService(params)
 
 	// HubSpot activities - clean and simple, delegates to existing services
 	hubspotDealSyncActivities := hubspotActivities.NewDealSyncActivities(
@@ -313,6 +317,7 @@ func RegisterWorkflowsAndActivities(
 		contractIngest,
 		params.Logger,
 	)
+	bankStatementClassificationActivities := bankTransactionActivities.NewClassificationActivities(bankTransactions)
 
 	// Customer activities
 	customerActivities := customerActivities.NewCustomerActivities(
@@ -420,6 +425,7 @@ func RegisterWorkflowsAndActivities(
 			zohoInvoiceSyncActivities,
 			tabsInvoiceSyncActivities,
 			contractExtractionActivities,
+			bankStatementClassificationActivities,
 			customerActivities,
 			scheduleBillingActivities,
 			billingActivities,
@@ -476,6 +482,7 @@ func buildWorkerConfig(
 	zohoInvoiceSyncActivities *zohoActivities.InvoiceSyncActivities,
 	tabsInvoiceSyncActivities *tabsActivities.InvoiceSyncActivities,
 	contractExtractionActivities *contractActivities.ExtractionActivities,
+	bankStatementClassificationActivities *bankTransactionActivities.ClassificationActivities,
 	customerActivities *customerActivities.CustomerActivities,
 	scheduleBillingActivities *subscriptionActivities.SubscriptionActivities,
 	billingActivities *subscriptionActivities.BillingActivities,
@@ -519,6 +526,7 @@ func buildWorkerConfig(
 			workflows.ZohoBooksCreditNoteSyncWorkflow,
 			workflows.TabsInvoiceSyncWorkflow,
 			workflows.ContractExtractionWorkflow,
+			workflows.BankStatementClassificationWorkflow,
 			workflows.StripeCustomerSyncWorkflow,
 			workflows.RazorpayCustomerSyncWorkflow,
 			workflows.ChargebeeCustomerSyncWorkflow,
@@ -552,6 +560,8 @@ func buildWorkerConfig(
 			contractExtractionActivities.MarkContractExtractionFailed,
 			contractExtractionActivities.MatchContractCustomer,
 			contractExtractionActivities.MarkCustomerMatchUnavailable,
+			bankStatementClassificationActivities.ClassifyBankStatement,
+			bankStatementClassificationActivities.MarkBankStatementSuggestionFailed,
 			invoiceActs.PublishInvoiceSyncWebhookActivity,
 			stripeCustomerSyncActivities.SyncCustomerToStripe,
 			razorpayCustomerSyncActivities.SyncCustomerToRazorpay,
@@ -592,6 +602,7 @@ func buildWorkerConfig(
 			taskActivity.CompleteTask,
 			scheduledTaskActivity.GetScheduledTaskDetails,
 			exportActivity.ExportData,
+			exportActivity.ExportDataToDestinations,
 			deliveryActivity.SendExportEmails,
 			deliveryActivity.RecordDeliveries,
 		)

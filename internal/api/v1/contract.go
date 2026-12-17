@@ -1,7 +1,6 @@
 package v1
 
 import (
-	"io"
 	"net/http"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -41,32 +40,14 @@ func NewContractHandler(service contractsvc.ContractService, ingest contractsvc.
 func (h *ContractHandler) UploadContract(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxContractUploadBodyBytes)
 
-	header, err := c.FormFile("file")
+	data, filename, err := readUploadedFile(c, "file", "Attach the contract as the multipart field \"file\", up to 20 MB", "The contract file must be 20 MB or smaller")
 	if err != nil {
-		c.Error(ierr.WithError(err).
-			WithHint("Attach the contract as the multipart field \"file\", up to 20 MB").
-			Mark(ierr.ErrValidation))
-		return
-	}
-	file, err := header.Open()
-	if err != nil {
-		c.Error(ierr.WithError(err).
-			WithHint("Could not read the uploaded file").
-			Mark(ierr.ErrValidation))
-		return
-	}
-	defer file.Close()
-
-	data, err := io.ReadAll(file)
-	if err != nil {
-		c.Error(ierr.WithError(err).
-			WithHint("Could not read the uploaded file").
-			Mark(ierr.ErrValidation))
+		c.Error(err)
 		return
 	}
 
 	created, err := h.ingest.Upload(c.Request.Context(), &contractsvc.UploadRequest{
-		FileName: header.Filename,
+		FileName: filename,
 		Data:     data,
 	})
 	if err != nil {

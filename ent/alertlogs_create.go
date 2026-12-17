@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/alertlogs"
@@ -19,6 +21,7 @@ type AlertLogsCreate struct {
 	config
 	mutation *AlertLogsMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -341,6 +344,7 @@ func (_c *AlertLogsCreate) createSpec() (*AlertLogs, *sqlgraph.CreateSpec) {
 		_node = &AlertLogs{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(alertlogs.Table, sqlgraph.NewFieldSpec(alertlogs.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -412,11 +416,277 @@ func (_c *AlertLogsCreate) createSpec() (*AlertLogs, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AlertLogs.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AlertLogsUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AlertLogsCreate) OnConflict(opts ...sql.ConflictOption) *AlertLogsUpsertOne {
+	_c.conflict = opts
+	return &AlertLogsUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AlertLogs.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AlertLogsCreate) OnConflictColumns(columns ...string) *AlertLogsUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AlertLogsUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// AlertLogsUpsertOne is the builder for "upsert"-ing
+	//  one AlertLogs node.
+	AlertLogsUpsertOne struct {
+		create *AlertLogsCreate
+	}
+
+	// AlertLogsUpsert is the "OnConflict" setter.
+	AlertLogsUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *AlertLogsUpsert) SetStatus(v string) *AlertLogsUpsert {
+	u.Set(alertlogs.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AlertLogsUpsert) UpdateStatus() *AlertLogsUpsert {
+	u.SetExcluded(alertlogs.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AlertLogsUpsert) SetUpdatedAt(v time.Time) *AlertLogsUpsert {
+	u.Set(alertlogs.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AlertLogsUpsert) UpdateUpdatedAt() *AlertLogsUpsert {
+	u.SetExcluded(alertlogs.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AlertLogsUpsert) SetUpdatedBy(v string) *AlertLogsUpsert {
+	u.Set(alertlogs.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AlertLogsUpsert) UpdateUpdatedBy() *AlertLogsUpsert {
+	u.SetExcluded(alertlogs.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AlertLogsUpsert) ClearUpdatedBy() *AlertLogsUpsert {
+	u.SetNull(alertlogs.FieldUpdatedBy)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.AlertLogs.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(alertlogs.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AlertLogsUpsertOne) UpdateNewValues() *AlertLogsUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(alertlogs.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(alertlogs.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(alertlogs.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(alertlogs.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(alertlogs.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(alertlogs.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(alertlogs.FieldEntityID)
+		}
+		if _, exists := u.create.mutation.ParentEntityType(); exists {
+			s.SetIgnore(alertlogs.FieldParentEntityType)
+		}
+		if _, exists := u.create.mutation.ParentEntityID(); exists {
+			s.SetIgnore(alertlogs.FieldParentEntityID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(alertlogs.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.AlertType(); exists {
+			s.SetIgnore(alertlogs.FieldAlertType)
+		}
+		if _, exists := u.create.mutation.AlertStatus(); exists {
+			s.SetIgnore(alertlogs.FieldAlertStatus)
+		}
+		if _, exists := u.create.mutation.AlertInfo(); exists {
+			s.SetIgnore(alertlogs.FieldAlertInfo)
+		}
+		if _, exists := u.create.mutation.AlertSettingID(); exists {
+			s.SetIgnore(alertlogs.FieldAlertSettingID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AlertLogs.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *AlertLogsUpsertOne) Ignore() *AlertLogsUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AlertLogsUpsertOne) DoNothing() *AlertLogsUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AlertLogsCreate.OnConflict
+// documentation for more info.
+func (u *AlertLogsUpsertOne) Update(set func(*AlertLogsUpsert)) *AlertLogsUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AlertLogsUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AlertLogsUpsertOne) SetStatus(v string) *AlertLogsUpsertOne {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AlertLogsUpsertOne) UpdateStatus() *AlertLogsUpsertOne {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AlertLogsUpsertOne) SetUpdatedAt(v time.Time) *AlertLogsUpsertOne {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AlertLogsUpsertOne) UpdateUpdatedAt() *AlertLogsUpsertOne {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AlertLogsUpsertOne) SetUpdatedBy(v string) *AlertLogsUpsertOne {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AlertLogsUpsertOne) UpdateUpdatedBy() *AlertLogsUpsertOne {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AlertLogsUpsertOne) ClearUpdatedBy() *AlertLogsUpsertOne {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// Exec executes the query.
+func (u *AlertLogsUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AlertLogsCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AlertLogsUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *AlertLogsUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: AlertLogsUpsertOne.ID is not supported by MySQL driver. Use AlertLogsUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *AlertLogsUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // AlertLogsCreateBulk is the builder for creating many AlertLogs entities in bulk.
 type AlertLogsCreateBulk struct {
 	config
 	err      error
 	builders []*AlertLogsCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the AlertLogs entities in the database.
@@ -446,6 +716,7 @@ func (_c *AlertLogsCreateBulk) Save(ctx context.Context) ([]*AlertLogs, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -492,6 +763,208 @@ func (_c *AlertLogsCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *AlertLogsCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AlertLogs.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AlertLogsUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AlertLogsCreateBulk) OnConflict(opts ...sql.ConflictOption) *AlertLogsUpsertBulk {
+	_c.conflict = opts
+	return &AlertLogsUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AlertLogs.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AlertLogsCreateBulk) OnConflictColumns(columns ...string) *AlertLogsUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AlertLogsUpsertBulk{
+		create: _c,
+	}
+}
+
+// AlertLogsUpsertBulk is the builder for "upsert"-ing
+// a bulk of AlertLogs nodes.
+type AlertLogsUpsertBulk struct {
+	create *AlertLogsCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.AlertLogs.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(alertlogs.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AlertLogsUpsertBulk) UpdateNewValues() *AlertLogsUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(alertlogs.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(alertlogs.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(alertlogs.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(alertlogs.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(alertlogs.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(alertlogs.FieldEntityType)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(alertlogs.FieldEntityID)
+			}
+			if _, exists := b.mutation.ParentEntityType(); exists {
+				s.SetIgnore(alertlogs.FieldParentEntityType)
+			}
+			if _, exists := b.mutation.ParentEntityID(); exists {
+				s.SetIgnore(alertlogs.FieldParentEntityID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(alertlogs.FieldCustomerID)
+			}
+			if _, exists := b.mutation.AlertType(); exists {
+				s.SetIgnore(alertlogs.FieldAlertType)
+			}
+			if _, exists := b.mutation.AlertStatus(); exists {
+				s.SetIgnore(alertlogs.FieldAlertStatus)
+			}
+			if _, exists := b.mutation.AlertInfo(); exists {
+				s.SetIgnore(alertlogs.FieldAlertInfo)
+			}
+			if _, exists := b.mutation.AlertSettingID(); exists {
+				s.SetIgnore(alertlogs.FieldAlertSettingID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AlertLogs.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *AlertLogsUpsertBulk) Ignore() *AlertLogsUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AlertLogsUpsertBulk) DoNothing() *AlertLogsUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AlertLogsCreateBulk.OnConflict
+// documentation for more info.
+func (u *AlertLogsUpsertBulk) Update(set func(*AlertLogsUpsert)) *AlertLogsUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AlertLogsUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AlertLogsUpsertBulk) SetStatus(v string) *AlertLogsUpsertBulk {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AlertLogsUpsertBulk) UpdateStatus() *AlertLogsUpsertBulk {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AlertLogsUpsertBulk) SetUpdatedAt(v time.Time) *AlertLogsUpsertBulk {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AlertLogsUpsertBulk) UpdateUpdatedAt() *AlertLogsUpsertBulk {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AlertLogsUpsertBulk) SetUpdatedBy(v string) *AlertLogsUpsertBulk {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AlertLogsUpsertBulk) UpdateUpdatedBy() *AlertLogsUpsertBulk {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AlertLogsUpsertBulk) ClearUpdatedBy() *AlertLogsUpsertBulk {
+	return u.Update(func(s *AlertLogsUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// Exec executes the query.
+func (u *AlertLogsUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the AlertLogsCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AlertLogsCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AlertLogsUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

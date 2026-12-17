@@ -8,11 +8,14 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
 	temporalclient "github.com/flexprice/flexprice/internal/temporal/client"
 	temporalInterceptor "github.com/flexprice/flexprice/internal/temporal/interceptor"
+	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/temporal/worker"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/stretchr/testify/require"
 	"go.temporal.io/api/serviceerror"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -172,4 +175,41 @@ func TestBuildWorkerOptionsRegistersTimePrecisionInterceptor(t *testing.T) {
 		}
 	}
 	t.Fatalf("worker interceptors %T do not include the time-precision interceptor", options.Interceptors)
+}
+
+func TestBuildBankStatementClassificationInput(t *testing.T) {
+	s := &temporalService{}
+	tests := []struct {
+		name    string
+		params  interface{}
+		want    interface{}
+		wantErr bool
+	}{
+		{"fills the scope", models.BankStatementClassificationWorkflowInput{FileSHA256: "sha"},
+			models.BankStatementClassificationWorkflowInput{FileSHA256: "sha", TenantID: "tenant_1", EnvironmentID: "env_1", UserID: "user_1"}, false},
+		{"refuses another input type", "sha", nil, true},
+		{"refuses an input without a file", models.BankStatementClassificationWorkflowInput{}, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1"), "user_1")
+			got, err := s.buildWorkflowInput(ctx, types.TemporalBankStatementClassificationWorkflow, tt.params)
+			if tt.wantErr {
+				require.True(t, ierr.IsValidation(err), "%v", err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// Every start of a statement file's classification gets its own run. The file's hash is not unique to one set of
+// lines: the same bytes imported again under another column mapping or date order add new lines, and a run already
+// open listed its lines when it began, so a start that joined it would leave the new lines unclassified.
+func TestBankStatementClassificationWorkflowIDIsPerStart(t *testing.T) {
+	s := &temporalService{}
+	in := models.BankStatementClassificationWorkflowInput{FileSHA256: "sha", TenantID: "tenant_1", EnvironmentID: "env_1"}
+	first := s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in)
+	require.NotEqual(t, first, s.generateWorkflowID(types.TemporalBankStatementClassificationWorkflow, in))
 }

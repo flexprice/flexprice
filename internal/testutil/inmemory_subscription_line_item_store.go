@@ -68,6 +68,10 @@ func lineItemFilterFn(ctx context.Context, item *subscription.SubscriptionLineIt
 		return false
 	}
 
+	if f.IDAfter != "" && item.ID <= f.IDAfter {
+		return false
+	}
+
 	// Filter by entity IDs (when set)
 	if len(f.EntityIDs) > 0 {
 		if !lo.Contains(f.EntityIDs, item.EntityID) {
@@ -357,7 +361,11 @@ func (s *InMemorySubscriptionLineItemStore) ListLineage(ctx context.Context, id 
 
 // List retrieves subscription line items based on filter
 func (s *InMemorySubscriptionLineItemStore) List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
-	items, err := s.InMemoryStore.List(ctx, filter, lineItemFilterFn, lineItemSortFn)
+	sortFn := lineItemSortFn
+	if filter != nil && filter.QueryFilter != nil && filter.GetSort() == "id" {
+		sortFn = func(i, j *subscription.SubscriptionLineItem) bool { return i.ID < j.ID }
+	}
+	items, err := s.InMemoryStore.List(ctx, filter, lineItemFilterFn, sortFn)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to list subscription line items").

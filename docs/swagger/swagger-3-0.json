@@ -2156,6 +2156,277 @@
         "x-codegen-request-body-name": "billing_entity"
       }
     },
+    "/billing-entities/{id}/branding": {
+      "get": {
+        "tags": [
+          "Billing Entities"
+        ],
+        "summary": "Get a billing entity's logo and icon",
+        "description": "Get the billing entity's own logo and icon URLs; a URL is omitted when that asset is not uploaded. An entity with either asset uses only its own; one with none uses its environment's.",
+        "operationId": "getBillingEntityBranding",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Billing entity ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Billing entities not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/billing-entities/{id}/branding/{asset}": {
+      "put": {
+        "tags": [
+          "Billing Entities"
+        ],
+        "summary": "Upload a billing entity logo or icon",
+        "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. An entity with either asset uses only its own; one with none uses its environment's.",
+        "operationId": "uploadBillingEntityBrandingAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Billing entity ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "path",
+            "description": "Asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "logo",
+                "icon"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file"
+                ],
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "PNG or JPEG image",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid image or billing entities not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write"
+      },
+      "delete": {
+        "tags": [
+          "Billing Entities"
+        ],
+        "summary": "Remove a billing entity logo or icon",
+        "description": "Remove the billing entity's logo or icon. Image URLs handed out earlier keep working.",
+        "operationId": "removeBillingEntityBrandingAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Billing entity ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "path",
+            "description": "Asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "logo",
+                "icon"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid asset or billing entities not enabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "delete"
+      }
+    },
     "/checkout/sessions": {
       "post": {
         "tags": [
@@ -8249,6 +8520,277 @@
             "ApiKeyAuth": []
           }
         ]
+      }
+    },
+    "/environments/{id}/branding": {
+      "get": {
+        "tags": [
+          "Environments"
+        ],
+        "summary": "Get an environment's logo and icon",
+        "description": "Get the environment's logo and icon URLs; a URL is omitted when that asset is not uploaded.",
+        "operationId": "getEnvironmentBranding",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Environment ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandingResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/environments/{id}/branding/{asset}": {
+      "put": {
+        "tags": [
+          "Environments"
+        ],
+        "summary": "Upload an environment logo or icon",
+        "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. Replaces the current asset.",
+        "operationId": "uploadEnvironmentBrandingAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Environment ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "path",
+            "description": "Asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "logo",
+                "icon"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file"
+                ],
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "PNG or JPEG image",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "write"
+      },
+      "delete": {
+        "tags": [
+          "Environments"
+        ],
+        "summary": "Remove an environment logo or icon",
+        "description": "Remove the environment's logo or icon. Image URLs handed out earlier keep working.",
+        "operationId": "removeEnvironmentBrandingAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Environment ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "path",
+            "description": "Asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "logo",
+                "icon"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "delete"
       }
     },
     "/environments/{id}/clone": {
@@ -20025,6 +20567,826 @@
         ]
       }
     },
+    "/transactions": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "List transactions",
+        "description": "Use to list bank statement lines, newest money first. view picks a tab: needs_review is every pending line, matched is confirmed lines, excluded is ignored lines. q searches the payer, narration and amount; file_sha256 (repeated, from GET /transactions/imports) keeps only those files' lines. expand=summary adds tab counts and per-currency totals, never summed across currencies.",
+        "operationId": "listTransactions",
+        "parameters": [
+          {
+            "name": "classification",
+            "in": "query",
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "exact_match",
+                  "partial_payment",
+                  "multiple_invoices",
+                  "overpayment",
+                  "likely_match",
+                  "ambiguous_match",
+                  "unknown_customer",
+                  "customer_unclear",
+                  "no_matching_invoice",
+                  "double_payment",
+                  "currency_mismatch",
+                  "not_customer_payment",
+                  "suggestion_failed"
+                ]
+              }
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "maxLength": 10,
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "schema": {
+              "maxLength": 50,
+              "type": "string"
+            }
+          },
+          {
+            "name": "expand",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file_sha256",
+            "in": "query",
+            "style": "form",
+            "explode": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "received_from",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "received_to",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reconciliation_status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "confirmed",
+                "ignored"
+              ],
+              "x-enum-varnames": [
+                "BankTransactionStatusPending",
+                "BankTransactionStatusConfirmed",
+                "BankTransactionStatusIgnored"
+              ]
+            },
+            "x-enum-varnames": [
+              "BankTransactionStatusPending",
+              "BankTransactionStatusConfirmed",
+              "BankTransactionStatusIgnored"
+            ]
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "published",
+                "deleted",
+                "archived",
+                "suppressed"
+              ],
+              "x-enum-varnames": [
+                "StatusPublished",
+                "StatusDeleted",
+                "StatusArchived",
+                "StatusSuppressed"
+              ]
+            },
+            "x-enum-varnames": [
+              "StatusPublished",
+              "StatusDeleted",
+              "StatusArchived",
+              "StatusSuppressed"
+            ]
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "needs_review",
+                "matched",
+                "excluded"
+              ],
+              "x-enum-varnames": [
+                "PaymentViewAll",
+                "PaymentViewNeedsReview",
+                "PaymentViewMatched",
+                "PaymentViewExcluded"
+              ]
+            },
+            "x-enum-varnames": [
+              "PaymentViewAll",
+              "PaymentViewNeedsReview",
+              "PaymentViewMatched",
+              "PaymentViewExcluded"
+            ]
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListBankTransactionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/transactions/imports": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "List statement imports",
+        "description": "Use to list the statement files imported in this environment, newest first, with their lines, the lines still pending and their currencies. Filter GET /transactions by a file with file_sha256.",
+        "operationId": "listStatementImports",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, default 50, at most 1000",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Offset",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListStatementImportsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/transactions/imports/commit": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Import a bank statement",
+        "description": "Use to import a statement after its preview: reads it again with the choices sent and writes its new credits as pending bank transactions, then suggests a customer and invoices for them in the background (poll GET /transactions/imports/{file_sha256}/progress). Rows already imported are skipped. Nothing reaches payments or invoices until a line is confirmed.",
+        "operationId": "commitStatementImport",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file"
+                ],
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Statement, CSV or .xlsx, up to 10 MB",
+                    "format": "binary"
+                  },
+                  "mapping": {
+                    "type": "string",
+                    "description": "Columns to set, as a JSON object of field to header name; fields not sent keep their detected column"
+                  },
+                  "date_order": {
+                    "type": "string",
+                    "description": "day_first or month_first"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "description": "Currency of the statement's amounts, when it does not say"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/transactions/imports/preview": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Preview a bank statement",
+        "description": "Use before importing, to show what importing a statement would do row by row. Reads CSV or .xlsx (the console converts other spreadsheets to .xlsx first), finds the header row, maps the columns and reads the bank account and currency. Rows already imported are marked already_imported. Nothing is stored: to change a choice, send the file again with it.",
+        "operationId": "previewStatementImport",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file"
+                ],
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "description": "Statement, CSV or .xlsx, up to 10 MB",
+                    "format": "binary"
+                  },
+                  "mapping": {
+                    "type": "string",
+                    "description": "Columns to set, as a JSON object of field to header name; fields not sent keep their detected column"
+                  },
+                  "date_order": {
+                    "type": "string",
+                    "description": "day_first or month_first"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "description": "Currency of the statement's amounts, when it does not say"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/transactions/imports/{file_sha256}/progress": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Get a statement import's progress",
+        "description": "Use while an imported statement's lines are being classified, to drive a progress screen: total lines and how many are classified (lines a person already decided count as classified), with counts per classification.",
+        "operationId": "getStatementImportProgress",
+        "parameters": [
+          {
+            "name": "file_sha256",
+            "in": "path",
+            "description": "The file's file_sha256, from the import response",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportProgressResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/transactions/imports/{file_sha256}/retry": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Retry matching for a statement's failed lines",
+        "description": "Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. With all_pending, every pending line no person has handled (no customer or split chosen, not confirmed or ignored) goes back to matching, whatever matching made of it. A call with nothing to reset while some lines are still unclassified returns reset 0 and starts a run for them. When the run cannot be started the call fails with 503 and every reset line goes back to what it was, so it can be retried.",
+        "operationId": "retryStatementMatching",
+        "parameters": [
+          {
+            "name": "file_sha256",
+            "in": "path",
+            "description": "The file's file_sha256, from the import response",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "all_pending: match again every pending line no person handled",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryStatementMatchingRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryStatementMatchingResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/transactions/{id}": {
+      "get": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Get a bank transaction",
+        "description": "Use to show one bank statement line: the line as read, what matching suggests, and once confirmed the customer and the split.",
+        "operationId": "getBankTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Bank transaction ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankTransactionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ]
+      }
+    },
+    "/transactions/{id}/confirm": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Confirm a bank transaction",
+        "description": "Use when a person settles which customer a pending line paid and how much goes to each invoice. Pays every invoice in lines through a succeeded offline payment, in one transaction; what the lines leave stays on the bank line as unapplied. Every invoice must be the customer's, finalized, in the line's currency and owe at least its amount. Confirming again with the same customer and lines returns the line; anything else on a confirmed or ignored line is a 409. Confirmed is final.",
+        "operationId": "confirmBankTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Bank transaction ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Customer and invoice amounts",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBankTransactionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankTransactionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/transactions/{id}/ignore": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Ignore a bank transaction",
+        "description": "Use for money that is not a customer payment (a processor payout, a refund, interest): sets a pending line aside with a reason. Ignoring an ignored line returns it; a confirmed line is a 409.",
+        "operationId": "ignoreBankTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Bank transaction ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Why",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankTransactionReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankTransactionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "request"
+      }
+    },
+    "/transactions/{id}/reopen": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Reopen a bank transaction",
+        "description": "Use to return an ignored line to pending, with a reason. Reopening a pending line returns it; a confirmed line is a 409.",
+        "operationId": "reopenBankTransaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Bank transaction ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Why",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankTransactionReasonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankTransactionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/errors.ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "x-codegen-request-body-name": "request"
+      }
+    },
     "/usage-records/search": {
       "post": {
         "tags": [
@@ -22354,6 +23716,207 @@
           }
         }
       },
+      "banktransaction.AutoMatch": {
+        "type": "object",
+        "properties": {
+          "confirmed": {
+            "$ref": "#/components/schemas/banktransaction.MatchTally"
+          },
+          "customer_payments": {
+            "$ref": "#/components/schemas/banktransaction.MatchTally"
+          },
+          "pending": {
+            "$ref": "#/components/schemas/banktransaction.MatchTally"
+          }
+        }
+      },
+      "banktransaction.DetectedBankAccount": {
+        "type": "object",
+        "properties": {
+          "account_number_masked": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/types.BankAccountSource"
+          }
+        }
+      },
+      "banktransaction.Line": {
+        "required": [
+          "invoice_id"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string",
+            "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored."
+          }
+        }
+      },
+      "banktransaction.MatchTally": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          }
+        }
+      },
+      "banktransaction.Split": {
+        "type": "object",
+        "properties": {
+          "customer_name": {
+            "type": "string",
+            "description": "CustomerName is the confirmed customer's name when the line was confirmed."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/schema.Line"
+            }
+          },
+          "unapplied_amount": {
+            "type": "string"
+          }
+        }
+      },
+      "banktransaction.StatementFile": {
+        "type": "object",
+        "properties": {
+          "content_sha256": {
+            "type": "string"
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "first_imported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lines": {
+            "type": "integer"
+          },
+          "pending": {
+            "type": "integer"
+          }
+        }
+      },
+      "banktransaction.StatementRow": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "balance": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "existing_bank_transaction_id": {
+            "type": "string",
+            "description": "ExistingBankTransactionID is the line an already imported row was imported as."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key."
+          },
+          "index": {
+            "type": "integer"
+          },
+          "narration": {
+            "type": "string"
+          },
+          "payer": {
+            "type": "string"
+          },
+          "payer_account": {
+            "type": "string",
+            "description": "PayerAccount is the payer's account number, when the statement has a payer account column."
+          },
+          "payer_guessed": {
+            "type": "boolean",
+            "description": "PayerGuessed is set when the payer was read out of the narration, not a payer column."
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.StatementRowStatus"
+          },
+          "transaction_id": {
+            "type": "string"
+          },
+          "value_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "banktransaction.Summary": {
+        "type": "object",
+        "properties": {
+          "auto_match": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/banktransaction.AutoMatch"
+            },
+            "description": "AutoMatch says, per currency, how the customer payments among the bank lines were matched."
+          },
+          "available_currencies": {
+            "type": "array",
+            "description": "AvailableCurrencies are the currencies under every filter but currency, sorted.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "matched_in_range": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "MatchedInRange is what confirmed lines applied to invoices; their unapplied amounts are left out."
+          },
+          "needs_review_amount": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "unmatched_cash": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "billingterm.Instalment": {
         "type": "object",
         "properties": {
@@ -23875,6 +25438,109 @@
           }
         }
       },
+      "BankTransactionReasonRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        }
+      },
+      "BankTransactionResponse": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "classification": {
+            "$ref": "#/components/schemas/types.MatchClassification"
+          },
+          "classified_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmed_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "environment_id": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_sha256": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "IdempotencyKey dedupes a line: the bank's transaction id within its account when the statement has one, else the row's content."
+          },
+          "narration": {
+            "type": "string"
+          },
+          "payer_name": {
+            "type": "string"
+          },
+          "reconciliation_reason": {
+            "type": "string",
+            "description": "ReconciliationReason is the reason a person gave for the last ignore or reopen; the audit log keeps every one."
+          },
+          "reconciliation_status": {
+            "$ref": "#/components/schemas/types.BankTransactionStatus"
+          },
+          "source": {
+            "$ref": "#/components/schemas/types.BankTransactionSource"
+          },
+          "split": {
+            "$ref": "#/components/schemas/banktransaction.Split"
+          },
+          "status": {
+            "$ref": "#/components/schemas/types.Status"
+          },
+          "suggestions": {
+            "type": "array",
+            "description": "Suggestions is what matching suggests, one entry per type; CustomerID and Split hold only what a person chose.",
+            "items": {
+              "$ref": "#/components/schemas/suggestion.Suggestion"
+            }
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "value_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "BillingCycleInfo": {
         "type": "object",
         "properties": {
@@ -24065,6 +25731,19 @@
             "items": {
               "$ref": "#/components/schemas/billingterm.Instalment"
             }
+          }
+        }
+      },
+      "BrandingResponse": {
+        "type": "object",
+        "properties": {
+          "icon_url": {
+            "type": "string",
+            "description": "IconURL is omitted when no icon is uploaded or the deployment has no assets.base_url."
+          },
+          "logo_url": {
+            "type": "string",
+            "description": "LogoURL is omitted when no logo is uploaded or the deployment has no assets.base_url."
           }
         }
       },
@@ -25019,6 +26698,9 @@
           "priority": {
             "type": "integer"
           },
+          "product_id": {
+            "type": "string"
+          },
           "scope_entity_id": {
             "type": "string"
           },
@@ -25220,8 +26902,30 @@
       "ConfigurationDetails": {
         "type": "object",
         "properties": {
+          "markup_change": {
+            "$ref": "#/components/schemas/SubModifyMarkupParams"
+          },
           "plan_change": {
             "$ref": "#/components/schemas/PlanChangeScheduleDetails"
+          }
+        }
+      },
+      "ConfirmBankTransactionRequest": {
+        "required": [
+          "lines"
+        ],
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string"
+          },
+          "lines": {
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/banktransaction.Line"
+            }
           }
         }
       },
@@ -26242,6 +27946,9 @@
           },
           "priority": {
             "type": "integer"
+          },
+          "product_id": {
+            "type": "string"
           },
           "scope": {
             "$ref": "#/components/schemas/CommitmentScopeInput"
@@ -27505,6 +29212,13 @@
           "connection_id": {
             "type": "string"
           },
+          "destinations": {
+            "type": "array",
+            "description": "Storage targets; excludes connection_id.",
+            "items": {
+              "$ref": "#/components/schemas/types.ExportDestination"
+            }
+          },
           "email_config": {
             "$ref": "#/components/schemas/types.ExportEmailConfig"
           },
@@ -27777,6 +29491,10 @@
           },
           "lookup_key": {
             "type": "string"
+          },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent raises every usage price from the plan by this percentage for this subscription.\nGreater than 0 and at most 1000, with at most 2 decimal places. Cannot be used with phases."
           },
           "metadata": {
             "type": "object",
@@ -29363,6 +31081,9 @@
           "line_item_change_params": {
             "$ref": "#/components/schemas/SubModifyLineItemChangeRequest"
           },
+          "markup_params": {
+            "$ref": "#/components/schemas/SubModifyMarkupParams"
+          },
           "quantity_change_params": {
             "$ref": "#/components/schemas/SubModifyQuantityChangeRequest"
           },
@@ -29661,6 +31382,9 @@
           "metric_name": {
             "type": "string",
             "description": "-> services.report's metricName (always \"{service_name}/usage_fee\")"
+          },
+          "metric_value_type": {
+            "$ref": "#/components/schemas/types.GCPMetricValueType"
           },
           "service_name": {
             "type": "string",
@@ -30746,6 +32470,9 @@
       "InvoiceLineItemResponse": {
         "type": "object",
         "properties": {
+          "quantity_display": {
+            "type": "string"
+          },
           "adjusted_entitlement_quantity": {
             "type": "string",
             "description": "adjusted_entitlement_quantity is the entitlement-covered portion deducted from raw usage.\nNil when no entitlement was applied. Raw usage = Quantity + AdjustedEntitlementQuantity."
@@ -31677,6 +33404,23 @@
           }
         }
       },
+      "ListBankTransactionsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankTransactionResponse"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/banktransaction.Summary"
+          }
+        }
+      },
       "ListBillingEntitiesResponse": {
         "type": "object",
         "properties": {
@@ -31854,6 +33598,20 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SecretResponse"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/types.PaginationResponse"
+          }
+        }
+      },
+      "ListStatementImportsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/banktransaction.StatementFile"
             }
           },
           "pagination": {
@@ -32743,6 +34501,13 @@
             "description": "MinQuantity is the minimum quantity of the price",
             "nullable": true
           },
+          "overridden_price_id": {
+            "type": "string",
+            "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP."
+          },
+          "override_source": {
+            "$ref": "#/components/schemas/types.PriceOverrideSource"
+          },
           "parent_price_id": {
             "type": "string",
             "description": "ParentPriceID references the root price (always set for price lineage tracking)"
@@ -33520,6 +35285,45 @@
         },
         "description": "The resumed subscription and the pause it ended"
       },
+      "RetryStatementMatchingRequest": {
+        "type": "object",
+        "properties": {
+          "all_pending": {
+            "type": "boolean",
+            "description": "AllPending resets every pending line no person has handled, whatever matching made of it."
+          }
+        }
+      },
+      "RetryStatementMatchingResponse": {
+        "type": "object",
+        "properties": {
+          "classifications": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "classified": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_sha256": {
+            "type": "string"
+          },
+          "reset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
       "RevenueAnalyticsRequest": {
         "required": [
           "start_time"
@@ -33976,6 +35780,10 @@
           },
           "email": {
             "$ref": "#/components/schemas/ExportEmailCapability"
+          },
+          "multi_destination": {
+            "type": "boolean",
+            "description": "MultiDestination enables several destinations."
           }
         }
       },
@@ -33988,6 +35796,12 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "destinations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/types.ExportDestination"
+            }
           },
           "email_config": {
             "$ref": "#/components/schemas/types.ExportEmailConfig"
@@ -34428,6 +36242,82 @@
           }
         }
       },
+      "StatementImportProgressResponse": {
+        "type": "object",
+        "properties": {
+          "classifications": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "classified": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_sha256": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        }
+      },
+      "StatementImportResponse": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/banktransaction.DetectedBankAccount"
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "date_order": {
+            "$ref": "#/components/schemas/types.StatementDateOrder"
+          },
+          "detected_currency": {
+            "type": "string",
+            "description": "DetectedCurrency is the currency the title block names (\"Currency: INR\"); rows with none of their own take it."
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_sha256": {
+            "type": "string"
+          },
+          "headers": {
+            "type": "array",
+            "description": "Headers are the cells of the header row, the values a mapping can name.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "line_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mapping": {
+            "$ref": "#/components/schemas/types.StatementMapping"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/banktransaction.StatementRow"
+            }
+          }
+        }
+      },
       "StripePaymentGatewayOptions": {
         "type": "object",
         "properties": {
@@ -34585,6 +36475,35 @@
             "items": {
               "$ref": "#/components/schemas/LineItemChange"
             }
+          }
+        }
+      },
+      "SubModifyMarkupAction": {
+        "type": "string",
+        "enum": [
+          "set",
+          "remove"
+        ],
+        "x-enum-varnames": [
+          "SubModifyMarkupActionSet",
+          "SubModifyMarkupActionRemove"
+        ]
+      },
+      "SubModifyMarkupParams": {
+        "required": [
+          "action"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SubModifyMarkupAction"
+          },
+          "change_at": {
+            "$ref": "#/components/schemas/types.ScheduleType"
+          },
+          "markup_percent": {
+            "type": "string",
+            "description": "Required for the set action. Greater than 0 and at most 1000, with at most 2 decimal places."
           }
         }
       },
@@ -35205,6 +37124,16 @@
           "checkout_session": {
             "$ref": "#/components/schemas/CheckoutSessionResponse"
           },
+          "is_scheduled": {
+            "type": "boolean"
+          },
+          "schedule_id": {
+            "type": "string"
+          },
+          "scheduled_at": {
+            "type": "string",
+            "format": "date-time"
+          },
           "subscription": {
             "$ref": "#/components/schemas/SubscriptionResponse"
           }
@@ -35220,7 +37149,8 @@
           "coupon",
           "tax",
           "addon",
-          "line_item_change"
+          "line_item_change",
+          "markup"
         ],
         "x-enum-varnames": [
           "SubscriptionModifyTypeInheritance",
@@ -35230,7 +37160,8 @@
           "SubscriptionModifyTypeCoupon",
           "SubscriptionModifyTypeTax",
           "SubscriptionModifyTypeAddon",
-          "SubscriptionModifyTypeLineItemChange"
+          "SubscriptionModifyTypeLineItemChange",
+          "SubscriptionModifyTypeMarkup"
         ]
       },
       "SubscriptionPauseResponse": {
@@ -35677,6 +37608,10 @@
             "type": "string",
             "description": "LookupKey is the key used to lookup the subscription in our system"
           },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup."
+          },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
           },
@@ -35923,6 +37858,10 @@
           "lookup_key": {
             "type": "string",
             "description": "LookupKey is the key used to lookup the subscription in our system"
+          },
+          "markup_percent": {
+            "type": "string",
+            "description": "MarkupPercent is the percentage added to the plan's usage prices. Nil means no markup."
           },
           "metadata": {
             "$ref": "#/components/schemas/types.Metadata"
@@ -36912,6 +38851,9 @@
             "maxLength": 255,
             "minLength": 1,
             "type": "string"
+          },
+          "product_id": {
+            "type": "string"
           }
         }
       },
@@ -37414,6 +39356,13 @@
       "UpdateScheduledTaskRequest": {
         "type": "object",
         "properties": {
+          "destinations": {
+            "type": "array",
+            "description": "Nil keeps; empty uses Flexprice storage.",
+            "items": {
+              "$ref": "#/components/schemas/types.ExportDestination"
+            }
+          },
           "email_config": {
             "$ref": "#/components/schemas/types.ExportEmailConfig"
           },
@@ -38036,6 +39985,9 @@
       "UsageBreakdownItem": {
         "type": "object",
         "properties": {
+          "usage_display": {
+            "type": "string"
+          },
           "cost": {
             "type": "string",
             "description": "cost is the cost attributed to this group for the line item"
@@ -41188,14 +43140,14 @@
           }
         },
         "enum": [
-          "7200000000000",
           "3600000000000",
-          "604800000000000"
+          "604800000000000",
+          "7200000000000"
         ],
         "x-enum-varnames": [
-          "ExportWorkflowTimeout",
           "EntitlementGrantMinDuration",
-          "CollectionsPaidWindow"
+          "CollectionsPaidWindow",
+          "ExportWorkflowTimeout"
         ],
         "x-speakeasy-name-override": "Duration"
       },
@@ -43608,7 +45560,7 @@
         "properties": {
           "conversion_rate": {
             "type": "string",
-            "description": "Multiplier: reporting_unit_value = unit_value * conversion_rate; must be > 0"
+            "description": "Base units per reporting unit. Must be positive."
           },
           "unit_plural": {
             "type": "string",
@@ -43754,7 +45706,7 @@
         "properties": {
           "bucket": {
             "type": "string",
-            "description": "S3 bucket name"
+            "description": "Bucket name."
           },
           "compression": {
             "$ref": "#/components/schemas/types.S3CompressionType"
@@ -43764,7 +45716,7 @@
           },
           "endpoint_url": {
             "type": "string",
-            "description": "Custom S3-compatible endpoint URL; must be https on a publicly routable host"
+            "description": "Public https S3-compatible endpoint."
           },
           "export_metadata_fields": {
             "type": "array",
@@ -43775,18 +45727,18 @@
           },
           "key_prefix": {
             "type": "string",
-            "description": "Optional prefix for S3 keys (e.g., \"flexprice-exports/\")"
+            "description": "Optional object key prefix."
           },
           "provider": {
             "$ref": "#/components/schemas/types.SecretProvider"
           },
           "region": {
             "type": "string",
-            "description": "AWS region (e.g., \"us-west-2\")"
+            "description": "Cloud region, e.g. us-west-2."
           },
           "use_path_style": {
             "type": "boolean",
-            "description": "Use path-style addressing (required for MinIO)"
+            "description": "Path-style addressing, needed for MinIO."
           }
         },
         "x-speakeasy-name-override": "S3JobConfig"
@@ -43825,6 +45777,7 @@
         "type": "string",
         "enum": [
           "events",
+          "raw_events",
           "invoice",
           "credit_topups",
           "wallet_debits",
@@ -43838,6 +45791,7 @@
         ],
         "x-enum-varnames": [
           "ScheduledTaskEntityTypeEvents",
+          "ScheduledTaskEntityTypeRawEvents",
           "ScheduledTaskEntityTypeInvoice",
           "ScheduledTaskEntityTypeCreditTopups",
           "ScheduledTaskEntityTypeWalletDebits",
@@ -44350,10 +46304,12 @@
       "types.SubscriptionScheduleChangeType": {
         "type": "string",
         "enum": [
+          "markup_change",
           "plan_change",
           "cancellation"
         ],
         "x-enum-varnames": [
+          "SubscriptionScheduleChangeTypeMarkupChange",
           "SubscriptionScheduleChangeTypePlanChange",
           "SubscriptionScheduleChangeTypeCancellation"
         ],
@@ -46136,6 +48092,13 @@
             "description": "MinQuantity is the minimum quantity of the price",
             "nullable": true
           },
+          "overridden_price_id": {
+            "type": "string",
+            "description": "OverriddenPriceID is the plan or add-on price version this subscription price's amounts are computed\nfrom. Set only when override_source is MARKUP."
+          },
+          "override_source": {
+            "$ref": "#/components/schemas/types.PriceOverrideSource"
+          },
           "parent_price_id": {
             "type": "string",
             "description": "ParentPriceID references the root price (always set for price lineage tracking)"
@@ -46296,6 +48259,24 @@
           },
           "status": {
             "$ref": "#/components/schemas/types.Status"
+          }
+        }
+      },
+      "schema.Line": {
+        "required": [
+          "invoice_id"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string",
+            "description": "InvoiceNumber is the invoice's number, set when the line is confirmed; a request's value is ignored."
           }
         }
       },
@@ -46578,6 +48559,121 @@
           }
         }
       },
+      "suggestion.CustomerCandidate": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/suggestion.SuggestionEvidence"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "suggestion.CustomerSuggestion": {
+        "type": "object",
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/suggestion.CustomerCandidate"
+            }
+          }
+        }
+      },
+      "suggestion.InvoiceCandidate": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string"
+          }
+        }
+      },
+      "suggestion.InvoiceSuggestion": {
+        "type": "object",
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/suggestion.SuggestionEvidence"
+          },
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/suggestion.InvoiceCandidate"
+            }
+          },
+          "unapplied_amount": {
+            "type": "string"
+          }
+        }
+      },
+      "suggestion.Suggestion": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/suggestion.CustomerSuggestion"
+          },
+          "invoice": {
+            "$ref": "#/components/schemas/suggestion.InvoiceSuggestion"
+          },
+          "type": {
+            "$ref": "#/components/schemas/types.SuggestionType"
+          }
+        }
+      },
+      "suggestion.SuggestionEvidence": {
+        "type": "object",
+        "properties": {
+          "confidence": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "$ref": "#/components/schemas/types.SuggestionSource"
+          },
+          "steps": {
+            "type": "integer"
+          }
+        }
+      },
+      "types.BankAccountSource": {
+        "type": "string",
+        "enum": [
+          "statement",
+          "column",
+          "filename",
+          "none"
+        ],
+        "x-enum-varnames": [
+          "BankAccountSourceStatement",
+          "BankAccountSourceColumn",
+          "BankAccountSourceFilename",
+          "BankAccountSourceNone"
+        ],
+        "x-speakeasy-name-override": "BankAccountSource"
+      },
       "types.BankDetails": {
         "type": "object",
         "properties": {
@@ -46598,6 +48694,30 @@
           }
         },
         "x-speakeasy-name-override": "BankDetails"
+      },
+      "types.BankTransactionSource": {
+        "type": "string",
+        "enum": [
+          "statement_upload"
+        ],
+        "x-enum-varnames": [
+          "BankTransactionSourceStatementUpload"
+        ],
+        "x-speakeasy-name-override": "BankTransactionSource"
+      },
+      "types.BankTransactionStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "confirmed",
+          "ignored"
+        ],
+        "x-enum-varnames": [
+          "BankTransactionStatusPending",
+          "BankTransactionStatusConfirmed",
+          "BankTransactionStatusIgnored"
+        ],
+        "x-speakeasy-name-override": "BankTransactionStatus"
       },
       "types.CardDetails": {
         "type": "object",
@@ -46896,6 +49016,41 @@
         ],
         "x-speakeasy-name-override": "EventDeletionStep"
       },
+      "types.ExportDestination": {
+        "type": "object",
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "description": "Bucket name."
+          },
+          "connection_id": {
+            "type": "string"
+          },
+          "encryption": {
+            "$ref": "#/components/schemas/types.S3EncryptionType"
+          },
+          "endpoint_url": {
+            "type": "string",
+            "description": "Public https S3-compatible endpoint."
+          },
+          "key_prefix": {
+            "type": "string",
+            "description": "Optional object key prefix."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/types.SecretProvider"
+          },
+          "region": {
+            "type": "string",
+            "description": "Cloud region, e.g. us-west-2."
+          },
+          "use_path_style": {
+            "type": "boolean",
+            "description": "Path-style addressing, needed for MinIO."
+          }
+        },
+        "x-speakeasy-name-override": "ExportDestination"
+      },
       "types.ExportEmailConfig": {
         "type": "object",
         "properties": {
@@ -46972,6 +49127,18 @@
         },
         "x-speakeasy-name-override": "ExportSourceConfig"
       },
+      "types.GCPMetricValueType": {
+        "type": "string",
+        "enum": [
+          "INT64",
+          "DOUBLE"
+        ],
+        "x-enum-varnames": [
+          "GCPMetricValueTypeInt64",
+          "GCPMetricValueTypeDouble"
+        ],
+        "x-speakeasy-name-override": "GCPMetricValueType"
+      },
       "types.InstrumentDetails": {
         "type": "object",
         "properties": {
@@ -47033,6 +49200,40 @@
           }
         },
         "x-speakeasy-name-override": "ListResponse-dto_WalletResponse"
+      },
+      "types.MatchClassification": {
+        "type": "string",
+        "enum": [
+          "exact_match",
+          "partial_payment",
+          "multiple_invoices",
+          "overpayment",
+          "likely_match",
+          "ambiguous_match",
+          "unknown_customer",
+          "customer_unclear",
+          "no_matching_invoice",
+          "double_payment",
+          "currency_mismatch",
+          "not_customer_payment",
+          "suggestion_failed"
+        ],
+        "x-enum-varnames": [
+          "MatchClassificationExactMatch",
+          "MatchClassificationPartialPayment",
+          "MatchClassificationMultipleInvoices",
+          "MatchClassificationOverpayment",
+          "MatchClassificationLikelyMatch",
+          "MatchClassificationAmbiguousMatch",
+          "MatchClassificationUnknownCustomer",
+          "MatchClassificationCustomerUnclear",
+          "MatchClassificationNoMatchingInvoice",
+          "MatchClassificationDoublePayment",
+          "MatchClassificationCurrencyMismatch",
+          "MatchClassificationNotCustomerPayment",
+          "MatchClassificationSuggestionFailed"
+        ],
+        "x-speakeasy-name-override": "MatchClassification"
       },
       "types.OutboundOptions": {
         "type": "object",
@@ -47102,6 +49303,34 @@
           "PaymentTermsTypeEndOfNextMonth"
         ],
         "x-speakeasy-name-override": "PaymentTermsType"
+      },
+      "types.PaymentView": {
+        "type": "string",
+        "enum": [
+          "all",
+          "needs_review",
+          "matched",
+          "excluded"
+        ],
+        "x-enum-varnames": [
+          "PaymentViewAll",
+          "PaymentViewNeedsReview",
+          "PaymentViewMatched",
+          "PaymentViewExcluded"
+        ],
+        "x-speakeasy-name-override": "PaymentView"
+      },
+      "types.PriceOverrideSource": {
+        "type": "string",
+        "enum": [
+          "MANUAL",
+          "MARKUP"
+        ],
+        "x-enum-varnames": [
+          "PriceOverrideSourceManual",
+          "PriceOverrideSourceMarkup"
+        ],
+        "x-speakeasy-name-override": "PriceOverrideSource"
       },
       "types.ReminderStatus": {
         "type": "string",
@@ -47194,6 +49423,65 @@
           }
         },
         "x-speakeasy-name-override": "ReportParams"
+      },
+      "types.StatementDateOrder": {
+        "type": "string",
+        "enum": [
+          "day_first",
+          "month_first"
+        ],
+        "x-enum-varnames": [
+          "StatementDateOrderDayFirst",
+          "StatementDateOrderMonthFirst"
+        ],
+        "x-speakeasy-name-override": "StatementDateOrder"
+      },
+      "types.StatementMapping": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "x-speakeasy-name-override": "StatementMapping"
+      },
+      "types.StatementRowStatus": {
+        "type": "string",
+        "enum": [
+          "new",
+          "already_imported",
+          "debit_ignored",
+          "unparseable"
+        ],
+        "x-enum-varnames": [
+          "StatementRowStatusNew",
+          "StatementRowStatusAlreadyImported",
+          "StatementRowStatusDebitIgnored",
+          "StatementRowStatusUnparseable"
+        ],
+        "x-speakeasy-name-override": "StatementRowStatus"
+      },
+      "types.SuggestionSource": {
+        "type": "string",
+        "enum": [
+          "ai",
+          "rules"
+        ],
+        "x-enum-varnames": [
+          "SuggestionSourceAI",
+          "SuggestionSourceRules"
+        ],
+        "x-speakeasy-name-override": "SuggestionSource"
+      },
+      "types.SuggestionType": {
+        "type": "string",
+        "enum": [
+          "customer",
+          "invoice"
+        ],
+        "x-enum-varnames": [
+          "SuggestionTypeCustomer",
+          "SuggestionTypeInvoice"
+        ],
+        "x-speakeasy-name-override": "SuggestionType"
       },
       "types.UPIDetails": {
         "type": "object",

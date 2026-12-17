@@ -128,6 +128,9 @@ func (s *InMemoryCommitmentStore) Update(ctx context.Context, c *commitment.Comm
 	updated.Name = c.Name
 	updated.InvoiceLabel = c.InvoiceLabel
 	updated.InvoiceDescription = c.InvoiceDescription
+	if c.ProductID != nil {
+		updated.ProductID = clonePtr(c.ProductID)
+	}
 	updated.Metadata = c.Metadata
 	updated.TerminatedAt = c.TerminatedAt
 	updated.UpdatedAt = time.Now().UTC()
@@ -164,6 +167,24 @@ func (s *InMemoryCommitmentStore) List(ctx context.Context, f *commitment.Filter
 	}
 
 	return s.InMemoryStore.List(ctx, f, commitmentFilterFn, commitmentSortFn)
+}
+
+func (s *InMemoryCommitmentStore) ListTrueUpCustomerIDs(ctx context.Context, start, end time.Time) ([]string, error) {
+	filter := commitment.NewNoLimitFilter()
+	filter.Statuses = []types.CommitmentStatus{types.CommitmentStatusActive, types.CommitmentStatusTerminated}
+	filter.ActiveFrom, filter.ActiveTo = &start, &end
+	rows, err := s.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	var ids []string
+	for _, c := range rows {
+		if c.Binding && lo.FromPtr(c.CollectionMethod) == types.CommitmentCollectionPerPeriod && !c.EndedBy(start) {
+			ids = append(ids, c.CustomerID)
+		}
+	}
+	return lo.Uniq(ids), nil
 }
 
 func (s *InMemoryCommitmentStore) Count(ctx context.Context, f *commitment.Filter) (int, error) {

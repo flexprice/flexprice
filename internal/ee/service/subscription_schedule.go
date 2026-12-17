@@ -148,12 +148,12 @@ func (s *subscriptionScheduleService) Cancel(ctx context.Context, scheduleID str
 		}
 
 		// A paused subscription's cancellation is its auto-cancel; without it the pause would run past the period end.
-		if schedule.ScheduleType == types.SubscriptionScheduleChangeTypeCancellation {
+		if schedule.ScheduleType == types.SubscriptionScheduleChangeTypeCancellation || schedule.ScheduleType == types.SubscriptionScheduleChangeTypeMarkupChange {
 			sub, err := s.SubRepo.GetForUpdate(txCtx, schedule.SubscriptionID)
 			if err != nil {
 				return err
 			}
-			if sub.SubscriptionStatus == types.SubscriptionStatusPaused {
+			if schedule.ScheduleType == types.SubscriptionScheduleChangeTypeCancellation && sub.SubscriptionStatus == types.SubscriptionStatusPaused {
 				return ierr.NewError("the cancellation of a paused subscription cannot be cancelled").
 					WithHint("Resume the subscription instead, which removes its scheduled cancellation").
 					WithReportableDetails(map[string]interface{}{
@@ -162,7 +162,7 @@ func (s *subscriptionScheduleService) Cancel(ctx context.Context, scheduleID str
 					}).
 					Mark(ierr.ErrValidation)
 			}
-			// A resume may have cancelled the schedule before the lock was taken.
+			// Renewal or resume may have changed the schedule before the lock was taken.
 			schedule, err = s.SubScheduleRepo.Get(txCtx, scheduleID)
 			if err != nil {
 				return fmt.Errorf("failed to get schedule: %w", err)

@@ -35,6 +35,13 @@ func TestExportRunEmail(t *testing.T) {
 			subject:  "Flexprice export delivered",
 			contains: []string{"Delivered", "Dec 9, 2026 03:00 – Dec 9, 2026 04:00 (UTC)", "could not be saved"},
 		},
+		{
+			name:        "partial names failed targets",
+			run:         ExportRun{Merchant: "Flexprice", Name: "Daily", State: "partial", WindowStart: day(12, 8), WindowEnd: day(12, 9), Rows: 3, Summary: "Delivered to 1 of 2 destinations. Failed: b/p", ViewURL: "https://app/r"},
+			subject:     "Flexprice export partially delivered",
+			contains:    []string{"Partially delivered", "background:#fff4e0", "Failed: b/p", ">3<"},
+			notContains: []string{"background:#e8f7ef"},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

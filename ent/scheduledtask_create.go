@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
@@ -19,6 +21,7 @@ type ScheduledTaskCreate struct {
 	config
 	mutation *ScheduledTaskMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -203,6 +206,12 @@ func (_c *ScheduledTaskCreate) SetEmailConfig(v *types.ExportEmailConfig) *Sched
 	return _c
 }
 
+// SetDestinations sets the "destinations" field.
+func (_c *ScheduledTaskCreate) SetDestinations(v []types.ExportDestination) *ScheduledTaskCreate {
+	_c.mutation.SetDestinations(v)
+	return _c
+}
+
 // SetOrigin sets the "origin" field.
 func (_c *ScheduledTaskCreate) SetOrigin(v types.ExportOrigin) *ScheduledTaskCreate {
 	_c.mutation.SetOrigin(v)
@@ -370,6 +379,7 @@ func (_c *ScheduledTaskCreate) createSpec() (*ScheduledTask, *sqlgraph.CreateSpe
 		_node = &ScheduledTask{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(scheduledtask.Table, sqlgraph.NewFieldSpec(scheduledtask.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -442,6 +452,10 @@ func (_c *ScheduledTaskCreate) createSpec() (*ScheduledTask, *sqlgraph.CreateSpe
 		_spec.SetField(scheduledtask.FieldEmailConfig, field.TypeJSON, value)
 		_node.EmailConfig = value
 	}
+	if value, ok := _c.mutation.Destinations(); ok {
+		_spec.SetField(scheduledtask.FieldDestinations, field.TypeJSON, value)
+		_node.Destinations = value
+	}
 	if value, ok := _c.mutation.Origin(); ok {
 		_spec.SetField(scheduledtask.FieldOrigin, field.TypeString, value)
 		_node.Origin = value
@@ -449,11 +463,666 @@ func (_c *ScheduledTaskCreate) createSpec() (*ScheduledTask, *sqlgraph.CreateSpe
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.ScheduledTask.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ScheduledTaskUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ScheduledTaskCreate) OnConflict(opts ...sql.ConflictOption) *ScheduledTaskUpsertOne {
+	_c.conflict = opts
+	return &ScheduledTaskUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.ScheduledTask.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ScheduledTaskCreate) OnConflictColumns(columns ...string) *ScheduledTaskUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ScheduledTaskUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// ScheduledTaskUpsertOne is the builder for "upsert"-ing
+	//  one ScheduledTask node.
+	ScheduledTaskUpsertOne struct {
+		create *ScheduledTaskCreate
+	}
+
+	// ScheduledTaskUpsert is the "OnConflict" setter.
+	ScheduledTaskUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *ScheduledTaskUpsert) SetStatus(v string) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateStatus() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ScheduledTaskUpsert) SetUpdatedAt(v time.Time) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateUpdatedAt() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ScheduledTaskUpsert) SetUpdatedBy(v string) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateUpdatedBy() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ScheduledTaskUpsert) ClearUpdatedBy() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldUpdatedBy)
+	return u
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *ScheduledTaskUpsert) SetConnectionID(v string) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldConnectionID, v)
+	return u
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateConnectionID() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldConnectionID)
+	return u
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *ScheduledTaskUpsert) ClearConnectionID() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldConnectionID)
+	return u
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *ScheduledTaskUpsert) SetEntityType(v types.ScheduledTaskEntityType) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldEntityType, v)
+	return u
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateEntityType() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldEntityType)
+	return u
+}
+
+// SetInterval sets the "interval" field.
+func (u *ScheduledTaskUpsert) SetInterval(v types.ScheduledTaskInterval) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldInterval, v)
+	return u
+}
+
+// UpdateInterval sets the "interval" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateInterval() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldInterval)
+	return u
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *ScheduledTaskUpsert) SetEnabled(v bool) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldEnabled, v)
+	return u
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateEnabled() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldEnabled)
+	return u
+}
+
+// SetJobConfig sets the "job_config" field.
+func (u *ScheduledTaskUpsert) SetJobConfig(v *types.S3JobConfig) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldJobConfig, v)
+	return u
+}
+
+// UpdateJobConfig sets the "job_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateJobConfig() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldJobConfig)
+	return u
+}
+
+// ClearJobConfig clears the value of the "job_config" field.
+func (u *ScheduledTaskUpsert) ClearJobConfig() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldJobConfig)
+	return u
+}
+
+// SetTemporalScheduleID sets the "temporal_schedule_id" field.
+func (u *ScheduledTaskUpsert) SetTemporalScheduleID(v string) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldTemporalScheduleID, v)
+	return u
+}
+
+// UpdateTemporalScheduleID sets the "temporal_schedule_id" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateTemporalScheduleID() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldTemporalScheduleID)
+	return u
+}
+
+// ClearTemporalScheduleID clears the value of the "temporal_schedule_id" field.
+func (u *ScheduledTaskUpsert) ClearTemporalScheduleID() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldTemporalScheduleID)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *ScheduledTaskUpsert) SetName(v string) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateName() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldName)
+	return u
+}
+
+// ClearName clears the value of the "name" field.
+func (u *ScheduledTaskUpsert) ClearName() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldName)
+	return u
+}
+
+// SetSchedule sets the "schedule" field.
+func (u *ScheduledTaskUpsert) SetSchedule(v *types.ExportSchedule) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldSchedule, v)
+	return u
+}
+
+// UpdateSchedule sets the "schedule" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateSchedule() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldSchedule)
+	return u
+}
+
+// ClearSchedule clears the value of the "schedule" field.
+func (u *ScheduledTaskUpsert) ClearSchedule() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldSchedule)
+	return u
+}
+
+// SetSourceConfig sets the "source_config" field.
+func (u *ScheduledTaskUpsert) SetSourceConfig(v *types.ExportSourceConfig) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldSourceConfig, v)
+	return u
+}
+
+// UpdateSourceConfig sets the "source_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateSourceConfig() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldSourceConfig)
+	return u
+}
+
+// ClearSourceConfig clears the value of the "source_config" field.
+func (u *ScheduledTaskUpsert) ClearSourceConfig() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldSourceConfig)
+	return u
+}
+
+// SetEmailConfig sets the "email_config" field.
+func (u *ScheduledTaskUpsert) SetEmailConfig(v *types.ExportEmailConfig) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldEmailConfig, v)
+	return u
+}
+
+// UpdateEmailConfig sets the "email_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateEmailConfig() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldEmailConfig)
+	return u
+}
+
+// ClearEmailConfig clears the value of the "email_config" field.
+func (u *ScheduledTaskUpsert) ClearEmailConfig() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldEmailConfig)
+	return u
+}
+
+// SetDestinations sets the "destinations" field.
+func (u *ScheduledTaskUpsert) SetDestinations(v []types.ExportDestination) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldDestinations, v)
+	return u
+}
+
+// UpdateDestinations sets the "destinations" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateDestinations() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldDestinations)
+	return u
+}
+
+// ClearDestinations clears the value of the "destinations" field.
+func (u *ScheduledTaskUpsert) ClearDestinations() *ScheduledTaskUpsert {
+	u.SetNull(scheduledtask.FieldDestinations)
+	return u
+}
+
+// SetOrigin sets the "origin" field.
+func (u *ScheduledTaskUpsert) SetOrigin(v types.ExportOrigin) *ScheduledTaskUpsert {
+	u.Set(scheduledtask.FieldOrigin, v)
+	return u
+}
+
+// UpdateOrigin sets the "origin" field to the value that was provided on create.
+func (u *ScheduledTaskUpsert) UpdateOrigin() *ScheduledTaskUpsert {
+	u.SetExcluded(scheduledtask.FieldOrigin)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.ScheduledTask.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(scheduledtask.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ScheduledTaskUpsertOne) UpdateNewValues() *ScheduledTaskUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(scheduledtask.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(scheduledtask.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(scheduledtask.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(scheduledtask.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(scheduledtask.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.ScheduledTask.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *ScheduledTaskUpsertOne) Ignore() *ScheduledTaskUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ScheduledTaskUpsertOne) DoNothing() *ScheduledTaskUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ScheduledTaskCreate.OnConflict
+// documentation for more info.
+func (u *ScheduledTaskUpsertOne) Update(set func(*ScheduledTaskUpsert)) *ScheduledTaskUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ScheduledTaskUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *ScheduledTaskUpsertOne) SetStatus(v string) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateStatus() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ScheduledTaskUpsertOne) SetUpdatedAt(v time.Time) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateUpdatedAt() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ScheduledTaskUpsertOne) SetUpdatedBy(v string) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateUpdatedBy() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ScheduledTaskUpsertOne) ClearUpdatedBy() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *ScheduledTaskUpsertOne) SetConnectionID(v string) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetConnectionID(v)
+	})
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateConnectionID() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateConnectionID()
+	})
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *ScheduledTaskUpsertOne) ClearConnectionID() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearConnectionID()
+	})
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *ScheduledTaskUpsertOne) SetEntityType(v types.ScheduledTaskEntityType) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetEntityType(v)
+	})
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateEntityType() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateEntityType()
+	})
+}
+
+// SetInterval sets the "interval" field.
+func (u *ScheduledTaskUpsertOne) SetInterval(v types.ScheduledTaskInterval) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetInterval(v)
+	})
+}
+
+// UpdateInterval sets the "interval" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateInterval() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateInterval()
+	})
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *ScheduledTaskUpsertOne) SetEnabled(v bool) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetEnabled(v)
+	})
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateEnabled() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateEnabled()
+	})
+}
+
+// SetJobConfig sets the "job_config" field.
+func (u *ScheduledTaskUpsertOne) SetJobConfig(v *types.S3JobConfig) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetJobConfig(v)
+	})
+}
+
+// UpdateJobConfig sets the "job_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateJobConfig() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateJobConfig()
+	})
+}
+
+// ClearJobConfig clears the value of the "job_config" field.
+func (u *ScheduledTaskUpsertOne) ClearJobConfig() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearJobConfig()
+	})
+}
+
+// SetTemporalScheduleID sets the "temporal_schedule_id" field.
+func (u *ScheduledTaskUpsertOne) SetTemporalScheduleID(v string) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetTemporalScheduleID(v)
+	})
+}
+
+// UpdateTemporalScheduleID sets the "temporal_schedule_id" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateTemporalScheduleID() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateTemporalScheduleID()
+	})
+}
+
+// ClearTemporalScheduleID clears the value of the "temporal_schedule_id" field.
+func (u *ScheduledTaskUpsertOne) ClearTemporalScheduleID() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearTemporalScheduleID()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *ScheduledTaskUpsertOne) SetName(v string) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateName() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateName()
+	})
+}
+
+// ClearName clears the value of the "name" field.
+func (u *ScheduledTaskUpsertOne) ClearName() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearName()
+	})
+}
+
+// SetSchedule sets the "schedule" field.
+func (u *ScheduledTaskUpsertOne) SetSchedule(v *types.ExportSchedule) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetSchedule(v)
+	})
+}
+
+// UpdateSchedule sets the "schedule" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateSchedule() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateSchedule()
+	})
+}
+
+// ClearSchedule clears the value of the "schedule" field.
+func (u *ScheduledTaskUpsertOne) ClearSchedule() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearSchedule()
+	})
+}
+
+// SetSourceConfig sets the "source_config" field.
+func (u *ScheduledTaskUpsertOne) SetSourceConfig(v *types.ExportSourceConfig) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetSourceConfig(v)
+	})
+}
+
+// UpdateSourceConfig sets the "source_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateSourceConfig() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateSourceConfig()
+	})
+}
+
+// ClearSourceConfig clears the value of the "source_config" field.
+func (u *ScheduledTaskUpsertOne) ClearSourceConfig() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearSourceConfig()
+	})
+}
+
+// SetEmailConfig sets the "email_config" field.
+func (u *ScheduledTaskUpsertOne) SetEmailConfig(v *types.ExportEmailConfig) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetEmailConfig(v)
+	})
+}
+
+// UpdateEmailConfig sets the "email_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateEmailConfig() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateEmailConfig()
+	})
+}
+
+// ClearEmailConfig clears the value of the "email_config" field.
+func (u *ScheduledTaskUpsertOne) ClearEmailConfig() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearEmailConfig()
+	})
+}
+
+// SetDestinations sets the "destinations" field.
+func (u *ScheduledTaskUpsertOne) SetDestinations(v []types.ExportDestination) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetDestinations(v)
+	})
+}
+
+// UpdateDestinations sets the "destinations" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateDestinations() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateDestinations()
+	})
+}
+
+// ClearDestinations clears the value of the "destinations" field.
+func (u *ScheduledTaskUpsertOne) ClearDestinations() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearDestinations()
+	})
+}
+
+// SetOrigin sets the "origin" field.
+func (u *ScheduledTaskUpsertOne) SetOrigin(v types.ExportOrigin) *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetOrigin(v)
+	})
+}
+
+// UpdateOrigin sets the "origin" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertOne) UpdateOrigin() *ScheduledTaskUpsertOne {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateOrigin()
+	})
+}
+
+// Exec executes the query.
+func (u *ScheduledTaskUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ScheduledTaskCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ScheduledTaskUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *ScheduledTaskUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: ScheduledTaskUpsertOne.ID is not supported by MySQL driver. Use ScheduledTaskUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *ScheduledTaskUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // ScheduledTaskCreateBulk is the builder for creating many ScheduledTask entities in bulk.
 type ScheduledTaskCreateBulk struct {
 	config
 	err      error
 	builders []*ScheduledTaskCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the ScheduledTask entities in the database.
@@ -483,6 +1152,7 @@ func (_c *ScheduledTaskCreateBulk) Save(ctx context.Context) ([]*ScheduledTask, 
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -529,6 +1199,405 @@ func (_c *ScheduledTaskCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *ScheduledTaskCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.ScheduledTask.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ScheduledTaskUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ScheduledTaskCreateBulk) OnConflict(opts ...sql.ConflictOption) *ScheduledTaskUpsertBulk {
+	_c.conflict = opts
+	return &ScheduledTaskUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.ScheduledTask.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ScheduledTaskCreateBulk) OnConflictColumns(columns ...string) *ScheduledTaskUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ScheduledTaskUpsertBulk{
+		create: _c,
+	}
+}
+
+// ScheduledTaskUpsertBulk is the builder for "upsert"-ing
+// a bulk of ScheduledTask nodes.
+type ScheduledTaskUpsertBulk struct {
+	create *ScheduledTaskCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.ScheduledTask.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(scheduledtask.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ScheduledTaskUpsertBulk) UpdateNewValues() *ScheduledTaskUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(scheduledtask.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(scheduledtask.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(scheduledtask.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(scheduledtask.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(scheduledtask.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.ScheduledTask.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *ScheduledTaskUpsertBulk) Ignore() *ScheduledTaskUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ScheduledTaskUpsertBulk) DoNothing() *ScheduledTaskUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ScheduledTaskCreateBulk.OnConflict
+// documentation for more info.
+func (u *ScheduledTaskUpsertBulk) Update(set func(*ScheduledTaskUpsert)) *ScheduledTaskUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ScheduledTaskUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *ScheduledTaskUpsertBulk) SetStatus(v string) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateStatus() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ScheduledTaskUpsertBulk) SetUpdatedAt(v time.Time) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateUpdatedAt() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ScheduledTaskUpsertBulk) SetUpdatedBy(v string) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateUpdatedBy() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ScheduledTaskUpsertBulk) ClearUpdatedBy() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *ScheduledTaskUpsertBulk) SetConnectionID(v string) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetConnectionID(v)
+	})
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateConnectionID() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateConnectionID()
+	})
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *ScheduledTaskUpsertBulk) ClearConnectionID() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearConnectionID()
+	})
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *ScheduledTaskUpsertBulk) SetEntityType(v types.ScheduledTaskEntityType) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetEntityType(v)
+	})
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateEntityType() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateEntityType()
+	})
+}
+
+// SetInterval sets the "interval" field.
+func (u *ScheduledTaskUpsertBulk) SetInterval(v types.ScheduledTaskInterval) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetInterval(v)
+	})
+}
+
+// UpdateInterval sets the "interval" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateInterval() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateInterval()
+	})
+}
+
+// SetEnabled sets the "enabled" field.
+func (u *ScheduledTaskUpsertBulk) SetEnabled(v bool) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetEnabled(v)
+	})
+}
+
+// UpdateEnabled sets the "enabled" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateEnabled() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateEnabled()
+	})
+}
+
+// SetJobConfig sets the "job_config" field.
+func (u *ScheduledTaskUpsertBulk) SetJobConfig(v *types.S3JobConfig) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetJobConfig(v)
+	})
+}
+
+// UpdateJobConfig sets the "job_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateJobConfig() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateJobConfig()
+	})
+}
+
+// ClearJobConfig clears the value of the "job_config" field.
+func (u *ScheduledTaskUpsertBulk) ClearJobConfig() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearJobConfig()
+	})
+}
+
+// SetTemporalScheduleID sets the "temporal_schedule_id" field.
+func (u *ScheduledTaskUpsertBulk) SetTemporalScheduleID(v string) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetTemporalScheduleID(v)
+	})
+}
+
+// UpdateTemporalScheduleID sets the "temporal_schedule_id" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateTemporalScheduleID() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateTemporalScheduleID()
+	})
+}
+
+// ClearTemporalScheduleID clears the value of the "temporal_schedule_id" field.
+func (u *ScheduledTaskUpsertBulk) ClearTemporalScheduleID() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearTemporalScheduleID()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *ScheduledTaskUpsertBulk) SetName(v string) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateName() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateName()
+	})
+}
+
+// ClearName clears the value of the "name" field.
+func (u *ScheduledTaskUpsertBulk) ClearName() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearName()
+	})
+}
+
+// SetSchedule sets the "schedule" field.
+func (u *ScheduledTaskUpsertBulk) SetSchedule(v *types.ExportSchedule) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetSchedule(v)
+	})
+}
+
+// UpdateSchedule sets the "schedule" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateSchedule() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateSchedule()
+	})
+}
+
+// ClearSchedule clears the value of the "schedule" field.
+func (u *ScheduledTaskUpsertBulk) ClearSchedule() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearSchedule()
+	})
+}
+
+// SetSourceConfig sets the "source_config" field.
+func (u *ScheduledTaskUpsertBulk) SetSourceConfig(v *types.ExportSourceConfig) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetSourceConfig(v)
+	})
+}
+
+// UpdateSourceConfig sets the "source_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateSourceConfig() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateSourceConfig()
+	})
+}
+
+// ClearSourceConfig clears the value of the "source_config" field.
+func (u *ScheduledTaskUpsertBulk) ClearSourceConfig() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearSourceConfig()
+	})
+}
+
+// SetEmailConfig sets the "email_config" field.
+func (u *ScheduledTaskUpsertBulk) SetEmailConfig(v *types.ExportEmailConfig) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetEmailConfig(v)
+	})
+}
+
+// UpdateEmailConfig sets the "email_config" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateEmailConfig() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateEmailConfig()
+	})
+}
+
+// ClearEmailConfig clears the value of the "email_config" field.
+func (u *ScheduledTaskUpsertBulk) ClearEmailConfig() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearEmailConfig()
+	})
+}
+
+// SetDestinations sets the "destinations" field.
+func (u *ScheduledTaskUpsertBulk) SetDestinations(v []types.ExportDestination) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetDestinations(v)
+	})
+}
+
+// UpdateDestinations sets the "destinations" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateDestinations() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateDestinations()
+	})
+}
+
+// ClearDestinations clears the value of the "destinations" field.
+func (u *ScheduledTaskUpsertBulk) ClearDestinations() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.ClearDestinations()
+	})
+}
+
+// SetOrigin sets the "origin" field.
+func (u *ScheduledTaskUpsertBulk) SetOrigin(v types.ExportOrigin) *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.SetOrigin(v)
+	})
+}
+
+// UpdateOrigin sets the "origin" field to the value that was provided on create.
+func (u *ScheduledTaskUpsertBulk) UpdateOrigin() *ScheduledTaskUpsertBulk {
+	return u.Update(func(s *ScheduledTaskUpsert) {
+		s.UpdateOrigin()
+	})
+}
+
+// Exec executes the query.
+func (u *ScheduledTaskUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the ScheduledTaskCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ScheduledTaskCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ScheduledTaskUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

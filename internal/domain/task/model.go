@@ -1,11 +1,15 @@
 package task
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/types"
 )
+
+// MetadataKeyDeliveries holds an export run's per-destination results.
+const MetadataKeyDeliveries = "deliveries"
 
 type Task struct {
 	ID                string                 `json:"id"`
@@ -28,6 +32,25 @@ type Task struct {
 	FailedAt          *time.Time             `json:"failed_at"`
 	EnvironmentID     string                 `json:"environment_id"`
 	types.BaseModel
+}
+
+// Deliveries returns the recorded export deliveries, nil when absent or unreadable.
+func (t *Task) Deliveries() []types.ExportDelivery {
+	raw := t.Metadata[MetadataKeyDeliveries]
+	if raw == nil {
+		return nil
+	}
+
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return nil
+	}
+
+	var deliveries []types.ExportDelivery
+	if err := json.Unmarshal(encoded, &deliveries); err != nil {
+		return nil
+	}
+	return deliveries
 }
 
 // FromEnt converts ent.Task to domain Task

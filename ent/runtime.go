@@ -12,6 +12,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
+	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/auth"
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
@@ -385,6 +386,32 @@ func init() {
 	analyticsviewDescVersion := analyticsviewFields[3].Descriptor()
 	// analyticsview.DefaultVersion holds the default value on creation for the version field.
 	analyticsview.DefaultVersion = analyticsviewDescVersion.Default.(int)
+	arrfactFields := schema.ArrFact{}.Fields()
+	_ = arrfactFields
+	// arrfactDescTenantID is the schema descriptor for tenant_id field.
+	arrfactDescTenantID := arrfactFields[1].Descriptor()
+	// arrfact.TenantIDValidator is a validator for the "tenant_id" field. It is called by the builders before save.
+	arrfact.TenantIDValidator = arrfactDescTenantID.Validators[0].(func(string) error)
+	// arrfactDescEnvironmentID is the schema descriptor for environment_id field.
+	arrfactDescEnvironmentID := arrfactFields[2].Descriptor()
+	// arrfact.EnvironmentIDValidator is a validator for the "environment_id" field. It is called by the builders before save.
+	arrfact.EnvironmentIDValidator = arrfactDescEnvironmentID.Validators[0].(func(string) error)
+	// arrfactDescCustomerID is the schema descriptor for customer_id field.
+	arrfactDescCustomerID := arrfactFields[3].Descriptor()
+	// arrfact.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
+	arrfact.CustomerIDValidator = arrfactDescCustomerID.Validators[0].(func(string) error)
+	// arrfactDescSubscriptionID is the schema descriptor for subscription_id field.
+	arrfactDescSubscriptionID := arrfactFields[4].Descriptor()
+	// arrfact.SubscriptionIDValidator is a validator for the "subscription_id" field. It is called by the builders before save.
+	arrfact.SubscriptionIDValidator = arrfactDescSubscriptionID.Validators[0].(func(string) error)
+	// arrfactDescProductID is the schema descriptor for product_id field.
+	arrfactDescProductID := arrfactFields[6].Descriptor()
+	// arrfact.DefaultProductID holds the default value on creation for the product_id field.
+	arrfact.DefaultProductID = arrfactDescProductID.Default.(string)
+	// arrfactDescDiscount is the schema descriptor for discount field.
+	arrfactDescDiscount := arrfactFields[11].Descriptor()
+	// arrfact.DefaultDiscount holds the default value on creation for the discount field.
+	arrfact.DefaultDiscount = arrfactDescDiscount.Default.(decimal.Decimal)
 	authFields := schema.Auth{}.Fields()
 	_ = authFields
 	// authDescProvider is the schema descriptor for provider field.
@@ -744,35 +771,35 @@ func init() {
 	// commitment.CustomerIDValidator is a validator for the "customer_id" field. It is called by the builders before save.
 	commitment.CustomerIDValidator = commitmentDescCustomerID.Validators[0].(func(string) error)
 	// commitmentDescName is the schema descriptor for name field.
-	commitmentDescName := commitmentFields[3].Descriptor()
+	commitmentDescName := commitmentFields[4].Descriptor()
 	// commitment.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	commitment.NameValidator = commitmentDescName.Validators[0].(func(string) error)
 	// commitmentDescInvoiceLabel is the schema descriptor for invoice_label field.
-	commitmentDescInvoiceLabel := commitmentFields[4].Descriptor()
+	commitmentDescInvoiceLabel := commitmentFields[5].Descriptor()
 	// commitment.InvoiceLabelValidator is a validator for the "invoice_label" field. It is called by the builders before save.
 	commitment.InvoiceLabelValidator = commitmentDescInvoiceLabel.Validators[0].(func(string) error)
 	// commitmentDescCurrency is the schema descriptor for currency field.
-	commitmentDescCurrency := commitmentFields[6].Descriptor()
+	commitmentDescCurrency := commitmentFields[7].Descriptor()
 	// commitment.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	commitment.CurrencyValidator = commitmentDescCurrency.Validators[0].(func(string) error)
 	// commitmentDescScopeEntityType is the schema descriptor for scope_entity_type field.
-	commitmentDescScopeEntityType := commitmentFields[7].Descriptor()
+	commitmentDescScopeEntityType := commitmentFields[8].Descriptor()
 	// commitment.ScopeEntityTypeValidator is a validator for the "scope_entity_type" field. It is called by the builders before save.
 	commitment.ScopeEntityTypeValidator = commitmentDescScopeEntityType.Validators[0].(func(string) error)
 	// commitmentDescScopeEntityID is the schema descriptor for scope_entity_id field.
-	commitmentDescScopeEntityID := commitmentFields[8].Descriptor()
+	commitmentDescScopeEntityID := commitmentFields[9].Descriptor()
 	// commitment.ScopeEntityIDValidator is a validator for the "scope_entity_id" field. It is called by the builders before save.
 	commitment.ScopeEntityIDValidator = commitmentDescScopeEntityID.Validators[0].(func(string) error)
 	// commitmentDescType is the schema descriptor for type field.
-	commitmentDescType := commitmentFields[9].Descriptor()
+	commitmentDescType := commitmentFields[10].Descriptor()
 	// commitment.TypeValidator is a validator for the "type" field. It is called by the builders before save.
 	commitment.TypeValidator = commitmentDescType.Validators[0].(func(string) error)
 	// commitmentDescMeasurement is the schema descriptor for measurement field.
-	commitmentDescMeasurement := commitmentFields[13].Descriptor()
+	commitmentDescMeasurement := commitmentFields[14].Descriptor()
 	// commitment.MeasurementValidator is a validator for the "measurement" field. It is called by the builders before save.
 	commitment.MeasurementValidator = commitmentDescMeasurement.Validators[0].(func(string) error)
 	// commitmentDescTimezone is the schema descriptor for timezone field.
-	commitmentDescTimezone := commitmentFields[15].Descriptor()
+	commitmentDescTimezone := commitmentFields[16].Descriptor()
 	// commitment.TimezoneValidator is a validator for the "timezone" field. It is called by the builders before save.
 	commitment.TimezoneValidator = func() func(string) error {
 		validators := commitmentDescTimezone.Validators
@@ -790,19 +817,19 @@ func init() {
 		}
 	}()
 	// commitmentDescPriority is the schema descriptor for priority field.
-	commitmentDescPriority := commitmentFields[16].Descriptor()
+	commitmentDescPriority := commitmentFields[17].Descriptor()
 	// commitment.DefaultPriority holds the default value on creation for the priority field.
 	commitment.DefaultPriority = commitmentDescPriority.Default.(int)
 	// commitmentDescBinding is the schema descriptor for binding field.
-	commitmentDescBinding := commitmentFields[17].Descriptor()
+	commitmentDescBinding := commitmentFields[18].Descriptor()
 	// commitment.DefaultBinding holds the default value on creation for the binding field.
 	commitment.DefaultBinding = commitmentDescBinding.Default.(bool)
 	// commitmentDescCommitmentStatus is the schema descriptor for commitment_status field.
-	commitmentDescCommitmentStatus := commitmentFields[24].Descriptor()
+	commitmentDescCommitmentStatus := commitmentFields[25].Descriptor()
 	// commitment.DefaultCommitmentStatus holds the default value on creation for the commitment_status field.
 	commitment.DefaultCommitmentStatus = types.CommitmentStatus(commitmentDescCommitmentStatus.Default.(string))
 	// commitmentDescMetadata is the schema descriptor for metadata field.
-	commitmentDescMetadata := commitmentFields[27].Descriptor()
+	commitmentDescMetadata := commitmentFields[28].Descriptor()
 	// commitment.DefaultMetadata holds the default value on creation for the metadata field.
 	commitment.DefaultMetadata = commitmentDescMetadata.Default.(types.Metadata)
 	connectionMixin := schema.Connection{}.Mixin()
@@ -2841,7 +2868,7 @@ func init() {
 	// price.EntityIDValidator is a validator for the "entity_id" field. It is called by the builders before save.
 	price.EntityIDValidator = priceDescEntityID.Validators[0].(func(string) error)
 	// priceDescStartDate is the schema descriptor for start_date field.
-	priceDescStartDate := priceFields[32].Descriptor()
+	priceDescStartDate := priceFields[34].Descriptor()
 	// price.DefaultStartDate holds the default value on creation for the start_date field.
 	price.DefaultStartDate = priceDescStartDate.Default.(func() time.Time)
 	priceunitMixin := schema.PriceUnit{}.Mixin()
@@ -3083,7 +3110,7 @@ func init() {
 	// scheduledtask.DefaultEnabled holds the default value on creation for the enabled field.
 	scheduledtask.DefaultEnabled = scheduledtaskDescEnabled.Default.(bool)
 	// scheduledtaskDescOrigin is the schema descriptor for origin field.
-	scheduledtaskDescOrigin := scheduledtaskFields[11].Descriptor()
+	scheduledtaskDescOrigin := scheduledtaskFields[12].Descriptor()
 	// scheduledtask.DefaultOrigin holds the default value on creation for the origin field.
 	scheduledtask.DefaultOrigin = types.ExportOrigin(scheduledtaskDescOrigin.Default.(string))
 	secretMixin := schema.Secret{}.Mixin()
@@ -3302,7 +3329,7 @@ func init() {
 	// subscription.DefaultSubscriptionType holds the default value on creation for the subscription_type field.
 	subscription.DefaultSubscriptionType = types.SubscriptionType(subscriptionDescSubscriptionType.Default.(string))
 	// subscriptionDescSyncedPriceSequence is the schema descriptor for synced_price_sequence field.
-	subscriptionDescSyncedPriceSequence := subscriptionFields[39].Descriptor()
+	subscriptionDescSyncedPriceSequence := subscriptionFields[40].Descriptor()
 	// subscription.DefaultSyncedPriceSequence holds the default value on creation for the synced_price_sequence field.
 	subscription.DefaultSyncedPriceSequence = subscriptionDescSyncedPriceSequence.Default.(int64)
 	subscriptionlineitemMixin := schema.SubscriptionLineItem{}.Mixin()

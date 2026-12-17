@@ -226,3 +226,23 @@ func TestCommitmentRepository_RejectsConditionWithoutValue(t *testing.T) {
 
 	require.Empty(t, driver.queries)
 }
+
+func TestCommitmentRepository_ListTrueUpCustomerIDs(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), "tenant_1"), "env_1")
+	repo, driver := newCapturingCommitmentRepository()
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	_, err := repo.ListTrueUpCustomerIDs(ctx, start, start.AddDate(0, 0, 1))
+	require.ErrorIs(t, err, errQueryCaptured)
+	require.Len(t, driver.queries, 1)
+	query := driver.queries[0]
+	for _, clause := range []string{
+		`"tenant_id" =`, `"environment_id" =`, `"status" =`,
+		`AND "commitments"."binding")`, `"collection_method" =`, `"commitment_status" IN`,
+		`"start_date" <`, `"end_date" IS NULL`, `"end_date" >`,
+		`"terminated_at" IS NULL`, `"terminated_at" > "commitments"."start_date"`,
+		`GROUP BY "commitments"."customer_id"`,
+	} {
+		require.Contains(t, query, clause)
+	}
+}

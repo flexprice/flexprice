@@ -25,6 +25,16 @@ func ManagedExportPrefix(tenantID, envID string) string {
 	return "exports/" + tenantID + "/" + envID + "/"
 }
 
+// InManagedScope reports tenant-scoped keys.
+func InManagedScope(tenantID, envID, keyOrPrefix string) bool {
+	scope := tenantID + "/" + envID
+	inScope := strings.HasPrefix(keyOrPrefix, ManagedExportPrefix(tenantID, envID)) ||
+		keyOrPrefix == scope ||
+		strings.HasPrefix(keyOrPrefix, scope+"/")
+
+	return inScope && IsCleanKey(keyOrPrefix)
+}
+
 // ObjectKey builds a backend-agnostic object key of the form
 // {prefix}/{entityType}/{filename}.{format}[.gz]. Empty prefix segments
 // are dropped so callers don't need to special-case an empty KeyPrefix.

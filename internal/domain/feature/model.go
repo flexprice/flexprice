@@ -87,9 +87,7 @@ func FromEntList(features []*ent.Feature) []*Feature {
 }
 
 // ToReportingValue converts a value from base units to reporting (display) units.
-// Formula: unit value = reporting value * conversion_rate.
-// Returns error if reporting unit is nil or conversion_rate is not set; otherwise returns the converted value
-// rounded to 2 decimal places.
+// Use three significant digits when rounding to two decimal places would hide usage.
 func (r *Feature) ToReportingValue(unitValue decimal.Decimal) (*decimal.Decimal, error) {
 	if r == nil || r.ReportingUnit == nil {
 		return nil, ierr.NewError("reporting_unit is required").
@@ -101,6 +99,21 @@ func (r *Feature) ToReportingValue(unitValue decimal.Decimal) (*decimal.Decimal,
 			WithHint("Reporting unit must have a conversion_rate to convert unit value to reporting value").
 			Mark(ierr.ErrValidation)
 	}
-	result := unitValue.Div(*r.ReportingUnit.ConversionRate).Round(2)
+	if !r.ReportingUnit.ConversionRate.IsPositive() {
+		return nil, ierr.NewError("conversion_rate must be positive").Mark(ierr.ErrValidation)
+	}
+	rate := *r.ReportingUnit.ConversionRate
+	result := unitValue.DivRound(rate, 2)
+	if result.IsZero() && !unitValue.IsZero() {
+		// Count digits as well as scale so trailing zeros do not affect the quotient's magnitude.
+		valueOrder := int32(unitValue.NumDigits()) + unitValue.Exponent()
+		rateOrder := int32(rate.NumDigits()) + rate.Exponent()
+		order := valueOrder - rateOrder
+		if unitValue.Abs().LessThan(rate.Shift(order)) {
+			order--
+		}
+		const significantDigits = 3
+		result = unitValue.DivRound(rate, significantDigits-1-order)
+	}
 	return lo.ToPtr(result), nil
 }
