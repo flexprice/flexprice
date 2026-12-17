@@ -2,12 +2,17 @@ package service
 
 import (
 	"context"
+	"slices"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/commitment"
+	"github.com/flexprice/flexprice/internal/domain/coupon"
+	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
@@ -219,4 +224,178 @@ func legacyLineItemCommitmentGrossARR(
 		return decimal.Zero, false
 	}
 	return gross, true
+}
+
+// arrFixedLine holds one active fixed line's annualized gross and accumulated recurring discount on a segment.
+type arrFixedLine struct {
+	lineID        string
+	productID     string
+	billingPeriod types.BillingPeriod
+	billingCount  int
+	gross         decimal.Decimal
+	discount      decimal.Decimal
+}
+
+func isRecurringCouponActive(ca *coupon_association.CouponAssociation, segmentStart time.Time, loc *time.Location) bool {
+	if ca == nil || ca.Coupon == nil {
+		return false
+	}
+	if ca.Status != "" && ca.Status != types.StatusPublished {
+		return false
+	}
+	if ca.Coupon.Cadence != types.CouponCadenceRepeated && ca.Coupon.Cadence != types.CouponCadenceForever {
+		return false
+	}
+	if !ca.StartDate.IsZero() && utils.LocalDay(ca.StartDate, loc).After(segmentStart) {
+		return false
+	}
+	if ca.EndDate != nil && !ca.EndDate.IsZero() && !utils.LocalDay(*ca.EndDate, loc).After(segmentStart) {
+		return false
+	}
+	return true
+}
+
+func applyAnnualizedCoupon(c *coupon.Coupon, base decimal.Decimal, period types.BillingPeriod, count int, currency string) decimal.Decimal {
+	if c == nil || !base.IsPositive() {
+		return decimal.Zero
+	}
+	switch c.Type {
+	case types.CouponTypePercentage:
+		if c.PercentageOff == nil || !c.PercentageOff.IsPositive() {
+			return decimal.Zero
+		}
+		return c.ApplyDiscount(base, currency).Discount
+	case types.CouponTypeFixed:
+		if c.AmountOff == nil || !c.AmountOff.IsPositive() {
+			return decimal.Zero
+		}
+		annualOff := types.Annualize(*c.AmountOff, period, count)
+		if !annualOff.IsPositive() {
+			return decimal.Zero
+		}
+		scaled := *c
+		scaled.AmountOff = &annualOff
+		return scaled.ApplyDiscount(base, currency).Discount
+	default:
+		return decimal.Zero
+	}
+}
+
+// applyRecurringCoupons applies active recurring line coupons first (compounding on their line)
+// and subscription coupons second (spread proportionally across fixed lines by remaining gross - discount,
+// sorted desc then lineID asc, rounded to currency precision with remainder on the last line).
+// e.g. $12k line with 20% line coupon → $2,400 discount; $100/mo sub coupon over two equal lines → $600 each.
+func applyRecurringCoupons(
+	lines []*arrFixedLine,
+	coupons []*coupon_association.CouponAssociation,
+	segmentStart time.Time,
+	loc *time.Location,
+	subPeriod types.BillingPeriod,
+	subCount int,
+	currency string,
+) {
+	if len(lines) == 0 || len(coupons) == 0 {
+		return
+	}
+
+	active := make([]*coupon_association.CouponAssociation, 0, len(coupons))
+	for _, ca := range coupons {
+		if isRecurringCouponActive(ca, segmentStart, loc) {
+			active = append(active, ca)
+		}
+	}
+	if len(active) == 0 {
+		return
+	}
+
+	slices.SortFunc(active, func(a, b *coupon_association.CouponAssociation) int {
+		if cmp := a.CreatedAt.Compare(b.CreatedAt); cmp != 0 {
+			return cmp
+		}
+		if a.ID < b.ID {
+			return -1
+		}
+		if a.ID > b.ID {
+			return 1
+		}
+		return 0
+	})
+
+	linesByID := make(map[string]*arrFixedLine, len(lines))
+	for _, l := range lines {
+		linesByID[l.lineID] = l
+	}
+
+	// Pass 1: line-level coupons compound directly on their line.
+	for _, ca := range active {
+		if !ca.IsSubscriptionLineItemLevel() {
+			continue
+		}
+		l := linesByID[*ca.SubscriptionLineItemID]
+		if l == nil {
+			continue
+		}
+		rem := l.gross.Sub(l.discount)
+		if !rem.IsPositive() {
+			continue
+		}
+		disc := applyAnnualizedCoupon(ca.Coupon, rem, l.billingPeriod, l.billingCount, currency)
+		l.discount = l.discount.Add(disc)
+	}
+
+	// Pass 2: subscription-level coupons spread proportionally over active fixed lines.
+	for _, ca := range active {
+		if ca.IsSubscriptionLineItemLevel() {
+			continue
+		}
+		eligible := make([]*arrFixedLine, 0, len(lines))
+		totalRemaining := decimal.Zero
+		for _, l := range lines {
+			rem := l.gross.Sub(l.discount)
+			if rem.IsPositive() {
+				eligible = append(eligible, l)
+				totalRemaining = totalRemaining.Add(rem)
+			}
+		}
+		if len(eligible) == 0 || !totalRemaining.IsPositive() {
+			break
+		}
+
+		subDiscount := applyAnnualizedCoupon(ca.Coupon, totalRemaining, subPeriod, subCount, currency)
+		if !subDiscount.IsPositive() {
+			continue
+		}
+
+		slices.SortFunc(eligible, func(a, b *arrFixedLine) int {
+			if cmp := b.gross.Sub(b.discount).Cmp(a.gross.Sub(a.discount)); cmp != 0 {
+				return cmp
+			}
+			if a.lineID < b.lineID {
+				return -1
+			}
+			if a.lineID > b.lineID {
+				return 1
+			}
+			return 0
+		})
+
+		remainingDiscount := subDiscount
+		for i, l := range eligible {
+			rem := l.gross.Sub(l.discount)
+			var share decimal.Decimal
+			if i == len(eligible)-1 {
+				share = remainingDiscount
+			} else {
+				share = types.RoundToCurrencyPrecision(rem.Div(totalRemaining).Mul(subDiscount), currency)
+			}
+			if share.GreaterThan(rem) {
+				share = rem
+			}
+			if share.IsNegative() {
+				share = decimal.Zero
+			}
+			l.discount = l.discount.Add(share)
+			remainingDiscount = remainingDiscount.Sub(share)
+		}
+	}
 }
