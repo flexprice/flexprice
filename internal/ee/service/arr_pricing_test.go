@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/flexprice/flexprice/internal/domain/commitment"
+	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -243,6 +245,324 @@ func TestFixedLineGrossARR(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := fixedLineGrossARR(ctx, priceSvc, tc.li, tc.p)
+			require.Equal(t, tc.wantOK, ok)
+			if !ok {
+				return
+			}
+			require.True(t, got.Equal(decimal.RequireFromString(tc.want)), "got %s, want %s", got, tc.want)
+		})
+	}
+}
+
+func TestCommitmentGrossARR(t *testing.T) {
+	priceSvc := NewPriceService(ServiceParams{Logger: logger.NewNoopLogger()})
+	ctx := context.Background()
+
+	monthlySub := &subscription.Subscription{
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+	}
+	quarterlySub := &subscription.Subscription{
+		BillingPeriod:      types.BILLING_PERIOD_QUARTER,
+		BillingPeriodCount: 1,
+	}
+
+	unitPrice := &price.Price{
+		ID:           "price_unit",
+		Type:         types.PRICE_TYPE_USAGE,
+		BillingModel: types.BILLING_MODEL_FLAT_FEE,
+		Amount:       decimal.NewFromInt(2),
+		Currency:     "usd",
+	}
+	hourlyPrice := &price.Price{
+		ID:           "price_hourly",
+		Type:         types.PRICE_TYPE_USAGE,
+		BillingModel: types.BILLING_MODEL_FLAT_FEE,
+		BucketSize:   types.WindowSizeHour,
+		Amount:       decimal.NewFromInt(10),
+		Currency:     "usd",
+	}
+	meterBucketPrice := &price.Price{
+		ID:           "price_meter_bucket",
+		Type:         types.PRICE_TYPE_USAGE,
+		BillingModel: types.BILLING_MODEL_FLAT_FEE,
+		Amount:       decimal.NewFromInt(5),
+		Currency:     "usd",
+	}
+	dailyMeter := &meter.Meter{
+		ID:          "mtr_daily",
+		Aggregation: meter.Aggregation{Type: types.AggregationSum, BucketSize: types.WindowSizeDay},
+	}
+
+	pricesByID := map[string]*price.Price{
+		unitPrice.ID:        unitPrice,
+		hourlyPrice.ID:      hourlyPrice,
+		meterBucketPrice.ID: meterBucketPrice,
+	}
+	metersByID := map[string]*meter.Meter{
+		dailyMeter.ID: dailyMeter,
+	}
+	lines := []*subscription.SubscriptionLineItem{
+		{ID: "li_hourly", PriceID: hourlyPrice.ID},
+		{ID: "li_daily", PriceID: meterBucketPrice.ID, MeterID: dailyMeter.ID},
+	}
+
+	tests := []struct {
+		name   string
+		sub    *subscription.Subscription
+		c      *commitment.Commitment
+		wantOK bool
+		want   string
+	}{
+		{
+			name: "binding monthly amount commitment",
+			sub:  monthlySub,
+			c: &commitment.Commitment{
+				Binding:     true,
+				Type:        types.COMMITMENT_TYPE_AMOUNT,
+				Measurement: types.CommitmentMeasurementBillingPeriod,
+				Value:       decimal.NewFromInt(5000),
+			},
+			wantOK: true,
+			want:   "60000",
+		},
+		{
+			name: "binding quarterly quantity commitment with committed price",
+			sub:  quarterlySub,
+			c: &commitment.Commitment{
+				Binding:          true,
+				Type:             types.COMMITMENT_TYPE_QUANTITY,
+				Measurement:      types.CommitmentMeasurementBillingPeriod,
+				Value:            decimal.NewFromInt(100), // 100 * $2 = $200/qtr -> $800/yr
+				CommittedPriceID: lo.ToPtr(unitPrice.ID),
+			},
+			wantOK: true,
+			want:   "800",
+		},
+		{
+			name: "binding window commitment with 8h active windows (ERD example)",
+			sub:  monthlySub,
+			c: &commitment.Commitment{
+				Binding:         true,
+				Type:            types.COMMITMENT_TYPE_AMOUNT,
+				Measurement:     types.CommitmentMeasurementWindow,
+				ScopeEntityType: types.CommitmentScopePrice,
+				ScopeEntityID:   hourlyPrice.ID,
+				Value:           decimal.NewFromInt(10),
+				ActiveWindows:   types.ActiveWindows{{Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 17}}},
+			},
+			wantOK: true,
+			want:   "29200",
+		},
+		{
+			name: "binding window commitment resolves bucket from meter",
+			sub:  monthlySub,
+			c: &commitment.Commitment{
+				Binding:         true,
+				Type:            types.COMMITMENT_TYPE_AMOUNT,
+				Measurement:     types.CommitmentMeasurementWindow,
+				ScopeEntityType: types.CommitmentScopeMeter,
+				ScopeEntityID:   dailyMeter.ID,
+				Value:           decimal.NewFromInt(100), // $100/day * 365 = 36500
+			},
+			wantOK: true,
+			want:   "36500",
+		},
+		{
+			name: "non-binding commitment excluded",
+			sub:  monthlySub,
+			c: &commitment.Commitment{
+				Binding:     false,
+				Type:        types.COMMITMENT_TYPE_AMOUNT,
+				Measurement: types.CommitmentMeasurementBillingPeriod,
+				Value:       decimal.NewFromInt(5000),
+			},
+			wantOK: false,
+		},
+		{
+			name: "deleted commitment excluded",
+			sub:  monthlySub,
+			c: &commitment.Commitment{
+				Binding:     true,
+				Type:        types.COMMITMENT_TYPE_AMOUNT,
+				Measurement: types.CommitmentMeasurementBillingPeriod,
+				Value:       decimal.NewFromInt(5000),
+				BaseModel:   types.BaseModel{Status: types.StatusDeleted},
+			},
+			wantOK: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := commitmentGrossARR(ctx, priceSvc, tc.sub, tc.c, lines, pricesByID, metersByID)
+			require.Equal(t, tc.wantOK, ok)
+			if !ok {
+				return
+			}
+			require.True(t, got.Equal(decimal.RequireFromString(tc.want)), "got %s, want %s", got, tc.want)
+		})
+	}
+}
+
+func TestLegacySubCommitmentGrossARR(t *testing.T) {
+	tests := []struct {
+		name   string
+		sub    *subscription.Subscription
+		wantOK bool
+		want   string
+	}{
+		{
+			name: "true-up on with monthly cadence",
+			sub: &subscription.Subscription{
+				EnableTrueUp:       true,
+				CommitmentAmount:   lo.ToPtr(decimal.NewFromInt(1000)),
+				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1,
+			},
+			wantOK: true,
+			want:   "12000",
+		},
+		{
+			name: "true-up on with annual CommitmentDuration override",
+			sub: &subscription.Subscription{
+				EnableTrueUp:       true,
+				CommitmentAmount:   lo.ToPtr(decimal.NewFromInt(10000)),
+				CommitmentDuration: lo.ToPtr(types.BILLING_PERIOD_ANNUAL),
+				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1,
+			},
+			wantOK: true,
+			want:   "10000",
+		},
+		{
+			name: "true-up off excluded",
+			sub: &subscription.Subscription{
+				EnableTrueUp:       false,
+				CommitmentAmount:   lo.ToPtr(decimal.NewFromInt(1000)),
+				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1,
+			},
+			wantOK: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := legacySubCommitmentGrossARR(tc.sub)
+			require.Equal(t, tc.wantOK, ok)
+			if !ok {
+				return
+			}
+			require.True(t, got.Equal(decimal.RequireFromString(tc.want)), "got %s, want %s", got, tc.want)
+		})
+	}
+}
+
+func TestLegacyLineItemCommitmentGrossARR(t *testing.T) {
+	priceSvc := NewPriceService(ServiceParams{Logger: logger.NewNoopLogger()})
+	ctx := context.Background()
+
+	usagePrice := &price.Price{
+		ID:            "price_usage",
+		Type:          types.PRICE_TYPE_USAGE,
+		BillingModel:  types.BILLING_MODEL_FLAT_FEE,
+		BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+		BucketSize:    types.WindowSizeHour,
+		Amount:        decimal.NewFromInt(5),
+		Currency:      "usd",
+	}
+	bucketPrice := &price.Price{
+		ID:           "price_bucket",
+		Type:         types.PRICE_TYPE_USAGE,
+		BillingModel: types.BILLING_MODEL_FLAT_FEE,
+		Amount:       decimal.NewFromInt(4),
+		Currency:     "usd",
+	}
+	pricesByID := map[string]*price.Price{
+		usagePrice.ID:  usagePrice,
+		bucketPrice.ID: bucketPrice,
+	}
+
+	tests := []struct {
+		name   string
+		li     *subscription.SubscriptionLineItem
+		wantOK bool
+		want   string
+	}{
+		{
+			name: "amount commitment with true-up on",
+			li: &subscription.SubscriptionLineItem{
+				BillingPeriod:           types.BILLING_PERIOD_MONTHLY,
+				CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
+				CommitmentAmount:        lo.ToPtr(decimal.NewFromInt(500)),
+				CommitmentTrueUpEnabled: true,
+			},
+			wantOK: true,
+			want:   "6000",
+		},
+		{
+			name: "amount commitment with true-up off excluded",
+			li: &subscription.SubscriptionLineItem{
+				BillingPeriod:           types.BILLING_PERIOD_MONTHLY,
+				CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
+				CommitmentAmount:        lo.ToPtr(decimal.NewFromInt(500)),
+				CommitmentTrueUpEnabled: false,
+			},
+			wantOK: false,
+		},
+		{
+			name: "quantity commitment with true-up on",
+			li: &subscription.SubscriptionLineItem{
+				BillingPeriod:           types.BILLING_PERIOD_MONTHLY,
+				CommitmentType:          types.COMMITMENT_TYPE_QUANTITY,
+				CommitmentQuantity:      lo.ToPtr(decimal.NewFromInt(100)), // 100 * $5 = $500/mo -> $6000/yr
+				CommitmentTrueUpEnabled: true,
+			},
+			wantOK: true,
+			want:   "6000",
+		},
+		{
+			name: "windowed commitment all day",
+			li: &subscription.SubscriptionLineItem{
+				CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
+				CommitmentAmount:        lo.ToPtr(decimal.NewFromInt(10)), // $10/hr * 8760 = 87600
+				CommitmentWindowed:      true,
+				CommitmentTrueUpEnabled: true,
+			},
+			wantOK: true,
+			want:   "87600",
+		},
+		{
+			name: "time-of-day buckets count only true-up-enabled buckets",
+			li: &subscription.SubscriptionLineItem{
+				CommitmentTimeBuckets: types.TimeOfDayBuckets{
+					{
+						Start:           types.Bucket{Hour: 9},
+						End:             types.Bucket{Hour: 17}, // 8h/day -> 2920 windows/yr
+						PriceID:         bucketPrice.ID,
+						CommitmentType:  types.COMMITMENT_TYPE_QUANTITY,
+						CommitmentValue: decimal.NewFromInt(10), // 10 * $4 = $40/hr -> $116,800/yr
+						TrueUpEnabled:   true,
+					},
+					{
+						Start:           types.Bucket{Hour: 17},
+						End:             types.Bucket{Hour: 24},
+						PriceID:         bucketPrice.ID,
+						CommitmentType:  types.COMMITMENT_TYPE_AMOUNT,
+						CommitmentValue: decimal.NewFromInt(50),
+						TrueUpEnabled:   false, // excluded
+					},
+				},
+			},
+			wantOK: true,
+			want:   "116800",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := legacyLineItemCommitmentGrossARR(ctx, priceSvc, tc.li, usagePrice, nil, pricesByID)
 			require.Equal(t, tc.wantOK, ok)
 			if !ok {
 				return
