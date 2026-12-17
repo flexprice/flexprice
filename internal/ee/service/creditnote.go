@@ -794,6 +794,10 @@ func (s *creditNoteService) FinalizeCreditNote(ctx context.Context, id string, r
 				Mark(ierr.ErrValidation)
 		}
 
+		if err := s.validateCreditNoteLineCredit(tx, cn); err != nil {
+			return err
+		}
+
 		cn.CreditNoteStatus = types.CreditNoteStatusFinalized
 		cn.FinalizedAt = lo.ToPtr(clock.Now())
 		if err := s.CreditNoteRepo.Update(tx, cn); err != nil {
@@ -936,7 +940,7 @@ func (s *creditNoteService) validateCreditNoteAmounts(ctx context.Context, req *
 	maxCreditableAmount := s.calculateMaxCreditableAmount(ctx, inv, creditNoteType)
 
 	// Validate line items and calculate total amount
-	totalCreditNoteAmount, err := s.validateLineItems(req, inv)
+	totalCreditNoteAmount, err := s.validateLineItems(ctx, req, inv)
 	if err != nil {
 		return err
 	}
@@ -1001,42 +1005,138 @@ func (s *creditNoteService) calculateMaxCreditableAmount(ctx context.Context, in
 	return maxCreditableAmount
 }
 
-// validateLineItems validates credit note line items against invoice line items
-func (s *creditNoteService) validateLineItems(req *dto.CreateCreditNoteRequest, inv *invoice.Invoice) (decimal.Decimal, error) {
-	// Create map of invoice line item id to invoice line item
-	invoiceLineItemMap := make(map[string]*invoice.InvoiceLineItem)
-	for _, lineItem := range inv.LineItems {
-		invoiceLineItemMap[lineItem.ID] = lineItem
-	}
-
-	// Validate each credit note line item and calculate total
+// validateLineItems checks each requested line against the invoice line it credits and returns
+// the request's total.
+func (s *creditNoteService) validateLineItems(ctx context.Context, req *dto.CreateCreditNoteRequest, inv *invoice.Invoice) (decimal.Decimal, error) {
+	requestedByLineID := make(map[string]decimal.Decimal)
 	totalCreditNoteAmount := decimal.Zero
 	for _, creditNoteLineItem := range req.LineItems {
-		invLineItem, ok := invoiceLineItemMap[creditNoteLineItem.InvoiceLineItemID]
-
-		if !ok {
-			return decimal.Zero, ierr.NewError("invalid line item selected").
-				WithHintf("The line item you're trying to credit (%s) doesn't exist on this invoice.", creditNoteLineItem.InvoiceLineItemID).
-				Mark(ierr.ErrValidation)
+		if err := addRequestedLineCredit(requestedByLineID, creditNoteLineItem.InvoiceLineItemID, creditNoteLineItem.Amount); err != nil {
+			return decimal.Zero, err
 		}
-
-		// Validate line item amount
-		if creditNoteLineItem.Amount.GreaterThan(invLineItem.Amount) {
-			return decimal.Zero, ierr.NewError("credit amount too high for line item").
-				WithHintf("You're trying to credit %s for this line item, but it was only charged %s on the original invoice.", creditNoteLineItem.Amount, invLineItem.Amount).
-				WithReportableDetails(map[string]any{
-					"credit_note_line_item_id":     creditNoteLineItem.InvoiceLineItemID,
-					"credit_note_line_item_amount": creditNoteLineItem.Amount,
-					"invoice_line_item_id":         invLineItem.ID,
-					"invoice_line_item_amount":     invLineItem.Amount,
-				}).
-				Mark(ierr.ErrValidation)
-		}
-
 		totalCreditNoteAmount = totalCreditNoteAmount.Add(creditNoteLineItem.Amount)
 	}
 
+	if err := s.validateLineCredit(ctx, inv.ID, inv.LineItems, requestedByLineID); err != nil {
+		return decimal.Zero, err
+	}
+
 	return totalCreditNoteAmount, nil
+}
+
+// validateCreditNoteLineCredit re-checks a draft's lines against the credit finalized on the
+// invoice since the draft was created. Call it with the invoice row locked.
+func (s *creditNoteService) validateCreditNoteLineCredit(ctx context.Context, cn *creditnote.CreditNote) error {
+	requestedByLineID := make(map[string]decimal.Decimal)
+	for _, creditNoteLineItem := range cn.LineItems {
+		if err := addRequestedLineCredit(requestedByLineID, creditNoteLineItem.InvoiceLineItemID, creditNoteLineItem.Amount); err != nil {
+			return err
+		}
+	}
+
+	invoiceLineItems, err := s.InvoiceLineItemRepo.ListByInvoiceID(ctx, cn.InvoiceID)
+	if err != nil {
+		return err
+	}
+
+	return s.validateLineCredit(ctx, cn.InvoiceID, invoiceLineItems, requestedByLineID)
+}
+
+// addRequestedLineCredit adds one credit line to the per invoice line totals, rejecting
+// amounts that are not positive.
+func addRequestedLineCredit(requestedByLineID map[string]decimal.Decimal, invoiceLineItemID string, amount decimal.Decimal) error {
+	if !amount.IsPositive() {
+		return ierr.NewError("credit amount must be positive").
+			WithHintf("Each credit note line item must credit a positive amount, but line item %s has %s.", invoiceLineItemID, amount).
+			WithReportableDetails(map[string]any{
+				"invoice_line_item_id":         invoiceLineItemID,
+				"credit_note_line_item_amount": amount,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
+	requestedByLineID[invoiceLineItemID] = requestedByLineID[invoiceLineItemID].Add(amount)
+	return nil
+}
+
+// validateLineCredit caps the credit on each invoice line, what finalized credit notes already
+// gave back plus what is requested now, at what that line originally charged.
+func (s *creditNoteService) validateLineCredit(
+	ctx context.Context,
+	invoiceID string,
+	invoiceLineItems []*invoice.InvoiceLineItem,
+	requestedByLineID map[string]decimal.Decimal,
+) error {
+	invoiceLineItemsByID := make(map[string]*invoice.InvoiceLineItem, len(invoiceLineItems))
+	for _, lineItem := range invoiceLineItems {
+		invoiceLineItemsByID[lineItem.ID] = lineItem
+	}
+
+	for invoiceLineItemID := range requestedByLineID {
+		if _, ok := invoiceLineItemsByID[invoiceLineItemID]; !ok {
+			return ierr.NewError("invalid line item selected").
+				WithHintf("The line item you're trying to credit (%s) doesn't exist on this invoice.", invoiceLineItemID).
+				Mark(ierr.ErrValidation)
+		}
+	}
+
+	creditedByLineID, err := s.finalizedCreditByInvoiceLine(ctx, invoiceID)
+	if err != nil {
+		return err
+	}
+
+	for _, invLineItem := range invoiceLineItems {
+		requested, ok := requestedByLineID[invLineItem.ID]
+		if !ok {
+			continue
+		}
+
+		alreadyCredited := creditedByLineID[invLineItem.ID]
+		remaining := invLineItem.Amount.Sub(alreadyCredited)
+		if requested.LessThanOrEqual(remaining) {
+			continue
+		}
+
+		if remaining.IsNegative() {
+			remaining = decimal.Zero
+		}
+		return ierr.NewError("credit amount too high for line item").
+			WithHintf("You're trying to credit %s for this line item, but it was only charged %s on the original invoice and %s has already been credited, so at most %s remains.",
+				requested, invLineItem.Amount, alreadyCredited, remaining).
+			WithReportableDetails(map[string]any{
+				"invoice_line_item_id":     invLineItem.ID,
+				"invoice_line_item_amount": invLineItem.Amount,
+				"requested_amount":         requested,
+				"already_credited_amount":  alreadyCredited,
+				"remaining_amount":         remaining,
+			}).
+			Mark(ierr.ErrValidation)
+	}
+
+	return nil
+}
+
+// finalizedCreditByInvoiceLine sums the credit finalized credit notes have given back on each
+// line of the invoice. Drafts give nothing back until finalized, which re-checks them; voided
+// credit notes no longer count.
+func (s *creditNoteService) finalizedCreditByInvoiceLine(ctx context.Context, invoiceID string) (map[string]decimal.Decimal, error) {
+	filter := types.NewNoLimitCreditNoteFilter()
+	filter.InvoiceID = invoiceID
+	filter.CreditNoteStatus = []types.CreditNoteStatus{types.CreditNoteStatusFinalized}
+
+	creditNotes, err := s.CreditNoteRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	creditedByLineID := make(map[string]decimal.Decimal)
+	for _, cn := range creditNotes {
+		for _, lineItem := range cn.LineItems {
+			creditedByLineID[lineItem.InvoiceLineItemID] = creditedByLineID[lineItem.InvoiceLineItemID].Add(lineItem.Amount)
+		}
+	}
+
+	return creditedByLineID, nil
 }
 
 func (s *creditNoteService) getCreditNoteType(inv *invoice.Invoice) (types.CreditNoteType, error) {

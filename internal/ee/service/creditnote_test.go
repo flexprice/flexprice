@@ -1014,11 +1014,12 @@ func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_RecalculationFailureIsPr
 		TotalAmount:      decimal.NewFromFloat(10.00),
 		LineItems: []*creditnote.CreditNoteLineItem{
 			{
-				ID:          "finalize_recalc_fail_line_1",
-				DisplayName: "Adjustment for Product C",
-				Amount:      decimal.NewFromFloat(10.00),
-				Currency:    "USD",
-				BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
+				ID:                "finalize_recalc_fail_line_1",
+				InvoiceLineItemID: "line_3",
+				DisplayName:       "Adjustment for Product C",
+				Amount:            decimal.NewFromFloat(10.00),
+				Currency:          "USD",
+				BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
 			},
 		},
 		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
@@ -1026,11 +1027,12 @@ func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_RecalculationFailureIsPr
 	s.NoError(s.GetStores().CreditNoteRepo.CreateWithLineItems(s.GetContext(), cn))
 
 	failingService := NewCreditNoteService(ServiceParams{
-		Logger:           s.GetLogger(),
-		DB:               s.GetDB(),
-		CreditNoteRepo:   s.GetStores().CreditNoteRepo,
-		InvoiceRepo:      &failOnUpdateInvoiceRepo{Repository: s.GetStores().InvoiceRepo, failInvoiceID: cn.InvoiceID},
-		WebhookPublisher: s.GetWebhookPublisher(),
+		Logger:              s.GetLogger(),
+		DB:                  s.GetDB(),
+		CreditNoteRepo:      s.GetStores().CreditNoteRepo,
+		InvoiceRepo:         &failOnUpdateInvoiceRepo{Repository: s.GetStores().InvoiceRepo, failInvoiceID: cn.InvoiceID},
+		InvoiceLineItemRepo: s.GetStores().InvoiceLineItemRepo,
+		WebhookPublisher:    s.GetWebhookPublisher(),
 	})
 
 	// setupTestData's createTestWallets() already publishes webhooks via the same
@@ -1087,11 +1089,12 @@ func (s *CreditNoteServiceSuite) TestProcessDraftCreditNote() {
 		TotalAmount:      decimal.NewFromFloat(20.00),
 		LineItems: []*creditnote.CreditNoteLineItem{
 			{
-				ID:          "draft_line_1",
-				DisplayName: "Refund for Product A",
-				Amount:      decimal.NewFromFloat(20.00),
-				Currency:    "USD",
-				BaseModel:   types.GetDefaultBaseModel(s.GetContext()),
+				ID:                "draft_line_1",
+				InvoiceLineItemID: "line_1",
+				DisplayName:       "Refund for Product A",
+				Amount:            decimal.NewFromFloat(20.00),
+				Currency:          "USD",
+				BaseModel:         types.GetDefaultBaseModel(s.GetContext()),
 			},
 		},
 		BaseModel: types.GetDefaultBaseModel(s.GetContext()),
@@ -1485,8 +1488,10 @@ func (s *CreditNoteServiceSuite) TestLineItemCreditCap() {
 		void      bool
 	}
 
-	refundInvoiceID := s.testData.invoices.finalized.ID   // line_1=50, line_2=50, refundable 110
-	adjustmentInvoiceID := s.testData.invoices.pending.ID // line_3=80, adjustable 88
+	// The refund invoice charged 50 on each of line_1 and line_2 and has 110 refundable.
+	// The adjustment invoice charged 80 on line_3 and has 88 adjustable.
+	refundInvoiceID := s.testData.invoices.finalized.ID
+	adjustmentInvoiceID := s.testData.invoices.pending.ID
 
 	tests := []struct {
 		name      string
