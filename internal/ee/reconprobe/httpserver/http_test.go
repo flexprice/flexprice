@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ type stubCheck struct {
 	policy core.Policy
 }
 
-func (s *stubCheck) Name() string              { return s.name }
+func (s *stubCheck) Name() string               { return s.name }
 func (s *stubCheck) DefaultPolicy() core.Policy { return s.policy }
 func (s *stubCheck) Run(context.Context, core.Window, sources.Sources) ([]core.Evaluation, error) {
 	return []core.Evaluation{
@@ -65,8 +66,11 @@ func TestHealthzAndStatusEndpoints(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &hResp); err != nil {
 		t.Fatalf("unmarshal healthz: %v", err)
 	}
-	if hResp.StoreOK || hResp.Status != "unhealthy" {
-		t.Fatalf("unexpected healthz payload: %+v", hResp)
+	if hResp.StoreOK || hResp.Status != "unhealthy" || hResp.StoreError != "store_unavailable" {
+		t.Fatalf("unexpected healthz payload (must not leak raw error): %+v", hResp)
+	}
+	if strings.Contains(rec.Body.String(), "rds down") {
+		t.Fatalf("healthz leaked raw internal DB error: %s", rec.Body.String())
 	}
 	st.SetPingError(nil)
 

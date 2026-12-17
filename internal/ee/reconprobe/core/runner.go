@@ -186,7 +186,7 @@ func (r *Runner) runScheduledTick(ctx context.Context, checkName string) {
 	}
 	summary, _, err := r.RunOnce(ctx, checkName, RunOnceOptions{})
 	if err != nil {
-		r.log.Error("check tick failed", "check", checkName, "run_id", summary.RunID, "error", err)
+		r.log.Error("check tick failed", "check", checkName, "error", err)
 		return
 	}
 	if summary.RunID != "" {
@@ -333,12 +333,16 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	// Compute evaluation window.
 	win, skip, err := r.computeWindow(ctx, checkName, policy, opts, startedAt)
 	if err != nil {
-		r.recordInfraFailure(ctx, checkName, fmt.Errorf("compute window: %w", err), startedAt)
+		if !opts.DryRun {
+			r.recordInfraFailure(ctx, checkName, fmt.Errorf("compute window: %w", err), startedAt)
+		}
 		return RunSummary{}, nil, fmt.Errorf("core: compute window for %q: %w", checkName, err)
 	}
 	if skip {
 		// Nothing new beyond watermark yet; count as healthy heartbeat.
-		r.recordHeartbeatOK(checkName, startedAt)
+		if !opts.DryRun {
+			r.recordHeartbeatOK(checkName, startedAt)
+		}
 		return RunSummary{CheckName: checkName, WindowStart: win.Start, WindowEnd: win.End, Status: RunStatusOK, StartedAt: startedAt, FinishedAt: r.now().UTC()}, nil, nil
 	}
 
@@ -346,7 +350,9 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	if r.store != nil {
 		openFindings, err := r.store.ListOpenFindings(ctx, checkName)
 		if err != nil {
-			r.recordInfraFailure(ctx, checkName, fmt.Errorf("list open findings: %w", err), startedAt)
+			if !opts.DryRun {
+				r.recordInfraFailure(ctx, checkName, fmt.Errorf("list open findings: %w", err), startedAt)
+			}
 			return RunSummary{}, nil, fmt.Errorf("core: list open findings for %q: %w", checkName, err)
 		}
 		win.OpenEntities = make([]OpenEntityRef, len(openFindings))
@@ -439,6 +445,7 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 		AdvanceWatermark: policy.UseWatermark && !explicitWindow,
 		NewWatermark:     win.End,
 		Now:              finishedAt,
+		LeaseHolderID:    r.cfg.HolderID,
 	})
 	if err != nil {
 		r.recordInfraFailure(ctx, checkName, fmt.Errorf("save run results: %w", err), finishedAt)

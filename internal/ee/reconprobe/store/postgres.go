@@ -207,6 +207,25 @@ func (s *PostgresStore) SaveRunAndResults(ctx context.Context, in core.SaveRunIn
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Fence result writes against the active check lease so a slow/expired runner
+	// cannot regress watermarks or overwrite newer finding state.
+	if in.LeaseHolderID != "" {
+		var held int
+		err := tx.QueryRowContext(ctx, `
+SELECT 1
+FROM recon_leases
+WHERE check_name = $1 AND holder_id = $2 AND expires_at >= $3
+FOR UPDATE;`,
+			in.Run.CheckName, in.LeaseHolderID, now,
+		).Scan(&held)
+		if errors.Is(err, sql.ErrNoRows) {
+			return core.SaveRunResult{}, ErrLeaseLost
+		}
+		if err != nil {
+			return core.SaveRunResult{}, fmt.Errorf("store: verify active lease: %w", err)
+		}
+	}
+
 	// Track which open entities were explicitly evaluated as OK so we resolve them.
 	openByFP := make(map[string]struct{}, len(in.OpenEntities))
 	for _, oe := range in.OpenEntities {
@@ -654,9 +673,11 @@ func (s *PostgresStore) EnsureMonthlyPartitions(ctx context.Context, now time.Ti
 		if !IsValidPartitionName(spec.Name) {
 			return fmt.Errorf("store: invalid partition name %q", spec.Name)
 		}
-		ddl := fmt.Sprintf(
+		// spec.Name is strictly validated by IsValidPartitionName (^recon_evaluations_YYYY_MM$)
+		// and bounds are UTC first-of-month RFC3339 timestamps computed internally.
+		ddl := fmt.Sprintf( // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 			`CREATE TABLE IF NOT EXISTS %s PARTITION OF recon_evaluations FOR VALUES FROM ('%s') TO ('%s');`,
-			spec.Name,
+			pq.QuoteIdentifier(spec.Name),
 			spec.Start.Format(time.RFC3339),
 			spec.End.Format(time.RFC3339),
 		)
@@ -698,7 +719,9 @@ WHERE p.relname = 'recon_evaluations';`)
 		if !IsValidPartitionName(name) {
 			continue
 		}
-		if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %s;`, name)); err != nil {
+		// name is strictly validated by IsValidPartitionName (^recon_evaluations_YYYY_MM$).
+		dropSQL := fmt.Sprintf(`DROP TABLE IF EXISTS %s;`, pq.QuoteIdentifier(name)) // nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		if _, err := s.db.ExecContext(ctx, dropSQL); err != nil {
 			return dropped, fmt.Errorf("store: drop partition %q: %w", name, err)
 		}
 		dropped = append(dropped, name)

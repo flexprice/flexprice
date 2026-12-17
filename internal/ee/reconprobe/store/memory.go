@@ -27,15 +27,15 @@ type memEvaluation struct {
 // MemoryStore is a thread-safe in-memory implementation of ReconStore for unit tests,
 // local development, and --dry-run executions without Postgres.
 type MemoryStore struct {
-	mu          sync.RWMutex
-	pingErr     error
-	leases      map[string]memLease
-	watermarks  map[string]time.Time
-	runs        []core.RunSummary
-	findings    map[string]*core.Finding // keyed by fingerprint
+	mu           sync.RWMutex
+	pingErr      error
+	leases       map[string]memLease
+	watermarks   map[string]time.Time
+	runs         []core.RunSummary
+	findings     map[string]*core.Finding // keyed by fingerprint
 	findingsByID map[string]*core.Finding
-	evaluations []memEvaluation
-	partitions  map[string]PartitionSpec
+	evaluations  []memEvaluation
+	partitions   map[string]PartitionSpec
 }
 
 // NewMemoryStore returns an initialized MemoryStore.
@@ -169,6 +169,12 @@ func (m *MemoryStore) SaveRunAndResults(_ context.Context, in core.SaveRunInput)
 	now := in.Now.UTC()
 	if now.IsZero() {
 		now = time.Now().UTC()
+	}
+	if in.LeaseHolderID != "" {
+		l, ok := m.leases[in.Run.CheckName]
+		if !ok || l.holderID != in.LeaseHolderID || l.expiresAt.Before(now) {
+			return core.SaveRunResult{}, ErrLeaseLost
+		}
 	}
 
 	openByFP := make(map[string]struct{}, len(in.OpenEntities))
@@ -421,8 +427,20 @@ func (m *MemoryStore) DropOldPartitions(_ context.Context, now time.Time, retent
 		existing = append(existing, name)
 	}
 	toDrop := PartitionsToDrop(existing, now, retentionMonths)
+	dropSet := make(map[string]struct{}, len(toDrop))
 	for _, name := range toDrop {
 		delete(m.partitions, name)
+		dropSet[name] = struct{}{}
+	}
+	if len(dropSet) > 0 {
+		kept := m.evaluations[:0]
+		for _, rec := range m.evaluations {
+			part := PartitionName(rec.evaluatedAt.UTC().Year(), rec.evaluatedAt.UTC().Month())
+			if _, dropped := dropSet[part]; !dropped {
+				kept = append(kept, rec)
+			}
+		}
+		m.evaluations = kept
 	}
 	return toDrop, nil
 }

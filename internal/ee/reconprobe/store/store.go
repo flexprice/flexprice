@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"regexp"
@@ -16,6 +17,10 @@ import (
 
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
+
+// ErrLeaseLost is returned by SaveRunAndResults when the runner no longer holds
+// an active lease for the check at commit time.
+var ErrLeaseLost = errors.New("store: check lease lost or expired")
 
 // ReconStore is the full persistence contract for the dedicated reconprobe database.
 type ReconStore interface {
@@ -142,7 +147,10 @@ func PartitionsToDrop(existing []string, now time.Time, retentionMonths int) []s
 	if retentionMonths < 1 {
 		return nil
 	}
-	cutoff := now.UTC().AddDate(0, -retentionMonths, 0)
+	nowUTC := now.UTC()
+	// Anchor on the first of the current UTC month to avoid Go AddDate month-end
+	// overflow (e.g. May 31 - 3 months normalizing Feb 31 -> Mar 3 and dropping Feb early).
+	cutoff := time.Date(nowUTC.Year(), nowUTC.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -retentionMonths, 0)
 	var drop []string
 	for _, name := range existing {
 		start, ok := ParsePartitionMonth(name)

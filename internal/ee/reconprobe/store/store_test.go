@@ -46,12 +46,12 @@ func TestPartitionHelpers(t *testing.T) {
 	}
 
 	validCases := map[string]bool{
-		"recon_evaluations_2026_01":        true,
-		"recon_evaluations_2026_12":        true,
-		"recon_evaluations_2026_13":        false,
-		"recon_evaluations_2026_00":        false,
-		"recon_evaluations_2026_12; DROP":  false,
-		"other_table_2026_12":              false,
+		"recon_evaluations_2026_01":       true,
+		"recon_evaluations_2026_12":       true,
+		"recon_evaluations_2026_13":       false,
+		"recon_evaluations_2026_00":       false,
+		"recon_evaluations_2026_12; DROP": false,
+		"other_table_2026_12":             false,
 	}
 	for name, want := range validCases {
 		if got := IsValidPartitionName(name); got != want {
@@ -85,6 +85,17 @@ func TestPartitionHelpers(t *testing.T) {
 	drop := PartitionsToDrop(existing, now, 3)
 	if len(drop) != 2 || drop[0] != "recon_evaluations_2026_07" || drop[1] != "recon_evaluations_2026_08" {
 		t.Fatalf("unexpected PartitionsToDrop: %+v", drop)
+	}
+
+	// Month-end overflow check: on 2026-05-31 with retention=3 months, February must NOT be dropped early.
+	may31 := time.Date(2026, time.May, 31, 23, 0, 0, 0, time.UTC)
+	mayDrop := PartitionsToDrop([]string{
+		"recon_evaluations_2026_01",
+		"recon_evaluations_2026_02",
+		"recon_evaluations_2026_03",
+	}, may31, 3)
+	if len(mayDrop) != 1 || mayDrop[0] != "recon_evaluations_2026_01" {
+		t.Fatalf("month-end PartitionsToDrop dropped Feb early: %+v", mayDrop)
 	}
 }
 
@@ -123,6 +134,9 @@ func runStoreContractSuite(t *testing.T, ctx context.Context, st ReconStore) {
 	t.Helper()
 
 	base := time.Date(2026, time.December, 16, 14, 0, 0, 0, time.UTC)
+	if err := st.EnsureMonthlyPartitions(ctx, base, 0); err != nil {
+		t.Fatalf("EnsureMonthlyPartitions(base): %v", err)
+	}
 
 	// 1. Lease contention, renewal, expiry, and release.
 	ok, err := st.AcquireLease(ctx, "test_check", "holder-a", 30*time.Second, base)
@@ -304,5 +318,40 @@ func runStoreContractSuite(t *testing.T, ctx context.Context, st ReconStore) {
 	}
 	if len(dropped) == 0 || dropped[0] != "recon_evaluations_2026_07" {
 		t.Fatalf("expected recon_evaluations_2026_07 dropped, got %+v", dropped)
+	}
+}
+
+func TestMemoryStoreLeaseFencing(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemoryStore()
+	now := time.Date(2026, time.December, 16, 14, 0, 0, 0, time.UTC)
+
+	ok, err := st.AcquireLease(ctx, "c1", "holder-a", 10*time.Second, now)
+	if err != nil || !ok {
+		t.Fatalf("AcquireLease: %v, %v", ok, err)
+	}
+	// Wrong holder must fail with ErrLeaseLost.
+	if _, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+		Run:           core.RunSummary{RunID: "r1", CheckName: "c1", Status: core.RunStatusOK, StartedAt: now, FinishedAt: now},
+		Now:           now,
+		LeaseHolderID: "holder-b",
+	}); err != ErrLeaseLost {
+		t.Fatalf("expected ErrLeaseLost for wrong holder, got %v", err)
+	}
+	// Expired lease must fail with ErrLeaseLost.
+	if _, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+		Run:           core.RunSummary{RunID: "r2", CheckName: "c1", Status: core.RunStatusOK, StartedAt: now, FinishedAt: now.Add(20 * time.Second)},
+		Now:           now.Add(20 * time.Second),
+		LeaseHolderID: "holder-a",
+	}); err != ErrLeaseLost {
+		t.Fatalf("expected ErrLeaseLost for expired lease, got %v", err)
+	}
+	// Active lease succeeds.
+	if _, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+		Run:           core.RunSummary{RunID: "r3", CheckName: "c1", Status: core.RunStatusOK, StartedAt: now, FinishedAt: now.Add(5 * time.Second)},
+		Now:           now.Add(5 * time.Second),
+		LeaseHolderID: "holder-a",
+	}); err != nil {
+		t.Fatalf("expected active lease save to succeed, got %v", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -203,21 +204,66 @@ func LoadBytes(raw []byte) (*Config, error) {
 }
 
 // LoadBytesWithLookup parses YAML bytes with a custom environment lookup function.
+// Environment placeholders (${VAR} and ${VAR:-default}) are expanded on YAML scalar
+// values after parsing so secrets containing quotes or YAML syntax cannot break decoding.
 func LoadBytesWithLookup(raw []byte, lookup func(string) (string, bool)) (*Config, error) {
-	expanded := expandEnvBraced(string(raw), lookup)
 	cfg := Default()
-	dec := yaml.NewDecoder(bytes.NewBufferString(expanded))
-	dec.KnownFields(true)
-	if err := dec.Decode(cfg); err != nil {
-		// Allow empty YAML documents to yield defaults.
-		if !errors.Is(err, os.ErrNotExist) && strings.TrimSpace(expanded) != "" {
-			return nil, fmt.Errorf("config: decode yaml: %w", err)
+
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			if err := cfg.Validate(); err != nil {
+				return nil, err
+			}
+			return cfg, nil
 		}
+		return nil, fmt.Errorf("config: decode yaml: %w", err)
+	}
+
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, errors.New("config: decode yaml: multiple YAML documents are not supported")
+		}
+		return nil, fmt.Errorf("config: decode yaml: %w", err)
+	}
+
+	expandYAMLNode(&doc, lookup)
+	marshaled, err := yaml.Marshal(&doc)
+	if err != nil {
+		return nil, fmt.Errorf("config: marshal expanded yaml: %w", err)
+	}
+
+	strictDec := yaml.NewDecoder(bytes.NewReader(marshaled))
+	strictDec.KnownFields(true)
+	if err := strictDec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("config: decode yaml: %w", err)
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return cfg, nil
+}
+
+func expandYAMLNode(n *yaml.Node, lookup func(string) (string, bool)) {
+	if n == nil {
+		return
+	}
+	if n.Kind == yaml.ScalarNode && (n.Tag == "" || n.Tag == "!!str") {
+		if strings.Contains(n.Value, "${") {
+			originalStyle := n.Style
+			n.Value = expandEnvBraced(n.Value, lookup)
+			if originalStyle&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+				n.Tag = "!!str"
+			} else {
+				n.Tag = ""
+			}
+		}
+	}
+	for _, child := range n.Content {
+		expandYAMLNode(child, lookup)
+	}
 }
 
 // envBracedRe matches ${VAR} and ${VAR:-default} without touching bare $ signs
@@ -270,6 +316,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Slack.BotToken != "" && strings.TrimSpace(c.Slack.Channel) == "" {
 		errs = append(errs, errors.New("slack.channel is required when slack.bot_token is set"))
+	}
+	if c.Slack.BotToken == "" && strings.TrimSpace(c.Slack.WebhookURL) != "" && !strings.HasPrefix(strings.TrimSpace(c.Slack.WebhookURL), "https://") {
+		errs = append(errs, errors.New("slack.webhook_url must use https when slack.bot_token is not set"))
 	}
 	if c.Slack.RenotifyEvery <= 0 {
 		errs = append(errs, fmt.Errorf("slack.renotify_every must be > 0, got %s", c.Slack.RenotifyEvery))

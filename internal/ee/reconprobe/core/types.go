@@ -240,6 +240,9 @@ type SaveRunInput struct {
 	AdvanceWatermark bool
 	NewWatermark     time.Time
 	Now              time.Time
+	// LeaseHolderID, when non-empty, fences the transaction against recon_leases
+	// so an expired runner cannot overwrite newer watermarks or findings.
+	LeaseHolderID string
 }
 
 // SaveRunResult returns the post-commit incident snapshot used by IncidentTracker.

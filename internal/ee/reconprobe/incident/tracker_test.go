@@ -60,9 +60,9 @@ func (s *spyNotifier) NotifyDigest(_ context.Context, d core.DigestStats) error 
 }
 
 type spyMarker struct {
-	mu      sync.Mutex
-	marked  map[string]time.Time
-	counts  map[string]int
+	mu     sync.Mutex
+	marked map[string]time.Time
+	counts map[string]int
 }
 
 func newSpyMarker() *spyMarker {

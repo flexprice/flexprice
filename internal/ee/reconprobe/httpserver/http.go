@@ -120,15 +120,16 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 
 	if s.store != nil {
 		if err := s.store.Ping(ctx); err != nil {
+			s.log.Warn("healthz store ping failed", "error", err)
 			resp.StoreOK = false
-			resp.StoreError = err.Error()
+			resp.StoreError = "store_unavailable"
 		}
 	}
 
 	checksHealthy := true
 	if s.runner != nil {
 		checks, ok := s.runner.Health(ctx)
-		resp.Checks = checks
+		resp.Checks = sanitizeCheckHealth(checks)
 		checksHealthy = ok
 	}
 
@@ -162,11 +163,14 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	entries := make([]CheckStatusEntry, 0, len(checks))
-	for _, ch := range checks {
+	for _, ch := range sanitizeCheckHealth(checks) {
 		entry := CheckStatusEntry{CheckHealth: ch}
 		if latestRuns != nil {
 			if lr, ok := latestRuns[ch.CheckName]; ok {
 				cp := lr
+				if cp.Error != "" {
+					cp.Error = "check_failed"
+				}
 				entry.LatestRun = &cp
 			}
 		}
@@ -185,4 +189,20 @@ func writeJSON(w http.ResponseWriter, statusCode int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// sanitizeCheckHealth redacts raw internal error strings before returning check health
+// over unauthenticated cluster probe endpoints.
+func sanitizeCheckHealth(in []core.CheckHealth) []core.CheckHealth {
+	if len(in) == 0 {
+		return in
+	}
+	out := make([]core.CheckHealth, len(in))
+	for i, ch := range in {
+		if ch.LastError != "" {
+			ch.LastError = "check_failed"
+		}
+		out[i] = ch
+	}
+	return out
 }

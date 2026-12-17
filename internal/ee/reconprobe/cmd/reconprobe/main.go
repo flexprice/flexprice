@@ -15,8 +15,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/config"
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/core"
-	"github.com/flexprice/flexprice/internal/ee/reconprobe/incident"
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/httpserver"
+	"github.com/flexprice/flexprice/internal/ee/reconprobe/incident"
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/sources"
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/store"
 )
@@ -54,6 +54,9 @@ func main() {
 		os.Exit(2)
 	}
 
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
 	if err != nil {
 		lg.Error("command failed", "subcommand", os.Args[1], "error", err)
 		os.Exit(1)

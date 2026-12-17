@@ -40,9 +40,13 @@ func (r *Registry) RegisterWithPolicy(c Check, p Policy) error {
 	if c == nil {
 		return errors.New("core: cannot register nil check")
 	}
-	name := strings.TrimSpace(c.Name())
+	rawName := c.Name()
+	name := strings.TrimSpace(rawName)
 	if name == "" {
 		return errors.New("core: check name must not be empty")
+	}
+	if rawName != name {
+		return fmt.Errorf("core: check name %q must not have leading or trailing whitespace", rawName)
 	}
 
 	r.mu.Lock()

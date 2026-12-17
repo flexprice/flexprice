@@ -158,14 +158,22 @@ func FormatIncident(g IncidentGroup) string {
 	}
 	if g.WorstValue != nil {
 		valStr := g.WorstValue.StringFixed(2)
-		if g.Currency != "" {
-			valStr += " " + g.Currency
+		curr := g.WorstValueCurrency
+		if curr == "" {
+			curr = g.Currency
+		}
+		if curr != "" {
+			valStr += " " + curr
 		}
 		statsParts = append(statsParts, fmt.Sprintf("Worst value: %s", valStr))
 	} else if g.WorstDrift != nil {
 		driftStr := g.WorstDrift.StringFixed(2)
-		if g.Currency != "" {
-			driftStr += " " + g.Currency
+		curr := g.WorstDriftCurrency
+		if curr == "" {
+			curr = g.Currency
+		}
+		if curr != "" {
+			driftStr += " " + curr
 		}
 		statsParts = append(statsParts, fmt.Sprintf("Worst overshoot: %s", driftStr))
 	}

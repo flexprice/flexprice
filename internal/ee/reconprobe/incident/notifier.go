@@ -19,18 +19,20 @@ type GroupKey struct {
 
 // IncidentGroup is a grouped open or reminded incident ready for notification.
 type IncidentGroup struct {
-	Key             GroupKey
-	Verdict         core.Verdict
-	Severity        core.Severity
-	IsReminder      bool
-	AffectedCount   int
-	Findings        []core.Finding
-	MaxLagMs        *int64
-	WorstValue      *decimal.Decimal
-	WorstDrift      *decimal.Decimal
-	Currency        string
-	OldestFirstSeen time.Time
-	Now             time.Time
+	Key                GroupKey
+	Verdict            core.Verdict
+	Severity           core.Severity
+	IsReminder         bool
+	AffectedCount      int
+	Findings           []core.Finding
+	MaxLagMs           *int64
+	WorstValue         *decimal.Decimal
+	WorstValueCurrency string
+	WorstDrift         *decimal.Decimal
+	WorstDriftCurrency string
+	Currency           string
+	OldestFirstSeen    time.Time
+	Now                time.Time
 }
 
 // ResolvedGroup summarizes a previously-notified incident group whose findings have all resolved.

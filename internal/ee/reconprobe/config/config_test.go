@@ -151,3 +151,43 @@ func TestValidateErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestEnvExpansionSpecialCharsAndEdgeYAML(t *testing.T) {
+	// Secret containing double quotes, colons, backslashes, and hash must not break YAML parsing.
+	raw := `
+store:
+  dsn: "${RECONPROBE_STORE_DSN}"
+`
+	secretDSN := `postgres://user:p"a\s:s#1@localhost:5432/reconprobe?sslmode=require`
+	cfg, err := LoadBytesWithLookup([]byte(raw), func(k string) (string, bool) {
+		if k == "RECONPROBE_STORE_DSN" {
+			return secretDSN, true
+		}
+		return "", false
+	})
+	if err != nil {
+		t.Fatalf("expected quoted secret DSN to parse cleanly, got %v", err)
+	}
+	if cfg.Store.DSN != secretDSN {
+		t.Fatalf("expected DSN %q, got %q", secretDSN, cfg.Store.DSN)
+	}
+
+	// Comment-only YAML yields defaults cleanly instead of failing with io.EOF.
+	cfg, err = LoadBytesWithLookup([]byte("# defaults only\n# nothing configured\n"), func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatalf("expected comment-only YAML to succeed, got %v", err)
+	}
+	if cfg.HTTP.Port != 8095 {
+		t.Fatalf("expected default port 8095, got %d", cfg.HTTP.Port)
+	}
+
+	// Multi-document YAML must be rejected instead of silently ignoring later documents.
+	if _, err := LoadBytesWithLookup([]byte("{}\n---\nhttp:\n  port: 9095\n"), func(string) (string, bool) { return "", false }); err == nil || !strings.Contains(err.Error(), "multiple YAML documents") {
+		t.Fatalf("expected multiple YAML documents error, got %v", err)
+	}
+
+	// Plaintext http:// Slack webhook URL must be rejected when bot_token is empty.
+	if _, err := LoadBytesWithLookup([]byte("slack:\n  webhook_url: http://hooks.slack.com/services/T/B/X\n"), func(string) (string, bool) { return "", false }); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Fatalf("expected https webhook validation error, got %v", err)
+	}
+}

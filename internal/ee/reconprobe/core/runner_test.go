@@ -19,16 +19,16 @@ type fakeCheck struct {
 	fn     func(ctx context.Context, w core.Window, src sources.Sources) ([]core.Evaluation, error)
 }
 
-func (f *fakeCheck) Name() string              { return f.name }
+func (f *fakeCheck) Name() string               { return f.name }
 func (f *fakeCheck) DefaultPolicy() core.Policy { return f.policy }
 func (f *fakeCheck) Run(ctx context.Context, w core.Window, src sources.Sources) ([]core.Evaluation, error) {
 	return f.fn(ctx, w, src)
 }
 
 type fakeIncidentHandler struct {
-	mu           sync.Mutex
-	runResults   []core.SaveRunResult
-	infraErrors  []struct {
+	mu          sync.Mutex
+	runResults  []core.SaveRunResult
+	infraErrors []struct {
 		check string
 		count int
 		err   error

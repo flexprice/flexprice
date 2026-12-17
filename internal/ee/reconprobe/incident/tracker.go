@@ -35,6 +35,7 @@ type Tracker struct {
 
 	mu                sync.Mutex
 	lastInfraNotified map[string]time.Time
+	notifiedGroups    map[GroupKey]bool
 }
 
 // NewTracker constructs a Tracker with sensible defaults.
@@ -59,6 +60,7 @@ func NewTracker(notifier Notifier, marker FindingMarker, cfg TrackerConfig) *Tra
 		infraErrorThreshold: cfg.InfraErrorThreshold,
 		log:                 lg,
 		lastInfraNotified:   make(map[string]time.Time),
+		notifiedGroups:      make(map[GroupKey]bool),
 	}
 }
 
@@ -122,6 +124,10 @@ func (t *Tracker) ProcessRun(ctx context.Context, checkName string, policy core.
 			continue
 		}
 
+		t.mu.Lock()
+		t.notifiedGroups[key] = true
+		t.mu.Unlock()
+
 		if t.marker != nil {
 			ids := make([]string, len(findings))
 			for i, f := range findings {
@@ -139,13 +145,20 @@ func (t *Tracker) ProcessRun(ctx context.Context, checkName string, policy core.
 	// 2. Recovery notifications for groups where all open findings have now resolved.
 	resolvedByGroup := make(map[GroupKey][]core.Finding)
 	for _, f := range res.ResolvedFindings {
-		// Never announce recovery for a finding that was debounced and never paged.
-		if f.NotifyCount == 0 {
-			continue
-		}
 		key := groupKeyFor(f)
+		if f.NotifyCount > 0 {
+			t.mu.Lock()
+			t.notifiedGroups[key] = true
+			t.mu.Unlock()
+		}
 		// Only announce recovery once the entire group has zero remaining open findings.
 		if allOpenByGroup[key] > 0 {
+			continue
+		}
+		t.mu.Lock()
+		wasNotified := t.notifiedGroups[key]
+		t.mu.Unlock()
+		if !wasNotified {
 			continue
 		}
 		resolvedByGroup[key] = append(resolvedByGroup[key], f)
@@ -165,7 +178,11 @@ func (t *Tracker) ProcessRun(ctx context.Context, checkName string, policy core.
 			if firstErr == nil {
 				firstErr = err
 			}
+			continue
 		}
+		t.mu.Lock()
+		delete(t.notifiedGroups, key)
+		t.mu.Unlock()
 	}
 
 	return firstErr
@@ -307,6 +324,7 @@ func buildIncidentGroup(key GroupKey, findings []core.Finding, isReminder bool, 
 			if grp.WorstValue == nil || f.ActualValue.LessThan(*grp.WorstValue) {
 				v := *f.ActualValue
 				grp.WorstValue = &v
+				grp.WorstValueCurrency = f.Currency
 				if f.Currency != "" {
 					grp.Currency = f.Currency
 				}
@@ -316,9 +334,7 @@ func buildIncidentGroup(key GroupKey, findings []core.Finding, isReminder bool, 
 			if grp.WorstDrift == nil || f.DriftValue.Abs().GreaterThan(grp.WorstDrift.Abs()) {
 				v := *f.DriftValue
 				grp.WorstDrift = &v
-				if grp.Currency == "" && f.Currency != "" {
-					grp.Currency = f.Currency
-				}
+				grp.WorstDriftCurrency = f.Currency
 			}
 		}
 		if grp.Currency == "" && f.Currency != "" {

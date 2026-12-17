@@ -423,7 +423,7 @@ Instead of fragile approximate rating, `wallet_alerts` v1 verifies the entire en
 #### Track B: Usage Activity → `UsageAlertWorkflow` Execution (`subcheck = usage_alert_workflow`)
 - **Scope:** Strictly `(tenant_id, environment_id)` pairs where `wallet_balance_alert_config.alert_enabled == true` (and `UsageAlerts.Enabled == true` in cluster config).
 - **Discovery (Partition-Safe ClickHouse Query):**
-  - Query `flexprice.meter_usage` with **`WHERE tenant_id IN (...) AND environment_id IN (...) AND timestamp >= toStartOfDay(now() - INTERVAL 1 DAY) AND ingested_at BETWEEN window.Start AND window.End`** for distinct `(tenant_id, environment_id, external_customer_id)`.
+  - Query `flexprice.meter_usage` with **`WHERE tenant_id IN (...) AND environment_id IN (...) AND timestamp >= toStartOfDay(toDateTime(window.Start) - INTERVAL 1 DAY) AND ingested_at BETWEEN window.Start AND window.End`** for distinct `(tenant_id, environment_id, external_customer_id)`.
   - Map `(tenant_id, environment_id, external_customer_id) → customers.id` via Postgres, filtered to customers who have at least one active `PRE_PAID` wallet.
 - **Chain:**
   1. `usage_ingested` — Latest `meter_usage.ingested_at` for the customer in `[window.Start, window.End]`.
