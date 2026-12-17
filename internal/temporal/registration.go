@@ -613,6 +613,7 @@ func buildWorkerConfig(
 			subscriptionWorkflows.ProcessSubscriptionBillingWorkflow,
 			invoiceWorkflows.RecalculateInvoiceWorkflow,
 			subscriptionWorkflows.MarketplaceSubscriptionFinalUsageFlushWorkflow,
+			workflows.ARRCompute,
 		)
 		activitiesList = append(activitiesList,
 			// Schedule billing activities
