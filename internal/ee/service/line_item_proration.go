@@ -573,6 +573,10 @@ func (s *lineItemProrationService) creditBasisForWindow(
 	if window.Start.After(asOf) {
 		asOf = window.Start
 	}
+	// An item starting later in the window was billed from its own start date.
+	if itemStart := entry.LineItem.StartDate; itemStart.After(asOf) && itemStart.Before(window.End) {
+		asOf = itemStart
+	}
 
 	billed, err := s.params.InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(
 		ctx, []string{entry.LineItem.ID}, asOf,

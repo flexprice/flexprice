@@ -1373,6 +1373,22 @@ func (s *LineItemProrationServiceSuite) TestCancel_CreditStopsAtLineItemEndDate(
 	}
 }
 
+// An add-on starting after the cancel date was billed from its own start, so that row funds the credit.
+func (s *LineItemProrationServiceSuite) TestCancel_ItemStartingLaterInWindow_CreditsItsBilledRow() {
+	itemStart := time.Date(2026, 4, 25, 0, 0, 0, 0, time.UTC)
+	item := *s.td.lineItem
+	item.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_SUBSCRIPTION_LINE_ITEM)
+	item.StartDate = itemStart
+	s.recordBilledPeriod(item.ID, decimal.NewFromInt(4), itemStart, s.td.periodEnd)
+
+	res, err := NewProrationService(s.params).CalculateSubscriptionCancellationProration(s.GetContext(),
+		s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd), []*subscription.SubscriptionLineItem{&item},
+		types.CancellationTypeImmediate, time.Date(2026, 4, 21, 0, 0, 0, 0, time.UTC), "test",
+		types.ProrationBehaviorCreateProrations)
+	s.Require().NoError(err)
+	s.True(res.TotalProrationAmount.Equal(decimal.NewFromInt(-4)), "got %s", res.TotalProrationAmount)
+}
+
 func TestLineItemProrationSummary_NetAmountSubtractsDiscountBeforeCredit(t *testing.T) {
 	d := decimal.NewFromInt
 	cases := []struct {
