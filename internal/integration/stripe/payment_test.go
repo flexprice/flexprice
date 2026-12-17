@@ -156,6 +156,55 @@ func TestBuildSyncedLineItems_ZeroAmountLineItemsSkipped(t *testing.T) {
 	require.Len(t, lineItems, 1)
 }
 
+func TestBuildSyncedLineItems_TaxedInvoiceChargesThePaymentAmount(t *testing.T) {
+	mappingRepo := &syncTestMappingRepo{
+		mappings: []*entityintegrationmapping.EntityIntegrationMapping{
+			{EntityID: "price_1", ProviderEntityID: "prod_1"},
+		},
+	}
+	s := &PaymentService{
+		logger:       logger.NewNoopLogger(),
+		priceSyncSvc: NewStripePriceSyncService(testClient(), mappingRepo, nil, logger.NewNoopLogger()),
+	}
+	invoiceResp := &dto.InvoiceResponse{
+		Invoice: invoice.Invoice{TotalTax: decimal.RequireFromString("18.50")},
+		LineItems: []*dto.InvoiceLineItemResponse{
+			{InvoiceLineItem: invoice.InvoiceLineItem{ID: "li_1", PriceID: lo.ToPtr("price_1"), DisplayName: lo.ToPtr("Seat fee"), Amount: decimal.NewFromInt(100)}},
+		},
+	}
+
+	lineItems, err := s.buildSyncedLineItems(testContext(), invoiceResp, "usd")
+
+	require.NoError(t, err)
+	require.Len(t, lineItems, 2)
+	require.Equal(t, "Tax", *lineItems[1].PriceData.ProductData.Name)
+	require.EqualValues(t, 1850, *lineItems[1].PriceData.UnitAmount)
+	require.EqualValues(t, types.ToSmallestUnit(decimal.RequireFromString("118.50"), "usd"), checkoutLineItemsTotal(lineItems))
+}
+
+func TestCheckoutLineItemsTotal(t *testing.T) {
+	line := func(unitAmount, quantity int64) *stripe.CheckoutSessionCreateLineItemParams {
+		return &stripe.CheckoutSessionCreateLineItemParams{
+			PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{UnitAmount: stripe.Int64(unitAmount)},
+			Quantity:  stripe.Int64(quantity),
+		}
+	}
+	tests := []struct {
+		name      string
+		lineItems []*stripe.CheckoutSessionCreateLineItemParams
+		want      int64
+	}{
+		{name: "no lines", lineItems: nil, want: 0},
+		{name: "lines and tax", lineItems: []*stripe.CheckoutSessionCreateLineItemParams{line(5000, 1), line(3000, 1), line(1440, 1)}, want: 9440},
+		{name: "quantity multiplies", lineItems: []*stripe.CheckoutSessionCreateLineItemParams{line(250, 4)}, want: 1000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, checkoutLineItemsTotal(tt.lineItems))
+		})
+	}
+}
+
 func TestComputeCheckoutDiscount_SessionMatchesPayment(t *testing.T) {
 	tests := []struct {
 		name            string

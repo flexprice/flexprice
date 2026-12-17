@@ -88,7 +88,29 @@ func (s *PaymentService) buildSyncedLineItems(ctx context.Context, invoiceResp *
 		lineItems = append(lineItems, &stripe.CheckoutSessionCreateLineItemParams{PriceData: priceData, Quantity: stripe.Int64(1)})
 	}
 
+	// Line item amounts are pre-tax, so the invoice's tax is its own line for Checkout to
+	// collect the amount actually owed.
+	if invoiceResp.TotalTax.IsPositive() {
+		lineItems = append(lineItems, &stripe.CheckoutSessionCreateLineItemParams{
+			PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{
+				Currency:    stripe.String(currency),
+				UnitAmount:  stripe.Int64(types.ToSmallestUnit(invoiceResp.TotalTax, currency)),
+				ProductData: &stripe.CheckoutSessionCreateLineItemPriceDataProductDataParams{Name: stripe.String("Tax")},
+			},
+			Quantity: stripe.Int64(1),
+		})
+	}
+
 	return lineItems, nil
+}
+
+// checkoutLineItemsTotal is the smallest-unit amount Checkout charges for lineItems.
+func checkoutLineItemsTotal(lineItems []*stripe.CheckoutSessionCreateLineItemParams) int64 {
+	var total int64
+	for _, li := range lineItems {
+		total += *li.PriceData.UnitAmount * *li.Quantity
+	}
+	return total
 }
 
 const checkoutDiscountMetadataKey = "stripe_checkout_discounts"
@@ -381,6 +403,13 @@ func (s *PaymentService) CreatePaymentLink(ctx context.Context, req *CreateStrip
 		lineItems, err = s.buildSyncedLineItems(ctx, invoiceResp, req.Currency)
 		if err != nil {
 			return nil, err
+		}
+
+		// Checkout charges the sum of the lines. Discounts, credits and per-line rounding
+		// can make that differ from the payment, and the webhook only settles a session
+		// that charged the payment amount, so those links stay a single ad-hoc line.
+		if checkoutLineItemsTotal(lineItems) != amountSmallestUnit {
+			lineItems = nil
 		}
 	}
 	s.logger.Info(ctx, "resolved payment link line items", "invoice_id", req.InvoiceID, "synced", len(lineItems) > 0)
