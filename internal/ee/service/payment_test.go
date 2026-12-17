@@ -2007,3 +2007,30 @@ func (s *PaymentServiceSuite) TestProcessPayment_AmountWithinInvoiceRemaining() 
 		})
 	}
 }
+
+// A retry of a partial payment that already succeeded returns the original instead of tripping the balance cap.
+func (s *PaymentServiceSuite) TestCreatePayment_RetryOfPartialPaymentReturnsOriginal() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
+	inv := s.newCappedInvoice("inv_capped_retry")
+	req := func() *dto.CreatePaymentRequest {
+		return &dto.CreatePaymentRequest{
+			DestinationType:   types.PaymentDestinationTypeInvoice,
+			DestinationID:     inv.ID,
+			PaymentMethodType: types.PaymentMethodTypeOffline,
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(60)),
+			Currency:          "usd",
+			ProcessPayment:    true,
+		}
+	}
+
+	first, err := s.service.CreatePayment(ctx, req())
+	s.Require().NoError(err)
+
+	paidInvoice, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+	s.Require().NoError(err)
+	s.Require().True(decimal.NewFromInt(40).Equal(paidInvoice.AmountRemaining), "got %s", paidInvoice.AmountRemaining)
+
+	retried, err := s.service.CreatePayment(ctx, req())
+	s.Require().NoError(err)
+	s.Equal(first.ID, retried.ID)
+}

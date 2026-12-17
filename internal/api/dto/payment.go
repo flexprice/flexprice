@@ -311,9 +311,6 @@ func (r *CreatePaymentRequest) ToPayment(ctx context.Context) (*payment.Payment,
 	if r.Amount.Valid && !r.Amount.Decimal.IsPositive() {
 		return nil, ierr.NewError("invalid amount").
 			WithHint("Amount must be greater than 0; omit it to pay the invoice's remaining balance").
-			WithReportableDetails(map[string]interface{}{
-				"amount": r.Amount.Decimal.String(),
-			}).
 			Mark(ierr.ErrValidation)
 	}
 

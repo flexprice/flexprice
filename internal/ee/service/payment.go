@@ -237,6 +237,18 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 		})
 	}
 
+	if invoice != nil && req.ProcessPayment && p.Amount.GreaterThan(invoice.AmountRemaining) {
+		// A retry of a payment that already went through gets its original back.
+		existing, err := s.PaymentRepo.GetByIdempotencyKey(ctx, p.IdempotencyKey)
+		if err == nil {
+			return dto.NewPaymentResponse(existing), nil
+		}
+		if !ierr.IsNotFound(err) {
+			return nil, err
+		}
+		return nil, errPaymentExceedsRemaining(invoice.ID, invoice.AmountRemaining)
+	}
+
 	if err := p.Validate(); err != nil {
 		return nil, err
 	}
@@ -320,10 +332,6 @@ func (s *paymentService) validateInvoicePaymentEligibility(ctx context.Context, 
 
 	if invoice.InvoiceStatus == types.InvoiceStatusVoided {
 		return errInvoiceVoided(invoice.ID)
-	}
-
-	if p.ProcessPayment && p.Amount.Decimal.GreaterThan(invoice.AmountRemaining) {
-		return errPaymentExceedsRemaining(invoice.ID, p.Amount.Decimal, invoice.AmountRemaining)
 	}
 
 	// A cross-currency draft is only payable after it converts at finalize.
@@ -1516,12 +1524,11 @@ func errInvoiceVoided(invoiceID string) error {
 		Mark(ierr.ErrValidation)
 }
 
-func errPaymentExceedsRemaining(invoiceID string, amount, remaining decimal.Decimal) error {
+func errPaymentExceedsRemaining(invoiceID string, remaining decimal.Decimal) error {
 	return ierr.NewError("payment amount exceeds invoice remaining balance").
 		WithHint("Payment amount cannot exceed the invoice's remaining balance").
 		WithReportableDetails(map[string]interface{}{
 			"invoice_id":        invoiceID,
-			"payment_amount":    amount.String(),
 			"invoice_remaining": remaining.String(),
 		}).
 		Mark(ierr.ErrValidation)

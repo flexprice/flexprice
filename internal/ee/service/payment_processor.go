@@ -318,7 +318,7 @@ func (p *paymentProcessor) requireWithinInvoiceRemaining(ctx context.Context, in
 
 	remaining := decimal.Min(inv.AmountRemaining, inv.AmountDue.Sub(succeeded)).Sub(inFlight)
 	if incoming.Amount.GreaterThan(remaining) {
-		return errPaymentExceedsRemaining(inv.ID, incoming.Amount, decimal.Max(remaining, decimal.Zero))
+		return errPaymentExceedsRemaining(inv.ID, decimal.Max(remaining, decimal.Zero))
 	}
 
 	return nil
@@ -575,7 +575,7 @@ func (p *paymentProcessor) handleRazorpayTokenCharge(ctx context.Context, paymen
 		return err
 	}
 	if paymentObj.Amount.GreaterThan(inv.AmountRemaining) {
-		return errPaymentExceedsRemaining(inv.ID, paymentObj.Amount, inv.AmountRemaining)
+		return errPaymentExceedsRemaining(inv.ID, inv.AmountRemaining)
 	}
 
 	razorpayIntegration, err := p.IntegrationFactory.GetRazorpayIntegration(ctx)
