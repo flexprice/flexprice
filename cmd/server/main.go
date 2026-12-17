@@ -1042,7 +1042,7 @@ func provideARREventsPubSub(
 	// A new group skips the topic's history; historical subscriptions are populated by backfill.
 	pubSub, err := kafkaPubsub.NewPubSubFromConfig(cfg, logger, cfg.ARREvents.ConsumerGroup, kafkaPubsub.StartAtNewest())
 	if err != nil {
-		logger.Fatalw("failed to create pubsub for arr events", "error", err)
+		logger.Fatal(context.Background(), "failed to create pubsub for arr events", "error", err)
 		return types.ARREventsPubSub{}
 	}
 	return types.ARREventsPubSub{PubSub: pubSub}
