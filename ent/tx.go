@@ -28,6 +28,8 @@ type Tx struct {
 	Alias *AliasClient
 	// AnalyticsView is the client for interacting with the AnalyticsView builders.
 	AnalyticsView *AnalyticsViewClient
+	// ArrFact is the client for interacting with the ArrFact builders.
+	ArrFact *ArrFactClient
 	// Auth is the client for interacting with the Auth builders.
 	Auth *AuthClient
 	// BankTransaction is the client for interacting with the BankTransaction builders.
@@ -312,6 +314,7 @@ func (tx *Tx) init() {
 	tx.AlertSettings = NewAlertSettingsClient(tx.config)
 	tx.Alias = NewAliasClient(tx.config)
 	tx.AnalyticsView = NewAnalyticsViewClient(tx.config)
+	tx.ArrFact = NewArrFactClient(tx.config)
 	tx.Auth = NewAuthClient(tx.config)
 	tx.BankTransaction = NewBankTransactionClient(tx.config)
 	tx.BillingEntity = NewBillingEntityClient(tx.config)

@@ -24,6 +24,9 @@ import (
 // service: an OFFLINE payment, processed, so it succeeds and is applied to the invoice in this transaction. What the
 // split leaves stays on the line as unapplied. Confirming again with the same choice returns the line.
 func (s *bankTransactionService) Confirm(ctx context.Context, id, customerID string, lines []bankline.Line) (*bankline.BankTransaction, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	if customerID == "" || len(lines) == 0 {
 		return nil, ierr.NewError("customer and at least one invoice are required").
 			WithHint("Choose the customer and the invoices this payment pays").

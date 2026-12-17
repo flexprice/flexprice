@@ -1902,6 +1902,210 @@ const docTemplate = `{
                 }
             }
         },
+        "/billing-entities/{id}/branding": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get the billing entity's own logo and icon URLs; a URL is omitted when that asset is not uploaded. An entity with either asset uses only its own; one with none uses its environment's.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing Entities"
+                ],
+                "summary": "Get a billing entity's logo and icon",
+                "operationId": "getBillingEntityBranding",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Billing entity ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/billing-entities/{id}/branding/{asset}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Upload the billing entity's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. An entity with either asset uses only its own; one with none uses its environment's.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing Entities"
+                ],
+                "summary": "Upload a billing entity logo or icon",
+                "operationId": "uploadBillingEntityBrandingAsset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Billing entity ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "logo",
+                            "icon"
+                        ],
+                        "type": "string",
+                        "description": "Asset",
+                        "name": "asset",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "PNG or JPEG image",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid image or billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Remove the billing entity's logo or icon. Image URLs handed out earlier keep working.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Billing Entities"
+                ],
+                "summary": "Remove a billing entity logo or icon",
+                "operationId": "removeBillingEntityBrandingAsset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Billing entity ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "logo",
+                            "icon"
+                        ],
+                        "type": "string",
+                        "description": "Asset",
+                        "name": "asset",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid asset or billing entities not enabled",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Server error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
+            }
+        },
         "/checkout/sessions": {
             "post": {
                 "security": [
@@ -6833,6 +7037,210 @@ const docTemplate = `{
                         }
                     }
                 }
+            }
+        },
+        "/environments/{id}/branding": {
+            "get": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Get the environment's logo and icon URLs; a URL is omitted when that asset is not uploaded.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Environments"
+                ],
+                "summary": "Get an environment's logo and icon",
+                "operationId": "getEnvironmentBranding",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Environment ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "read"
+            }
+        },
+        "/environments/{id}/branding/{asset}": {
+            "put": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Upload the environment's logo or icon as a PNG or JPEG of at most 512 KB. An icon must be square and at least 128 x 128 px; a logo at least 128 px on each side; at most 4,000,000 pixels. Replaces the current asset.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Environments"
+                ],
+                "summary": "Upload an environment logo or icon",
+                "operationId": "uploadEnvironmentBrandingAsset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Environment ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "logo",
+                            "icon"
+                        ],
+                        "type": "string",
+                        "description": "Asset",
+                        "name": "asset",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "PNG or JPEG image",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "write"
+            },
+            "delete": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Remove the environment's logo or icon. Image URLs handed out earlier keep working.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Environments"
+                ],
+                "summary": "Remove an environment logo or icon",
+                "operationId": "removeEnvironmentBrandingAsset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Environment ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "logo",
+                            "icon"
+                        ],
+                        "type": "string",
+                        "description": "Asset",
+                        "name": "asset",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/BrandingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                },
+                "x-scope": "delete"
             }
         },
         "/environments/{id}/clone": {
@@ -16630,7 +17038,8 @@ const docTemplate = `{
                                 "no_matching_invoice",
                                 "double_payment",
                                 "currency_mismatch",
-                                "not_customer_payment"
+                                "not_customer_payment",
+                                "suggestion_failed"
                             ],
                             "type": "string"
                         },
@@ -16978,6 +17387,76 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/imports/{file_sha256}/retry": {
+            "post": {
+                "security": [
+                    {
+                        "ApiKeyAuth": []
+                    }
+                ],
+                "description": "Use when matching failed for some of an imported statement's lines (classification suggestion_failed), for example because the AI provider was out of credit or slow. Those lines go back to matching under the same 5-minute budget; poll the import's progress until classified equals total. Confirmed, ignored and person-edited lines are left alone. With all_pending, every pending line no person has handled (no customer or split chosen, not confirmed or ignored) goes back to matching, whatever matching made of it. A call with nothing to reset while some lines are still unclassified returns reset 0 and starts a run for them. When the run cannot be started the call fails with 503 and every reset line goes back to what it was, so it can be retried.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Transactions"
+                ],
+                "summary": "Retry matching for a statement's failed lines",
+                "operationId": "retryStatementMatching",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The file's file_sha256, from the import response",
+                        "name": "file_sha256",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "all_pending: match again every pending line no person handled",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/RetryStatementMatchingRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/RetryStatementMatchingResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/errors.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/errors.ErrorResponse"
                         }
@@ -22980,6 +23459,19 @@ const docTemplate = `{
                 }
             }
         },
+        "BrandingResponse": {
+            "type": "object",
+            "properties": {
+                "icon_url": {
+                    "description": "IconURL is omitted when no icon is uploaded or the deployment has no assets.base_url.",
+                    "type": "string"
+                },
+                "logo_url": {
+                    "description": "LogoURL is omitted when no logo is uploaded or the deployment has no assets.base_url.",
+                    "type": "string"
+                }
+            }
+        },
         "BucketSummary": {
             "type": "object",
             "properties": {
@@ -24038,6 +24530,9 @@ const docTemplate = `{
                 },
                 "priority": {
                     "type": "integer"
+                },
+                "product_id": {
+                    "type": "string"
                 },
                 "scope_entity_id": {
                     "type": "string"
@@ -25304,6 +25799,9 @@ const docTemplate = `{
                 },
                 "priority": {
                     "type": "integer"
+                },
+                "product_id": {
+                    "type": "string"
                 },
                 "scope": {
                     "$ref": "#/definitions/CommitmentScopeInput"
@@ -30053,6 +30551,9 @@ const docTemplate = `{
         "InvoiceLineItemResponse": {
             "type": "object",
             "properties": {
+                "quantity_display": {
+                    "type": "string"
+                },
                 "adjusted_entitlement_quantity": {
                     "description": "adjusted_entitlement_quantity is the entitlement-covered portion deducted from raw usage.\nNil when no entitlement was applied. Raw usage = Quantity + AdjustedEntitlementQuantity.",
                     "type": "string"
@@ -32998,6 +33499,44 @@ const docTemplate = `{
                 },
                 "subscription": {
                     "$ref": "#/definitions/SubscriptionResponse"
+                }
+            }
+        },
+        "RetryStatementMatchingRequest": {
+            "type": "object",
+            "properties": {
+                "all_pending": {
+                    "description": "AllPending resets every pending line no person has handled, whatever matching made of it.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "RetryStatementMatchingResponse": {
+            "type": "object",
+            "properties": {
+                "classifications": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "classified": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "file_name": {
+                    "type": "string"
+                },
+                "file_sha256": {
+                    "type": "string"
+                },
+                "reset": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         },
@@ -36742,6 +37281,9 @@ const docTemplate = `{
                     "type": "string",
                     "maxLength": 255,
                     "minLength": 1
+                },
+                "product_id": {
+                    "type": "string"
                 }
             }
         },
@@ -37999,6 +38541,9 @@ const docTemplate = `{
         "UsageBreakdownItem": {
             "type": "object",
             "properties": {
+                "usage_display": {
+                    "type": "string"
+                },
                 "cost": {
                     "description": "cost is the cost attributed to this group for the line item",
                     "type": "string"
@@ -41062,9 +41607,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                604800000000000,
+                7200000000000,
                 3600000000000,
-                7200000000000
+                604800000000000
             ],
             "properties": {
                 "unit": {
@@ -41075,9 +41620,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "CollectionsPaidWindow",
+                "ExportWorkflowTimeout",
                 "EntitlementGrantMinDuration",
-                "ExportWorkflowTimeout"
+                "CollectionsPaidWindow"
             ]
         },
         "types.DurationUnit": {
@@ -43378,7 +43923,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "conversion_rate": {
-                    "description": "Multiplier: reporting_unit_value = unit_value * conversion_rate; must be \u003e 0",
+                    "description": "Base units per reporting unit. Must be positive.",
                     "type": "string"
                 },
                 "unit_plural": {
@@ -43591,6 +44136,7 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "events",
+                "raw_events",
                 "invoice",
                 "credit_topups",
                 "wallet_debits",
@@ -43604,6 +44150,7 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "ScheduledTaskEntityTypeEvents",
+                "ScheduledTaskEntityTypeRawEvents",
                 "ScheduledTaskEntityTypeInvoice",
                 "ScheduledTaskEntityTypeCreditTopups",
                 "ScheduledTaskEntityTypeWalletDebits",
@@ -46991,7 +47538,8 @@ const docTemplate = `{
                 "no_matching_invoice",
                 "double_payment",
                 "currency_mismatch",
-                "not_customer_payment"
+                "not_customer_payment",
+                "suggestion_failed"
             ],
             "x-enum-varnames": [
                 "MatchClassificationExactMatch",
@@ -47005,7 +47553,8 @@ const docTemplate = `{
                 "MatchClassificationNoMatchingInvoice",
                 "MatchClassificationDoublePayment",
                 "MatchClassificationCurrencyMismatch",
-                "MatchClassificationNotCustomerPayment"
+                "MatchClassificationNotCustomerPayment",
+                "MatchClassificationSuggestionFailed"
             ]
         },
         "types.OutboundOptions": {

@@ -69,6 +69,26 @@ func (_u *CommitmentUpdate) ClearUpdatedBy() *CommitmentUpdate {
 	return _u
 }
 
+// SetProductID sets the "product_id" field.
+func (_u *CommitmentUpdate) SetProductID(v string) *CommitmentUpdate {
+	_u.mutation.SetProductID(v)
+	return _u
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_u *CommitmentUpdate) SetNillableProductID(v *string) *CommitmentUpdate {
+	if v != nil {
+		_u.SetProductID(*v)
+	}
+	return _u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (_u *CommitmentUpdate) ClearProductID() *CommitmentUpdate {
+	_u.mutation.ClearProductID()
+	return _u
+}
+
 // SetName sets the "name" field.
 func (_u *CommitmentUpdate) SetName(v string) *CommitmentUpdate {
 	_u.mutation.SetName(v)
@@ -254,6 +274,12 @@ func (_u *CommitmentUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(commitment.FieldEnvironmentID, field.TypeString)
 	}
+	if value, ok := _u.mutation.ProductID(); ok {
+		_spec.SetField(commitment.FieldProductID, field.TypeString, value)
+	}
+	if _u.mutation.ProductIDCleared() {
+		_spec.ClearField(commitment.FieldProductID, field.TypeString)
+	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(commitment.FieldName, field.TypeString, value)
 	}
@@ -365,6 +391,26 @@ func (_u *CommitmentUpdateOne) SetNillableUpdatedBy(v *string) *CommitmentUpdate
 // ClearUpdatedBy clears the value of the "updated_by" field.
 func (_u *CommitmentUpdateOne) ClearUpdatedBy() *CommitmentUpdateOne {
 	_u.mutation.ClearUpdatedBy()
+	return _u
+}
+
+// SetProductID sets the "product_id" field.
+func (_u *CommitmentUpdateOne) SetProductID(v string) *CommitmentUpdateOne {
+	_u.mutation.SetProductID(v)
+	return _u
+}
+
+// SetNillableProductID sets the "product_id" field if the given value is not nil.
+func (_u *CommitmentUpdateOne) SetNillableProductID(v *string) *CommitmentUpdateOne {
+	if v != nil {
+		_u.SetProductID(*v)
+	}
+	return _u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (_u *CommitmentUpdateOne) ClearProductID() *CommitmentUpdateOne {
+	_u.mutation.ClearProductID()
 	return _u
 }
 
@@ -582,6 +628,12 @@ func (_u *CommitmentUpdateOne) sqlSave(ctx context.Context) (_node *Commitment, 
 	}
 	if _u.mutation.EnvironmentIDCleared() {
 		_spec.ClearField(commitment.FieldEnvironmentID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProductID(); ok {
+		_spec.SetField(commitment.FieldProductID, field.TypeString, value)
+	}
+	if _u.mutation.ProductIDCleared() {
+		_spec.ClearField(commitment.FieldProductID, field.TypeString)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(commitment.FieldName, field.TypeString, value)

@@ -22,6 +22,9 @@ type CustomerFilter struct {
 
 	// billing_entity_id filters by the customer's billing entity
 	BillingEntityID string `json:"billing_entity_id,omitempty" form:"billing_entity_id"`
+
+	// UsageRollupEligible keeps customers whose evaluated usage rollup flag has this value; unevaluated ones never match.
+	UsageRollupEligible *bool `json:"-" form:"-"`
 }
 
 // NewCustomerFilter creates a new CustomerFilter with default values

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/invoicereminder"
@@ -19,6 +21,7 @@ type InvoiceReminderCreate struct {
 	config
 	mutation *InvoiceReminderMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -316,6 +319,7 @@ func (_c *InvoiceReminderCreate) createSpec() (*InvoiceReminder, *sqlgraph.Creat
 		_node = &InvoiceReminder{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(invoicereminder.Table, sqlgraph.NewFieldSpec(invoicereminder.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -383,11 +387,474 @@ func (_c *InvoiceReminderCreate) createSpec() (*InvoiceReminder, *sqlgraph.Creat
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.InvoiceReminder.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.InvoiceReminderUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *InvoiceReminderCreate) OnConflict(opts ...sql.ConflictOption) *InvoiceReminderUpsertOne {
+	_c.conflict = opts
+	return &InvoiceReminderUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.InvoiceReminder.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *InvoiceReminderCreate) OnConflictColumns(columns ...string) *InvoiceReminderUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &InvoiceReminderUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// InvoiceReminderUpsertOne is the builder for "upsert"-ing
+	//  one InvoiceReminder node.
+	InvoiceReminderUpsertOne struct {
+		create *InvoiceReminderCreate
+	}
+
+	// InvoiceReminderUpsert is the "OnConflict" setter.
+	InvoiceReminderUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *InvoiceReminderUpsert) SetStatus(v string) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateStatus() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceReminderUpsert) SetUpdatedAt(v time.Time) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateUpdatedAt() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceReminderUpsert) SetUpdatedBy(v string) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateUpdatedBy() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceReminderUpsert) ClearUpdatedBy() *InvoiceReminderUpsert {
+	u.SetNull(invoicereminder.FieldUpdatedBy)
+	return u
+}
+
+// SetReminderStatus sets the "reminder_status" field.
+func (u *InvoiceReminderUpsert) SetReminderStatus(v types.ReminderStatus) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldReminderStatus, v)
+	return u
+}
+
+// UpdateReminderStatus sets the "reminder_status" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateReminderStatus() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldReminderStatus)
+	return u
+}
+
+// SetStatusReason sets the "status_reason" field.
+func (u *InvoiceReminderUpsert) SetStatusReason(v string) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldStatusReason, v)
+	return u
+}
+
+// UpdateStatusReason sets the "status_reason" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateStatusReason() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldStatusReason)
+	return u
+}
+
+// ClearStatusReason clears the value of the "status_reason" field.
+func (u *InvoiceReminderUpsert) ClearStatusReason() *InvoiceReminderUpsert {
+	u.SetNull(invoicereminder.FieldStatusReason)
+	return u
+}
+
+// SetApprovedAt sets the "approved_at" field.
+func (u *InvoiceReminderUpsert) SetApprovedAt(v time.Time) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldApprovedAt, v)
+	return u
+}
+
+// UpdateApprovedAt sets the "approved_at" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateApprovedAt() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldApprovedAt)
+	return u
+}
+
+// ClearApprovedAt clears the value of the "approved_at" field.
+func (u *InvoiceReminderUpsert) ClearApprovedAt() *InvoiceReminderUpsert {
+	u.SetNull(invoicereminder.FieldApprovedAt)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceReminderUpsert) SetMetadata(v map[string]interface{}) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateMetadata() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceReminderUpsert) ClearMetadata() *InvoiceReminderUpsert {
+	u.SetNull(invoicereminder.FieldMetadata)
+	return u
+}
+
+// SetTone sets the "tone" field.
+func (u *InvoiceReminderUpsert) SetTone(v types.ReminderTone) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldTone, v)
+	return u
+}
+
+// UpdateTone sets the "tone" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateTone() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldTone)
+	return u
+}
+
+// SetSubject sets the "subject" field.
+func (u *InvoiceReminderUpsert) SetSubject(v string) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldSubject, v)
+	return u
+}
+
+// UpdateSubject sets the "subject" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateSubject() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldSubject)
+	return u
+}
+
+// SetBody sets the "body" field.
+func (u *InvoiceReminderUpsert) SetBody(v string) *InvoiceReminderUpsert {
+	u.Set(invoicereminder.FieldBody, v)
+	return u
+}
+
+// UpdateBody sets the "body" field to the value that was provided on create.
+func (u *InvoiceReminderUpsert) UpdateBody() *InvoiceReminderUpsert {
+	u.SetExcluded(invoicereminder.FieldBody)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.InvoiceReminder.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(invoicereminder.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *InvoiceReminderUpsertOne) UpdateNewValues() *InvoiceReminderUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(invoicereminder.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(invoicereminder.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(invoicereminder.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(invoicereminder.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(invoicereminder.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.InvoiceID(); exists {
+			s.SetIgnore(invoicereminder.FieldInvoiceID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.InvoiceReminder.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *InvoiceReminderUpsertOne) Ignore() *InvoiceReminderUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *InvoiceReminderUpsertOne) DoNothing() *InvoiceReminderUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the InvoiceReminderCreate.OnConflict
+// documentation for more info.
+func (u *InvoiceReminderUpsertOne) Update(set func(*InvoiceReminderUpsert)) *InvoiceReminderUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&InvoiceReminderUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *InvoiceReminderUpsertOne) SetStatus(v string) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateStatus() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceReminderUpsertOne) SetUpdatedAt(v time.Time) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateUpdatedAt() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceReminderUpsertOne) SetUpdatedBy(v string) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateUpdatedBy() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceReminderUpsertOne) ClearUpdatedBy() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetReminderStatus sets the "reminder_status" field.
+func (u *InvoiceReminderUpsertOne) SetReminderStatus(v types.ReminderStatus) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetReminderStatus(v)
+	})
+}
+
+// UpdateReminderStatus sets the "reminder_status" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateReminderStatus() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateReminderStatus()
+	})
+}
+
+// SetStatusReason sets the "status_reason" field.
+func (u *InvoiceReminderUpsertOne) SetStatusReason(v string) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetStatusReason(v)
+	})
+}
+
+// UpdateStatusReason sets the "status_reason" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateStatusReason() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateStatusReason()
+	})
+}
+
+// ClearStatusReason clears the value of the "status_reason" field.
+func (u *InvoiceReminderUpsertOne) ClearStatusReason() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.ClearStatusReason()
+	})
+}
+
+// SetApprovedAt sets the "approved_at" field.
+func (u *InvoiceReminderUpsertOne) SetApprovedAt(v time.Time) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetApprovedAt(v)
+	})
+}
+
+// UpdateApprovedAt sets the "approved_at" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateApprovedAt() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateApprovedAt()
+	})
+}
+
+// ClearApprovedAt clears the value of the "approved_at" field.
+func (u *InvoiceReminderUpsertOne) ClearApprovedAt() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.ClearApprovedAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceReminderUpsertOne) SetMetadata(v map[string]interface{}) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateMetadata() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceReminderUpsertOne) ClearMetadata() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetTone sets the "tone" field.
+func (u *InvoiceReminderUpsertOne) SetTone(v types.ReminderTone) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetTone(v)
+	})
+}
+
+// UpdateTone sets the "tone" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateTone() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateTone()
+	})
+}
+
+// SetSubject sets the "subject" field.
+func (u *InvoiceReminderUpsertOne) SetSubject(v string) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetSubject(v)
+	})
+}
+
+// UpdateSubject sets the "subject" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateSubject() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateSubject()
+	})
+}
+
+// SetBody sets the "body" field.
+func (u *InvoiceReminderUpsertOne) SetBody(v string) *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetBody(v)
+	})
+}
+
+// UpdateBody sets the "body" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertOne) UpdateBody() *InvoiceReminderUpsertOne {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateBody()
+	})
+}
+
+// Exec executes the query.
+func (u *InvoiceReminderUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for InvoiceReminderCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *InvoiceReminderUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *InvoiceReminderUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: InvoiceReminderUpsertOne.ID is not supported by MySQL driver. Use InvoiceReminderUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *InvoiceReminderUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // InvoiceReminderCreateBulk is the builder for creating many InvoiceReminder entities in bulk.
 type InvoiceReminderCreateBulk struct {
 	config
 	err      error
 	builders []*InvoiceReminderCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the InvoiceReminder entities in the database.
@@ -417,6 +884,7 @@ func (_c *InvoiceReminderCreateBulk) Save(ctx context.Context) ([]*InvoiceRemind
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -463,6 +931,303 @@ func (_c *InvoiceReminderCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *InvoiceReminderCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.InvoiceReminder.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.InvoiceReminderUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *InvoiceReminderCreateBulk) OnConflict(opts ...sql.ConflictOption) *InvoiceReminderUpsertBulk {
+	_c.conflict = opts
+	return &InvoiceReminderUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.InvoiceReminder.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *InvoiceReminderCreateBulk) OnConflictColumns(columns ...string) *InvoiceReminderUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &InvoiceReminderUpsertBulk{
+		create: _c,
+	}
+}
+
+// InvoiceReminderUpsertBulk is the builder for "upsert"-ing
+// a bulk of InvoiceReminder nodes.
+type InvoiceReminderUpsertBulk struct {
+	create *InvoiceReminderCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.InvoiceReminder.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(invoicereminder.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *InvoiceReminderUpsertBulk) UpdateNewValues() *InvoiceReminderUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(invoicereminder.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(invoicereminder.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(invoicereminder.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(invoicereminder.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(invoicereminder.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.InvoiceID(); exists {
+				s.SetIgnore(invoicereminder.FieldInvoiceID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.InvoiceReminder.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *InvoiceReminderUpsertBulk) Ignore() *InvoiceReminderUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *InvoiceReminderUpsertBulk) DoNothing() *InvoiceReminderUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the InvoiceReminderCreateBulk.OnConflict
+// documentation for more info.
+func (u *InvoiceReminderUpsertBulk) Update(set func(*InvoiceReminderUpsert)) *InvoiceReminderUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&InvoiceReminderUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *InvoiceReminderUpsertBulk) SetStatus(v string) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateStatus() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *InvoiceReminderUpsertBulk) SetUpdatedAt(v time.Time) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateUpdatedAt() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *InvoiceReminderUpsertBulk) SetUpdatedBy(v string) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateUpdatedBy() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *InvoiceReminderUpsertBulk) ClearUpdatedBy() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetReminderStatus sets the "reminder_status" field.
+func (u *InvoiceReminderUpsertBulk) SetReminderStatus(v types.ReminderStatus) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetReminderStatus(v)
+	})
+}
+
+// UpdateReminderStatus sets the "reminder_status" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateReminderStatus() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateReminderStatus()
+	})
+}
+
+// SetStatusReason sets the "status_reason" field.
+func (u *InvoiceReminderUpsertBulk) SetStatusReason(v string) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetStatusReason(v)
+	})
+}
+
+// UpdateStatusReason sets the "status_reason" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateStatusReason() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateStatusReason()
+	})
+}
+
+// ClearStatusReason clears the value of the "status_reason" field.
+func (u *InvoiceReminderUpsertBulk) ClearStatusReason() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.ClearStatusReason()
+	})
+}
+
+// SetApprovedAt sets the "approved_at" field.
+func (u *InvoiceReminderUpsertBulk) SetApprovedAt(v time.Time) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetApprovedAt(v)
+	})
+}
+
+// UpdateApprovedAt sets the "approved_at" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateApprovedAt() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateApprovedAt()
+	})
+}
+
+// ClearApprovedAt clears the value of the "approved_at" field.
+func (u *InvoiceReminderUpsertBulk) ClearApprovedAt() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.ClearApprovedAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *InvoiceReminderUpsertBulk) SetMetadata(v map[string]interface{}) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateMetadata() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *InvoiceReminderUpsertBulk) ClearMetadata() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetTone sets the "tone" field.
+func (u *InvoiceReminderUpsertBulk) SetTone(v types.ReminderTone) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetTone(v)
+	})
+}
+
+// UpdateTone sets the "tone" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateTone() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateTone()
+	})
+}
+
+// SetSubject sets the "subject" field.
+func (u *InvoiceReminderUpsertBulk) SetSubject(v string) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetSubject(v)
+	})
+}
+
+// UpdateSubject sets the "subject" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateSubject() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateSubject()
+	})
+}
+
+// SetBody sets the "body" field.
+func (u *InvoiceReminderUpsertBulk) SetBody(v string) *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.SetBody(v)
+	})
+}
+
+// UpdateBody sets the "body" field to the value that was provided on create.
+func (u *InvoiceReminderUpsertBulk) UpdateBody() *InvoiceReminderUpsertBulk {
+	return u.Update(func(s *InvoiceReminderUpsert) {
+		s.UpdateBody()
+	})
+}
+
+// Exec executes the query.
+func (u *InvoiceReminderUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the InvoiceReminderCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for InvoiceReminderCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *InvoiceReminderUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

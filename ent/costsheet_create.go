@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/costsheet"
@@ -18,6 +20,7 @@ type CostsheetCreate struct {
 	config
 	mutation *CostsheetMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -267,6 +270,7 @@ func (_c *CostsheetCreate) createSpec() (*Costsheet, *sqlgraph.CreateSpec) {
 		_node = &Costsheet{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(costsheet.Table, sqlgraph.NewFieldSpec(costsheet.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -318,11 +322,393 @@ func (_c *CostsheetCreate) createSpec() (*Costsheet, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Costsheet.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CostsheetUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CostsheetCreate) OnConflict(opts ...sql.ConflictOption) *CostsheetUpsertOne {
+	_c.conflict = opts
+	return &CostsheetUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Costsheet.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CostsheetCreate) OnConflictColumns(columns ...string) *CostsheetUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CostsheetUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CostsheetUpsertOne is the builder for "upsert"-ing
+	//  one Costsheet node.
+	CostsheetUpsertOne struct {
+		create *CostsheetCreate
+	}
+
+	// CostsheetUpsert is the "OnConflict" setter.
+	CostsheetUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CostsheetUpsert) SetStatus(v string) *CostsheetUpsert {
+	u.Set(costsheet.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CostsheetUpsert) UpdateStatus() *CostsheetUpsert {
+	u.SetExcluded(costsheet.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CostsheetUpsert) SetUpdatedAt(v time.Time) *CostsheetUpsert {
+	u.Set(costsheet.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CostsheetUpsert) UpdateUpdatedAt() *CostsheetUpsert {
+	u.SetExcluded(costsheet.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CostsheetUpsert) SetUpdatedBy(v string) *CostsheetUpsert {
+	u.Set(costsheet.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CostsheetUpsert) UpdateUpdatedBy() *CostsheetUpsert {
+	u.SetExcluded(costsheet.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CostsheetUpsert) ClearUpdatedBy() *CostsheetUpsert {
+	u.SetNull(costsheet.FieldUpdatedBy)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CostsheetUpsert) SetMetadata(v map[string]string) *CostsheetUpsert {
+	u.Set(costsheet.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CostsheetUpsert) UpdateMetadata() *CostsheetUpsert {
+	u.SetExcluded(costsheet.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CostsheetUpsert) ClearMetadata() *CostsheetUpsert {
+	u.SetNull(costsheet.FieldMetadata)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *CostsheetUpsert) SetName(v string) *CostsheetUpsert {
+	u.Set(costsheet.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CostsheetUpsert) UpdateName() *CostsheetUpsert {
+	u.SetExcluded(costsheet.FieldName)
+	return u
+}
+
+// SetLookupKey sets the "lookup_key" field.
+func (u *CostsheetUpsert) SetLookupKey(v string) *CostsheetUpsert {
+	u.Set(costsheet.FieldLookupKey, v)
+	return u
+}
+
+// UpdateLookupKey sets the "lookup_key" field to the value that was provided on create.
+func (u *CostsheetUpsert) UpdateLookupKey() *CostsheetUpsert {
+	u.SetExcluded(costsheet.FieldLookupKey)
+	return u
+}
+
+// ClearLookupKey clears the value of the "lookup_key" field.
+func (u *CostsheetUpsert) ClearLookupKey() *CostsheetUpsert {
+	u.SetNull(costsheet.FieldLookupKey)
+	return u
+}
+
+// SetDescription sets the "description" field.
+func (u *CostsheetUpsert) SetDescription(v string) *CostsheetUpsert {
+	u.Set(costsheet.FieldDescription, v)
+	return u
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *CostsheetUpsert) UpdateDescription() *CostsheetUpsert {
+	u.SetExcluded(costsheet.FieldDescription)
+	return u
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *CostsheetUpsert) ClearDescription() *CostsheetUpsert {
+	u.SetNull(costsheet.FieldDescription)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Costsheet.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(costsheet.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CostsheetUpsertOne) UpdateNewValues() *CostsheetUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(costsheet.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(costsheet.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(costsheet.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(costsheet.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(costsheet.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Costsheet.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CostsheetUpsertOne) Ignore() *CostsheetUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CostsheetUpsertOne) DoNothing() *CostsheetUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CostsheetCreate.OnConflict
+// documentation for more info.
+func (u *CostsheetUpsertOne) Update(set func(*CostsheetUpsert)) *CostsheetUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CostsheetUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CostsheetUpsertOne) SetStatus(v string) *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CostsheetUpsertOne) UpdateStatus() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CostsheetUpsertOne) SetUpdatedAt(v time.Time) *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CostsheetUpsertOne) UpdateUpdatedAt() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CostsheetUpsertOne) SetUpdatedBy(v string) *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CostsheetUpsertOne) UpdateUpdatedBy() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CostsheetUpsertOne) ClearUpdatedBy() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CostsheetUpsertOne) SetMetadata(v map[string]string) *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CostsheetUpsertOne) UpdateMetadata() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CostsheetUpsertOne) ClearMetadata() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *CostsheetUpsertOne) SetName(v string) *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CostsheetUpsertOne) UpdateName() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetLookupKey sets the "lookup_key" field.
+func (u *CostsheetUpsertOne) SetLookupKey(v string) *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetLookupKey(v)
+	})
+}
+
+// UpdateLookupKey sets the "lookup_key" field to the value that was provided on create.
+func (u *CostsheetUpsertOne) UpdateLookupKey() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateLookupKey()
+	})
+}
+
+// ClearLookupKey clears the value of the "lookup_key" field.
+func (u *CostsheetUpsertOne) ClearLookupKey() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.ClearLookupKey()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *CostsheetUpsertOne) SetDescription(v string) *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *CostsheetUpsertOne) UpdateDescription() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *CostsheetUpsertOne) ClearDescription() *CostsheetUpsertOne {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// Exec executes the query.
+func (u *CostsheetUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CostsheetCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CostsheetUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CostsheetUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CostsheetUpsertOne.ID is not supported by MySQL driver. Use CostsheetUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CostsheetUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CostsheetCreateBulk is the builder for creating many Costsheet entities in bulk.
 type CostsheetCreateBulk struct {
 	config
 	err      error
 	builders []*CostsheetCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Costsheet entities in the database.
@@ -352,6 +738,7 @@ func (_c *CostsheetCreateBulk) Save(ctx context.Context) ([]*Costsheet, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -398,6 +785,258 @@ func (_c *CostsheetCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CostsheetCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Costsheet.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CostsheetUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CostsheetCreateBulk) OnConflict(opts ...sql.ConflictOption) *CostsheetUpsertBulk {
+	_c.conflict = opts
+	return &CostsheetUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Costsheet.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CostsheetCreateBulk) OnConflictColumns(columns ...string) *CostsheetUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CostsheetUpsertBulk{
+		create: _c,
+	}
+}
+
+// CostsheetUpsertBulk is the builder for "upsert"-ing
+// a bulk of Costsheet nodes.
+type CostsheetUpsertBulk struct {
+	create *CostsheetCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Costsheet.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(costsheet.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CostsheetUpsertBulk) UpdateNewValues() *CostsheetUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(costsheet.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(costsheet.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(costsheet.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(costsheet.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(costsheet.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Costsheet.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CostsheetUpsertBulk) Ignore() *CostsheetUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CostsheetUpsertBulk) DoNothing() *CostsheetUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CostsheetCreateBulk.OnConflict
+// documentation for more info.
+func (u *CostsheetUpsertBulk) Update(set func(*CostsheetUpsert)) *CostsheetUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CostsheetUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CostsheetUpsertBulk) SetStatus(v string) *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CostsheetUpsertBulk) UpdateStatus() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CostsheetUpsertBulk) SetUpdatedAt(v time.Time) *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CostsheetUpsertBulk) UpdateUpdatedAt() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CostsheetUpsertBulk) SetUpdatedBy(v string) *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CostsheetUpsertBulk) UpdateUpdatedBy() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CostsheetUpsertBulk) ClearUpdatedBy() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CostsheetUpsertBulk) SetMetadata(v map[string]string) *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CostsheetUpsertBulk) UpdateMetadata() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CostsheetUpsertBulk) ClearMetadata() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *CostsheetUpsertBulk) SetName(v string) *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *CostsheetUpsertBulk) UpdateName() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetLookupKey sets the "lookup_key" field.
+func (u *CostsheetUpsertBulk) SetLookupKey(v string) *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetLookupKey(v)
+	})
+}
+
+// UpdateLookupKey sets the "lookup_key" field to the value that was provided on create.
+func (u *CostsheetUpsertBulk) UpdateLookupKey() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateLookupKey()
+	})
+}
+
+// ClearLookupKey clears the value of the "lookup_key" field.
+func (u *CostsheetUpsertBulk) ClearLookupKey() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.ClearLookupKey()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *CostsheetUpsertBulk) SetDescription(v string) *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *CostsheetUpsertBulk) UpdateDescription() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *CostsheetUpsertBulk) ClearDescription() *CostsheetUpsertBulk {
+	return u.Update(func(s *CostsheetUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// Exec executes the query.
+func (u *CostsheetUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CostsheetCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CostsheetCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CostsheetUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

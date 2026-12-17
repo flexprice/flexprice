@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/addonassociation"
@@ -18,6 +20,7 @@ type AddonAssociationCreate struct {
 	config
 	mutation *AddonAssociationMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -374,6 +377,7 @@ func (_c *AddonAssociationCreate) createSpec() (*AddonAssociation, *sqlgraph.Cre
 		_node = &AddonAssociation{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(addonassociation.Table, sqlgraph.NewFieldSpec(addonassociation.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -449,11 +453,519 @@ func (_c *AddonAssociationCreate) createSpec() (*AddonAssociation, *sqlgraph.Cre
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AddonAssociation.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AddonAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AddonAssociationCreate) OnConflict(opts ...sql.ConflictOption) *AddonAssociationUpsertOne {
+	_c.conflict = opts
+	return &AddonAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AddonAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AddonAssociationCreate) OnConflictColumns(columns ...string) *AddonAssociationUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AddonAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// AddonAssociationUpsertOne is the builder for "upsert"-ing
+	//  one AddonAssociation node.
+	AddonAssociationUpsertOne struct {
+		create *AddonAssociationCreate
+	}
+
+	// AddonAssociationUpsert is the "OnConflict" setter.
+	AddonAssociationUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *AddonAssociationUpsert) SetStatus(v string) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateStatus() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AddonAssociationUpsert) SetUpdatedAt(v time.Time) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateUpdatedAt() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AddonAssociationUpsert) SetUpdatedBy(v string) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateUpdatedBy() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AddonAssociationUpsert) ClearUpdatedBy() *AddonAssociationUpsert {
+	u.SetNull(addonassociation.FieldUpdatedBy)
+	return u
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *AddonAssociationUpsert) SetStartDate(v time.Time) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldStartDate, v)
+	return u
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateStartDate() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldStartDate)
+	return u
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *AddonAssociationUpsert) ClearStartDate() *AddonAssociationUpsert {
+	u.SetNull(addonassociation.FieldStartDate)
+	return u
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *AddonAssociationUpsert) SetEndDate(v time.Time) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldEndDate, v)
+	return u
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateEndDate() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldEndDate)
+	return u
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *AddonAssociationUpsert) ClearEndDate() *AddonAssociationUpsert {
+	u.SetNull(addonassociation.FieldEndDate)
+	return u
+}
+
+// SetAddonStatus sets the "addon_status" field.
+func (u *AddonAssociationUpsert) SetAddonStatus(v string) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldAddonStatus, v)
+	return u
+}
+
+// UpdateAddonStatus sets the "addon_status" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateAddonStatus() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldAddonStatus)
+	return u
+}
+
+// SetCancellationReason sets the "cancellation_reason" field.
+func (u *AddonAssociationUpsert) SetCancellationReason(v string) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldCancellationReason, v)
+	return u
+}
+
+// UpdateCancellationReason sets the "cancellation_reason" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateCancellationReason() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldCancellationReason)
+	return u
+}
+
+// ClearCancellationReason clears the value of the "cancellation_reason" field.
+func (u *AddonAssociationUpsert) ClearCancellationReason() *AddonAssociationUpsert {
+	u.SetNull(addonassociation.FieldCancellationReason)
+	return u
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *AddonAssociationUpsert) SetCancelledAt(v time.Time) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldCancelledAt, v)
+	return u
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateCancelledAt() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldCancelledAt)
+	return u
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *AddonAssociationUpsert) ClearCancelledAt() *AddonAssociationUpsert {
+	u.SetNull(addonassociation.FieldCancelledAt)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *AddonAssociationUpsert) SetMetadata(v map[string]interface{}) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateMetadata() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *AddonAssociationUpsert) ClearMetadata() *AddonAssociationUpsert {
+	u.SetNull(addonassociation.FieldMetadata)
+	return u
+}
+
+// SetSyncedPriceSequence sets the "synced_price_sequence" field.
+func (u *AddonAssociationUpsert) SetSyncedPriceSequence(v int64) *AddonAssociationUpsert {
+	u.Set(addonassociation.FieldSyncedPriceSequence, v)
+	return u
+}
+
+// UpdateSyncedPriceSequence sets the "synced_price_sequence" field to the value that was provided on create.
+func (u *AddonAssociationUpsert) UpdateSyncedPriceSequence() *AddonAssociationUpsert {
+	u.SetExcluded(addonassociation.FieldSyncedPriceSequence)
+	return u
+}
+
+// AddSyncedPriceSequence adds v to the "synced_price_sequence" field.
+func (u *AddonAssociationUpsert) AddSyncedPriceSequence(v int64) *AddonAssociationUpsert {
+	u.Add(addonassociation.FieldSyncedPriceSequence, v)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.AddonAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(addonassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AddonAssociationUpsertOne) UpdateNewValues() *AddonAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(addonassociation.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(addonassociation.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(addonassociation.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(addonassociation.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(addonassociation.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(addonassociation.FieldEntityID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(addonassociation.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.AddonID(); exists {
+			s.SetIgnore(addonassociation.FieldAddonID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AddonAssociation.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *AddonAssociationUpsertOne) Ignore() *AddonAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AddonAssociationUpsertOne) DoNothing() *AddonAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AddonAssociationCreate.OnConflict
+// documentation for more info.
+func (u *AddonAssociationUpsertOne) Update(set func(*AddonAssociationUpsert)) *AddonAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AddonAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AddonAssociationUpsertOne) SetStatus(v string) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateStatus() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AddonAssociationUpsertOne) SetUpdatedAt(v time.Time) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateUpdatedAt() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AddonAssociationUpsertOne) SetUpdatedBy(v string) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateUpdatedBy() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AddonAssociationUpsertOne) ClearUpdatedBy() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *AddonAssociationUpsertOne) SetStartDate(v time.Time) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateStartDate() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *AddonAssociationUpsertOne) ClearStartDate() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *AddonAssociationUpsertOne) SetEndDate(v time.Time) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateEndDate() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *AddonAssociationUpsertOne) ClearEndDate() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetAddonStatus sets the "addon_status" field.
+func (u *AddonAssociationUpsertOne) SetAddonStatus(v string) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetAddonStatus(v)
+	})
+}
+
+// UpdateAddonStatus sets the "addon_status" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateAddonStatus() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateAddonStatus()
+	})
+}
+
+// SetCancellationReason sets the "cancellation_reason" field.
+func (u *AddonAssociationUpsertOne) SetCancellationReason(v string) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetCancellationReason(v)
+	})
+}
+
+// UpdateCancellationReason sets the "cancellation_reason" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateCancellationReason() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateCancellationReason()
+	})
+}
+
+// ClearCancellationReason clears the value of the "cancellation_reason" field.
+func (u *AddonAssociationUpsertOne) ClearCancellationReason() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearCancellationReason()
+	})
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *AddonAssociationUpsertOne) SetCancelledAt(v time.Time) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetCancelledAt(v)
+	})
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateCancelledAt() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateCancelledAt()
+	})
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *AddonAssociationUpsertOne) ClearCancelledAt() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearCancelledAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *AddonAssociationUpsertOne) SetMetadata(v map[string]interface{}) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateMetadata() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *AddonAssociationUpsertOne) ClearMetadata() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSyncedPriceSequence sets the "synced_price_sequence" field.
+func (u *AddonAssociationUpsertOne) SetSyncedPriceSequence(v int64) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetSyncedPriceSequence(v)
+	})
+}
+
+// AddSyncedPriceSequence adds v to the "synced_price_sequence" field.
+func (u *AddonAssociationUpsertOne) AddSyncedPriceSequence(v int64) *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.AddSyncedPriceSequence(v)
+	})
+}
+
+// UpdateSyncedPriceSequence sets the "synced_price_sequence" field to the value that was provided on create.
+func (u *AddonAssociationUpsertOne) UpdateSyncedPriceSequence() *AddonAssociationUpsertOne {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateSyncedPriceSequence()
+	})
+}
+
+// Exec executes the query.
+func (u *AddonAssociationUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AddonAssociationCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AddonAssociationUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *AddonAssociationUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: AddonAssociationUpsertOne.ID is not supported by MySQL driver. Use AddonAssociationUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *AddonAssociationUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // AddonAssociationCreateBulk is the builder for creating many AddonAssociation entities in bulk.
 type AddonAssociationCreateBulk struct {
 	config
 	err      error
 	builders []*AddonAssociationCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the AddonAssociation entities in the database.
@@ -483,6 +995,7 @@ func (_c *AddonAssociationCreateBulk) Save(ctx context.Context) ([]*AddonAssocia
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -529,6 +1042,330 @@ func (_c *AddonAssociationCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *AddonAssociationCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.AddonAssociation.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AddonAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AddonAssociationCreateBulk) OnConflict(opts ...sql.ConflictOption) *AddonAssociationUpsertBulk {
+	_c.conflict = opts
+	return &AddonAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.AddonAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AddonAssociationCreateBulk) OnConflictColumns(columns ...string) *AddonAssociationUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AddonAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// AddonAssociationUpsertBulk is the builder for "upsert"-ing
+// a bulk of AddonAssociation nodes.
+type AddonAssociationUpsertBulk struct {
+	create *AddonAssociationCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.AddonAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(addonassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AddonAssociationUpsertBulk) UpdateNewValues() *AddonAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(addonassociation.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(addonassociation.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(addonassociation.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(addonassociation.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(addonassociation.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(addonassociation.FieldEntityID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(addonassociation.FieldEntityType)
+			}
+			if _, exists := b.mutation.AddonID(); exists {
+				s.SetIgnore(addonassociation.FieldAddonID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.AddonAssociation.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *AddonAssociationUpsertBulk) Ignore() *AddonAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AddonAssociationUpsertBulk) DoNothing() *AddonAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AddonAssociationCreateBulk.OnConflict
+// documentation for more info.
+func (u *AddonAssociationUpsertBulk) Update(set func(*AddonAssociationUpsert)) *AddonAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AddonAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AddonAssociationUpsertBulk) SetStatus(v string) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateStatus() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AddonAssociationUpsertBulk) SetUpdatedAt(v time.Time) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateUpdatedAt() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AddonAssociationUpsertBulk) SetUpdatedBy(v string) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateUpdatedBy() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AddonAssociationUpsertBulk) ClearUpdatedBy() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetStartDate sets the "start_date" field.
+func (u *AddonAssociationUpsertBulk) SetStartDate(v time.Time) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetStartDate(v)
+	})
+}
+
+// UpdateStartDate sets the "start_date" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateStartDate() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateStartDate()
+	})
+}
+
+// ClearStartDate clears the value of the "start_date" field.
+func (u *AddonAssociationUpsertBulk) ClearStartDate() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearStartDate()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *AddonAssociationUpsertBulk) SetEndDate(v time.Time) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateEndDate() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *AddonAssociationUpsertBulk) ClearEndDate() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetAddonStatus sets the "addon_status" field.
+func (u *AddonAssociationUpsertBulk) SetAddonStatus(v string) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetAddonStatus(v)
+	})
+}
+
+// UpdateAddonStatus sets the "addon_status" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateAddonStatus() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateAddonStatus()
+	})
+}
+
+// SetCancellationReason sets the "cancellation_reason" field.
+func (u *AddonAssociationUpsertBulk) SetCancellationReason(v string) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetCancellationReason(v)
+	})
+}
+
+// UpdateCancellationReason sets the "cancellation_reason" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateCancellationReason() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateCancellationReason()
+	})
+}
+
+// ClearCancellationReason clears the value of the "cancellation_reason" field.
+func (u *AddonAssociationUpsertBulk) ClearCancellationReason() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearCancellationReason()
+	})
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *AddonAssociationUpsertBulk) SetCancelledAt(v time.Time) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetCancelledAt(v)
+	})
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateCancelledAt() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateCancelledAt()
+	})
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *AddonAssociationUpsertBulk) ClearCancelledAt() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearCancelledAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *AddonAssociationUpsertBulk) SetMetadata(v map[string]interface{}) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateMetadata() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *AddonAssociationUpsertBulk) ClearMetadata() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSyncedPriceSequence sets the "synced_price_sequence" field.
+func (u *AddonAssociationUpsertBulk) SetSyncedPriceSequence(v int64) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.SetSyncedPriceSequence(v)
+	})
+}
+
+// AddSyncedPriceSequence adds v to the "synced_price_sequence" field.
+func (u *AddonAssociationUpsertBulk) AddSyncedPriceSequence(v int64) *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.AddSyncedPriceSequence(v)
+	})
+}
+
+// UpdateSyncedPriceSequence sets the "synced_price_sequence" field to the value that was provided on create.
+func (u *AddonAssociationUpsertBulk) UpdateSyncedPriceSequence() *AddonAssociationUpsertBulk {
+	return u.Update(func(s *AddonAssociationUpsert) {
+		s.UpdateSyncedPriceSequence()
+	})
+}
+
+// Exec executes the query.
+func (u *AddonAssociationUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the AddonAssociationCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AddonAssociationCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AddonAssociationUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -3,11 +3,13 @@ package export
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -314,6 +316,35 @@ func TestCreditUsageExporter_CustomerScope(t *testing.T) {
 	})
 }
 
+type boundedCustomerStore struct {
+	customer.Repository
+	limit int
+}
+
+func (s boundedCustomerStore) ListAll(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
+	if len(filter.CustomerIDs)+len(filter.ExternalIDs) > s.limit {
+		return nil, types.FilteredCustomersCapError(s.limit)
+	}
+	return s.Repository.ListAll(ctx, filter)
+}
+
+func TestUsageAnalyticsExporter_UnfilteredCustomersAcrossBatches(t *testing.T) {
+	env := newUsageAnalyticsTestEnv(t)
+	env.exporter.customerRepo = boundedCustomerStore{Repository: env.customerStore, limit: exportBatchSize}
+	for i := range exportBatchSize {
+		id := fmt.Sprintf("customer-%d", i)
+		c := env.addCustomer(t, id, "ext-"+id, id, nil)
+		env.addCommitmentTrueUpLineItem(t, id)
+		env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
+	}
+	c := env.addCustomer(t, "v2", "ext-v2", "V2", nil)
+	env.addPerPeriodCommitment(t, c.ID)
+	env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
+	_, n, err := env.exporter.PrepareData(env.ctx, env.req)
+	require.NoError(t, err)
+	require.Equal(t, exportBatchSize+1, n)
+}
+
 func TestUsageAnalyticsExporter_CustomerScope(t *testing.T) {
 	setup := func(t *testing.T) *usageAnalyticsTestEnv {
 		env := newUsageAnalyticsTestEnv(t)
@@ -329,6 +360,25 @@ func TestUsageAnalyticsExporter_CustomerScope(t *testing.T) {
 		return env.req
 	}
 
+	t.Run("narrow filter limits lookups before loading customers", func(t *testing.T) {
+		env := newUsageAnalyticsTestEnv(t)
+		env.exporter.customerRepo = boundedCustomerStore{Repository: env.customerStore, limit: 1}
+		for _, id := range []string{"idle", "other"} {
+			c := env.addCustomer(t, id, "ext-"+id, id, nil)
+			env.addPerPeriodCommitment(t, c.ID)
+			env.setAnalytics(c.ExternalID, []dto.UsageAnalyticItem{{FeatureID: "f"}})
+		}
+		out, n, err := env.exporter.PrepareData(env.ctx, scoped(env, "idle"))
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+		h, rows := parseCSVOutput(t, out)
+		require.Equal(t, "idle", colVal(t, h, rows[0], "customer_id"))
+
+		env.addCustomer(t, "ineligible", "ext-ineligible", "No usage or commitment", nil)
+		_, n, err = env.exporter.PrepareData(env.ctx, scoped(env, "ineligible"))
+		require.NoError(t, err)
+		require.Zero(t, n)
+	})
 	t.Run("filtered rows only", func(t *testing.T) {
 		env := setup(t)
 		out, n, err := env.exporter.PrepareData(env.ctx, scoped(env, "a"))

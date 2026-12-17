@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/creditgrantapplication"
@@ -20,6 +22,7 @@ type CreditGrantApplicationCreate struct {
 	config
 	mutation *CreditGrantApplicationMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -420,6 +423,7 @@ func (_c *CreditGrantApplicationCreate) createSpec() (*CreditGrantApplication, *
 		_node = &CreditGrantApplication{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(creditgrantapplication.Table, sqlgraph.NewFieldSpec(creditgrantapplication.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -511,11 +515,528 @@ func (_c *CreditGrantApplicationCreate) createSpec() (*CreditGrantApplication, *
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CreditGrantApplication.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CreditGrantApplicationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CreditGrantApplicationCreate) OnConflict(opts ...sql.ConflictOption) *CreditGrantApplicationUpsertOne {
+	_c.conflict = opts
+	return &CreditGrantApplicationUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CreditGrantApplication.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CreditGrantApplicationCreate) OnConflictColumns(columns ...string) *CreditGrantApplicationUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CreditGrantApplicationUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CreditGrantApplicationUpsertOne is the builder for "upsert"-ing
+	//  one CreditGrantApplication node.
+	CreditGrantApplicationUpsertOne struct {
+		create *CreditGrantApplicationCreate
+	}
+
+	// CreditGrantApplicationUpsert is the "OnConflict" setter.
+	CreditGrantApplicationUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CreditGrantApplicationUpsert) SetStatus(v string) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateStatus() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditGrantApplicationUpsert) SetUpdatedAt(v time.Time) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateUpdatedAt() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditGrantApplicationUpsert) SetUpdatedBy(v string) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateUpdatedBy() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditGrantApplicationUpsert) ClearUpdatedBy() *CreditGrantApplicationUpsert {
+	u.SetNull(creditgrantapplication.FieldUpdatedBy)
+	return u
+}
+
+// SetScheduledFor sets the "scheduled_for" field.
+func (u *CreditGrantApplicationUpsert) SetScheduledFor(v time.Time) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldScheduledFor, v)
+	return u
+}
+
+// UpdateScheduledFor sets the "scheduled_for" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateScheduledFor() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldScheduledFor)
+	return u
+}
+
+// SetAppliedAt sets the "applied_at" field.
+func (u *CreditGrantApplicationUpsert) SetAppliedAt(v time.Time) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldAppliedAt, v)
+	return u
+}
+
+// UpdateAppliedAt sets the "applied_at" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateAppliedAt() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldAppliedAt)
+	return u
+}
+
+// ClearAppliedAt clears the value of the "applied_at" field.
+func (u *CreditGrantApplicationUpsert) ClearAppliedAt() *CreditGrantApplicationUpsert {
+	u.SetNull(creditgrantapplication.FieldAppliedAt)
+	return u
+}
+
+// SetApplicationStatus sets the "application_status" field.
+func (u *CreditGrantApplicationUpsert) SetApplicationStatus(v types.ApplicationStatus) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldApplicationStatus, v)
+	return u
+}
+
+// UpdateApplicationStatus sets the "application_status" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateApplicationStatus() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldApplicationStatus)
+	return u
+}
+
+// SetCredits sets the "credits" field.
+func (u *CreditGrantApplicationUpsert) SetCredits(v decimal.Decimal) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldCredits, v)
+	return u
+}
+
+// UpdateCredits sets the "credits" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateCredits() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldCredits)
+	return u
+}
+
+// SetSubscriptionStatusAtApplication sets the "subscription_status_at_application" field.
+func (u *CreditGrantApplicationUpsert) SetSubscriptionStatusAtApplication(v types.SubscriptionStatus) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldSubscriptionStatusAtApplication, v)
+	return u
+}
+
+// UpdateSubscriptionStatusAtApplication sets the "subscription_status_at_application" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateSubscriptionStatusAtApplication() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldSubscriptionStatusAtApplication)
+	return u
+}
+
+// SetRetryCount sets the "retry_count" field.
+func (u *CreditGrantApplicationUpsert) SetRetryCount(v int) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldRetryCount, v)
+	return u
+}
+
+// UpdateRetryCount sets the "retry_count" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateRetryCount() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldRetryCount)
+	return u
+}
+
+// AddRetryCount adds v to the "retry_count" field.
+func (u *CreditGrantApplicationUpsert) AddRetryCount(v int) *CreditGrantApplicationUpsert {
+	u.Add(creditgrantapplication.FieldRetryCount, v)
+	return u
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CreditGrantApplicationUpsert) SetFailureReason(v string) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldFailureReason, v)
+	return u
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateFailureReason() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldFailureReason)
+	return u
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CreditGrantApplicationUpsert) ClearFailureReason() *CreditGrantApplicationUpsert {
+	u.SetNull(creditgrantapplication.FieldFailureReason)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditGrantApplicationUpsert) SetMetadata(v types.Metadata) *CreditGrantApplicationUpsert {
+	u.Set(creditgrantapplication.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsert) UpdateMetadata() *CreditGrantApplicationUpsert {
+	u.SetExcluded(creditgrantapplication.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditGrantApplicationUpsert) ClearMetadata() *CreditGrantApplicationUpsert {
+	u.SetNull(creditgrantapplication.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.CreditGrantApplication.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(creditgrantapplication.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CreditGrantApplicationUpsertOne) UpdateNewValues() *CreditGrantApplicationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(creditgrantapplication.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(creditgrantapplication.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(creditgrantapplication.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(creditgrantapplication.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(creditgrantapplication.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CreditGrantID(); exists {
+			s.SetIgnore(creditgrantapplication.FieldCreditGrantID)
+		}
+		if _, exists := u.create.mutation.SubscriptionID(); exists {
+			s.SetIgnore(creditgrantapplication.FieldSubscriptionID)
+		}
+		if _, exists := u.create.mutation.PeriodStart(); exists {
+			s.SetIgnore(creditgrantapplication.FieldPeriodStart)
+		}
+		if _, exists := u.create.mutation.PeriodEnd(); exists {
+			s.SetIgnore(creditgrantapplication.FieldPeriodEnd)
+		}
+		if _, exists := u.create.mutation.ApplicationReason(); exists {
+			s.SetIgnore(creditgrantapplication.FieldApplicationReason)
+		}
+		if _, exists := u.create.mutation.IdempotencyKey(); exists {
+			s.SetIgnore(creditgrantapplication.FieldIdempotencyKey)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CreditGrantApplication.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CreditGrantApplicationUpsertOne) Ignore() *CreditGrantApplicationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CreditGrantApplicationUpsertOne) DoNothing() *CreditGrantApplicationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CreditGrantApplicationCreate.OnConflict
+// documentation for more info.
+func (u *CreditGrantApplicationUpsertOne) Update(set func(*CreditGrantApplicationUpsert)) *CreditGrantApplicationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CreditGrantApplicationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CreditGrantApplicationUpsertOne) SetStatus(v string) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateStatus() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditGrantApplicationUpsertOne) SetUpdatedAt(v time.Time) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateUpdatedAt() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditGrantApplicationUpsertOne) SetUpdatedBy(v string) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateUpdatedBy() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditGrantApplicationUpsertOne) ClearUpdatedBy() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetScheduledFor sets the "scheduled_for" field.
+func (u *CreditGrantApplicationUpsertOne) SetScheduledFor(v time.Time) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetScheduledFor(v)
+	})
+}
+
+// UpdateScheduledFor sets the "scheduled_for" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateScheduledFor() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateScheduledFor()
+	})
+}
+
+// SetAppliedAt sets the "applied_at" field.
+func (u *CreditGrantApplicationUpsertOne) SetAppliedAt(v time.Time) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetAppliedAt(v)
+	})
+}
+
+// UpdateAppliedAt sets the "applied_at" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateAppliedAt() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateAppliedAt()
+	})
+}
+
+// ClearAppliedAt clears the value of the "applied_at" field.
+func (u *CreditGrantApplicationUpsertOne) ClearAppliedAt() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.ClearAppliedAt()
+	})
+}
+
+// SetApplicationStatus sets the "application_status" field.
+func (u *CreditGrantApplicationUpsertOne) SetApplicationStatus(v types.ApplicationStatus) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetApplicationStatus(v)
+	})
+}
+
+// UpdateApplicationStatus sets the "application_status" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateApplicationStatus() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateApplicationStatus()
+	})
+}
+
+// SetCredits sets the "credits" field.
+func (u *CreditGrantApplicationUpsertOne) SetCredits(v decimal.Decimal) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetCredits(v)
+	})
+}
+
+// UpdateCredits sets the "credits" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateCredits() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateCredits()
+	})
+}
+
+// SetSubscriptionStatusAtApplication sets the "subscription_status_at_application" field.
+func (u *CreditGrantApplicationUpsertOne) SetSubscriptionStatusAtApplication(v types.SubscriptionStatus) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetSubscriptionStatusAtApplication(v)
+	})
+}
+
+// UpdateSubscriptionStatusAtApplication sets the "subscription_status_at_application" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateSubscriptionStatusAtApplication() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateSubscriptionStatusAtApplication()
+	})
+}
+
+// SetRetryCount sets the "retry_count" field.
+func (u *CreditGrantApplicationUpsertOne) SetRetryCount(v int) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetRetryCount(v)
+	})
+}
+
+// AddRetryCount adds v to the "retry_count" field.
+func (u *CreditGrantApplicationUpsertOne) AddRetryCount(v int) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.AddRetryCount(v)
+	})
+}
+
+// UpdateRetryCount sets the "retry_count" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateRetryCount() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateRetryCount()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CreditGrantApplicationUpsertOne) SetFailureReason(v string) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateFailureReason() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CreditGrantApplicationUpsertOne) ClearFailureReason() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditGrantApplicationUpsertOne) SetMetadata(v types.Metadata) *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertOne) UpdateMetadata() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditGrantApplicationUpsertOne) ClearMetadata() *CreditGrantApplicationUpsertOne {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CreditGrantApplicationUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CreditGrantApplicationCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CreditGrantApplicationUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CreditGrantApplicationUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CreditGrantApplicationUpsertOne.ID is not supported by MySQL driver. Use CreditGrantApplicationUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CreditGrantApplicationUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CreditGrantApplicationCreateBulk is the builder for creating many CreditGrantApplication entities in bulk.
 type CreditGrantApplicationCreateBulk struct {
 	config
 	err      error
 	builders []*CreditGrantApplicationCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the CreditGrantApplication entities in the database.
@@ -545,6 +1066,7 @@ func (_c *CreditGrantApplicationCreateBulk) Save(ctx context.Context) ([]*Credit
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -591,6 +1113,339 @@ func (_c *CreditGrantApplicationCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CreditGrantApplicationCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CreditGrantApplication.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CreditGrantApplicationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CreditGrantApplicationCreateBulk) OnConflict(opts ...sql.ConflictOption) *CreditGrantApplicationUpsertBulk {
+	_c.conflict = opts
+	return &CreditGrantApplicationUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CreditGrantApplication.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CreditGrantApplicationCreateBulk) OnConflictColumns(columns ...string) *CreditGrantApplicationUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CreditGrantApplicationUpsertBulk{
+		create: _c,
+	}
+}
+
+// CreditGrantApplicationUpsertBulk is the builder for "upsert"-ing
+// a bulk of CreditGrantApplication nodes.
+type CreditGrantApplicationUpsertBulk struct {
+	create *CreditGrantApplicationCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.CreditGrantApplication.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(creditgrantapplication.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CreditGrantApplicationUpsertBulk) UpdateNewValues() *CreditGrantApplicationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(creditgrantapplication.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(creditgrantapplication.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(creditgrantapplication.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(creditgrantapplication.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(creditgrantapplication.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CreditGrantID(); exists {
+				s.SetIgnore(creditgrantapplication.FieldCreditGrantID)
+			}
+			if _, exists := b.mutation.SubscriptionID(); exists {
+				s.SetIgnore(creditgrantapplication.FieldSubscriptionID)
+			}
+			if _, exists := b.mutation.PeriodStart(); exists {
+				s.SetIgnore(creditgrantapplication.FieldPeriodStart)
+			}
+			if _, exists := b.mutation.PeriodEnd(); exists {
+				s.SetIgnore(creditgrantapplication.FieldPeriodEnd)
+			}
+			if _, exists := b.mutation.ApplicationReason(); exists {
+				s.SetIgnore(creditgrantapplication.FieldApplicationReason)
+			}
+			if _, exists := b.mutation.IdempotencyKey(); exists {
+				s.SetIgnore(creditgrantapplication.FieldIdempotencyKey)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CreditGrantApplication.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CreditGrantApplicationUpsertBulk) Ignore() *CreditGrantApplicationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CreditGrantApplicationUpsertBulk) DoNothing() *CreditGrantApplicationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CreditGrantApplicationCreateBulk.OnConflict
+// documentation for more info.
+func (u *CreditGrantApplicationUpsertBulk) Update(set func(*CreditGrantApplicationUpsert)) *CreditGrantApplicationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CreditGrantApplicationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CreditGrantApplicationUpsertBulk) SetStatus(v string) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateStatus() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditGrantApplicationUpsertBulk) SetUpdatedAt(v time.Time) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateUpdatedAt() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditGrantApplicationUpsertBulk) SetUpdatedBy(v string) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateUpdatedBy() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditGrantApplicationUpsertBulk) ClearUpdatedBy() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetScheduledFor sets the "scheduled_for" field.
+func (u *CreditGrantApplicationUpsertBulk) SetScheduledFor(v time.Time) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetScheduledFor(v)
+	})
+}
+
+// UpdateScheduledFor sets the "scheduled_for" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateScheduledFor() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateScheduledFor()
+	})
+}
+
+// SetAppliedAt sets the "applied_at" field.
+func (u *CreditGrantApplicationUpsertBulk) SetAppliedAt(v time.Time) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetAppliedAt(v)
+	})
+}
+
+// UpdateAppliedAt sets the "applied_at" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateAppliedAt() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateAppliedAt()
+	})
+}
+
+// ClearAppliedAt clears the value of the "applied_at" field.
+func (u *CreditGrantApplicationUpsertBulk) ClearAppliedAt() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.ClearAppliedAt()
+	})
+}
+
+// SetApplicationStatus sets the "application_status" field.
+func (u *CreditGrantApplicationUpsertBulk) SetApplicationStatus(v types.ApplicationStatus) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetApplicationStatus(v)
+	})
+}
+
+// UpdateApplicationStatus sets the "application_status" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateApplicationStatus() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateApplicationStatus()
+	})
+}
+
+// SetCredits sets the "credits" field.
+func (u *CreditGrantApplicationUpsertBulk) SetCredits(v decimal.Decimal) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetCredits(v)
+	})
+}
+
+// UpdateCredits sets the "credits" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateCredits() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateCredits()
+	})
+}
+
+// SetSubscriptionStatusAtApplication sets the "subscription_status_at_application" field.
+func (u *CreditGrantApplicationUpsertBulk) SetSubscriptionStatusAtApplication(v types.SubscriptionStatus) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetSubscriptionStatusAtApplication(v)
+	})
+}
+
+// UpdateSubscriptionStatusAtApplication sets the "subscription_status_at_application" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateSubscriptionStatusAtApplication() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateSubscriptionStatusAtApplication()
+	})
+}
+
+// SetRetryCount sets the "retry_count" field.
+func (u *CreditGrantApplicationUpsertBulk) SetRetryCount(v int) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetRetryCount(v)
+	})
+}
+
+// AddRetryCount adds v to the "retry_count" field.
+func (u *CreditGrantApplicationUpsertBulk) AddRetryCount(v int) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.AddRetryCount(v)
+	})
+}
+
+// UpdateRetryCount sets the "retry_count" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateRetryCount() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateRetryCount()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CreditGrantApplicationUpsertBulk) SetFailureReason(v string) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateFailureReason() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CreditGrantApplicationUpsertBulk) ClearFailureReason() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditGrantApplicationUpsertBulk) SetMetadata(v types.Metadata) *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditGrantApplicationUpsertBulk) UpdateMetadata() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditGrantApplicationUpsertBulk) ClearMetadata() *CreditGrantApplicationUpsertBulk {
+	return u.Update(func(s *CreditGrantApplicationUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CreditGrantApplicationUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CreditGrantApplicationCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CreditGrantApplicationCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CreditGrantApplicationUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

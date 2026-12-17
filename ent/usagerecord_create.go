@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/usagerecord"
@@ -20,6 +22,7 @@ type UsageRecordCreate struct {
 	config
 	mutation *UsageRecordMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -382,6 +385,7 @@ func (_c *UsageRecordCreate) createSpec() (*UsageRecord, *sqlgraph.CreateSpec) {
 		_node = &UsageRecord{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(usagerecord.Table, sqlgraph.NewFieldSpec(usagerecord.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -461,11 +465,562 @@ func (_c *UsageRecordCreate) createSpec() (*UsageRecord, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.UsageRecord.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.UsageRecordUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *UsageRecordCreate) OnConflict(opts ...sql.ConflictOption) *UsageRecordUpsertOne {
+	_c.conflict = opts
+	return &UsageRecordUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.UsageRecord.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *UsageRecordCreate) OnConflictColumns(columns ...string) *UsageRecordUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &UsageRecordUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// UsageRecordUpsertOne is the builder for "upsert"-ing
+	//  one UsageRecord node.
+	UsageRecordUpsertOne struct {
+		create *UsageRecordCreate
+	}
+
+	// UsageRecordUpsert is the "OnConflict" setter.
+	UsageRecordUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *UsageRecordUpsert) SetStatus(v string) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateStatus() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *UsageRecordUpsert) SetUpdatedAt(v time.Time) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateUpdatedAt() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *UsageRecordUpsert) SetUpdatedBy(v string) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateUpdatedBy() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *UsageRecordUpsert) ClearUpdatedBy() *UsageRecordUpsert {
+	u.SetNull(usagerecord.FieldUpdatedBy)
+	return u
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *UsageRecordUpsert) SetCustomerID(v string) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldCustomerID, v)
+	return u
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateCustomerID() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldCustomerID)
+	return u
+}
+
+// SetCustomerExternalID sets the "customer_external_id" field.
+func (u *UsageRecordUpsert) SetCustomerExternalID(v string) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldCustomerExternalID, v)
+	return u
+}
+
+// UpdateCustomerExternalID sets the "customer_external_id" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateCustomerExternalID() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldCustomerExternalID)
+	return u
+}
+
+// ClearCustomerExternalID clears the value of the "customer_external_id" field.
+func (u *UsageRecordUpsert) ClearCustomerExternalID() *UsageRecordUpsert {
+	u.SetNull(usagerecord.FieldCustomerExternalID)
+	return u
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *UsageRecordUpsert) SetSubscriptionID(v string) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldSubscriptionID, v)
+	return u
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateSubscriptionID() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldSubscriptionID)
+	return u
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *UsageRecordUpsert) SetPlanID(v string) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldPlanID, v)
+	return u
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdatePlanID() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldPlanID)
+	return u
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *UsageRecordUpsert) SetQuantity(v decimal.Decimal) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldQuantity, v)
+	return u
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateQuantity() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldQuantity)
+	return u
+}
+
+// SetAmount sets the "amount" field.
+func (u *UsageRecordUpsert) SetAmount(v decimal.Decimal) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldAmount, v)
+	return u
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateAmount() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldAmount)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *UsageRecordUpsert) SetCurrency(v string) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateCurrency() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldCurrency)
+	return u
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *UsageRecordUpsert) SetPeriodStart(v time.Time) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldPeriodStart, v)
+	return u
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdatePeriodStart() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldPeriodStart)
+	return u
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *UsageRecordUpsert) SetPeriodEnd(v time.Time) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldPeriodEnd, v)
+	return u
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdatePeriodEnd() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldPeriodEnd)
+	return u
+}
+
+// SetSynced sets the "synced" field.
+func (u *UsageRecordUpsert) SetSynced(v bool) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldSynced, v)
+	return u
+}
+
+// UpdateSynced sets the "synced" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateSynced() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldSynced)
+	return u
+}
+
+// SetSyncs sets the "syncs" field.
+func (u *UsageRecordUpsert) SetSyncs(v map[string]types.UsageRecordSyncEntry) *UsageRecordUpsert {
+	u.Set(usagerecord.FieldSyncs, v)
+	return u
+}
+
+// UpdateSyncs sets the "syncs" field to the value that was provided on create.
+func (u *UsageRecordUpsert) UpdateSyncs() *UsageRecordUpsert {
+	u.SetExcluded(usagerecord.FieldSyncs)
+	return u
+}
+
+// ClearSyncs clears the value of the "syncs" field.
+func (u *UsageRecordUpsert) ClearSyncs() *UsageRecordUpsert {
+	u.SetNull(usagerecord.FieldSyncs)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.UsageRecord.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(usagerecord.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *UsageRecordUpsertOne) UpdateNewValues() *UsageRecordUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(usagerecord.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(usagerecord.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(usagerecord.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(usagerecord.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(usagerecord.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.UsageRecord.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *UsageRecordUpsertOne) Ignore() *UsageRecordUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *UsageRecordUpsertOne) DoNothing() *UsageRecordUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the UsageRecordCreate.OnConflict
+// documentation for more info.
+func (u *UsageRecordUpsertOne) Update(set func(*UsageRecordUpsert)) *UsageRecordUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&UsageRecordUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *UsageRecordUpsertOne) SetStatus(v string) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateStatus() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *UsageRecordUpsertOne) SetUpdatedAt(v time.Time) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateUpdatedAt() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *UsageRecordUpsertOne) SetUpdatedBy(v string) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateUpdatedBy() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *UsageRecordUpsertOne) ClearUpdatedBy() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *UsageRecordUpsertOne) SetCustomerID(v string) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateCustomerID() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// SetCustomerExternalID sets the "customer_external_id" field.
+func (u *UsageRecordUpsertOne) SetCustomerExternalID(v string) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetCustomerExternalID(v)
+	})
+}
+
+// UpdateCustomerExternalID sets the "customer_external_id" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateCustomerExternalID() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateCustomerExternalID()
+	})
+}
+
+// ClearCustomerExternalID clears the value of the "customer_external_id" field.
+func (u *UsageRecordUpsertOne) ClearCustomerExternalID() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.ClearCustomerExternalID()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *UsageRecordUpsertOne) SetSubscriptionID(v string) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateSubscriptionID() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *UsageRecordUpsertOne) SetPlanID(v string) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetPlanID(v)
+	})
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdatePlanID() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdatePlanID()
+	})
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *UsageRecordUpsertOne) SetQuantity(v decimal.Decimal) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetQuantity(v)
+	})
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateQuantity() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateQuantity()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *UsageRecordUpsertOne) SetAmount(v decimal.Decimal) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateAmount() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *UsageRecordUpsertOne) SetCurrency(v string) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateCurrency() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *UsageRecordUpsertOne) SetPeriodStart(v time.Time) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetPeriodStart(v)
+	})
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdatePeriodStart() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdatePeriodStart()
+	})
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *UsageRecordUpsertOne) SetPeriodEnd(v time.Time) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetPeriodEnd(v)
+	})
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdatePeriodEnd() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdatePeriodEnd()
+	})
+}
+
+// SetSynced sets the "synced" field.
+func (u *UsageRecordUpsertOne) SetSynced(v bool) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetSynced(v)
+	})
+}
+
+// UpdateSynced sets the "synced" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateSynced() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateSynced()
+	})
+}
+
+// SetSyncs sets the "syncs" field.
+func (u *UsageRecordUpsertOne) SetSyncs(v map[string]types.UsageRecordSyncEntry) *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetSyncs(v)
+	})
+}
+
+// UpdateSyncs sets the "syncs" field to the value that was provided on create.
+func (u *UsageRecordUpsertOne) UpdateSyncs() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateSyncs()
+	})
+}
+
+// ClearSyncs clears the value of the "syncs" field.
+func (u *UsageRecordUpsertOne) ClearSyncs() *UsageRecordUpsertOne {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.ClearSyncs()
+	})
+}
+
+// Exec executes the query.
+func (u *UsageRecordUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for UsageRecordCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *UsageRecordUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *UsageRecordUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: UsageRecordUpsertOne.ID is not supported by MySQL driver. Use UsageRecordUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *UsageRecordUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // UsageRecordCreateBulk is the builder for creating many UsageRecord entities in bulk.
 type UsageRecordCreateBulk struct {
 	config
 	err      error
 	builders []*UsageRecordCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the UsageRecord entities in the database.
@@ -495,6 +1050,7 @@ func (_c *UsageRecordCreateBulk) Save(ctx context.Context) ([]*UsageRecord, erro
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -541,6 +1097,349 @@ func (_c *UsageRecordCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *UsageRecordCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.UsageRecord.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.UsageRecordUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *UsageRecordCreateBulk) OnConflict(opts ...sql.ConflictOption) *UsageRecordUpsertBulk {
+	_c.conflict = opts
+	return &UsageRecordUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.UsageRecord.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *UsageRecordCreateBulk) OnConflictColumns(columns ...string) *UsageRecordUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &UsageRecordUpsertBulk{
+		create: _c,
+	}
+}
+
+// UsageRecordUpsertBulk is the builder for "upsert"-ing
+// a bulk of UsageRecord nodes.
+type UsageRecordUpsertBulk struct {
+	create *UsageRecordCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.UsageRecord.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(usagerecord.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *UsageRecordUpsertBulk) UpdateNewValues() *UsageRecordUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(usagerecord.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(usagerecord.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(usagerecord.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(usagerecord.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(usagerecord.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.UsageRecord.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *UsageRecordUpsertBulk) Ignore() *UsageRecordUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *UsageRecordUpsertBulk) DoNothing() *UsageRecordUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the UsageRecordCreateBulk.OnConflict
+// documentation for more info.
+func (u *UsageRecordUpsertBulk) Update(set func(*UsageRecordUpsert)) *UsageRecordUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&UsageRecordUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *UsageRecordUpsertBulk) SetStatus(v string) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateStatus() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *UsageRecordUpsertBulk) SetUpdatedAt(v time.Time) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateUpdatedAt() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *UsageRecordUpsertBulk) SetUpdatedBy(v string) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateUpdatedBy() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *UsageRecordUpsertBulk) ClearUpdatedBy() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *UsageRecordUpsertBulk) SetCustomerID(v string) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateCustomerID() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// SetCustomerExternalID sets the "customer_external_id" field.
+func (u *UsageRecordUpsertBulk) SetCustomerExternalID(v string) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetCustomerExternalID(v)
+	})
+}
+
+// UpdateCustomerExternalID sets the "customer_external_id" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateCustomerExternalID() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateCustomerExternalID()
+	})
+}
+
+// ClearCustomerExternalID clears the value of the "customer_external_id" field.
+func (u *UsageRecordUpsertBulk) ClearCustomerExternalID() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.ClearCustomerExternalID()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *UsageRecordUpsertBulk) SetSubscriptionID(v string) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateSubscriptionID() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// SetPlanID sets the "plan_id" field.
+func (u *UsageRecordUpsertBulk) SetPlanID(v string) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetPlanID(v)
+	})
+}
+
+// UpdatePlanID sets the "plan_id" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdatePlanID() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdatePlanID()
+	})
+}
+
+// SetQuantity sets the "quantity" field.
+func (u *UsageRecordUpsertBulk) SetQuantity(v decimal.Decimal) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetQuantity(v)
+	})
+}
+
+// UpdateQuantity sets the "quantity" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateQuantity() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateQuantity()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *UsageRecordUpsertBulk) SetAmount(v decimal.Decimal) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateAmount() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *UsageRecordUpsertBulk) SetCurrency(v string) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateCurrency() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *UsageRecordUpsertBulk) SetPeriodStart(v time.Time) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetPeriodStart(v)
+	})
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdatePeriodStart() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdatePeriodStart()
+	})
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *UsageRecordUpsertBulk) SetPeriodEnd(v time.Time) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetPeriodEnd(v)
+	})
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdatePeriodEnd() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdatePeriodEnd()
+	})
+}
+
+// SetSynced sets the "synced" field.
+func (u *UsageRecordUpsertBulk) SetSynced(v bool) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetSynced(v)
+	})
+}
+
+// UpdateSynced sets the "synced" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateSynced() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateSynced()
+	})
+}
+
+// SetSyncs sets the "syncs" field.
+func (u *UsageRecordUpsertBulk) SetSyncs(v map[string]types.UsageRecordSyncEntry) *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.SetSyncs(v)
+	})
+}
+
+// UpdateSyncs sets the "syncs" field to the value that was provided on create.
+func (u *UsageRecordUpsertBulk) UpdateSyncs() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.UpdateSyncs()
+	})
+}
+
+// ClearSyncs clears the value of the "syncs" field.
+func (u *UsageRecordUpsertBulk) ClearSyncs() *UsageRecordUpsertBulk {
+	return u.Update(func(s *UsageRecordUpsert) {
+		s.ClearSyncs()
+	})
+}
+
+// Exec executes the query.
+func (u *UsageRecordUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the UsageRecordCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for UsageRecordCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *UsageRecordUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

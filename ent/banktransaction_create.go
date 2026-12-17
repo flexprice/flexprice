@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/banktransaction"
@@ -22,6 +24,7 @@ type BankTransactionCreate struct {
 	config
 	mutation *BankTransactionMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -503,6 +506,7 @@ func (_c *BankTransactionCreate) createSpec() (*BankTransaction, *sqlgraph.Creat
 		_node = &BankTransaction{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(banktransaction.Table, sqlgraph.NewFieldSpec(banktransaction.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -610,11 +614,737 @@ func (_c *BankTransactionCreate) createSpec() (*BankTransaction, *sqlgraph.Creat
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.BankTransaction.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.BankTransactionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *BankTransactionCreate) OnConflict(opts ...sql.ConflictOption) *BankTransactionUpsertOne {
+	_c.conflict = opts
+	return &BankTransactionUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.BankTransaction.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *BankTransactionCreate) OnConflictColumns(columns ...string) *BankTransactionUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &BankTransactionUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// BankTransactionUpsertOne is the builder for "upsert"-ing
+	//  one BankTransaction node.
+	BankTransactionUpsertOne struct {
+		create *BankTransactionCreate
+	}
+
+	// BankTransactionUpsert is the "OnConflict" setter.
+	BankTransactionUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *BankTransactionUpsert) SetStatus(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateStatus() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BankTransactionUpsert) SetUpdatedAt(v time.Time) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateUpdatedAt() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BankTransactionUpsert) SetUpdatedBy(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateUpdatedBy() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BankTransactionUpsert) ClearUpdatedBy() *BankTransactionUpsert {
+	u.SetNull(banktransaction.FieldUpdatedBy)
+	return u
+}
+
+// SetFileSha256 sets the "file_sha256" field.
+func (u *BankTransactionUpsert) SetFileSha256(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldFileSha256, v)
+	return u
+}
+
+// UpdateFileSha256 sets the "file_sha256" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateFileSha256() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldFileSha256)
+	return u
+}
+
+// SetFileName sets the "file_name" field.
+func (u *BankTransactionUpsert) SetFileName(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldFileName, v)
+	return u
+}
+
+// UpdateFileName sets the "file_name" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateFileName() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldFileName)
+	return u
+}
+
+// SetAmount sets the "amount" field.
+func (u *BankTransactionUpsert) SetAmount(v decimal.Decimal) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldAmount, v)
+	return u
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateAmount() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldAmount)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *BankTransactionUpsert) SetCurrency(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateCurrency() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldCurrency)
+	return u
+}
+
+// SetValueDate sets the "value_date" field.
+func (u *BankTransactionUpsert) SetValueDate(v time.Time) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldValueDate, v)
+	return u
+}
+
+// UpdateValueDate sets the "value_date" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateValueDate() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldValueDate)
+	return u
+}
+
+// SetNarration sets the "narration" field.
+func (u *BankTransactionUpsert) SetNarration(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldNarration, v)
+	return u
+}
+
+// UpdateNarration sets the "narration" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateNarration() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldNarration)
+	return u
+}
+
+// SetPayerName sets the "payer_name" field.
+func (u *BankTransactionUpsert) SetPayerName(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldPayerName, v)
+	return u
+}
+
+// UpdatePayerName sets the "payer_name" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdatePayerName() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldPayerName)
+	return u
+}
+
+// SetReconciliationStatus sets the "reconciliation_status" field.
+func (u *BankTransactionUpsert) SetReconciliationStatus(v types.BankTransactionStatus) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldReconciliationStatus, v)
+	return u
+}
+
+// UpdateReconciliationStatus sets the "reconciliation_status" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateReconciliationStatus() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldReconciliationStatus)
+	return u
+}
+
+// SetReconciliationReason sets the "reconciliation_reason" field.
+func (u *BankTransactionUpsert) SetReconciliationReason(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldReconciliationReason, v)
+	return u
+}
+
+// UpdateReconciliationReason sets the "reconciliation_reason" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateReconciliationReason() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldReconciliationReason)
+	return u
+}
+
+// SetClassification sets the "classification" field.
+func (u *BankTransactionUpsert) SetClassification(v types.MatchClassification) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldClassification, v)
+	return u
+}
+
+// UpdateClassification sets the "classification" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateClassification() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldClassification)
+	return u
+}
+
+// SetClassifiedAt sets the "classified_at" field.
+func (u *BankTransactionUpsert) SetClassifiedAt(v time.Time) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldClassifiedAt, v)
+	return u
+}
+
+// UpdateClassifiedAt sets the "classified_at" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateClassifiedAt() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldClassifiedAt)
+	return u
+}
+
+// ClearClassifiedAt clears the value of the "classified_at" field.
+func (u *BankTransactionUpsert) ClearClassifiedAt() *BankTransactionUpsert {
+	u.SetNull(banktransaction.FieldClassifiedAt)
+	return u
+}
+
+// SetSuggestions sets the "suggestions" field.
+func (u *BankTransactionUpsert) SetSuggestions(v suggestion.Suggestions) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldSuggestions, v)
+	return u
+}
+
+// UpdateSuggestions sets the "suggestions" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateSuggestions() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldSuggestions)
+	return u
+}
+
+// ClearSuggestions clears the value of the "suggestions" field.
+func (u *BankTransactionUpsert) ClearSuggestions() *BankTransactionUpsert {
+	u.SetNull(banktransaction.FieldSuggestions)
+	return u
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *BankTransactionUpsert) SetCustomerID(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldCustomerID, v)
+	return u
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateCustomerID() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldCustomerID)
+	return u
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *BankTransactionUpsert) ClearCustomerID() *BankTransactionUpsert {
+	u.SetNull(banktransaction.FieldCustomerID)
+	return u
+}
+
+// SetSplit sets the "split" field.
+func (u *BankTransactionUpsert) SetSplit(v *schema.Split) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldSplit, v)
+	return u
+}
+
+// UpdateSplit sets the "split" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateSplit() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldSplit)
+	return u
+}
+
+// ClearSplit clears the value of the "split" field.
+func (u *BankTransactionUpsert) ClearSplit() *BankTransactionUpsert {
+	u.SetNull(banktransaction.FieldSplit)
+	return u
+}
+
+// SetConfirmedBy sets the "confirmed_by" field.
+func (u *BankTransactionUpsert) SetConfirmedBy(v string) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldConfirmedBy, v)
+	return u
+}
+
+// UpdateConfirmedBy sets the "confirmed_by" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateConfirmedBy() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldConfirmedBy)
+	return u
+}
+
+// SetConfirmedAt sets the "confirmed_at" field.
+func (u *BankTransactionUpsert) SetConfirmedAt(v time.Time) *BankTransactionUpsert {
+	u.Set(banktransaction.FieldConfirmedAt, v)
+	return u
+}
+
+// UpdateConfirmedAt sets the "confirmed_at" field to the value that was provided on create.
+func (u *BankTransactionUpsert) UpdateConfirmedAt() *BankTransactionUpsert {
+	u.SetExcluded(banktransaction.FieldConfirmedAt)
+	return u
+}
+
+// ClearConfirmedAt clears the value of the "confirmed_at" field.
+func (u *BankTransactionUpsert) ClearConfirmedAt() *BankTransactionUpsert {
+	u.SetNull(banktransaction.FieldConfirmedAt)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.BankTransaction.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(banktransaction.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *BankTransactionUpsertOne) UpdateNewValues() *BankTransactionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(banktransaction.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(banktransaction.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(banktransaction.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(banktransaction.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(banktransaction.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.IdempotencyKey(); exists {
+			s.SetIgnore(banktransaction.FieldIdempotencyKey)
+		}
+		if _, exists := u.create.mutation.Source(); exists {
+			s.SetIgnore(banktransaction.FieldSource)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.BankTransaction.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *BankTransactionUpsertOne) Ignore() *BankTransactionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *BankTransactionUpsertOne) DoNothing() *BankTransactionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the BankTransactionCreate.OnConflict
+// documentation for more info.
+func (u *BankTransactionUpsertOne) Update(set func(*BankTransactionUpsert)) *BankTransactionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&BankTransactionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *BankTransactionUpsertOne) SetStatus(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateStatus() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BankTransactionUpsertOne) SetUpdatedAt(v time.Time) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateUpdatedAt() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BankTransactionUpsertOne) SetUpdatedBy(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateUpdatedBy() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BankTransactionUpsertOne) ClearUpdatedBy() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetFileSha256 sets the "file_sha256" field.
+func (u *BankTransactionUpsertOne) SetFileSha256(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetFileSha256(v)
+	})
+}
+
+// UpdateFileSha256 sets the "file_sha256" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateFileSha256() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateFileSha256()
+	})
+}
+
+// SetFileName sets the "file_name" field.
+func (u *BankTransactionUpsertOne) SetFileName(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetFileName(v)
+	})
+}
+
+// UpdateFileName sets the "file_name" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateFileName() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateFileName()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *BankTransactionUpsertOne) SetAmount(v decimal.Decimal) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateAmount() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *BankTransactionUpsertOne) SetCurrency(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateCurrency() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetValueDate sets the "value_date" field.
+func (u *BankTransactionUpsertOne) SetValueDate(v time.Time) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetValueDate(v)
+	})
+}
+
+// UpdateValueDate sets the "value_date" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateValueDate() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateValueDate()
+	})
+}
+
+// SetNarration sets the "narration" field.
+func (u *BankTransactionUpsertOne) SetNarration(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetNarration(v)
+	})
+}
+
+// UpdateNarration sets the "narration" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateNarration() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateNarration()
+	})
+}
+
+// SetPayerName sets the "payer_name" field.
+func (u *BankTransactionUpsertOne) SetPayerName(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetPayerName(v)
+	})
+}
+
+// UpdatePayerName sets the "payer_name" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdatePayerName() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdatePayerName()
+	})
+}
+
+// SetReconciliationStatus sets the "reconciliation_status" field.
+func (u *BankTransactionUpsertOne) SetReconciliationStatus(v types.BankTransactionStatus) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetReconciliationStatus(v)
+	})
+}
+
+// UpdateReconciliationStatus sets the "reconciliation_status" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateReconciliationStatus() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateReconciliationStatus()
+	})
+}
+
+// SetReconciliationReason sets the "reconciliation_reason" field.
+func (u *BankTransactionUpsertOne) SetReconciliationReason(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetReconciliationReason(v)
+	})
+}
+
+// UpdateReconciliationReason sets the "reconciliation_reason" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateReconciliationReason() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateReconciliationReason()
+	})
+}
+
+// SetClassification sets the "classification" field.
+func (u *BankTransactionUpsertOne) SetClassification(v types.MatchClassification) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetClassification(v)
+	})
+}
+
+// UpdateClassification sets the "classification" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateClassification() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateClassification()
+	})
+}
+
+// SetClassifiedAt sets the "classified_at" field.
+func (u *BankTransactionUpsertOne) SetClassifiedAt(v time.Time) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetClassifiedAt(v)
+	})
+}
+
+// UpdateClassifiedAt sets the "classified_at" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateClassifiedAt() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateClassifiedAt()
+	})
+}
+
+// ClearClassifiedAt clears the value of the "classified_at" field.
+func (u *BankTransactionUpsertOne) ClearClassifiedAt() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearClassifiedAt()
+	})
+}
+
+// SetSuggestions sets the "suggestions" field.
+func (u *BankTransactionUpsertOne) SetSuggestions(v suggestion.Suggestions) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetSuggestions(v)
+	})
+}
+
+// UpdateSuggestions sets the "suggestions" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateSuggestions() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateSuggestions()
+	})
+}
+
+// ClearSuggestions clears the value of the "suggestions" field.
+func (u *BankTransactionUpsertOne) ClearSuggestions() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearSuggestions()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *BankTransactionUpsertOne) SetCustomerID(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateCustomerID() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *BankTransactionUpsertOne) ClearCustomerID() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearCustomerID()
+	})
+}
+
+// SetSplit sets the "split" field.
+func (u *BankTransactionUpsertOne) SetSplit(v *schema.Split) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetSplit(v)
+	})
+}
+
+// UpdateSplit sets the "split" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateSplit() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateSplit()
+	})
+}
+
+// ClearSplit clears the value of the "split" field.
+func (u *BankTransactionUpsertOne) ClearSplit() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearSplit()
+	})
+}
+
+// SetConfirmedBy sets the "confirmed_by" field.
+func (u *BankTransactionUpsertOne) SetConfirmedBy(v string) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetConfirmedBy(v)
+	})
+}
+
+// UpdateConfirmedBy sets the "confirmed_by" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateConfirmedBy() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateConfirmedBy()
+	})
+}
+
+// SetConfirmedAt sets the "confirmed_at" field.
+func (u *BankTransactionUpsertOne) SetConfirmedAt(v time.Time) *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetConfirmedAt(v)
+	})
+}
+
+// UpdateConfirmedAt sets the "confirmed_at" field to the value that was provided on create.
+func (u *BankTransactionUpsertOne) UpdateConfirmedAt() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateConfirmedAt()
+	})
+}
+
+// ClearConfirmedAt clears the value of the "confirmed_at" field.
+func (u *BankTransactionUpsertOne) ClearConfirmedAt() *BankTransactionUpsertOne {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearConfirmedAt()
+	})
+}
+
+// Exec executes the query.
+func (u *BankTransactionUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for BankTransactionCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *BankTransactionUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *BankTransactionUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: BankTransactionUpsertOne.ID is not supported by MySQL driver. Use BankTransactionUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *BankTransactionUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // BankTransactionCreateBulk is the builder for creating many BankTransaction entities in bulk.
 type BankTransactionCreateBulk struct {
 	config
 	err      error
 	builders []*BankTransactionCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the BankTransaction entities in the database.
@@ -644,6 +1374,7 @@ func (_c *BankTransactionCreateBulk) Save(ctx context.Context) ([]*BankTransacti
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -690,6 +1421,446 @@ func (_c *BankTransactionCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *BankTransactionCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.BankTransaction.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.BankTransactionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *BankTransactionCreateBulk) OnConflict(opts ...sql.ConflictOption) *BankTransactionUpsertBulk {
+	_c.conflict = opts
+	return &BankTransactionUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.BankTransaction.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *BankTransactionCreateBulk) OnConflictColumns(columns ...string) *BankTransactionUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &BankTransactionUpsertBulk{
+		create: _c,
+	}
+}
+
+// BankTransactionUpsertBulk is the builder for "upsert"-ing
+// a bulk of BankTransaction nodes.
+type BankTransactionUpsertBulk struct {
+	create *BankTransactionCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.BankTransaction.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(banktransaction.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *BankTransactionUpsertBulk) UpdateNewValues() *BankTransactionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(banktransaction.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(banktransaction.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(banktransaction.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(banktransaction.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(banktransaction.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.IdempotencyKey(); exists {
+				s.SetIgnore(banktransaction.FieldIdempotencyKey)
+			}
+			if _, exists := b.mutation.Source(); exists {
+				s.SetIgnore(banktransaction.FieldSource)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.BankTransaction.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *BankTransactionUpsertBulk) Ignore() *BankTransactionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *BankTransactionUpsertBulk) DoNothing() *BankTransactionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the BankTransactionCreateBulk.OnConflict
+// documentation for more info.
+func (u *BankTransactionUpsertBulk) Update(set func(*BankTransactionUpsert)) *BankTransactionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&BankTransactionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *BankTransactionUpsertBulk) SetStatus(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateStatus() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BankTransactionUpsertBulk) SetUpdatedAt(v time.Time) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateUpdatedAt() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BankTransactionUpsertBulk) SetUpdatedBy(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateUpdatedBy() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BankTransactionUpsertBulk) ClearUpdatedBy() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetFileSha256 sets the "file_sha256" field.
+func (u *BankTransactionUpsertBulk) SetFileSha256(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetFileSha256(v)
+	})
+}
+
+// UpdateFileSha256 sets the "file_sha256" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateFileSha256() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateFileSha256()
+	})
+}
+
+// SetFileName sets the "file_name" field.
+func (u *BankTransactionUpsertBulk) SetFileName(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetFileName(v)
+	})
+}
+
+// UpdateFileName sets the "file_name" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateFileName() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateFileName()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *BankTransactionUpsertBulk) SetAmount(v decimal.Decimal) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateAmount() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *BankTransactionUpsertBulk) SetCurrency(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateCurrency() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetValueDate sets the "value_date" field.
+func (u *BankTransactionUpsertBulk) SetValueDate(v time.Time) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetValueDate(v)
+	})
+}
+
+// UpdateValueDate sets the "value_date" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateValueDate() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateValueDate()
+	})
+}
+
+// SetNarration sets the "narration" field.
+func (u *BankTransactionUpsertBulk) SetNarration(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetNarration(v)
+	})
+}
+
+// UpdateNarration sets the "narration" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateNarration() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateNarration()
+	})
+}
+
+// SetPayerName sets the "payer_name" field.
+func (u *BankTransactionUpsertBulk) SetPayerName(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetPayerName(v)
+	})
+}
+
+// UpdatePayerName sets the "payer_name" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdatePayerName() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdatePayerName()
+	})
+}
+
+// SetReconciliationStatus sets the "reconciliation_status" field.
+func (u *BankTransactionUpsertBulk) SetReconciliationStatus(v types.BankTransactionStatus) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetReconciliationStatus(v)
+	})
+}
+
+// UpdateReconciliationStatus sets the "reconciliation_status" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateReconciliationStatus() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateReconciliationStatus()
+	})
+}
+
+// SetReconciliationReason sets the "reconciliation_reason" field.
+func (u *BankTransactionUpsertBulk) SetReconciliationReason(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetReconciliationReason(v)
+	})
+}
+
+// UpdateReconciliationReason sets the "reconciliation_reason" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateReconciliationReason() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateReconciliationReason()
+	})
+}
+
+// SetClassification sets the "classification" field.
+func (u *BankTransactionUpsertBulk) SetClassification(v types.MatchClassification) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetClassification(v)
+	})
+}
+
+// UpdateClassification sets the "classification" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateClassification() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateClassification()
+	})
+}
+
+// SetClassifiedAt sets the "classified_at" field.
+func (u *BankTransactionUpsertBulk) SetClassifiedAt(v time.Time) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetClassifiedAt(v)
+	})
+}
+
+// UpdateClassifiedAt sets the "classified_at" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateClassifiedAt() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateClassifiedAt()
+	})
+}
+
+// ClearClassifiedAt clears the value of the "classified_at" field.
+func (u *BankTransactionUpsertBulk) ClearClassifiedAt() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearClassifiedAt()
+	})
+}
+
+// SetSuggestions sets the "suggestions" field.
+func (u *BankTransactionUpsertBulk) SetSuggestions(v suggestion.Suggestions) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetSuggestions(v)
+	})
+}
+
+// UpdateSuggestions sets the "suggestions" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateSuggestions() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateSuggestions()
+	})
+}
+
+// ClearSuggestions clears the value of the "suggestions" field.
+func (u *BankTransactionUpsertBulk) ClearSuggestions() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearSuggestions()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *BankTransactionUpsertBulk) SetCustomerID(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateCustomerID() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *BankTransactionUpsertBulk) ClearCustomerID() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearCustomerID()
+	})
+}
+
+// SetSplit sets the "split" field.
+func (u *BankTransactionUpsertBulk) SetSplit(v *schema.Split) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetSplit(v)
+	})
+}
+
+// UpdateSplit sets the "split" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateSplit() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateSplit()
+	})
+}
+
+// ClearSplit clears the value of the "split" field.
+func (u *BankTransactionUpsertBulk) ClearSplit() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearSplit()
+	})
+}
+
+// SetConfirmedBy sets the "confirmed_by" field.
+func (u *BankTransactionUpsertBulk) SetConfirmedBy(v string) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetConfirmedBy(v)
+	})
+}
+
+// UpdateConfirmedBy sets the "confirmed_by" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateConfirmedBy() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateConfirmedBy()
+	})
+}
+
+// SetConfirmedAt sets the "confirmed_at" field.
+func (u *BankTransactionUpsertBulk) SetConfirmedAt(v time.Time) *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.SetConfirmedAt(v)
+	})
+}
+
+// UpdateConfirmedAt sets the "confirmed_at" field to the value that was provided on create.
+func (u *BankTransactionUpsertBulk) UpdateConfirmedAt() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.UpdateConfirmedAt()
+	})
+}
+
+// ClearConfirmedAt clears the value of the "confirmed_at" field.
+func (u *BankTransactionUpsertBulk) ClearConfirmedAt() *BankTransactionUpsertBulk {
+	return u.Update(func(s *BankTransactionUpsert) {
+		s.ClearConfirmedAt()
+	})
+}
+
+// Exec executes the query.
+func (u *BankTransactionUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the BankTransactionCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for BankTransactionCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *BankTransactionUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

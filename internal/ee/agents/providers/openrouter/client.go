@@ -10,16 +10,11 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/httpclient"
 	"github.com/flexprice/flexprice/internal/logger"
 )
-
-type OpenRouterClient interface {
-	Complete(ctx context.Context, req *Request) (*Response, error)
-	DefaultModel() string
-	IsConfigured() bool
-}
 
 type Client struct {
 	config     config.OpenRouterConfig
@@ -27,7 +22,7 @@ type Client struct {
 	logger     *logger.Logger
 }
 
-func NewClient(cfg *config.Configuration, logger *logger.Logger) OpenRouterClient {
+func NewClient(cfg *config.Configuration, logger *logger.Logger) *Client {
 	var orConfig config.OpenRouterConfig
 	if cfg != nil {
 		orConfig = cfg.OpenRouter
@@ -43,19 +38,19 @@ func newClient(cfg config.OpenRouterConfig, httpClient httpclient.Client, logger
 	return &Client{config: cfg, httpClient: httpClient, logger: logger}
 }
 
-func (c *Client) Complete(ctx context.Context, req *Request) (*Response, error) {
+func (c *Client) Complete(ctx context.Context, req *chat.Request) (*chat.Response, error) {
 	if req == nil || strings.TrimSpace(req.Model) == "" {
 		return nil, ierr.NewError("model is required").
 			WithHint("No AI model was selected").
 			Mark(ierr.ErrValidation)
 	}
-	c.applyDefaults(req)
+	body := &request{Request: req, Provider: c.privacyProvider(c.config.ZDR, c.config.DataCollection)}
 
-	var resp completionResponse
-	if err := c.doRequest(ctx, http.MethodPost, chatCompletionsEndpoint, req, &resp); err != nil {
+	var resp chat.Completion
+	if err := c.doRequest(ctx, http.MethodPost, chatCompletionsEndpoint, body, &resp); err != nil {
 		return nil, err
 	}
-	return resp.toResponse()
+	return resp.ToResponse(ProviderName)
 }
 
 func (c *Client) DefaultModel() string {
@@ -64,12 +59,6 @@ func (c *Client) DefaultModel() string {
 
 func (c *Client) IsConfigured() bool {
 	return strings.TrimSpace(c.config.APIKey) != ""
-}
-
-func (c *Client) applyDefaults(req *Request) {
-	if req.Provider == nil {
-		req.Provider = c.privacyProvider(c.config.ZDR, c.config.DataCollection)
-	}
 }
 
 func (c *Client) baseURL() string {
