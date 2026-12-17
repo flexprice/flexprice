@@ -23,6 +23,9 @@ func subscriptionWindow(sub *subscription.Subscription, loc *time.Location) (arr
 	if sub == nil || sub.StartDate.IsZero() {
 		return arrDaySpan{}, false
 	}
+	if sub.Status != "" && sub.Status != types.StatusPublished {
+		return arrDaySpan{}, false
+	}
 	if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
 		return arrDaySpan{}, false
 	}

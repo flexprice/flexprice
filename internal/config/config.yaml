@@ -791,6 +791,9 @@ feature_configs:
 workflows:
   enabled: false  # FLEXPRICE_WORKFLOWS_ENABLED
 
+arr:
+  calc_version: 1
+
 onboarding:
   default_tenant_name: "Flexprice"
 
