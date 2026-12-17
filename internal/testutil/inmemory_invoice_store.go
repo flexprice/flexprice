@@ -3,6 +3,7 @@ package testutil
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -578,6 +579,14 @@ func invoiceFilterFn(ctx context.Context, inv *invoice.Invoice, filter interface
 		return false
 	}
 
+	// A CONTAINS on invoice_number, case-insensitively as the SQL's ILIKE.
+	for _, cond := range f.Filters {
+		if cond != nil && lo.FromPtr(cond.Field) == "invoice_number" && lo.FromPtr(cond.Operator) == types.CONTAINS && cond.Value != nil &&
+			!strings.Contains(strings.ToLower(lo.FromPtr(inv.InvoiceNumber)), strings.ToLower(lo.FromPtr(cond.Value.String))) {
+			return false
+		}
+	}
+
 	// Filter by customer ID
 	if f.CustomerID != "" && inv.CustomerID != f.CustomerID {
 		return false
@@ -869,4 +878,16 @@ func (s *InMemoryInvoiceStore) Clear() {
 	if s.lineItemStore != nil {
 		s.lineItemStore.Clear()
 	}
+}
+
+// searchedIDs mirrors the ent repository's search subquery: this tenant and environment's published invoices whose
+// number contains q.
+func (s *InMemoryInvoiceStore) searchedIDs(ctx context.Context, q string) []string {
+	q = strings.ToLower(q)
+	matches := func(ctx context.Context, inv *invoice.Invoice, _ interface{}) bool {
+		return inv.TenantID == types.GetTenantID(ctx) && inv.EnvironmentID == types.GetEnvironmentID(ctx) &&
+			inv.Status == types.StatusPublished && inv.InvoiceNumber != nil && strings.Contains(strings.ToLower(*inv.InvoiceNumber), q)
+	}
+	invoices, _ := s.InMemoryStore.List(ctx, nil, matches, nil)
+	return lo.Map(invoices, func(inv *invoice.Invoice, _ int) string { return inv.ID })
 }

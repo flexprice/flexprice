@@ -7,10 +7,13 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/plan"
 	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -40,6 +43,7 @@ func (s *SettingsServiceSuite) newService(samlEnabled bool) SettingsService {
 		Config:       &cfg,
 		DB:           s.GetDB(),
 		SettingsRepo: s.GetStores().SettingsRepo,
+		PlanRepo:     s.GetStores().PlanRepo,
 	})
 }
 
@@ -137,7 +141,7 @@ func partialUpdateCases() []partialUpdateCase {
 			key:      types.SettingKeyCustomerPortalConfig,
 			requests: []map[string]interface{}{{"version": "2.0"}},
 			want:     map[string]string{"version": "2.0"},
-			nonEmpty: []string{"sections"},
+			nonEmpty: []string{"sections", "plan_change"},
 		},
 		{
 			key: types.SettingKeyEventIngestionFilter,
@@ -218,6 +222,11 @@ func partialUpdateCases() []partialUpdateCase {
 			want:     map[string]string{"enabled": "true"},
 		},
 		{
+			key:      types.SettingKeyARRConfig,
+			requests: []map[string]interface{}{{"enabled": true}},
+			want:     map[string]string{"enabled": "true"},
+		},
+		{
 			key:      types.SettingKeyEmailNotificationConfig,
 			requests: []map[string]interface{}{{"attach_invoice_pdf": false}},
 			want: map[string]string{
@@ -256,6 +265,7 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 		types.SettingKeySAMLConfig:          true, // TestUpdateSettingByKey_SAMLPartialUpdate
 		types.SettingKeyBillingEntityConfig: true, // TestUpdateSettingByKey_BillingEntityConfigRejected
 		types.SettingKeyCollectionsConfig:   true, // TestCollectionsConfig_IsKeptInStepWithEmails
+		types.SettingKeyBrandingConfig:      true, // rejected by rejectAPIReadOnlySetting, as billing_entity_config is
 	}
 	for _, tc := range partialUpdateCases() {
 		covered[tc.key] = true
@@ -343,6 +353,10 @@ func (s *SettingsServiceSuite) TestFeatureFlags_Resolution() {
 		{name: "transactions default off, no override", flag: types.FeatureFlagTransactions, wantEnabled: false},
 		{name: "transactions default on, no override", flag: types.FeatureFlagTransactions, defaultOn: true, wantEnabled: true},
 		{name: "transactions default on, override off", flag: types.FeatureFlagTransactions, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "arr default off, no override", flag: types.FeatureFlagARR, wantEnabled: false},
+		{name: "arr default on, no override", flag: types.FeatureFlagARR, defaultOn: true, wantEnabled: true},
+		{name: "arr default on, override off", flag: types.FeatureFlagARR, defaultOn: true, stored: map[string]interface{}{"enabled": false}, wantEnabled: false},
+		{name: "arr default off, override on", flag: types.FeatureFlagARR, stored: map[string]interface{}{"enabled": true}, wantEnabled: true},
 	}
 	for i, tc := range tests {
 		s.Run(tc.name, func() {
@@ -394,6 +408,7 @@ func (s *SettingsServiceSuite) TestFeatureConfigs_ListsEveryFeatureForTheEnviron
 		string(types.FeatureFlagDunning):      types.FeatureConfig{Enabled: false},
 		string(types.FeatureFlagRevRec):       types.FeatureConfig{Enabled: true},
 		string(types.FeatureFlagTransactions): types.FeatureConfig{Enabled: false},
+		string(types.FeatureFlagARR):          types.FeatureConfig{Enabled: false},
 	}, resp.Value)
 }
 
@@ -446,8 +461,64 @@ func (s *SettingsServiceSuite) storeSetting(ctx context.Context, key types.Setti
 	s.Require().NoError(err)
 }
 
+func (s *SettingsServiceSuite) TestCustomerPortalConfig_PlanChangeOffersOnlyExistingPlans() {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().PlanRepo.Create(ctx, &plan.Plan{
+		ID:            "plan_pro",
+		Name:          "Pro",
+		EnvironmentID: types.GetEnvironmentID(ctx),
+		BaseModel:     types.GetDefaultBaseModel(ctx),
+	}))
+
+	tests := []struct {
+		name     string
+		planIDs  []string
+		disabled bool
+		wantErr  bool
+	}{
+		{name: "existing plan", planIDs: []string{"plan_pro"}},
+		{name: "unknown plan", planIDs: []string{"plan_pro", "plan_missing"}, wantErr: true},
+		{name: "disabling needs neither rules nor published plans", planIDs: []string{"plan_pro", "plan_missing"}, disabled: true},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			plans := make([]map[string]interface{}, 0, len(tt.planIDs))
+			for _, planID := range tt.planIDs {
+				plans = append(plans, map[string]interface{}{"plan_id": planID, "tier": 1})
+			}
+			planChange, err := utils.ToMap(domainSettings.DefaultCustomerPortalPlanChange())
+			s.Require().NoError(err)
+			planChange["enabled"] = true
+			planChange["plans"] = plans
+			if tt.disabled {
+				planChange = map[string]interface{}{"enabled": false, "plans": plans}
+			}
+
+			_, err = s.update(s.service, ctx, types.SettingKeyCustomerPortalConfig, map[string]interface{}{"plan_change": planChange})
+			if tt.wantErr {
+				s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+				return
+			}
+			s.Require().NoError(err)
+
+			stored, err := s.service.GetSettingByKey(ctx, types.SettingKeyCustomerPortalConfig)
+			s.Require().NoError(err)
+			cfg, err := utils.ToStruct[domainSettings.CustomerPortalConfig](stored.Value)
+			s.Require().NoError(err)
+			s.Equal(!tt.disabled, lo.FromPtr(cfg.PlanChange.Enabled))
+			s.Equal(tt.planIDs, cfg.PlanChange.PlanIDs())
+		})
+	}
+}
+
 func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {
 	_, err := s.update(s.service, s.GetContext(), types.SettingKeyInvoiceConfig, nil)
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+}
+
+func (s *SettingsServiceSuite) TestARRConfig_InvalidValueRejected() {
+	_, err := s.update(s.service, s.GetContext(), types.SettingKeyARRConfig, map[string]interface{}{"enabled": "yes"})
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }

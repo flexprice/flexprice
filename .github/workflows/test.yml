@@ -1,9 +1,6 @@
 name: Run Tests
 
 on:
-  # Every pull request, whatever its base: a PR stacked on a feature branch
-  # gets no tests otherwise until its base becomes develop and it is pushed
-  # again. The lint jobs below still key on the base branch.
   pull_request:
   push:
     branches: [ main, develop ]
@@ -43,9 +40,7 @@ jobs:
 
   lint:
     name: Run Loglint
-    # PRs into develop get loglint from the Lint changed lines job, which vets
-    # the whole repo once for both analyzers; this job covers pushes and PRs
-    # into main, where that job does not run.
+    # Other pull requests get loglint from the changed-lines job.
     if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: ubuntu-latest
 
@@ -68,9 +63,9 @@ jobs:
 
   lint-changed:
     name: Lint changed lines
-    # Feature PRs only. A release PR into main would re-judge every line
-    # merged into develop before this gate existed.
-    if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+    # Compare each layer of a stack with its own base. A release into main
+    # would re-judge all changes accumulated on develop.
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
     runs-on: ubuntu-latest
 
     steps:
@@ -93,13 +88,12 @@ jobs:
 
       - name: gofmt and goimports on changed files, loglint on the repo, codelint on changed lines
         env:
-          BASE_REF: ${{ github.base_ref }}
-        run: make fmt-changed lint-changed LINT_BASE="origin/$BASE_REF"
+          LINT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: make fmt-changed lint-changed
 
   lint-go:
     name: golangci-lint on changed lines
-    # Same scope as lint-changed: feature PRs into develop only.
-    if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+    if: github.event_name == 'pull_request' && github.base_ref != 'main'
     runs-on: ubuntu-latest
 
     steps:
@@ -116,11 +110,9 @@ jobs:
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
-        env:
-          BASE_REF: ${{ github.base_ref }}
         with:
           version: v2.15.0
-          args: --new-from-merge-base=origin/${{ env.BASE_REF }} ./internal/... ./cmd/...
+          args: --new-from-merge-base=${{ github.event.pull_request.base.sha }} ./internal/... ./cmd/...
 
   e2eprobe:
     name: e2eprobe module tests

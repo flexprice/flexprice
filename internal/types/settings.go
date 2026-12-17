@@ -46,7 +46,9 @@ const (
 	SettingKeyEmailNotificationConfig     SettingKey = "email_notification_config"
 	SettingKeyCollectionsConfig           SettingKey = "collections_config"
 	SettingKeyTransactionsConfig          SettingKey = "transactions_config"
+	SettingKeyARRConfig                   SettingKey = "arr_config"
 	SettingKeyFeatureConfigs              SettingKey = "feature_configs"
+	SettingKeyBrandingConfig              SettingKey = "branding_config"
 )
 
 // IsTenantLevel reports whether the setting applies across all environments.
@@ -85,7 +87,9 @@ func (s *SettingKey) Validate() error {
 		SettingKeyEmailNotificationConfig,
 		SettingKeyCollectionsConfig,
 		SettingKeyTransactionsConfig,
+		SettingKeyARRConfig,
 		SettingKeyFeatureConfigs,
+		SettingKeyBrandingConfig,
 	}
 
 	if !lo.Contains(allowedKeys, *s) {
@@ -116,9 +120,11 @@ type SubscriptionConfig struct {
 	RenewalInvoiceLeadDays int `json:"renewal_invoice_lead_days,omitempty" validate:"omitempty,min=1"`
 }
 
-// SettingsOverride holds the environment settings a customer or subscription overrides; unset fields inherit.
+// SettingsOverride holds the environment settings a customer, subscription or billing entity overrides; unset fields inherit.
 type SettingsOverride struct {
 	SubscriptionConfig *SubscriptionConfigOverride `json:"subscription_config,omitempty"`
+	// BrandingConfig is set only on billing entities, through their branding endpoints.
+	BrandingConfig *BrandingConfig `json:"branding_config,omitempty" swaggerignore:"true"`
 }
 
 // SubscriptionConfigOverride is the overridable subset of SubscriptionConfig.
@@ -337,80 +343,6 @@ type CustomAnalyticsRule struct {
 // Validate implements SettingConfig interface
 func (c CustomAnalyticsConfig) Validate() error {
 	return validator.ValidateRequest(c)
-}
-
-// CustomerPortalConfig is the top-level configuration for the customer self-service portal.
-// It controls branding, section layout, and per-tab behaviour.
-type CustomerPortalConfig struct {
-	// Version is a user-managed schema version string (e.g. "1.0")
-	Version string `json:"version,omitempty"`
-
-	// Theme holds the visual branding colours for the portal
-	Theme CustomerPortalTheme `json:"theme,omitempty"`
-
-	// Sections defines the ordered list of navigation sections shown in the portal
-	Sections []CustomerPortalSection `json:"sections,omitempty" validate:"omitempty,dive"`
-
-	AnalyticsConfig *CustomerPortalAnalyticsConfig `json:"analytics_config,omitempty"`
-}
-
-// Validate implements SettingConfig interface
-func (c CustomerPortalConfig) Validate() error {
-	return validator.ValidateRequest(c)
-}
-
-// CustomerPortalAnalyticsConfig holds analytics settings for the portal
-type CustomerPortalAnalyticsConfig struct {
-	UsageProperties *CustomerPortalUsageProperties `json:"usage_properties,omitempty"`
-}
-
-// CustomerPortalUsageProperties controls which event property keys portal users can group and filter by.
-// Off unless Enabled. When AllowedKeys is set, only those keys are visible; HiddenKeys are always hidden.
-type CustomerPortalUsageProperties struct {
-	Enabled     bool     `json:"enabled"`
-	AllowedKeys []string `json:"allowed_keys,omitempty"`
-	HiddenKeys  []string `json:"hidden_keys,omitempty"`
-}
-
-// CustomerPortalTheme holds brand colour tokens used by the portal UI
-type CustomerPortalTheme struct {
-	PrimaryColor   string `json:"primary_color,omitempty"`
-	SecondaryColor string `json:"secondary_color,omitempty"`
-	TertiaryColor  string `json:"tertiary_color,omitempty"`
-}
-
-// CustomerPortalSection represents a top-level navigation section in the portal
-type CustomerPortalSection struct {
-	ID      string              `json:"id" validate:"required"`
-	Label   string              `json:"label,omitempty"`
-	Enabled bool                `json:"enabled"`
-	Order   int                 `json:"order,omitempty"`
-	Tabs    []CustomerPortalTab `json:"tabs,omitempty" validate:"omitempty,dive"`
-}
-
-// CustomerPortalTab represents a single tab within a portal section
-type CustomerPortalTab struct {
-	ID          string                     `json:"id" validate:"required"`
-	Type        string                     `json:"type" validate:"required"`
-	Enabled     bool                       `json:"enabled"`
-	Order       int                        `json:"order,omitempty"`
-	UsageGraph  *CustomerPortalUsageGraph  `json:"usage_graph,omitempty"`
-	MetricCards *CustomerPortalMetricCards `json:"metric_cards,omitempty"`
-}
-
-// CustomerPortalUsageGraph holds configuration for usage_graph tab types
-type CustomerPortalUsageGraph struct {
-	DatePresets          []string `json:"date_presets,omitempty"`
-	DefaultPreset        string   `json:"default_preset,omitempty"`
-	AllowCustomDateRange bool     `json:"allow_custom_date_range"`
-	FeatureFilterMode    string   `json:"feature_filter_mode,omitempty"`
-}
-
-// CustomerPortalMetricCards holds configuration for metric_cards tab types
-type CustomerPortalMetricCards struct {
-	ShowCostMetrics   bool `json:"show_cost_metrics"`
-	ShowCustomMetrics bool `json:"show_custom_metrics"`
-	ShowRevenueMetric bool `json:"show_revenue_metric"`
 }
 
 // EventIngestionFilterConfig controls which external customer IDs are allowed through
@@ -763,66 +695,12 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 	// Already a map, no conversion needed
 	defaultPrepareProcessedEventsConfigMap := defaultPrepareProcessedEventsConfig
 
-	defaultCustomerPortalConfig := CustomerPortalConfig{
-		Version: "1.0",
-		Theme:   CustomerPortalTheme{},
-		Sections: []CustomerPortalSection{
-			{
-				ID: "usage", Label: "Usage", Enabled: true, Order: 1,
-				Tabs: []CustomerPortalTab{
-					{
-						ID: "1", Type: "metric_cards", Order: 1, Enabled: true,
-						MetricCards: &CustomerPortalMetricCards{
-							ShowCostMetrics:   false,
-							ShowCustomMetrics: true,
-							ShowRevenueMetric: true,
-						},
-					},
-					{
-						ID: "2", Type: "usage_graph", Order: 2, Enabled: true,
-						UsageGraph: &CustomerPortalUsageGraph{
-							DatePresets:          []string{"today", "last_7_days", "last_30_days", "current_month", "last_month"},
-							DefaultPreset:        "last_7_days",
-							FeatureFilterMode:    "inc",
-							AllowCustomDateRange: true,
-						},
-					},
-					{ID: "4", Type: "current_usage", Order: 3, Enabled: true},
-					{ID: "3", Type: "usage_breakdown", Order: 4, Enabled: true},
-				},
-			},
-			{
-				ID: "credits", Label: "Credits", Enabled: true, Order: 2,
-				Tabs: []CustomerPortalTab{
-					{ID: "6", Type: "wallet_balance", Order: 1, Enabled: true},
-					{ID: "7", Type: "wallet_transactions", Order: 2, Enabled: true},
-				},
-			},
-			{
-				ID: "invoices", Label: "Invoices", Enabled: true, Order: 3,
-				Tabs: []CustomerPortalTab{
-					{ID: "8", Type: "invoices", Order: 1, Enabled: true},
-				},
-			},
-			{
-				ID: "overview", Label: "Overview", Enabled: true, Order: 4,
-				Tabs: []CustomerPortalTab{
-					{ID: "9", Type: "wallet_balance", Order: 1, Enabled: true},
-					{ID: "10", Type: "subscriptions", Order: 2, Enabled: true},
-					{
-						ID: "11", Type: "usage_graph", Order: 3, Enabled: true,
-						UsageGraph: &CustomerPortalUsageGraph{
-							DatePresets:          []string{"last_7_days", "last_30_days"},
-							DefaultPreset:        "last_7_days",
-							FeatureFilterMode:    "all",
-							AllowCustomDateRange: true,
-						},
-					},
-				},
-			},
-		},
+	if portalSettingDefault == nil {
+		return nil, ierr.NewError("customer portal setting default is not registered").
+			WithHint("Import domain/settings so portal config defaults are wired").
+			Mark(ierr.ErrSystem)
 	}
-	defaultCustomerPortalConfigMap, err := utils.ToMap(defaultCustomerPortalConfig)
+	defaultCustomerPortalValue, err := portalSettingDefault()
 	if err != nil {
 		return nil, err
 	}
@@ -947,7 +825,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		},
 		SettingKeyCustomerPortalConfig: {
 			Key:          SettingKeyCustomerPortalConfig,
-			DefaultValue: defaultCustomerPortalConfigMap,
+			DefaultValue: defaultCustomerPortalValue,
 			Description:  "Configuration for the customer self-service portal (branding, allowed sections, permissions)",
 		},
 		SettingKeyEventIngestionFilter: {
@@ -1047,6 +925,16 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 			Key:          SettingKeyTransactionsConfig,
 			DefaultValue: map[string]interface{}{"enabled": false},
 			Description:  "Enable Transactions (payments and reconciliation)",
+		},
+		SettingKeyARRConfig: {
+			Key:          SettingKeyARRConfig,
+			DefaultValue: map[string]interface{}{"enabled": false},
+			Description:  "Enable ARR Waterfall analytics",
+		},
+		SettingKeyBrandingConfig: {
+			Key:          SettingKeyBrandingConfig,
+			DefaultValue: map[string]interface{}{},
+			Description:  "Logo and icon image keys of the environment; set only by the environment branding endpoints",
 		},
 	}, nil
 }
@@ -1153,11 +1041,12 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		return config.Validate()
 
 	case SettingKeyCustomerPortalConfig:
-		config, err := utils.ToStruct[CustomerPortalConfig](value)
-		if err != nil {
-			return err
+		if portalSettingValidate == nil {
+			return ierr.NewError("customer portal setting validator is not registered").
+				WithHint("Import domain/settings so portal config validation is wired").
+				Mark(ierr.ErrSystem)
 		}
-		return config.Validate()
+		return portalSettingValidate(value)
 
 	case SettingKeyEventIngestionFilter:
 		config, err := utils.ToStruct[EventIngestionFilterConfig](value)
@@ -1259,6 +1148,20 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 
 	case SettingKeyTransactionsConfig:
 		cfg, err := utils.ToStruct[TransactionsConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
+	case SettingKeyARRConfig:
+		cfg, err := utils.ToStruct[FeatureConfig](value)
+		if err != nil {
+			return err
+		}
+		return cfg.Validate()
+
+	case SettingKeyBrandingConfig:
+		cfg, err := utils.ToStruct[BrandingConfig](value)
 		if err != nil {
 			return err
 		}
@@ -1452,6 +1355,7 @@ const (
 	FeatureFlagDunning      FeatureFlag = "dunning"
 	FeatureFlagRevRec       FeatureFlag = "revrec"
 	FeatureFlagTransactions FeatureFlag = "transactions"
+	FeatureFlagARR          FeatureFlag = "arr"
 )
 
 func AllFeatureFlags() []FeatureFlag {
@@ -1459,6 +1363,7 @@ func AllFeatureFlags() []FeatureFlag {
 		FeatureFlagDunning,
 		FeatureFlagRevRec,
 		FeatureFlagTransactions,
+		FeatureFlagARR,
 	}
 }
 
@@ -1466,6 +1371,7 @@ var featureFlagSettings = map[FeatureFlag]SettingKey{
 	FeatureFlagDunning:      SettingKeyCollectionsConfig,
 	FeatureFlagRevRec:       SettingKeyRevenueRecognitionConfig,
 	FeatureFlagTransactions: SettingKeyTransactionsConfig,
+	FeatureFlagARR:          SettingKeyARRConfig,
 }
 
 func (f FeatureFlag) SettingKey() SettingKey {
@@ -1483,6 +1389,10 @@ func FeatureFlagForSetting(key SettingKey) (FeatureFlag, bool) {
 
 type FeatureConfig struct {
 	Enabled bool `json:"enabled" mapstructure:"enabled"`
+}
+
+func (c FeatureConfig) Validate() error {
+	return nil
 }
 
 func (f FeatureFlag) Validate() error {
@@ -1548,4 +1458,44 @@ func (c EmailNotificationConfig) Validate() error {
 // AutoSends reports whether finalizing a document of this type emails the customer.
 func (c EmailNotificationConfig) AutoSends(entity SystemEntityType) bool {
 	return c.Enabled && c.AutoSend.Enabled && lo.Contains(c.AutoSend.Entities, entity)
+}
+
+// BrandingConfig holds the environment's branding image keys; nil means not uploaded.
+type BrandingConfig struct {
+	LogoKey *string `json:"logo_key,omitempty"`
+	IconKey *string `json:"icon_key,omitempty"`
+}
+
+func (c BrandingConfig) Validate() error {
+	return nil
+}
+
+// SetKey sets the image key of one asset; nil clears it.
+func (c *BrandingConfig) SetKey(asset BrandingAsset, key *string) {
+	if asset == BrandingAssetLogo {
+		c.LogoKey = key
+		return
+	}
+	c.IconKey = key
+}
+
+// BrandingAsset names one of the two branding images an environment or billing entity can carry.
+type BrandingAsset string
+
+const (
+	BrandingAssetLogo BrandingAsset = "logo"
+	BrandingAssetIcon BrandingAsset = "icon"
+)
+
+// Validate requires the asset to be logo or icon.
+func (a BrandingAsset) Validate() error {
+	if a == "" {
+		return ierr.NewError("asset is required").
+			WithHint("Asset must be logo or icon").
+			Mark(ierr.ErrValidation)
+	}
+	return validateEnum("asset", a, []BrandingAsset{
+		BrandingAssetLogo,
+		BrandingAssetIcon,
+	})
 }

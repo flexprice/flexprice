@@ -169,7 +169,7 @@ func MoyasarBackfillCardSetup() error {
 	subscriptionRepo := entRepo.NewSubscriptionRepository(client, appLogger, redisCache)
 	planRepo := entRepo.NewPlanRepository(client, appLogger, cacheClient)
 	invoiceRepo := entRepo.NewInvoiceRepository(client, appLogger)
-	paymentRepo := entRepo.NewPaymentRepository(client, appLogger, redisCache)
+	paymentRepo := entRepo.NewPaymentRepository(client, appLogger)
 	paymentMethodRepo := entRepo.NewPaymentMethodRepository(client, appLogger, redisCache)
 	priceRepo := entRepo.NewPriceRepository(client, appLogger, redisCache)
 	meterRepo := entRepo.NewMeterRepository(client, appLogger, cacheClient)

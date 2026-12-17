@@ -97,9 +97,4 @@ type MarketplaceSubscriptionFinalUsageFlushWorkflowResult struct {
 	RecordsSucceeded int `json:"records_succeeded"`
 	RecordsFailed    int `json:"records_failed"`
 	RecordsSkipped   int `json:"records_skipped"`
-
-	// How many marketplace mappings this run archived. Zero unless every record above synced and every
-	// mapped connection resolved: the mappings stay published on any failure so the reporting cron can
-	// still find the outstanding records.
-	MappingsDelinked int `json:"mappings_delinked"`
 }

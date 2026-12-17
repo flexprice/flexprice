@@ -148,3 +148,49 @@ func TestDetails_NilEmailConfigHasNoRecipients(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, got.EmailRecipients)
 }
+
+func TestGetScheduledTaskDetails_Destinations(t *testing.T) {
+	list := []types.ExportDestination{{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b"}}, {ConnectionID: "c2", ExportStorage: types.ExportStorage{Bucket: "b"}}}
+	tests := []struct {
+		name         string
+		row          *scheduledtask.ScheduledTask
+		wantDests    int
+		wantOrphaned bool
+	}{
+		{"legacy row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "c1", Interval: types.ScheduledTaskIntervalManual, JobConfig: &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "us-east-1"}}}, 1, false},
+		{"list row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "c1", Destinations: list, Interval: types.ScheduledTaskIntervalManual}, 2, false},
+		{"flexprice hosted", &scheduledtask.ScheduledTask{ID: "st1", Interval: types.ScheduledTaskIntervalManual}, 0, false},
+		{"orphaned row", &scheduledtask.ScheduledTask{ID: "st1", ConnectionID: "gone", Destinations: []types.ExportDestination{}, Interval: types.ScheduledTaskIntervalManual}, 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := newDetailsActivity(t, tt.row)
+			got, err := a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{ScheduledTaskID: "st1"})
+			require.NoError(t, err)
+			require.Len(t, got.Destinations, tt.wantDests)
+			require.Equal(t, tt.wantOrphaned, got.Orphaned)
+		})
+	}
+}
+
+func TestDetails_MultiDestinationIgnoresInvalidMirror(t *testing.T) {
+	row := &scheduledtask.ScheduledTask{
+		ID:           "st1",
+		ConnectionID: "c1",
+		Interval:     types.ScheduledTaskIntervalManual,
+		JobConfig:    &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b1", Region: "us-east-1", EndpointURL: "http://bad"}},
+		Destinations: []types.ExportDestination{
+			{ConnectionID: "c1", ExportStorage: types.ExportStorage{Bucket: "b1", Region: "us-east-1"}},
+			{ConnectionID: "c2", ExportStorage: types.ExportStorage{Bucket: "b2", Region: "us-east-1"}},
+		},
+	}
+	a := newDetailsActivity(t, row)
+
+	got, err := a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{ScheduledTaskID: "st1"})
+	require.NoError(t, err)
+	require.Len(t, got.Destinations, 2)
+
+	row.Destinations = row.Destinations[:1]
+	_, err = a.GetScheduledTaskDetails(context.Background(), GetScheduledTaskDetailsInput{ScheduledTaskID: "st1"})
+	require.Error(t, err)
+}

@@ -4,9 +4,11 @@ package banktransaction
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lib/pq"
@@ -17,6 +19,7 @@ import (
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/flexprice/flexprice/internal/config"
 	bankline "github.com/flexprice/flexprice/internal/domain/banktransaction"
+	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -33,12 +36,15 @@ type pgFixture struct {
 	ctx    context.Context
 	params service.ServiceParams
 	svc    BankTransactionService
+	// run makes ids unique across processes sharing the database; ids are global, not per tenant.
+	run string
 }
 
 func newPGFixture(t *testing.T) *pgFixture {
 	t.Helper()
 	cfg, err := config.NewConfig()
 	require.NoError(t, err)
+	cfg.FeatureConfigs = config.FeatureConfigs{types.FeatureFlagTransactions: {Enabled: true}}
 	log, err := logger.NewLogger(cfg)
 	require.NoError(t, err)
 	clients, err := postgres.NewEntClients(cfg, log)
@@ -61,7 +67,7 @@ func newPGFixture(t *testing.T) *pgFixture {
 	params := service.ServiceParams{
 		Logger: log, Config: cfg, DB: client,
 		CustomerRepo: entrepo.NewCustomerRepository(client, log, redis), InvoiceRepo: entrepo.NewInvoiceRepository(client, log),
-		PaymentRepo: entrepo.NewPaymentRepository(client, log, redis), BankTransactionRepo: entrepo.NewBankTransactionRepository(client, log),
+		PaymentRepo: entrepo.NewPaymentRepository(client, log), BankTransactionRepo: entrepo.NewBankTransactionRepository(client, log),
 		AliasRepo: entrepo.NewAliasRepository(client, log), SubRepo: entrepo.NewSubscriptionRepository(client, log, redis),
 		PlanRepo: entrepo.NewPlanRepository(client, log, mem), PriceRepo: entrepo.NewPriceRepository(client, log, redis),
 		MeterRepo: entrepo.NewMeterRepository(client, log, mem), EntitlementRepo: entrepo.NewEntitlementRepository(client, log, mem, redis),
@@ -74,7 +80,7 @@ func newPGFixture(t *testing.T) *pgFixture {
 		EventPublisher:               testutil.NewInMemoryEventPublisher(testutil.NewInMemoryEventStore()),
 		WebhookPublisher:             testutil.NewInMemoryWebhookPublisher(),
 	}
-	return &pgFixture{ctx: ctx, params: params, svc: NewBankTransactionService(params, nil, nil)}
+	return &pgFixture{ctx: ctx, params: params, svc: NewBankTransactionService(params, nil, nil), run: run}
 }
 
 func (f *pgFixture) line(t *testing.T, id string, amount int64) *bankline.BankTransaction {
@@ -104,7 +110,7 @@ func TestConfirmPG_LocksTheInvoice(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, errs[i] = f.svc.Confirm(f.ctx, l.ID, "cust_acme", []types.BankTransactionSplitLine{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(80)}})
+			_, errs[i] = f.svc.Confirm(f.ctx, l.ID, "cust_acme", []bankline.Line{{InvoiceID: "inv_a", Amount: decimal.NewFromInt(80)}})
 		}()
 	}
 	wg.Wait()
@@ -155,4 +161,131 @@ func TestImportStatementPG_AlreadyImportedAcrossBatches(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, rows, again.Counts[types.StatementRowStatusAlreadyImported])
 	require.Equal(t, 10, again.Counts[types.StatementRowStatusNew])
+}
+
+// A search finds every line paying an invoice whose number matches, however many invoices match.
+func TestListPG_SearchFindsEveryMatchingInvoice(t *testing.T) {
+	f := newPGFixture(t)
+	base := types.GetDefaultBaseModel(f.ctx)
+	customerID := "cust_bulk_" + f.run
+	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{ID: customerID, Name: "Bulk", ExternalID: "bulk",
+		TaxTreatment: types.TaxTreatmentTaxable, BaseModel: base}))
+	const matching = 101
+	for i := range matching {
+		id := fmt.Sprintf("inv_bulk_%s_%03d", f.run, i)
+		require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{ID: id, CustomerID: customerID, Currency: "usd",
+			InvoiceNumber: lo.ToPtr(fmt.Sprintf("BULK-%03d", i)), IdempotencyKey: lo.ToPtr(id), InvoiceType: types.InvoiceTypeOneOff,
+			InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+			AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
+		l := &bankline.BankTransaction{ID: fmt.Sprintf("btxn_bulk_%s_%03d", f.run, i), IdempotencyKey: fmt.Sprintf("key_bulk_%03d", i),
+			FileSHA256: "sha", FileName: "a.csv", Amount: decimal.NewFromInt(100), Currency: "usd",
+			Source: types.BankTransactionSourceStatementUpload, ReconciliationStatus: types.BankTransactionStatusConfirmed,
+			Split:     bankline.NewSplit([]bankline.Line{{InvoiceID: id, Amount: decimal.NewFromInt(100)}}, decimal.Zero),
+			BaseModel: base}
+		require.NoError(t, f.params.BankTransactionRepo.CreateBulk(f.ctx, []*bankline.BankTransaction{l}))
+	}
+
+	lines, total, err := f.svc.List(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: "bulk-"})
+	require.NoError(t, err)
+	require.Equal(t, matching, total)
+	require.Len(t, lines, matching)
+	summary, err := f.svc.Summary(f.ctx, &types.BankTransactionFilter{QueryFilter: types.NewNoLimitQueryFilter(), Q: "bulk-"})
+	require.NoError(t, err)
+	require.Equal(t, matching, summary.Counts[types.PaymentViewAll])
+}
+
+// Confirming a line with ids as long as real ones records its payment on Postgres: the payment's idempotency key fits
+// its column.
+func TestConfirmPG_RealLengthIDs(t *testing.T) {
+	f := newPGFixture(t)
+	base := types.GetDefaultBaseModel(f.ctx)
+	customerID, invoiceID := types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER), types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE)
+	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{ID: customerID, Name: "Acme", ExternalID: "acme",
+		TaxTreatment: types.TaxTreatmentTaxable, BaseModel: base}))
+	require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{ID: invoiceID, CustomerID: customerID, Currency: "usd",
+		InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+		AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
+	line := f.line(t, types.GenerateUUIDWithPrefix(types.UUID_PREFIX_BANK_TRANSACTION), 100)
+
+	got, err := f.svc.Confirm(f.ctx, line.ID, customerID, []bankline.Line{{InvoiceID: invoiceID, Amount: decimal.NewFromInt(100)}})
+	require.NoError(t, err)
+	require.Equal(t, types.BankTransactionStatusConfirmed, got.ReconciliationStatus)
+	inv, err := f.params.InvoiceRepo.Get(f.ctx, invoiceID)
+	require.NoError(t, err)
+	require.True(t, inv.AmountRemaining.IsZero(), inv.AmountRemaining.String())
+}
+
+// markPaidLookups counts the connection lookups that start a provider mark-paid dispatch.
+type markPaidLookups struct {
+	connection.Repository
+	calls atomic.Int32
+}
+
+func (r *markPaidLookups) ListPublishedInScope(ctx context.Context) ([]*connection.Connection, error) {
+	r.calls.Add(1)
+	return r.Repository.ListPublishedInScope(ctx)
+}
+
+// failingLineUpdate fails the confirm's last write, after the invoice is paid.
+type failingLineUpdate struct {
+	bankline.Repository
+}
+
+func (failingLineUpdate) Update(context.Context, *bankline.BankTransaction) error {
+	return ierr.NewError("bank line update failed").Mark(ierr.ErrDatabase)
+}
+
+// A confirm that rolls back after paying an invoice never told the providers it was paid: mark-paid is dispatched
+// only once the confirm commits.
+func TestConfirmPG_MarkPaidWaitsForCommit(t *testing.T) {
+	f := newPGFixture(t)
+	base := types.GetDefaultBaseModel(f.ctx)
+	customerID, invoiceID := "cust_markpaid_"+f.run, "inv_markpaid_"+f.run
+	require.NoError(t, f.params.CustomerRepo.Create(f.ctx, &customer.Customer{ID: customerID, Name: "Acme", ExternalID: "acme",
+		TaxTreatment: types.TaxTreatmentTaxable, BaseModel: base}))
+	require.NoError(t, f.params.InvoiceRepo.Create(f.ctx, &invoice.Invoice{ID: invoiceID, CustomerID: customerID, Currency: "usd",
+		InvoiceType: types.InvoiceTypeOneOff, InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+		AmountDue: decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100), BaseModel: base}))
+	line := f.line(t, "btxn_markpaid_"+f.run, 100)
+	pay := []bankline.Line{{InvoiceID: invoiceID, Amount: decimal.NewFromInt(100)}}
+
+	lookups := &markPaidLookups{Repository: f.params.ConnectionRepo}
+	params := f.params
+	params.ConnectionRepo = lookups
+	params.BankTransactionRepo = failingLineUpdate{Repository: f.params.BankTransactionRepo}
+	_, err := NewBankTransactionService(params, nil, nil).Confirm(f.ctx, line.ID, customerID, pay)
+	require.Error(t, err)
+	require.Zero(t, lookups.calls.Load(), "a rolled-back confirm dispatched mark-paid")
+	inv, err := f.params.InvoiceRepo.Get(f.ctx, invoiceID)
+	require.NoError(t, err)
+	require.Equal(t, types.PaymentStatusPending, inv.PaymentStatus)
+
+	params.BankTransactionRepo = f.params.BankTransactionRepo
+	_, err = NewBankTransactionService(params, nil, nil).Confirm(f.ctx, line.ID, customerID, pay)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), lookups.calls.Load(), "a committed confirm dispatches mark-paid once")
+}
+
+// A retry whose run cannot start restores its lines even when the request was cancelled at that moment, so none is
+// left reset with no run.
+func TestRetryMatchingPG_RestoresAfterCancel(t *testing.T) {
+	f := newPGFixture(t)
+	imp, err := f.svc.ImportStatement(f.ctx, &bankline.StatementImportRequest{
+		FileName: "a.csv", Data: []byte("Date,Description,Credit\n15/11/2026,ACH CREDIT HOOLI,100.00\n16/11/2026,WIRE NIMBUS,50.00\n"), Currency: "usd",
+	})
+	require.NoError(t, err)
+	require.Len(t, imp.LineIDs, 2)
+	require.NoError(t, f.svc.MarkSuggestionFailed(f.ctx, imp.FileSHA256))
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	startErr, onStartErr = errors.New("temporal unavailable"), cancel
+	t.Cleanup(func() { startErr, onStartErr = nil, nil })
+
+	_, err = f.svc.RetryMatching(ctx, imp.FileSHA256, false)
+	require.True(t, ierr.IsServiceUnavailable(err), "%v", err)
+	for _, id := range imp.LineIDs {
+		line, err := f.params.BankTransactionRepo.Get(f.ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, types.MatchClassificationSuggestionFailed, line.Classification, id)
+	}
 }

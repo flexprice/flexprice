@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -273,4 +274,47 @@ func (s *BillingEntityServiceSuite) TestScopeToPayment() {
 	scoped, err := s.service.ScopeToPayment(ctx, &payment.Payment{ID: "pay_eu", ConnectionID: lo.ToPtr("conn_rzp_eu")})
 	s.Require().NoError(err)
 	s.Equal("be_eu", types.GetBillingEntityID(scoped))
+}
+
+func (s *BillingEntityServiceSuite) TestSaveBrandingKeyMergesSettings() {
+	logo, icon := lo.ToPtr("t/logo.png"), lo.ToPtr("t/icon.png")
+	grace := &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(3)}
+	branding := func(logoKey, iconKey *string) *types.BrandingConfig {
+		return &types.BrandingConfig{LogoKey: logoKey, IconKey: iconKey}
+	}
+
+	tests := []struct {
+		name  string
+		start *types.SettingsOverride
+		asset types.BrandingAsset
+		key   *string
+		want  *types.SettingsOverride
+	}{
+		{name: "set logo on an entity without settings", asset: types.BrandingAssetLogo, key: logo,
+			want: &types.SettingsOverride{BrandingConfig: branding(logo, nil)}},
+		{name: "set icon keeps the logo", start: &types.SettingsOverride{BrandingConfig: branding(logo, nil)}, asset: types.BrandingAssetIcon, key: icon,
+			want: &types.SettingsOverride{BrandingConfig: branding(logo, icon)}},
+		{name: "remove logo keeps the icon", start: &types.SettingsOverride{BrandingConfig: branding(logo, icon)}, asset: types.BrandingAssetLogo,
+			want: &types.SettingsOverride{BrandingConfig: branding(nil, icon)}},
+		{name: "remove the last asset clears settings", start: &types.SettingsOverride{BrandingConfig: branding(nil, icon)}, asset: types.BrandingAssetIcon,
+			want: nil},
+		{name: "set logo keeps the subscription config", start: &types.SettingsOverride{SubscriptionConfig: grace}, asset: types.BrandingAssetLogo, key: logo,
+			want: &types.SettingsOverride{SubscriptionConfig: grace, BrandingConfig: branding(logo, nil)}},
+		{name: "remove the last asset keeps the subscription config", start: &types.SettingsOverride{SubscriptionConfig: grace, BrandingConfig: branding(logo, nil)}, asset: types.BrandingAssetLogo,
+			want: &types.SettingsOverride{SubscriptionConfig: grace}},
+	}
+	for i, tt := range tests {
+		s.Run(tt.name, func() {
+			ctx := s.GetContext()
+			entity := s.addEntity(fmt.Sprintf("be_branding_%d", i), types.GetEnvironmentID(ctx), fmt.Sprintf("BR%d", i), false)
+			s.Require().NoError(s.GetStores().BillingEntityRepo.UpdateSettings(ctx, entity.ID, tt.start))
+
+			_, err := s.service.(*billingEntityService).saveBrandingKey(ctx, entity, tt.asset, tt.key)
+			s.Require().NoError(err)
+
+			stored, err := s.GetStores().BillingEntityRepo.Get(ctx, entity.ID)
+			s.Require().NoError(err)
+			s.Equal(tt.want, stored.Settings)
+		})
+	}
 }

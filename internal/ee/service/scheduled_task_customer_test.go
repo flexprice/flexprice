@@ -455,7 +455,7 @@ func TestCreate_CustomersIntervalAllowlist(t *testing.T) {
 			req := customersReq()
 			req.Interval = interval
 			req.ConnectionID = "conn_1"
-			req.JobConfig = &types.S3JobConfig{Bucket: "b", Region: "us-east-1"}
+			req.JobConfig = &types.S3JobConfig{ExportStorage: types.ExportStorage{Bucket: "b", Region: "us-east-1"}}
 			_, err := s.CreateScheduledTask(customerCtx(), req)
 			require.True(t, ierr.IsValidation(err), "got %v", err)
 			require.Contains(t, errText(err), "Customer list exports run daily, weekly, monthly or manually.")

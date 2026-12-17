@@ -2,6 +2,7 @@ package subscription
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/entitlementgrant"
+	"github.com/flexprice/flexprice/internal/domain/entityintegrationmapping"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -18,6 +20,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/ee/service"
+	"github.com/flexprice/flexprice/internal/temporal/models"
 	subscriptionModels "github.com/flexprice/flexprice/internal/temporal/models/subscription"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -94,54 +97,55 @@ func (s *BillingActivitiesSuite) setupTestData() {
 // mirroring the setupService() pattern used by internal/ee/service's test suites.
 func (s *BillingActivitiesSuite) newServiceParams() service.ServiceParams {
 	return service.ServiceParams{
-		Logger:                     s.GetLogger(),
-		Config:                     s.GetConfig(),
-		DB:                         s.GetDB(),
-		TaxAssociationRepo:         s.GetStores().TaxAssociationRepo,
-		TaxRateRepo:                s.GetStores().TaxRateRepo,
-		SubRepo:                    s.GetStores().SubscriptionRepo,
-		SubscriptionLineItemRepo:   s.GetStores().SubscriptionLineItemRepo,
-		SubscriptionPhaseRepo:      s.GetStores().SubscriptionPhaseRepo,
-		SubScheduleRepo:            s.GetStores().SubscriptionScheduleRepo,
-		PlanRepo:                   s.GetStores().PlanRepo,
-		PriceRepo:                  s.GetStores().PriceRepo,
-		PriceUnitRepo:              s.GetStores().PriceUnitRepo,
-		EventRepo:                  s.GetStores().EventRepo,
-		MeterRepo:                  s.GetStores().MeterRepo,
-		CustomerRepo:               s.GetStores().CustomerRepo,
-		InvoiceRepo:                s.GetStores().InvoiceRepo,
-		InvoiceLineItemRepo:        s.GetStores().InvoiceLineItemRepo,
-		EntitlementRepo:            s.GetStores().EntitlementRepo,
-		EntitlementGrantRepo:       s.GetStores().EntitlementGrantRepo,
-		MeterUsageCheckpointRepo:   s.GetStores().MeterUsageCheckpointRepo,
-		AlertRepo:                  s.GetStores().AlertRepo,
-		EnvironmentRepo:            s.GetStores().EnvironmentRepo,
-		FeatureRepo:                s.GetStores().FeatureRepo,
-		TenantRepo:                 s.GetStores().TenantRepo,
-		UserRepo:                   s.GetStores().UserRepo,
-		AuthRepo:                   s.GetStores().AuthRepo,
-		WalletRepo:                 s.GetStores().WalletRepo,
-		PaymentRepo:                s.GetStores().PaymentRepo,
-		CreditGrantRepo:            s.GetStores().CreditGrantRepo,
-		CreditGrantApplicationRepo: s.GetStores().CreditGrantApplicationRepo,
-		CouponRepo:                 s.GetStores().CouponRepo,
-		CouponAssociationRepo:      s.GetStores().CouponAssociationRepo,
-		CouponApplicationRepo:      s.GetStores().CouponApplicationRepo,
-		AddonRepo:                  s.GetStores().AddonRepo,
-		AddonAssociationRepo:       s.GetStores().AddonAssociationRepo,
-		ConnectionRepo:             s.GetStores().ConnectionRepo,
-		SettingsRepo:               s.GetStores().SettingsRepo,
-		AlertLogsRepo:              s.GetStores().AlertLogsRepo,
-		EventPublisher:             s.GetPublisher(),
-		WebhookPublisher:           s.GetWebhookPublisher(),
-		ProrationCalculator:        s.GetCalculator(),
-		MeterUsageRepo:             s.GetStores().MeterUsageRepo,
-		IntegrationFactory:         s.GetIntegrationFactory(),
-		PlanPriceSyncRepo:          s.GetStores().PlanPriceSyncRepo,
-		AddonPriceSyncRepo:         s.GetStores().AddonPriceSyncRepo,
-		CommitmentRepo:             s.GetStores().CommitmentRepo,
-		BillingTermRepo:            s.GetStores().BillingTermRepo,
-		BillingInstalmentRepo:      s.GetStores().BillingInstalmentRepo,
+		Logger:                       s.GetLogger(),
+		Config:                       s.GetConfig(),
+		DB:                           s.GetDB(),
+		TaxAssociationRepo:           s.GetStores().TaxAssociationRepo,
+		TaxRateRepo:                  s.GetStores().TaxRateRepo,
+		SubRepo:                      s.GetStores().SubscriptionRepo,
+		SubscriptionLineItemRepo:     s.GetStores().SubscriptionLineItemRepo,
+		SubscriptionPhaseRepo:        s.GetStores().SubscriptionPhaseRepo,
+		SubScheduleRepo:              s.GetStores().SubscriptionScheduleRepo,
+		PlanRepo:                     s.GetStores().PlanRepo,
+		PriceRepo:                    s.GetStores().PriceRepo,
+		PriceUnitRepo:                s.GetStores().PriceUnitRepo,
+		EventRepo:                    s.GetStores().EventRepo,
+		MeterRepo:                    s.GetStores().MeterRepo,
+		CustomerRepo:                 s.GetStores().CustomerRepo,
+		InvoiceRepo:                  s.GetStores().InvoiceRepo,
+		InvoiceLineItemRepo:          s.GetStores().InvoiceLineItemRepo,
+		EntitlementRepo:              s.GetStores().EntitlementRepo,
+		EntitlementGrantRepo:         s.GetStores().EntitlementGrantRepo,
+		MeterUsageCheckpointRepo:     s.GetStores().MeterUsageCheckpointRepo,
+		AlertRepo:                    s.GetStores().AlertRepo,
+		EnvironmentRepo:              s.GetStores().EnvironmentRepo,
+		FeatureRepo:                  s.GetStores().FeatureRepo,
+		TenantRepo:                   s.GetStores().TenantRepo,
+		UserRepo:                     s.GetStores().UserRepo,
+		AuthRepo:                     s.GetStores().AuthRepo,
+		WalletRepo:                   s.GetStores().WalletRepo,
+		PaymentRepo:                  s.GetStores().PaymentRepo,
+		CreditGrantRepo:              s.GetStores().CreditGrantRepo,
+		CreditGrantApplicationRepo:   s.GetStores().CreditGrantApplicationRepo,
+		CouponRepo:                   s.GetStores().CouponRepo,
+		CouponAssociationRepo:        s.GetStores().CouponAssociationRepo,
+		CouponApplicationRepo:        s.GetStores().CouponApplicationRepo,
+		AddonRepo:                    s.GetStores().AddonRepo,
+		AddonAssociationRepo:         s.GetStores().AddonAssociationRepo,
+		ConnectionRepo:               s.GetStores().ConnectionRepo,
+		EntityIntegrationMappingRepo: s.GetStores().EntityIntegrationMappingRepo,
+		SettingsRepo:                 s.GetStores().SettingsRepo,
+		AlertLogsRepo:                s.GetStores().AlertLogsRepo,
+		EventPublisher:               s.GetPublisher(),
+		WebhookPublisher:             s.GetWebhookPublisher(),
+		ProrationCalculator:          s.GetCalculator(),
+		MeterUsageRepo:               s.GetStores().MeterUsageRepo,
+		IntegrationFactory:           s.GetIntegrationFactory(),
+		PlanPriceSyncRepo:            s.GetStores().PlanPriceSyncRepo,
+		AddonPriceSyncRepo:           s.GetStores().AddonPriceSyncRepo,
+		CommitmentRepo:               s.GetStores().CommitmentRepo,
+		BillingTermRepo:              s.GetStores().BillingTermRepo,
+		BillingInstalmentRepo:        s.GetStores().BillingInstalmentRepo,
 	}
 }
 
@@ -510,6 +514,54 @@ func (s *BillingActivitiesSuite) TestDeclinedRenewalDoesNotInterruptScheduledPla
 
 }
 
+func (s *BillingActivitiesSuite) TestUpdateCurrentPeriodActivity_GroupedMarkupCatchUpAndRetry() {
+	ctx := types.SetEnvironmentID(s.GetContext(), "env_markup_rollover")
+	boundary := s.testData.now.AddDate(0, -2, 0)
+	parent := &subscription.Subscription{
+		ID: "sub_markup_parent", CustomerID: s.testData.customer.ID, PlanID: s.testData.plan.ID,
+		SubscriptionStatus: types.SubscriptionStatusActive, SubscriptionType: types.SubscriptionTypeParent,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx),
+		CurrentPeriodStart: boundary.AddDate(0, -1, 0), CurrentPeriodEnd: boundary,
+	}
+	child := *parent
+	child.ID, child.SubscriptionType, child.ParentSubscriptionID = "sub_markup_child", types.SubscriptionTypeGroupedInvoicing, &parent.ID
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, parent))
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &child))
+
+	scheduleMarkup := func(at time.Time, percent int64) string {
+		schedule := subscription.NewPendingScheduleBuilder(ctx, &child, types.SubscriptionScheduleChangeTypeMarkupChange, at).Build()
+		config, err := json.Marshal(dto.SubModifyMarkupParams{
+			Action: dto.SubModifyMarkupActionSet, MarkupPercent: lo.ToPtr(decimal.NewFromInt(percent)), ChangeAt: lo.ToPtr(types.ScheduleTypePeriodEnd),
+		})
+		s.Require().NoError(err)
+		schedule.Configuration = config
+		s.Require().NoError(s.GetStores().SubscriptionScheduleRepo.Create(ctx, schedule))
+		return schedule.ID
+	}
+	dueID := scheduleMarkup(boundary, 15)
+	input := subscriptionModels.UpdateSubscriptionPeriodActivityInput{
+		SubscriptionID: parent.ID, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx), UserID: types.GetUserID(ctx),
+		PeriodStart: boundary.AddDate(0, 1, 0), PeriodEnd: boundary.AddDate(0, 2, 0),
+	}
+	_, err := s.activities.UpdateCurrentPeriodActivity(ctx, input)
+	s.Require().NoError(err)
+	nextID := scheduleMarkup(input.PeriodEnd, 25)
+	_, err = s.activities.UpdateCurrentPeriodActivity(ctx, input)
+	s.Require().NoError(err)
+	for id, want := range map[string]types.ScheduleStatus{dueID: types.ScheduleStatusExecuted, nextID: types.ScheduleStatusPending} {
+		got, err := s.GetStores().SubscriptionScheduleRepo.Get(ctx, id)
+		s.Require().NoError(err)
+		s.Equal(want, got.Status)
+	}
+	updated, err := s.GetStores().SubscriptionRepo.Get(ctx, child.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(updated.MarkupPercent)
+	s.Equal("15", updated.MarkupPercent.String())
+	updated, err = s.GetStores().SubscriptionRepo.Get(ctx, parent.ID)
+	s.Require().NoError(err)
+	s.Nil(updated.MarkupPercent)
+}
+
 // pausedSubscription stores a subscription paused since its current period started, with its pause row.
 func (s *BillingActivitiesSuite) pausedSubscription(ctx context.Context, id string, periodStart, periodEnd time.Time) (*subscription.Subscription, *subscription.SubscriptionPause) {
 	pause := &subscription.SubscriptionPause{
@@ -725,6 +777,146 @@ func (s *BillingActivitiesSuite) TestCheckCancellationActivity_CancelsOnlyAfterE
 			s.Equal(types.SubscriptionStatusActive, stored.SubscriptionStatus, tt.name)
 			s.Nil(stored.CancelledAt, tt.name)
 		}
+	}
+}
+
+// A scheduled cancellation ends a marketplace subscription just as an immediate one does, so it must
+// start the flush that reports the last usage window, ending at the instant the subscription ended.
+func (s *BillingActivitiesSuite) TestCheckCancellationActivity_StartsMarketplaceFlush() {
+	tests := []struct {
+		name              string
+		cancelAtPeriodEnd bool
+		linkedToProvider  string
+		mappingStatus     types.Status
+		wantFlush         bool
+	}{
+		{name: "scheduled_cancel_on_marketplace", cancelAtPeriodEnd: true, linkedToProvider: string(types.SecretProviderGCPMarketplace), mappingStatus: types.StatusPublished, wantFlush: true},
+		{name: "end_date_on_marketplace", cancelAtPeriodEnd: false, linkedToProvider: string(types.SecretProviderAWSMarketplace), mappingStatus: types.StatusPublished, wantFlush: true},
+		{name: "scheduled_cancel_without_marketplace", cancelAtPeriodEnd: true, linkedToProvider: string(types.SecretProviderStripe), mappingStatus: types.StatusPublished, wantFlush: false},
+		{name: "scheduled_cancel_with_archived_marketplace_mapping", cancelAtPeriodEnd: true, linkedToProvider: string(types.SecretProviderGCPMarketplace), mappingStatus: types.StatusArchived, wantFlush: false},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			useStartErr(s.T(), nil)
+			ctx := types.SetEnvironmentID(s.GetContext(), "env_marketplace_flush_"+tt.name)
+			endedAt := s.testData.now.Add(-time.Minute).Truncate(time.Second)
+			periodStart := endedAt.Add(-30 * 24 * time.Hour)
+			sub := &subscription.Subscription{
+				ID:                 "sub_marketplace_flush_" + tt.name,
+				CustomerID:         s.testData.customer.ID,
+				PlanID:             s.testData.plan.ID,
+				SubscriptionStatus: types.SubscriptionStatusActive,
+				Currency:           "usd",
+				BillingAnchor:      periodStart,
+				BillingCycle:       types.BillingCycleAnniversary,
+				StartDate:          periodStart,
+				EndDate:            lo.ToPtr(endedAt),
+				CurrentPeriodStart: periodStart,
+				CurrentPeriodEnd:   endedAt,
+				BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+				BillingPeriodCount: 1,
+				BaseModel:          types.GetDefaultBaseModel(ctx),
+				EnvironmentID:      types.GetEnvironmentID(ctx),
+			}
+			if tt.cancelAtPeriodEnd {
+				sub.CancelAtPeriodEnd = true
+				sub.CancelAt = lo.ToPtr(endedAt)
+			}
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, sub))
+			mappingBaseModel := types.GetDefaultBaseModel(ctx)
+			mappingBaseModel.Status = tt.mappingStatus
+			s.Require().NoError(s.GetStores().EntityIntegrationMappingRepo.Create(ctx, &entityintegrationmapping.EntityIntegrationMapping{
+				ID:               "map_marketplace_flush_" + tt.name,
+				EntityID:         sub.ID,
+				EntityType:       types.IntegrationEntityTypeSubscription,
+				ProviderType:     tt.linkedToProvider,
+				ProviderEntityID: "agreement_" + tt.name,
+				EnvironmentID:    types.GetEnvironmentID(ctx),
+				BaseModel:        mappingBaseModel,
+			}))
+
+			output, err := s.activities.CheckCancellationActivity(ctx, subscriptionModels.CheckSubscriptionCancellationActivityInput{
+				SubscriptionID: sub.ID,
+				TenantID:       types.GetTenantID(ctx),
+				EnvironmentID:  types.GetEnvironmentID(ctx),
+				UserID:         types.GetUserID(ctx),
+				Period:         dto.Period{Start: periodStart, End: endedAt},
+			})
+			s.Require().NoError(err)
+			s.Require().True(output.IsCancelled)
+
+			if !tt.wantFlush {
+				s.Empty(startedWorkflowArgs)
+				return
+			}
+			s.Require().Len(startedWorkflowArgs, 1)
+			flushInput, ok := startedWorkflowArgs[0].(models.MarketplaceSubscriptionFinalUsageFlushWorkflowInput)
+			s.Require().True(ok, "the started workflow must be the marketplace flush")
+			s.Equal(sub.ID, flushInput.SubscriptionID)
+			s.True(endedAt.Equal(flushInput.CancelAt), "the flush window ends when the subscription ended")
+		})
+	}
+}
+
+func (s *BillingActivitiesSuite) TestStartMarketplaceFlushOnCancellation_WaitsForCommit() {
+	tests := []struct {
+		name          string
+		inTransaction bool
+		commits       bool
+		wantFlush     bool
+	}{
+		{name: "no_transaction_starts_now", wantFlush: true},
+		{name: "committed_transaction_starts_after_commit", inTransaction: true, commits: true, wantFlush: true},
+		{name: "rolled_back_transaction_never_starts", inTransaction: true, commits: false, wantFlush: false},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			useStartErr(s.T(), nil)
+			ctx := types.SetEnvironmentID(s.GetContext(), "env_flush_commit_"+tt.name)
+			cancelAt := s.testData.now.Add(-time.Minute).Truncate(time.Second)
+			sub := &subscription.Subscription{
+				ID:                 "sub_flush_commit_" + tt.name,
+				CustomerID:         s.testData.customer.ID,
+				PlanID:             s.testData.plan.ID,
+				SubscriptionStatus: types.SubscriptionStatusCancelled,
+				CancelAt:           lo.ToPtr(cancelAt),
+				BaseModel:          types.GetDefaultBaseModel(ctx),
+				EnvironmentID:      types.GetEnvironmentID(ctx),
+			}
+			s.Require().NoError(s.GetStores().EntityIntegrationMappingRepo.Create(ctx, &entityintegrationmapping.EntityIntegrationMapping{
+				ID:               "map_flush_commit_" + tt.name,
+				EntityID:         sub.ID,
+				EntityType:       types.IntegrationEntityTypeSubscription,
+				ProviderType:     string(types.SecretProviderGCPMarketplace),
+				ProviderEntityID: "agreement_" + tt.name,
+				EnvironmentID:    types.GetEnvironmentID(ctx),
+				BaseModel:        types.GetDefaultBaseModel(ctx),
+			}))
+			if tt.inTransaction {
+				ctx = types.WithPostCommitHooks(ctx)
+			}
+
+			subscriptionService := service.NewSubscriptionService(s.newServiceParams())
+			subscriptionService.StartMarketplaceFlushOnCancellation(ctx, sub)
+
+			if tt.inTransaction {
+				s.Empty(startedWorkflowArgs, "nothing starts before the transaction ends")
+				if tt.commits {
+					types.RunPostCommitHooks(ctx)
+				} else {
+					types.DiscardPostCommitHooks(ctx)
+				}
+			}
+
+			if !tt.wantFlush {
+				s.Empty(startedWorkflowArgs)
+				return
+			}
+			s.Require().Len(startedWorkflowArgs, 1)
+			flushInput, ok := startedWorkflowArgs[0].(models.MarketplaceSubscriptionFinalUsageFlushWorkflowInput)
+			s.Require().True(ok, "the started workflow must be the marketplace flush")
+			s.Equal(sub.ID, flushInput.SubscriptionID)
+		})
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/addon"
@@ -20,6 +22,7 @@ type AddonCreate struct {
 	config
 	mutation *AddonMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -299,6 +302,7 @@ func (_c *AddonCreate) createSpec() (*Addon, *sqlgraph.CreateSpec) {
 		_node = &Addon{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(addon.Table, sqlgraph.NewFieldSpec(addon.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -382,11 +386,357 @@ func (_c *AddonCreate) createSpec() (*Addon, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Addon.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AddonUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AddonCreate) OnConflict(opts ...sql.ConflictOption) *AddonUpsertOne {
+	_c.conflict = opts
+	return &AddonUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Addon.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AddonCreate) OnConflictColumns(columns ...string) *AddonUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AddonUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// AddonUpsertOne is the builder for "upsert"-ing
+	//  one Addon node.
+	AddonUpsertOne struct {
+		create *AddonCreate
+	}
+
+	// AddonUpsert is the "OnConflict" setter.
+	AddonUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *AddonUpsert) SetStatus(v string) *AddonUpsert {
+	u.Set(addon.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AddonUpsert) UpdateStatus() *AddonUpsert {
+	u.SetExcluded(addon.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AddonUpsert) SetUpdatedAt(v time.Time) *AddonUpsert {
+	u.Set(addon.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AddonUpsert) UpdateUpdatedAt() *AddonUpsert {
+	u.SetExcluded(addon.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AddonUpsert) SetUpdatedBy(v string) *AddonUpsert {
+	u.Set(addon.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AddonUpsert) UpdateUpdatedBy() *AddonUpsert {
+	u.SetExcluded(addon.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AddonUpsert) ClearUpdatedBy() *AddonUpsert {
+	u.SetNull(addon.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *AddonUpsert) SetName(v string) *AddonUpsert {
+	u.Set(addon.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *AddonUpsert) UpdateName() *AddonUpsert {
+	u.SetExcluded(addon.FieldName)
+	return u
+}
+
+// SetDescription sets the "description" field.
+func (u *AddonUpsert) SetDescription(v string) *AddonUpsert {
+	u.Set(addon.FieldDescription, v)
+	return u
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *AddonUpsert) UpdateDescription() *AddonUpsert {
+	u.SetExcluded(addon.FieldDescription)
+	return u
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *AddonUpsert) ClearDescription() *AddonUpsert {
+	u.SetNull(addon.FieldDescription)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *AddonUpsert) SetMetadata(v map[string]interface{}) *AddonUpsert {
+	u.Set(addon.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *AddonUpsert) UpdateMetadata() *AddonUpsert {
+	u.SetExcluded(addon.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *AddonUpsert) ClearMetadata() *AddonUpsert {
+	u.SetNull(addon.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Addon.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(addon.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AddonUpsertOne) UpdateNewValues() *AddonUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(addon.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(addon.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(addon.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(addon.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(addon.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.LookupKey(); exists {
+			s.SetIgnore(addon.FieldLookupKey)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Addon.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *AddonUpsertOne) Ignore() *AddonUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AddonUpsertOne) DoNothing() *AddonUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AddonCreate.OnConflict
+// documentation for more info.
+func (u *AddonUpsertOne) Update(set func(*AddonUpsert)) *AddonUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AddonUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AddonUpsertOne) SetStatus(v string) *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AddonUpsertOne) UpdateStatus() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AddonUpsertOne) SetUpdatedAt(v time.Time) *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AddonUpsertOne) UpdateUpdatedAt() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AddonUpsertOne) SetUpdatedBy(v string) *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AddonUpsertOne) UpdateUpdatedBy() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AddonUpsertOne) ClearUpdatedBy() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *AddonUpsertOne) SetName(v string) *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *AddonUpsertOne) UpdateName() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *AddonUpsertOne) SetDescription(v string) *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *AddonUpsertOne) UpdateDescription() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *AddonUpsertOne) ClearDescription() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *AddonUpsertOne) SetMetadata(v map[string]interface{}) *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *AddonUpsertOne) UpdateMetadata() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *AddonUpsertOne) ClearMetadata() *AddonUpsertOne {
+	return u.Update(func(s *AddonUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *AddonUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AddonCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AddonUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *AddonUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: AddonUpsertOne.ID is not supported by MySQL driver. Use AddonUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *AddonUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // AddonCreateBulk is the builder for creating many Addon entities in bulk.
 type AddonCreateBulk struct {
 	config
 	err      error
 	builders []*AddonCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Addon entities in the database.
@@ -416,6 +766,7 @@ func (_c *AddonCreateBulk) Save(ctx context.Context) ([]*Addon, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -462,6 +813,240 @@ func (_c *AddonCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *AddonCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Addon.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AddonUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AddonCreateBulk) OnConflict(opts ...sql.ConflictOption) *AddonUpsertBulk {
+	_c.conflict = opts
+	return &AddonUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Addon.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AddonCreateBulk) OnConflictColumns(columns ...string) *AddonUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AddonUpsertBulk{
+		create: _c,
+	}
+}
+
+// AddonUpsertBulk is the builder for "upsert"-ing
+// a bulk of Addon nodes.
+type AddonUpsertBulk struct {
+	create *AddonCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Addon.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(addon.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AddonUpsertBulk) UpdateNewValues() *AddonUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(addon.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(addon.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(addon.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(addon.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(addon.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.LookupKey(); exists {
+				s.SetIgnore(addon.FieldLookupKey)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Addon.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *AddonUpsertBulk) Ignore() *AddonUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AddonUpsertBulk) DoNothing() *AddonUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AddonCreateBulk.OnConflict
+// documentation for more info.
+func (u *AddonUpsertBulk) Update(set func(*AddonUpsert)) *AddonUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AddonUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AddonUpsertBulk) SetStatus(v string) *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AddonUpsertBulk) UpdateStatus() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AddonUpsertBulk) SetUpdatedAt(v time.Time) *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AddonUpsertBulk) UpdateUpdatedAt() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AddonUpsertBulk) SetUpdatedBy(v string) *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AddonUpsertBulk) UpdateUpdatedBy() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AddonUpsertBulk) ClearUpdatedBy() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *AddonUpsertBulk) SetName(v string) *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *AddonUpsertBulk) UpdateName() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *AddonUpsertBulk) SetDescription(v string) *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *AddonUpsertBulk) UpdateDescription() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *AddonUpsertBulk) ClearDescription() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *AddonUpsertBulk) SetMetadata(v map[string]interface{}) *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *AddonUpsertBulk) UpdateMetadata() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *AddonUpsertBulk) ClearMetadata() *AddonUpsertBulk {
+	return u.Update(func(s *AddonUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *AddonUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the AddonCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AddonCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AddonUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

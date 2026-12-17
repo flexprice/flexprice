@@ -84,6 +84,11 @@ func (c StatementColumn) Validate() error {
 	return nil
 }
 
+// IsCreditOrDebit reports whether the column is one of the credit and debit pair, the alternative to a signed amount.
+func (c StatementColumn) IsCreditOrDebit() bool {
+	return c == StatementColumnCredit || c == StatementColumnDebit
+}
+
 // StatementMapping maps statement columns (by header) to fields.
 type StatementMapping map[StatementColumn]string
 

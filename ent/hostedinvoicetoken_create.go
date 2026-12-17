@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/hostedinvoicetoken"
@@ -18,6 +20,7 @@ type HostedInvoiceTokenCreate struct {
 	config
 	mutation *HostedInvoiceTokenMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -256,6 +259,7 @@ func (_c *HostedInvoiceTokenCreate) createSpec() (*HostedInvoiceToken, *sqlgraph
 		_node = &HostedInvoiceToken{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(hostedinvoicetoken.Table, sqlgraph.NewFieldSpec(hostedinvoicetoken.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -303,11 +307,318 @@ func (_c *HostedInvoiceTokenCreate) createSpec() (*HostedInvoiceToken, *sqlgraph
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.HostedInvoiceToken.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.HostedInvoiceTokenUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *HostedInvoiceTokenCreate) OnConflict(opts ...sql.ConflictOption) *HostedInvoiceTokenUpsertOne {
+	_c.conflict = opts
+	return &HostedInvoiceTokenUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.HostedInvoiceToken.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *HostedInvoiceTokenCreate) OnConflictColumns(columns ...string) *HostedInvoiceTokenUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &HostedInvoiceTokenUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// HostedInvoiceTokenUpsertOne is the builder for "upsert"-ing
+	//  one HostedInvoiceToken node.
+	HostedInvoiceTokenUpsertOne struct {
+		create *HostedInvoiceTokenCreate
+	}
+
+	// HostedInvoiceTokenUpsert is the "OnConflict" setter.
+	HostedInvoiceTokenUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *HostedInvoiceTokenUpsert) SetStatus(v string) *HostedInvoiceTokenUpsert {
+	u.Set(hostedinvoicetoken.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsert) UpdateStatus() *HostedInvoiceTokenUpsert {
+	u.SetExcluded(hostedinvoicetoken.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *HostedInvoiceTokenUpsert) SetUpdatedAt(v time.Time) *HostedInvoiceTokenUpsert {
+	u.Set(hostedinvoicetoken.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsert) UpdateUpdatedAt() *HostedInvoiceTokenUpsert {
+	u.SetExcluded(hostedinvoicetoken.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *HostedInvoiceTokenUpsert) SetUpdatedBy(v string) *HostedInvoiceTokenUpsert {
+	u.Set(hostedinvoicetoken.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsert) UpdateUpdatedBy() *HostedInvoiceTokenUpsert {
+	u.SetExcluded(hostedinvoicetoken.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *HostedInvoiceTokenUpsert) ClearUpdatedBy() *HostedInvoiceTokenUpsert {
+	u.SetNull(hostedinvoicetoken.FieldUpdatedBy)
+	return u
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *HostedInvoiceTokenUpsert) SetExpiresAt(v time.Time) *HostedInvoiceTokenUpsert {
+	u.Set(hostedinvoicetoken.FieldExpiresAt, v)
+	return u
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsert) UpdateExpiresAt() *HostedInvoiceTokenUpsert {
+	u.SetExcluded(hostedinvoicetoken.FieldExpiresAt)
+	return u
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (u *HostedInvoiceTokenUpsert) SetRevokedAt(v time.Time) *HostedInvoiceTokenUpsert {
+	u.Set(hostedinvoicetoken.FieldRevokedAt, v)
+	return u
+}
+
+// UpdateRevokedAt sets the "revoked_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsert) UpdateRevokedAt() *HostedInvoiceTokenUpsert {
+	u.SetExcluded(hostedinvoicetoken.FieldRevokedAt)
+	return u
+}
+
+// ClearRevokedAt clears the value of the "revoked_at" field.
+func (u *HostedInvoiceTokenUpsert) ClearRevokedAt() *HostedInvoiceTokenUpsert {
+	u.SetNull(hostedinvoicetoken.FieldRevokedAt)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.HostedInvoiceToken.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(hostedinvoicetoken.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *HostedInvoiceTokenUpsertOne) UpdateNewValues() *HostedInvoiceTokenUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(hostedinvoicetoken.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(hostedinvoicetoken.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(hostedinvoicetoken.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(hostedinvoicetoken.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(hostedinvoicetoken.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.InvoiceID(); exists {
+			s.SetIgnore(hostedinvoicetoken.FieldInvoiceID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.HostedInvoiceToken.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *HostedInvoiceTokenUpsertOne) Ignore() *HostedInvoiceTokenUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *HostedInvoiceTokenUpsertOne) DoNothing() *HostedInvoiceTokenUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the HostedInvoiceTokenCreate.OnConflict
+// documentation for more info.
+func (u *HostedInvoiceTokenUpsertOne) Update(set func(*HostedInvoiceTokenUpsert)) *HostedInvoiceTokenUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&HostedInvoiceTokenUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *HostedInvoiceTokenUpsertOne) SetStatus(v string) *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertOne) UpdateStatus() *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *HostedInvoiceTokenUpsertOne) SetUpdatedAt(v time.Time) *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertOne) UpdateUpdatedAt() *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *HostedInvoiceTokenUpsertOne) SetUpdatedBy(v string) *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertOne) UpdateUpdatedBy() *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *HostedInvoiceTokenUpsertOne) ClearUpdatedBy() *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *HostedInvoiceTokenUpsertOne) SetExpiresAt(v time.Time) *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetExpiresAt(v)
+	})
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertOne) UpdateExpiresAt() *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateExpiresAt()
+	})
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (u *HostedInvoiceTokenUpsertOne) SetRevokedAt(v time.Time) *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetRevokedAt(v)
+	})
+}
+
+// UpdateRevokedAt sets the "revoked_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertOne) UpdateRevokedAt() *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateRevokedAt()
+	})
+}
+
+// ClearRevokedAt clears the value of the "revoked_at" field.
+func (u *HostedInvoiceTokenUpsertOne) ClearRevokedAt() *HostedInvoiceTokenUpsertOne {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.ClearRevokedAt()
+	})
+}
+
+// Exec executes the query.
+func (u *HostedInvoiceTokenUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for HostedInvoiceTokenCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *HostedInvoiceTokenUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *HostedInvoiceTokenUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: HostedInvoiceTokenUpsertOne.ID is not supported by MySQL driver. Use HostedInvoiceTokenUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *HostedInvoiceTokenUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // HostedInvoiceTokenCreateBulk is the builder for creating many HostedInvoiceToken entities in bulk.
 type HostedInvoiceTokenCreateBulk struct {
 	config
 	err      error
 	builders []*HostedInvoiceTokenCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the HostedInvoiceToken entities in the database.
@@ -337,6 +648,7 @@ func (_c *HostedInvoiceTokenCreateBulk) Save(ctx context.Context) ([]*HostedInvo
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -383,6 +695,219 @@ func (_c *HostedInvoiceTokenCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *HostedInvoiceTokenCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.HostedInvoiceToken.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.HostedInvoiceTokenUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *HostedInvoiceTokenCreateBulk) OnConflict(opts ...sql.ConflictOption) *HostedInvoiceTokenUpsertBulk {
+	_c.conflict = opts
+	return &HostedInvoiceTokenUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.HostedInvoiceToken.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *HostedInvoiceTokenCreateBulk) OnConflictColumns(columns ...string) *HostedInvoiceTokenUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &HostedInvoiceTokenUpsertBulk{
+		create: _c,
+	}
+}
+
+// HostedInvoiceTokenUpsertBulk is the builder for "upsert"-ing
+// a bulk of HostedInvoiceToken nodes.
+type HostedInvoiceTokenUpsertBulk struct {
+	create *HostedInvoiceTokenCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.HostedInvoiceToken.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(hostedinvoicetoken.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *HostedInvoiceTokenUpsertBulk) UpdateNewValues() *HostedInvoiceTokenUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(hostedinvoicetoken.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(hostedinvoicetoken.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(hostedinvoicetoken.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(hostedinvoicetoken.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(hostedinvoicetoken.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.InvoiceID(); exists {
+				s.SetIgnore(hostedinvoicetoken.FieldInvoiceID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.HostedInvoiceToken.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *HostedInvoiceTokenUpsertBulk) Ignore() *HostedInvoiceTokenUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *HostedInvoiceTokenUpsertBulk) DoNothing() *HostedInvoiceTokenUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the HostedInvoiceTokenCreateBulk.OnConflict
+// documentation for more info.
+func (u *HostedInvoiceTokenUpsertBulk) Update(set func(*HostedInvoiceTokenUpsert)) *HostedInvoiceTokenUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&HostedInvoiceTokenUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *HostedInvoiceTokenUpsertBulk) SetStatus(v string) *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertBulk) UpdateStatus() *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *HostedInvoiceTokenUpsertBulk) SetUpdatedAt(v time.Time) *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertBulk) UpdateUpdatedAt() *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *HostedInvoiceTokenUpsertBulk) SetUpdatedBy(v string) *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertBulk) UpdateUpdatedBy() *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *HostedInvoiceTokenUpsertBulk) ClearUpdatedBy() *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *HostedInvoiceTokenUpsertBulk) SetExpiresAt(v time.Time) *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetExpiresAt(v)
+	})
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertBulk) UpdateExpiresAt() *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateExpiresAt()
+	})
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (u *HostedInvoiceTokenUpsertBulk) SetRevokedAt(v time.Time) *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.SetRevokedAt(v)
+	})
+}
+
+// UpdateRevokedAt sets the "revoked_at" field to the value that was provided on create.
+func (u *HostedInvoiceTokenUpsertBulk) UpdateRevokedAt() *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.UpdateRevokedAt()
+	})
+}
+
+// ClearRevokedAt clears the value of the "revoked_at" field.
+func (u *HostedInvoiceTokenUpsertBulk) ClearRevokedAt() *HostedInvoiceTokenUpsertBulk {
+	return u.Update(func(s *HostedInvoiceTokenUpsert) {
+		s.ClearRevokedAt()
+	})
+}
+
+// Exec executes the query.
+func (u *HostedInvoiceTokenUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the HostedInvoiceTokenCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for HostedInvoiceTokenCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *HostedInvoiceTokenUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

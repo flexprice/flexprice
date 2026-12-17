@@ -214,6 +214,24 @@ func writeLengthPrefixed(h hash.Hash, s string) {
 	h.Write([]byte(s))
 }
 
+// ClickHouse decodes query parameter values as escaped text, so backslashes and
+// control characters are escaped to bind every value literally.
+var reportParamEscaper = strings.NewReplacer(
+	`\`, `\\`,
+	"\t", `\t`,
+	"\n", `\n`,
+	"\r", `\r`,
+	"\x00", `\0`,
+)
+
+func boundReportParams(params map[string]string) clickhouse_go.Parameters {
+	bound := make(clickhouse_go.Parameters, len(params))
+	for name, value := range params {
+		bound[name] = reportParamEscaper.Replace(value)
+	}
+	return bound
+}
+
 func (r *ReportsRepository) query(ctx context.Context, q *reportQuery) ([][]string, error) {
 	settings := clickhouse_go.Settings{
 		"max_execution_time":   r.cfg.MaxExecutionSeconds,
@@ -233,7 +251,7 @@ func (r *ReportsRepository) query(ctx context.Context, q *reportQuery) ([][]stri
 	} else {
 		settings["use_query_cache"] = 0
 	}
-	ctx = clickhouse_go.Context(ctx, clickhouse_go.WithParameters(q.Params), clickhouse_go.WithSettings(settings))
+	ctx = clickhouse_go.Context(ctx, clickhouse_go.WithParameters(boundReportParams(q.Params)), clickhouse_go.WithSettings(settings))
 
 	rows, err := r.conn.Query(ctx, q.SQL)
 	if err != nil {

@@ -174,7 +174,7 @@ type SubscriptionService interface {
 	HandleSubscriptionActivatingInvoicePaid(ctx context.Context, inv *invoice.Invoice) error
 	// MarkSubscriptionIncomplete handles failed cycle payments for payment-gated subscriptions.
 	MarkSubscriptionIncomplete(ctx context.Context, invoiceID string) error
-	// HasMarketplaceMapping reports whether the subscription is linked to a marketplace, in any mapping status.
+	// HasMarketplaceMapping reports whether the subscription has a published marketplace mapping.
 	HasMarketplaceMapping(ctx context.Context, subscriptionID string) (bool, error)
 	ListSubscriptions(ctx context.Context, filter *types.SubscriptionFilter) (*dto.ListSubscriptionsResponse, error)
 	GetSubscriptionsForCustomer(ctx context.Context, externalCustomerID string, expand types.Expand) (*dto.ListSubscriptionsResponse, error)
@@ -195,6 +195,7 @@ type SubscriptionService interface {
 	PreviewPlanChange(ctx context.Context, subscriptionID string, req dto.SubscriptionChangeV2Request) (*dto.SubscriptionChangeV2Response, error)
 	ExecutePlanChange(ctx context.Context, subscriptionID string, req dto.SubscriptionChangeV2Request, effectiveAt time.Time) (*dto.SubscriptionChangeV2Response, error)
 
+	ProcessPendingMarkupChanges(ctx context.Context, sub *subscription.Subscription, groupedChildren []*subscription.Subscription, boundary time.Time) error
 	ExecuteScheduledPlanChangeV2(ctx context.Context, schedule *subscription.SubscriptionSchedule, config *subscription.PlanChangeV2Configuration, sub *subscription.Subscription) error
 
 	AddAddonToSubscription(ctx context.Context, req *dto.AddAddonRequest) (*dto.AddAddonToSubscriptionResponse, error)
@@ -286,6 +287,10 @@ type SubscriptionService interface {
 	// PublishCancellationEvents publishes a update and cancel webhook event for a subscription and its inherited subs.
 	// Used by Temporal activities and other callers that need to fire subscription lifecycle events.
 	PublishCancellationEvents(ctx context.Context, sub *subscription.Subscription)
+
+	// StartMarketplaceFlushOnCancellation starts the final marketplace usage flush once a
+	// marketplace-linked subscription is cancelled, by any cancellation path.
+	StartMarketplaceFlushOnCancellation(ctx context.Context, sub *subscription.Subscription)
 
 	// ExternalCustomerIDsForSubscription returns distinct non-empty external customer IDs
 	// for the subscription owner plus all active/trialing/draft inherited children.

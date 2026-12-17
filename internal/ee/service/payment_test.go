@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -9,9 +10,11 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/metrics/metricstest"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -1441,6 +1444,261 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 	}
 }
 
+// staleReplicaPaymentRepo serves staleStatus to reads that do not force the writer,
+// mirroring a lagging read replica while Postgres primary holds the committed status.
+type staleReplicaPaymentRepo struct {
+	payment.Repository
+	staleStatus types.PaymentStatus
+	forcedReads []bool
+}
+
+func (r *staleReplicaPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
+	forced := types.ShouldForceWriter(ctx)
+	r.forcedReads = append(r.forcedReads, forced)
+	p, err := r.Repository.Get(ctx, id)
+	if err != nil || forced || r.staleStatus == "" {
+		return p, err
+	}
+	stale := *p
+	stale.PaymentStatus = r.staleStatus
+	return &stale, nil
+}
+
+func (s *PaymentServiceSuite) TestPaymentMutationsForceWriterRead() {
+	tests := []struct {
+		name        string
+		method      types.PaymentMethodType
+		status      types.PaymentStatus
+		staleStatus types.PaymentStatus
+		run         func(ServiceParams, string) error
+		verify      func(string)
+	}{
+		{
+			name:        "UpdatePayment ignores stale INITIATED cache and avoids CAS conflict",
+			method:      types.PaymentMethodTypePaymentLink,
+			status:      types.PaymentStatusPending,
+			staleStatus: types.PaymentStatusInitiated,
+			run: func(params ServiceParams, id string) error {
+				_, err := NewPaymentService(params).UpdatePayment(s.GetContext(), id, dto.UpdatePaymentRequest{
+					PaymentStatus: lo.ToPtr(string(types.PaymentStatusSucceeded)),
+				})
+				return err
+			},
+			verify: func(id string) {
+				got, err := s.GetStores().PaymentRepo.Get(s.GetContext(), id)
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+			},
+		},
+		{
+			name:        "DeletePayment ignores stale PENDING cache and avoids CAS conflict",
+			method:      types.PaymentMethodTypePaymentLink,
+			status:      types.PaymentStatusInitiated,
+			staleStatus: types.PaymentStatusPending,
+			run: func(params ServiceParams, id string) error {
+				return NewPaymentService(params).DeletePayment(s.GetContext(), id)
+			},
+		},
+		{
+			name:        "ProcessPayment ignores stale SUCCEEDED cache",
+			method:      types.PaymentMethodTypeOffline,
+			status:      types.PaymentStatusPending,
+			staleStatus: types.PaymentStatusSucceeded,
+			run: func(params ServiceParams, id string) error {
+				_, err := NewPaymentProcessorService(params).ProcessPayment(s.GetContext(), id)
+				return err
+			},
+			verify: func(id string) {
+				got, err := s.GetStores().PaymentRepo.Get(s.GetContext(), id)
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+			},
+		},
+		{
+			name:        "CompleteCheckoutSession settles payment despite stale INITIATED cache",
+			method:      types.PaymentMethodTypePaymentLink,
+			status:      types.PaymentStatusPending,
+			staleStatus: types.PaymentStatusInitiated,
+			run: func(params ServiceParams, id string) error {
+				ctx := s.GetContext()
+				inv := &invoice.Invoice{
+					ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+					CustomerID:      s.testData.customer.ID,
+					InvoiceType:     types.InvoiceTypeOneOff,
+					InvoiceStatus:   types.InvoiceStatusFinalized,
+					PaymentStatus:   types.PaymentStatusPending,
+					Currency:        "usd",
+					AmountDue:       decimal.NewFromInt(100),
+					AmountPaid:      decimal.Zero,
+					AmountRemaining: decimal.NewFromInt(100),
+					BaseModel:       types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+				p, err := s.GetStores().PaymentRepo.Get(ctx, id)
+				s.Require().NoError(err)
+				p.DestinationID = inv.ID
+				s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+
+				sess := &domainCheckout.CheckoutSession{
+					ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CHECKOUT_SESSION),
+					CustomerID:        s.testData.customer.ID,
+					Action:            types.CheckoutActionPayInvoice,
+					PaymentProvider:   types.CheckoutPaymentProviderStripe,
+					CheckoutStatus:    types.CheckoutStatusPending,
+					CheckoutInvoiceID: &inv.ID,
+					CheckoutPaymentID: &id,
+					Configuration: domainCheckout.ToJSONBCheckoutConfiguration(types.CheckoutConfiguration{
+						PayInvoiceParams: &types.PayInvoiceParams{InvoiceID: inv.ID},
+					}),
+					ExpiresAt: time.Now().Add(time.Hour),
+					BaseModel: types.GetDefaultBaseModel(ctx),
+				}
+				s.Require().NoError(s.GetStores().CheckoutSessionRepo.Create(ctx, sess))
+
+				err = NewCheckoutSessionService(params).CompleteCheckoutSession(ctx, sess.ID, &types.CheckoutProviderResult{
+					ProviderPaymentIntentID: "pi_stale_cache_repro",
+				})
+				if err != nil {
+					return err
+				}
+				doneSess, err := s.GetStores().CheckoutSessionRepo.Get(ctx, sess.ID)
+				s.Require().NoError(err)
+				s.Equal(types.CheckoutStatusCompleted, doneSess.CheckoutStatus)
+				doneInv, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, doneInv.PaymentStatus)
+				return nil
+			},
+			verify: func(id string) {
+				got, err := s.GetStores().PaymentRepo.Get(s.GetContext(), id)
+				s.Require().NoError(err)
+				s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			p := s.newMetricsPayment(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT), "", tt.method, tt.status)
+			repo := &staleReplicaPaymentRepo{Repository: s.GetStores().PaymentRepo, staleStatus: tt.staleStatus}
+			params := s.service.(*paymentService).ServiceParams
+			params.PaymentRepo = repo
+			params.InvoiceLineItemRepo = s.GetStores().InvoiceLineItemRepo
+			params.HostedInvoiceTokenRepo = s.GetStores().HostedInvoiceTokenRepo
+			params.CreditGrantApplicationRepo = s.GetStores().CreditGrantApplicationRepo
+			params.CouponApplicationRepo = s.GetStores().CouponApplicationRepo
+			params.TaxAppliedRepo = s.GetStores().TaxAppliedRepo
+			params.TaxRateRepo = s.GetStores().TaxRateRepo
+			params.TaxAssociationRepo = s.GetStores().TaxAssociationRepo
+
+			s.Require().NoError(tt.run(params, p.ID))
+			s.Contains(repo.forcedReads, true)
+			if tt.verify != nil {
+				tt.verify(p.ID)
+			}
+		})
+	}
+}
+
+func (s *PaymentServiceSuite) TestApplyGatewayPaymentStatus_ReconcilesOnce() {
+	ctx := s.GetContext()
+	svc := s.service.(*paymentService)
+
+	tests := []struct {
+		name               string
+		storedStatus       types.PaymentStatus
+		storedGatewayID    string
+		queriedGatewayID   string
+		initialPaid        decimal.Decimal
+		initialInvStatus   types.PaymentStatus
+		repeatWithStale    bool
+		wantPaid           decimal.Decimal
+		wantInvStatus      types.PaymentStatus
+		wantAttemptGateway string
+	}{
+		{
+			name:             "stale PENDING read against already SUCCEEDED payment skips duplicate reconciliation",
+			storedStatus:     types.PaymentStatusSucceeded,
+			initialPaid:      decimal.NewFromInt(100),
+			initialInvStatus: types.PaymentStatusSucceeded,
+			wantPaid:         decimal.NewFromInt(100),
+			wantInvStatus:    types.PaymentStatusSucceeded,
+		},
+		{
+			name:               "PENDING payment reconciles once and records the queried gateway attempt",
+			storedStatus:       types.PaymentStatusPending,
+			storedGatewayID:    "pi_newer",
+			queriedGatewayID:   "pi_queried",
+			initialPaid:        decimal.Zero,
+			initialInvStatus:   types.PaymentStatusPending,
+			repeatWithStale:    true,
+			wantPaid:           decimal.NewFromInt(100),
+			wantInvStatus:      types.PaymentStatusSucceeded,
+			wantAttemptGateway: "pi_queried",
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			inv := &invoice.Invoice{
+				ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+				CustomerID:      s.testData.customer.ID,
+				InvoiceType:     types.InvoiceTypeOneOff,
+				InvoiceStatus:   types.InvoiceStatusFinalized,
+				PaymentStatus:   tt.initialInvStatus,
+				Currency:        "usd",
+				AmountDue:       decimal.NewFromInt(100),
+				AmountPaid:      tt.initialPaid,
+				AmountRemaining: decimal.NewFromInt(100).Sub(tt.initialPaid),
+				BaseModel:       types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, inv))
+
+			stored := &payment.Payment{
+				ID:                types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PAYMENT),
+				DestinationType:   types.PaymentDestinationTypeInvoice,
+				DestinationID:     inv.ID,
+				PaymentMethodType: types.PaymentMethodTypePaymentLink,
+				PaymentGateway:    lo.ToPtr(string(types.PaymentGatewayTypeStripe)),
+				GatewayPaymentID:  lo.EmptyableToPtr(tt.storedGatewayID),
+				PaymentStatus:     tt.storedStatus,
+				TrackAttempts:     tt.wantAttemptGateway != "",
+				Amount:            decimal.NewFromInt(100),
+				Currency:          "usd",
+				BaseModel:         types.GetDefaultBaseModel(ctx),
+			}
+			s.Require().NoError(s.GetStores().PaymentRepo.Create(ctx, stored))
+
+			stale := *stored
+			stale.PaymentStatus = types.PaymentStatusPending
+			if tt.queriedGatewayID != "" {
+				stale.GatewayPaymentID = lo.ToPtr(tt.queriedGatewayID)
+			}
+
+			got, err := svc.applyGatewayPaymentStatus(ctx, &stale, types.PaymentStatusSucceeded, "", "")
+			s.Require().NoError(err)
+			s.Equal(types.PaymentStatusSucceeded, got.PaymentStatus)
+
+			if tt.repeatWithStale {
+				_, err = svc.applyGatewayPaymentStatus(ctx, &stale, types.PaymentStatusSucceeded, "", "")
+				s.Require().NoError(err)
+			}
+
+			reconciled, err := s.GetStores().InvoiceRepo.Get(ctx, inv.ID)
+			s.Require().NoError(err)
+			s.True(tt.wantPaid.Equal(reconciled.AmountPaid), "expected amount_paid %s, got %s", tt.wantPaid, reconciled.AmountPaid)
+			s.Equal(tt.wantInvStatus, reconciled.PaymentStatus)
+
+			if tt.wantAttemptGateway != "" {
+				attempts, err := s.GetStores().PaymentRepo.ListAttempts(ctx, stored.ID)
+				s.Require().NoError(err)
+				s.Require().Len(attempts, 1)
+				s.Equal(tt.wantAttemptGateway, lo.FromPtr(attempts[0].GatewayAttemptID))
+			}
+		})
+	}
+}
+
 // A bank line's payment is OFFLINE and keeps its line; processing it marks it succeeded. The list filters by its line.
 func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
@@ -1519,4 +1777,67 @@ func (s *PaymentServiceSuite) TestBankLinePaymentCannotBeVoided() {
 	stored, err := s.GetStores().PaymentRepo.Get(ctx, succeeded.ID)
 	s.Require().NoError(err)
 	s.Equal(types.PaymentStatusRefunded, stored.PaymentStatus)
+}
+
+// staleReadPaymentRepo serves the payment as the caller first read it, before a concurrent request claimed it.
+type staleReadPaymentRepo struct {
+	payment.Repository
+	readStatus types.PaymentStatus
+}
+
+func (r *staleReadPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
+	stored, err := r.Repository.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	stale := *stored
+	stale.PaymentStatus = r.readStatus
+	return &stale, nil
+}
+
+// A request that read the payment as PENDING after another request claimed it must not debit the wallet again.
+func (s *PaymentServiceSuite) TestProcessPayment_ConcurrentClaimDoesNotDebitWalletTwice() {
+	ctx := s.GetContext()
+	creditsWallet := &wallet.Wallet{
+		ID:             "wallet_concurrent_claim",
+		CustomerID:     s.testData.customer.ID,
+		Currency:       "usd",
+		Balance:        decimal.NewFromFloat(100),
+		CreditBalance:  decimal.NewFromFloat(100),
+		ConversionRate: decimal.NewFromFloat(1),
+		WalletStatus:   types.WalletStatusActive,
+		WalletType:     types.WalletTypePostPaid,
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, creditsWallet))
+
+	p := s.newMetricsPayment("pay_concurrent_claim", "", types.PaymentMethodTypeCredits, types.PaymentStatusProcessing)
+	p.PaymentMethodID = creditsWallet.ID
+	s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+
+	processor := NewPaymentProcessorService(ServiceParams{
+		Logger:           s.GetLogger(),
+		Config:           s.GetConfig(),
+		DB:               s.GetDB(),
+		PaymentRepo:      &staleReadPaymentRepo{Repository: s.GetStores().PaymentRepo, readStatus: types.PaymentStatusPending},
+		InvoiceRepo:      s.GetStores().InvoiceRepo,
+		CustomerRepo:     s.GetStores().CustomerRepo,
+		WalletRepo:       s.GetStores().WalletRepo,
+		TenantRepo:       s.GetStores().TenantRepo,
+		EnvironmentRepo:  s.GetStores().EnvironmentRepo,
+		SettingsRepo:     s.GetStores().SettingsRepo,
+		EventPublisher:   s.GetPublisher(),
+		WebhookPublisher: s.GetWebhookPublisher(),
+	})
+
+	_, err := processor.ProcessPayment(ctx, p.ID)
+	s.True(ierr.IsInvalidOperation(err))
+
+	got, err := s.GetStores().PaymentRepo.Get(ctx, p.ID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusProcessing, got.PaymentStatus)
+
+	walletAfter, err := s.GetStores().WalletRepo.GetWalletByID(ctx, creditsWallet.ID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromFloat(100).Equal(walletAfter.Balance))
 }

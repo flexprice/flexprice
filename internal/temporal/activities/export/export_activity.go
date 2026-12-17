@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -45,6 +46,7 @@ type ExportActivity struct {
 	usageAnalyticsGetter     syncExport.UsageAnalyticsGetter
 	eventRepo                events.Repository
 	subscriptionLineItemRepo subscription.LineItemRepository
+	commitmentRepo           commitment.Repository
 	revenueFactRepo          revenuefact.Repository
 	reportRunner             syncExport.ReportRunner
 }
@@ -65,6 +67,7 @@ func NewExportActivity(
 	usageAnalyticsGetter syncExport.UsageAnalyticsGetter,
 	eventRepo events.Repository,
 	subscriptionLineItemRepo subscription.LineItemRepository,
+	commitmentRepo commitment.Repository,
 	revenueFactRepo revenuefact.Repository,
 	reportRunner syncExport.ReportRunner,
 ) *ExportActivity {
@@ -83,6 +86,7 @@ func NewExportActivity(
 		usageAnalyticsGetter:     usageAnalyticsGetter,
 		eventRepo:                eventRepo,
 		subscriptionLineItemRepo: subscriptionLineItemRepo,
+		commitmentRepo:           commitmentRepo,
 		revenueFactRepo:          revenueFactRepo,
 		reportRunner:             reportRunner,
 	}
@@ -174,22 +178,10 @@ func (a *ExportActivity) ExportData(ctx context.Context, input ExportDataInput) 
 	ctx = types.SetEnvironmentID(ctx, input.EnvID)
 
 	// Create export request
-	request := &dto.ExportRequest{
-		EntityType:          input.EntityType,
-		ConnectionID:        input.ConnectionID,
-		TenantID:            input.TenantID,
-		EnvID:               input.EnvID,
-		StartTime:           input.StartTime,
-		EndTime:             input.EndTime,
-		JobConfig:           input.JobConfig,
-		CustomerExternalIDs: input.CustomerExternalIDs,
-		ManagedCopy:         input.ManagedCopy,
-		TaskID:              input.TaskID,
-		SourceConfig:        input.SourceConfig,
-	}
+	request := a.exportRequest(input)
 
 	// Use the ExportService which handles routing to the correct exporter
-	exportService := syncExport.NewExportServiceWithWallet(a.meterUsageRepo, a.priceRepo, a.invoiceRepo, a.walletRepo, a.walletBalanceGetter, a.customerRepo, a.connectionRepo, a.integrationFactory, a.storageResolver, a.config, a.logger, a.usageAnalyticsGetter, a.eventRepo, a.subscriptionLineItemRepo, a.revenueFactRepo, a.reportRunner)
+	exportService := a.exportService()
 	stopHeartbeat := startHeartbeat(ctx, heartbeatInterval)
 	defer stopHeartbeat()
 
@@ -211,4 +203,85 @@ func (a *ExportActivity) ExportData(ctx context.Context, input ExportDataInput) 
 		FileSizeBytes: response.FileSizeBytes,
 		Metadata:      response.Metadata,
 	}, nil
+}
+
+// ExportDataToDestinationsInput adds destinations.
+type ExportDataToDestinationsInput struct {
+	ExportDataInput
+	Destinations []types.ExportDestination
+}
+
+// ExportDataToDestinationsOutput adds one delivery per destination.
+type ExportDataToDestinationsOutput struct {
+	ExportDataOutput
+	Deliveries []types.ExportDelivery
+}
+
+// ExportDataToDestinations uploads to every destination.
+func (a *ExportActivity) ExportDataToDestinations(ctx context.Context, input ExportDataToDestinationsInput) (*ExportDataToDestinationsOutput, error) {
+	trace.SpanFromContext(ctx).SetAttributes(
+		attribute.String("tenant_id", input.TenantID),
+		attribute.String("environment_id", input.EnvID),
+	)
+	ctx = types.SetTenantID(ctx, input.TenantID)
+	ctx = types.SetEnvironmentID(ctx, input.EnvID)
+
+	request := a.exportRequest(input.ExportDataInput)
+	exportService := a.exportService()
+	stopHeartbeat := startHeartbeat(ctx, heartbeatInterval)
+	defer stopHeartbeat()
+
+	response, deliveries, err := exportService.ExportToDestinations(ctx, request, input.Destinations)
+	if err != nil {
+		a.logger.Error(ctx, "multi-destination export failed", "error", err, "entity_type", input.EntityType)
+		return nil, exportFailure(err)
+	}
+
+	return &ExportDataToDestinationsOutput{
+		ExportDataOutput: ExportDataOutput{
+			FileURL:       response.FileURL,
+			RecordCount:   response.RecordCount,
+			FileSizeBytes: response.FileSizeBytes,
+			Metadata:      response.Metadata,
+		},
+		Deliveries: deliveries,
+	}, nil
+}
+
+func (a *ExportActivity) exportRequest(input ExportDataInput) *dto.ExportRequest {
+	return &dto.ExportRequest{
+		EntityType:          input.EntityType,
+		ConnectionID:        input.ConnectionID,
+		TenantID:            input.TenantID,
+		EnvID:               input.EnvID,
+		StartTime:           input.StartTime,
+		EndTime:             input.EndTime,
+		JobConfig:           input.JobConfig,
+		CustomerExternalIDs: input.CustomerExternalIDs,
+		ManagedCopy:         input.ManagedCopy,
+		TaskID:              input.TaskID,
+		SourceConfig:        input.SourceConfig,
+	}
+}
+
+func (a *ExportActivity) exportService() *syncExport.ExportService {
+	return syncExport.NewExportServiceWithWallet(
+		a.meterUsageRepo,
+		a.priceRepo,
+		a.invoiceRepo,
+		a.walletRepo,
+		a.walletBalanceGetter,
+		a.customerRepo,
+		a.connectionRepo,
+		a.integrationFactory,
+		a.storageResolver,
+		a.config,
+		a.logger,
+		a.usageAnalyticsGetter,
+		a.eventRepo,
+		a.subscriptionLineItemRepo,
+		a.commitmentRepo,
+		a.revenueFactRepo,
+		a.reportRunner,
+	)
 }

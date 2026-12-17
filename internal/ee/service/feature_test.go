@@ -1110,7 +1110,6 @@ func (s *FeatureServiceSuite) TestDeleteFeature() {
 
 func (s *FeatureServiceSuite) TestFeature_ToReportingValue() {
 	// apiCalls feature has ReportingUnit: thousand tokens, conversion_rate 0.001
-	// Formula: display = unit_value / conversion_rate, rounded to 2 decimals
 	f := s.testData.features.apiCalls
 	s.Require().NotNil(f)
 	s.Require().NotNil(f.ReportingUnit)
@@ -1120,7 +1119,7 @@ func (s *FeatureServiceSuite) TestFeature_ToReportingValue() {
 		name        string
 		feature     *feature.Feature
 		unitValue   decimal.Decimal
-		wantDisplay decimal.Decimal // expected converted value (rounded to 2 decimals)
+		wantDisplay decimal.Decimal
 		wantErr     bool
 		errContains string
 	}{
@@ -1137,6 +1136,30 @@ func (s *FeatureServiceSuite) TestFeature_ToReportingValue() {
 			unitValue:   decimal.RequireFromString("1234.5678"),
 			wantDisplay: decimal.RequireFromString("1234567.8"), // 1234.5678 / 0.001 = 1234567.8
 			wantErr:     false,
+		},
+		{
+			name: "one second in hours keeps three significant digits",
+			feature: &feature.Feature{
+				ReportingUnit: &types.ReportingUnit{ConversionRate: lo.ToPtr(decimal.RequireFromString("3600"))},
+			},
+			unitValue:   decimal.RequireFromString("1"),
+			wantDisplay: decimal.RequireFromString("0.000278"),
+		},
+		{
+			name: "stored rate scale does not change the result",
+			feature: &feature.Feature{
+				ReportingUnit: &types.ReportingUnit{ConversionRate: lo.ToPtr(decimal.RequireFromString("3600.0000000000"))},
+			},
+			unitValue:   decimal.RequireFromString("1"),
+			wantDisplay: decimal.RequireFromString("0.000278"),
+		},
+		{
+			name: "fractional seconds retain three significant digits",
+			feature: &feature.Feature{
+				ReportingUnit: &types.ReportingUnit{ConversionRate: lo.ToPtr(decimal.RequireFromString("3600"))},
+			},
+			unitValue:   decimal.RequireFromString("4.51000"),
+			wantDisplay: decimal.RequireFromString("0.00125"),
 		},
 		{
 			name:        "nil feature returns error",
@@ -1184,7 +1207,7 @@ func (s *FeatureServiceSuite) TestFeature_ToReportingValue() {
 			}
 			s.NoError(err)
 			s.Require().NotNil(got)
-			s.True(tt.wantDisplay.Equal(*got), "ToReportingValue(unit_value) = display rounded to 2 decimals; got %s", got.String())
+			s.True(tt.wantDisplay.Equal(*got), "expected %s, got %s", tt.wantDisplay, got)
 		})
 	}
 }

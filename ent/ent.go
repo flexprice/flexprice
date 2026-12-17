@@ -19,6 +19,7 @@ import (
 	"github.com/flexprice/flexprice/ent/alertsettings"
 	"github.com/flexprice/flexprice/ent/alias"
 	"github.com/flexprice/flexprice/ent/analyticsview"
+	"github.com/flexprice/flexprice/ent/arrfact"
 	"github.com/flexprice/flexprice/ent/auth"
 	"github.com/flexprice/flexprice/ent/banktransaction"
 	"github.com/flexprice/flexprice/ent/billingentity"
@@ -159,6 +160,7 @@ func checkColumn(t, c string) error {
 			alertsettings.Table:                    alertsettings.ValidColumn,
 			alias.Table:                            alias.ValidColumn,
 			analyticsview.Table:                    analyticsview.ValidColumn,
+			arrfact.Table:                          arrfact.ValidColumn,
 			auth.Table:                             auth.ValidColumn,
 			banktransaction.Table:                  banktransaction.ValidColumn,
 			billingentity.Table:                    billingentity.ValidColumn,

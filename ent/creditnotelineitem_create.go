@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/creditnote"
@@ -20,6 +22,7 @@ type CreditNoteLineItemCreate struct {
 	config
 	mutation *CreditNoteLineItemMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -312,6 +315,7 @@ func (_c *CreditNoteLineItemCreate) createSpec() (*CreditNoteLineItem, *sqlgraph
 		_node = &CreditNoteLineItem{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(creditnotelineitem.Table, sqlgraph.NewFieldSpec(creditnotelineitem.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -384,11 +388,373 @@ func (_c *CreditNoteLineItemCreate) createSpec() (*CreditNoteLineItem, *sqlgraph
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CreditNoteLineItem.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CreditNoteLineItemUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CreditNoteLineItemCreate) OnConflict(opts ...sql.ConflictOption) *CreditNoteLineItemUpsertOne {
+	_c.conflict = opts
+	return &CreditNoteLineItemUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CreditNoteLineItem.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CreditNoteLineItemCreate) OnConflictColumns(columns ...string) *CreditNoteLineItemUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CreditNoteLineItemUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CreditNoteLineItemUpsertOne is the builder for "upsert"-ing
+	//  one CreditNoteLineItem node.
+	CreditNoteLineItemUpsertOne struct {
+		create *CreditNoteLineItemCreate
+	}
+
+	// CreditNoteLineItemUpsert is the "OnConflict" setter.
+	CreditNoteLineItemUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CreditNoteLineItemUpsert) SetStatus(v string) *CreditNoteLineItemUpsert {
+	u.Set(creditnotelineitem.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsert) UpdateStatus() *CreditNoteLineItemUpsert {
+	u.SetExcluded(creditnotelineitem.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditNoteLineItemUpsert) SetUpdatedAt(v time.Time) *CreditNoteLineItemUpsert {
+	u.Set(creditnotelineitem.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsert) UpdateUpdatedAt() *CreditNoteLineItemUpsert {
+	u.SetExcluded(creditnotelineitem.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditNoteLineItemUpsert) SetUpdatedBy(v string) *CreditNoteLineItemUpsert {
+	u.Set(creditnotelineitem.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsert) UpdateUpdatedBy() *CreditNoteLineItemUpsert {
+	u.SetExcluded(creditnotelineitem.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditNoteLineItemUpsert) ClearUpdatedBy() *CreditNoteLineItemUpsert {
+	u.SetNull(creditnotelineitem.FieldUpdatedBy)
+	return u
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *CreditNoteLineItemUpsert) SetDisplayName(v string) *CreditNoteLineItemUpsert {
+	u.Set(creditnotelineitem.FieldDisplayName, v)
+	return u
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsert) UpdateDisplayName() *CreditNoteLineItemUpsert {
+	u.SetExcluded(creditnotelineitem.FieldDisplayName)
+	return u
+}
+
+// SetAmount sets the "amount" field.
+func (u *CreditNoteLineItemUpsert) SetAmount(v decimal.Decimal) *CreditNoteLineItemUpsert {
+	u.Set(creditnotelineitem.FieldAmount, v)
+	return u
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsert) UpdateAmount() *CreditNoteLineItemUpsert {
+	u.SetExcluded(creditnotelineitem.FieldAmount)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *CreditNoteLineItemUpsert) SetCurrency(v string) *CreditNoteLineItemUpsert {
+	u.Set(creditnotelineitem.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsert) UpdateCurrency() *CreditNoteLineItemUpsert {
+	u.SetExcluded(creditnotelineitem.FieldCurrency)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditNoteLineItemUpsert) SetMetadata(v map[string]string) *CreditNoteLineItemUpsert {
+	u.Set(creditnotelineitem.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsert) UpdateMetadata() *CreditNoteLineItemUpsert {
+	u.SetExcluded(creditnotelineitem.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditNoteLineItemUpsert) ClearMetadata() *CreditNoteLineItemUpsert {
+	u.SetNull(creditnotelineitem.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.CreditNoteLineItem.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(creditnotelineitem.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CreditNoteLineItemUpsertOne) UpdateNewValues() *CreditNoteLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(creditnotelineitem.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(creditnotelineitem.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(creditnotelineitem.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(creditnotelineitem.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(creditnotelineitem.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CreditNoteID(); exists {
+			s.SetIgnore(creditnotelineitem.FieldCreditNoteID)
+		}
+		if _, exists := u.create.mutation.InvoiceLineItemID(); exists {
+			s.SetIgnore(creditnotelineitem.FieldInvoiceLineItemID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CreditNoteLineItem.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CreditNoteLineItemUpsertOne) Ignore() *CreditNoteLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CreditNoteLineItemUpsertOne) DoNothing() *CreditNoteLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CreditNoteLineItemCreate.OnConflict
+// documentation for more info.
+func (u *CreditNoteLineItemUpsertOne) Update(set func(*CreditNoteLineItemUpsert)) *CreditNoteLineItemUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CreditNoteLineItemUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CreditNoteLineItemUpsertOne) SetStatus(v string) *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertOne) UpdateStatus() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditNoteLineItemUpsertOne) SetUpdatedAt(v time.Time) *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertOne) UpdateUpdatedAt() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditNoteLineItemUpsertOne) SetUpdatedBy(v string) *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertOne) UpdateUpdatedBy() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditNoteLineItemUpsertOne) ClearUpdatedBy() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *CreditNoteLineItemUpsertOne) SetDisplayName(v string) *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetDisplayName(v)
+	})
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertOne) UpdateDisplayName() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateDisplayName()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *CreditNoteLineItemUpsertOne) SetAmount(v decimal.Decimal) *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertOne) UpdateAmount() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *CreditNoteLineItemUpsertOne) SetCurrency(v string) *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertOne) UpdateCurrency() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditNoteLineItemUpsertOne) SetMetadata(v map[string]string) *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertOne) UpdateMetadata() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditNoteLineItemUpsertOne) ClearMetadata() *CreditNoteLineItemUpsertOne {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CreditNoteLineItemUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CreditNoteLineItemCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CreditNoteLineItemUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CreditNoteLineItemUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CreditNoteLineItemUpsertOne.ID is not supported by MySQL driver. Use CreditNoteLineItemUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CreditNoteLineItemUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CreditNoteLineItemCreateBulk is the builder for creating many CreditNoteLineItem entities in bulk.
 type CreditNoteLineItemCreateBulk struct {
 	config
 	err      error
 	builders []*CreditNoteLineItemCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the CreditNoteLineItem entities in the database.
@@ -418,6 +784,7 @@ func (_c *CreditNoteLineItemCreateBulk) Save(ctx context.Context) ([]*CreditNote
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -464,6 +831,250 @@ func (_c *CreditNoteLineItemCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CreditNoteLineItemCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CreditNoteLineItem.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CreditNoteLineItemUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CreditNoteLineItemCreateBulk) OnConflict(opts ...sql.ConflictOption) *CreditNoteLineItemUpsertBulk {
+	_c.conflict = opts
+	return &CreditNoteLineItemUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CreditNoteLineItem.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CreditNoteLineItemCreateBulk) OnConflictColumns(columns ...string) *CreditNoteLineItemUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CreditNoteLineItemUpsertBulk{
+		create: _c,
+	}
+}
+
+// CreditNoteLineItemUpsertBulk is the builder for "upsert"-ing
+// a bulk of CreditNoteLineItem nodes.
+type CreditNoteLineItemUpsertBulk struct {
+	create *CreditNoteLineItemCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.CreditNoteLineItem.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(creditnotelineitem.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CreditNoteLineItemUpsertBulk) UpdateNewValues() *CreditNoteLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(creditnotelineitem.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(creditnotelineitem.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(creditnotelineitem.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(creditnotelineitem.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(creditnotelineitem.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CreditNoteID(); exists {
+				s.SetIgnore(creditnotelineitem.FieldCreditNoteID)
+			}
+			if _, exists := b.mutation.InvoiceLineItemID(); exists {
+				s.SetIgnore(creditnotelineitem.FieldInvoiceLineItemID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CreditNoteLineItem.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CreditNoteLineItemUpsertBulk) Ignore() *CreditNoteLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CreditNoteLineItemUpsertBulk) DoNothing() *CreditNoteLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CreditNoteLineItemCreateBulk.OnConflict
+// documentation for more info.
+func (u *CreditNoteLineItemUpsertBulk) Update(set func(*CreditNoteLineItemUpsert)) *CreditNoteLineItemUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CreditNoteLineItemUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CreditNoteLineItemUpsertBulk) SetStatus(v string) *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertBulk) UpdateStatus() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CreditNoteLineItemUpsertBulk) SetUpdatedAt(v time.Time) *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertBulk) UpdateUpdatedAt() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CreditNoteLineItemUpsertBulk) SetUpdatedBy(v string) *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertBulk) UpdateUpdatedBy() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CreditNoteLineItemUpsertBulk) ClearUpdatedBy() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *CreditNoteLineItemUpsertBulk) SetDisplayName(v string) *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetDisplayName(v)
+	})
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertBulk) UpdateDisplayName() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateDisplayName()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *CreditNoteLineItemUpsertBulk) SetAmount(v decimal.Decimal) *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertBulk) UpdateAmount() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *CreditNoteLineItemUpsertBulk) SetCurrency(v string) *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertBulk) UpdateCurrency() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CreditNoteLineItemUpsertBulk) SetMetadata(v map[string]string) *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CreditNoteLineItemUpsertBulk) UpdateMetadata() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CreditNoteLineItemUpsertBulk) ClearMetadata() *CreditNoteLineItemUpsertBulk {
+	return u.Update(func(s *CreditNoteLineItemUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CreditNoteLineItemUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CreditNoteLineItemCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CreditNoteLineItemCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CreditNoteLineItemUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

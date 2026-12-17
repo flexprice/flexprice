@@ -61,6 +61,9 @@ type GCPMarketplaceAgreement struct {
 	UsageReportingID string `json:"usage_reporting_id" validate:"required"` // -> services.report's consumerId; identifies the buyer
 	MetricName       string `json:"metric_name" validate:"required"`        // -> services.report's metricName (always "{service_name}/usage_fee")
 	AccountID        string `json:"account_id" validate:"required"`         // writes the customer mapping; not read in the report payload
+	// MetricValueType must match the metric's value type in the product's service configuration.
+	// Omitted means INT64. Stored on the plan mapping, so only the plan's first agreement sets it.
+	MetricValueType types.GCPMetricValueType `json:"metric_value_type,omitempty"`
 }
 
 // AzureMarketplaceAgreement carries the Azure-specific identifiers a tenant read off the Resolve
@@ -112,6 +115,11 @@ func (g *GCPMarketplaceAgreement) Validate() error {
 	if g.AccountID == "" {
 		return ierr.NewError("gcp.account_id is required").
 			Mark(ierr.ErrValidation)
+	}
+	if g.MetricValueType != "" {
+		if err := g.MetricValueType.Validate(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

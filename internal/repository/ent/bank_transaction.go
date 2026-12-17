@@ -89,7 +89,7 @@ func (r *bankTransactionRepository) CreateBulk(ctx context.Context, lines []*dom
 				SetNillableConfirmedAt(b.ConfirmedAt)
 			// Setting a nil split or suggestions would store JSON null, not SQL NULL.
 			if b.Split != nil {
-				create.SetSplit(b.Split)
+				create.SetSplit(b.Split.ToEnt())
 			}
 			if len(b.Suggestions) > 0 {
 				create.SetSuggestions(b.Suggestions)
@@ -234,8 +234,8 @@ func withDefaults(filter *types.BankTransactionFilter) *types.BankTransactionFil
 // filtered is the query List and Count share: the scope, the filters and the view.
 func (r *bankTransactionRepository) filtered(ctx context.Context, filter *types.BankTransactionFilter) *ent.BankTransactionQuery {
 	query := ApplyBaseFilters(ctx, r.client.Reader(ctx).BankTransaction.Query(), filter, r.queryOpts).
-		Where(r.predicates(filter)...)
-	if view := viewPredicate(filter.View, filter.ProcessingFiles); view != nil {
+		Where(r.predicates(ctx, filter)...)
+	if view := viewPredicate(filter.View); view != nil {
 		query = query.Where(view)
 	}
 	return query
@@ -256,7 +256,7 @@ func (r *bankTransactionRepository) Update(ctx context.Context, b *domainBankTra
 		SetReconciliationReason(b.ReconciliationReason).
 		SetClassification(b.Classification).
 		SetConfirmedBy(b.ConfirmedBy).
-		SetSplit(b.Split)
+		SetSplit(b.Split.ToEnt())
 	setOrClear(b.ClassifiedAt, func(v time.Time) { update.SetClassifiedAt(v) }, func() { update.ClearClassifiedAt() })
 	setOrClear(b.CustomerID, func(v string) { update.SetCustomerID(v) }, func() { update.ClearCustomerID() })
 	setOrClear(b.ConfirmedAt, func(v time.Time) { update.SetConfirmedAt(v) }, func() { update.ClearConfirmedAt() })
@@ -332,9 +332,9 @@ func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.B
 	filter = withDefaults(filter)
 	pending := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)
 	confirmed := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusConfirmed)
-	needsReview := viewPredicate(types.PaymentViewNeedsReview, filter.ProcessingFiles)
-	matched := viewPredicate(types.PaymentViewMatched, nil)
-	excluded := viewPredicate(types.PaymentViewExcluded, nil)
+	needsReview := viewPredicate(types.PaymentViewNeedsReview)
+	matched := viewPredicate(types.PaymentViewMatched)
+	excluded := viewPredicate(types.PaymentViewExcluded)
 	// A customer payment is a line an auto-match rate counts: not excluded and not not_customer_payment.
 	customerPayment := banktransaction.And(
 		banktransaction.ReconciliationStatusNEQ(types.BankTransactionStatusIgnored),
@@ -344,7 +344,7 @@ func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.B
 	pendingPayment := banktransaction.And(customerPayment, pending)
 
 	selector := entsql.Dialect(dialect.Postgres).Select().From(entsql.Table(banktransaction.Table))
-	for _, p := range append(r.scope(ctx, filter.GetStatus()), r.predicates(filter)...) {
+	for _, p := range append(r.scope(ctx, filter.GetStatus()), r.predicates(ctx, filter)...) {
 		p(selector)
 	}
 	currency := "lower(" + selector.C(banktransaction.FieldCurrency) + ")"
@@ -413,7 +413,7 @@ func (r *bankTransactionRepository) Summary(ctx context.Context, filter *types.B
 // currencies lists the distinct lowercase currencies of the lines under the filter, sorted.
 func (r *bankTransactionRepository) currencies(ctx context.Context, filter *types.BankTransactionFilter) ([]string, error) {
 	stored, err := r.client.Reader(ctx).BankTransaction.Query().
-		Where(append(r.scope(ctx, filter.GetStatus()), r.predicates(filter)...)...).
+		Where(append(r.scope(ctx, filter.GetStatus()), r.predicates(ctx, filter)...)...).
 		Unique(true).
 		Select(banktransaction.FieldCurrency).
 		Strings(ctx)
@@ -447,7 +447,7 @@ func unclassified() predicate.BankTransaction {
 
 // predicates are the filter's conditions, shared by the list, the count and the summary; the scope and the view are
 // left out.
-func (r *bankTransactionRepository) predicates(filter *types.BankTransactionFilter) []predicate.BankTransaction {
+func (r *bankTransactionRepository) predicates(ctx context.Context, filter *types.BankTransactionFilter) []predicate.BankTransaction {
 	var predicates []predicate.BankTransaction
 	if len(filter.IDs) > 0 {
 		predicates = append(predicates, banktransaction.IDIn(filter.IDs...))
@@ -489,25 +489,21 @@ func (r *bankTransactionRepository) predicates(filter *types.BankTransactionFilt
 		predicates = append(predicates, banktransaction.ValueDateLT(*filter.ReceivedTo))
 	}
 	if search := strings.TrimSpace(filter.Q); search != "" {
-		predicates = append(predicates, searchPredicate(search, filter))
+		predicates = append(predicates, searchPredicate(ctx, search))
 	}
 	return predicates
 }
 
-// searchPredicate matches a line by its payer or narration, its id, its amount however written, its customer or the
-// invoices its split pays. The service resolves the customers and invoices named like the search through their own
-// repositories.
-func searchPredicate(search string, filter *types.BankTransactionFilter) predicate.BankTransaction {
+// searchPredicate matches a line by its payer or narration, its id, its amount however written, its customer's name or
+// external id, or the number of an invoice its split pays. Customers and invoices are read in the caller's tenant and
+// environment.
+func searchPredicate(ctx context.Context, search string) predicate.BankTransaction {
 	conditions := []predicate.BankTransaction{
 		banktransaction.PayerNameContainsFold(search),
 		banktransaction.NarrationContainsFold(search),
 		banktransaction.ID(search),
-	}
-	if len(filter.SearchCustomerIDs) > 0 {
-		conditions = append(conditions, banktransaction.CustomerIDIn(filter.SearchCustomerIDs...))
-	}
-	if len(filter.SearchInvoiceIDs) > 0 {
-		conditions = append(conditions, paysInvoiceIn(filter.SearchInvoiceIDs))
+		searchesCustomer(ctx, search),
+		paysSearchedInvoice(ctx, search),
 	}
 	if amount, ok := domainBankTransaction.ParseSearchAmount(search); ok {
 		conditions = append(conditions, amountPredicate(amount))
@@ -523,27 +519,31 @@ func amountPredicate(amount domainBankTransaction.SearchAmount) predicate.BankTr
 	return banktransaction.And(banktransaction.AmountGTE(amount.From), banktransaction.AmountLT(*amount.To))
 }
 
-// paysInvoiceIn matches a line whose split pays one of invoiceIDs. A split stored with "lines": null pays none.
-func paysInvoiceIn(invoiceIDs []string) predicate.BankTransaction {
+// searchesCustomer matches a line whose customer's name or external id contains search.
+func searchesCustomer(ctx context.Context, search string) predicate.BankTransaction {
 	return func(s *entsql.Selector) {
+		s.Where(entsql.In(s.C(banktransaction.FieldCustomerID), searchedCustomerIDs(ctx, search)))
+	}
+}
+
+// paysSearchedInvoice matches a line whose split pays an invoice whose number contains search. A split stored with
+// "lines": null pays none.
+func paysSearchedInvoice(ctx context.Context, search string) predicate.BankTransaction {
+	return func(s *entsql.Selector) {
+		invoices := searchedInvoiceIDs(ctx, search)
 		s.Where(entsql.P(func(b *entsql.Builder) {
 			b.WriteString("EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(NULLIF(" + s.C(banktransaction.FieldSplit) + " -> 'lines', 'null'::jsonb), '[]'::jsonb)) l").
-				WriteString(" WHERE l ->> 'invoice_id' = ANY(").Arg(pq.Array(invoiceIDs)).WriteString("))")
+				WriteString(" WHERE l ->> 'invoice_id' IN ").Nested(func(b *entsql.Builder) { b.Join(invoices) }).WriteString(")")
 		}))
 	}
 }
 
-// viewPredicate is a tab: needs review is every pending line except one still being classified, matched the confirmed
-// lines, excluded the ignored ones. All has none.
-func viewPredicate(view types.PaymentView, processingFiles []string) predicate.BankTransaction {
+// viewPredicate is a tab: needs review is every pending line, classified or not, matched the confirmed lines, excluded
+// the ignored ones. All has none.
+func viewPredicate(view types.PaymentView) predicate.BankTransaction {
 	switch view {
 	case types.PaymentViewNeedsReview:
-		pending := banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)
-		if len(processingFiles) == 0 {
-			return pending
-		}
-		processing := banktransaction.And(banktransaction.FileSha256In(processingFiles...), unclassified())
-		return banktransaction.And(pending, banktransaction.Not(processing))
+		return banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusPending)
 	case types.PaymentViewMatched:
 		return banktransaction.ReconciliationStatusEQ(types.BankTransactionStatusConfirmed)
 	case types.PaymentViewExcluded:

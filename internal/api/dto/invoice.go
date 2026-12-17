@@ -2,9 +2,10 @@ package dto
 
 import (
 	"context"
-	"github.com/flexprice/flexprice/internal/domain/payment"
 	"strings"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/domain/payment"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -1027,6 +1028,8 @@ func (r *CreateInvoiceLineItemRequest) ToInvoiceLineItem(ctx context.Context, in
 type InvoiceLineItemResponse struct {
 	invoice.InvoiceLineItem
 
+	QuantityDisplay string `json:"quantity_display,omitempty"`
+
 	// usage_analytics contains usage analytics for this line item (legacy - grouped by source)
 	UsageAnalytics []SourceUsageItem `json:"usage_analytics,omitempty"`
 
@@ -1351,6 +1354,8 @@ type SourceUsageItem struct {
 
 // UsageBreakdownItem represents flexible usage breakdown for any grouping within a line item
 type UsageBreakdownItem struct {
+	UsageDisplay string `json:"usage_display,omitempty"`
+
 	// cost is the cost attributed to this group for the line item
 	Cost string `json:"cost"`
 

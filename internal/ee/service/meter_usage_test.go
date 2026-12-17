@@ -18,6 +18,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -5989,18 +5990,18 @@ func TestVisiblePropertyKey(t *testing.T) {
 	tests := []struct {
 		name string
 		key  string
-		cfg  *types.CustomerPortalUsageProperties
+		cfg  *domainSettings.CustomerPortalUsageProperties
 		want bool
 	}{
 		{name: "no config", key: "region", want: false},
-		{name: "disabled", key: "region", cfg: &types.CustomerPortalUsageProperties{}, want: false},
-		{name: "enabled", key: "region", cfg: &types.CustomerPortalUsageProperties{Enabled: true}, want: true},
-		{name: "aggregation key", key: "tokens", cfg: &types.CustomerPortalUsageProperties{Enabled: true}, want: false},
-		{name: "aggregation key even if allowed", key: "tokens", cfg: &types.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"tokens"}}, want: false},
-		{name: "hidden", key: "region", cfg: &types.CustomerPortalUsageProperties{Enabled: true, HiddenKeys: []string{"region"}}, want: false},
-		{name: "not in allowed", key: "region", cfg: &types.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"model"}}, want: false},
-		{name: "in allowed", key: "model", cfg: &types.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"model"}}, want: true},
-		{name: "allowed and hidden", key: "model", cfg: &types.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"model"}, HiddenKeys: []string{"model"}}, want: false},
+		{name: "disabled", key: "region", cfg: &domainSettings.CustomerPortalUsageProperties{}, want: false},
+		{name: "enabled", key: "region", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true}, want: true},
+		{name: "aggregation key", key: "tokens", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true}, want: false},
+		{name: "aggregation key even if allowed", key: "tokens", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"tokens"}}, want: false},
+		{name: "hidden", key: "region", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true, HiddenKeys: []string{"region"}}, want: false},
+		{name: "not in allowed", key: "region", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"model"}}, want: false},
+		{name: "in allowed", key: "model", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"model"}}, want: true},
+		{name: "allowed and hidden", key: "model", cfg: &domainSettings.CustomerPortalUsageProperties{Enabled: true, AllowedKeys: []string{"model"}, HiddenKeys: []string{"model"}}, want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -8332,4 +8333,19 @@ func (s *MeterUsageServiceSuite) TestCommitments_ExpandedRequestsCarryTheTotalWi
 	s.Require().NoError(err)
 	s.Require().NotNil(resp.TotalCostWithInstalments)
 	s.True(resp.TotalCostWithInstalments.Equal(resp.TotalCost), "with instalments %s, cost %s", resp.TotalCostWithInstalments, resp.TotalCost)
+}
+
+func (s *MeterUsageServiceSuite) TestLogsReportingUnit() {
+	unit := testutil.NewReportingUnit("GB", "GB", "1000000000")
+	data := &AnalyticsData{
+		Features:  map[string]*feature.Feature{"logs": {ID: "logs", ReportingUnit: unit}},
+		Analytics: []*events.DetailedUsageAnalytic{{FeatureID: "logs", TotalUsage: decimal.NewFromInt(25000000000), TotalCost: decimal.NewFromInt(50)}},
+	}
+	response := s.svc.(*meterUsageService).toUsageAnalyticsResponseDTO(s.GetContext(), data, nil, &events.MeterUsageDetailedAnalyticsParams{}, nil, nil)
+	s.Require().Len(response.Items, 1)
+	item := response.Items[0]
+	s.Equal("25", item.TotalUsageDisplay)
+	s.Equal(unit, item.ReportingUnit)
+	s.Equal("25000000000", item.TotalUsage.String())
+	s.Equal("50", item.TotalCost.String())
 }

@@ -16,10 +16,16 @@ import (
 const importLookupBatch = 1000
 
 func (s *bankTransactionService) PreviewImport(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	return s.read(ctx, req)
 }
 
 func (s *bankTransactionService) ImportStatement(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	imp, err := s.read(ctx, req)
 	if err != nil {
 		return nil, err
@@ -32,7 +38,7 @@ func (s *bankTransactionService) ImportStatement(ctx context.Context, req *bankl
 		}
 		lines = append(lines, &bankline.BankTransaction{
 			ID:                   types.GenerateUUIDWithPrefix(types.UUID_PREFIX_BANK_TRANSACTION),
-			IdempotencyKey:       row.ExternalID,
+			IdempotencyKey:       row.IdempotencyKey,
 			FileSHA256:           imp.FileSHA256,
 			FileName:             imp.FileName,
 			Amount:               decimal.RequireFromString(row.Amount),
@@ -51,7 +57,10 @@ func (s *bankTransactionService) ImportStatement(ctx context.Context, req *bankl
 	}
 	imp.LineIDs = lo.Map(lines, func(l *bankline.BankTransaction, _ int) string { return l.ID })
 	if len(lines) > 0 {
-		s.startClassification(ctx, imp.FileSHA256)
+		// A failure to start leaves the lines unclassified for a retry; the import stands.
+		if err := s.startClassification(ctx, imp.FileSHA256); err != nil {
+			s.Logger.Error(ctx, "failed to start statement classification", "error", err, "file_sha256", imp.FileSHA256)
+		}
 	}
 	return imp, nil
 }
@@ -66,7 +75,34 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 	if err != nil {
 		return nil, err
 	}
-	mapping := lo.Ternary(len(req.Mapping) > 0, req.Mapping, s.parser.detectColumns(table))
+	// The person's columns win; detection fills the ones they did not send. An empty value is not sent, so it never
+	// unbinds a detected column, and a header the person bound is not left bound to another column. A sent signed
+	// amount displaces the detected credit and debit; a sent credit or debit displaces the detected signed amount.
+	mapping := s.parser.detectColumns(table)
+	sentSigned := req.Mapping[types.StatementColumnAmount] != ""
+	sentPair := req.Mapping[types.StatementColumnCredit] != "" || req.Mapping[types.StatementColumnDebit] != ""
+	for column := range mapping {
+		if req.Mapping[column] != "" {
+			continue
+		}
+		if (sentSigned && column.IsCreditOrDebit()) || (sentPair && column == types.StatementColumnAmount) {
+			delete(mapping, column)
+		}
+	}
+	for column, header := range req.Mapping {
+		if header == "" {
+			if _, detected := mapping[column]; !detected {
+				mapping[column] = ""
+			}
+			continue
+		}
+		for detectedColumn, detectedHeader := range mapping {
+			if req.Mapping[detectedColumn] == "" && detectedHeader == header {
+				delete(mapping, detectedColumn)
+			}
+		}
+		mapping[column] = header
+	}
 	if err := s.parser.validate(table.headers, mapping); err != nil {
 		return nil, err
 	}
@@ -78,6 +114,7 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 	imp := &bankline.StatementImport{
 		FileName:         req.FileName,
 		FileSHA256:       hex.EncodeToString(sum[:]),
+		Headers:          table.headers,
 		Mapping:          mapping,
 		DateOrder:        dateOrder,
 		Account:          s.parser.detectBankAccount(table, mapping, req.FileName),
@@ -90,9 +127,9 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 	})
 
 	newKeys := lo.FilterMap(imp.Rows, func(r bankline.StatementRow, _ int) (string, bool) {
-		return r.ExternalID, r.Status == types.StatementRowStatusNew
+		return r.IdempotencyKey, r.Status == types.StatementRowStatusNew
 	})
-	imported := map[string]bool{}
+	imported := map[string]string{}
 	for _, keys := range lo.Chunk(newKeys, importLookupBatch) {
 		existing, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
 			QueryFilter: types.NewNoLimitQueryFilter(), IdempotencyKeys: keys,
@@ -101,12 +138,13 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 			return nil, err
 		}
 		for _, line := range existing {
-			imported[line.IdempotencyKey] = true
+			imported[line.IdempotencyKey] = line.ID
 		}
 	}
 	for i := range imp.Rows {
-		if imp.Rows[i].Status == types.StatementRowStatusNew && imported[imp.Rows[i].ExternalID] {
+		if id, ok := imported[imp.Rows[i].IdempotencyKey]; ok && imp.Rows[i].Status == types.StatementRowStatusNew {
 			imp.Rows[i].Status = types.StatementRowStatusAlreadyImported
+			imp.Rows[i].ExistingBankTransactionID = id
 		}
 		imp.Counts[imp.Rows[i].Status]++
 	}

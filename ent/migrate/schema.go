@@ -255,6 +255,39 @@ var (
 			},
 		},
 	}
+	// ArrFactsColumns holds the columns for the "arr_facts" table.
+	ArrFactsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "tenant_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "environment_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "subscription_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "plan_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "product_id", Type: field.TypeString, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "segment_start", Type: field.TypeTime, SchemaType: map[string]string{"postgres": "date"}},
+		{Name: "segment_end", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "date"}},
+		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
+		{Name: "gross_amount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
+		{Name: "discount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(38,9)"}},
+	}
+	// ArrFactsTable holds the schema information for the "arr_facts" table.
+	ArrFactsTable = &schema.Table{
+		Name:       "arr_facts",
+		Columns:    ArrFactsColumns,
+		PrimaryKey: []*schema.Column{ArrFactsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "arr_facts_segment",
+				Unique:  true,
+				Columns: []*schema.Column{ArrFactsColumns[1], ArrFactsColumns[2], ArrFactsColumns[4], ArrFactsColumns[6], ArrFactsColumns[7]},
+			},
+			{
+				Name:    "arr_facts_subscription",
+				Unique:  false,
+				Columns: []*schema.Column{ArrFactsColumns[1], ArrFactsColumns[2], ArrFactsColumns[4]},
+			},
+		},
+	}
 	// AuthsColumns holds the columns for the "auths" table.
 	AuthsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -366,6 +399,7 @@ var (
 		{Name: "invoice_number_prefix", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "billing_details", Type: field.TypeJSON, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "metadata", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
+		{Name: "settings", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 	}
 	// BillingEntitiesTable holds the schema information for the "billing_entities" table.
 	BillingEntitiesTable = &schema.Table{
@@ -589,6 +623,7 @@ var (
 		{Name: "environment_id", Type: field.TypeString, Nullable: true, Default: "", SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "subscription_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "customer_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "product_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "name", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "invoice_label", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(255)"}},
 		{Name: "invoice_description", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(500)"}},
@@ -624,12 +659,12 @@ var (
 			{
 				Name:    "commitment_tenant_id_environment_id_subscription_id_commitment_status",
 				Unique:  false,
-				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[8], CommitmentsColumns[31]},
+				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[8], CommitmentsColumns[32]},
 			},
 			{
 				Name:    "commitment_tenant_id_environment_id_scope_entity_type_scope_entity_id",
 				Unique:  false,
-				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[14], CommitmentsColumns[15]},
+				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[15], CommitmentsColumns[16]},
 			},
 			{
 				Name:    "commitment_tenant_id_environment_id_customer_id",
@@ -639,7 +674,7 @@ var (
 			{
 				Name:    "commitment_tenant_id_environment_id_idempotency_key",
 				Unique:  true,
-				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[33]},
+				Columns: []*schema.Column{CommitmentsColumns[1], CommitmentsColumns[7], CommitmentsColumns[34]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((status)::text = 'published'::text)",
 				},
@@ -1301,6 +1336,14 @@ var (
 				Columns: []*schema.Column{CustomersColumns[1], CustomersColumns[7]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((settings IS NOT NULL) AND ((status)::text = 'published'::text))",
+				},
+			},
+			{
+				Name:    "idx_customers_usage_rollup_eligible",
+				Unique:  false,
+				Columns: []*schema.Column{CustomersColumns[1], CustomersColumns[7], CustomersColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(usage_rollup_eligible = true)",
 				},
 			},
 		},
@@ -2129,7 +2172,7 @@ var (
 		{Name: "price_unit_amount", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
 		{Name: "display_name", Type: field.TypeString, Nullable: true},
 		{Name: "amount", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
-		{Name: "quantity", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
+		{Name: "quantity", Type: field.TypeOther, SchemaType: map[string]string{"postgres": "numeric(30,8)"}},
 		{Name: "currency", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(10)"}},
 		{Name: "period_start", Type: field.TypeTime, Nullable: true},
 		{Name: "period_end", Type: field.TypeTime, Nullable: true},
@@ -2141,7 +2184,7 @@ var (
 		{Name: "subscription_line_item_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "commitment_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "billing_instalment_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
-		{Name: "adjusted_entitlement_quantity", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(20,8)"}},
+		{Name: "adjusted_entitlement_quantity", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(30,8)"}},
 		{Name: "parent_line_item_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "custom_currency", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "fx_conversion", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
@@ -2804,6 +2847,8 @@ var (
 		{Name: "entity_type", Type: field.TypeString, Default: "PLAN", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "entity_id", Type: field.TypeString, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "parent_price_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "overridden_price_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
+		{Name: "override_source", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
 		{Name: "start_date", Type: field.TypeTime, Nullable: true},
 		{Name: "end_date", Type: field.TypeTime, Nullable: true},
 		{Name: "group_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -2819,7 +2864,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "prices_price_units_price_unit_edge",
-				Columns:    []*schema.Column{PricesColumns[43]},
+				Columns:    []*schema.Column{PricesColumns[45]},
 				RefColumns: []*schema.Column{PriceUnitsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -2841,22 +2886,22 @@ var (
 			{
 				Name:    "price_start_date_end_date",
 				Unique:  false,
-				Columns: []*schema.Column{PricesColumns[38], PricesColumns[39]},
+				Columns: []*schema.Column{PricesColumns[40], PricesColumns[41]},
 			},
 			{
 				Name:    "price_tenant_id_environment_id_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{PricesColumns[1], PricesColumns[7], PricesColumns[40]},
+				Columns: []*schema.Column{PricesColumns[1], PricesColumns[7], PricesColumns[42]},
 			},
 			{
 				Name:    "price_tenant_id_environment_id_product_id",
 				Unique:  false,
-				Columns: []*schema.Column{PricesColumns[1], PricesColumns[7], PricesColumns[41]},
+				Columns: []*schema.Column{PricesColumns[1], PricesColumns[7], PricesColumns[43]},
 			},
 			{
 				Name:    "price_tenant_id_environment_id_entity_id_entity_type_sequence",
 				Unique:  false,
-				Columns: []*schema.Column{PricesColumns[1], PricesColumns[7], PricesColumns[36], PricesColumns[35], PricesColumns[42]},
+				Columns: []*schema.Column{PricesColumns[1], PricesColumns[7], PricesColumns[36], PricesColumns[35], PricesColumns[44]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "((status)::text = 'published'::text)",
 				},
@@ -2867,6 +2912,14 @@ var (
 				Columns: []*schema.Column{PricesColumns[1], PricesColumns[7], PricesColumns[36], PricesColumns[37]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text))",
+				},
+			},
+			{
+				Name:    "price_tenant_id_environment_id_entity_id_overridden_price_id",
+				Unique:  false,
+				Columns: []*schema.Column{PricesColumns[1], PricesColumns[7], PricesColumns[36], PricesColumns[38]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text) AND (overridden_price_id IS NOT NULL))",
 				},
 			},
 		},
@@ -3088,6 +3141,7 @@ var (
 		{Name: "schedule", Type: field.TypeJSON, Nullable: true},
 		{Name: "source_config", Type: field.TypeJSON, Nullable: true},
 		{Name: "email_config", Type: field.TypeJSON, Nullable: true},
+		{Name: "destinations", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "origin", Type: field.TypeString, Default: "console", SchemaType: map[string]string{"postgres": "text"}},
 	}
 	// ScheduledTasksTable holds the schema information for the "scheduled_tasks" table.
@@ -3240,6 +3294,7 @@ var (
 		{Name: "payment_terms", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "subscription_type", Type: field.TypeString, Default: "standalone", SchemaType: map[string]string{"postgres": "varchar(20)"}},
 		{Name: "auto_invoice_threshold", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "decimal(20,6)"}},
+		{Name: "markup_percent", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "decimal(10,2)"}},
 		{Name: "synced_price_sequence", Type: field.TypeInt64, Default: "0"},
 		{Name: "settings", Type: field.TypeJSON, Nullable: true},
 		{Name: "invoicing_customer_id", Type: field.TypeString, Nullable: true, SchemaType: map[string]string{"postgres": "varchar(50)"}},
@@ -3252,7 +3307,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "subscriptions_customers_invoicing_customer",
-				Columns:    []*schema.Column{SubscriptionsColumns[47]},
+				Columns:    []*schema.Column{SubscriptionsColumns[48]},
 				RefColumns: []*schema.Column{CustomersColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -3284,7 +3339,7 @@ var (
 			{
 				Name:    "subscription_tenant_id_environment_id_plan_id_synced_price_sequence_id",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionsColumns[1], SubscriptionsColumns[7], SubscriptionsColumns[10], SubscriptionsColumns[45], SubscriptionsColumns[0]},
+				Columns: []*schema.Column{SubscriptionsColumns[1], SubscriptionsColumns[7], SubscriptionsColumns[10], SubscriptionsColumns[46], SubscriptionsColumns[0]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "(((status)::text = 'published'::text) AND ((subscription_type)::text = ANY (ARRAY[('standalone'::character varying)::text, ('delegated_invoicing'::character varying)::text, ('parent'::character varying)::text, ('grouped_invoicing'::character varying)::text])))",
 				},
@@ -4117,6 +4172,7 @@ var (
 		AlertSettingsTable,
 		AliasesTable,
 		AnalyticsViewsTable,
+		ArrFactsTable,
 		AuthsTable,
 		BankTransactionsTable,
 		BillingEntitiesTable,

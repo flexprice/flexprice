@@ -8,21 +8,22 @@ import (
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/ee/agents/providers/chat"
 	"github.com/stretchr/testify/require"
 )
 
-func toolRequest() *Request {
-	return &Request{
+func toolRequest() *chat.Request {
+	return &chat.Request{
 		Model: "test/model",
-		Messages: []Message{
-			{Role: RoleSystem, Content: []ContentPart{{Type: ContentTypeText, Text: "match"}}},
-			{Role: RoleAssistant, ToolCalls: []ToolCall{{ID: "call_1", Type: ToolTypeFunction, Function: ToolCallFunction{Name: "search", Arguments: `{"q":"acme"}`}}}},
-			{Role: RoleTool, ToolCallID: "call_1", Content: []ContentPart{{Type: ContentTypeText, Text: `[{"id":"cust_1"}]`}}},
+		Messages: []chat.Message{
+			{Role: chat.RoleSystem, Content: []chat.ContentPart{{Type: chat.ContentTypeText, Text: "match"}}},
+			{Role: chat.RoleAssistant, ToolCalls: []chat.ToolCall{{ID: "call_1", Type: chat.ToolTypeFunction, Function: chat.ToolCallFunction{Name: "search", Arguments: `{"q":"acme"}`}}}},
+			{Role: chat.RoleTool, ToolCallID: "call_1", Content: []chat.ContentPart{{Type: chat.ContentTypeText, Text: `[{"id":"cust_1"}]`}}},
 		},
-		Tools: []Tool{{Type: ToolTypeFunction, Function: ToolFunction{
+		Tools: []chat.Tool{{Type: chat.ToolTypeFunction, Function: chat.ToolFunction{
 			Name: "search", Description: "Search", Parameters: json.RawMessage(`{"type":"object"}`),
 		}}},
-		ToolChoice: &ToolChoice{Mode: ToolChoiceAuto},
+		ToolChoice: &chat.ToolChoice{Mode: chat.ToolChoiceAuto},
 	}
 }
 
@@ -36,8 +37,8 @@ func TestComplete_SendsToolsAndParsesToolCalls(t *testing.T) {
 
 	resp, err := c.Complete(context.Background(), toolRequest())
 	require.NoError(t, err)
-	require.Equal(t, FinishReasonToolCalls, resp.FinishReason)
-	require.Equal(t, []ToolCall{{ID: "call_2", Type: ToolTypeFunction, Function: ToolCallFunction{Name: "get", Arguments: `{"id":"cust_1"}`}}}, resp.ToolCalls)
+	require.Equal(t, chat.FinishReasonToolCalls, resp.FinishReason)
+	require.Equal(t, []chat.ToolCall{{ID: "call_2", Type: chat.ToolTypeFunction, Function: chat.ToolCallFunction{Name: "get", Arguments: `{"id":"cust_1"}`}}}, resp.ToolCalls)
 
 	require.Equal(t, "auto", raw["tool_choice"])
 	tools := raw["tools"].([]any)
@@ -53,46 +54,4 @@ func TestComplete_SendsToolsAndParsesToolCalls(t *testing.T) {
 	tool := msgs[2].(map[string]any)
 	require.Equal(t, `[{"id":"cust_1"}]`, tool["content"])
 	require.Equal(t, "call_1", tool["tool_call_id"])
-}
-
-func TestToolChoice_JSON(t *testing.T) {
-	tests := []struct {
-		name   string
-		choice ToolChoice
-		want   string
-	}{
-		{name: "mode", choice: ToolChoice{Mode: ToolChoiceRequired}, want: `"required"`},
-		{name: "forced function", choice: ToolChoice{Function: "submit"}, want: `{"function":{"name":"submit"},"type":"function"}`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			b, err := json.Marshal(tt.choice)
-			require.NoError(t, err)
-			require.JSONEq(t, tt.want, string(b))
-
-			var back ToolChoice
-			require.NoError(t, json.Unmarshal(b, &back))
-			require.Equal(t, tt.choice, back)
-		})
-	}
-}
-
-func TestToolChoice_DecodingAModeClearsAForcedFunction(t *testing.T) {
-	choice := ToolChoice{Function: "submit"}
-	require.NoError(t, json.Unmarshal([]byte(`"none"`), &choice))
-	require.Equal(t, ToolChoice{Mode: ToolChoiceNone}, choice)
-
-	b, err := json.Marshal(choice)
-	require.NoError(t, err)
-	require.JSONEq(t, `"none"`, string(b))
-}
-
-func TestMessage_RoundTrip(t *testing.T) {
-	for _, m := range toolRequest().Messages {
-		b, err := json.Marshal(m)
-		require.NoError(t, err)
-		var back Message
-		require.NoError(t, json.Unmarshal(b, &back))
-		require.Equal(t, m, back)
-	}
 }

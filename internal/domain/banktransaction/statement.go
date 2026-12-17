@@ -39,9 +39,11 @@ type StatementRow struct {
 	PayerGuessed  bool   `json:"payer_guessed,omitempty"`
 	Balance       string `json:"balance,omitempty"`
 	TransactionID string `json:"transaction_id,omitempty"`
-	// ExternalID fingerprints the row, so the same transaction in two files reads the same.
-	ExternalID string `json:"external_id,omitempty"`
-	Error      string `json:"error,omitempty"`
+	// IdempotencyKey identifies the row's transaction, so the same transaction in two files gets the same key.
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// ExistingBankTransactionID is the line an already imported row was imported as.
+	ExistingBankTransactionID string `json:"existing_bank_transaction_id,omitempty"`
+	Error                     string `json:"error,omitempty"`
 }
 
 // RawRow is one row of a sheet as text, with its zero-based position in the sheet (blank rows counted).
@@ -50,8 +52,9 @@ type RawRow struct {
 	Cells []string
 }
 
-// StatementImportRequest is one statement file to preview or import. Mapping and DateOrder replace what was detected
-// when set; Currency fills rows that state no currency when the title block names none.
+// StatementImportRequest is one statement file to preview or import. Mapping's columns replace the detected ones and
+// detection fills the rest; DateOrder replaces the detected order when set; Currency fills rows that state no
+// currency when the title block names none.
 type StatementImportRequest struct {
 	FileName  string
 	Data      []byte
@@ -79,11 +82,13 @@ func (r *StatementImportRequest) Validate() error {
 
 // StatementImport is what reading a statement file found, and after an import the lines it wrote.
 type StatementImport struct {
-	FileName   string                   `json:"file_name"`
-	FileSHA256 string                   `json:"file_sha256"`
-	Mapping    types.StatementMapping   `json:"mapping"`
-	DateOrder  types.StatementDateOrder `json:"date_order"`
-	Account    DetectedBankAccount      `json:"account"`
+	FileName   string `json:"file_name"`
+	FileSHA256 string `json:"file_sha256"`
+	// Headers are the cells of the header row, the values a mapping can name.
+	Headers   []string                 `json:"headers"`
+	Mapping   types.StatementMapping   `json:"mapping"`
+	DateOrder types.StatementDateOrder `json:"date_order"`
+	Account   DetectedBankAccount      `json:"account"`
 	// DetectedCurrency is the currency the title block names ("Currency: INR"); rows with none of their own take it.
 	DetectedCurrency string                           `json:"detected_currency,omitempty"`
 	Rows             []StatementRow                   `json:"rows"`

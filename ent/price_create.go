@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/costsheet"
@@ -23,6 +24,7 @@ type PriceCreate struct {
 	config
 	mutation *PriceMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -469,6 +471,34 @@ func (_c *PriceCreate) SetNillableParentPriceID(v *string) *PriceCreate {
 	return _c
 }
 
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (_c *PriceCreate) SetOverriddenPriceID(v string) *PriceCreate {
+	_c.mutation.SetOverriddenPriceID(v)
+	return _c
+}
+
+// SetNillableOverriddenPriceID sets the "overridden_price_id" field if the given value is not nil.
+func (_c *PriceCreate) SetNillableOverriddenPriceID(v *string) *PriceCreate {
+	if v != nil {
+		_c.SetOverriddenPriceID(*v)
+	}
+	return _c
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (_c *PriceCreate) SetOverrideSource(v types.PriceOverrideSource) *PriceCreate {
+	_c.mutation.SetOverrideSource(v)
+	return _c
+}
+
+// SetNillableOverrideSource sets the "override_source" field if the given value is not nil.
+func (_c *PriceCreate) SetNillableOverrideSource(v *types.PriceOverrideSource) *PriceCreate {
+	if v != nil {
+		_c.SetOverrideSource(*v)
+	}
+	return _c
+}
+
 // SetStartDate sets the "start_date" field.
 func (_c *PriceCreate) SetStartDate(v time.Time) *PriceCreate {
 	_c.mutation.SetStartDate(v)
@@ -783,6 +813,11 @@ func (_c *PriceCreate) check() error {
 			return &ValidationError{Name: "entity_id", err: fmt.Errorf(`ent: validator failed for field "Price.entity_id": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.OverrideSource(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "override_source", err: fmt.Errorf(`ent: validator failed for field "Price.override_source": %w`, err)}
+		}
+	}
 	switch _c.driver.Dialect() {
 	case dialect.MySQL, dialect.SQLite:
 		if _, ok := _c.mutation.Sequence(); !ok {
@@ -820,6 +855,7 @@ func (_c *PriceCreate) createSpec() (*Price, *sqlgraph.CreateSpec) {
 		_node = &Price{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(price.Table, sqlgraph.NewFieldSpec(price.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -972,6 +1008,14 @@ func (_c *PriceCreate) createSpec() (*Price, *sqlgraph.CreateSpec) {
 		_spec.SetField(price.FieldParentPriceID, field.TypeString, value)
 		_node.ParentPriceID = &value
 	}
+	if value, ok := _c.mutation.OverriddenPriceID(); ok {
+		_spec.SetField(price.FieldOverriddenPriceID, field.TypeString, value)
+		_node.OverriddenPriceID = &value
+	}
+	if value, ok := _c.mutation.OverrideSource(); ok {
+		_spec.SetField(price.FieldOverrideSource, field.TypeString, value)
+		_node.OverrideSource = &value
+	}
 	if value, ok := _c.mutation.StartDate(); ok {
 		_spec.SetField(price.FieldStartDate, field.TypeTime, value)
 		_node.StartDate = &value
@@ -1028,11 +1072,796 @@ func (_c *PriceCreate) createSpec() (*Price, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Price.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PriceUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PriceCreate) OnConflict(opts ...sql.ConflictOption) *PriceUpsertOne {
+	_c.conflict = opts
+	return &PriceUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Price.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PriceCreate) OnConflictColumns(columns ...string) *PriceUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PriceUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// PriceUpsertOne is the builder for "upsert"-ing
+	//  one Price node.
+	PriceUpsertOne struct {
+		create *PriceCreate
+	}
+
+	// PriceUpsert is the "OnConflict" setter.
+	PriceUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *PriceUpsert) SetStatus(v string) *PriceUpsert {
+	u.Set(price.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateStatus() *PriceUpsert {
+	u.SetExcluded(price.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PriceUpsert) SetUpdatedAt(v time.Time) *PriceUpsert {
+	u.Set(price.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateUpdatedAt() *PriceUpsert {
+	u.SetExcluded(price.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PriceUpsert) SetUpdatedBy(v string) *PriceUpsert {
+	u.Set(price.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateUpdatedBy() *PriceUpsert {
+	u.SetExcluded(price.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PriceUpsert) ClearUpdatedBy() *PriceUpsert {
+	u.SetNull(price.FieldUpdatedBy)
+	return u
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *PriceUpsert) SetDisplayName(v string) *PriceUpsert {
+	u.Set(price.FieldDisplayName, v)
+	return u
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateDisplayName() *PriceUpsert {
+	u.SetExcluded(price.FieldDisplayName)
+	return u
+}
+
+// ClearDisplayName clears the value of the "display_name" field.
+func (u *PriceUpsert) ClearDisplayName() *PriceUpsert {
+	u.SetNull(price.FieldDisplayName)
+	return u
+}
+
+// SetFilterValues sets the "filter_values" field.
+func (u *PriceUpsert) SetFilterValues(v map[string][]string) *PriceUpsert {
+	u.Set(price.FieldFilterValues, v)
+	return u
+}
+
+// UpdateFilterValues sets the "filter_values" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateFilterValues() *PriceUpsert {
+	u.SetExcluded(price.FieldFilterValues)
+	return u
+}
+
+// ClearFilterValues clears the value of the "filter_values" field.
+func (u *PriceUpsert) ClearFilterValues() *PriceUpsert {
+	u.SetNull(price.FieldFilterValues)
+	return u
+}
+
+// SetLookupKey sets the "lookup_key" field.
+func (u *PriceUpsert) SetLookupKey(v string) *PriceUpsert {
+	u.Set(price.FieldLookupKey, v)
+	return u
+}
+
+// UpdateLookupKey sets the "lookup_key" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateLookupKey() *PriceUpsert {
+	u.SetExcluded(price.FieldLookupKey)
+	return u
+}
+
+// ClearLookupKey clears the value of the "lookup_key" field.
+func (u *PriceUpsert) ClearLookupKey() *PriceUpsert {
+	u.SetNull(price.FieldLookupKey)
+	return u
+}
+
+// SetDescription sets the "description" field.
+func (u *PriceUpsert) SetDescription(v string) *PriceUpsert {
+	u.Set(price.FieldDescription, v)
+	return u
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateDescription() *PriceUpsert {
+	u.SetExcluded(price.FieldDescription)
+	return u
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *PriceUpsert) ClearDescription() *PriceUpsert {
+	u.SetNull(price.FieldDescription)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *PriceUpsert) SetMetadata(v map[string]string) *PriceUpsert {
+	u.Set(price.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateMetadata() *PriceUpsert {
+	u.SetExcluded(price.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *PriceUpsert) ClearMetadata() *PriceUpsert {
+	u.SetNull(price.FieldMetadata)
+	return u
+}
+
+// SetParentPriceID sets the "parent_price_id" field.
+func (u *PriceUpsert) SetParentPriceID(v string) *PriceUpsert {
+	u.Set(price.FieldParentPriceID, v)
+	return u
+}
+
+// UpdateParentPriceID sets the "parent_price_id" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateParentPriceID() *PriceUpsert {
+	u.SetExcluded(price.FieldParentPriceID)
+	return u
+}
+
+// ClearParentPriceID clears the value of the "parent_price_id" field.
+func (u *PriceUpsert) ClearParentPriceID() *PriceUpsert {
+	u.SetNull(price.FieldParentPriceID)
+	return u
+}
+
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (u *PriceUpsert) SetOverriddenPriceID(v string) *PriceUpsert {
+	u.Set(price.FieldOverriddenPriceID, v)
+	return u
+}
+
+// UpdateOverriddenPriceID sets the "overridden_price_id" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateOverriddenPriceID() *PriceUpsert {
+	u.SetExcluded(price.FieldOverriddenPriceID)
+	return u
+}
+
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (u *PriceUpsert) ClearOverriddenPriceID() *PriceUpsert {
+	u.SetNull(price.FieldOverriddenPriceID)
+	return u
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (u *PriceUpsert) SetOverrideSource(v types.PriceOverrideSource) *PriceUpsert {
+	u.Set(price.FieldOverrideSource, v)
+	return u
+}
+
+// UpdateOverrideSource sets the "override_source" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateOverrideSource() *PriceUpsert {
+	u.SetExcluded(price.FieldOverrideSource)
+	return u
+}
+
+// ClearOverrideSource clears the value of the "override_source" field.
+func (u *PriceUpsert) ClearOverrideSource() *PriceUpsert {
+	u.SetNull(price.FieldOverrideSource)
+	return u
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *PriceUpsert) SetEndDate(v time.Time) *PriceUpsert {
+	u.Set(price.FieldEndDate, v)
+	return u
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateEndDate() *PriceUpsert {
+	u.SetExcluded(price.FieldEndDate)
+	return u
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *PriceUpsert) ClearEndDate() *PriceUpsert {
+	u.SetNull(price.FieldEndDate)
+	return u
+}
+
+// SetGroupID sets the "group_id" field.
+func (u *PriceUpsert) SetGroupID(v string) *PriceUpsert {
+	u.Set(price.FieldGroupID, v)
+	return u
+}
+
+// UpdateGroupID sets the "group_id" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateGroupID() *PriceUpsert {
+	u.SetExcluded(price.FieldGroupID)
+	return u
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (u *PriceUpsert) ClearGroupID() *PriceUpsert {
+	u.SetNull(price.FieldGroupID)
+	return u
+}
+
+// SetProductID sets the "product_id" field.
+func (u *PriceUpsert) SetProductID(v string) *PriceUpsert {
+	u.Set(price.FieldProductID, v)
+	return u
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateProductID() *PriceUpsert {
+	u.SetExcluded(price.FieldProductID)
+	return u
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *PriceUpsert) ClearProductID() *PriceUpsert {
+	u.SetNull(price.FieldProductID)
+	return u
+}
+
+// SetSequence sets the "sequence" field.
+func (u *PriceUpsert) SetSequence(v int64) *PriceUpsert {
+	u.Set(price.FieldSequence, v)
+	return u
+}
+
+// UpdateSequence sets the "sequence" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateSequence() *PriceUpsert {
+	u.SetExcluded(price.FieldSequence)
+	return u
+}
+
+// AddSequence adds v to the "sequence" field.
+func (u *PriceUpsert) AddSequence(v int64) *PriceUpsert {
+	u.Add(price.FieldSequence, v)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Price.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(price.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PriceUpsertOne) UpdateNewValues() *PriceUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(price.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(price.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(price.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(price.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(price.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.Amount(); exists {
+			s.SetIgnore(price.FieldAmount)
+		}
+		if _, exists := u.create.mutation.Currency(); exists {
+			s.SetIgnore(price.FieldCurrency)
+		}
+		if _, exists := u.create.mutation.DisplayAmount(); exists {
+			s.SetIgnore(price.FieldDisplayAmount)
+		}
+		if _, exists := u.create.mutation.PriceUnitType(); exists {
+			s.SetIgnore(price.FieldPriceUnitType)
+		}
+		if _, exists := u.create.mutation.PriceUnitID(); exists {
+			s.SetIgnore(price.FieldPriceUnitID)
+		}
+		if _, exists := u.create.mutation.PriceUnit(); exists {
+			s.SetIgnore(price.FieldPriceUnit)
+		}
+		if _, exists := u.create.mutation.PriceUnitAmount(); exists {
+			s.SetIgnore(price.FieldPriceUnitAmount)
+		}
+		if _, exists := u.create.mutation.DisplayPriceUnitAmount(); exists {
+			s.SetIgnore(price.FieldDisplayPriceUnitAmount)
+		}
+		if _, exists := u.create.mutation.ConversionRate(); exists {
+			s.SetIgnore(price.FieldConversionRate)
+		}
+		if _, exists := u.create.mutation.MinQuantity(); exists {
+			s.SetIgnore(price.FieldMinQuantity)
+		}
+		if _, exists := u.create.mutation.GetType(); exists {
+			s.SetIgnore(price.FieldType)
+		}
+		if _, exists := u.create.mutation.BillingPeriod(); exists {
+			s.SetIgnore(price.FieldBillingPeriod)
+		}
+		if _, exists := u.create.mutation.BillingPeriodCount(); exists {
+			s.SetIgnore(price.FieldBillingPeriodCount)
+		}
+		if _, exists := u.create.mutation.BillingModel(); exists {
+			s.SetIgnore(price.FieldBillingModel)
+		}
+		if _, exists := u.create.mutation.BillingCadence(); exists {
+			s.SetIgnore(price.FieldBillingCadence)
+		}
+		if _, exists := u.create.mutation.InvoiceCadence(); exists {
+			s.SetIgnore(price.FieldInvoiceCadence)
+		}
+		if _, exists := u.create.mutation.TrialPeriodDays(); exists {
+			s.SetIgnore(price.FieldTrialPeriodDays)
+		}
+		if _, exists := u.create.mutation.MeterID(); exists {
+			s.SetIgnore(price.FieldMeterID)
+		}
+		if _, exists := u.create.mutation.TierMode(); exists {
+			s.SetIgnore(price.FieldTierMode)
+		}
+		if _, exists := u.create.mutation.BucketSize(); exists {
+			s.SetIgnore(price.FieldBucketSize)
+		}
+		if _, exists := u.create.mutation.Tiers(); exists {
+			s.SetIgnore(price.FieldTiers)
+		}
+		if _, exists := u.create.mutation.PriceUnitTiers(); exists {
+			s.SetIgnore(price.FieldPriceUnitTiers)
+		}
+		if _, exists := u.create.mutation.TransformQuantity(); exists {
+			s.SetIgnore(price.FieldTransformQuantity)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(price.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(price.FieldEntityID)
+		}
+		if _, exists := u.create.mutation.StartDate(); exists {
+			s.SetIgnore(price.FieldStartDate)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Price.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *PriceUpsertOne) Ignore() *PriceUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PriceUpsertOne) DoNothing() *PriceUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PriceCreate.OnConflict
+// documentation for more info.
+func (u *PriceUpsertOne) Update(set func(*PriceUpsert)) *PriceUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PriceUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PriceUpsertOne) SetStatus(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateStatus() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PriceUpsertOne) SetUpdatedAt(v time.Time) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateUpdatedAt() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PriceUpsertOne) SetUpdatedBy(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateUpdatedBy() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PriceUpsertOne) ClearUpdatedBy() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *PriceUpsertOne) SetDisplayName(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetDisplayName(v)
+	})
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateDisplayName() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateDisplayName()
+	})
+}
+
+// ClearDisplayName clears the value of the "display_name" field.
+func (u *PriceUpsertOne) ClearDisplayName() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearDisplayName()
+	})
+}
+
+// SetFilterValues sets the "filter_values" field.
+func (u *PriceUpsertOne) SetFilterValues(v map[string][]string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetFilterValues(v)
+	})
+}
+
+// UpdateFilterValues sets the "filter_values" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateFilterValues() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateFilterValues()
+	})
+}
+
+// ClearFilterValues clears the value of the "filter_values" field.
+func (u *PriceUpsertOne) ClearFilterValues() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearFilterValues()
+	})
+}
+
+// SetLookupKey sets the "lookup_key" field.
+func (u *PriceUpsertOne) SetLookupKey(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetLookupKey(v)
+	})
+}
+
+// UpdateLookupKey sets the "lookup_key" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateLookupKey() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateLookupKey()
+	})
+}
+
+// ClearLookupKey clears the value of the "lookup_key" field.
+func (u *PriceUpsertOne) ClearLookupKey() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearLookupKey()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *PriceUpsertOne) SetDescription(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateDescription() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *PriceUpsertOne) ClearDescription() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *PriceUpsertOne) SetMetadata(v map[string]string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateMetadata() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *PriceUpsertOne) ClearMetadata() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetParentPriceID sets the "parent_price_id" field.
+func (u *PriceUpsertOne) SetParentPriceID(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetParentPriceID(v)
+	})
+}
+
+// UpdateParentPriceID sets the "parent_price_id" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateParentPriceID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateParentPriceID()
+	})
+}
+
+// ClearParentPriceID clears the value of the "parent_price_id" field.
+func (u *PriceUpsertOne) ClearParentPriceID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearParentPriceID()
+	})
+}
+
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (u *PriceUpsertOne) SetOverriddenPriceID(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetOverriddenPriceID(v)
+	})
+}
+
+// UpdateOverriddenPriceID sets the "overridden_price_id" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateOverriddenPriceID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateOverriddenPriceID()
+	})
+}
+
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (u *PriceUpsertOne) ClearOverriddenPriceID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearOverriddenPriceID()
+	})
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (u *PriceUpsertOne) SetOverrideSource(v types.PriceOverrideSource) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetOverrideSource(v)
+	})
+}
+
+// UpdateOverrideSource sets the "override_source" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateOverrideSource() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateOverrideSource()
+	})
+}
+
+// ClearOverrideSource clears the value of the "override_source" field.
+func (u *PriceUpsertOne) ClearOverrideSource() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearOverrideSource()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *PriceUpsertOne) SetEndDate(v time.Time) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateEndDate() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *PriceUpsertOne) ClearEndDate() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetGroupID sets the "group_id" field.
+func (u *PriceUpsertOne) SetGroupID(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetGroupID(v)
+	})
+}
+
+// UpdateGroupID sets the "group_id" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateGroupID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateGroupID()
+	})
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (u *PriceUpsertOne) ClearGroupID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearGroupID()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *PriceUpsertOne) SetProductID(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateProductID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *PriceUpsertOne) ClearProductID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearProductID()
+	})
+}
+
+// SetSequence sets the "sequence" field.
+func (u *PriceUpsertOne) SetSequence(v int64) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetSequence(v)
+	})
+}
+
+// AddSequence adds v to the "sequence" field.
+func (u *PriceUpsertOne) AddSequence(v int64) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.AddSequence(v)
+	})
+}
+
+// UpdateSequence sets the "sequence" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateSequence() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateSequence()
+	})
+}
+
+// Exec executes the query.
+func (u *PriceUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PriceCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PriceUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *PriceUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: PriceUpsertOne.ID is not supported by MySQL driver. Use PriceUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *PriceUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // PriceCreateBulk is the builder for creating many Price entities in bulk.
 type PriceCreateBulk struct {
 	config
 	err      error
 	builders []*PriceCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Price entities in the database.
@@ -1062,6 +1891,7 @@ func (_c *PriceCreateBulk) Save(ctx context.Context) ([]*Price, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -1108,6 +1938,511 @@ func (_c *PriceCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *PriceCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Price.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PriceUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PriceCreateBulk) OnConflict(opts ...sql.ConflictOption) *PriceUpsertBulk {
+	_c.conflict = opts
+	return &PriceUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Price.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PriceCreateBulk) OnConflictColumns(columns ...string) *PriceUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PriceUpsertBulk{
+		create: _c,
+	}
+}
+
+// PriceUpsertBulk is the builder for "upsert"-ing
+// a bulk of Price nodes.
+type PriceUpsertBulk struct {
+	create *PriceCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Price.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(price.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PriceUpsertBulk) UpdateNewValues() *PriceUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(price.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(price.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(price.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(price.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(price.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.Amount(); exists {
+				s.SetIgnore(price.FieldAmount)
+			}
+			if _, exists := b.mutation.Currency(); exists {
+				s.SetIgnore(price.FieldCurrency)
+			}
+			if _, exists := b.mutation.DisplayAmount(); exists {
+				s.SetIgnore(price.FieldDisplayAmount)
+			}
+			if _, exists := b.mutation.PriceUnitType(); exists {
+				s.SetIgnore(price.FieldPriceUnitType)
+			}
+			if _, exists := b.mutation.PriceUnitID(); exists {
+				s.SetIgnore(price.FieldPriceUnitID)
+			}
+			if _, exists := b.mutation.PriceUnit(); exists {
+				s.SetIgnore(price.FieldPriceUnit)
+			}
+			if _, exists := b.mutation.PriceUnitAmount(); exists {
+				s.SetIgnore(price.FieldPriceUnitAmount)
+			}
+			if _, exists := b.mutation.DisplayPriceUnitAmount(); exists {
+				s.SetIgnore(price.FieldDisplayPriceUnitAmount)
+			}
+			if _, exists := b.mutation.ConversionRate(); exists {
+				s.SetIgnore(price.FieldConversionRate)
+			}
+			if _, exists := b.mutation.MinQuantity(); exists {
+				s.SetIgnore(price.FieldMinQuantity)
+			}
+			if _, exists := b.mutation.GetType(); exists {
+				s.SetIgnore(price.FieldType)
+			}
+			if _, exists := b.mutation.BillingPeriod(); exists {
+				s.SetIgnore(price.FieldBillingPeriod)
+			}
+			if _, exists := b.mutation.BillingPeriodCount(); exists {
+				s.SetIgnore(price.FieldBillingPeriodCount)
+			}
+			if _, exists := b.mutation.BillingModel(); exists {
+				s.SetIgnore(price.FieldBillingModel)
+			}
+			if _, exists := b.mutation.BillingCadence(); exists {
+				s.SetIgnore(price.FieldBillingCadence)
+			}
+			if _, exists := b.mutation.InvoiceCadence(); exists {
+				s.SetIgnore(price.FieldInvoiceCadence)
+			}
+			if _, exists := b.mutation.TrialPeriodDays(); exists {
+				s.SetIgnore(price.FieldTrialPeriodDays)
+			}
+			if _, exists := b.mutation.MeterID(); exists {
+				s.SetIgnore(price.FieldMeterID)
+			}
+			if _, exists := b.mutation.TierMode(); exists {
+				s.SetIgnore(price.FieldTierMode)
+			}
+			if _, exists := b.mutation.BucketSize(); exists {
+				s.SetIgnore(price.FieldBucketSize)
+			}
+			if _, exists := b.mutation.Tiers(); exists {
+				s.SetIgnore(price.FieldTiers)
+			}
+			if _, exists := b.mutation.PriceUnitTiers(); exists {
+				s.SetIgnore(price.FieldPriceUnitTiers)
+			}
+			if _, exists := b.mutation.TransformQuantity(); exists {
+				s.SetIgnore(price.FieldTransformQuantity)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(price.FieldEntityType)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(price.FieldEntityID)
+			}
+			if _, exists := b.mutation.StartDate(); exists {
+				s.SetIgnore(price.FieldStartDate)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Price.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *PriceUpsertBulk) Ignore() *PriceUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PriceUpsertBulk) DoNothing() *PriceUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PriceCreateBulk.OnConflict
+// documentation for more info.
+func (u *PriceUpsertBulk) Update(set func(*PriceUpsert)) *PriceUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PriceUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PriceUpsertBulk) SetStatus(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateStatus() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PriceUpsertBulk) SetUpdatedAt(v time.Time) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateUpdatedAt() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PriceUpsertBulk) SetUpdatedBy(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateUpdatedBy() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PriceUpsertBulk) ClearUpdatedBy() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetDisplayName sets the "display_name" field.
+func (u *PriceUpsertBulk) SetDisplayName(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetDisplayName(v)
+	})
+}
+
+// UpdateDisplayName sets the "display_name" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateDisplayName() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateDisplayName()
+	})
+}
+
+// ClearDisplayName clears the value of the "display_name" field.
+func (u *PriceUpsertBulk) ClearDisplayName() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearDisplayName()
+	})
+}
+
+// SetFilterValues sets the "filter_values" field.
+func (u *PriceUpsertBulk) SetFilterValues(v map[string][]string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetFilterValues(v)
+	})
+}
+
+// UpdateFilterValues sets the "filter_values" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateFilterValues() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateFilterValues()
+	})
+}
+
+// ClearFilterValues clears the value of the "filter_values" field.
+func (u *PriceUpsertBulk) ClearFilterValues() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearFilterValues()
+	})
+}
+
+// SetLookupKey sets the "lookup_key" field.
+func (u *PriceUpsertBulk) SetLookupKey(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetLookupKey(v)
+	})
+}
+
+// UpdateLookupKey sets the "lookup_key" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateLookupKey() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateLookupKey()
+	})
+}
+
+// ClearLookupKey clears the value of the "lookup_key" field.
+func (u *PriceUpsertBulk) ClearLookupKey() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearLookupKey()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *PriceUpsertBulk) SetDescription(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateDescription() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *PriceUpsertBulk) ClearDescription() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *PriceUpsertBulk) SetMetadata(v map[string]string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateMetadata() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *PriceUpsertBulk) ClearMetadata() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetParentPriceID sets the "parent_price_id" field.
+func (u *PriceUpsertBulk) SetParentPriceID(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetParentPriceID(v)
+	})
+}
+
+// UpdateParentPriceID sets the "parent_price_id" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateParentPriceID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateParentPriceID()
+	})
+}
+
+// ClearParentPriceID clears the value of the "parent_price_id" field.
+func (u *PriceUpsertBulk) ClearParentPriceID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearParentPriceID()
+	})
+}
+
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (u *PriceUpsertBulk) SetOverriddenPriceID(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetOverriddenPriceID(v)
+	})
+}
+
+// UpdateOverriddenPriceID sets the "overridden_price_id" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateOverriddenPriceID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateOverriddenPriceID()
+	})
+}
+
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (u *PriceUpsertBulk) ClearOverriddenPriceID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearOverriddenPriceID()
+	})
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (u *PriceUpsertBulk) SetOverrideSource(v types.PriceOverrideSource) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetOverrideSource(v)
+	})
+}
+
+// UpdateOverrideSource sets the "override_source" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateOverrideSource() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateOverrideSource()
+	})
+}
+
+// ClearOverrideSource clears the value of the "override_source" field.
+func (u *PriceUpsertBulk) ClearOverrideSource() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearOverrideSource()
+	})
+}
+
+// SetEndDate sets the "end_date" field.
+func (u *PriceUpsertBulk) SetEndDate(v time.Time) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetEndDate(v)
+	})
+}
+
+// UpdateEndDate sets the "end_date" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateEndDate() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateEndDate()
+	})
+}
+
+// ClearEndDate clears the value of the "end_date" field.
+func (u *PriceUpsertBulk) ClearEndDate() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearEndDate()
+	})
+}
+
+// SetGroupID sets the "group_id" field.
+func (u *PriceUpsertBulk) SetGroupID(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetGroupID(v)
+	})
+}
+
+// UpdateGroupID sets the "group_id" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateGroupID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateGroupID()
+	})
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (u *PriceUpsertBulk) ClearGroupID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearGroupID()
+	})
+}
+
+// SetProductID sets the "product_id" field.
+func (u *PriceUpsertBulk) SetProductID(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetProductID(v)
+	})
+}
+
+// UpdateProductID sets the "product_id" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateProductID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateProductID()
+	})
+}
+
+// ClearProductID clears the value of the "product_id" field.
+func (u *PriceUpsertBulk) ClearProductID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearProductID()
+	})
+}
+
+// SetSequence sets the "sequence" field.
+func (u *PriceUpsertBulk) SetSequence(v int64) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetSequence(v)
+	})
+}
+
+// AddSequence adds v to the "sequence" field.
+func (u *PriceUpsertBulk) AddSequence(v int64) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.AddSequence(v)
+	})
+}
+
+// UpdateSequence sets the "sequence" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateSequence() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateSequence()
+	})
+}
+
+// Exec executes the query.
+func (u *PriceUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the PriceCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PriceCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PriceUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -323,6 +323,11 @@ func (r *recordingPaymentRepo) Update(ctx context.Context, p *payment.Payment) e
 	return r.Repository.Update(ctx, p)
 }
 
+func (r *recordingPaymentRepo) UpdateWithExpectedStatus(ctx context.Context, p *payment.Payment, expectedStatus types.PaymentStatus) error {
+	*r.events = append(*r.events, "update:"+string(p.PaymentStatus))
+	return r.Repository.UpdateWithExpectedStatus(ctx, p, expectedStatus)
+}
+
 // A payment recorded without processing after an edit is charged later through ProcessPayment, which refuses the stale
 // draft before the payment leaves pending.
 func (s *CommitmentE2ESuite) TestProcessPayment_RefusesAStaleDraft() {
