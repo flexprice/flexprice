@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
 	"strings"
@@ -59,6 +60,7 @@ type ClickHouseSourceConfig struct {
 	Database            string `yaml:"database"`
 	Username            string `yaml:"username"`
 	Password            string `yaml:"password"`
+	TLS                 *bool  `yaml:"tls"`
 	MaxExecutionSeconds int    `yaml:"max_execution_seconds"`
 	MaxRowsToRead       uint64 `yaml:"max_rows_to_read"`
 }
@@ -421,11 +423,11 @@ func (c *Config) Validate() error {
 		if wa.SLA.MaxDeliveryFailures < 1 {
 			errs = append(errs, fmt.Errorf("checks.wallet_alerts.sla.max_delivery_failures must be >= 1, got %d", wa.SLA.MaxDeliveryFailures))
 		}
-		if wa.SLA.MaxOvershootCurrency < 0 {
-			errs = append(errs, fmt.Errorf("checks.wallet_alerts.sla.max_overshoot_currency must be >= 0, got %v", wa.SLA.MaxOvershootCurrency))
+		if math.IsNaN(wa.SLA.MaxOvershootCurrency) || math.IsInf(wa.SLA.MaxOvershootCurrency, 0) || wa.SLA.MaxOvershootCurrency < 0 {
+			errs = append(errs, fmt.Errorf("checks.wallet_alerts.sla.max_overshoot_currency must be finite and >= 0, got %v", wa.SLA.MaxOvershootCurrency))
 		}
-		if wa.SLA.MaxOvershootPercent < 0 {
-			errs = append(errs, fmt.Errorf("checks.wallet_alerts.sla.max_overshoot_percent must be >= 0, got %v", wa.SLA.MaxOvershootPercent))
+		if math.IsNaN(wa.SLA.MaxOvershootPercent) || math.IsInf(wa.SLA.MaxOvershootPercent, 0) || wa.SLA.MaxOvershootPercent < 0 {
+			errs = append(errs, fmt.Errorf("checks.wallet_alerts.sla.max_overshoot_percent must be finite and >= 0, got %v", wa.SLA.MaxOvershootPercent))
 		}
 		if wa.Alerting.AfterHitsWarning < 1 {
 			errs = append(errs, fmt.Errorf("checks.wallet_alerts.alerting.after_hits_warning must be >= 1, got %d", wa.Alerting.AfterHitsWarning))

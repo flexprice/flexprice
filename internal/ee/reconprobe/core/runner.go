@@ -383,6 +383,7 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 				Verdict:       f.Verdict,
 				FailedHop:     f.FailedHop,
 				FirstSeenAt:   f.FirstSeenAt,
+				Hops:          f.Hops,
 			}
 		}
 	}
@@ -451,7 +452,7 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 		Run:              summary,
 		Evaluations:      evals,
 		OpenEntities:     win.OpenEntities,
-		AdvanceWatermark: policy.UseWatermark && !explicitWindow,
+		AdvanceWatermark: policy.UseWatermark && !explicitWindow && !opts.SkipWatermark,
 		NewWatermark:     win.End,
 		Now:              finishedAt,
 		LeaseHolderID:    r.cfg.HolderID,

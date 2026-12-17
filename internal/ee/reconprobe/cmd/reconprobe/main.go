@@ -171,11 +171,12 @@ func cmdOnce(ctx context.Context, args []string, lg *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	opts := core.RunOnceOptions{DryRun: *dryRun}
 	if t := strings.TrimSpace(*tenant); t != "" {
 		cfg.Scope.TenantAllowlist = append(cfg.Scope.TenantAllowlist, t)
+		// Never advance the shared fleet-wide watermark from a single-tenant run.
+		opts.SkipWatermark = true
 	}
-
-	opts := core.RunOnceOptions{DryRun: *dryRun}
 	if *fromStr != "" {
 		t, err := time.Parse(time.RFC3339, *fromStr)
 		if err != nil {
@@ -279,6 +280,11 @@ func cmdValidate(ctx context.Context, args []string, lg *slog.Logger) error {
 		return fmt.Errorf("validate sources config: %w", err)
 	}
 	defer func() { _ = src.Close() }()
+	if cfg.Checks.WalletAlerts.Enabled {
+		if b, ok := src.(*sources.Bundle); !ok || !b.HasPostgres() {
+			return errors.New("validate sources config: sources.postgres.dsn is required when checks.wallet_alerts.enabled is true")
+		}
+	}
 	if b, ok := src.(*sources.Bundle); ok && b.HasAny() {
 		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()

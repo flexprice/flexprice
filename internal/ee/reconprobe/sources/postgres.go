@@ -241,6 +241,39 @@ func (p *PostgresSource) ListDebitedWallets(
 				  AND wt.created_at <= $4
 				GROUP BY wt.tenant_id, wt.environment_id, wt.wallet_id
 			)
+			discovered AS (
+				SELECT
+					w.id,
+					w.tenant_id,
+					w.environment_id,
+					w.customer_id,
+					w.currency,
+					w.wallet_type,
+					w.wallet_status,
+					w.balance,
+					w.credit_balance,
+					w.alert_settings,
+					COALESCE(w.alert_state, '') AS alert_state,
+					w.updated_at,
+					d.last_debit_at
+				FROM wallets w
+				INNER JOIN target_envs e
+					ON w.tenant_id = e.tenant_id
+				   AND w.environment_id = e.environment_id
+				INNER JOIN debited d
+					ON d.tenant_id = w.tenant_id
+				   AND d.environment_id = w.environment_id
+				   AND d.wallet_id = w.id
+				WHERE w.status = 'published'
+				  AND w.wallet_status = 'active'
+				ORDER BY d.last_debit_at DESC
+				LIMIT $6
+			)
+			SELECT id, tenant_id, environment_id, customer_id, currency, wallet_type,
+			       wallet_status, balance, credit_balance, alert_settings, alert_state,
+			       updated_at, last_debit_at, TRUE AS from_discovery
+			FROM discovered
+			UNION ALL
 			SELECT
 				w.id,
 				w.tenant_id,
@@ -252,36 +285,32 @@ func (p *PostgresSource) ListDebitedWallets(
 				w.balance,
 				w.credit_balance,
 				w.alert_settings,
-				COALESCE(w.alert_state, ''),
+				COALESCE(w.alert_state, '') AS alert_state,
 				w.updated_at,
-				d.last_debit_at
+				NULL::timestamptz AS last_debit_at,
+				FALSE AS from_discovery
 			FROM wallets w
 			INNER JOIN target_envs e
 				ON w.tenant_id = e.tenant_id
 			   AND w.environment_id = e.environment_id
-			LEFT JOIN debited d
-				ON d.tenant_id = w.tenant_id
-			   AND d.environment_id = w.environment_id
-			   AND d.wallet_id = w.id
 			WHERE w.status = 'published'
 			  AND w.wallet_status = 'active'
-			  AND (
-				  d.wallet_id IS NOT NULL
-				  OR (cardinality($5::text[]) > 0 AND w.id = ANY($5::text[]))
-			  )
-			ORDER BY COALESCE(d.last_debit_at, w.updated_at) DESC
-			LIMIT $6
-		`, pq.Array(tenants), pq.Array(envIDs), from.UTC(), to.UTC(), pq.Array(extraIDs), limit)
+			  AND cardinality($5::text[]) > 0
+			  AND w.id = ANY($5::text[])
+			  AND w.id NOT IN (SELECT id FROM discovered)
+		`, pq.Array(tenants), pq.Array(envIDs), from.UTC(), to.UTC(), pq.Array(extraIDs), limit+1)
 		if err != nil {
 			return fmt.Errorf("sources/postgres: query debited wallets: %w", err)
 		}
 		defer func() { _ = rows.Close() }()
 
+		discoveredCount := 0
 		for rows.Next() {
 			var (
 				rec           WalletRecord
 				rawSettings   []byte
 				lastDebitNull sql.NullTime
+				fromDiscovery bool
 			)
 			if err := rows.Scan(
 				&rec.ID,
@@ -297,8 +326,15 @@ func (p *PostgresSource) ListDebitedWallets(
 				&rec.AlertState,
 				&rec.UpdatedAt,
 				&lastDebitNull,
+				&fromDiscovery,
 			); err != nil {
 				return fmt.Errorf("sources/postgres: scan debited wallet: %w", err)
+			}
+			if fromDiscovery {
+				discoveredCount++
+				if discoveredCount > limit {
+					return fmt.Errorf("sources/postgres: list debited wallets truncated at limit %d; increase max_batch_size or narrow window", limit)
+				}
 			}
 			parsed, err := decodeAlertSettings(rawSettings)
 			if err != nil {
@@ -417,21 +453,24 @@ func (p *PostgresSource) ListAlertLogs(
 			FROM alert_logs
 			WHERE entity_type = 'wallet'
 			  AND alert_type IN ('low_credit_balance', 'low_ongoing_balance')
-			  AND (
-				  (created_at >= $1 AND created_at <= $2)
-				  OR (cardinality($3::text[]) > 0 AND id = ANY($3::text[]))
-			  )
-			  AND (cardinality($4::text[]) = 0 OR tenant_id = ANY($4::text[]))
-			  AND (cardinality($5::text[]) = 0 OR NOT (tenant_id = ANY($5::text[])))
+			  AND created_at >= $1 AND created_at <= $2
+			  AND (cardinality($3::text[]) = 0 OR tenant_id = ANY($3::text[]))
+			  AND (cardinality($4::text[]) = 0 OR NOT (tenant_id = ANY($4::text[])))
 			ORDER BY created_at DESC
-			LIMIT $6
-		`, from.UTC(), to.UTC(), pq.Array(extraIDs), pq.Array(allowlist), pq.Array(excludelist), limit)
+			LIMIT $5
+		`, from.UTC(), to.UTC(), pq.Array(allowlist), pq.Array(excludelist), limit+1)
 		if err != nil {
 			return fmt.Errorf("sources/postgres: query alert logs: %w", err)
 		}
 		defer func() { _ = rows.Close() }()
 
+		seen := make(map[string]struct{})
+		discoveredCount := 0
 		for rows.Next() {
+			discoveredCount++
+			if discoveredCount > limit {
+				return fmt.Errorf("sources/postgres: list alert logs truncated at limit %d; increase max_batch_size or narrow window", limit)
+			}
 			rec, err := scanAlertLogRow(rows)
 			if err != nil {
 				return fmt.Errorf("sources/postgres: scan alert log: %w", err)
@@ -439,10 +478,51 @@ func (p *PostgresSource) ListAlertLogs(
 			if !scope.AllowsTenant(rec.TenantID) {
 				continue
 			}
+			seen[rec.ID] = struct{}{}
 			out = append(out, rec)
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("sources/postgres: iterate alert logs: %w", err)
+		}
+		_ = rows.Close()
+
+		if len(extraIDs) > 0 {
+			extraRows, err := tx.QueryContext(ctx, `
+				SELECT
+					id,
+					tenant_id,
+					environment_id,
+					entity_type,
+					entity_id,
+					COALESCE(customer_id, ''),
+					alert_type,
+					alert_status,
+					alert_info,
+					created_at
+				FROM alert_logs
+				WHERE entity_type = 'wallet'
+				  AND alert_type IN ('low_credit_balance', 'low_ongoing_balance')
+				  AND id = ANY($1::text[])
+				  AND (cardinality($2::text[]) = 0 OR tenant_id = ANY($2::text[]))
+				  AND (cardinality($3::text[]) = 0 OR NOT (tenant_id = ANY($3::text[])))
+			`, pq.Array(extraIDs), pq.Array(allowlist), pq.Array(excludelist))
+			if err != nil {
+				return fmt.Errorf("sources/postgres: query extra alert logs: %w", err)
+			}
+			defer func() { _ = extraRows.Close() }()
+			for extraRows.Next() {
+				rec, err := scanAlertLogRow(extraRows)
+				if err != nil {
+					return fmt.Errorf("sources/postgres: scan extra alert log: %w", err)
+				}
+				if _, dup := seen[rec.ID]; dup || !scope.AllowsTenant(rec.TenantID) {
+					continue
+				}
+				out = append(out, rec)
+			}
+			if err := extraRows.Err(); err != nil {
+				return fmt.Errorf("sources/postgres: iterate extra alert logs: %w", err)
+			}
 		}
 		return nil
 	})

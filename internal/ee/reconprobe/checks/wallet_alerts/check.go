@@ -77,6 +77,7 @@ type openCustomerRef struct {
 	CustomerID    string
 	Fingerprint   string
 	FirstSeenAt   time.Time
+	MaxIngestedAt time.Time
 }
 
 type parsedOpenEntities struct {
@@ -113,12 +114,27 @@ func parseOpenEntities(open []core.OpenEntityRef) parsedOpenEntities {
 				CustomerID:    id,
 				Fingerprint:   oe.Fingerprint,
 				FirstSeenAt:   oe.FirstSeenAt,
+				MaxIngestedAt: extractUsageMaxIngestedAt(oe.Hops),
 			})
 		case "delivery":
 			res.extraAlertLogIDs = append(res.extraAlertLogIDs, id)
 		}
 	}
 	return res
+}
+
+func extractUsageMaxIngestedAt(hops []core.Hop) time.Time {
+	for _, h := range hops {
+		if h.Name != "usage_ingested" || h.Metadata == nil {
+			continue
+		}
+		if raw, ok := h.Metadata["max_ingested_at"].(string); ok && raw != "" {
+			if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+				return t.UTC()
+			}
+		}
+	}
+	return time.Time{}
 }
 
 // Run executes Tracks A, B (when ClickHouse and Temporal are available and enabled),

@@ -13,6 +13,8 @@ import (
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/config"
 )
 
+const clickHouseMaxMemoryUsage uint64 = 96636764160 // 90 GB per repository invariant
+
 var validCHDatabaseRe = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 // ClickHouseSource executes strictly read-only, partition-bounded queries against
@@ -21,8 +23,7 @@ type ClickHouseSource struct {
 	conn driver.Conn
 }
 
-// OpenClickHouse opens a read-only native ClickHouse connection.
-func OpenClickHouse(cfg config.ClickHouseSourceConfig) (*ClickHouseSource, error) {
+func buildClickHouseOptions(cfg config.ClickHouseSourceConfig) (*clickhouse.Options, error) {
 	addr := strings.TrimSpace(cfg.Addr)
 	if addr == "" {
 		return nil, ErrClickHouseNotConfigured
@@ -38,6 +39,7 @@ func OpenClickHouse(cfg config.ClickHouseSourceConfig) (*ClickHouseSource, error
 	}
 	settings := clickhouse.Settings{
 		"max_execution_time": maxExec,
+		"max_memory_usage":   clickHouseMaxMemoryUsage,
 		"readonly":           1,
 	}
 	if cfg.MaxRowsToRead > 0 {
@@ -57,8 +59,23 @@ func OpenClickHouse(cfg config.ClickHouseSourceConfig) (*ClickHouseSource, error
 		MaxIdleConns:    1,
 		ConnMaxLifetime: 5 * time.Minute,
 	}
-	if strings.HasSuffix(addr, ":9440") {
+	// Default to TLS (fail-closed) unless the operator explicitly opts into plaintext
+	// via sources.clickhouse.tls: false (e.g. local or in-cluster ClusterIP ClickHouse).
+	useTLS := true
+	if cfg.TLS != nil {
+		useTLS = *cfg.TLS
+	}
+	if useTLS {
 		opts.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	return opts, nil
+}
+
+// OpenClickHouse opens a read-only native ClickHouse connection.
+func OpenClickHouse(cfg config.ClickHouseSourceConfig) (*ClickHouseSource, error) {
+	opts, err := buildClickHouseOptions(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	conn, err := clickhouse.Open(opts)
@@ -137,14 +154,21 @@ func (c *ClickHouseSource) ListActiveUsageCustomers(
 		GROUP BY tenant_id, environment_id, external_customer_id
 		ORDER BY max_ingested_at DESC
 		LIMIT ?
-	`, tenants, envIDs, from.UTC(), from.UTC(), to.UTC(), limit)
+	`, tenants, envIDs, from.UTC(), from.UTC(), to.UTC(), limit+1)
 	if err != nil {
 		return nil, fmt.Errorf("sources/clickhouse: query meter_usage: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []UsageActivity
+	var (
+		out     []UsageActivity
+		scanned int
+	)
 	for rows.Next() {
+		scanned++
+		if scanned > limit {
+			return nil, fmt.Errorf("sources/clickhouse: list active usage customers truncated at limit %d; increase max_batch_size or narrow window", limit)
+		}
 		var act UsageActivity
 		if err := rows.Scan(
 			&act.TenantID,

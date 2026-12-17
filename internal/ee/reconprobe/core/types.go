@@ -118,6 +118,7 @@ type OpenEntityRef struct {
 	Verdict       Verdict
 	FailedHop     string
 	FirstSeenAt   time.Time
+	Hops          []Hop
 }
 
 // AlertingPolicy controls per-check incident debounce thresholds.
@@ -282,7 +283,8 @@ type DigestStats struct {
 
 // RunOnceOptions configures an ad-hoc or backfill check execution.
 type RunOnceOptions struct {
-	From   *time.Time
-	To     *time.Time
-	DryRun bool
+	From          *time.Time
+	To            *time.Time
+	DryRun        bool
+	SkipWatermark bool
 }

@@ -123,6 +123,9 @@ func (t *TemporalSource) ListUsageAlertWorkflows(ctx context.Context, startAfter
 			break
 		}
 	}
+	if len(nextToken) > 0 {
+		return nil, fmt.Errorf("sources/temporal: list usage alert workflows truncated after %d pages (page_size=%d); increase sources.temporal.page_size or narrow window", maxTemporalPages, t.pageSize)
+	}
 
 	return out, nil
 }

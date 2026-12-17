@@ -79,8 +79,12 @@ func (c *Check) runTrackWorkflow(
 
 	startAfter := w.Start.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer)
 	for _, oc := range openCustomers {
-		if !oc.FirstSeenAt.IsZero() {
-			candidate := oc.FirstSeenAt.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer)
+		anchor := oc.MaxIngestedAt
+		if anchor.IsZero() {
+			anchor = oc.FirstSeenAt
+		}
+		if !anchor.IsZero() {
+			candidate := anchor.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer)
 			if candidate.Before(startAfter) {
 				startAfter = candidate
 			}
@@ -120,6 +124,9 @@ func (c *Check) runTrackWorkflow(
 			Status:     core.HopOK,
 			ObservedAt: &minIngested,
 			Detail:     fmt.Sprintf("events=%d min=%s max=%s", act.EventCount, act.MinIngestedAt.UTC().Format(time.RFC3339), act.MaxIngestedAt.UTC().Format(time.RFC3339)),
+			Metadata: map[string]any{
+				"max_ingested_at": act.MaxIngestedAt.UTC().Format(time.RFC3339Nano),
+			},
 		}
 
 		exec := selectResponsibleExecution(workflows[wfID], act.MaxIngestedAt)
@@ -162,17 +169,25 @@ func (c *Check) runTrackWorkflow(
 
 		delay := envScheduleDelay(&ec)
 		wfID := WorkflowID(oc.TenantID, oc.EnvironmentID, oc.CustomerID)
-		firstSeen := oc.FirstSeenAt
-		if firstSeen.IsZero() {
-			firstSeen = w.Start
+		usageAt := oc.MaxIngestedAt
+		if usageAt.IsZero() {
+			usageAt = oc.FirstSeenAt
+		}
+		if usageAt.IsZero() {
+			usageAt = w.Start
 		}
 		usageHop := core.Hop{
 			Name:       "usage_ingested",
 			Status:     core.HopOK,
-			ObservedAt: &firstSeen,
+			ObservedAt: &usageAt,
 			Detail:     "re-verifying open finding from prior window",
 		}
-		exec := selectWorkflowExecution(workflows[wfID], firstSeen.Add(-delay))
+		if !oc.MaxIngestedAt.IsZero() {
+			usageHop.Metadata = map[string]any{
+				"max_ingested_at": oc.MaxIngestedAt.UTC().Format(time.RFC3339Nano),
+			}
+		}
+		exec := selectResponsibleExecution(workflows[wfID], usageAt)
 		if exec != nil && exec.Status == sources.WorkflowStatusCompleted {
 			obs := exec.StartTime
 			if exec.CloseTime != nil {
@@ -204,9 +219,9 @@ func (c *Check) runTrackWorkflow(
 			continue
 		}
 
-		deadline := firstSeen.Add(delay).Add(c.cfg.SLA.WorkflowDelayBuffer)
-		lagSLA := firstSeen.Add(delay).Add(c.cfg.SLA.MaxWorkflowLag)
-		evals = append(evals, evaluateWorkflowHop(oc.TenantID, oc.EnvironmentID, oc.CustomerID, oc.Fingerprint, wfID, usageHop, exec, firstSeen.Add(delay), deadline, lagSLA, now))
+		deadline := usageAt.Add(delay).Add(c.cfg.SLA.WorkflowDelayBuffer)
+		lagSLA := usageAt.Add(delay).Add(c.cfg.SLA.MaxWorkflowLag)
+		evals = append(evals, evaluateWorkflowHop(oc.TenantID, oc.EnvironmentID, oc.CustomerID, oc.Fingerprint, wfID, usageHop, exec, usageAt.Add(delay), deadline, lagSLA, now))
 	}
 
 	return evals, nil
@@ -229,30 +244,33 @@ func selectResponsibleExecution(execs []sources.WorkflowExecution, newestEvent t
 			best = e
 		}
 	}
-	return best
-}
-
-func selectWorkflowExecution(execs []sources.WorkflowExecution, earliestStart time.Time) *sources.WorkflowExecution {
-	if len(execs) == 0 {
-		return nil
-	}
-	var bestRecent *sources.WorkflowExecution
-	var bestOverall *sources.WorkflowExecution
-	for i := range execs {
-		e := &execs[i]
-		if bestOverall == nil || e.StartTime.After(bestOverall.StartTime) {
-			bestOverall = e
+	// Follow CONTINUED_AS_NEW chains to the earliest successor starting at or after CloseTime
+	// so a stale run that continued as new is judged by its successor's outcome.
+	visited := make(map[*sources.WorkflowExecution]struct{})
+	for best != nil && best.Status == sources.WorkflowStatusContinuedAsNew && best.CloseTime != nil {
+		if _, seen := visited[best]; seen {
+			break
 		}
-		if !e.StartTime.Before(earliestStart) {
-			if bestRecent == nil || e.StartTime.After(bestRecent.StartTime) {
-				bestRecent = e
+		visited[best] = struct{}{}
+		var next *sources.WorkflowExecution
+		for i := range execs {
+			e := &execs[i]
+			if e == best || (best.RunID != "" && e.RunID == best.RunID) {
+				continue
+			}
+			if e.WorkflowID != best.WorkflowID || e.StartTime.Before(*best.CloseTime) {
+				continue
+			}
+			if next == nil || e.StartTime.Before(next.StartTime) {
+				next = e
 			}
 		}
+		if next == nil {
+			break
+		}
+		best = next
 	}
-	if bestRecent != nil {
-		return bestRecent
-	}
-	return bestOverall
+	return best
 }
 
 func evaluateWorkflowHop(

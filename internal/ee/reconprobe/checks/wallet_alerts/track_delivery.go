@@ -3,6 +3,7 @@ package wallet_alerts
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/core"
@@ -33,6 +34,7 @@ func indexSystemEvents(events []sources.SystemEventRecord) map[systemEventKey][]
 
 func matchClosestSystemEvent(
 	idx map[systemEventKey][]sources.SystemEventRecord,
+	used map[string]struct{},
 	tenantID, envID, entityID, eventName string,
 	alertCreatedAt time.Time,
 ) *sources.SystemEventRecord {
@@ -54,6 +56,11 @@ func matchClosestSystemEvent(
 	)
 	for i := range candidates {
 		se := &candidates[i]
+		if used != nil && se.ID != "" {
+			if _, taken := used[se.ID]; taken {
+				continue
+			}
+		}
 		if se.CreatedAt.Before(windowStart) || se.CreatedAt.After(windowEnd) {
 			continue
 		}
@@ -66,6 +73,9 @@ func matchClosestSystemEvent(
 			bestDiff = diff
 		}
 	}
+	if best != nil && used != nil && best.ID != "" {
+		used[best.ID] = struct{}{}
+	}
 	return best
 }
 
@@ -76,6 +86,7 @@ type deliveryOutcome struct {
 	actualAt  *time.Time
 	lagMs     *int64
 	hops      []core.Hop
+	pending   bool
 }
 
 func (c *Check) evaluateDelivery(
@@ -220,6 +231,7 @@ func (c *Check) evaluateDelivery(
 	return deliveryOutcome{
 		verdict:  core.VerdictOK,
 		severity: core.SeverityInfo,
+		pending:  true,
 		hops: []core.Hop{
 			persistedHop,
 			{
@@ -239,7 +251,17 @@ func (c *Check) runTrackDelivery(
 	ws sources.WalletAlertSources,
 	extraAlertLogIDs []string,
 ) ([]core.Evaluation, error) {
-	logs, err := ws.ListAlertLogs(ctx, ws.Scope(), w.Start, w.End, extraAlertLogIDs, c.cfg.MaxBatchSize)
+	// Keep alert logs discoverable until their matched system_events row (up to +2m after
+	// alert_logs.created_at) has passed MaxDeliveryLag, so unpublished events within retry
+	// grace cannot fall out of the discovery window before they can be marked missed.
+	deliveryFrom := w.Start
+	if !w.Start.IsZero() && c.cfg.SLA.MaxDeliveryLag > 0 {
+		minLookback := w.End.Add(-c.cfg.SLA.MaxDeliveryLag - 2*time.Minute)
+		if minLookback.Before(deliveryFrom) {
+			deliveryFrom = minLookback
+		}
+	}
+	logs, err := ws.ListAlertLogs(ctx, ws.Scope(), deliveryFrom, w.End, extraAlertLogIDs, c.cfg.MaxBatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -291,8 +313,23 @@ func (c *Check) runTrackDelivery(
 		seIndex = make(map[systemEventKey][]sources.SystemEventRecord)
 	}
 
-	evals := make([]core.Evaluation, 0, len(logs))
-	for _, al := range logs {
+	// Sort chronologically on a copy so 1-to-1 system_events consumption is deterministic
+	// and a single dropped event cannot satisfy both a warning and a critical transition.
+	sortedLogs := append([]sources.AlertLogRecord(nil), logs...)
+	sort.Slice(sortedLogs, func(i, j int) bool {
+		if !sortedLogs[i].CreatedAt.Equal(sortedLogs[j].CreatedAt) {
+			return sortedLogs[i].CreatedAt.Before(sortedLogs[j].CreatedAt)
+		}
+		return sortedLogs[i].ID < sortedLogs[j].ID
+	})
+	usedEvents := make(map[string]struct{})
+	extraSet := make(map[string]struct{}, len(extraAlertLogIDs))
+	for _, id := range extraAlertLogIDs {
+		extraSet[id] = struct{}{}
+	}
+
+	evals := make([]core.Evaluation, 0, len(sortedLogs))
+	for _, al := range sortedLogs {
 		fp := deliveryFingerprint(al.TenantID, al.EnvironmentID, al.ID)
 		status := sources.AlertState(al.AlertStatus)
 		createdAt := al.CreatedAt
@@ -318,7 +355,11 @@ func (c *Check) runTrackDelivery(
 				expectedVal = &tVal
 				overshoot := ComputeOvershoot(al.ValueAtTime, thr)
 				driftVal = &overshoot
-				overshootExceeded = ExceedsOvershootSLA(overshoot, thr, c.cfg.SLA.MaxOvershootCurrency, c.cfg.SLA.MaxOvershootPercent)
+				maxCurr := c.cfg.SLA.MaxOvershootCurrency
+				if al.AlertSettings.AlertThresholdType == sources.AlertThresholdTypePercentage {
+					maxCurr = 0
+				}
+				overshootExceeded = ExceedsOvershootSLA(overshoot, thr, maxCurr, c.cfg.SLA.MaxOvershootPercent)
 				alertDetail = fmt.Sprintf("%s threshold=%s overshoot=%s", alertDetail, tVal.String(), overshoot.String())
 			}
 		}
@@ -336,8 +377,13 @@ func (c *Check) runTrackDelivery(
 		}
 
 		expectedEvent := ExpectedWebhookEvent(al.AlertType, status)
-		matchedSE := matchClosestSystemEvent(seIndex, al.TenantID, al.EnvironmentID, al.EntityID, expectedEvent, al.CreatedAt)
+		matchedSE := matchClosestSystemEvent(seIndex, usedEvents, al.TenantID, al.EnvironmentID, al.EntityID, expectedEvent, al.CreatedAt)
 		outcome := c.evaluateDelivery(matchedSE, expectedEvent, now, overshootExceeded)
+		// Do not record an OK history row for deliveries still pending within retry grace,
+		// or for already-delivered alerts only re-scanned due to the MaxDeliveryLag lookback.
+		_, isExtra := extraSet[al.ID]
+		inPrimaryWindow := w.Start.IsZero() || !al.CreatedAt.Before(w.Start)
+		recordHistory := !outcome.pending && (outcome.verdict != core.VerdictOK || inPrimaryWindow || isExtra || (outcome.actualAt != nil && !outcome.actualAt.Before(w.Start)))
 
 		evals = append(evals, core.Evaluation{
 			CheckName:     CheckName,
@@ -357,7 +403,7 @@ func (c *Check) runTrackDelivery(
 			ActualValue:   &actual,
 			DriftValue:    driftVal,
 			Hops:          append([]core.Hop{alertHop}, outcome.hops...),
-			RecordHistory: true,
+			RecordHistory: recordHistory,
 		})
 	}
 

@@ -281,3 +281,16 @@ func TestScopeListRejectsEmptyOrNullExpandedEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRejectsNonFiniteOvershootLimits(t *testing.T) {
+	for _, yamlCfg := range []string{
+		"checks:\n  wallet_alerts:\n    sla:\n      max_overshoot_currency: .inf\n",
+		"checks:\n  wallet_alerts:\n    sla:\n      max_overshoot_currency: .nan\n",
+		"checks:\n  wallet_alerts:\n    sla:\n      max_overshoot_percent: .inf\n",
+		"checks:\n  wallet_alerts:\n    sla:\n      max_overshoot_percent: -.inf\n",
+	} {
+		if _, err := LoadBytesWithLookup([]byte(yamlCfg), func(string) (string, bool) { return "", false }); err == nil {
+			t.Fatalf("expected validation error for %q", yamlCfg)
+		}
+	}
+}

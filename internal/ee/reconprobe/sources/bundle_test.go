@@ -119,6 +119,39 @@ func TestOpenClickHouseInvalidDatabase(t *testing.T) {
 	}
 }
 
+func TestClickHouseOptionsTLSAndMemoryLimit(t *testing.T) {
+	falseVal := false
+	trueVal := true
+	tests := []struct {
+		name    string
+		addr    string
+		tls     *bool
+		wantTLS bool
+	}{
+		{"default nil enables TLS even on port 9000", "ch.internal:9000", nil, true},
+		{"default nil enables TLS on port 443", "ch-lb.internal:443", nil, true},
+		{"explicit true enables TLS", "ch.internal:9000", &trueVal, true},
+		{"explicit false disables TLS", "ch.internal:9000", &falseVal, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts, err := buildClickHouseOptions(config.ClickHouseSourceConfig{
+				Addr: tt.addr,
+				TLS:  tt.tls,
+			})
+			if err != nil {
+				t.Fatalf("buildClickHouseOptions: %v", err)
+			}
+			if (opts.TLS != nil) != tt.wantTLS {
+				t.Fatalf("TLS enabled = %v, want %v", opts.TLS != nil, tt.wantTLS)
+			}
+			if got := opts.Settings["max_memory_usage"]; got != clickHouseMaxMemoryUsage {
+				t.Fatalf("max_memory_usage = %v, want %d", got, clickHouseMaxMemoryUsage)
+			}
+		})
+	}
+}
+
 func TestHelpers(t *testing.T) {
 	cfg := EnvAlertConfig{TenantID: "t1", EnvironmentID: "e1"}
 	te := cfg.TenantEnv()

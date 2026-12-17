@@ -360,6 +360,17 @@ func TestRunnerLeaseContentionAndDryRunAndBackfill(t *testing.T) {
 	if !wm.Equal(liveWM) {
 		t.Fatalf("explicit backfill modified live watermark: got %v, want %v", wm, liveWM)
 	}
+
+	// SkipWatermark prevents advancing the shared watermark (used by --tenant runs).
+	oldWM := now.Add(-30 * time.Minute)
+	st.SetWatermark("wallet_alerts", oldWM)
+	if _, _, err := runner.RunOnce(ctx, "wallet_alerts", core.RunOnceOptions{SkipWatermark: true}); err != nil {
+		t.Fatalf("SkipWatermark run: %v", err)
+	}
+	wm, _, _ = st.GetWatermark(ctx, "wallet_alerts")
+	if !wm.Equal(oldWM) {
+		t.Fatalf("SkipWatermark modified live watermark: got %v, want %v", wm, oldWM)
+	}
 }
 
 // stampedStore records the wall-clock instant of lease acquisition and of finding

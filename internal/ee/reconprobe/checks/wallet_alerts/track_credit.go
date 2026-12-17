@@ -353,7 +353,7 @@ func (c *Check) runTrackCredit(
 		}
 
 		expectedEvent := ExpectedWebhookEvent(alertTypeLowCreditBalance, sources.AlertState(latest.AlertStatus))
-		matchedSE := matchClosestSystemEvent(seIndex, wallet.TenantID, wallet.EnvironmentID, wallet.ID, expectedEvent, latest.CreatedAt)
+		matchedSE := matchClosestSystemEvent(seIndex, nil, wallet.TenantID, wallet.EnvironmentID, wallet.ID, expectedEvent, latest.CreatedAt)
 
 		deliveryRes := c.evaluateDelivery(matchedSE, expectedEvent, now, false)
 		hops := append([]core.Hop{breachHop, alertHop}, deliveryRes.hops...)

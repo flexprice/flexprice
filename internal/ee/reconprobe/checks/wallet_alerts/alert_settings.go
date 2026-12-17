@@ -2,6 +2,7 @@ package wallet_alerts
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/sources"
@@ -158,10 +159,10 @@ func ExceedsOvershootSLA(overshoot decimal.Decimal, thr *sources.AlertThreshold,
 	if thr == nil || overshoot.LessThanOrEqual(decimal.Zero) {
 		return false
 	}
-	if maxCurr > 0 && overshoot.GreaterThan(decimal.NewFromFloat(maxCurr)) {
+	if maxCurr > 0 && !math.IsNaN(maxCurr) && !math.IsInf(maxCurr, 0) && overshoot.GreaterThan(decimal.NewFromFloat(maxCurr)) {
 		return true
 	}
-	if maxPct > 0 && !thr.Threshold.IsZero() {
+	if maxPct > 0 && !math.IsNaN(maxPct) && !math.IsInf(maxPct, 0) && !thr.Threshold.IsZero() {
 		pct := overshoot.Div(thr.Threshold.Abs()).Mul(decimal.NewFromInt(100))
 		if pct.GreaterThan(decimal.NewFromFloat(maxPct)) {
 			return true

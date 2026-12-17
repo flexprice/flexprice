@@ -2,6 +2,7 @@ package wallet_alerts
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -213,6 +214,9 @@ func TestAlertSettingsHelpers(t *testing.T) {
 	}
 	if ExceedsOvershootSLA(decimal.NewFromInt(10), thrBelow, 50, 25) {
 		t.Fatal("expected small overshoot to stay within SLA")
+	}
+	if ExceedsOvershootSLA(decimal.NewFromInt(10), thrBelow, math.Inf(1), math.NaN()) {
+		t.Fatal("expected non-finite limits to be ignored without panicking")
 	}
 
 	if got := WorkflowID("t1", "e1", "cust_1"); got != "wf_UsageAlertWorkflow_t1_e1_cust_1" {
@@ -600,6 +604,61 @@ func TestTrackWorkflow(t *testing.T) {
 			t.Fatalf("expected auto-resolve ok for open customer, got %+v", evals)
 		}
 	})
+
+	t.Run("Set C open workflow finding does not resolve against older completion", func(t *testing.T) {
+		fp := usageWorkflowFingerprint("t1", "e1", "c_stale_open")
+		usageAt := now.Add(-30 * time.Minute)
+		wOpen := core.Window{
+			Start: win.Start,
+			End:   win.End,
+			OpenEntities: []core.OpenEntityRef{
+				{
+					TenantID: "t1", EnvironmentID: "e1", CustomerID: "c_stale_open",
+					EntityType: "customer", EntityID: "c_stale_open", Fingerprint: fp,
+					FirstSeenAt: now.Add(-15 * time.Minute),
+					Hops: []core.Hop{
+						{Name: "usage_ingested", Metadata: map[string]any{"max_ingested_at": usageAt.UTC().Format(time.RFC3339Nano)}},
+					},
+				},
+			},
+		}
+		src := &fakeWalletAlertSources{
+			hasClickHouse: true,
+			hasTemporal:   true,
+			envConfigs: []sources.EnvAlertConfig{
+				{TenantID: "t1", EnvironmentID: "e1", WalletAlert: belowSettings(true, "10", "", "")},
+			},
+			workflows: map[string][]sources.WorkflowExecution{
+				WorkflowID("t1", "e1", "c_stale_open"): {{
+					WorkflowID: WorkflowID("t1", "e1", "c_stale_open"), RunID: "r_old",
+					Status:    sources.WorkflowStatusCompleted,
+					StartTime: usageAt.Add(-5 * time.Minute),
+					CloseTime: timePtr(usageAt.Add(-2 * time.Minute)),
+				}},
+			},
+		}
+		evals, err := defaultTestCheck(now).Run(context.Background(), wOpen, src)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if len(evals) != 1 || evals[0].Verdict != core.VerdictMissed {
+			t.Fatalf("expected stale completion not to resolve open finding, got %+v", evals)
+		}
+	})
+
+	t.Run("CONTINUED_AS_NEW follows to completed successor", func(t *testing.T) {
+		usageAt := now.Add(-30 * time.Minute)
+		canAt := usageAt.Add(time.Minute)
+		wfID := WorkflowID("t1", "e1", "c_can")
+		execs := []sources.WorkflowExecution{
+			{WorkflowID: wfID, RunID: "r1", Status: sources.WorkflowStatusContinuedAsNew, StartTime: usageAt.Add(-10 * time.Minute), CloseTime: &canAt},
+			{WorkflowID: wfID, RunID: "r2", Status: sources.WorkflowStatusCompleted, StartTime: canAt.Add(time.Second), CloseTime: timePtr(canAt.Add(30 * time.Second))},
+		}
+		got := selectResponsibleExecution(execs, usageAt)
+		if got == nil || got.RunID != "r2" {
+			t.Fatalf("expected successor r2, got %+v", got)
+		}
+	})
 }
 
 func TestTrackDelivery(t *testing.T) {
@@ -637,8 +696,15 @@ func TestTrackDelivery(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	byFP := map[string]core.Evaluation{}
+	retryFP := deliveryFingerprint("t1", "e1", "al_retry_grace")
 	for _, e := range evals {
 		byFP[e.Fingerprint] = e
+		if e.Fingerprint == retryFP {
+			if e.RecordHistory {
+				t.Errorf("pending Track C eval %s must set RecordHistory=false", e.Fingerprint)
+			}
+			continue
+		}
 		if !e.RecordHistory {
 			t.Errorf("Track C eval %s must set RecordHistory=true", e.Fingerprint)
 		}
@@ -680,6 +746,55 @@ func TestTrackDelivery(t *testing.T) {
 	if len(failedEval.Hops) < 3 || !strings.Contains(failedEval.Hops[2].Detail, "502 Bad Gateway") {
 		t.Fatalf("expected failure_reason in al_failed hop detail, got hops=%+v", failedEval.Hops)
 	}
+
+	t.Run("one system event is not credited to two alert transitions", func(t *testing.T) {
+		dupSrc := &fakeWalletAlertSources{
+			alertLogs: []sources.AlertLogRecord{
+				{ID: "al_warn", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w_dup", AlertType: alertTypeLowCreditBalance, AlertStatus: "warning", ValueAtTime: decimal.NewFromInt(20), CreatedAt: t10Ago},
+				{ID: "al_crit", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w_dup", AlertType: alertTypeLowCreditBalance, AlertStatus: "in_alarm", ValueAtTime: decimal.NewFromInt(5), CreatedAt: t10Ago.Add(30 * time.Second)},
+			},
+			systemEvents: []sources.SystemEventRecord{
+				{ID: "se_only_one", TenantID: "t1", EnvironmentID: "e1", EntityID: "w_dup", EventName: eventCreditBalanceDropped, CreatedAt: t10Ago.Add(31 * time.Second), PublishedAt: timePtr(t10Ago.Add(32 * time.Second))},
+			},
+		}
+		dupEvals, err := defaultTestCheck(now).Run(context.Background(), win, dupSrc)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		missed := 0
+		for _, e := range dupEvals {
+			if e.Verdict == core.VerdictMissed {
+				missed++
+			}
+		}
+		if missed != 1 {
+			t.Fatalf("expected exactly 1 missed transition when only 1 event exists, got %d (%+v)", missed, dupEvals)
+		}
+	})
+
+	t.Run("percentage alert skips currency overshoot limit", func(t *testing.T) {
+		pctSettings := belowSettings(true, "90", "", "")
+		pctSettings.AlertThresholdType = sources.AlertThresholdTypePercentage
+		chk := defaultTestCheck(now)
+		chk.cfg.SLA.MaxOvershootCurrency = 10
+		chk.cfg.SLA.MaxOvershootPercent = 15
+		pctSrc := &fakeWalletAlertSources{
+			alertLogs: []sources.AlertLogRecord{
+				// 90% -> 79% is 11pp overshoot (>10 currency limit, but ~12.2% < 15% relative limit).
+				{ID: "al_pct", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w_pct", AlertType: alertTypeLowOngoingBalance, AlertStatus: "in_alarm", ValueAtTime: decimal.NewFromInt(79), AlertSettings: pctSettings, CreatedAt: t10Ago},
+			},
+			systemEvents: []sources.SystemEventRecord{
+				{ID: "se_pct", TenantID: "t1", EnvironmentID: "e1", EntityID: "w_pct", EventName: eventOngoingBalanceDropped, CreatedAt: t10Ago.Add(time.Second), PublishedAt: timePtr(t10Ago.Add(2 * time.Second))},
+			},
+		}
+		pctEvals, err := chk.Run(context.Background(), win, pctSrc)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if len(pctEvals) != 1 || pctEvals[0].Verdict != core.VerdictOK {
+			t.Fatalf("expected percentage alert within 15%% relative limit to be OK, got %+v", pctEvals)
+		}
+	})
 }
 
 func TestTrackDeliveryOpenEntityReverify(t *testing.T) {
