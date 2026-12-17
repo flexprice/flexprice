@@ -71,6 +71,11 @@ func (a *ARRActivities) ListARRSubscriptions(ctx context.Context, in models.List
 	}, nil
 }
 
+type arrBatchHeartbeat struct {
+	LastID    string   `json:"last_id"`
+	FailedIDs []string `json:"failed_ids,omitempty"`
+}
+
 // ComputeARRBatch recomputes ARR facts for a batch of subscriptions, heartbeating each completed ID
 // so retries resume after the last completed subscription. Per-subscription errors are logged and
 // returned in FailedIDs instead of aborting the batch.
@@ -79,11 +84,13 @@ func (a *ARRActivities) ComputeARRBatch(ctx context.Context, in models.ComputeAR
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, in.EnvironmentID)
 
 	startIdx := 0
+	var failedIDs []string
 	if activity.HasHeartbeatDetails(ctx) {
-		var lastID string
-		if err := activity.GetHeartbeatDetails(ctx, &lastID); err == nil && lastID != "" {
+		var hb arrBatchHeartbeat
+		if err := activity.GetHeartbeatDetails(ctx, &hb); err == nil && hb.LastID != "" {
+			failedIDs = hb.FailedIDs
 			for i, id := range in.SubscriptionIDs {
-				if id == lastID {
+				if id == hb.LastID {
 					startIdx = i + 1
 					break
 				}
@@ -92,7 +99,6 @@ func (a *ARRActivities) ComputeARRBatch(ctx context.Context, in models.ComputeAR
 	}
 
 	processed := startIdx
-	var failedIDs []string
 
 	for _, subID := range in.SubscriptionIDs[startIdx:] {
 		if err := ctx.Err(); err != nil {
@@ -108,7 +114,7 @@ func (a *ARRActivities) ComputeARRBatch(ctx context.Context, in models.ComputeAR
 		}
 
 		processed++
-		activity.RecordHeartbeat(ctx, subID)
+		activity.RecordHeartbeat(ctx, arrBatchHeartbeat{LastID: subID, FailedIDs: failedIDs})
 	}
 
 	return &models.ComputeARRBatchResult{

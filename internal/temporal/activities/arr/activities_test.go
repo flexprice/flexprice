@@ -169,11 +169,11 @@ func TestComputeARRBatch_PartialFailureAndHeartbeatResume(t *testing.T) {
 		env := ts.NewTestActivityEnvironment()
 		env.RegisterActivity(acts.ComputeARRBatch)
 
-		var heartbeats []string
+		var heartbeats []arrBatchHeartbeat
 		env.SetOnActivityHeartbeatListener(func(_ *activity.Info, details converter.EncodedValues) {
-			var id string
-			if err := details.Get(&id); err == nil {
-				heartbeats = append(heartbeats, id)
+			var hb arrBatchHeartbeat
+			if err := details.Get(&hb); err == nil {
+				heartbeats = append(heartbeats, hb)
 			}
 		})
 
@@ -199,7 +199,7 @@ func TestComputeARRBatch_PartialFailureAndHeartbeatResume(t *testing.T) {
 		var ts testsuite.WorkflowTestSuite
 		env := ts.NewTestActivityEnvironment()
 		env.RegisterActivity(acts.ComputeARRBatch)
-		env.SetHeartbeatDetails("sub_2")
+		env.SetHeartbeatDetails(arrBatchHeartbeat{LastID: "sub_2", FailedIDs: []string{"sub_1"}})
 
 		val, err := env.ExecuteActivity(acts.ComputeARRBatch, models.ComputeARRBatchInput{
 			TenantID:        "t1",
@@ -211,7 +211,7 @@ func TestComputeARRBatch_PartialFailureAndHeartbeatResume(t *testing.T) {
 		var res models.ComputeARRBatchResult
 		require.NoError(t, val.Get(&res))
 		require.Equal(t, 4, res.ProcessedCount)
-		require.Empty(t, res.FailedIDs)
+		require.Equal(t, []string{"sub_1"}, res.FailedIDs)
 		require.Equal(t, []string{"sub_3", "sub_4"}, svc.called)
 	})
 }
