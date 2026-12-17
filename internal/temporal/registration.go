@@ -133,6 +133,8 @@ func RegisterWorkflowsAndActivities(
 	// entity type export path.
 	meterUsageService := service.NewMeterUsageService(params)
 
+	entityScope := service.NewBillingEntityService(params)
+
 	// Create wallet service for credit usage export
 	walletService := service.NewWalletService(params)
 	exportActivity := exportActivities.NewExportActivity(
@@ -150,6 +152,7 @@ func RegisterWorkflowsAndActivities(
 		meterUsageService,
 		params.EventRepo,
 		params.SubscriptionLineItemRepo,
+		params.CommitmentRepo,
 		params.RevenueFactRepo,
 		service.NewAnalyticsService(params),
 	)
@@ -162,8 +165,6 @@ func RegisterWorkflowsAndActivities(
 		params.Config,
 		params.Logger,
 	)
-
-	entityScope := service.NewBillingEntityService(params)
 
 	// HubSpot activities - clean and simple, delegates to existing services
 	hubspotDealSyncActivities := hubspotActivities.NewDealSyncActivities(
@@ -561,6 +562,7 @@ func buildWorkerConfig(
 			contractExtractionActivities.MatchContractCustomer,
 			contractExtractionActivities.MarkCustomerMatchUnavailable,
 			bankStatementClassificationActivities.ClassifyBankStatement,
+			bankStatementClassificationActivities.MarkBankStatementSuggestionFailed,
 			bankStatementClassificationActivities.RematchBankTransactions,
 			invoiceActs.PublishInvoiceSyncWebhookActivity,
 			stripeCustomerSyncActivities.SyncCustomerToStripe,
@@ -602,6 +604,7 @@ func buildWorkerConfig(
 			taskActivity.CompleteTask,
 			scheduledTaskActivity.GetScheduledTaskDetails,
 			exportActivity.ExportData,
+			exportActivity.ExportDataToDestinations,
 			deliveryActivity.SendExportEmails,
 			deliveryActivity.RecordDeliveries,
 		)

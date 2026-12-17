@@ -139,6 +139,17 @@ func enumType(t types.Type) *types.Named {
 	return named
 }
 
+func hasEnumConstants(enum *types.Named) bool {
+	scope := enum.Obj().Pkg().Scope()
+	for _, name := range scope.Names() {
+		constant, ok := scope.Lookup(name).(*types.Const)
+		if ok && types.Identical(constant.Type(), enum) {
+			return true
+		}
+	}
+	return false
+}
+
 // enumSetElem returns the enum a slice holds, or the enum a membership map
 // (bool or struct{} values) is keyed by.
 func enumSetElem(t types.Type) *types.Named {

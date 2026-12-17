@@ -46,6 +46,11 @@ func (Commitment) Fields() []ent.Field {
 			NotEmpty().
 			Immutable(),
 
+		field.String("product_id").
+			SchemaType(varchar("50")).
+			Optional().
+			Nillable(),
+
 		field.String("name").
 			SchemaType(varchar("255")).
 			NotEmpty(),

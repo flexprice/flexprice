@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/feature"
@@ -20,6 +22,7 @@ type FeatureCreate struct {
 	config
 	mutation *FeatureMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -395,6 +398,7 @@ func (_c *FeatureCreate) createSpec() (*Feature, *sqlgraph.CreateSpec) {
 		_node = &Feature{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(feature.Table, sqlgraph.NewFieldSpec(feature.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -482,11 +486,672 @@ func (_c *FeatureCreate) createSpec() (*Feature, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Feature.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.FeatureUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *FeatureCreate) OnConflict(opts ...sql.ConflictOption) *FeatureUpsertOne {
+	_c.conflict = opts
+	return &FeatureUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Feature.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *FeatureCreate) OnConflictColumns(columns ...string) *FeatureUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &FeatureUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// FeatureUpsertOne is the builder for "upsert"-ing
+	//  one Feature node.
+	FeatureUpsertOne struct {
+		create *FeatureCreate
+	}
+
+	// FeatureUpsert is the "OnConflict" setter.
+	FeatureUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *FeatureUpsert) SetStatus(v string) *FeatureUpsert {
+	u.Set(feature.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateStatus() *FeatureUpsert {
+	u.SetExcluded(feature.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *FeatureUpsert) SetUpdatedAt(v time.Time) *FeatureUpsert {
+	u.Set(feature.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateUpdatedAt() *FeatureUpsert {
+	u.SetExcluded(feature.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *FeatureUpsert) SetUpdatedBy(v string) *FeatureUpsert {
+	u.Set(feature.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateUpdatedBy() *FeatureUpsert {
+	u.SetExcluded(feature.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *FeatureUpsert) ClearUpdatedBy() *FeatureUpsert {
+	u.SetNull(feature.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *FeatureUpsert) SetName(v string) *FeatureUpsert {
+	u.Set(feature.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateName() *FeatureUpsert {
+	u.SetExcluded(feature.FieldName)
+	return u
+}
+
+// SetDescription sets the "description" field.
+func (u *FeatureUpsert) SetDescription(v string) *FeatureUpsert {
+	u.Set(feature.FieldDescription, v)
+	return u
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateDescription() *FeatureUpsert {
+	u.SetExcluded(feature.FieldDescription)
+	return u
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *FeatureUpsert) ClearDescription() *FeatureUpsert {
+	u.SetNull(feature.FieldDescription)
+	return u
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *FeatureUpsert) SetMeterID(v string) *FeatureUpsert {
+	u.Set(feature.FieldMeterID, v)
+	return u
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateMeterID() *FeatureUpsert {
+	u.SetExcluded(feature.FieldMeterID)
+	return u
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *FeatureUpsert) ClearMeterID() *FeatureUpsert {
+	u.SetNull(feature.FieldMeterID)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *FeatureUpsert) SetMetadata(v map[string]string) *FeatureUpsert {
+	u.Set(feature.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateMetadata() *FeatureUpsert {
+	u.SetExcluded(feature.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *FeatureUpsert) ClearMetadata() *FeatureUpsert {
+	u.SetNull(feature.FieldMetadata)
+	return u
+}
+
+// SetUnitSingular sets the "unit_singular" field.
+func (u *FeatureUpsert) SetUnitSingular(v string) *FeatureUpsert {
+	u.Set(feature.FieldUnitSingular, v)
+	return u
+}
+
+// UpdateUnitSingular sets the "unit_singular" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateUnitSingular() *FeatureUpsert {
+	u.SetExcluded(feature.FieldUnitSingular)
+	return u
+}
+
+// ClearUnitSingular clears the value of the "unit_singular" field.
+func (u *FeatureUpsert) ClearUnitSingular() *FeatureUpsert {
+	u.SetNull(feature.FieldUnitSingular)
+	return u
+}
+
+// SetUnitPlural sets the "unit_plural" field.
+func (u *FeatureUpsert) SetUnitPlural(v string) *FeatureUpsert {
+	u.Set(feature.FieldUnitPlural, v)
+	return u
+}
+
+// UpdateUnitPlural sets the "unit_plural" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateUnitPlural() *FeatureUpsert {
+	u.SetExcluded(feature.FieldUnitPlural)
+	return u
+}
+
+// ClearUnitPlural clears the value of the "unit_plural" field.
+func (u *FeatureUpsert) ClearUnitPlural() *FeatureUpsert {
+	u.SetNull(feature.FieldUnitPlural)
+	return u
+}
+
+// SetReportingUnitSingular sets the "reporting_unit_singular" field.
+func (u *FeatureUpsert) SetReportingUnitSingular(v string) *FeatureUpsert {
+	u.Set(feature.FieldReportingUnitSingular, v)
+	return u
+}
+
+// UpdateReportingUnitSingular sets the "reporting_unit_singular" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateReportingUnitSingular() *FeatureUpsert {
+	u.SetExcluded(feature.FieldReportingUnitSingular)
+	return u
+}
+
+// ClearReportingUnitSingular clears the value of the "reporting_unit_singular" field.
+func (u *FeatureUpsert) ClearReportingUnitSingular() *FeatureUpsert {
+	u.SetNull(feature.FieldReportingUnitSingular)
+	return u
+}
+
+// SetReportingUnitPlural sets the "reporting_unit_plural" field.
+func (u *FeatureUpsert) SetReportingUnitPlural(v string) *FeatureUpsert {
+	u.Set(feature.FieldReportingUnitPlural, v)
+	return u
+}
+
+// UpdateReportingUnitPlural sets the "reporting_unit_plural" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateReportingUnitPlural() *FeatureUpsert {
+	u.SetExcluded(feature.FieldReportingUnitPlural)
+	return u
+}
+
+// ClearReportingUnitPlural clears the value of the "reporting_unit_plural" field.
+func (u *FeatureUpsert) ClearReportingUnitPlural() *FeatureUpsert {
+	u.SetNull(feature.FieldReportingUnitPlural)
+	return u
+}
+
+// SetReportingUnitConversionRate sets the "reporting_unit_conversion_rate" field.
+func (u *FeatureUpsert) SetReportingUnitConversionRate(v decimal.Decimal) *FeatureUpsert {
+	u.Set(feature.FieldReportingUnitConversionRate, v)
+	return u
+}
+
+// UpdateReportingUnitConversionRate sets the "reporting_unit_conversion_rate" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateReportingUnitConversionRate() *FeatureUpsert {
+	u.SetExcluded(feature.FieldReportingUnitConversionRate)
+	return u
+}
+
+// ClearReportingUnitConversionRate clears the value of the "reporting_unit_conversion_rate" field.
+func (u *FeatureUpsert) ClearReportingUnitConversionRate() *FeatureUpsert {
+	u.SetNull(feature.FieldReportingUnitConversionRate)
+	return u
+}
+
+// SetAlertSettings sets the "alert_settings" field.
+func (u *FeatureUpsert) SetAlertSettings(v types.AlertSettings) *FeatureUpsert {
+	u.Set(feature.FieldAlertSettings, v)
+	return u
+}
+
+// UpdateAlertSettings sets the "alert_settings" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateAlertSettings() *FeatureUpsert {
+	u.SetExcluded(feature.FieldAlertSettings)
+	return u
+}
+
+// ClearAlertSettings clears the value of the "alert_settings" field.
+func (u *FeatureUpsert) ClearAlertSettings() *FeatureUpsert {
+	u.SetNull(feature.FieldAlertSettings)
+	return u
+}
+
+// SetGroupID sets the "group_id" field.
+func (u *FeatureUpsert) SetGroupID(v string) *FeatureUpsert {
+	u.Set(feature.FieldGroupID, v)
+	return u
+}
+
+// UpdateGroupID sets the "group_id" field to the value that was provided on create.
+func (u *FeatureUpsert) UpdateGroupID() *FeatureUpsert {
+	u.SetExcluded(feature.FieldGroupID)
+	return u
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (u *FeatureUpsert) ClearGroupID() *FeatureUpsert {
+	u.SetNull(feature.FieldGroupID)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Feature.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(feature.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *FeatureUpsertOne) UpdateNewValues() *FeatureUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(feature.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(feature.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(feature.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(feature.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(feature.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.LookupKey(); exists {
+			s.SetIgnore(feature.FieldLookupKey)
+		}
+		if _, exists := u.create.mutation.GetType(); exists {
+			s.SetIgnore(feature.FieldType)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Feature.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *FeatureUpsertOne) Ignore() *FeatureUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *FeatureUpsertOne) DoNothing() *FeatureUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the FeatureCreate.OnConflict
+// documentation for more info.
+func (u *FeatureUpsertOne) Update(set func(*FeatureUpsert)) *FeatureUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&FeatureUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *FeatureUpsertOne) SetStatus(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateStatus() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *FeatureUpsertOne) SetUpdatedAt(v time.Time) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateUpdatedAt() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *FeatureUpsertOne) SetUpdatedBy(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateUpdatedBy() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *FeatureUpsertOne) ClearUpdatedBy() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *FeatureUpsertOne) SetName(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateName() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *FeatureUpsertOne) SetDescription(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateDescription() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *FeatureUpsertOne) ClearDescription() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *FeatureUpsertOne) SetMeterID(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetMeterID(v)
+	})
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateMeterID() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateMeterID()
+	})
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *FeatureUpsertOne) ClearMeterID() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearMeterID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *FeatureUpsertOne) SetMetadata(v map[string]string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateMetadata() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *FeatureUpsertOne) ClearMetadata() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetUnitSingular sets the "unit_singular" field.
+func (u *FeatureUpsertOne) SetUnitSingular(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetUnitSingular(v)
+	})
+}
+
+// UpdateUnitSingular sets the "unit_singular" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateUnitSingular() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateUnitSingular()
+	})
+}
+
+// ClearUnitSingular clears the value of the "unit_singular" field.
+func (u *FeatureUpsertOne) ClearUnitSingular() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearUnitSingular()
+	})
+}
+
+// SetUnitPlural sets the "unit_plural" field.
+func (u *FeatureUpsertOne) SetUnitPlural(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetUnitPlural(v)
+	})
+}
+
+// UpdateUnitPlural sets the "unit_plural" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateUnitPlural() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateUnitPlural()
+	})
+}
+
+// ClearUnitPlural clears the value of the "unit_plural" field.
+func (u *FeatureUpsertOne) ClearUnitPlural() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearUnitPlural()
+	})
+}
+
+// SetReportingUnitSingular sets the "reporting_unit_singular" field.
+func (u *FeatureUpsertOne) SetReportingUnitSingular(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetReportingUnitSingular(v)
+	})
+}
+
+// UpdateReportingUnitSingular sets the "reporting_unit_singular" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateReportingUnitSingular() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateReportingUnitSingular()
+	})
+}
+
+// ClearReportingUnitSingular clears the value of the "reporting_unit_singular" field.
+func (u *FeatureUpsertOne) ClearReportingUnitSingular() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearReportingUnitSingular()
+	})
+}
+
+// SetReportingUnitPlural sets the "reporting_unit_plural" field.
+func (u *FeatureUpsertOne) SetReportingUnitPlural(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetReportingUnitPlural(v)
+	})
+}
+
+// UpdateReportingUnitPlural sets the "reporting_unit_plural" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateReportingUnitPlural() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateReportingUnitPlural()
+	})
+}
+
+// ClearReportingUnitPlural clears the value of the "reporting_unit_plural" field.
+func (u *FeatureUpsertOne) ClearReportingUnitPlural() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearReportingUnitPlural()
+	})
+}
+
+// SetReportingUnitConversionRate sets the "reporting_unit_conversion_rate" field.
+func (u *FeatureUpsertOne) SetReportingUnitConversionRate(v decimal.Decimal) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetReportingUnitConversionRate(v)
+	})
+}
+
+// UpdateReportingUnitConversionRate sets the "reporting_unit_conversion_rate" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateReportingUnitConversionRate() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateReportingUnitConversionRate()
+	})
+}
+
+// ClearReportingUnitConversionRate clears the value of the "reporting_unit_conversion_rate" field.
+func (u *FeatureUpsertOne) ClearReportingUnitConversionRate() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearReportingUnitConversionRate()
+	})
+}
+
+// SetAlertSettings sets the "alert_settings" field.
+func (u *FeatureUpsertOne) SetAlertSettings(v types.AlertSettings) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetAlertSettings(v)
+	})
+}
+
+// UpdateAlertSettings sets the "alert_settings" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateAlertSettings() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateAlertSettings()
+	})
+}
+
+// ClearAlertSettings clears the value of the "alert_settings" field.
+func (u *FeatureUpsertOne) ClearAlertSettings() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearAlertSettings()
+	})
+}
+
+// SetGroupID sets the "group_id" field.
+func (u *FeatureUpsertOne) SetGroupID(v string) *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetGroupID(v)
+	})
+}
+
+// UpdateGroupID sets the "group_id" field to the value that was provided on create.
+func (u *FeatureUpsertOne) UpdateGroupID() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateGroupID()
+	})
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (u *FeatureUpsertOne) ClearGroupID() *FeatureUpsertOne {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearGroupID()
+	})
+}
+
+// Exec executes the query.
+func (u *FeatureUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for FeatureCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *FeatureUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *FeatureUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: FeatureUpsertOne.ID is not supported by MySQL driver. Use FeatureUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *FeatureUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // FeatureCreateBulk is the builder for creating many Feature entities in bulk.
 type FeatureCreateBulk struct {
 	config
 	err      error
 	builders []*FeatureCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Feature entities in the database.
@@ -516,6 +1181,7 @@ func (_c *FeatureCreateBulk) Save(ctx context.Context) ([]*Feature, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -562,6 +1228,411 @@ func (_c *FeatureCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *FeatureCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Feature.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.FeatureUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *FeatureCreateBulk) OnConflict(opts ...sql.ConflictOption) *FeatureUpsertBulk {
+	_c.conflict = opts
+	return &FeatureUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Feature.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *FeatureCreateBulk) OnConflictColumns(columns ...string) *FeatureUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &FeatureUpsertBulk{
+		create: _c,
+	}
+}
+
+// FeatureUpsertBulk is the builder for "upsert"-ing
+// a bulk of Feature nodes.
+type FeatureUpsertBulk struct {
+	create *FeatureCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Feature.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(feature.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *FeatureUpsertBulk) UpdateNewValues() *FeatureUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(feature.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(feature.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(feature.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(feature.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(feature.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.LookupKey(); exists {
+				s.SetIgnore(feature.FieldLookupKey)
+			}
+			if _, exists := b.mutation.GetType(); exists {
+				s.SetIgnore(feature.FieldType)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Feature.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *FeatureUpsertBulk) Ignore() *FeatureUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *FeatureUpsertBulk) DoNothing() *FeatureUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the FeatureCreateBulk.OnConflict
+// documentation for more info.
+func (u *FeatureUpsertBulk) Update(set func(*FeatureUpsert)) *FeatureUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&FeatureUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *FeatureUpsertBulk) SetStatus(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateStatus() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *FeatureUpsertBulk) SetUpdatedAt(v time.Time) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateUpdatedAt() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *FeatureUpsertBulk) SetUpdatedBy(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateUpdatedBy() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *FeatureUpsertBulk) ClearUpdatedBy() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *FeatureUpsertBulk) SetName(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateName() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *FeatureUpsertBulk) SetDescription(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateDescription() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *FeatureUpsertBulk) ClearDescription() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *FeatureUpsertBulk) SetMeterID(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetMeterID(v)
+	})
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateMeterID() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateMeterID()
+	})
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *FeatureUpsertBulk) ClearMeterID() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearMeterID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *FeatureUpsertBulk) SetMetadata(v map[string]string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateMetadata() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *FeatureUpsertBulk) ClearMetadata() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetUnitSingular sets the "unit_singular" field.
+func (u *FeatureUpsertBulk) SetUnitSingular(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetUnitSingular(v)
+	})
+}
+
+// UpdateUnitSingular sets the "unit_singular" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateUnitSingular() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateUnitSingular()
+	})
+}
+
+// ClearUnitSingular clears the value of the "unit_singular" field.
+func (u *FeatureUpsertBulk) ClearUnitSingular() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearUnitSingular()
+	})
+}
+
+// SetUnitPlural sets the "unit_plural" field.
+func (u *FeatureUpsertBulk) SetUnitPlural(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetUnitPlural(v)
+	})
+}
+
+// UpdateUnitPlural sets the "unit_plural" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateUnitPlural() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateUnitPlural()
+	})
+}
+
+// ClearUnitPlural clears the value of the "unit_plural" field.
+func (u *FeatureUpsertBulk) ClearUnitPlural() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearUnitPlural()
+	})
+}
+
+// SetReportingUnitSingular sets the "reporting_unit_singular" field.
+func (u *FeatureUpsertBulk) SetReportingUnitSingular(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetReportingUnitSingular(v)
+	})
+}
+
+// UpdateReportingUnitSingular sets the "reporting_unit_singular" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateReportingUnitSingular() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateReportingUnitSingular()
+	})
+}
+
+// ClearReportingUnitSingular clears the value of the "reporting_unit_singular" field.
+func (u *FeatureUpsertBulk) ClearReportingUnitSingular() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearReportingUnitSingular()
+	})
+}
+
+// SetReportingUnitPlural sets the "reporting_unit_plural" field.
+func (u *FeatureUpsertBulk) SetReportingUnitPlural(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetReportingUnitPlural(v)
+	})
+}
+
+// UpdateReportingUnitPlural sets the "reporting_unit_plural" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateReportingUnitPlural() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateReportingUnitPlural()
+	})
+}
+
+// ClearReportingUnitPlural clears the value of the "reporting_unit_plural" field.
+func (u *FeatureUpsertBulk) ClearReportingUnitPlural() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearReportingUnitPlural()
+	})
+}
+
+// SetReportingUnitConversionRate sets the "reporting_unit_conversion_rate" field.
+func (u *FeatureUpsertBulk) SetReportingUnitConversionRate(v decimal.Decimal) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetReportingUnitConversionRate(v)
+	})
+}
+
+// UpdateReportingUnitConversionRate sets the "reporting_unit_conversion_rate" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateReportingUnitConversionRate() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateReportingUnitConversionRate()
+	})
+}
+
+// ClearReportingUnitConversionRate clears the value of the "reporting_unit_conversion_rate" field.
+func (u *FeatureUpsertBulk) ClearReportingUnitConversionRate() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearReportingUnitConversionRate()
+	})
+}
+
+// SetAlertSettings sets the "alert_settings" field.
+func (u *FeatureUpsertBulk) SetAlertSettings(v types.AlertSettings) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetAlertSettings(v)
+	})
+}
+
+// UpdateAlertSettings sets the "alert_settings" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateAlertSettings() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateAlertSettings()
+	})
+}
+
+// ClearAlertSettings clears the value of the "alert_settings" field.
+func (u *FeatureUpsertBulk) ClearAlertSettings() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearAlertSettings()
+	})
+}
+
+// SetGroupID sets the "group_id" field.
+func (u *FeatureUpsertBulk) SetGroupID(v string) *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.SetGroupID(v)
+	})
+}
+
+// UpdateGroupID sets the "group_id" field to the value that was provided on create.
+func (u *FeatureUpsertBulk) UpdateGroupID() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.UpdateGroupID()
+	})
+}
+
+// ClearGroupID clears the value of the "group_id" field.
+func (u *FeatureUpsertBulk) ClearGroupID() *FeatureUpsertBulk {
+	return u.Update(func(s *FeatureUpsert) {
+		s.ClearGroupID()
+	})
+}
+
+// Exec executes the query.
+func (u *FeatureUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the FeatureCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for FeatureCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *FeatureUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

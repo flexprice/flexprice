@@ -343,6 +343,10 @@ type SubscriptionFilter struct {
 	InvoicingCustomerIDs []string `json:"invoicing_customer_ids,omitempty" form:"invoicing_customer_ids"`
 	// PlanID filters by plan ID
 	PlanID string `json:"plan_id,omitempty" form:"plan_id"`
+
+	// IDAfter keeps subscriptions whose ID sorts after it. With Sort "id" it pages by key, which reads each row once
+	// where an offset re-reads every row before the page.
+	IDAfter string `json:"-" form:"-"`
 	// SubscriptionStatus filters by subscription status
 	SubscriptionStatus []SubscriptionStatus `json:"subscription_status,omitempty" form:"subscription_status"`
 	// BillingCadence filters by billing cadence

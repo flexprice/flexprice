@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/flexprice/flexprice/internal/domain/banktransaction"
-	"github.com/flexprice/flexprice/internal/domain/suggestion"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -18,12 +17,14 @@ import (
 // InMemoryBankTransactionStore implements banktransaction.Repository, scoped by tenant and environment like the SQL.
 // The grid's search reads customer names and invoice numbers from the given stores.
 type InMemoryBankTransactionStore struct {
-	mu   sync.Mutex
-	rows map[string]*banktransaction.BankTransaction
+	mu        sync.Mutex
+	rows      map[string]*banktransaction.BankTransaction
+	customers *InMemoryCustomerStore
+	invoices  *InMemoryInvoiceStore
 }
 
-func NewInMemoryBankTransactionStore() *InMemoryBankTransactionStore {
-	return &InMemoryBankTransactionStore{rows: map[string]*banktransaction.BankTransaction{}}
+func NewInMemoryBankTransactionStore(customers *InMemoryCustomerStore, invoices *InMemoryInvoiceStore) *InMemoryBankTransactionStore {
+	return &InMemoryBankTransactionStore{rows: map[string]*banktransaction.BankTransaction{}, customers: customers, invoices: invoices}
 }
 
 func (s *InMemoryBankTransactionStore) Clear() {
@@ -235,6 +236,7 @@ func tallyAutoMatch(summary *banktransaction.Summary, r gridRow) {
 // filtered copies the lines of the scope and status the filter keeps, each with the tabs it belongs to; the view is left
 // to the caller.
 func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *types.BankTransactionFilter) []gridRow {
+	searched := s.searched(ctx, filter)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	status := lo.CoalesceOrEmpty(types.Status(filter.GetStatus()), types.StatusPublished)
@@ -244,7 +246,7 @@ func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *typ
 			continue
 		}
 		r := newGridRow(copyOf(b))
-		if !matches(r, filter) {
+		if !matches(r, filter, searched) {
 			continue
 		}
 		r.views = map[types.PaymentView]bool{
@@ -255,6 +257,21 @@ func (s *InMemoryBankTransactionStore) filtered(ctx context.Context, filter *typ
 		rows = append(rows, r)
 	}
 	return rows
+}
+
+// searchedIDs are the customers whose name or external id, and the invoices whose number, contain the search, as the
+// SQL subselects find them.
+type searchedIDs struct {
+	customerIDs []string
+	invoiceIDs  []string
+}
+
+func (s *InMemoryBankTransactionStore) searched(ctx context.Context, filter *types.BankTransactionFilter) searchedIDs {
+	q := strings.TrimSpace(filter.Q)
+	if q == "" {
+		return searchedIDs{}
+	}
+	return searchedIDs{customerIDs: s.customers.searchedIDs(ctx, q), invoiceIDs: s.invoices.searchedIDs(ctx, q)}
 }
 
 func newGridRow(l *banktransaction.BankTransaction) gridRow {
@@ -270,7 +287,7 @@ func newGridRow(l *banktransaction.BankTransaction) gridRow {
 }
 
 // matches applies the filter's conditions as the SQL does; a NULL column matches no equality or IN filter.
-func matches(r gridRow, filter *types.BankTransactionFilter) bool {
+func matches(r gridRow, filter *types.BankTransactionFilter, searched searchedIDs) bool {
 	l := r.line
 	customerID := lo.FromPtr(l.CustomerID)
 	switch {
@@ -279,7 +296,6 @@ func matches(r gridRow, filter *types.BankTransactionFilter) bool {
 		len(filter.IdempotencyKeys) > 0 && !lo.Contains(filter.IdempotencyKeys, l.IdempotencyKey),
 		filter.Unclassified && l.ClassifiedAt != nil,
 		filter.CustomerOrUnresolved != "" && l.CustomerID != nil && *l.CustomerID != filter.CustomerOrUnresolved,
-		filter.SuggestedCustomerID != "" && !suggestsCustomer(l, filter.SuggestedCustomerID),
 		filter.ReconciliationStatus != "" && l.ReconciliationStatus != filter.ReconciliationStatus,
 		filter.CustomerID != "" && customerID != filter.CustomerID,
 		filter.Currency != "" && r.currency != strings.ToLower(filter.Currency),
@@ -293,7 +309,7 @@ func matches(r gridRow, filter *types.BankTransactionFilter) bool {
 	if q == "" || l.ID == q {
 		return true
 	}
-	if (customerID != "" && lo.Contains(filter.SearchCustomerIDs, customerID)) || lo.Some(filter.SearchInvoiceIDs, r.invoiceIDs) {
+	if (customerID != "" && lo.Contains(searched.customerIDs, customerID)) || lo.Some(searched.invoiceIDs, r.invoiceIDs) {
 		return true
 	}
 	if amount, ok := banktransaction.ParseSearchAmount(q); ok && amount.Matches(l.Amount) {
@@ -385,14 +401,4 @@ func (s *InMemoryBankTransactionStore) ImportProgress(ctx context.Context, fileS
 		}
 	}
 	return progress, nil
-}
-
-// suggestsCustomer reports a customer suggestion on the line with customerID among its candidates.
-func suggestsCustomer(l *banktransaction.BankTransaction, customerID string) bool {
-	for _, s := range l.Suggestions {
-		if c := s.GetCustomer(); c != nil && lo.SomeBy(c.Candidates, func(cand *suggestion.CustomerCandidate) bool { return cand != nil && cand.CustomerID == customerID }) {
-			return true
-		}
-	}
-	return false
 }

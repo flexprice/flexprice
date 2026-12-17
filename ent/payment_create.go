@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/payment"
@@ -20,6 +22,7 @@ type PaymentCreate struct {
 	config
 	mutation *PaymentMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -537,6 +540,7 @@ func (_c *PaymentCreate) createSpec() (*Payment, *sqlgraph.CreateSpec) {
 		_node = &Payment{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(payment.Table, sqlgraph.NewFieldSpec(payment.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -676,11 +680,958 @@ func (_c *PaymentCreate) createSpec() (*Payment, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Payment.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PaymentUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PaymentCreate) OnConflict(opts ...sql.ConflictOption) *PaymentUpsertOne {
+	_c.conflict = opts
+	return &PaymentUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Payment.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PaymentCreate) OnConflictColumns(columns ...string) *PaymentUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PaymentUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// PaymentUpsertOne is the builder for "upsert"-ing
+	//  one Payment node.
+	PaymentUpsertOne struct {
+		create *PaymentCreate
+	}
+
+	// PaymentUpsert is the "OnConflict" setter.
+	PaymentUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *PaymentUpsert) SetStatus(v string) *PaymentUpsert {
+	u.Set(payment.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateStatus() *PaymentUpsert {
+	u.SetExcluded(payment.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PaymentUpsert) SetUpdatedAt(v time.Time) *PaymentUpsert {
+	u.Set(payment.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateUpdatedAt() *PaymentUpsert {
+	u.SetExcluded(payment.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PaymentUpsert) SetUpdatedBy(v string) *PaymentUpsert {
+	u.Set(payment.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateUpdatedBy() *PaymentUpsert {
+	u.SetExcluded(payment.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PaymentUpsert) ClearUpdatedBy() *PaymentUpsert {
+	u.SetNull(payment.FieldUpdatedBy)
+	return u
+}
+
+// SetDestinationType sets the "destination_type" field.
+func (u *PaymentUpsert) SetDestinationType(v string) *PaymentUpsert {
+	u.Set(payment.FieldDestinationType, v)
+	return u
+}
+
+// UpdateDestinationType sets the "destination_type" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateDestinationType() *PaymentUpsert {
+	u.SetExcluded(payment.FieldDestinationType)
+	return u
+}
+
+// SetDestinationID sets the "destination_id" field.
+func (u *PaymentUpsert) SetDestinationID(v string) *PaymentUpsert {
+	u.Set(payment.FieldDestinationID, v)
+	return u
+}
+
+// UpdateDestinationID sets the "destination_id" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateDestinationID() *PaymentUpsert {
+	u.SetExcluded(payment.FieldDestinationID)
+	return u
+}
+
+// SetPaymentMethodType sets the "payment_method_type" field.
+func (u *PaymentUpsert) SetPaymentMethodType(v string) *PaymentUpsert {
+	u.Set(payment.FieldPaymentMethodType, v)
+	return u
+}
+
+// UpdatePaymentMethodType sets the "payment_method_type" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdatePaymentMethodType() *PaymentUpsert {
+	u.SetExcluded(payment.FieldPaymentMethodType)
+	return u
+}
+
+// SetPaymentMethodID sets the "payment_method_id" field.
+func (u *PaymentUpsert) SetPaymentMethodID(v string) *PaymentUpsert {
+	u.Set(payment.FieldPaymentMethodID, v)
+	return u
+}
+
+// UpdatePaymentMethodID sets the "payment_method_id" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdatePaymentMethodID() *PaymentUpsert {
+	u.SetExcluded(payment.FieldPaymentMethodID)
+	return u
+}
+
+// ClearPaymentMethodID clears the value of the "payment_method_id" field.
+func (u *PaymentUpsert) ClearPaymentMethodID() *PaymentUpsert {
+	u.SetNull(payment.FieldPaymentMethodID)
+	return u
+}
+
+// SetPaymentGateway sets the "payment_gateway" field.
+func (u *PaymentUpsert) SetPaymentGateway(v string) *PaymentUpsert {
+	u.Set(payment.FieldPaymentGateway, v)
+	return u
+}
+
+// UpdatePaymentGateway sets the "payment_gateway" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdatePaymentGateway() *PaymentUpsert {
+	u.SetExcluded(payment.FieldPaymentGateway)
+	return u
+}
+
+// ClearPaymentGateway clears the value of the "payment_gateway" field.
+func (u *PaymentUpsert) ClearPaymentGateway() *PaymentUpsert {
+	u.SetNull(payment.FieldPaymentGateway)
+	return u
+}
+
+// SetGatewayPaymentID sets the "gateway_payment_id" field.
+func (u *PaymentUpsert) SetGatewayPaymentID(v string) *PaymentUpsert {
+	u.Set(payment.FieldGatewayPaymentID, v)
+	return u
+}
+
+// UpdateGatewayPaymentID sets the "gateway_payment_id" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateGatewayPaymentID() *PaymentUpsert {
+	u.SetExcluded(payment.FieldGatewayPaymentID)
+	return u
+}
+
+// ClearGatewayPaymentID clears the value of the "gateway_payment_id" field.
+func (u *PaymentUpsert) ClearGatewayPaymentID() *PaymentUpsert {
+	u.SetNull(payment.FieldGatewayPaymentID)
+	return u
+}
+
+// SetBankTransactionID sets the "bank_transaction_id" field.
+func (u *PaymentUpsert) SetBankTransactionID(v string) *PaymentUpsert {
+	u.Set(payment.FieldBankTransactionID, v)
+	return u
+}
+
+// UpdateBankTransactionID sets the "bank_transaction_id" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateBankTransactionID() *PaymentUpsert {
+	u.SetExcluded(payment.FieldBankTransactionID)
+	return u
+}
+
+// ClearBankTransactionID clears the value of the "bank_transaction_id" field.
+func (u *PaymentUpsert) ClearBankTransactionID() *PaymentUpsert {
+	u.SetNull(payment.FieldBankTransactionID)
+	return u
+}
+
+// SetGatewayTrackingID sets the "gateway_tracking_id" field.
+func (u *PaymentUpsert) SetGatewayTrackingID(v string) *PaymentUpsert {
+	u.Set(payment.FieldGatewayTrackingID, v)
+	return u
+}
+
+// UpdateGatewayTrackingID sets the "gateway_tracking_id" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateGatewayTrackingID() *PaymentUpsert {
+	u.SetExcluded(payment.FieldGatewayTrackingID)
+	return u
+}
+
+// ClearGatewayTrackingID clears the value of the "gateway_tracking_id" field.
+func (u *PaymentUpsert) ClearGatewayTrackingID() *PaymentUpsert {
+	u.SetNull(payment.FieldGatewayTrackingID)
+	return u
+}
+
+// SetGatewayMetadata sets the "gateway_metadata" field.
+func (u *PaymentUpsert) SetGatewayMetadata(v map[string]string) *PaymentUpsert {
+	u.Set(payment.FieldGatewayMetadata, v)
+	return u
+}
+
+// UpdateGatewayMetadata sets the "gateway_metadata" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateGatewayMetadata() *PaymentUpsert {
+	u.SetExcluded(payment.FieldGatewayMetadata)
+	return u
+}
+
+// ClearGatewayMetadata clears the value of the "gateway_metadata" field.
+func (u *PaymentUpsert) ClearGatewayMetadata() *PaymentUpsert {
+	u.SetNull(payment.FieldGatewayMetadata)
+	return u
+}
+
+// SetAmount sets the "amount" field.
+func (u *PaymentUpsert) SetAmount(v decimal.Decimal) *PaymentUpsert {
+	u.Set(payment.FieldAmount, v)
+	return u
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateAmount() *PaymentUpsert {
+	u.SetExcluded(payment.FieldAmount)
+	return u
+}
+
+// SetPaymentStatus sets the "payment_status" field.
+func (u *PaymentUpsert) SetPaymentStatus(v string) *PaymentUpsert {
+	u.Set(payment.FieldPaymentStatus, v)
+	return u
+}
+
+// UpdatePaymentStatus sets the "payment_status" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdatePaymentStatus() *PaymentUpsert {
+	u.SetExcluded(payment.FieldPaymentStatus)
+	return u
+}
+
+// SetTrackAttempts sets the "track_attempts" field.
+func (u *PaymentUpsert) SetTrackAttempts(v bool) *PaymentUpsert {
+	u.Set(payment.FieldTrackAttempts, v)
+	return u
+}
+
+// UpdateTrackAttempts sets the "track_attempts" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateTrackAttempts() *PaymentUpsert {
+	u.SetExcluded(payment.FieldTrackAttempts)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *PaymentUpsert) SetMetadata(v map[string]string) *PaymentUpsert {
+	u.Set(payment.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateMetadata() *PaymentUpsert {
+	u.SetExcluded(payment.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *PaymentUpsert) ClearMetadata() *PaymentUpsert {
+	u.SetNull(payment.FieldMetadata)
+	return u
+}
+
+// SetSucceededAt sets the "succeeded_at" field.
+func (u *PaymentUpsert) SetSucceededAt(v time.Time) *PaymentUpsert {
+	u.Set(payment.FieldSucceededAt, v)
+	return u
+}
+
+// UpdateSucceededAt sets the "succeeded_at" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateSucceededAt() *PaymentUpsert {
+	u.SetExcluded(payment.FieldSucceededAt)
+	return u
+}
+
+// ClearSucceededAt clears the value of the "succeeded_at" field.
+func (u *PaymentUpsert) ClearSucceededAt() *PaymentUpsert {
+	u.SetNull(payment.FieldSucceededAt)
+	return u
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *PaymentUpsert) SetFailedAt(v time.Time) *PaymentUpsert {
+	u.Set(payment.FieldFailedAt, v)
+	return u
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateFailedAt() *PaymentUpsert {
+	u.SetExcluded(payment.FieldFailedAt)
+	return u
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *PaymentUpsert) ClearFailedAt() *PaymentUpsert {
+	u.SetNull(payment.FieldFailedAt)
+	return u
+}
+
+// SetRefundedAt sets the "refunded_at" field.
+func (u *PaymentUpsert) SetRefundedAt(v time.Time) *PaymentUpsert {
+	u.Set(payment.FieldRefundedAt, v)
+	return u
+}
+
+// UpdateRefundedAt sets the "refunded_at" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateRefundedAt() *PaymentUpsert {
+	u.SetExcluded(payment.FieldRefundedAt)
+	return u
+}
+
+// ClearRefundedAt clears the value of the "refunded_at" field.
+func (u *PaymentUpsert) ClearRefundedAt() *PaymentUpsert {
+	u.SetNull(payment.FieldRefundedAt)
+	return u
+}
+
+// SetVoidedAt sets the "voided_at" field.
+func (u *PaymentUpsert) SetVoidedAt(v time.Time) *PaymentUpsert {
+	u.Set(payment.FieldVoidedAt, v)
+	return u
+}
+
+// UpdateVoidedAt sets the "voided_at" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateVoidedAt() *PaymentUpsert {
+	u.SetExcluded(payment.FieldVoidedAt)
+	return u
+}
+
+// ClearVoidedAt clears the value of the "voided_at" field.
+func (u *PaymentUpsert) ClearVoidedAt() *PaymentUpsert {
+	u.SetNull(payment.FieldVoidedAt)
+	return u
+}
+
+// SetRecordedAt sets the "recorded_at" field.
+func (u *PaymentUpsert) SetRecordedAt(v time.Time) *PaymentUpsert {
+	u.Set(payment.FieldRecordedAt, v)
+	return u
+}
+
+// UpdateRecordedAt sets the "recorded_at" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateRecordedAt() *PaymentUpsert {
+	u.SetExcluded(payment.FieldRecordedAt)
+	return u
+}
+
+// ClearRecordedAt clears the value of the "recorded_at" field.
+func (u *PaymentUpsert) ClearRecordedAt() *PaymentUpsert {
+	u.SetNull(payment.FieldRecordedAt)
+	return u
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (u *PaymentUpsert) SetErrorMessage(v string) *PaymentUpsert {
+	u.Set(payment.FieldErrorMessage, v)
+	return u
+}
+
+// UpdateErrorMessage sets the "error_message" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateErrorMessage() *PaymentUpsert {
+	u.SetExcluded(payment.FieldErrorMessage)
+	return u
+}
+
+// ClearErrorMessage clears the value of the "error_message" field.
+func (u *PaymentUpsert) ClearErrorMessage() *PaymentUpsert {
+	u.SetNull(payment.FieldErrorMessage)
+	return u
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *PaymentUpsert) SetConnectionID(v string) *PaymentUpsert {
+	u.Set(payment.FieldConnectionID, v)
+	return u
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *PaymentUpsert) UpdateConnectionID() *PaymentUpsert {
+	u.SetExcluded(payment.FieldConnectionID)
+	return u
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *PaymentUpsert) ClearConnectionID() *PaymentUpsert {
+	u.SetNull(payment.FieldConnectionID)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Payment.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(payment.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PaymentUpsertOne) UpdateNewValues() *PaymentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(payment.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(payment.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(payment.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(payment.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(payment.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.IdempotencyKey(); exists {
+			s.SetIgnore(payment.FieldIdempotencyKey)
+		}
+		if _, exists := u.create.mutation.Currency(); exists {
+			s.SetIgnore(payment.FieldCurrency)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Payment.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *PaymentUpsertOne) Ignore() *PaymentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PaymentUpsertOne) DoNothing() *PaymentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PaymentCreate.OnConflict
+// documentation for more info.
+func (u *PaymentUpsertOne) Update(set func(*PaymentUpsert)) *PaymentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PaymentUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PaymentUpsertOne) SetStatus(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateStatus() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PaymentUpsertOne) SetUpdatedAt(v time.Time) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateUpdatedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PaymentUpsertOne) SetUpdatedBy(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateUpdatedBy() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PaymentUpsertOne) ClearUpdatedBy() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetDestinationType sets the "destination_type" field.
+func (u *PaymentUpsertOne) SetDestinationType(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetDestinationType(v)
+	})
+}
+
+// UpdateDestinationType sets the "destination_type" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateDestinationType() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateDestinationType()
+	})
+}
+
+// SetDestinationID sets the "destination_id" field.
+func (u *PaymentUpsertOne) SetDestinationID(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetDestinationID(v)
+	})
+}
+
+// UpdateDestinationID sets the "destination_id" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateDestinationID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateDestinationID()
+	})
+}
+
+// SetPaymentMethodType sets the "payment_method_type" field.
+func (u *PaymentUpsertOne) SetPaymentMethodType(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetPaymentMethodType(v)
+	})
+}
+
+// UpdatePaymentMethodType sets the "payment_method_type" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdatePaymentMethodType() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdatePaymentMethodType()
+	})
+}
+
+// SetPaymentMethodID sets the "payment_method_id" field.
+func (u *PaymentUpsertOne) SetPaymentMethodID(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetPaymentMethodID(v)
+	})
+}
+
+// UpdatePaymentMethodID sets the "payment_method_id" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdatePaymentMethodID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdatePaymentMethodID()
+	})
+}
+
+// ClearPaymentMethodID clears the value of the "payment_method_id" field.
+func (u *PaymentUpsertOne) ClearPaymentMethodID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearPaymentMethodID()
+	})
+}
+
+// SetPaymentGateway sets the "payment_gateway" field.
+func (u *PaymentUpsertOne) SetPaymentGateway(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetPaymentGateway(v)
+	})
+}
+
+// UpdatePaymentGateway sets the "payment_gateway" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdatePaymentGateway() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdatePaymentGateway()
+	})
+}
+
+// ClearPaymentGateway clears the value of the "payment_gateway" field.
+func (u *PaymentUpsertOne) ClearPaymentGateway() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearPaymentGateway()
+	})
+}
+
+// SetGatewayPaymentID sets the "gateway_payment_id" field.
+func (u *PaymentUpsertOne) SetGatewayPaymentID(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetGatewayPaymentID(v)
+	})
+}
+
+// UpdateGatewayPaymentID sets the "gateway_payment_id" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateGatewayPaymentID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateGatewayPaymentID()
+	})
+}
+
+// ClearGatewayPaymentID clears the value of the "gateway_payment_id" field.
+func (u *PaymentUpsertOne) ClearGatewayPaymentID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearGatewayPaymentID()
+	})
+}
+
+// SetBankTransactionID sets the "bank_transaction_id" field.
+func (u *PaymentUpsertOne) SetBankTransactionID(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetBankTransactionID(v)
+	})
+}
+
+// UpdateBankTransactionID sets the "bank_transaction_id" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateBankTransactionID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateBankTransactionID()
+	})
+}
+
+// ClearBankTransactionID clears the value of the "bank_transaction_id" field.
+func (u *PaymentUpsertOne) ClearBankTransactionID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearBankTransactionID()
+	})
+}
+
+// SetGatewayTrackingID sets the "gateway_tracking_id" field.
+func (u *PaymentUpsertOne) SetGatewayTrackingID(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetGatewayTrackingID(v)
+	})
+}
+
+// UpdateGatewayTrackingID sets the "gateway_tracking_id" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateGatewayTrackingID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateGatewayTrackingID()
+	})
+}
+
+// ClearGatewayTrackingID clears the value of the "gateway_tracking_id" field.
+func (u *PaymentUpsertOne) ClearGatewayTrackingID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearGatewayTrackingID()
+	})
+}
+
+// SetGatewayMetadata sets the "gateway_metadata" field.
+func (u *PaymentUpsertOne) SetGatewayMetadata(v map[string]string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetGatewayMetadata(v)
+	})
+}
+
+// UpdateGatewayMetadata sets the "gateway_metadata" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateGatewayMetadata() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateGatewayMetadata()
+	})
+}
+
+// ClearGatewayMetadata clears the value of the "gateway_metadata" field.
+func (u *PaymentUpsertOne) ClearGatewayMetadata() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearGatewayMetadata()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *PaymentUpsertOne) SetAmount(v decimal.Decimal) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateAmount() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetPaymentStatus sets the "payment_status" field.
+func (u *PaymentUpsertOne) SetPaymentStatus(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetPaymentStatus(v)
+	})
+}
+
+// UpdatePaymentStatus sets the "payment_status" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdatePaymentStatus() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdatePaymentStatus()
+	})
+}
+
+// SetTrackAttempts sets the "track_attempts" field.
+func (u *PaymentUpsertOne) SetTrackAttempts(v bool) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetTrackAttempts(v)
+	})
+}
+
+// UpdateTrackAttempts sets the "track_attempts" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateTrackAttempts() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateTrackAttempts()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *PaymentUpsertOne) SetMetadata(v map[string]string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateMetadata() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *PaymentUpsertOne) ClearMetadata() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSucceededAt sets the "succeeded_at" field.
+func (u *PaymentUpsertOne) SetSucceededAt(v time.Time) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetSucceededAt(v)
+	})
+}
+
+// UpdateSucceededAt sets the "succeeded_at" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateSucceededAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateSucceededAt()
+	})
+}
+
+// ClearSucceededAt clears the value of the "succeeded_at" field.
+func (u *PaymentUpsertOne) ClearSucceededAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearSucceededAt()
+	})
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *PaymentUpsertOne) SetFailedAt(v time.Time) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetFailedAt(v)
+	})
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateFailedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateFailedAt()
+	})
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *PaymentUpsertOne) ClearFailedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearFailedAt()
+	})
+}
+
+// SetRefundedAt sets the "refunded_at" field.
+func (u *PaymentUpsertOne) SetRefundedAt(v time.Time) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetRefundedAt(v)
+	})
+}
+
+// UpdateRefundedAt sets the "refunded_at" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateRefundedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateRefundedAt()
+	})
+}
+
+// ClearRefundedAt clears the value of the "refunded_at" field.
+func (u *PaymentUpsertOne) ClearRefundedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearRefundedAt()
+	})
+}
+
+// SetVoidedAt sets the "voided_at" field.
+func (u *PaymentUpsertOne) SetVoidedAt(v time.Time) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetVoidedAt(v)
+	})
+}
+
+// UpdateVoidedAt sets the "voided_at" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateVoidedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateVoidedAt()
+	})
+}
+
+// ClearVoidedAt clears the value of the "voided_at" field.
+func (u *PaymentUpsertOne) ClearVoidedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearVoidedAt()
+	})
+}
+
+// SetRecordedAt sets the "recorded_at" field.
+func (u *PaymentUpsertOne) SetRecordedAt(v time.Time) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetRecordedAt(v)
+	})
+}
+
+// UpdateRecordedAt sets the "recorded_at" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateRecordedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateRecordedAt()
+	})
+}
+
+// ClearRecordedAt clears the value of the "recorded_at" field.
+func (u *PaymentUpsertOne) ClearRecordedAt() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearRecordedAt()
+	})
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (u *PaymentUpsertOne) SetErrorMessage(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetErrorMessage(v)
+	})
+}
+
+// UpdateErrorMessage sets the "error_message" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateErrorMessage() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateErrorMessage()
+	})
+}
+
+// ClearErrorMessage clears the value of the "error_message" field.
+func (u *PaymentUpsertOne) ClearErrorMessage() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearErrorMessage()
+	})
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *PaymentUpsertOne) SetConnectionID(v string) *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetConnectionID(v)
+	})
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *PaymentUpsertOne) UpdateConnectionID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateConnectionID()
+	})
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *PaymentUpsertOne) ClearConnectionID() *PaymentUpsertOne {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearConnectionID()
+	})
+}
+
+// Exec executes the query.
+func (u *PaymentUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PaymentCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PaymentUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *PaymentUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: PaymentUpsertOne.ID is not supported by MySQL driver. Use PaymentUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *PaymentUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // PaymentCreateBulk is the builder for creating many Payment entities in bulk.
 type PaymentCreateBulk struct {
 	config
 	err      error
 	builders []*PaymentCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Payment entities in the database.
@@ -710,6 +1661,7 @@ func (_c *PaymentCreateBulk) Save(ctx context.Context) ([]*Payment, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -756,6 +1708,565 @@ func (_c *PaymentCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *PaymentCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Payment.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PaymentUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PaymentCreateBulk) OnConflict(opts ...sql.ConflictOption) *PaymentUpsertBulk {
+	_c.conflict = opts
+	return &PaymentUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Payment.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PaymentCreateBulk) OnConflictColumns(columns ...string) *PaymentUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PaymentUpsertBulk{
+		create: _c,
+	}
+}
+
+// PaymentUpsertBulk is the builder for "upsert"-ing
+// a bulk of Payment nodes.
+type PaymentUpsertBulk struct {
+	create *PaymentCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Payment.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(payment.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PaymentUpsertBulk) UpdateNewValues() *PaymentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(payment.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(payment.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(payment.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(payment.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(payment.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.IdempotencyKey(); exists {
+				s.SetIgnore(payment.FieldIdempotencyKey)
+			}
+			if _, exists := b.mutation.Currency(); exists {
+				s.SetIgnore(payment.FieldCurrency)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Payment.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *PaymentUpsertBulk) Ignore() *PaymentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PaymentUpsertBulk) DoNothing() *PaymentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PaymentCreateBulk.OnConflict
+// documentation for more info.
+func (u *PaymentUpsertBulk) Update(set func(*PaymentUpsert)) *PaymentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PaymentUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PaymentUpsertBulk) SetStatus(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateStatus() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PaymentUpsertBulk) SetUpdatedAt(v time.Time) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateUpdatedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PaymentUpsertBulk) SetUpdatedBy(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateUpdatedBy() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PaymentUpsertBulk) ClearUpdatedBy() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetDestinationType sets the "destination_type" field.
+func (u *PaymentUpsertBulk) SetDestinationType(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetDestinationType(v)
+	})
+}
+
+// UpdateDestinationType sets the "destination_type" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateDestinationType() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateDestinationType()
+	})
+}
+
+// SetDestinationID sets the "destination_id" field.
+func (u *PaymentUpsertBulk) SetDestinationID(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetDestinationID(v)
+	})
+}
+
+// UpdateDestinationID sets the "destination_id" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateDestinationID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateDestinationID()
+	})
+}
+
+// SetPaymentMethodType sets the "payment_method_type" field.
+func (u *PaymentUpsertBulk) SetPaymentMethodType(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetPaymentMethodType(v)
+	})
+}
+
+// UpdatePaymentMethodType sets the "payment_method_type" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdatePaymentMethodType() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdatePaymentMethodType()
+	})
+}
+
+// SetPaymentMethodID sets the "payment_method_id" field.
+func (u *PaymentUpsertBulk) SetPaymentMethodID(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetPaymentMethodID(v)
+	})
+}
+
+// UpdatePaymentMethodID sets the "payment_method_id" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdatePaymentMethodID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdatePaymentMethodID()
+	})
+}
+
+// ClearPaymentMethodID clears the value of the "payment_method_id" field.
+func (u *PaymentUpsertBulk) ClearPaymentMethodID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearPaymentMethodID()
+	})
+}
+
+// SetPaymentGateway sets the "payment_gateway" field.
+func (u *PaymentUpsertBulk) SetPaymentGateway(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetPaymentGateway(v)
+	})
+}
+
+// UpdatePaymentGateway sets the "payment_gateway" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdatePaymentGateway() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdatePaymentGateway()
+	})
+}
+
+// ClearPaymentGateway clears the value of the "payment_gateway" field.
+func (u *PaymentUpsertBulk) ClearPaymentGateway() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearPaymentGateway()
+	})
+}
+
+// SetGatewayPaymentID sets the "gateway_payment_id" field.
+func (u *PaymentUpsertBulk) SetGatewayPaymentID(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetGatewayPaymentID(v)
+	})
+}
+
+// UpdateGatewayPaymentID sets the "gateway_payment_id" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateGatewayPaymentID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateGatewayPaymentID()
+	})
+}
+
+// ClearGatewayPaymentID clears the value of the "gateway_payment_id" field.
+func (u *PaymentUpsertBulk) ClearGatewayPaymentID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearGatewayPaymentID()
+	})
+}
+
+// SetBankTransactionID sets the "bank_transaction_id" field.
+func (u *PaymentUpsertBulk) SetBankTransactionID(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetBankTransactionID(v)
+	})
+}
+
+// UpdateBankTransactionID sets the "bank_transaction_id" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateBankTransactionID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateBankTransactionID()
+	})
+}
+
+// ClearBankTransactionID clears the value of the "bank_transaction_id" field.
+func (u *PaymentUpsertBulk) ClearBankTransactionID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearBankTransactionID()
+	})
+}
+
+// SetGatewayTrackingID sets the "gateway_tracking_id" field.
+func (u *PaymentUpsertBulk) SetGatewayTrackingID(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetGatewayTrackingID(v)
+	})
+}
+
+// UpdateGatewayTrackingID sets the "gateway_tracking_id" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateGatewayTrackingID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateGatewayTrackingID()
+	})
+}
+
+// ClearGatewayTrackingID clears the value of the "gateway_tracking_id" field.
+func (u *PaymentUpsertBulk) ClearGatewayTrackingID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearGatewayTrackingID()
+	})
+}
+
+// SetGatewayMetadata sets the "gateway_metadata" field.
+func (u *PaymentUpsertBulk) SetGatewayMetadata(v map[string]string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetGatewayMetadata(v)
+	})
+}
+
+// UpdateGatewayMetadata sets the "gateway_metadata" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateGatewayMetadata() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateGatewayMetadata()
+	})
+}
+
+// ClearGatewayMetadata clears the value of the "gateway_metadata" field.
+func (u *PaymentUpsertBulk) ClearGatewayMetadata() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearGatewayMetadata()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *PaymentUpsertBulk) SetAmount(v decimal.Decimal) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateAmount() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetPaymentStatus sets the "payment_status" field.
+func (u *PaymentUpsertBulk) SetPaymentStatus(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetPaymentStatus(v)
+	})
+}
+
+// UpdatePaymentStatus sets the "payment_status" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdatePaymentStatus() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdatePaymentStatus()
+	})
+}
+
+// SetTrackAttempts sets the "track_attempts" field.
+func (u *PaymentUpsertBulk) SetTrackAttempts(v bool) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetTrackAttempts(v)
+	})
+}
+
+// UpdateTrackAttempts sets the "track_attempts" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateTrackAttempts() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateTrackAttempts()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *PaymentUpsertBulk) SetMetadata(v map[string]string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateMetadata() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *PaymentUpsertBulk) ClearMetadata() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSucceededAt sets the "succeeded_at" field.
+func (u *PaymentUpsertBulk) SetSucceededAt(v time.Time) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetSucceededAt(v)
+	})
+}
+
+// UpdateSucceededAt sets the "succeeded_at" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateSucceededAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateSucceededAt()
+	})
+}
+
+// ClearSucceededAt clears the value of the "succeeded_at" field.
+func (u *PaymentUpsertBulk) ClearSucceededAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearSucceededAt()
+	})
+}
+
+// SetFailedAt sets the "failed_at" field.
+func (u *PaymentUpsertBulk) SetFailedAt(v time.Time) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetFailedAt(v)
+	})
+}
+
+// UpdateFailedAt sets the "failed_at" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateFailedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateFailedAt()
+	})
+}
+
+// ClearFailedAt clears the value of the "failed_at" field.
+func (u *PaymentUpsertBulk) ClearFailedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearFailedAt()
+	})
+}
+
+// SetRefundedAt sets the "refunded_at" field.
+func (u *PaymentUpsertBulk) SetRefundedAt(v time.Time) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetRefundedAt(v)
+	})
+}
+
+// UpdateRefundedAt sets the "refunded_at" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateRefundedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateRefundedAt()
+	})
+}
+
+// ClearRefundedAt clears the value of the "refunded_at" field.
+func (u *PaymentUpsertBulk) ClearRefundedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearRefundedAt()
+	})
+}
+
+// SetVoidedAt sets the "voided_at" field.
+func (u *PaymentUpsertBulk) SetVoidedAt(v time.Time) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetVoidedAt(v)
+	})
+}
+
+// UpdateVoidedAt sets the "voided_at" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateVoidedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateVoidedAt()
+	})
+}
+
+// ClearVoidedAt clears the value of the "voided_at" field.
+func (u *PaymentUpsertBulk) ClearVoidedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearVoidedAt()
+	})
+}
+
+// SetRecordedAt sets the "recorded_at" field.
+func (u *PaymentUpsertBulk) SetRecordedAt(v time.Time) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetRecordedAt(v)
+	})
+}
+
+// UpdateRecordedAt sets the "recorded_at" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateRecordedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateRecordedAt()
+	})
+}
+
+// ClearRecordedAt clears the value of the "recorded_at" field.
+func (u *PaymentUpsertBulk) ClearRecordedAt() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearRecordedAt()
+	})
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (u *PaymentUpsertBulk) SetErrorMessage(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetErrorMessage(v)
+	})
+}
+
+// UpdateErrorMessage sets the "error_message" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateErrorMessage() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateErrorMessage()
+	})
+}
+
+// ClearErrorMessage clears the value of the "error_message" field.
+func (u *PaymentUpsertBulk) ClearErrorMessage() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearErrorMessage()
+	})
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *PaymentUpsertBulk) SetConnectionID(v string) *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.SetConnectionID(v)
+	})
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *PaymentUpsertBulk) UpdateConnectionID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.UpdateConnectionID()
+	})
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *PaymentUpsertBulk) ClearConnectionID() *PaymentUpsertBulk {
+	return u.Update(func(s *PaymentUpsert) {
+		s.ClearConnectionID()
+	})
+}
+
+// Exec executes the query.
+func (u *PaymentUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the PaymentCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PaymentCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PaymentUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

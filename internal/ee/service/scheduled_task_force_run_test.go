@@ -185,3 +185,17 @@ func TestTriggerForceRun_ViewWindowValidatedAgainstView(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, starter.args)
 }
+
+func TestTriggerForceRun_OrphanedRefused(t *testing.T) {
+	task := &scheduledtask.ScheduledTask{
+		ID: "st_1", EntityType: types.ScheduledTaskEntityTypeInvoice, Interval: types.ScheduledTaskIntervalManual,
+		ConnectionID: "c1", Destinations: []types.ExportDestination{}, Status: types.StatusPublished,
+	}
+	starter := &workflowStarter{}
+	s := &scheduledTaskService{repo: scheduledTaskGetter{task: task}, scheduler: exportschedule.NewScheduler(starter, logger.NewNoopLogger()), logger: logger.NewNoopLogger()}
+
+	_, err := s.TriggerForceRun(context.Background(), task.ID, dto.TriggerForceRunRequest{})
+	require.True(t, ierr.IsValidation(err), "got %v", err)
+	require.Contains(t, err.Error(), "This export has no destination. Add one to run it.")
+	require.Nil(t, starter.args)
+}

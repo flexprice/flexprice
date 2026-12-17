@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"time"
 
@@ -9,11 +10,20 @@ import (
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
+	"go.temporal.io/api/serviceerror"
 )
 
-// rematchBankTransactions asks the environment's rematch workflow to suggest splits again for its customer's pending
-// bank lines, after the invoice is finalized or voided: after the commit, off the request path, best effort.
-func rematchBankTransactions(ctx context.Context, params ServiceParams, invoiceID string) {
+const bankTransactionRematchStartDelay = 5 * time.Second
+
+// rematchTemporalService is overridable in tests.
+var rematchTemporalService = temporalservice.GetGlobalTemporalService
+
+// rematchBankTransactions starts the environment's rematch workflow after the commit, off the request path, best effort.
+func rematchBankTransactions(ctx context.Context, params ServiceParams) {
+	temporal := rematchTemporalService()
+	if temporal == nil || params.BankTransactionRepo == nil {
+		return
+	}
 	detached := types.WithoutDBTransaction(context.WithoutCancel(ctx))
 	start := func() {
 		asyncCtx, cancel := context.WithTimeout(detached, 30*time.Second)
@@ -21,11 +31,11 @@ func rematchBankTransactions(ctx context.Context, params ServiceParams, invoiceI
 			defer cancel()
 			defer func() {
 				if r := recover(); r != nil {
-					params.Logger.Error(asyncCtx, "panic while requesting a bank transaction rematch", "error", fmt.Sprintf("%v", r), "invoice_id", invoiceID)
+					params.Logger.Error(asyncCtx, "panic while requesting a bank transaction rematch", "error", fmt.Sprintf("%v", r))
 				}
 			}()
-			if err := signalBankTransactionRematch(asyncCtx, params, temporalservice.GetGlobalTemporalService(), invoiceID); err != nil {
-				params.Logger.Error(asyncCtx, "failed to request a bank transaction rematch", "error", err, "invoice_id", invoiceID)
+			if err := startBankTransactionRematch(asyncCtx, params, temporal); err != nil {
+				params.Logger.Error(asyncCtx, "failed to request a bank transaction rematch", "error", err)
 			}
 		}()
 	}
@@ -34,11 +44,16 @@ func rematchBankTransactions(ctx context.Context, params ServiceParams, invoiceI
 	}
 }
 
-// signalBankTransactionRematch signals the invoice to the environment's rematch workflow, starting it when none is
-// open. An environment with no pending bank line, or without Temporal, starts nothing.
-func signalBankTransactionRematch(ctx context.Context, params ServiceParams, temporal temporalservice.TemporalService, invoiceID string) error {
-	if temporal == nil || params.BankTransactionRepo == nil {
+// startBankTransactionRematch starts the environment's rematch workflow with a short start delay so bursts coalesce.
+// An environment without Cash application enabled, without pending bank lines, or without Temporal starts nothing.
+func startBankTransactionRematch(ctx context.Context, params ServiceParams, temporal temporalservice.TemporalService) error {
+	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
+	if temporal == nil || params.BankTransactionRepo == nil || params.SettingsRepo == nil || params.Config == nil || tenantID == "" || envID == "" {
 		return nil
+	}
+	enabled, err := NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagTransactions)
+	if err != nil || !enabled {
+		return err
 	}
 	filter := &types.BankTransactionFilter{
 		QueryFilter:            types.NewDefaultQueryFilter(),
@@ -49,10 +64,15 @@ func signalBankTransactionRematch(ctx context.Context, params ServiceParams, tem
 	if err != nil || len(pending) == 0 {
 		return err
 	}
-	in := models.BankTransactionRematchWorkflowInput{TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}
-	_, err = temporal.SignalWithStartWorkflow(ctx, models.BankTransactionRematchSignal, invoiceID, models.StartWorkflowOptions{
-		ID:        in.WorkflowID(),
-		TaskQueue: types.TemporalBankTransactionRematchWorkflow.TaskQueueName(),
+	in := models.BankTransactionRematchWorkflowInput{TenantID: tenantID, EnvironmentID: envID}
+	_, err = temporal.StartWorkflow(ctx, models.StartWorkflowOptions{
+		ID:                                       in.WorkflowID(),
+		TaskQueue:                                types.TemporalBankTransactionRematchWorkflow.TaskQueueName(),
+		StartDelay:                               bankTransactionRematchStartDelay,
+		WorkflowExecutionErrorWhenAlreadyStarted: true,
 	}, types.TemporalBankTransactionRematchWorkflow, in)
+	if _, alreadyStarted := stderrors.AsType[*serviceerror.WorkflowExecutionAlreadyStarted](err); alreadyStarted {
+		return nil
+	}
 	return err
 }

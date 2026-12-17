@@ -22,7 +22,7 @@ func notifyInvoiceFinalized(ctx context.Context, params ServiceParams, invoiceID
 			return rs.FinalizeSubscriptionPeriod(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
-	rematchBankTransactions(ctx, params, invoiceID)
+	rematchBankTransactions(ctx, params)
 }
 
 // notifyInvoiceVoided is the void-side twin of notifyInvoiceFinalized.
@@ -33,7 +33,7 @@ func notifyInvoiceVoided(ctx context.Context, params ServiceParams, invoiceID st
 			return rs.RevertInvoiceFacts(ctx, invoiceID)
 		})
 	postInvoiceJournal(ctx, params, invoiceID)
-	rematchBankTransactions(ctx, params, invoiceID)
+	rematchBankTransactions(ctx, params)
 }
 
 // postInvoiceJournal posts the invoice's journal entries after commit.

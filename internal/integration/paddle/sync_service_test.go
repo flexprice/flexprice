@@ -1079,6 +1079,8 @@ func (m *mockSubscriptionService) MarkSubscriptionIncomplete(ctx context.Context
 func (m *mockSubscriptionService) HasMarketplaceMapping(ctx context.Context, subscriptionID string) (bool, error) {
 	return false, nil
 }
+func (m *mockSubscriptionService) StartMarketplaceFlushOnCancellation(ctx context.Context, sub *subscription.Subscription) {
+}
 func (m *mockSubscriptionService) ProcessSubscriptionRenewalDueAlert(ctx context.Context, _ time.Time) error {
 	return nil
 }

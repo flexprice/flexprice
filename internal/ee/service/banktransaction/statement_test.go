@@ -615,11 +615,11 @@ func TestStatementParser_HeaderVariants(t *testing.T) {
 		})
 	}
 
-	// An unsigned amount takes its sign from the Dr/Cr column.
+	// An unsigned amount takes its sign from the Dr/Cr column; a signed amount keeps its own.
 	csv := "Tran Date,PARTICULARS,Amount,DR/CR,Currency\n2026-11-20,NEFT CR HOOLI,2000.00,CR,INR\n2026-11-21,ATM WDL,500.00,DR,INR\n" +
-		"2026-11-22,ATM WDL,100.00,DR. WITHDRAWAL,INR\n"
+		"2026-11-22,ATM WDL,100.00,DR. WITHDRAWAL,INR\n2026-11-23,REVERSAL,-100.00,CR,INR\n"
 	rows := statementRows(t, p, "axis.csv", []byte(csv), "acct")
-	require.Equal(t, []string{"2000", "-500", ""}, lo.Map(rows, func(r bankline.StatementRow, _ int) string { return r.Amount }))
+	require.Equal(t, []string{"2000", "-500", "", "-100"}, lo.Map(rows, func(r bankline.StatementRow, _ int) string { return r.Amount }))
 	require.Equal(t, types.StatementRowStatusUnparseable, rows[2].Status, "a Dr/Cr value it cannot read is never a credit")
 
 	// Two columns with one header: the first is read, as detection picked it.

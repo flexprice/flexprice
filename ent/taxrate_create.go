@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/taxrate"
@@ -19,6 +21,7 @@ type TaxRateCreate struct {
 	config
 	mutation *TaxRateMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -340,6 +343,7 @@ func (_c *TaxRateCreate) createSpec() (*TaxRate, *sqlgraph.CreateSpec) {
 		_node = &TaxRate{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(taxrate.Table, sqlgraph.NewFieldSpec(taxrate.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -407,11 +411,474 @@ func (_c *TaxRateCreate) createSpec() (*TaxRate, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.TaxRate.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.TaxRateUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *TaxRateCreate) OnConflict(opts ...sql.ConflictOption) *TaxRateUpsertOne {
+	_c.conflict = opts
+	return &TaxRateUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.TaxRate.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *TaxRateCreate) OnConflictColumns(columns ...string) *TaxRateUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &TaxRateUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// TaxRateUpsertOne is the builder for "upsert"-ing
+	//  one TaxRate node.
+	TaxRateUpsertOne struct {
+		create *TaxRateCreate
+	}
+
+	// TaxRateUpsert is the "OnConflict" setter.
+	TaxRateUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *TaxRateUpsert) SetStatus(v string) *TaxRateUpsert {
+	u.Set(taxrate.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateStatus() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *TaxRateUpsert) SetUpdatedAt(v time.Time) *TaxRateUpsert {
+	u.Set(taxrate.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateUpdatedAt() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *TaxRateUpsert) SetUpdatedBy(v string) *TaxRateUpsert {
+	u.Set(taxrate.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateUpdatedBy() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *TaxRateUpsert) ClearUpdatedBy() *TaxRateUpsert {
+	u.SetNull(taxrate.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *TaxRateUpsert) SetName(v string) *TaxRateUpsert {
+	u.Set(taxrate.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateName() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldName)
+	return u
+}
+
+// SetDescription sets the "description" field.
+func (u *TaxRateUpsert) SetDescription(v string) *TaxRateUpsert {
+	u.Set(taxrate.FieldDescription, v)
+	return u
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateDescription() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldDescription)
+	return u
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *TaxRateUpsert) ClearDescription() *TaxRateUpsert {
+	u.SetNull(taxrate.FieldDescription)
+	return u
+}
+
+// SetCode sets the "code" field.
+func (u *TaxRateUpsert) SetCode(v string) *TaxRateUpsert {
+	u.Set(taxrate.FieldCode, v)
+	return u
+}
+
+// UpdateCode sets the "code" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateCode() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldCode)
+	return u
+}
+
+// SetTaxRateStatus sets the "tax_rate_status" field.
+func (u *TaxRateUpsert) SetTaxRateStatus(v string) *TaxRateUpsert {
+	u.Set(taxrate.FieldTaxRateStatus, v)
+	return u
+}
+
+// UpdateTaxRateStatus sets the "tax_rate_status" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateTaxRateStatus() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldTaxRateStatus)
+	return u
+}
+
+// SetScope sets the "scope" field.
+func (u *TaxRateUpsert) SetScope(v string) *TaxRateUpsert {
+	u.Set(taxrate.FieldScope, v)
+	return u
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateScope() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldScope)
+	return u
+}
+
+// SetPercentageValue sets the "percentage_value" field.
+func (u *TaxRateUpsert) SetPercentageValue(v decimal.Decimal) *TaxRateUpsert {
+	u.Set(taxrate.FieldPercentageValue, v)
+	return u
+}
+
+// UpdatePercentageValue sets the "percentage_value" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdatePercentageValue() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldPercentageValue)
+	return u
+}
+
+// ClearPercentageValue clears the value of the "percentage_value" field.
+func (u *TaxRateUpsert) ClearPercentageValue() *TaxRateUpsert {
+	u.SetNull(taxrate.FieldPercentageValue)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *TaxRateUpsert) SetMetadata(v map[string]string) *TaxRateUpsert {
+	u.Set(taxrate.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *TaxRateUpsert) UpdateMetadata() *TaxRateUpsert {
+	u.SetExcluded(taxrate.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *TaxRateUpsert) ClearMetadata() *TaxRateUpsert {
+	u.SetNull(taxrate.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.TaxRate.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(taxrate.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *TaxRateUpsertOne) UpdateNewValues() *TaxRateUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(taxrate.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(taxrate.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(taxrate.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(taxrate.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(taxrate.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.TaxRateType(); exists {
+			s.SetIgnore(taxrate.FieldTaxRateType)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.TaxRate.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *TaxRateUpsertOne) Ignore() *TaxRateUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *TaxRateUpsertOne) DoNothing() *TaxRateUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the TaxRateCreate.OnConflict
+// documentation for more info.
+func (u *TaxRateUpsertOne) Update(set func(*TaxRateUpsert)) *TaxRateUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&TaxRateUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *TaxRateUpsertOne) SetStatus(v string) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateStatus() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *TaxRateUpsertOne) SetUpdatedAt(v time.Time) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateUpdatedAt() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *TaxRateUpsertOne) SetUpdatedBy(v string) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateUpdatedBy() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *TaxRateUpsertOne) ClearUpdatedBy() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *TaxRateUpsertOne) SetName(v string) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateName() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *TaxRateUpsertOne) SetDescription(v string) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateDescription() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *TaxRateUpsertOne) ClearDescription() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetCode sets the "code" field.
+func (u *TaxRateUpsertOne) SetCode(v string) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetCode(v)
+	})
+}
+
+// UpdateCode sets the "code" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateCode() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateCode()
+	})
+}
+
+// SetTaxRateStatus sets the "tax_rate_status" field.
+func (u *TaxRateUpsertOne) SetTaxRateStatus(v string) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetTaxRateStatus(v)
+	})
+}
+
+// UpdateTaxRateStatus sets the "tax_rate_status" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateTaxRateStatus() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateTaxRateStatus()
+	})
+}
+
+// SetScope sets the "scope" field.
+func (u *TaxRateUpsertOne) SetScope(v string) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetScope(v)
+	})
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateScope() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateScope()
+	})
+}
+
+// SetPercentageValue sets the "percentage_value" field.
+func (u *TaxRateUpsertOne) SetPercentageValue(v decimal.Decimal) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetPercentageValue(v)
+	})
+}
+
+// UpdatePercentageValue sets the "percentage_value" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdatePercentageValue() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdatePercentageValue()
+	})
+}
+
+// ClearPercentageValue clears the value of the "percentage_value" field.
+func (u *TaxRateUpsertOne) ClearPercentageValue() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.ClearPercentageValue()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *TaxRateUpsertOne) SetMetadata(v map[string]string) *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *TaxRateUpsertOne) UpdateMetadata() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *TaxRateUpsertOne) ClearMetadata() *TaxRateUpsertOne {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *TaxRateUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for TaxRateCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *TaxRateUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *TaxRateUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: TaxRateUpsertOne.ID is not supported by MySQL driver. Use TaxRateUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *TaxRateUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // TaxRateCreateBulk is the builder for creating many TaxRate entities in bulk.
 type TaxRateCreateBulk struct {
 	config
 	err      error
 	builders []*TaxRateCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the TaxRate entities in the database.
@@ -441,6 +908,7 @@ func (_c *TaxRateCreateBulk) Save(ctx context.Context) ([]*TaxRate, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -487,6 +955,303 @@ func (_c *TaxRateCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *TaxRateCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.TaxRate.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.TaxRateUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *TaxRateCreateBulk) OnConflict(opts ...sql.ConflictOption) *TaxRateUpsertBulk {
+	_c.conflict = opts
+	return &TaxRateUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.TaxRate.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *TaxRateCreateBulk) OnConflictColumns(columns ...string) *TaxRateUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &TaxRateUpsertBulk{
+		create: _c,
+	}
+}
+
+// TaxRateUpsertBulk is the builder for "upsert"-ing
+// a bulk of TaxRate nodes.
+type TaxRateUpsertBulk struct {
+	create *TaxRateCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.TaxRate.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(taxrate.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *TaxRateUpsertBulk) UpdateNewValues() *TaxRateUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(taxrate.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(taxrate.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(taxrate.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(taxrate.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(taxrate.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.TaxRateType(); exists {
+				s.SetIgnore(taxrate.FieldTaxRateType)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.TaxRate.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *TaxRateUpsertBulk) Ignore() *TaxRateUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *TaxRateUpsertBulk) DoNothing() *TaxRateUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the TaxRateCreateBulk.OnConflict
+// documentation for more info.
+func (u *TaxRateUpsertBulk) Update(set func(*TaxRateUpsert)) *TaxRateUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&TaxRateUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *TaxRateUpsertBulk) SetStatus(v string) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateStatus() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *TaxRateUpsertBulk) SetUpdatedAt(v time.Time) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateUpdatedAt() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *TaxRateUpsertBulk) SetUpdatedBy(v string) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateUpdatedBy() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *TaxRateUpsertBulk) ClearUpdatedBy() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *TaxRateUpsertBulk) SetName(v string) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateName() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetDescription sets the "description" field.
+func (u *TaxRateUpsertBulk) SetDescription(v string) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetDescription(v)
+	})
+}
+
+// UpdateDescription sets the "description" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateDescription() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateDescription()
+	})
+}
+
+// ClearDescription clears the value of the "description" field.
+func (u *TaxRateUpsertBulk) ClearDescription() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.ClearDescription()
+	})
+}
+
+// SetCode sets the "code" field.
+func (u *TaxRateUpsertBulk) SetCode(v string) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetCode(v)
+	})
+}
+
+// UpdateCode sets the "code" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateCode() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateCode()
+	})
+}
+
+// SetTaxRateStatus sets the "tax_rate_status" field.
+func (u *TaxRateUpsertBulk) SetTaxRateStatus(v string) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetTaxRateStatus(v)
+	})
+}
+
+// UpdateTaxRateStatus sets the "tax_rate_status" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateTaxRateStatus() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateTaxRateStatus()
+	})
+}
+
+// SetScope sets the "scope" field.
+func (u *TaxRateUpsertBulk) SetScope(v string) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetScope(v)
+	})
+}
+
+// UpdateScope sets the "scope" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateScope() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateScope()
+	})
+}
+
+// SetPercentageValue sets the "percentage_value" field.
+func (u *TaxRateUpsertBulk) SetPercentageValue(v decimal.Decimal) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetPercentageValue(v)
+	})
+}
+
+// UpdatePercentageValue sets the "percentage_value" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdatePercentageValue() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdatePercentageValue()
+	})
+}
+
+// ClearPercentageValue clears the value of the "percentage_value" field.
+func (u *TaxRateUpsertBulk) ClearPercentageValue() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.ClearPercentageValue()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *TaxRateUpsertBulk) SetMetadata(v map[string]string) *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *TaxRateUpsertBulk) UpdateMetadata() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *TaxRateUpsertBulk) ClearMetadata() *TaxRateUpsertBulk {
+	return u.Update(func(s *TaxRateUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *TaxRateUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the TaxRateCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for TaxRateCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *TaxRateUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -14,10 +14,13 @@ type Repository interface {
 	// Get retrieves a scheduled task by ID
 	Get(ctx context.Context, id string) (*ScheduledTask, error)
 
-	// Update updates an existing scheduled task
+	// Update writes system state, last write wins.
 	Update(ctx context.Context, task *ScheduledTask) error
 
-	// UpdateSettings compare-and-sets name, schedule and email config.
+	// SetTemporalScheduleID records the schedule id only.
+	SetTemporalScheduleID(ctx context.Context, id, scheduleID string) error
+
+	// UpdateSettings compare-and-sets user-editable fields.
 	UpdateSettings(ctx context.Context, task *ScheduledTask) error
 
 	// Delete deletes a scheduled task

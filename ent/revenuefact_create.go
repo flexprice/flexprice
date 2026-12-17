@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/revenuefact"
@@ -20,6 +22,7 @@ type RevenueFactCreate struct {
 	config
 	mutation *RevenueFactMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -576,6 +579,7 @@ func (_c *RevenueFactCreate) createSpec() (*RevenueFact, *sqlgraph.CreateSpec) {
 		_node = &RevenueFact{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(revenuefact.Table, sqlgraph.NewFieldSpec(revenuefact.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -711,11 +715,1122 @@ func (_c *RevenueFactCreate) createSpec() (*RevenueFact, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.RevenueFact.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.RevenueFactUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *RevenueFactCreate) OnConflict(opts ...sql.ConflictOption) *RevenueFactUpsertOne {
+	_c.conflict = opts
+	return &RevenueFactUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.RevenueFact.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *RevenueFactCreate) OnConflictColumns(columns ...string) *RevenueFactUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &RevenueFactUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// RevenueFactUpsertOne is the builder for "upsert"-ing
+	//  one RevenueFact node.
+	RevenueFactUpsertOne struct {
+		create *RevenueFactCreate
+	}
+
+	// RevenueFactUpsert is the "OnConflict" setter.
+	RevenueFactUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetTenantID sets the "tenant_id" field.
+func (u *RevenueFactUpsert) SetTenantID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldTenantID, v)
+	return u
+}
+
+// UpdateTenantID sets the "tenant_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateTenantID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldTenantID)
+	return u
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (u *RevenueFactUpsert) SetEnvironmentID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldEnvironmentID, v)
+	return u
+}
+
+// UpdateEnvironmentID sets the "environment_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateEnvironmentID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldEnvironmentID)
+	return u
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *RevenueFactUpsert) SetCustomerID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldCustomerID, v)
+	return u
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateCustomerID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldCustomerID)
+	return u
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *RevenueFactUpsert) SetSubscriptionID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldSubscriptionID, v)
+	return u
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateSubscriptionID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldSubscriptionID)
+	return u
+}
+
+// SetSubLineItemID sets the "sub_line_item_id" field.
+func (u *RevenueFactUpsert) SetSubLineItemID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldSubLineItemID, v)
+	return u
+}
+
+// UpdateSubLineItemID sets the "sub_line_item_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateSubLineItemID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldSubLineItemID)
+	return u
+}
+
+// ClearSubLineItemID clears the value of the "sub_line_item_id" field.
+func (u *RevenueFactUpsert) ClearSubLineItemID() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldSubLineItemID)
+	return u
+}
+
+// SetPriceID sets the "price_id" field.
+func (u *RevenueFactUpsert) SetPriceID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldPriceID, v)
+	return u
+}
+
+// UpdatePriceID sets the "price_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdatePriceID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldPriceID)
+	return u
+}
+
+// ClearPriceID clears the value of the "price_id" field.
+func (u *RevenueFactUpsert) ClearPriceID() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldPriceID)
+	return u
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *RevenueFactUpsert) SetMeterID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldMeterID, v)
+	return u
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateMeterID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldMeterID)
+	return u
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *RevenueFactUpsert) ClearMeterID() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldMeterID)
+	return u
+}
+
+// SetAggregationType sets the "aggregation_type" field.
+func (u *RevenueFactUpsert) SetAggregationType(v types.AggregationType) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldAggregationType, v)
+	return u
+}
+
+// UpdateAggregationType sets the "aggregation_type" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateAggregationType() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldAggregationType)
+	return u
+}
+
+// ClearAggregationType clears the value of the "aggregation_type" field.
+func (u *RevenueFactUpsert) ClearAggregationType() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldAggregationType)
+	return u
+}
+
+// SetRevenueSource sets the "revenue_source" field.
+func (u *RevenueFactUpsert) SetRevenueSource(v types.RevenueSource) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldRevenueSource, v)
+	return u
+}
+
+// UpdateRevenueSource sets the "revenue_source" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateRevenueSource() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldRevenueSource)
+	return u
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *RevenueFactUpsert) SetPeriodStart(v time.Time) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldPeriodStart, v)
+	return u
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdatePeriodStart() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldPeriodStart)
+	return u
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *RevenueFactUpsert) SetPeriodEnd(v time.Time) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldPeriodEnd, v)
+	return u
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdatePeriodEnd() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldPeriodEnd)
+	return u
+}
+
+// SetDay sets the "day" field.
+func (u *RevenueFactUpsert) SetDay(v time.Time) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldDay, v)
+	return u
+}
+
+// UpdateDay sets the "day" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateDay() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldDay)
+	return u
+}
+
+// SetServiceStart sets the "service_start" field.
+func (u *RevenueFactUpsert) SetServiceStart(v time.Time) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldServiceStart, v)
+	return u
+}
+
+// UpdateServiceStart sets the "service_start" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateServiceStart() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldServiceStart)
+	return u
+}
+
+// ClearServiceStart clears the value of the "service_start" field.
+func (u *RevenueFactUpsert) ClearServiceStart() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldServiceStart)
+	return u
+}
+
+// SetServiceEnd sets the "service_end" field.
+func (u *RevenueFactUpsert) SetServiceEnd(v time.Time) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldServiceEnd, v)
+	return u
+}
+
+// UpdateServiceEnd sets the "service_end" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateServiceEnd() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldServiceEnd)
+	return u
+}
+
+// ClearServiceEnd clears the value of the "service_end" field.
+func (u *RevenueFactUpsert) ClearServiceEnd() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldServiceEnd)
+	return u
+}
+
+// SetRecognitionMethod sets the "recognition_method" field.
+func (u *RevenueFactUpsert) SetRecognitionMethod(v types.RecognitionMethod) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldRecognitionMethod, v)
+	return u
+}
+
+// UpdateRecognitionMethod sets the "recognition_method" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateRecognitionMethod() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldRecognitionMethod)
+	return u
+}
+
+// ClearRecognitionMethod clears the value of the "recognition_method" field.
+func (u *RevenueFactUpsert) ClearRecognitionMethod() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldRecognitionMethod)
+	return u
+}
+
+// SetUsageAtListRate sets the "usage_at_list_rate" field.
+func (u *RevenueFactUpsert) SetUsageAtListRate(v decimal.Decimal) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldUsageAtListRate, v)
+	return u
+}
+
+// UpdateUsageAtListRate sets the "usage_at_list_rate" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateUsageAtListRate() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldUsageAtListRate)
+	return u
+}
+
+// SetTierDelta sets the "tier_delta" field.
+func (u *RevenueFactUpsert) SetTierDelta(v decimal.Decimal) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldTierDelta, v)
+	return u
+}
+
+// UpdateTierDelta sets the "tier_delta" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateTierDelta() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldTierDelta)
+	return u
+}
+
+// SetEntitlementAmount sets the "entitlement_amount" field.
+func (u *RevenueFactUpsert) SetEntitlementAmount(v decimal.Decimal) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldEntitlementAmount, v)
+	return u
+}
+
+// UpdateEntitlementAmount sets the "entitlement_amount" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateEntitlementAmount() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldEntitlementAmount)
+	return u
+}
+
+// SetLineDiscount sets the "line_discount" field.
+func (u *RevenueFactUpsert) SetLineDiscount(v decimal.Decimal) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldLineDiscount, v)
+	return u
+}
+
+// UpdateLineDiscount sets the "line_discount" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateLineDiscount() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldLineDiscount)
+	return u
+}
+
+// SetInvoiceDiscount sets the "invoice_discount" field.
+func (u *RevenueFactUpsert) SetInvoiceDiscount(v decimal.Decimal) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldInvoiceDiscount, v)
+	return u
+}
+
+// UpdateInvoiceDiscount sets the "invoice_discount" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateInvoiceDiscount() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldInvoiceDiscount)
+	return u
+}
+
+// SetNetAmount sets the "net_amount" field.
+func (u *RevenueFactUpsert) SetNetAmount(v decimal.Decimal) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldNetAmount, v)
+	return u
+}
+
+// UpdateNetAmount sets the "net_amount" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateNetAmount() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldNetAmount)
+	return u
+}
+
+// SetBillableQty sets the "billable_qty" field.
+func (u *RevenueFactUpsert) SetBillableQty(v decimal.Decimal) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldBillableQty, v)
+	return u
+}
+
+// UpdateBillableQty sets the "billable_qty" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateBillableQty() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldBillableQty)
+	return u
+}
+
+// SetEntitlementQty sets the "entitlement_qty" field.
+func (u *RevenueFactUpsert) SetEntitlementQty(v decimal.Decimal) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldEntitlementQty, v)
+	return u
+}
+
+// UpdateEntitlementQty sets the "entitlement_qty" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateEntitlementQty() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldEntitlementQty)
+	return u
+}
+
+// SetDecompositionMode sets the "decomposition_mode" field.
+func (u *RevenueFactUpsert) SetDecompositionMode(v types.DecompositionMode) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldDecompositionMode, v)
+	return u
+}
+
+// UpdateDecompositionMode sets the "decomposition_mode" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateDecompositionMode() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldDecompositionMode)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *RevenueFactUpsert) SetCurrency(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateCurrency() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldCurrency)
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *RevenueFactUpsert) SetStatus(v types.FactStatus) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateStatus() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldStatus)
+	return u
+}
+
+// SetIsRevert sets the "is_revert" field.
+func (u *RevenueFactUpsert) SetIsRevert(v bool) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldIsRevert, v)
+	return u
+}
+
+// UpdateIsRevert sets the "is_revert" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateIsRevert() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldIsRevert)
+	return u
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *RevenueFactUpsert) SetInvoiceID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldInvoiceID, v)
+	return u
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateInvoiceID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldInvoiceID)
+	return u
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *RevenueFactUpsert) ClearInvoiceID() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldInvoiceID)
+	return u
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (u *RevenueFactUpsert) SetInvoiceLineItemID(v string) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldInvoiceLineItemID, v)
+	return u
+}
+
+// UpdateInvoiceLineItemID sets the "invoice_line_item_id" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateInvoiceLineItemID() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldInvoiceLineItemID)
+	return u
+}
+
+// ClearInvoiceLineItemID clears the value of the "invoice_line_item_id" field.
+func (u *RevenueFactUpsert) ClearInvoiceLineItemID() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldInvoiceLineItemID)
+	return u
+}
+
+// SetLockAdjustedDay sets the "lock_adjusted_day" field.
+func (u *RevenueFactUpsert) SetLockAdjustedDay(v time.Time) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldLockAdjustedDay, v)
+	return u
+}
+
+// UpdateLockAdjustedDay sets the "lock_adjusted_day" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateLockAdjustedDay() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldLockAdjustedDay)
+	return u
+}
+
+// ClearLockAdjustedDay clears the value of the "lock_adjusted_day" field.
+func (u *RevenueFactUpsert) ClearLockAdjustedDay() *RevenueFactUpsert {
+	u.SetNull(revenuefact.FieldLockAdjustedDay)
+	return u
+}
+
+// SetComputedAt sets the "computed_at" field.
+func (u *RevenueFactUpsert) SetComputedAt(v time.Time) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldComputedAt, v)
+	return u
+}
+
+// UpdateComputedAt sets the "computed_at" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateComputedAt() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldComputedAt)
+	return u
+}
+
+// SetVersion sets the "version" field.
+func (u *RevenueFactUpsert) SetVersion(v int64) *RevenueFactUpsert {
+	u.Set(revenuefact.FieldVersion, v)
+	return u
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *RevenueFactUpsert) UpdateVersion() *RevenueFactUpsert {
+	u.SetExcluded(revenuefact.FieldVersion)
+	return u
+}
+
+// AddVersion adds v to the "version" field.
+func (u *RevenueFactUpsert) AddVersion(v int64) *RevenueFactUpsert {
+	u.Add(revenuefact.FieldVersion, v)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.RevenueFact.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(revenuefact.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *RevenueFactUpsertOne) UpdateNewValues() *RevenueFactUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(revenuefact.FieldID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.RevenueFact.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *RevenueFactUpsertOne) Ignore() *RevenueFactUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *RevenueFactUpsertOne) DoNothing() *RevenueFactUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the RevenueFactCreate.OnConflict
+// documentation for more info.
+func (u *RevenueFactUpsertOne) Update(set func(*RevenueFactUpsert)) *RevenueFactUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&RevenueFactUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (u *RevenueFactUpsertOne) SetTenantID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetTenantID(v)
+	})
+}
+
+// UpdateTenantID sets the "tenant_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateTenantID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateTenantID()
+	})
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (u *RevenueFactUpsertOne) SetEnvironmentID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetEnvironmentID(v)
+	})
+}
+
+// UpdateEnvironmentID sets the "environment_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateEnvironmentID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateEnvironmentID()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *RevenueFactUpsertOne) SetCustomerID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateCustomerID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *RevenueFactUpsertOne) SetSubscriptionID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateSubscriptionID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// SetSubLineItemID sets the "sub_line_item_id" field.
+func (u *RevenueFactUpsertOne) SetSubLineItemID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetSubLineItemID(v)
+	})
+}
+
+// UpdateSubLineItemID sets the "sub_line_item_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateSubLineItemID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateSubLineItemID()
+	})
+}
+
+// ClearSubLineItemID clears the value of the "sub_line_item_id" field.
+func (u *RevenueFactUpsertOne) ClearSubLineItemID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearSubLineItemID()
+	})
+}
+
+// SetPriceID sets the "price_id" field.
+func (u *RevenueFactUpsertOne) SetPriceID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetPriceID(v)
+	})
+}
+
+// UpdatePriceID sets the "price_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdatePriceID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdatePriceID()
+	})
+}
+
+// ClearPriceID clears the value of the "price_id" field.
+func (u *RevenueFactUpsertOne) ClearPriceID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearPriceID()
+	})
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *RevenueFactUpsertOne) SetMeterID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetMeterID(v)
+	})
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateMeterID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateMeterID()
+	})
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *RevenueFactUpsertOne) ClearMeterID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearMeterID()
+	})
+}
+
+// SetAggregationType sets the "aggregation_type" field.
+func (u *RevenueFactUpsertOne) SetAggregationType(v types.AggregationType) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetAggregationType(v)
+	})
+}
+
+// UpdateAggregationType sets the "aggregation_type" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateAggregationType() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateAggregationType()
+	})
+}
+
+// ClearAggregationType clears the value of the "aggregation_type" field.
+func (u *RevenueFactUpsertOne) ClearAggregationType() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearAggregationType()
+	})
+}
+
+// SetRevenueSource sets the "revenue_source" field.
+func (u *RevenueFactUpsertOne) SetRevenueSource(v types.RevenueSource) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetRevenueSource(v)
+	})
+}
+
+// UpdateRevenueSource sets the "revenue_source" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateRevenueSource() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateRevenueSource()
+	})
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *RevenueFactUpsertOne) SetPeriodStart(v time.Time) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetPeriodStart(v)
+	})
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdatePeriodStart() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdatePeriodStart()
+	})
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *RevenueFactUpsertOne) SetPeriodEnd(v time.Time) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetPeriodEnd(v)
+	})
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdatePeriodEnd() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdatePeriodEnd()
+	})
+}
+
+// SetDay sets the "day" field.
+func (u *RevenueFactUpsertOne) SetDay(v time.Time) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetDay(v)
+	})
+}
+
+// UpdateDay sets the "day" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateDay() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateDay()
+	})
+}
+
+// SetServiceStart sets the "service_start" field.
+func (u *RevenueFactUpsertOne) SetServiceStart(v time.Time) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetServiceStart(v)
+	})
+}
+
+// UpdateServiceStart sets the "service_start" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateServiceStart() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateServiceStart()
+	})
+}
+
+// ClearServiceStart clears the value of the "service_start" field.
+func (u *RevenueFactUpsertOne) ClearServiceStart() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearServiceStart()
+	})
+}
+
+// SetServiceEnd sets the "service_end" field.
+func (u *RevenueFactUpsertOne) SetServiceEnd(v time.Time) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetServiceEnd(v)
+	})
+}
+
+// UpdateServiceEnd sets the "service_end" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateServiceEnd() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateServiceEnd()
+	})
+}
+
+// ClearServiceEnd clears the value of the "service_end" field.
+func (u *RevenueFactUpsertOne) ClearServiceEnd() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearServiceEnd()
+	})
+}
+
+// SetRecognitionMethod sets the "recognition_method" field.
+func (u *RevenueFactUpsertOne) SetRecognitionMethod(v types.RecognitionMethod) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetRecognitionMethod(v)
+	})
+}
+
+// UpdateRecognitionMethod sets the "recognition_method" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateRecognitionMethod() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateRecognitionMethod()
+	})
+}
+
+// ClearRecognitionMethod clears the value of the "recognition_method" field.
+func (u *RevenueFactUpsertOne) ClearRecognitionMethod() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearRecognitionMethod()
+	})
+}
+
+// SetUsageAtListRate sets the "usage_at_list_rate" field.
+func (u *RevenueFactUpsertOne) SetUsageAtListRate(v decimal.Decimal) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetUsageAtListRate(v)
+	})
+}
+
+// UpdateUsageAtListRate sets the "usage_at_list_rate" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateUsageAtListRate() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateUsageAtListRate()
+	})
+}
+
+// SetTierDelta sets the "tier_delta" field.
+func (u *RevenueFactUpsertOne) SetTierDelta(v decimal.Decimal) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetTierDelta(v)
+	})
+}
+
+// UpdateTierDelta sets the "tier_delta" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateTierDelta() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateTierDelta()
+	})
+}
+
+// SetEntitlementAmount sets the "entitlement_amount" field.
+func (u *RevenueFactUpsertOne) SetEntitlementAmount(v decimal.Decimal) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetEntitlementAmount(v)
+	})
+}
+
+// UpdateEntitlementAmount sets the "entitlement_amount" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateEntitlementAmount() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateEntitlementAmount()
+	})
+}
+
+// SetLineDiscount sets the "line_discount" field.
+func (u *RevenueFactUpsertOne) SetLineDiscount(v decimal.Decimal) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetLineDiscount(v)
+	})
+}
+
+// UpdateLineDiscount sets the "line_discount" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateLineDiscount() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateLineDiscount()
+	})
+}
+
+// SetInvoiceDiscount sets the "invoice_discount" field.
+func (u *RevenueFactUpsertOne) SetInvoiceDiscount(v decimal.Decimal) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetInvoiceDiscount(v)
+	})
+}
+
+// UpdateInvoiceDiscount sets the "invoice_discount" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateInvoiceDiscount() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateInvoiceDiscount()
+	})
+}
+
+// SetNetAmount sets the "net_amount" field.
+func (u *RevenueFactUpsertOne) SetNetAmount(v decimal.Decimal) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetNetAmount(v)
+	})
+}
+
+// UpdateNetAmount sets the "net_amount" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateNetAmount() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateNetAmount()
+	})
+}
+
+// SetBillableQty sets the "billable_qty" field.
+func (u *RevenueFactUpsertOne) SetBillableQty(v decimal.Decimal) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetBillableQty(v)
+	})
+}
+
+// UpdateBillableQty sets the "billable_qty" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateBillableQty() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateBillableQty()
+	})
+}
+
+// SetEntitlementQty sets the "entitlement_qty" field.
+func (u *RevenueFactUpsertOne) SetEntitlementQty(v decimal.Decimal) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetEntitlementQty(v)
+	})
+}
+
+// UpdateEntitlementQty sets the "entitlement_qty" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateEntitlementQty() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateEntitlementQty()
+	})
+}
+
+// SetDecompositionMode sets the "decomposition_mode" field.
+func (u *RevenueFactUpsertOne) SetDecompositionMode(v types.DecompositionMode) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetDecompositionMode(v)
+	})
+}
+
+// UpdateDecompositionMode sets the "decomposition_mode" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateDecompositionMode() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateDecompositionMode()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *RevenueFactUpsertOne) SetCurrency(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateCurrency() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetStatus sets the "status" field.
+func (u *RevenueFactUpsertOne) SetStatus(v types.FactStatus) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateStatus() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetIsRevert sets the "is_revert" field.
+func (u *RevenueFactUpsertOne) SetIsRevert(v bool) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetIsRevert(v)
+	})
+}
+
+// UpdateIsRevert sets the "is_revert" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateIsRevert() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateIsRevert()
+	})
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *RevenueFactUpsertOne) SetInvoiceID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetInvoiceID(v)
+	})
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateInvoiceID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateInvoiceID()
+	})
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *RevenueFactUpsertOne) ClearInvoiceID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearInvoiceID()
+	})
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (u *RevenueFactUpsertOne) SetInvoiceLineItemID(v string) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetInvoiceLineItemID(v)
+	})
+}
+
+// UpdateInvoiceLineItemID sets the "invoice_line_item_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateInvoiceLineItemID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateInvoiceLineItemID()
+	})
+}
+
+// ClearInvoiceLineItemID clears the value of the "invoice_line_item_id" field.
+func (u *RevenueFactUpsertOne) ClearInvoiceLineItemID() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearInvoiceLineItemID()
+	})
+}
+
+// SetLockAdjustedDay sets the "lock_adjusted_day" field.
+func (u *RevenueFactUpsertOne) SetLockAdjustedDay(v time.Time) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetLockAdjustedDay(v)
+	})
+}
+
+// UpdateLockAdjustedDay sets the "lock_adjusted_day" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateLockAdjustedDay() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateLockAdjustedDay()
+	})
+}
+
+// ClearLockAdjustedDay clears the value of the "lock_adjusted_day" field.
+func (u *RevenueFactUpsertOne) ClearLockAdjustedDay() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearLockAdjustedDay()
+	})
+}
+
+// SetComputedAt sets the "computed_at" field.
+func (u *RevenueFactUpsertOne) SetComputedAt(v time.Time) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetComputedAt(v)
+	})
+}
+
+// UpdateComputedAt sets the "computed_at" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateComputedAt() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateComputedAt()
+	})
+}
+
+// SetVersion sets the "version" field.
+func (u *RevenueFactUpsertOne) SetVersion(v int64) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetVersion(v)
+	})
+}
+
+// AddVersion adds v to the "version" field.
+func (u *RevenueFactUpsertOne) AddVersion(v int64) *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.AddVersion(v)
+	})
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *RevenueFactUpsertOne) UpdateVersion() *RevenueFactUpsertOne {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateVersion()
+	})
+}
+
+// Exec executes the query.
+func (u *RevenueFactUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for RevenueFactCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *RevenueFactUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *RevenueFactUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: RevenueFactUpsertOne.ID is not supported by MySQL driver. Use RevenueFactUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *RevenueFactUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // RevenueFactCreateBulk is the builder for creating many RevenueFact entities in bulk.
 type RevenueFactCreateBulk struct {
 	config
 	err      error
 	builders []*RevenueFactCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the RevenueFact entities in the database.
@@ -745,6 +1860,7 @@ func (_c *RevenueFactCreateBulk) Save(ctx context.Context) ([]*RevenueFact, erro
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -791,6 +1907,645 @@ func (_c *RevenueFactCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *RevenueFactCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.RevenueFact.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.RevenueFactUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *RevenueFactCreateBulk) OnConflict(opts ...sql.ConflictOption) *RevenueFactUpsertBulk {
+	_c.conflict = opts
+	return &RevenueFactUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.RevenueFact.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *RevenueFactCreateBulk) OnConflictColumns(columns ...string) *RevenueFactUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &RevenueFactUpsertBulk{
+		create: _c,
+	}
+}
+
+// RevenueFactUpsertBulk is the builder for "upsert"-ing
+// a bulk of RevenueFact nodes.
+type RevenueFactUpsertBulk struct {
+	create *RevenueFactCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.RevenueFact.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(revenuefact.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *RevenueFactUpsertBulk) UpdateNewValues() *RevenueFactUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(revenuefact.FieldID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.RevenueFact.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *RevenueFactUpsertBulk) Ignore() *RevenueFactUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *RevenueFactUpsertBulk) DoNothing() *RevenueFactUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the RevenueFactCreateBulk.OnConflict
+// documentation for more info.
+func (u *RevenueFactUpsertBulk) Update(set func(*RevenueFactUpsert)) *RevenueFactUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&RevenueFactUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (u *RevenueFactUpsertBulk) SetTenantID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetTenantID(v)
+	})
+}
+
+// UpdateTenantID sets the "tenant_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateTenantID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateTenantID()
+	})
+}
+
+// SetEnvironmentID sets the "environment_id" field.
+func (u *RevenueFactUpsertBulk) SetEnvironmentID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetEnvironmentID(v)
+	})
+}
+
+// UpdateEnvironmentID sets the "environment_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateEnvironmentID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateEnvironmentID()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *RevenueFactUpsertBulk) SetCustomerID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateCustomerID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *RevenueFactUpsertBulk) SetSubscriptionID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateSubscriptionID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// SetSubLineItemID sets the "sub_line_item_id" field.
+func (u *RevenueFactUpsertBulk) SetSubLineItemID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetSubLineItemID(v)
+	})
+}
+
+// UpdateSubLineItemID sets the "sub_line_item_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateSubLineItemID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateSubLineItemID()
+	})
+}
+
+// ClearSubLineItemID clears the value of the "sub_line_item_id" field.
+func (u *RevenueFactUpsertBulk) ClearSubLineItemID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearSubLineItemID()
+	})
+}
+
+// SetPriceID sets the "price_id" field.
+func (u *RevenueFactUpsertBulk) SetPriceID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetPriceID(v)
+	})
+}
+
+// UpdatePriceID sets the "price_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdatePriceID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdatePriceID()
+	})
+}
+
+// ClearPriceID clears the value of the "price_id" field.
+func (u *RevenueFactUpsertBulk) ClearPriceID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearPriceID()
+	})
+}
+
+// SetMeterID sets the "meter_id" field.
+func (u *RevenueFactUpsertBulk) SetMeterID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetMeterID(v)
+	})
+}
+
+// UpdateMeterID sets the "meter_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateMeterID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateMeterID()
+	})
+}
+
+// ClearMeterID clears the value of the "meter_id" field.
+func (u *RevenueFactUpsertBulk) ClearMeterID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearMeterID()
+	})
+}
+
+// SetAggregationType sets the "aggregation_type" field.
+func (u *RevenueFactUpsertBulk) SetAggregationType(v types.AggregationType) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetAggregationType(v)
+	})
+}
+
+// UpdateAggregationType sets the "aggregation_type" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateAggregationType() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateAggregationType()
+	})
+}
+
+// ClearAggregationType clears the value of the "aggregation_type" field.
+func (u *RevenueFactUpsertBulk) ClearAggregationType() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearAggregationType()
+	})
+}
+
+// SetRevenueSource sets the "revenue_source" field.
+func (u *RevenueFactUpsertBulk) SetRevenueSource(v types.RevenueSource) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetRevenueSource(v)
+	})
+}
+
+// UpdateRevenueSource sets the "revenue_source" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateRevenueSource() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateRevenueSource()
+	})
+}
+
+// SetPeriodStart sets the "period_start" field.
+func (u *RevenueFactUpsertBulk) SetPeriodStart(v time.Time) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetPeriodStart(v)
+	})
+}
+
+// UpdatePeriodStart sets the "period_start" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdatePeriodStart() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdatePeriodStart()
+	})
+}
+
+// SetPeriodEnd sets the "period_end" field.
+func (u *RevenueFactUpsertBulk) SetPeriodEnd(v time.Time) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetPeriodEnd(v)
+	})
+}
+
+// UpdatePeriodEnd sets the "period_end" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdatePeriodEnd() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdatePeriodEnd()
+	})
+}
+
+// SetDay sets the "day" field.
+func (u *RevenueFactUpsertBulk) SetDay(v time.Time) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetDay(v)
+	})
+}
+
+// UpdateDay sets the "day" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateDay() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateDay()
+	})
+}
+
+// SetServiceStart sets the "service_start" field.
+func (u *RevenueFactUpsertBulk) SetServiceStart(v time.Time) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetServiceStart(v)
+	})
+}
+
+// UpdateServiceStart sets the "service_start" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateServiceStart() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateServiceStart()
+	})
+}
+
+// ClearServiceStart clears the value of the "service_start" field.
+func (u *RevenueFactUpsertBulk) ClearServiceStart() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearServiceStart()
+	})
+}
+
+// SetServiceEnd sets the "service_end" field.
+func (u *RevenueFactUpsertBulk) SetServiceEnd(v time.Time) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetServiceEnd(v)
+	})
+}
+
+// UpdateServiceEnd sets the "service_end" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateServiceEnd() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateServiceEnd()
+	})
+}
+
+// ClearServiceEnd clears the value of the "service_end" field.
+func (u *RevenueFactUpsertBulk) ClearServiceEnd() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearServiceEnd()
+	})
+}
+
+// SetRecognitionMethod sets the "recognition_method" field.
+func (u *RevenueFactUpsertBulk) SetRecognitionMethod(v types.RecognitionMethod) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetRecognitionMethod(v)
+	})
+}
+
+// UpdateRecognitionMethod sets the "recognition_method" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateRecognitionMethod() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateRecognitionMethod()
+	})
+}
+
+// ClearRecognitionMethod clears the value of the "recognition_method" field.
+func (u *RevenueFactUpsertBulk) ClearRecognitionMethod() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearRecognitionMethod()
+	})
+}
+
+// SetUsageAtListRate sets the "usage_at_list_rate" field.
+func (u *RevenueFactUpsertBulk) SetUsageAtListRate(v decimal.Decimal) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetUsageAtListRate(v)
+	})
+}
+
+// UpdateUsageAtListRate sets the "usage_at_list_rate" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateUsageAtListRate() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateUsageAtListRate()
+	})
+}
+
+// SetTierDelta sets the "tier_delta" field.
+func (u *RevenueFactUpsertBulk) SetTierDelta(v decimal.Decimal) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetTierDelta(v)
+	})
+}
+
+// UpdateTierDelta sets the "tier_delta" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateTierDelta() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateTierDelta()
+	})
+}
+
+// SetEntitlementAmount sets the "entitlement_amount" field.
+func (u *RevenueFactUpsertBulk) SetEntitlementAmount(v decimal.Decimal) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetEntitlementAmount(v)
+	})
+}
+
+// UpdateEntitlementAmount sets the "entitlement_amount" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateEntitlementAmount() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateEntitlementAmount()
+	})
+}
+
+// SetLineDiscount sets the "line_discount" field.
+func (u *RevenueFactUpsertBulk) SetLineDiscount(v decimal.Decimal) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetLineDiscount(v)
+	})
+}
+
+// UpdateLineDiscount sets the "line_discount" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateLineDiscount() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateLineDiscount()
+	})
+}
+
+// SetInvoiceDiscount sets the "invoice_discount" field.
+func (u *RevenueFactUpsertBulk) SetInvoiceDiscount(v decimal.Decimal) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetInvoiceDiscount(v)
+	})
+}
+
+// UpdateInvoiceDiscount sets the "invoice_discount" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateInvoiceDiscount() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateInvoiceDiscount()
+	})
+}
+
+// SetNetAmount sets the "net_amount" field.
+func (u *RevenueFactUpsertBulk) SetNetAmount(v decimal.Decimal) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetNetAmount(v)
+	})
+}
+
+// UpdateNetAmount sets the "net_amount" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateNetAmount() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateNetAmount()
+	})
+}
+
+// SetBillableQty sets the "billable_qty" field.
+func (u *RevenueFactUpsertBulk) SetBillableQty(v decimal.Decimal) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetBillableQty(v)
+	})
+}
+
+// UpdateBillableQty sets the "billable_qty" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateBillableQty() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateBillableQty()
+	})
+}
+
+// SetEntitlementQty sets the "entitlement_qty" field.
+func (u *RevenueFactUpsertBulk) SetEntitlementQty(v decimal.Decimal) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetEntitlementQty(v)
+	})
+}
+
+// UpdateEntitlementQty sets the "entitlement_qty" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateEntitlementQty() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateEntitlementQty()
+	})
+}
+
+// SetDecompositionMode sets the "decomposition_mode" field.
+func (u *RevenueFactUpsertBulk) SetDecompositionMode(v types.DecompositionMode) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetDecompositionMode(v)
+	})
+}
+
+// UpdateDecompositionMode sets the "decomposition_mode" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateDecompositionMode() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateDecompositionMode()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *RevenueFactUpsertBulk) SetCurrency(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateCurrency() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// SetStatus sets the "status" field.
+func (u *RevenueFactUpsertBulk) SetStatus(v types.FactStatus) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateStatus() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetIsRevert sets the "is_revert" field.
+func (u *RevenueFactUpsertBulk) SetIsRevert(v bool) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetIsRevert(v)
+	})
+}
+
+// UpdateIsRevert sets the "is_revert" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateIsRevert() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateIsRevert()
+	})
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *RevenueFactUpsertBulk) SetInvoiceID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetInvoiceID(v)
+	})
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateInvoiceID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateInvoiceID()
+	})
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *RevenueFactUpsertBulk) ClearInvoiceID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearInvoiceID()
+	})
+}
+
+// SetInvoiceLineItemID sets the "invoice_line_item_id" field.
+func (u *RevenueFactUpsertBulk) SetInvoiceLineItemID(v string) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetInvoiceLineItemID(v)
+	})
+}
+
+// UpdateInvoiceLineItemID sets the "invoice_line_item_id" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateInvoiceLineItemID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateInvoiceLineItemID()
+	})
+}
+
+// ClearInvoiceLineItemID clears the value of the "invoice_line_item_id" field.
+func (u *RevenueFactUpsertBulk) ClearInvoiceLineItemID() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearInvoiceLineItemID()
+	})
+}
+
+// SetLockAdjustedDay sets the "lock_adjusted_day" field.
+func (u *RevenueFactUpsertBulk) SetLockAdjustedDay(v time.Time) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetLockAdjustedDay(v)
+	})
+}
+
+// UpdateLockAdjustedDay sets the "lock_adjusted_day" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateLockAdjustedDay() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateLockAdjustedDay()
+	})
+}
+
+// ClearLockAdjustedDay clears the value of the "lock_adjusted_day" field.
+func (u *RevenueFactUpsertBulk) ClearLockAdjustedDay() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.ClearLockAdjustedDay()
+	})
+}
+
+// SetComputedAt sets the "computed_at" field.
+func (u *RevenueFactUpsertBulk) SetComputedAt(v time.Time) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetComputedAt(v)
+	})
+}
+
+// UpdateComputedAt sets the "computed_at" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateComputedAt() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateComputedAt()
+	})
+}
+
+// SetVersion sets the "version" field.
+func (u *RevenueFactUpsertBulk) SetVersion(v int64) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.SetVersion(v)
+	})
+}
+
+// AddVersion adds v to the "version" field.
+func (u *RevenueFactUpsertBulk) AddVersion(v int64) *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.AddVersion(v)
+	})
+}
+
+// UpdateVersion sets the "version" field to the value that was provided on create.
+func (u *RevenueFactUpsertBulk) UpdateVersion() *RevenueFactUpsertBulk {
+	return u.Update(func(s *RevenueFactUpsert) {
+		s.UpdateVersion()
+	})
+}
+
+// Exec executes the query.
+func (u *RevenueFactUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the RevenueFactCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for RevenueFactCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *RevenueFactUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

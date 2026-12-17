@@ -29,11 +29,18 @@ type BankTransactionService interface {
 	ImportStatement(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error)
 	// ClassifyFile suggests a customer and a split for every pending, unclassified line of a statement file.
 	ClassifyFile(ctx context.Context, fileSHA256 string) error
-	// Rematch suggests the split again for the classified pending lines of the customers of invoiceIDs, after those
-	// invoices were finalized or voided.
-	Rematch(ctx context.Context, invoiceIDs []string) error
+	// Rematch suggests the split again for every classified pending line in the environment, and reports whether any
+	// invoice changed while the pass ran.
+	Rematch(ctx context.Context) (bool, error)
+	// MarkSuggestionFailed classifies the pending, unclassified lines of a statement file as suggestion_failed, with
+	// no suggestion, when suggesting for them failed: a person matches them from Needs review.
+	MarkSuggestionFailed(ctx context.Context, fileSHA256 string) error
+	// RetryMatching returns a statement file's suggestion_failed lines to matching and runs it for them again; with
+	// allPending, every pending line no person handled, whatever matching made of it. It says how many lines it reset:
+	// none while a run is still matching them. A file with nothing to match again is refused.
+	RetryMatching(ctx context.Context, fileSHA256 string, allPending bool) (int, error)
 	// Confirm pays split's invoices from a pending line for customerID and confirms the line. Confirmed is final.
-	Confirm(ctx context.Context, id, customerID string, split []types.BankTransactionSplitLine) (*bankline.BankTransaction, error)
+	Confirm(ctx context.Context, id, customerID string, split []bankline.Line) (*bankline.BankTransaction, error)
 	// Ignore sets a pending line aside for reason.
 	Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error)
 	// Reopen returns an ignored line to pending for reason.
@@ -65,6 +72,22 @@ func NewBankTransactionService(
 	return &bankTransactionService{ServiceParams: params, customers: customers, invoices: invoices, parser: &statementParser{}}
 }
 
+// requireCashApplicationEnabled refuses Cash application requests in an environment where its transactions feature is
+// off: the environment's own setting wins, else the global default.
+func requireCashApplicationEnabled(ctx context.Context, params service.ServiceParams) error {
+	enabled, err := service.NewSettingsService(params).IsFeatureEnabled(ctx, types.FeatureFlagTransactions)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return ierr.NewError("cash application is not enabled").
+			WithHint("Cash application is not enabled for this environment. Ask an administrator to turn it on in Settings.").
+			WithReportableDetails(map[string]any{"feature": types.FeatureFlagTransactions}).
+			Mark(ierr.ErrPermissionDenied)
+	}
+	return nil
+}
+
 func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 string) error {
 	// The lines are listed once and classified in batches, so a line that stays unclassified is not listed again.
 	lines, err := s.BankTransactionRepo.List(ctx, &types.BankTransactionFilter{
@@ -84,20 +107,22 @@ func (s *bankTransactionService) ClassifyFile(ctx context.Context, fileSHA256 st
 	return nil
 }
 
-// startClassification has the file's new lines classified in the background, after the import commits. A failure to
-// start leaves them unclassified for a retry; the import stands. Calling ClassifyFile here instead runs it inline.
-func (s *bankTransactionService) startClassification(ctx context.Context, fileSHA256 string) {
-	err := ierr.NewError("temporal service not available").Mark(ierr.ErrServiceUnavailable)
-	if temporal := temporalservice.GetGlobalTemporalService(); temporal != nil {
-		input := models.BankStatementClassificationWorkflowInput{FileSHA256: fileSHA256}
-		_, err = temporal.ExecuteWorkflow(ctx, types.TemporalBankStatementClassificationWorkflow, input)
+// startClassification has the file's unclassified lines classified in the background, after their writes commit.
+// Calling ClassifyFile here instead runs it inline.
+func (s *bankTransactionService) startClassification(ctx context.Context, fileSHA256 string) error {
+	temporal := temporalservice.GetGlobalTemporalService()
+	if temporal == nil {
+		return ierr.NewError("temporal service not available").Mark(ierr.ErrServiceUnavailable)
 	}
-	if err != nil {
-		s.Logger.Error(ctx, "failed to start statement classification", "error", err, "file_sha256", fileSHA256)
-	}
+	input := models.BankStatementClassificationWorkflowInput{FileSHA256: fileSHA256}
+	_, err := temporal.ExecuteWorkflow(ctx, types.TemporalBankStatementClassificationWorkflow, input)
+	return err
 }
 
 func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	var out *bankline.BankTransaction
 	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)
@@ -125,6 +150,9 @@ func (s *bankTransactionService) Ignore(ctx context.Context, id, reason string) 
 }
 
 func (s *bankTransactionService) Reopen(ctx context.Context, id, reason string) (*bankline.BankTransaction, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	var out *bankline.BankTransaction
 	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
 		line, err := s.BankTransactionRepo.GetForUpdate(ctx, id)

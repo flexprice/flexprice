@@ -148,6 +148,15 @@ run-local:
 	@set -a && [ -f .env ] && . ./.env; [ -f .env.local ] && . ./.env.local; set +a; \
 	FLEXPRICE_DEPLOYMENT_MODE=local go run cmd/server/main.go
 
+# All services for local behavior testing. Keep the server in the foreground.
+.PHONY: local-backend local-verify
+local-backend:
+	@env -i HOME="$$HOME" PATH="$$PATH" COMPOSE_PROJECT_NAME="$${COMPOSE_PROJECT_NAME:-}" \
+		bash scripts/local/backend.sh
+
+local-verify:
+	@python3 scripts/local/verify_backend.py
+
 # Run the admin portal API only (loads .env then .env.local)
 .PHONY: run-local-admin
 run-local-admin:
@@ -235,7 +244,7 @@ install-ent:
 .PHONY: generate-ent
 generate-ent: install-ent
 	@echo "Generating ent code..."
-	@go run -mod=mod entgo.io/ent/cmd/ent generate --feature sql/execquery --template ./ent/template ./ent/schema
+	@go run -mod=mod entgo.io/ent/cmd/ent generate --feature sql/execquery,sql/upsert --template ./ent/template ./ent/schema
 
 .PHONY: migrate-ent
 migrate-ent:
@@ -897,7 +906,7 @@ GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(
 # checks require their exact output.
 GOIMPORTS = go run golang.org/x/tools/cmd/goimports@v0.49.0
 
-.PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-go fmt-changed test-changed check-agent-docs check-changed
+.PHONY: build-loglint build-flexlint lint lint-ci lint-changed lint-replay lint-go fmt-changed test-changed check-agent-docs check-changed
 
 ## build-loglint: compile the logging-only vettool into tools/bin/
 build-loglint:
@@ -917,7 +926,12 @@ lint-ci: build-loglint
 
 ## lint-changed: one vet run for both analyzers: loglint on the whole repo, codelint on lines changed since LINT_BASE
 lint-changed: build-flexlint
-	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
+	@go vet -vettool=./tools/bin/flexlint ./internal/... ./cmd/... ./ent/schema 2>&1 | ./tools/bin/changedlines -base $(LINT_BASE)
+
+## lint-replay: check codelint against reviewed code, accepted fixes and exception fixtures
+lint-replay: build-flexlint
+	@bash tools/lint/replay.sh
+	cd tools/lint && go test -count=1 -run '^TestAnalyzer$$' ./codelint
 
 ## lint-go: golangci-lint (.golangci.yml) on code changed since LINT_BASE; api/custom is an overlay that only compiles once merged
 lint-go:

@@ -15,6 +15,7 @@ const (
 	MatchClassificationDoublePayment      MatchClassification = "double_payment"
 	MatchClassificationCurrencyMismatch   MatchClassification = "currency_mismatch"
 	MatchClassificationNotCustomerPayment MatchClassification = "not_customer_payment"
+	MatchClassificationSuggestionFailed   MatchClassification = "suggestion_failed"
 )
 
 // Validate accepts a known classification; empty means the line is not classified yet.
@@ -24,8 +25,27 @@ func (c MatchClassification) Validate() error {
 		MatchClassificationOverpayment, MatchClassificationLikelyMatch, MatchClassificationAmbiguousMatch,
 		MatchClassificationUnknownCustomer, MatchClassificationCustomerUnclear, MatchClassificationNoMatchingInvoice,
 		MatchClassificationDoublePayment, MatchClassificationCurrencyMismatch,
-		MatchClassificationNotCustomerPayment,
+		MatchClassificationNotCustomerPayment, MatchClassificationSuggestionFailed,
 	})
+}
+
+// IsInvoiceRematchable reports whether a line with this classification already has a picked customer and can have its
+// invoice split recomputed without re-running customer matching.
+func (c MatchClassification) IsInvoiceRematchable() bool {
+	switch c {
+	case MatchClassificationExactMatch,
+		MatchClassificationPartialPayment,
+		MatchClassificationMultipleInvoices,
+		MatchClassificationOverpayment,
+		MatchClassificationLikelyMatch,
+		MatchClassificationAmbiguousMatch,
+		MatchClassificationNoMatchingInvoice,
+		MatchClassificationDoublePayment,
+		MatchClassificationCurrencyMismatch:
+		return true
+	default:
+		return false
+	}
 }
 
 type PaymentView string

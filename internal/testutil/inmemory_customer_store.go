@@ -122,7 +122,7 @@ func (s *InMemoryCustomerStore) GetByLookupKey(ctx context.Context, lookupKey st
 }
 
 func (s *InMemoryCustomerStore) List(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
-	items, err := s.InMemoryStore.List(ctx, filter, customerFilterFn, customerSortFn)
+	items, err := s.InMemoryStore.List(ctx, filter, s.matchesFilter, customerSortFn)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +171,7 @@ func (s *InMemoryCustomerStore) ListRefsByFilter(ctx context.Context, filter *ty
 }
 
 func (s *InMemoryCustomerStore) Count(ctx context.Context, filter *types.CustomerFilter) (int, error) {
-	return s.InMemoryStore.Count(ctx, filter, customerFilterFn)
+	return s.InMemoryStore.Count(ctx, filter, s.matchesFilter)
 }
 
 func (s *InMemoryCustomerStore) ListAll(ctx context.Context, filter *types.CustomerFilter) ([]*customer.Customer, error) {
@@ -216,6 +216,19 @@ func (s *InMemoryCustomerStore) UpdateStatus(ctx context.Context, customerID str
 
 func (s *InMemoryCustomerStore) Delete(ctx context.Context, customer *customer.Customer) error {
 	return s.InMemoryStore.Delete(ctx, customer.ID)
+}
+
+// matchesFilter adds the usage rollup flag, which the store keeps beside the customers, to customerFilterFn.
+func (s *InMemoryCustomerStore) matchesFilter(ctx context.Context, c *customer.Customer, filter interface{}) bool {
+	if !customerFilterFn(ctx, c, filter) {
+		return false
+	}
+	f, _ := filter.(*types.CustomerFilter)
+	if f == nil || f.UsageRollupEligible == nil {
+		return true
+	}
+	eligible, evaluated := s.realtimeEligible.Load(c.ID)
+	return evaluated && eligible.(bool) == *f.UsageRollupEligible
 }
 
 // customerFilterFn implements filtering logic for customers
@@ -383,4 +396,17 @@ func (s *InMemoryCustomerStore) ClearUsageRollupEligible(ctx context.Context, id
 // AssignDefaultBillingEntities needs the raw SQL join; it is covered by e2e only.
 func (s *InMemoryCustomerStore) AssignDefaultBillingEntities(ctx context.Context, limit int) (int, error) {
 	return 0, ierr.NewError("not supported by the in-memory customer store").Mark(ierr.ErrNotImplemented)
+}
+
+// searchedIDs mirrors the ent repository's search subquery: this tenant and environment's published or archived
+// customers whose name or external id contains q.
+func (s *InMemoryCustomerStore) searchedIDs(ctx context.Context, q string) []string {
+	q = strings.ToLower(q)
+	matches := func(ctx context.Context, c *customer.Customer, _ interface{}) bool {
+		return c.TenantID == types.GetTenantID(ctx) && c.EnvironmentID == types.GetEnvironmentID(ctx) &&
+			types.IsCustomerStatusReadable(c.Status) &&
+			(strings.Contains(strings.ToLower(c.Name), q) || strings.Contains(strings.ToLower(c.ExternalID), q))
+	}
+	customers, _ := s.InMemoryStore.List(ctx, nil, matches, nil)
+	return lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
 }

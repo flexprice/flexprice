@@ -16,10 +16,16 @@ import (
 const importLookupBatch = 1000
 
 func (s *bankTransactionService) PreviewImport(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	return s.read(ctx, req)
 }
 
 func (s *bankTransactionService) ImportStatement(ctx context.Context, req *bankline.StatementImportRequest) (*bankline.StatementImport, error) {
+	if err := requireCashApplicationEnabled(ctx, s.ServiceParams); err != nil {
+		return nil, err
+	}
 	imp, err := s.read(ctx, req)
 	if err != nil {
 		return nil, err
@@ -51,7 +57,10 @@ func (s *bankTransactionService) ImportStatement(ctx context.Context, req *bankl
 	}
 	imp.LineIDs = lo.Map(lines, func(l *bankline.BankTransaction, _ int) string { return l.ID })
 	if len(lines) > 0 {
-		s.startClassification(ctx, imp.FileSHA256)
+		// A failure to start leaves the lines unclassified for a retry; the import stands.
+		if err := s.startClassification(ctx, imp.FileSHA256); err != nil {
+			s.Logger.Error(ctx, "failed to start statement classification", "error", err, "file_sha256", imp.FileSHA256)
+		}
 	}
 	return imp, nil
 }
@@ -67,8 +76,19 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 		return nil, err
 	}
 	// The person's columns win; detection fills the ones they did not send. An empty value is not sent, so it never
-	// unbinds a detected column, and a header the person bound is not left bound to another column.
+	// unbinds a detected column, and a header the person bound is not left bound to another column. A sent signed
+	// amount displaces the detected credit and debit; a sent credit or debit displaces the detected signed amount.
 	mapping := s.parser.detectColumns(table)
+	sentSigned := req.Mapping[types.StatementColumnAmount] != ""
+	sentPair := req.Mapping[types.StatementColumnCredit] != "" || req.Mapping[types.StatementColumnDebit] != ""
+	for column := range mapping {
+		if req.Mapping[column] != "" {
+			continue
+		}
+		if (sentSigned && column.IsCreditOrDebit()) || (sentPair && column == types.StatementColumnAmount) {
+			delete(mapping, column)
+		}
+	}
 	for column, header := range req.Mapping {
 		if header == "" {
 			if _, detected := mapping[column]; !detected {
@@ -77,7 +97,7 @@ func (s *bankTransactionService) read(ctx context.Context, req *bankline.Stateme
 			continue
 		}
 		for detectedColumn, detectedHeader := range mapping {
-			if _, sent := req.Mapping[detectedColumn]; !sent && detectedHeader == header {
+			if req.Mapping[detectedColumn] == "" && detectedHeader == header {
 				delete(mapping, detectedColumn)
 			}
 		}

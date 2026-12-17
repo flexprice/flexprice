@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/connection"
+
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	domainContract "github.com/flexprice/flexprice/internal/domain/contract"
@@ -100,7 +102,7 @@ func (r *memResolver) ForConnection(context.Context, string) (storagetypes.Stora
 	return nil, nil
 }
 
-func (r *memResolver) ForConnectionExport(context.Context, string, *types.S3JobConfig) (storagetypes.Storage, error) {
+func (r *memResolver) ForConnectionExport(context.Context, *connection.Connection, *types.S3JobConfig) (storagetypes.Storage, error) {
 	return nil, nil
 }
 

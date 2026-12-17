@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/billinginstalment"
@@ -20,6 +22,7 @@ type BillingInstalmentCreate struct {
 	config
 	mutation *BillingInstalmentMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -463,6 +466,7 @@ func (_c *BillingInstalmentCreate) createSpec() (*BillingInstalment, *sqlgraph.C
 		_node = &BillingInstalment{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(billinginstalment.Table, sqlgraph.NewFieldSpec(billinginstalment.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -574,11 +578,484 @@ func (_c *BillingInstalmentCreate) createSpec() (*BillingInstalment, *sqlgraph.C
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.BillingInstalment.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.BillingInstalmentUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *BillingInstalmentCreate) OnConflict(opts ...sql.ConflictOption) *BillingInstalmentUpsertOne {
+	_c.conflict = opts
+	return &BillingInstalmentUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.BillingInstalment.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *BillingInstalmentCreate) OnConflictColumns(columns ...string) *BillingInstalmentUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &BillingInstalmentUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// BillingInstalmentUpsertOne is the builder for "upsert"-ing
+	//  one BillingInstalment node.
+	BillingInstalmentUpsertOne struct {
+		create *BillingInstalmentCreate
+	}
+
+	// BillingInstalmentUpsert is the "OnConflict" setter.
+	BillingInstalmentUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *BillingInstalmentUpsert) SetStatus(v string) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateStatus() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BillingInstalmentUpsert) SetUpdatedAt(v time.Time) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateUpdatedAt() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BillingInstalmentUpsert) SetUpdatedBy(v string) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateUpdatedBy() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BillingInstalmentUpsert) ClearUpdatedBy() *BillingInstalmentUpsert {
+	u.SetNull(billinginstalment.FieldUpdatedBy)
+	return u
+}
+
+// SetBillOn sets the "bill_on" field.
+func (u *BillingInstalmentUpsert) SetBillOn(v time.Time) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldBillOn, v)
+	return u
+}
+
+// UpdateBillOn sets the "bill_on" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateBillOn() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldBillOn)
+	return u
+}
+
+// SetTriggeredAt sets the "triggered_at" field.
+func (u *BillingInstalmentUpsert) SetTriggeredAt(v time.Time) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldTriggeredAt, v)
+	return u
+}
+
+// UpdateTriggeredAt sets the "triggered_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateTriggeredAt() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldTriggeredAt)
+	return u
+}
+
+// ClearTriggeredAt clears the value of the "triggered_at" field.
+func (u *BillingInstalmentUpsert) ClearTriggeredAt() *BillingInstalmentUpsert {
+	u.SetNull(billinginstalment.FieldTriggeredAt)
+	return u
+}
+
+// SetAmount sets the "amount" field.
+func (u *BillingInstalmentUpsert) SetAmount(v decimal.Decimal) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldAmount, v)
+	return u
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateAmount() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldAmount)
+	return u
+}
+
+// SetInstalmentStatus sets the "instalment_status" field.
+func (u *BillingInstalmentUpsert) SetInstalmentStatus(v types.InstalmentStatus) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldInstalmentStatus, v)
+	return u
+}
+
+// UpdateInstalmentStatus sets the "instalment_status" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateInstalmentStatus() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldInstalmentStatus)
+	return u
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *BillingInstalmentUpsert) SetInvoiceID(v string) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldInvoiceID, v)
+	return u
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateInvoiceID() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldInvoiceID)
+	return u
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *BillingInstalmentUpsert) ClearInvoiceID() *BillingInstalmentUpsert {
+	u.SetNull(billinginstalment.FieldInvoiceID)
+	return u
+}
+
+// SetInvoicedAt sets the "invoiced_at" field.
+func (u *BillingInstalmentUpsert) SetInvoicedAt(v time.Time) *BillingInstalmentUpsert {
+	u.Set(billinginstalment.FieldInvoicedAt, v)
+	return u
+}
+
+// UpdateInvoicedAt sets the "invoiced_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsert) UpdateInvoicedAt() *BillingInstalmentUpsert {
+	u.SetExcluded(billinginstalment.FieldInvoicedAt)
+	return u
+}
+
+// ClearInvoicedAt clears the value of the "invoiced_at" field.
+func (u *BillingInstalmentUpsert) ClearInvoicedAt() *BillingInstalmentUpsert {
+	u.SetNull(billinginstalment.FieldInvoicedAt)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.BillingInstalment.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(billinginstalment.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *BillingInstalmentUpsertOne) UpdateNewValues() *BillingInstalmentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(billinginstalment.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(billinginstalment.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(billinginstalment.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(billinginstalment.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(billinginstalment.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.OwnerType(); exists {
+			s.SetIgnore(billinginstalment.FieldOwnerType)
+		}
+		if _, exists := u.create.mutation.OwnerID(); exists {
+			s.SetIgnore(billinginstalment.FieldOwnerID)
+		}
+		if _, exists := u.create.mutation.BillingTermID(); exists {
+			s.SetIgnore(billinginstalment.FieldBillingTermID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(billinginstalment.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.SubscriptionID(); exists {
+			s.SetIgnore(billinginstalment.FieldSubscriptionID)
+		}
+		if _, exists := u.create.mutation.Currency(); exists {
+			s.SetIgnore(billinginstalment.FieldCurrency)
+		}
+		if _, exists := u.create.mutation.Kind(); exists {
+			s.SetIgnore(billinginstalment.FieldKind)
+		}
+		if _, exists := u.create.mutation.BillTrigger(); exists {
+			s.SetIgnore(billinginstalment.FieldBillTrigger)
+		}
+		if _, exists := u.create.mutation.InvoiceLabel(); exists {
+			s.SetIgnore(billinginstalment.FieldInvoiceLabel)
+		}
+		if _, exists := u.create.mutation.ServicePeriodStart(); exists {
+			s.SetIgnore(billinginstalment.FieldServicePeriodStart)
+		}
+		if _, exists := u.create.mutation.ServicePeriodEnd(); exists {
+			s.SetIgnore(billinginstalment.FieldServicePeriodEnd)
+		}
+		if _, exists := u.create.mutation.Delivery(); exists {
+			s.SetIgnore(billinginstalment.FieldDelivery)
+		}
+		if _, exists := u.create.mutation.Metadata(); exists {
+			s.SetIgnore(billinginstalment.FieldMetadata)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.BillingInstalment.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *BillingInstalmentUpsertOne) Ignore() *BillingInstalmentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *BillingInstalmentUpsertOne) DoNothing() *BillingInstalmentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the BillingInstalmentCreate.OnConflict
+// documentation for more info.
+func (u *BillingInstalmentUpsertOne) Update(set func(*BillingInstalmentUpsert)) *BillingInstalmentUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&BillingInstalmentUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *BillingInstalmentUpsertOne) SetStatus(v string) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateStatus() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BillingInstalmentUpsertOne) SetUpdatedAt(v time.Time) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateUpdatedAt() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BillingInstalmentUpsertOne) SetUpdatedBy(v string) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateUpdatedBy() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BillingInstalmentUpsertOne) ClearUpdatedBy() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetBillOn sets the "bill_on" field.
+func (u *BillingInstalmentUpsertOne) SetBillOn(v time.Time) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetBillOn(v)
+	})
+}
+
+// UpdateBillOn sets the "bill_on" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateBillOn() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateBillOn()
+	})
+}
+
+// SetTriggeredAt sets the "triggered_at" field.
+func (u *BillingInstalmentUpsertOne) SetTriggeredAt(v time.Time) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetTriggeredAt(v)
+	})
+}
+
+// UpdateTriggeredAt sets the "triggered_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateTriggeredAt() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateTriggeredAt()
+	})
+}
+
+// ClearTriggeredAt clears the value of the "triggered_at" field.
+func (u *BillingInstalmentUpsertOne) ClearTriggeredAt() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.ClearTriggeredAt()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *BillingInstalmentUpsertOne) SetAmount(v decimal.Decimal) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateAmount() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetInstalmentStatus sets the "instalment_status" field.
+func (u *BillingInstalmentUpsertOne) SetInstalmentStatus(v types.InstalmentStatus) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetInstalmentStatus(v)
+	})
+}
+
+// UpdateInstalmentStatus sets the "instalment_status" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateInstalmentStatus() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateInstalmentStatus()
+	})
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *BillingInstalmentUpsertOne) SetInvoiceID(v string) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetInvoiceID(v)
+	})
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateInvoiceID() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateInvoiceID()
+	})
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *BillingInstalmentUpsertOne) ClearInvoiceID() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.ClearInvoiceID()
+	})
+}
+
+// SetInvoicedAt sets the "invoiced_at" field.
+func (u *BillingInstalmentUpsertOne) SetInvoicedAt(v time.Time) *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetInvoicedAt(v)
+	})
+}
+
+// UpdateInvoicedAt sets the "invoiced_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertOne) UpdateInvoicedAt() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateInvoicedAt()
+	})
+}
+
+// ClearInvoicedAt clears the value of the "invoiced_at" field.
+func (u *BillingInstalmentUpsertOne) ClearInvoicedAt() *BillingInstalmentUpsertOne {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.ClearInvoicedAt()
+	})
+}
+
+// Exec executes the query.
+func (u *BillingInstalmentUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for BillingInstalmentCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *BillingInstalmentUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *BillingInstalmentUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: BillingInstalmentUpsertOne.ID is not supported by MySQL driver. Use BillingInstalmentUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *BillingInstalmentUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // BillingInstalmentCreateBulk is the builder for creating many BillingInstalment entities in bulk.
 type BillingInstalmentCreateBulk struct {
 	config
 	err      error
 	builders []*BillingInstalmentCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the BillingInstalment entities in the database.
@@ -608,6 +1085,7 @@ func (_c *BillingInstalmentCreateBulk) Save(ctx context.Context) ([]*BillingInst
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -654,6 +1132,325 @@ func (_c *BillingInstalmentCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *BillingInstalmentCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.BillingInstalment.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.BillingInstalmentUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *BillingInstalmentCreateBulk) OnConflict(opts ...sql.ConflictOption) *BillingInstalmentUpsertBulk {
+	_c.conflict = opts
+	return &BillingInstalmentUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.BillingInstalment.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *BillingInstalmentCreateBulk) OnConflictColumns(columns ...string) *BillingInstalmentUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &BillingInstalmentUpsertBulk{
+		create: _c,
+	}
+}
+
+// BillingInstalmentUpsertBulk is the builder for "upsert"-ing
+// a bulk of BillingInstalment nodes.
+type BillingInstalmentUpsertBulk struct {
+	create *BillingInstalmentCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.BillingInstalment.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(billinginstalment.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *BillingInstalmentUpsertBulk) UpdateNewValues() *BillingInstalmentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(billinginstalment.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(billinginstalment.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(billinginstalment.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(billinginstalment.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(billinginstalment.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.OwnerType(); exists {
+				s.SetIgnore(billinginstalment.FieldOwnerType)
+			}
+			if _, exists := b.mutation.OwnerID(); exists {
+				s.SetIgnore(billinginstalment.FieldOwnerID)
+			}
+			if _, exists := b.mutation.BillingTermID(); exists {
+				s.SetIgnore(billinginstalment.FieldBillingTermID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(billinginstalment.FieldCustomerID)
+			}
+			if _, exists := b.mutation.SubscriptionID(); exists {
+				s.SetIgnore(billinginstalment.FieldSubscriptionID)
+			}
+			if _, exists := b.mutation.Currency(); exists {
+				s.SetIgnore(billinginstalment.FieldCurrency)
+			}
+			if _, exists := b.mutation.Kind(); exists {
+				s.SetIgnore(billinginstalment.FieldKind)
+			}
+			if _, exists := b.mutation.BillTrigger(); exists {
+				s.SetIgnore(billinginstalment.FieldBillTrigger)
+			}
+			if _, exists := b.mutation.InvoiceLabel(); exists {
+				s.SetIgnore(billinginstalment.FieldInvoiceLabel)
+			}
+			if _, exists := b.mutation.ServicePeriodStart(); exists {
+				s.SetIgnore(billinginstalment.FieldServicePeriodStart)
+			}
+			if _, exists := b.mutation.ServicePeriodEnd(); exists {
+				s.SetIgnore(billinginstalment.FieldServicePeriodEnd)
+			}
+			if _, exists := b.mutation.Delivery(); exists {
+				s.SetIgnore(billinginstalment.FieldDelivery)
+			}
+			if _, exists := b.mutation.Metadata(); exists {
+				s.SetIgnore(billinginstalment.FieldMetadata)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.BillingInstalment.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *BillingInstalmentUpsertBulk) Ignore() *BillingInstalmentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *BillingInstalmentUpsertBulk) DoNothing() *BillingInstalmentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the BillingInstalmentCreateBulk.OnConflict
+// documentation for more info.
+func (u *BillingInstalmentUpsertBulk) Update(set func(*BillingInstalmentUpsert)) *BillingInstalmentUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&BillingInstalmentUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *BillingInstalmentUpsertBulk) SetStatus(v string) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateStatus() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *BillingInstalmentUpsertBulk) SetUpdatedAt(v time.Time) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateUpdatedAt() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *BillingInstalmentUpsertBulk) SetUpdatedBy(v string) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateUpdatedBy() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *BillingInstalmentUpsertBulk) ClearUpdatedBy() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetBillOn sets the "bill_on" field.
+func (u *BillingInstalmentUpsertBulk) SetBillOn(v time.Time) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetBillOn(v)
+	})
+}
+
+// UpdateBillOn sets the "bill_on" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateBillOn() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateBillOn()
+	})
+}
+
+// SetTriggeredAt sets the "triggered_at" field.
+func (u *BillingInstalmentUpsertBulk) SetTriggeredAt(v time.Time) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetTriggeredAt(v)
+	})
+}
+
+// UpdateTriggeredAt sets the "triggered_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateTriggeredAt() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateTriggeredAt()
+	})
+}
+
+// ClearTriggeredAt clears the value of the "triggered_at" field.
+func (u *BillingInstalmentUpsertBulk) ClearTriggeredAt() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.ClearTriggeredAt()
+	})
+}
+
+// SetAmount sets the "amount" field.
+func (u *BillingInstalmentUpsertBulk) SetAmount(v decimal.Decimal) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetAmount(v)
+	})
+}
+
+// UpdateAmount sets the "amount" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateAmount() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateAmount()
+	})
+}
+
+// SetInstalmentStatus sets the "instalment_status" field.
+func (u *BillingInstalmentUpsertBulk) SetInstalmentStatus(v types.InstalmentStatus) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetInstalmentStatus(v)
+	})
+}
+
+// UpdateInstalmentStatus sets the "instalment_status" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateInstalmentStatus() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateInstalmentStatus()
+	})
+}
+
+// SetInvoiceID sets the "invoice_id" field.
+func (u *BillingInstalmentUpsertBulk) SetInvoiceID(v string) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetInvoiceID(v)
+	})
+}
+
+// UpdateInvoiceID sets the "invoice_id" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateInvoiceID() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateInvoiceID()
+	})
+}
+
+// ClearInvoiceID clears the value of the "invoice_id" field.
+func (u *BillingInstalmentUpsertBulk) ClearInvoiceID() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.ClearInvoiceID()
+	})
+}
+
+// SetInvoicedAt sets the "invoiced_at" field.
+func (u *BillingInstalmentUpsertBulk) SetInvoicedAt(v time.Time) *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.SetInvoicedAt(v)
+	})
+}
+
+// UpdateInvoicedAt sets the "invoiced_at" field to the value that was provided on create.
+func (u *BillingInstalmentUpsertBulk) UpdateInvoicedAt() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.UpdateInvoicedAt()
+	})
+}
+
+// ClearInvoicedAt clears the value of the "invoiced_at" field.
+func (u *BillingInstalmentUpsertBulk) ClearInvoicedAt() *BillingInstalmentUpsertBulk {
+	return u.Update(func(s *BillingInstalmentUpsert) {
+		s.ClearInvoicedAt()
+	})
+}
+
+// Exec executes the query.
+func (u *BillingInstalmentUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the BillingInstalmentCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for BillingInstalmentCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *BillingInstalmentUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

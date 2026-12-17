@@ -53,8 +53,8 @@ func TestNewFileDelivery(t *testing.T) {
 	}{
 		{"no connection", "", nil, ExportDeliveryTypeFlexprice, "Flexprice"},
 		{"connection without config", "conn_1", nil, ExportDeliveryTypeS3, "s3"},
-		{"s3 config", "conn_1", &S3JobConfig{Bucket: "b", KeyPrefix: "p/", Provider: SecretProviderS3}, ExportDeliveryTypeS3, "b/p/"},
-		{"gcs config", "conn_1", &S3JobConfig{Bucket: "g", KeyPrefix: "x/", Provider: SecretProviderGCS}, ExportDeliveryTypeGCS, "g/x/"},
+		{"s3 config", "conn_1", &S3JobConfig{ExportStorage: ExportStorage{Bucket: "b", KeyPrefix: "p/", Provider: SecretProviderS3}}, ExportDeliveryTypeS3, "b/p/"},
+		{"gcs config", "conn_1", &S3JobConfig{ExportStorage: ExportStorage{Bucket: "g", KeyPrefix: "x/", Provider: SecretProviderGCS}}, ExportDeliveryTypeGCS, "g/x/"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

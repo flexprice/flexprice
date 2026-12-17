@@ -206,6 +206,12 @@ func (s *UsageRollupSuite) TestIneligibleReasons() {
 		{"parent subscription", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
 			sub.SubscriptionType = types.SubscriptionTypeParent
 		}, usageRollupIneligibleNotStandalone},
+		{"subscription created after its period's first day", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
+			sub.CreatedAt = s.periodStart.AddDate(0, 0, 3)
+		}, usageRollupIneligibleBackdated},
+		{"subscription created later on its period's first day", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
+			sub.CreatedAt = s.periodStart.UTC().Truncate(24 * time.Hour).Add(24*time.Hour - time.Second)
+		}, ""},
 		{"subscription commitment", func(sub *subscription.Subscription, _ *meter.Meter, _ *price.Price, _ *subscription.SubscriptionLineItem) {
 			sub.CommitmentAmount, sub.OverageFactor = lo.ToPtr(decimal.NewFromInt(100)), lo.ToPtr(decimal.NewFromFloat(1.5))
 		}, usageRollupIneligibleCommitment},
@@ -540,13 +546,22 @@ func (s *UsageRollupSuite) TestClearEligibilityPagesThroughPlanSubscriptions() {
 			EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
 		s.Require().NoError(st.CustomerRepo.SetUsageRollupEligible(ctx, "cus_page_"+id, true))
 	}
+	s.Require().NoError(st.CustomerRepo.Create(ctx, &customer.Customer{ID: "cus_other_plan", ExternalID: "ext_other_plan",
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+	s.Require().NoError(st.SubscriptionRepo.Create(ctx, &subscription.Subscription{ID: "subs_other_plan", CustomerID: "cus_other_plan",
+		PlanID: "plan_other", SubscriptionStatus: types.SubscriptionStatusActive,
+		EnvironmentID: types.GetEnvironmentID(ctx), BaseModel: types.GetDefaultBaseModel(ctx)}))
+	s.Require().NoError(st.CustomerRepo.SetUsageRollupEligible(ctx, "cus_other_plan", true))
 
 	s.clearEligibility(UsageRollupPlan, "plan_page")
-	for _, id := range []string{"0000", fmt.Sprintf("%04d", n-1)} {
-		saved, err := st.CustomerRepo.GetUsageRollupEligible(ctx, "cus_page_"+id)
+	for i := 0; i < n; i++ {
+		saved, err := st.CustomerRepo.GetUsageRollupEligible(ctx, fmt.Sprintf("cus_page_%04d", i))
 		s.Require().NoError(err)
-		s.Nil(saved, "customer %s is cleared", id)
+		s.Nil(saved, "every page is cleared, customer %04d included", i)
 	}
+	saved, err := st.CustomerRepo.GetUsageRollupEligible(ctx, "cus_other_plan")
+	s.Require().NoError(err)
+	s.Equal(lo.ToPtr(true), saved, "another plan's customer keeps its flag")
 }
 
 // saveDailyTotals checkpoints the customer's mtr_rt usage per UTC day, with their watermark at until.
@@ -639,13 +654,53 @@ func (s *UsageRollupSuite) TestPeriodQuantitiesSplitsAtLineItemWindows() {
 		usageRollup.hourly[hour] = []usagerollup.HourlyUsage{{Hour: hour, MeterID: "mtr_rt", Aggregation: types.AggregationSum, Quantity: decimal.NewFromInt(qty)}}
 	}
 
+	recording := s.recordMeterUsageRanges()
 	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
 	s.Require().NoError(err)
 	quantities, err := s.svc.PeriodQuantities(ctx, sub, windows, lineItems.meters)
 	s.Require().NoError(err)
+	s.Require().Len(recording.calls, 1, "one ClickHouse query for the meter's aggregation")
+	s.Len(recording.calls[0], 2, "the ClickHouse window, cut at the line item edge, is two ranges of that query")
 	s.Equal("3", quantities[windows[0]].String())
 	s.Equal("16", quantities[windows[1]].String(), "ClickHouse splits exactly (7); the Redis hour holding the boundary (4) counts toward the window it starts in, with the hour before (5)")
 	s.Equal("1", quantities[windows[2]].String())
+}
+
+// Line item edges within one second leave a piece no whole-second timestamp falls in; it is not queried.
+func (s *UsageRollupSuite) TestPeriodQuantitiesSkipsPiecesWithinOneSecond() {
+	ctx := s.GetContext()
+	sub := s.seed(nil)
+	cutoff := config.UsageRollupConfig{}.Cutoff(time.Now().UTC())
+	edge := cutoff.Add(-2 * time.Hour)
+	window := func(start, end time.Time) lineItemWindow {
+		return lineItemWindow{meterID: "mtr_rt", periodStart: s.periodStart.UTC(), start: start, end: end}
+	}
+	windows := []lineItemWindow{
+		window(s.periodStart.UTC(), edge.Add(200*time.Millisecond)),
+		window(edge.Add(200*time.Millisecond), edge.Add(700*time.Millisecond)),
+		window(edge.Add(700*time.Millisecond), sub.CurrentPeriodEnd.UTC()),
+	}
+	for id, u := range map[string]struct {
+		at  time.Time
+		qty int64
+	}{"evt_before_edge": {edge.Add(-time.Second), 3}, "evt_after_edge": {edge.Add(time.Second), 7}} {
+		s.Require().NoError(s.svc.MeterUsageRepo.BulkInsertMeterUsage(ctx, []*events.MeterUsage{{
+			Event: events.Event{ID: id, TenantID: types.GetTenantID(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+				ExternalCustomerID: "ext_rt", Timestamp: u.at},
+			MeterID: "mtr_rt", QtyTotal: decimal.NewFromInt(u.qty),
+		}}))
+	}
+
+	recording := s.recordMeterUsageRanges()
+	lineItems, err := s.svc.loadUsageLineItems(ctx, sub)
+	s.Require().NoError(err)
+	quantities, err := s.svc.PeriodQuantities(ctx, sub, windows, lineItems.meters)
+	s.Require().NoError(err)
+	s.Require().Len(recording.calls, 1)
+	s.Len(recording.calls[0], 2, "the piece between the two sub-second edges is not a range")
+	s.Equal("3", quantities[windows[0]].String())
+	s.True(quantities[windows[1]].IsZero())
+	s.Equal("7", quantities[windows[2]].String())
 }
 
 // A plan and an addon line item on one meter both bill the usage they overlap on.
@@ -979,6 +1034,24 @@ func (s *UsageRollupSuite) TestShadowTenantServesOldPathAndCompares() {
 	s.makeMeterUnsupported()
 	s.clearEligibility(UsageRollupPlan, "plan_rt")
 	s.Equal(usageRollupShadowIneligible, wallets.compareUsageRollupBalance(ctx, w, served, usageRollupComparisonShadow, time.Now()))
+}
+
+// rangeRecordingMeterUsageRepo records the time ranges of each GetUsageByRanges call.
+type rangeRecordingMeterUsageRepo struct {
+	events.MeterUsageRepository
+	calls [][]events.TimeRange
+}
+
+func (r *rangeRecordingMeterUsageRepo) GetUsageByRanges(ctx context.Context, params *events.MeterUsageQueryParams) ([]*events.MeterRangeTotal, error) {
+	r.calls = append(r.calls, params.TimeRanges)
+	return r.MeterUsageRepository.GetUsageByRanges(ctx, params)
+}
+
+// recordMeterUsageRanges wraps the suite's meter usage store for the rest of the test.
+func (s *UsageRollupSuite) recordMeterUsageRanges() *rangeRecordingMeterUsageRepo {
+	recording := &rangeRecordingMeterUsageRepo{MeterUsageRepository: s.svc.MeterUsageRepo}
+	s.svc.MeterUsageRepo = recording
+	return recording
 }
 
 func (s *UsageRollupSuite) prepaidWallet(id, customerID string) *wallet.Wallet {

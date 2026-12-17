@@ -2,10 +2,14 @@ package ent
 
 import (
 	"context"
+	"encoding/json"
+
+	"entgo.io/ent/dialect/sql"
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/scheduledtask"
+	"github.com/flexprice/flexprice/internal/clock"
 	domainst "github.com/flexprice/flexprice/internal/domain/scheduledtask"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -65,6 +69,9 @@ func (r *ScheduledTaskRepository) Create(ctx context.Context, task *domainst.Sch
 	if task.JobConfig != nil {
 		create = create.SetJobConfig(task.JobConfig)
 	}
+	if task.Destinations != nil {
+		create = create.SetDestinations(task.Destinations)
+	}
 	if task.TemporalScheduleID != "" {
 		create = create.SetTemporalScheduleID(task.TemporalScheduleID)
 	}
@@ -106,9 +113,10 @@ func (r *ScheduledTaskRepository) Get(ctx context.Context, id string) (*domainst
 	return r.entToModel(task), nil
 }
 
-// Update updates an existing scheduled task
+// Update writes state fields only.
 func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.ScheduledTask) error {
 	client := r.client.Writer(ctx)
+	now := clock.Now()
 	update := client.ScheduledTask.
 		Update().
 		Where(
@@ -116,16 +124,13 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 			scheduledtask.TenantID(types.GetTenantID(ctx)),
 			scheduledtask.EnvironmentID(types.GetEnvironmentID(ctx)),
 		).
-		SetConnectionID(task.ConnectionID).
 		SetEntityType(task.EntityType).
 		SetInterval(task.Interval).
 		SetEnabled(task.Enabled).
 		SetStatus(string(task.Status)).
+		SetUpdatedAt(now).
 		SetUpdatedBy(task.UpdatedBy)
 
-	if task.JobConfig != nil {
-		update = update.SetJobConfig(task.JobConfig)
-	}
 	if task.TemporalScheduleID != "" {
 		update = update.SetTemporalScheduleID(task.TemporalScheduleID)
 	}
@@ -158,10 +163,43 @@ func (r *ScheduledTaskRepository) Update(ctx context.Context, task *domainst.Sch
 			Mark(ierr.ErrNotFound)
 	}
 
+	task.UpdatedAt = now
 	return nil
 }
 
-// UpdateSettings compare-and-sets name, schedule and email config.
+// SetTemporalScheduleID writes the schedule id and nothing else.
+func (r *ScheduledTaskRepository) SetTemporalScheduleID(ctx context.Context, id, scheduleID string) error {
+	span := StartRepositorySpan(ctx, "scheduled_task", "set_temporal_schedule_id", map[string]interface{}{
+		"scheduled_task_id": id,
+		"schedule_id":       scheduleID,
+	})
+	defer FinishSpan(span)
+
+	_, err := r.client.Writer(ctx).ScheduledTask.
+		UpdateOneID(id).
+		Where(
+			scheduledtask.TenantID(types.GetTenantID(ctx)),
+			scheduledtask.EnvironmentID(types.GetEnvironmentID(ctx)),
+		).
+		SetTemporalScheduleID(scheduleID).
+		Save(ctx)
+	if ent.IsNotFound(err) {
+		SetSpanError(span, err)
+		return ierr.NewError("scheduled task not found").
+			WithHint("No rows matched ID + tenant + environment").
+			Mark(ierr.ErrNotFound)
+	}
+	if err != nil {
+		SetSpanError(span, err)
+		return ierr.WithError(err).
+			WithHint("Failed to record schedule id").
+			Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return nil
+}
+
+// UpdateSettings compare-and-sets user-editable fields.
 func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *domainst.ScheduledTask) error {
 	scope := []predicate.ScheduledTask{
 		scheduledtask.TenantID(types.GetTenantID(ctx)),
@@ -171,8 +209,17 @@ func (r *ScheduledTaskRepository) UpdateSettings(ctx context.Context, task *doma
 		UpdateOneID(task.ID).
 		Where(scope...).
 		Where(scheduledtask.UpdatedAt(task.UpdatedAt)).
-		SetUpdatedBy(task.UpdatedBy)
+		SetUpdatedBy(task.UpdatedBy).
+		SetEnabled(task.Enabled)
 
+	if task.Destinations != nil {
+		update = update.
+			SetDestinations(task.Destinations).
+			SetConnectionID(task.ConnectionID)
+		if task.JobConfig != nil {
+			update = update.SetJobConfig(task.JobConfig)
+		}
+	}
 	if task.Name != "" {
 		update = update.SetName(task.Name)
 	} else {
@@ -268,7 +315,7 @@ func (r *ScheduledTaskRepository) List(ctx context.Context, filters *domainst.Li
 
 	// Apply optional filters
 	if filters.ConnectionID != "" {
-		query = query.Where(scheduledtask.ConnectionID(filters.ConnectionID))
+		query = query.Where(connectionMatches(filters.ConnectionID))
 	}
 	if filters.EntityType != "" {
 		query = query.Where(scheduledtask.EntityType(filters.EntityType))
@@ -317,7 +364,7 @@ func (r *ScheduledTaskRepository) GetByConnection(ctx context.Context, connectio
 	tasks, err := client.ScheduledTask.
 		Query().
 		Where(
-			scheduledtask.ConnectionID(connectionID),
+			scheduledtask.Or(connectionMatches(connectionID), orphanedFrom(connectionID)),
 			scheduledtask.TenantID(types.GetTenantID(ctx)),
 			scheduledtask.EnvironmentID(types.GetEnvironmentID(ctx)),
 			// Only return active tasks; deleted/archived tasks should not be acted on (e.g. during connection deletion).
@@ -332,6 +379,39 @@ func (r *ScheduledTaskRepository) GetByConnection(ctx context.Context, connectio
 	}
 
 	return r.entSliceToModel(tasks), nil
+}
+
+// orphanedFrom matches exports left without destinations by this connection.
+func orphanedFrom(connectionID string) predicate.ScheduledTask {
+	return func(s *sql.Selector) {
+		empty := sql.P(func(b *sql.Builder) {
+			b.WriteString(s.C(scheduledtask.FieldDestinations)).WriteString(" = '[]'::jsonb")
+		})
+		s.Where(sql.And(empty, sql.EQ(s.C(scheduledtask.FieldConnectionID), connectionID)))
+	}
+}
+
+// connectionMatches matches destinations or legacy column.
+func connectionMatches(connectionID string) predicate.ScheduledTask {
+	return func(s *sql.Selector) {
+		contains := sql.P(func(b *sql.Builder) {
+			needle, err := json.Marshal([]map[string]string{{"connection_id": connectionID}})
+			if err != nil {
+				b.AddError(err)
+				return
+			}
+
+			b.WriteString(s.C(scheduledtask.FieldDestinations)).
+				WriteString(" @> ").
+				Arg(string(needle)).
+				WriteString("::jsonb")
+		})
+		legacy := sql.And(
+			sql.IsNull(s.C(scheduledtask.FieldDestinations)),
+			sql.EQ(s.C(scheduledtask.FieldConnectionID), connectionID),
+		)
+		s.Where(sql.Or(contains, legacy))
+	}
 }
 
 // entToModel converts an ent ScheduledTask to domain model
@@ -354,6 +434,7 @@ func (r *ScheduledTaskRepository) entToModel(entTask *ent.ScheduledTask) *domain
 		Schedule:           entTask.Schedule,
 		SourceConfig:       entTask.SourceConfig,
 		EmailConfig:        entTask.EmailConfig,
+		Destinations:       entTask.Destinations,
 		Origin:             entTask.Origin,
 		Status:             types.Status(entTask.Status),
 		CreatedAt:          entTask.CreatedAt,

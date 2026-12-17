@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/contract"
@@ -20,6 +22,7 @@ type ContractCreate struct {
 	config
 	mutation *ContractMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -386,6 +389,7 @@ func (_c *ContractCreate) createSpec() (*Contract, *sqlgraph.CreateSpec) {
 		_node = &Contract{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(contract.Table, sqlgraph.NewFieldSpec(contract.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -473,11 +477,731 @@ func (_c *ContractCreate) createSpec() (*Contract, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Contract.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ContractUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ContractCreate) OnConflict(opts ...sql.ConflictOption) *ContractUpsertOne {
+	_c.conflict = opts
+	return &ContractUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Contract.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ContractCreate) OnConflictColumns(columns ...string) *ContractUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ContractUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// ContractUpsertOne is the builder for "upsert"-ing
+	//  one Contract node.
+	ContractUpsertOne struct {
+		create *ContractCreate
+	}
+
+	// ContractUpsert is the "OnConflict" setter.
+	ContractUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *ContractUpsert) SetStatus(v string) *ContractUpsert {
+	u.Set(contract.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateStatus() *ContractUpsert {
+	u.SetExcluded(contract.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ContractUpsert) SetUpdatedAt(v time.Time) *ContractUpsert {
+	u.Set(contract.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateUpdatedAt() *ContractUpsert {
+	u.SetExcluded(contract.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ContractUpsert) SetUpdatedBy(v string) *ContractUpsert {
+	u.Set(contract.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateUpdatedBy() *ContractUpsert {
+	u.SetExcluded(contract.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ContractUpsert) ClearUpdatedBy() *ContractUpsert {
+	u.SetNull(contract.FieldUpdatedBy)
+	return u
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *ContractUpsert) SetCustomerID(v string) *ContractUpsert {
+	u.Set(contract.FieldCustomerID, v)
+	return u
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateCustomerID() *ContractUpsert {
+	u.SetExcluded(contract.FieldCustomerID)
+	return u
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *ContractUpsert) ClearCustomerID() *ContractUpsert {
+	u.SetNull(contract.FieldCustomerID)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *ContractUpsert) SetName(v string) *ContractUpsert {
+	u.Set(contract.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateName() *ContractUpsert {
+	u.SetExcluded(contract.FieldName)
+	return u
+}
+
+// SetCurrency sets the "currency" field.
+func (u *ContractUpsert) SetCurrency(v string) *ContractUpsert {
+	u.Set(contract.FieldCurrency, v)
+	return u
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateCurrency() *ContractUpsert {
+	u.SetExcluded(contract.FieldCurrency)
+	return u
+}
+
+// ClearCurrency clears the value of the "currency" field.
+func (u *ContractUpsert) ClearCurrency() *ContractUpsert {
+	u.SetNull(contract.FieldCurrency)
+	return u
+}
+
+// SetTermStart sets the "term_start" field.
+func (u *ContractUpsert) SetTermStart(v time.Time) *ContractUpsert {
+	u.Set(contract.FieldTermStart, v)
+	return u
+}
+
+// UpdateTermStart sets the "term_start" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateTermStart() *ContractUpsert {
+	u.SetExcluded(contract.FieldTermStart)
+	return u
+}
+
+// ClearTermStart clears the value of the "term_start" field.
+func (u *ContractUpsert) ClearTermStart() *ContractUpsert {
+	u.SetNull(contract.FieldTermStart)
+	return u
+}
+
+// SetContractValue sets the "contract_value" field.
+func (u *ContractUpsert) SetContractValue(v decimal.Decimal) *ContractUpsert {
+	u.Set(contract.FieldContractValue, v)
+	return u
+}
+
+// UpdateContractValue sets the "contract_value" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateContractValue() *ContractUpsert {
+	u.SetExcluded(contract.FieldContractValue)
+	return u
+}
+
+// ClearContractValue clears the value of the "contract_value" field.
+func (u *ContractUpsert) ClearContractValue() *ContractUpsert {
+	u.SetNull(contract.FieldContractValue)
+	return u
+}
+
+// SetTermEnd sets the "term_end" field.
+func (u *ContractUpsert) SetTermEnd(v time.Time) *ContractUpsert {
+	u.Set(contract.FieldTermEnd, v)
+	return u
+}
+
+// UpdateTermEnd sets the "term_end" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateTermEnd() *ContractUpsert {
+	u.SetExcluded(contract.FieldTermEnd)
+	return u
+}
+
+// ClearTermEnd clears the value of the "term_end" field.
+func (u *ContractUpsert) ClearTermEnd() *ContractUpsert {
+	u.SetNull(contract.FieldTermEnd)
+	return u
+}
+
+// SetEndedAt sets the "ended_at" field.
+func (u *ContractUpsert) SetEndedAt(v time.Time) *ContractUpsert {
+	u.Set(contract.FieldEndedAt, v)
+	return u
+}
+
+// UpdateEndedAt sets the "ended_at" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateEndedAt() *ContractUpsert {
+	u.SetExcluded(contract.FieldEndedAt)
+	return u
+}
+
+// ClearEndedAt clears the value of the "ended_at" field.
+func (u *ContractUpsert) ClearEndedAt() *ContractUpsert {
+	u.SetNull(contract.FieldEndedAt)
+	return u
+}
+
+// SetContractStatus sets the "contract_status" field.
+func (u *ContractUpsert) SetContractStatus(v string) *ContractUpsert {
+	u.Set(contract.FieldContractStatus, v)
+	return u
+}
+
+// UpdateContractStatus sets the "contract_status" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateContractStatus() *ContractUpsert {
+	u.SetExcluded(contract.FieldContractStatus)
+	return u
+}
+
+// SetDocument sets the "document" field.
+func (u *ContractUpsert) SetDocument(v *types.ContractDocument) *ContractUpsert {
+	u.Set(contract.FieldDocument, v)
+	return u
+}
+
+// UpdateDocument sets the "document" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateDocument() *ContractUpsert {
+	u.SetExcluded(contract.FieldDocument)
+	return u
+}
+
+// ClearDocument clears the value of the "document" field.
+func (u *ContractUpsert) ClearDocument() *ContractUpsert {
+	u.SetNull(contract.FieldDocument)
+	return u
+}
+
+// SetExtractionStatus sets the "extraction_status" field.
+func (u *ContractUpsert) SetExtractionStatus(v string) *ContractUpsert {
+	u.Set(contract.FieldExtractionStatus, v)
+	return u
+}
+
+// UpdateExtractionStatus sets the "extraction_status" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateExtractionStatus() *ContractUpsert {
+	u.SetExcluded(contract.FieldExtractionStatus)
+	return u
+}
+
+// ClearExtractionStatus clears the value of the "extraction_status" field.
+func (u *ContractUpsert) ClearExtractionStatus() *ContractUpsert {
+	u.SetNull(contract.FieldExtractionStatus)
+	return u
+}
+
+// SetExtraction sets the "extraction" field.
+func (u *ContractUpsert) SetExtraction(v *types.ContractJSON) *ContractUpsert {
+	u.Set(contract.FieldExtraction, v)
+	return u
+}
+
+// UpdateExtraction sets the "extraction" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateExtraction() *ContractUpsert {
+	u.SetExcluded(contract.FieldExtraction)
+	return u
+}
+
+// ClearExtraction clears the value of the "extraction" field.
+func (u *ContractUpsert) ClearExtraction() *ContractUpsert {
+	u.SetNull(contract.FieldExtraction)
+	return u
+}
+
+// SetExtractionError sets the "extraction_error" field.
+func (u *ContractUpsert) SetExtractionError(v string) *ContractUpsert {
+	u.Set(contract.FieldExtractionError, v)
+	return u
+}
+
+// UpdateExtractionError sets the "extraction_error" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateExtractionError() *ContractUpsert {
+	u.SetExcluded(contract.FieldExtractionError)
+	return u
+}
+
+// ClearExtractionError clears the value of the "extraction_error" field.
+func (u *ContractUpsert) ClearExtractionError() *ContractUpsert {
+	u.SetNull(contract.FieldExtractionError)
+	return u
+}
+
+// SetReview sets the "review" field.
+func (u *ContractUpsert) SetReview(v *types.ContractJSON) *ContractUpsert {
+	u.Set(contract.FieldReview, v)
+	return u
+}
+
+// UpdateReview sets the "review" field to the value that was provided on create.
+func (u *ContractUpsert) UpdateReview() *ContractUpsert {
+	u.SetExcluded(contract.FieldReview)
+	return u
+}
+
+// ClearReview clears the value of the "review" field.
+func (u *ContractUpsert) ClearReview() *ContractUpsert {
+	u.SetNull(contract.FieldReview)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Contract.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(contract.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ContractUpsertOne) UpdateNewValues() *ContractUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(contract.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(contract.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(contract.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(contract.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(contract.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Contract.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *ContractUpsertOne) Ignore() *ContractUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ContractUpsertOne) DoNothing() *ContractUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ContractCreate.OnConflict
+// documentation for more info.
+func (u *ContractUpsertOne) Update(set func(*ContractUpsert)) *ContractUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ContractUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *ContractUpsertOne) SetStatus(v string) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateStatus() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ContractUpsertOne) SetUpdatedAt(v time.Time) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateUpdatedAt() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ContractUpsertOne) SetUpdatedBy(v string) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateUpdatedBy() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ContractUpsertOne) ClearUpdatedBy() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *ContractUpsertOne) SetCustomerID(v string) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateCustomerID() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *ContractUpsertOne) ClearCustomerID() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearCustomerID()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *ContractUpsertOne) SetName(v string) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateName() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *ContractUpsertOne) SetCurrency(v string) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateCurrency() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// ClearCurrency clears the value of the "currency" field.
+func (u *ContractUpsertOne) ClearCurrency() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearCurrency()
+	})
+}
+
+// SetTermStart sets the "term_start" field.
+func (u *ContractUpsertOne) SetTermStart(v time.Time) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetTermStart(v)
+	})
+}
+
+// UpdateTermStart sets the "term_start" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateTermStart() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateTermStart()
+	})
+}
+
+// ClearTermStart clears the value of the "term_start" field.
+func (u *ContractUpsertOne) ClearTermStart() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearTermStart()
+	})
+}
+
+// SetContractValue sets the "contract_value" field.
+func (u *ContractUpsertOne) SetContractValue(v decimal.Decimal) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetContractValue(v)
+	})
+}
+
+// UpdateContractValue sets the "contract_value" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateContractValue() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateContractValue()
+	})
+}
+
+// ClearContractValue clears the value of the "contract_value" field.
+func (u *ContractUpsertOne) ClearContractValue() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearContractValue()
+	})
+}
+
+// SetTermEnd sets the "term_end" field.
+func (u *ContractUpsertOne) SetTermEnd(v time.Time) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetTermEnd(v)
+	})
+}
+
+// UpdateTermEnd sets the "term_end" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateTermEnd() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateTermEnd()
+	})
+}
+
+// ClearTermEnd clears the value of the "term_end" field.
+func (u *ContractUpsertOne) ClearTermEnd() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearTermEnd()
+	})
+}
+
+// SetEndedAt sets the "ended_at" field.
+func (u *ContractUpsertOne) SetEndedAt(v time.Time) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetEndedAt(v)
+	})
+}
+
+// UpdateEndedAt sets the "ended_at" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateEndedAt() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateEndedAt()
+	})
+}
+
+// ClearEndedAt clears the value of the "ended_at" field.
+func (u *ContractUpsertOne) ClearEndedAt() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearEndedAt()
+	})
+}
+
+// SetContractStatus sets the "contract_status" field.
+func (u *ContractUpsertOne) SetContractStatus(v string) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetContractStatus(v)
+	})
+}
+
+// UpdateContractStatus sets the "contract_status" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateContractStatus() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateContractStatus()
+	})
+}
+
+// SetDocument sets the "document" field.
+func (u *ContractUpsertOne) SetDocument(v *types.ContractDocument) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetDocument(v)
+	})
+}
+
+// UpdateDocument sets the "document" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateDocument() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateDocument()
+	})
+}
+
+// ClearDocument clears the value of the "document" field.
+func (u *ContractUpsertOne) ClearDocument() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearDocument()
+	})
+}
+
+// SetExtractionStatus sets the "extraction_status" field.
+func (u *ContractUpsertOne) SetExtractionStatus(v string) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetExtractionStatus(v)
+	})
+}
+
+// UpdateExtractionStatus sets the "extraction_status" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateExtractionStatus() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateExtractionStatus()
+	})
+}
+
+// ClearExtractionStatus clears the value of the "extraction_status" field.
+func (u *ContractUpsertOne) ClearExtractionStatus() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearExtractionStatus()
+	})
+}
+
+// SetExtraction sets the "extraction" field.
+func (u *ContractUpsertOne) SetExtraction(v *types.ContractJSON) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetExtraction(v)
+	})
+}
+
+// UpdateExtraction sets the "extraction" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateExtraction() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateExtraction()
+	})
+}
+
+// ClearExtraction clears the value of the "extraction" field.
+func (u *ContractUpsertOne) ClearExtraction() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearExtraction()
+	})
+}
+
+// SetExtractionError sets the "extraction_error" field.
+func (u *ContractUpsertOne) SetExtractionError(v string) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetExtractionError(v)
+	})
+}
+
+// UpdateExtractionError sets the "extraction_error" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateExtractionError() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateExtractionError()
+	})
+}
+
+// ClearExtractionError clears the value of the "extraction_error" field.
+func (u *ContractUpsertOne) ClearExtractionError() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearExtractionError()
+	})
+}
+
+// SetReview sets the "review" field.
+func (u *ContractUpsertOne) SetReview(v *types.ContractJSON) *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetReview(v)
+	})
+}
+
+// UpdateReview sets the "review" field to the value that was provided on create.
+func (u *ContractUpsertOne) UpdateReview() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateReview()
+	})
+}
+
+// ClearReview clears the value of the "review" field.
+func (u *ContractUpsertOne) ClearReview() *ContractUpsertOne {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearReview()
+	})
+}
+
+// Exec executes the query.
+func (u *ContractUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ContractCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ContractUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *ContractUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: ContractUpsertOne.ID is not supported by MySQL driver. Use ContractUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *ContractUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // ContractCreateBulk is the builder for creating many Contract entities in bulk.
 type ContractCreateBulk struct {
 	config
 	err      error
 	builders []*ContractCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Contract entities in the database.
@@ -507,6 +1231,7 @@ func (_c *ContractCreateBulk) Save(ctx context.Context) ([]*Contract, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -553,6 +1278,440 @@ func (_c *ContractCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *ContractCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Contract.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ContractUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ContractCreateBulk) OnConflict(opts ...sql.ConflictOption) *ContractUpsertBulk {
+	_c.conflict = opts
+	return &ContractUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Contract.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ContractCreateBulk) OnConflictColumns(columns ...string) *ContractUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ContractUpsertBulk{
+		create: _c,
+	}
+}
+
+// ContractUpsertBulk is the builder for "upsert"-ing
+// a bulk of Contract nodes.
+type ContractUpsertBulk struct {
+	create *ContractCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Contract.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(contract.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ContractUpsertBulk) UpdateNewValues() *ContractUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(contract.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(contract.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(contract.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(contract.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(contract.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Contract.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *ContractUpsertBulk) Ignore() *ContractUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ContractUpsertBulk) DoNothing() *ContractUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ContractCreateBulk.OnConflict
+// documentation for more info.
+func (u *ContractUpsertBulk) Update(set func(*ContractUpsert)) *ContractUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ContractUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *ContractUpsertBulk) SetStatus(v string) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateStatus() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ContractUpsertBulk) SetUpdatedAt(v time.Time) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateUpdatedAt() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ContractUpsertBulk) SetUpdatedBy(v string) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateUpdatedBy() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ContractUpsertBulk) ClearUpdatedBy() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetCustomerID sets the "customer_id" field.
+func (u *ContractUpsertBulk) SetCustomerID(v string) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetCustomerID(v)
+	})
+}
+
+// UpdateCustomerID sets the "customer_id" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateCustomerID() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateCustomerID()
+	})
+}
+
+// ClearCustomerID clears the value of the "customer_id" field.
+func (u *ContractUpsertBulk) ClearCustomerID() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearCustomerID()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *ContractUpsertBulk) SetName(v string) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateName() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetCurrency sets the "currency" field.
+func (u *ContractUpsertBulk) SetCurrency(v string) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetCurrency(v)
+	})
+}
+
+// UpdateCurrency sets the "currency" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateCurrency() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateCurrency()
+	})
+}
+
+// ClearCurrency clears the value of the "currency" field.
+func (u *ContractUpsertBulk) ClearCurrency() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearCurrency()
+	})
+}
+
+// SetTermStart sets the "term_start" field.
+func (u *ContractUpsertBulk) SetTermStart(v time.Time) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetTermStart(v)
+	})
+}
+
+// UpdateTermStart sets the "term_start" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateTermStart() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateTermStart()
+	})
+}
+
+// ClearTermStart clears the value of the "term_start" field.
+func (u *ContractUpsertBulk) ClearTermStart() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearTermStart()
+	})
+}
+
+// SetContractValue sets the "contract_value" field.
+func (u *ContractUpsertBulk) SetContractValue(v decimal.Decimal) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetContractValue(v)
+	})
+}
+
+// UpdateContractValue sets the "contract_value" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateContractValue() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateContractValue()
+	})
+}
+
+// ClearContractValue clears the value of the "contract_value" field.
+func (u *ContractUpsertBulk) ClearContractValue() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearContractValue()
+	})
+}
+
+// SetTermEnd sets the "term_end" field.
+func (u *ContractUpsertBulk) SetTermEnd(v time.Time) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetTermEnd(v)
+	})
+}
+
+// UpdateTermEnd sets the "term_end" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateTermEnd() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateTermEnd()
+	})
+}
+
+// ClearTermEnd clears the value of the "term_end" field.
+func (u *ContractUpsertBulk) ClearTermEnd() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearTermEnd()
+	})
+}
+
+// SetEndedAt sets the "ended_at" field.
+func (u *ContractUpsertBulk) SetEndedAt(v time.Time) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetEndedAt(v)
+	})
+}
+
+// UpdateEndedAt sets the "ended_at" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateEndedAt() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateEndedAt()
+	})
+}
+
+// ClearEndedAt clears the value of the "ended_at" field.
+func (u *ContractUpsertBulk) ClearEndedAt() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearEndedAt()
+	})
+}
+
+// SetContractStatus sets the "contract_status" field.
+func (u *ContractUpsertBulk) SetContractStatus(v string) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetContractStatus(v)
+	})
+}
+
+// UpdateContractStatus sets the "contract_status" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateContractStatus() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateContractStatus()
+	})
+}
+
+// SetDocument sets the "document" field.
+func (u *ContractUpsertBulk) SetDocument(v *types.ContractDocument) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetDocument(v)
+	})
+}
+
+// UpdateDocument sets the "document" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateDocument() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateDocument()
+	})
+}
+
+// ClearDocument clears the value of the "document" field.
+func (u *ContractUpsertBulk) ClearDocument() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearDocument()
+	})
+}
+
+// SetExtractionStatus sets the "extraction_status" field.
+func (u *ContractUpsertBulk) SetExtractionStatus(v string) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetExtractionStatus(v)
+	})
+}
+
+// UpdateExtractionStatus sets the "extraction_status" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateExtractionStatus() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateExtractionStatus()
+	})
+}
+
+// ClearExtractionStatus clears the value of the "extraction_status" field.
+func (u *ContractUpsertBulk) ClearExtractionStatus() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearExtractionStatus()
+	})
+}
+
+// SetExtraction sets the "extraction" field.
+func (u *ContractUpsertBulk) SetExtraction(v *types.ContractJSON) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetExtraction(v)
+	})
+}
+
+// UpdateExtraction sets the "extraction" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateExtraction() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateExtraction()
+	})
+}
+
+// ClearExtraction clears the value of the "extraction" field.
+func (u *ContractUpsertBulk) ClearExtraction() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearExtraction()
+	})
+}
+
+// SetExtractionError sets the "extraction_error" field.
+func (u *ContractUpsertBulk) SetExtractionError(v string) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetExtractionError(v)
+	})
+}
+
+// UpdateExtractionError sets the "extraction_error" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateExtractionError() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateExtractionError()
+	})
+}
+
+// ClearExtractionError clears the value of the "extraction_error" field.
+func (u *ContractUpsertBulk) ClearExtractionError() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearExtractionError()
+	})
+}
+
+// SetReview sets the "review" field.
+func (u *ContractUpsertBulk) SetReview(v *types.ContractJSON) *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.SetReview(v)
+	})
+}
+
+// UpdateReview sets the "review" field to the value that was provided on create.
+func (u *ContractUpsertBulk) UpdateReview() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.UpdateReview()
+	})
+}
+
+// ClearReview clears the value of the "review" field.
+func (u *ContractUpsertBulk) ClearReview() *ContractUpsertBulk {
+	return u.Update(func(s *ContractUpsert) {
+		s.ClearReview()
+	})
+}
+
+// Exec executes the query.
+func (u *ContractUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the ContractCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ContractCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ContractUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

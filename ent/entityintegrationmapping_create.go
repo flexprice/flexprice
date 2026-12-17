@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/entityintegrationmapping"
@@ -18,6 +20,7 @@ type EntityIntegrationMappingCreate struct {
 	config
 	mutation *EntityIntegrationMappingMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -295,6 +298,7 @@ func (_c *EntityIntegrationMappingCreate) createSpec() (*EntityIntegrationMappin
 		_node = &EntityIntegrationMapping{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(entityintegrationmapping.Table, sqlgraph.NewFieldSpec(entityintegrationmapping.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -354,11 +358,432 @@ func (_c *EntityIntegrationMappingCreate) createSpec() (*EntityIntegrationMappin
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.EntityIntegrationMapping.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EntityIntegrationMappingUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EntityIntegrationMappingCreate) OnConflict(opts ...sql.ConflictOption) *EntityIntegrationMappingUpsertOne {
+	_c.conflict = opts
+	return &EntityIntegrationMappingUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.EntityIntegrationMapping.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EntityIntegrationMappingCreate) OnConflictColumns(columns ...string) *EntityIntegrationMappingUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EntityIntegrationMappingUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// EntityIntegrationMappingUpsertOne is the builder for "upsert"-ing
+	//  one EntityIntegrationMapping node.
+	EntityIntegrationMappingUpsertOne struct {
+		create *EntityIntegrationMappingCreate
+	}
+
+	// EntityIntegrationMappingUpsert is the "OnConflict" setter.
+	EntityIntegrationMappingUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *EntityIntegrationMappingUpsert) SetStatus(v string) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateStatus() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntityIntegrationMappingUpsert) SetUpdatedAt(v time.Time) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateUpdatedAt() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntityIntegrationMappingUpsert) SetUpdatedBy(v string) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateUpdatedBy() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntityIntegrationMappingUpsert) ClearUpdatedBy() *EntityIntegrationMappingUpsert {
+	u.SetNull(entityintegrationmapping.FieldUpdatedBy)
+	return u
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *EntityIntegrationMappingUpsert) SetEntityID(v string) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldEntityID, v)
+	return u
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateEntityID() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldEntityID)
+	return u
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *EntityIntegrationMappingUpsert) SetEntityType(v string) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldEntityType, v)
+	return u
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateEntityType() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldEntityType)
+	return u
+}
+
+// SetProviderType sets the "provider_type" field.
+func (u *EntityIntegrationMappingUpsert) SetProviderType(v string) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldProviderType, v)
+	return u
+}
+
+// UpdateProviderType sets the "provider_type" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateProviderType() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldProviderType)
+	return u
+}
+
+// SetProviderEntityID sets the "provider_entity_id" field.
+func (u *EntityIntegrationMappingUpsert) SetProviderEntityID(v string) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldProviderEntityID, v)
+	return u
+}
+
+// UpdateProviderEntityID sets the "provider_entity_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateProviderEntityID() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldProviderEntityID)
+	return u
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *EntityIntegrationMappingUpsert) SetConnectionID(v string) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldConnectionID, v)
+	return u
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateConnectionID() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldConnectionID)
+	return u
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *EntityIntegrationMappingUpsert) ClearConnectionID() *EntityIntegrationMappingUpsert {
+	u.SetNull(entityintegrationmapping.FieldConnectionID)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EntityIntegrationMappingUpsert) SetMetadata(v map[string]interface{}) *EntityIntegrationMappingUpsert {
+	u.Set(entityintegrationmapping.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsert) UpdateMetadata() *EntityIntegrationMappingUpsert {
+	u.SetExcluded(entityintegrationmapping.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EntityIntegrationMappingUpsert) ClearMetadata() *EntityIntegrationMappingUpsert {
+	u.SetNull(entityintegrationmapping.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.EntityIntegrationMapping.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(entityintegrationmapping.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EntityIntegrationMappingUpsertOne) UpdateNewValues() *EntityIntegrationMappingUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(entityintegrationmapping.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(entityintegrationmapping.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(entityintegrationmapping.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(entityintegrationmapping.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(entityintegrationmapping.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.EntityIntegrationMapping.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *EntityIntegrationMappingUpsertOne) Ignore() *EntityIntegrationMappingUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EntityIntegrationMappingUpsertOne) DoNothing() *EntityIntegrationMappingUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EntityIntegrationMappingCreate.OnConflict
+// documentation for more info.
+func (u *EntityIntegrationMappingUpsertOne) Update(set func(*EntityIntegrationMappingUpsert)) *EntityIntegrationMappingUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EntityIntegrationMappingUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EntityIntegrationMappingUpsertOne) SetStatus(v string) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateStatus() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntityIntegrationMappingUpsertOne) SetUpdatedAt(v time.Time) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateUpdatedAt() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntityIntegrationMappingUpsertOne) SetUpdatedBy(v string) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateUpdatedBy() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntityIntegrationMappingUpsertOne) ClearUpdatedBy() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *EntityIntegrationMappingUpsertOne) SetEntityID(v string) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateEntityID() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *EntityIntegrationMappingUpsertOne) SetEntityType(v string) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetEntityType(v)
+	})
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateEntityType() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateEntityType()
+	})
+}
+
+// SetProviderType sets the "provider_type" field.
+func (u *EntityIntegrationMappingUpsertOne) SetProviderType(v string) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetProviderType(v)
+	})
+}
+
+// UpdateProviderType sets the "provider_type" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateProviderType() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateProviderType()
+	})
+}
+
+// SetProviderEntityID sets the "provider_entity_id" field.
+func (u *EntityIntegrationMappingUpsertOne) SetProviderEntityID(v string) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetProviderEntityID(v)
+	})
+}
+
+// UpdateProviderEntityID sets the "provider_entity_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateProviderEntityID() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateProviderEntityID()
+	})
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *EntityIntegrationMappingUpsertOne) SetConnectionID(v string) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetConnectionID(v)
+	})
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateConnectionID() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateConnectionID()
+	})
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *EntityIntegrationMappingUpsertOne) ClearConnectionID() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.ClearConnectionID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EntityIntegrationMappingUpsertOne) SetMetadata(v map[string]interface{}) *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertOne) UpdateMetadata() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EntityIntegrationMappingUpsertOne) ClearMetadata() *EntityIntegrationMappingUpsertOne {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *EntityIntegrationMappingUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EntityIntegrationMappingCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EntityIntegrationMappingUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *EntityIntegrationMappingUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: EntityIntegrationMappingUpsertOne.ID is not supported by MySQL driver. Use EntityIntegrationMappingUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *EntityIntegrationMappingUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // EntityIntegrationMappingCreateBulk is the builder for creating many EntityIntegrationMapping entities in bulk.
 type EntityIntegrationMappingCreateBulk struct {
 	config
 	err      error
 	builders []*EntityIntegrationMappingCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the EntityIntegrationMapping entities in the database.
@@ -388,6 +813,7 @@ func (_c *EntityIntegrationMappingCreateBulk) Save(ctx context.Context) ([]*Enti
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -434,6 +860,279 @@ func (_c *EntityIntegrationMappingCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *EntityIntegrationMappingCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.EntityIntegrationMapping.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EntityIntegrationMappingUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EntityIntegrationMappingCreateBulk) OnConflict(opts ...sql.ConflictOption) *EntityIntegrationMappingUpsertBulk {
+	_c.conflict = opts
+	return &EntityIntegrationMappingUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.EntityIntegrationMapping.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EntityIntegrationMappingCreateBulk) OnConflictColumns(columns ...string) *EntityIntegrationMappingUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EntityIntegrationMappingUpsertBulk{
+		create: _c,
+	}
+}
+
+// EntityIntegrationMappingUpsertBulk is the builder for "upsert"-ing
+// a bulk of EntityIntegrationMapping nodes.
+type EntityIntegrationMappingUpsertBulk struct {
+	create *EntityIntegrationMappingCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.EntityIntegrationMapping.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(entityintegrationmapping.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EntityIntegrationMappingUpsertBulk) UpdateNewValues() *EntityIntegrationMappingUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(entityintegrationmapping.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(entityintegrationmapping.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(entityintegrationmapping.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(entityintegrationmapping.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(entityintegrationmapping.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.EntityIntegrationMapping.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *EntityIntegrationMappingUpsertBulk) Ignore() *EntityIntegrationMappingUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EntityIntegrationMappingUpsertBulk) DoNothing() *EntityIntegrationMappingUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EntityIntegrationMappingCreateBulk.OnConflict
+// documentation for more info.
+func (u *EntityIntegrationMappingUpsertBulk) Update(set func(*EntityIntegrationMappingUpsert)) *EntityIntegrationMappingUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EntityIntegrationMappingUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetStatus(v string) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateStatus() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetUpdatedAt(v time.Time) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateUpdatedAt() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetUpdatedBy(v string) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateUpdatedBy() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntityIntegrationMappingUpsertBulk) ClearUpdatedBy() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetEntityID(v string) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateEntityID() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// SetEntityType sets the "entity_type" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetEntityType(v string) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetEntityType(v)
+	})
+}
+
+// UpdateEntityType sets the "entity_type" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateEntityType() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateEntityType()
+	})
+}
+
+// SetProviderType sets the "provider_type" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetProviderType(v string) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetProviderType(v)
+	})
+}
+
+// UpdateProviderType sets the "provider_type" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateProviderType() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateProviderType()
+	})
+}
+
+// SetProviderEntityID sets the "provider_entity_id" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetProviderEntityID(v string) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetProviderEntityID(v)
+	})
+}
+
+// UpdateProviderEntityID sets the "provider_entity_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateProviderEntityID() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateProviderEntityID()
+	})
+}
+
+// SetConnectionID sets the "connection_id" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetConnectionID(v string) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetConnectionID(v)
+	})
+}
+
+// UpdateConnectionID sets the "connection_id" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateConnectionID() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateConnectionID()
+	})
+}
+
+// ClearConnectionID clears the value of the "connection_id" field.
+func (u *EntityIntegrationMappingUpsertBulk) ClearConnectionID() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.ClearConnectionID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EntityIntegrationMappingUpsertBulk) SetMetadata(v map[string]interface{}) *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EntityIntegrationMappingUpsertBulk) UpdateMetadata() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EntityIntegrationMappingUpsertBulk) ClearMetadata() *EntityIntegrationMappingUpsertBulk {
+	return u.Update(func(s *EntityIntegrationMappingUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *EntityIntegrationMappingUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the EntityIntegrationMappingCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EntityIntegrationMappingCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EntityIntegrationMappingUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

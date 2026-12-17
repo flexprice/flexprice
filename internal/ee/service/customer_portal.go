@@ -13,6 +13,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/auth"
+	"github.com/flexprice/flexprice/internal/domain/billingentity"
+	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -55,6 +57,8 @@ type CustomerPortalService interface {
 	// GetPortalConfig returns the customer portal configuration for the current tenant/environment
 	GetPortalConfig(ctx context.Context) (*dto.SettingResponse, error)
 	GetIntegrations(ctx context.Context) (*dto.IntegrationsResponse, error)
+	// GetBranding returns the portal customer's issuer name, logo and icon
+	GetBranding(ctx context.Context) (*dto.PortalBrandingResponse, error)
 
 	// Wallet
 	TopUpWallet(ctx context.Context, walletID string, req *dto.PortalTopUpWalletRequest) (*dto.PortalTopUpWalletResponse, error)
@@ -626,4 +630,52 @@ func visiblePropertyKey(key string, cfg *types.CustomerPortalUsageProperties, ag
 	}
 
 	return !slices.Contains(cfg.HiddenKeys, key)
+}
+
+func (s *customerPortalService) GetBranding(ctx context.Context) (*dto.PortalBrandingResponse, error) {
+	customerID, err := s.portalCustomerID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	cust, err := s.CustomerRepo.Get(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
+
+	ctx = types.SetEnvironmentID(ctx, cust.EnvironmentID)
+	name, entity, err := s.customerIssuer(ctx, cust)
+	if err != nil {
+		s.Logger.Error(ctx, "issuer lookup failed, rendering portal without branding", "error", err, "customer_id", cust.ID)
+		return &dto.PortalBrandingResponse{}, nil
+	}
+
+	brand, err := issuerBranding(ctx, s.ServiceParams, name, entity, cust.EnvironmentID)
+	if err != nil {
+		s.Logger.Error(ctx, "branding lookup failed, rendering portal with the issuer name only", "error", err, "customer_id", cust.ID)
+		return &dto.PortalBrandingResponse{Name: name}, nil
+	}
+
+	return &dto.PortalBrandingResponse{
+		Name:    brand.Name(),
+		LogoURL: publicAssetURL(s.Config, brand.LogoKey()),
+		IconURL: publicAssetURL(s.Config, brand.IconKey()),
+	}, nil
+}
+
+// customerIssuer is the name of the issuer that bills the customer, and its billing entity when it has one.
+func (s *customerPortalService) customerIssuer(ctx context.Context, cust *customer.Customer) (string, *billingentity.BillingEntity, error) {
+	entity, err := NewBillingEntityService(s.ServiceParams).EffectiveEntity(ctx, cust)
+	if err != nil && !ierr.IsNotFound(err) {
+		return "", nil, err
+	}
+	if entity != nil {
+		return entity.Name, entity, nil
+	}
+
+	t, err := s.TenantRepo.GetByID(ctx, types.GetTenantID(ctx))
+	if err != nil {
+		return "", nil, err
+	}
+	return t.Name, nil, nil
 }

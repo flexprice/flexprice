@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/checkoutsession"
@@ -19,6 +21,7 @@ type CheckoutSessionCreate struct {
 	config
 	mutation *CheckoutSessionMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -466,6 +469,7 @@ func (_c *CheckoutSessionCreate) createSpec() (*CheckoutSession, *sqlgraph.Creat
 		_node = &CheckoutSession{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(checkoutsession.Table, sqlgraph.NewFieldSpec(checkoutsession.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -577,11 +581,857 @@ func (_c *CheckoutSessionCreate) createSpec() (*CheckoutSession, *sqlgraph.Creat
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CheckoutSession.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CheckoutSessionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CheckoutSessionCreate) OnConflict(opts ...sql.ConflictOption) *CheckoutSessionUpsertOne {
+	_c.conflict = opts
+	return &CheckoutSessionUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CheckoutSession.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CheckoutSessionCreate) OnConflictColumns(columns ...string) *CheckoutSessionUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CheckoutSessionUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CheckoutSessionUpsertOne is the builder for "upsert"-ing
+	//  one CheckoutSession node.
+	CheckoutSessionUpsertOne struct {
+		create *CheckoutSessionCreate
+	}
+
+	// CheckoutSessionUpsert is the "OnConflict" setter.
+	CheckoutSessionUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CheckoutSessionUpsert) SetStatus(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateStatus() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CheckoutSessionUpsert) SetUpdatedAt(v time.Time) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateUpdatedAt() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CheckoutSessionUpsert) SetUpdatedBy(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateUpdatedBy() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CheckoutSessionUpsert) ClearUpdatedBy() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldUpdatedBy)
+	return u
+}
+
+// SetCheckoutStatus sets the "checkout_status" field.
+func (u *CheckoutSessionUpsert) SetCheckoutStatus(v types.CheckoutStatus) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldCheckoutStatus, v)
+	return u
+}
+
+// UpdateCheckoutStatus sets the "checkout_status" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateCheckoutStatus() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldCheckoutStatus)
+	return u
+}
+
+// SetCheckoutInvoiceID sets the "checkout_invoice_id" field.
+func (u *CheckoutSessionUpsert) SetCheckoutInvoiceID(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldCheckoutInvoiceID, v)
+	return u
+}
+
+// UpdateCheckoutInvoiceID sets the "checkout_invoice_id" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateCheckoutInvoiceID() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldCheckoutInvoiceID)
+	return u
+}
+
+// ClearCheckoutInvoiceID clears the value of the "checkout_invoice_id" field.
+func (u *CheckoutSessionUpsert) ClearCheckoutInvoiceID() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldCheckoutInvoiceID)
+	return u
+}
+
+// SetCheckoutPaymentID sets the "checkout_payment_id" field.
+func (u *CheckoutSessionUpsert) SetCheckoutPaymentID(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldCheckoutPaymentID, v)
+	return u
+}
+
+// UpdateCheckoutPaymentID sets the "checkout_payment_id" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateCheckoutPaymentID() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldCheckoutPaymentID)
+	return u
+}
+
+// ClearCheckoutPaymentID clears the value of the "checkout_payment_id" field.
+func (u *CheckoutSessionUpsert) ClearCheckoutPaymentID() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldCheckoutPaymentID)
+	return u
+}
+
+// SetConfiguration sets the "configuration" field.
+func (u *CheckoutSessionUpsert) SetConfiguration(v types.CheckoutConfiguration) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldConfiguration, v)
+	return u
+}
+
+// UpdateConfiguration sets the "configuration" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateConfiguration() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldConfiguration)
+	return u
+}
+
+// SetPaymentProviderConfig sets the "payment_provider_config" field.
+func (u *CheckoutSessionUpsert) SetPaymentProviderConfig(v *types.CheckoutPaymentProviderConfig) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldPaymentProviderConfig, v)
+	return u
+}
+
+// UpdatePaymentProviderConfig sets the "payment_provider_config" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdatePaymentProviderConfig() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldPaymentProviderConfig)
+	return u
+}
+
+// ClearPaymentProviderConfig clears the value of the "payment_provider_config" field.
+func (u *CheckoutSessionUpsert) ClearPaymentProviderConfig() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldPaymentProviderConfig)
+	return u
+}
+
+// SetResult sets the "result" field.
+func (u *CheckoutSessionUpsert) SetResult(v *types.CheckoutResult) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldResult, v)
+	return u
+}
+
+// UpdateResult sets the "result" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateResult() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldResult)
+	return u
+}
+
+// ClearResult clears the value of the "result" field.
+func (u *CheckoutSessionUpsert) ClearResult() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldResult)
+	return u
+}
+
+// SetProviderResult sets the "provider_result" field.
+func (u *CheckoutSessionUpsert) SetProviderResult(v *types.CheckoutProviderResult) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldProviderResult, v)
+	return u
+}
+
+// UpdateProviderResult sets the "provider_result" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateProviderResult() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldProviderResult)
+	return u
+}
+
+// ClearProviderResult clears the value of the "provider_result" field.
+func (u *CheckoutSessionUpsert) ClearProviderResult() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldProviderResult)
+	return u
+}
+
+// SetIdempotencyKey sets the "idempotency_key" field.
+func (u *CheckoutSessionUpsert) SetIdempotencyKey(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldIdempotencyKey, v)
+	return u
+}
+
+// UpdateIdempotencyKey sets the "idempotency_key" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateIdempotencyKey() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldIdempotencyKey)
+	return u
+}
+
+// ClearIdempotencyKey clears the value of the "idempotency_key" field.
+func (u *CheckoutSessionUpsert) ClearIdempotencyKey() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldIdempotencyKey)
+	return u
+}
+
+// SetSuccessURL sets the "success_url" field.
+func (u *CheckoutSessionUpsert) SetSuccessURL(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldSuccessURL, v)
+	return u
+}
+
+// UpdateSuccessURL sets the "success_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateSuccessURL() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldSuccessURL)
+	return u
+}
+
+// ClearSuccessURL clears the value of the "success_url" field.
+func (u *CheckoutSessionUpsert) ClearSuccessURL() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldSuccessURL)
+	return u
+}
+
+// SetFailureURL sets the "failure_url" field.
+func (u *CheckoutSessionUpsert) SetFailureURL(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldFailureURL, v)
+	return u
+}
+
+// UpdateFailureURL sets the "failure_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateFailureURL() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldFailureURL)
+	return u
+}
+
+// ClearFailureURL clears the value of the "failure_url" field.
+func (u *CheckoutSessionUpsert) ClearFailureURL() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldFailureURL)
+	return u
+}
+
+// SetCancelURL sets the "cancel_url" field.
+func (u *CheckoutSessionUpsert) SetCancelURL(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldCancelURL, v)
+	return u
+}
+
+// UpdateCancelURL sets the "cancel_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateCancelURL() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldCancelURL)
+	return u
+}
+
+// ClearCancelURL clears the value of the "cancel_url" field.
+func (u *CheckoutSessionUpsert) ClearCancelURL() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldCancelURL)
+	return u
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *CheckoutSessionUpsert) SetExpiresAt(v time.Time) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldExpiresAt, v)
+	return u
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateExpiresAt() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldExpiresAt)
+	return u
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *CheckoutSessionUpsert) ClearExpiresAt() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldExpiresAt)
+	return u
+}
+
+// SetCompletedAt sets the "completed_at" field.
+func (u *CheckoutSessionUpsert) SetCompletedAt(v time.Time) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldCompletedAt, v)
+	return u
+}
+
+// UpdateCompletedAt sets the "completed_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateCompletedAt() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldCompletedAt)
+	return u
+}
+
+// ClearCompletedAt clears the value of the "completed_at" field.
+func (u *CheckoutSessionUpsert) ClearCompletedAt() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldCompletedAt)
+	return u
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *CheckoutSessionUpsert) SetCancelledAt(v time.Time) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldCancelledAt, v)
+	return u
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateCancelledAt() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldCancelledAt)
+	return u
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *CheckoutSessionUpsert) ClearCancelledAt() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldCancelledAt)
+	return u
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CheckoutSessionUpsert) SetFailureReason(v string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldFailureReason, v)
+	return u
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateFailureReason() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldFailureReason)
+	return u
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CheckoutSessionUpsert) ClearFailureReason() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldFailureReason)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CheckoutSessionUpsert) SetMetadata(v map[string]string) *CheckoutSessionUpsert {
+	u.Set(checkoutsession.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CheckoutSessionUpsert) UpdateMetadata() *CheckoutSessionUpsert {
+	u.SetExcluded(checkoutsession.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CheckoutSessionUpsert) ClearMetadata() *CheckoutSessionUpsert {
+	u.SetNull(checkoutsession.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.CheckoutSession.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(checkoutsession.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CheckoutSessionUpsertOne) UpdateNewValues() *CheckoutSessionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(checkoutsession.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(checkoutsession.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(checkoutsession.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(checkoutsession.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(checkoutsession.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(checkoutsession.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.Action(); exists {
+			s.SetIgnore(checkoutsession.FieldAction)
+		}
+		if _, exists := u.create.mutation.PaymentProvider(); exists {
+			s.SetIgnore(checkoutsession.FieldPaymentProvider)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CheckoutSession.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CheckoutSessionUpsertOne) Ignore() *CheckoutSessionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CheckoutSessionUpsertOne) DoNothing() *CheckoutSessionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CheckoutSessionCreate.OnConflict
+// documentation for more info.
+func (u *CheckoutSessionUpsertOne) Update(set func(*CheckoutSessionUpsert)) *CheckoutSessionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CheckoutSessionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CheckoutSessionUpsertOne) SetStatus(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateStatus() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CheckoutSessionUpsertOne) SetUpdatedAt(v time.Time) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateUpdatedAt() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CheckoutSessionUpsertOne) SetUpdatedBy(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateUpdatedBy() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CheckoutSessionUpsertOne) ClearUpdatedBy() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetCheckoutStatus sets the "checkout_status" field.
+func (u *CheckoutSessionUpsertOne) SetCheckoutStatus(v types.CheckoutStatus) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCheckoutStatus(v)
+	})
+}
+
+// UpdateCheckoutStatus sets the "checkout_status" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateCheckoutStatus() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCheckoutStatus()
+	})
+}
+
+// SetCheckoutInvoiceID sets the "checkout_invoice_id" field.
+func (u *CheckoutSessionUpsertOne) SetCheckoutInvoiceID(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCheckoutInvoiceID(v)
+	})
+}
+
+// UpdateCheckoutInvoiceID sets the "checkout_invoice_id" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateCheckoutInvoiceID() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCheckoutInvoiceID()
+	})
+}
+
+// ClearCheckoutInvoiceID clears the value of the "checkout_invoice_id" field.
+func (u *CheckoutSessionUpsertOne) ClearCheckoutInvoiceID() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCheckoutInvoiceID()
+	})
+}
+
+// SetCheckoutPaymentID sets the "checkout_payment_id" field.
+func (u *CheckoutSessionUpsertOne) SetCheckoutPaymentID(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCheckoutPaymentID(v)
+	})
+}
+
+// UpdateCheckoutPaymentID sets the "checkout_payment_id" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateCheckoutPaymentID() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCheckoutPaymentID()
+	})
+}
+
+// ClearCheckoutPaymentID clears the value of the "checkout_payment_id" field.
+func (u *CheckoutSessionUpsertOne) ClearCheckoutPaymentID() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCheckoutPaymentID()
+	})
+}
+
+// SetConfiguration sets the "configuration" field.
+func (u *CheckoutSessionUpsertOne) SetConfiguration(v types.CheckoutConfiguration) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetConfiguration(v)
+	})
+}
+
+// UpdateConfiguration sets the "configuration" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateConfiguration() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateConfiguration()
+	})
+}
+
+// SetPaymentProviderConfig sets the "payment_provider_config" field.
+func (u *CheckoutSessionUpsertOne) SetPaymentProviderConfig(v *types.CheckoutPaymentProviderConfig) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetPaymentProviderConfig(v)
+	})
+}
+
+// UpdatePaymentProviderConfig sets the "payment_provider_config" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdatePaymentProviderConfig() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdatePaymentProviderConfig()
+	})
+}
+
+// ClearPaymentProviderConfig clears the value of the "payment_provider_config" field.
+func (u *CheckoutSessionUpsertOne) ClearPaymentProviderConfig() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearPaymentProviderConfig()
+	})
+}
+
+// SetResult sets the "result" field.
+func (u *CheckoutSessionUpsertOne) SetResult(v *types.CheckoutResult) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetResult(v)
+	})
+}
+
+// UpdateResult sets the "result" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateResult() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateResult()
+	})
+}
+
+// ClearResult clears the value of the "result" field.
+func (u *CheckoutSessionUpsertOne) ClearResult() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearResult()
+	})
+}
+
+// SetProviderResult sets the "provider_result" field.
+func (u *CheckoutSessionUpsertOne) SetProviderResult(v *types.CheckoutProviderResult) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetProviderResult(v)
+	})
+}
+
+// UpdateProviderResult sets the "provider_result" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateProviderResult() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateProviderResult()
+	})
+}
+
+// ClearProviderResult clears the value of the "provider_result" field.
+func (u *CheckoutSessionUpsertOne) ClearProviderResult() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearProviderResult()
+	})
+}
+
+// SetIdempotencyKey sets the "idempotency_key" field.
+func (u *CheckoutSessionUpsertOne) SetIdempotencyKey(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetIdempotencyKey(v)
+	})
+}
+
+// UpdateIdempotencyKey sets the "idempotency_key" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateIdempotencyKey() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateIdempotencyKey()
+	})
+}
+
+// ClearIdempotencyKey clears the value of the "idempotency_key" field.
+func (u *CheckoutSessionUpsertOne) ClearIdempotencyKey() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearIdempotencyKey()
+	})
+}
+
+// SetSuccessURL sets the "success_url" field.
+func (u *CheckoutSessionUpsertOne) SetSuccessURL(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetSuccessURL(v)
+	})
+}
+
+// UpdateSuccessURL sets the "success_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateSuccessURL() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateSuccessURL()
+	})
+}
+
+// ClearSuccessURL clears the value of the "success_url" field.
+func (u *CheckoutSessionUpsertOne) ClearSuccessURL() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearSuccessURL()
+	})
+}
+
+// SetFailureURL sets the "failure_url" field.
+func (u *CheckoutSessionUpsertOne) SetFailureURL(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetFailureURL(v)
+	})
+}
+
+// UpdateFailureURL sets the "failure_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateFailureURL() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateFailureURL()
+	})
+}
+
+// ClearFailureURL clears the value of the "failure_url" field.
+func (u *CheckoutSessionUpsertOne) ClearFailureURL() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearFailureURL()
+	})
+}
+
+// SetCancelURL sets the "cancel_url" field.
+func (u *CheckoutSessionUpsertOne) SetCancelURL(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCancelURL(v)
+	})
+}
+
+// UpdateCancelURL sets the "cancel_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateCancelURL() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCancelURL()
+	})
+}
+
+// ClearCancelURL clears the value of the "cancel_url" field.
+func (u *CheckoutSessionUpsertOne) ClearCancelURL() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCancelURL()
+	})
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *CheckoutSessionUpsertOne) SetExpiresAt(v time.Time) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetExpiresAt(v)
+	})
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateExpiresAt() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateExpiresAt()
+	})
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *CheckoutSessionUpsertOne) ClearExpiresAt() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearExpiresAt()
+	})
+}
+
+// SetCompletedAt sets the "completed_at" field.
+func (u *CheckoutSessionUpsertOne) SetCompletedAt(v time.Time) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCompletedAt(v)
+	})
+}
+
+// UpdateCompletedAt sets the "completed_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateCompletedAt() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCompletedAt()
+	})
+}
+
+// ClearCompletedAt clears the value of the "completed_at" field.
+func (u *CheckoutSessionUpsertOne) ClearCompletedAt() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCompletedAt()
+	})
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *CheckoutSessionUpsertOne) SetCancelledAt(v time.Time) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCancelledAt(v)
+	})
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateCancelledAt() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCancelledAt()
+	})
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *CheckoutSessionUpsertOne) ClearCancelledAt() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCancelledAt()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CheckoutSessionUpsertOne) SetFailureReason(v string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateFailureReason() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CheckoutSessionUpsertOne) ClearFailureReason() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CheckoutSessionUpsertOne) SetMetadata(v map[string]string) *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertOne) UpdateMetadata() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CheckoutSessionUpsertOne) ClearMetadata() *CheckoutSessionUpsertOne {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CheckoutSessionUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CheckoutSessionCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CheckoutSessionUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CheckoutSessionUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CheckoutSessionUpsertOne.ID is not supported by MySQL driver. Use CheckoutSessionUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CheckoutSessionUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CheckoutSessionCreateBulk is the builder for creating many CheckoutSession entities in bulk.
 type CheckoutSessionCreateBulk struct {
 	config
 	err      error
 	builders []*CheckoutSessionCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the CheckoutSession entities in the database.
@@ -611,6 +1461,7 @@ func (_c *CheckoutSessionCreateBulk) Save(ctx context.Context) ([]*CheckoutSessi
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -657,6 +1508,512 @@ func (_c *CheckoutSessionCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CheckoutSessionCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CheckoutSession.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CheckoutSessionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CheckoutSessionCreateBulk) OnConflict(opts ...sql.ConflictOption) *CheckoutSessionUpsertBulk {
+	_c.conflict = opts
+	return &CheckoutSessionUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CheckoutSession.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CheckoutSessionCreateBulk) OnConflictColumns(columns ...string) *CheckoutSessionUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CheckoutSessionUpsertBulk{
+		create: _c,
+	}
+}
+
+// CheckoutSessionUpsertBulk is the builder for "upsert"-ing
+// a bulk of CheckoutSession nodes.
+type CheckoutSessionUpsertBulk struct {
+	create *CheckoutSessionCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.CheckoutSession.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(checkoutsession.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CheckoutSessionUpsertBulk) UpdateNewValues() *CheckoutSessionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(checkoutsession.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(checkoutsession.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(checkoutsession.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(checkoutsession.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(checkoutsession.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(checkoutsession.FieldCustomerID)
+			}
+			if _, exists := b.mutation.Action(); exists {
+				s.SetIgnore(checkoutsession.FieldAction)
+			}
+			if _, exists := b.mutation.PaymentProvider(); exists {
+				s.SetIgnore(checkoutsession.FieldPaymentProvider)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CheckoutSession.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CheckoutSessionUpsertBulk) Ignore() *CheckoutSessionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CheckoutSessionUpsertBulk) DoNothing() *CheckoutSessionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CheckoutSessionCreateBulk.OnConflict
+// documentation for more info.
+func (u *CheckoutSessionUpsertBulk) Update(set func(*CheckoutSessionUpsert)) *CheckoutSessionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CheckoutSessionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CheckoutSessionUpsertBulk) SetStatus(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateStatus() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CheckoutSessionUpsertBulk) SetUpdatedAt(v time.Time) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateUpdatedAt() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CheckoutSessionUpsertBulk) SetUpdatedBy(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateUpdatedBy() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CheckoutSessionUpsertBulk) ClearUpdatedBy() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetCheckoutStatus sets the "checkout_status" field.
+func (u *CheckoutSessionUpsertBulk) SetCheckoutStatus(v types.CheckoutStatus) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCheckoutStatus(v)
+	})
+}
+
+// UpdateCheckoutStatus sets the "checkout_status" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateCheckoutStatus() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCheckoutStatus()
+	})
+}
+
+// SetCheckoutInvoiceID sets the "checkout_invoice_id" field.
+func (u *CheckoutSessionUpsertBulk) SetCheckoutInvoiceID(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCheckoutInvoiceID(v)
+	})
+}
+
+// UpdateCheckoutInvoiceID sets the "checkout_invoice_id" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateCheckoutInvoiceID() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCheckoutInvoiceID()
+	})
+}
+
+// ClearCheckoutInvoiceID clears the value of the "checkout_invoice_id" field.
+func (u *CheckoutSessionUpsertBulk) ClearCheckoutInvoiceID() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCheckoutInvoiceID()
+	})
+}
+
+// SetCheckoutPaymentID sets the "checkout_payment_id" field.
+func (u *CheckoutSessionUpsertBulk) SetCheckoutPaymentID(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCheckoutPaymentID(v)
+	})
+}
+
+// UpdateCheckoutPaymentID sets the "checkout_payment_id" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateCheckoutPaymentID() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCheckoutPaymentID()
+	})
+}
+
+// ClearCheckoutPaymentID clears the value of the "checkout_payment_id" field.
+func (u *CheckoutSessionUpsertBulk) ClearCheckoutPaymentID() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCheckoutPaymentID()
+	})
+}
+
+// SetConfiguration sets the "configuration" field.
+func (u *CheckoutSessionUpsertBulk) SetConfiguration(v types.CheckoutConfiguration) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetConfiguration(v)
+	})
+}
+
+// UpdateConfiguration sets the "configuration" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateConfiguration() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateConfiguration()
+	})
+}
+
+// SetPaymentProviderConfig sets the "payment_provider_config" field.
+func (u *CheckoutSessionUpsertBulk) SetPaymentProviderConfig(v *types.CheckoutPaymentProviderConfig) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetPaymentProviderConfig(v)
+	})
+}
+
+// UpdatePaymentProviderConfig sets the "payment_provider_config" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdatePaymentProviderConfig() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdatePaymentProviderConfig()
+	})
+}
+
+// ClearPaymentProviderConfig clears the value of the "payment_provider_config" field.
+func (u *CheckoutSessionUpsertBulk) ClearPaymentProviderConfig() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearPaymentProviderConfig()
+	})
+}
+
+// SetResult sets the "result" field.
+func (u *CheckoutSessionUpsertBulk) SetResult(v *types.CheckoutResult) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetResult(v)
+	})
+}
+
+// UpdateResult sets the "result" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateResult() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateResult()
+	})
+}
+
+// ClearResult clears the value of the "result" field.
+func (u *CheckoutSessionUpsertBulk) ClearResult() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearResult()
+	})
+}
+
+// SetProviderResult sets the "provider_result" field.
+func (u *CheckoutSessionUpsertBulk) SetProviderResult(v *types.CheckoutProviderResult) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetProviderResult(v)
+	})
+}
+
+// UpdateProviderResult sets the "provider_result" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateProviderResult() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateProviderResult()
+	})
+}
+
+// ClearProviderResult clears the value of the "provider_result" field.
+func (u *CheckoutSessionUpsertBulk) ClearProviderResult() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearProviderResult()
+	})
+}
+
+// SetIdempotencyKey sets the "idempotency_key" field.
+func (u *CheckoutSessionUpsertBulk) SetIdempotencyKey(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetIdempotencyKey(v)
+	})
+}
+
+// UpdateIdempotencyKey sets the "idempotency_key" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateIdempotencyKey() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateIdempotencyKey()
+	})
+}
+
+// ClearIdempotencyKey clears the value of the "idempotency_key" field.
+func (u *CheckoutSessionUpsertBulk) ClearIdempotencyKey() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearIdempotencyKey()
+	})
+}
+
+// SetSuccessURL sets the "success_url" field.
+func (u *CheckoutSessionUpsertBulk) SetSuccessURL(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetSuccessURL(v)
+	})
+}
+
+// UpdateSuccessURL sets the "success_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateSuccessURL() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateSuccessURL()
+	})
+}
+
+// ClearSuccessURL clears the value of the "success_url" field.
+func (u *CheckoutSessionUpsertBulk) ClearSuccessURL() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearSuccessURL()
+	})
+}
+
+// SetFailureURL sets the "failure_url" field.
+func (u *CheckoutSessionUpsertBulk) SetFailureURL(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetFailureURL(v)
+	})
+}
+
+// UpdateFailureURL sets the "failure_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateFailureURL() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateFailureURL()
+	})
+}
+
+// ClearFailureURL clears the value of the "failure_url" field.
+func (u *CheckoutSessionUpsertBulk) ClearFailureURL() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearFailureURL()
+	})
+}
+
+// SetCancelURL sets the "cancel_url" field.
+func (u *CheckoutSessionUpsertBulk) SetCancelURL(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCancelURL(v)
+	})
+}
+
+// UpdateCancelURL sets the "cancel_url" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateCancelURL() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCancelURL()
+	})
+}
+
+// ClearCancelURL clears the value of the "cancel_url" field.
+func (u *CheckoutSessionUpsertBulk) ClearCancelURL() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCancelURL()
+	})
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (u *CheckoutSessionUpsertBulk) SetExpiresAt(v time.Time) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetExpiresAt(v)
+	})
+}
+
+// UpdateExpiresAt sets the "expires_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateExpiresAt() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateExpiresAt()
+	})
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (u *CheckoutSessionUpsertBulk) ClearExpiresAt() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearExpiresAt()
+	})
+}
+
+// SetCompletedAt sets the "completed_at" field.
+func (u *CheckoutSessionUpsertBulk) SetCompletedAt(v time.Time) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCompletedAt(v)
+	})
+}
+
+// UpdateCompletedAt sets the "completed_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateCompletedAt() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCompletedAt()
+	})
+}
+
+// ClearCompletedAt clears the value of the "completed_at" field.
+func (u *CheckoutSessionUpsertBulk) ClearCompletedAt() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCompletedAt()
+	})
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *CheckoutSessionUpsertBulk) SetCancelledAt(v time.Time) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetCancelledAt(v)
+	})
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateCancelledAt() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateCancelledAt()
+	})
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *CheckoutSessionUpsertBulk) ClearCancelledAt() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearCancelledAt()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CheckoutSessionUpsertBulk) SetFailureReason(v string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateFailureReason() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CheckoutSessionUpsertBulk) ClearFailureReason() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *CheckoutSessionUpsertBulk) SetMetadata(v map[string]string) *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *CheckoutSessionUpsertBulk) UpdateMetadata() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *CheckoutSessionUpsertBulk) ClearMetadata() *CheckoutSessionUpsertBulk {
+	return u.Update(func(s *CheckoutSessionUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *CheckoutSessionUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CheckoutSessionCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CheckoutSessionCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CheckoutSessionUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -10,12 +10,14 @@ type ExportRun struct {
 	Merchant     string
 	ContactEmail string
 	Name         string
-	// State is completed, delivered or failed.
+	// State is completed, partial, delivered or failed.
 	State       string
 	WindowStart time.Time
 	WindowEnd   time.Time
 	// Rows is shown only when the file was delivered.
-	Rows    int
+	Rows int
+	// Summary covers multi-destination runs.
+	Summary string
 	ViewURL string
 }
 
@@ -24,11 +26,18 @@ func (v ExportRun) Badge() string {
 	switch v.State {
 	case "completed":
 		return "Completed"
+	case "partial":
+		return "Partially delivered"
 	case "delivered":
 		return "Delivered"
 	default:
 		return "Failed"
 	}
+}
+
+// Warning reports a run that needs attention.
+func (v ExportRun) Warning() bool {
+	return v.State == "partial"
 }
 
 // Delivered reports whether the file reached its destination.
@@ -62,5 +71,9 @@ var exportRunPage = newPage("export_run")
 
 // ExportRunEmail renders the export run email.
 func ExportRunEmail(v ExportRun) (Content, error) {
-	return exportRunPage.render("Flexprice export "+v.State, v)
+	subject := "Flexprice export " + v.State
+	if v.Warning() {
+		subject = "Flexprice export partially delivered"
+	}
+	return exportRunPage.render(subject, v)
 }

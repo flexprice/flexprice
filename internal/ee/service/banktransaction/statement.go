@@ -893,7 +893,10 @@ func (p *statementParser) amount(cols statementColumns, raw []string, format run
 	if err != nil {
 		return decimal.Zero, err
 	}
-	// A Dr/Cr column gives the sign of an unsigned amount.
+	// A Dr/Cr column gives the sign of an unsigned amount; a negative amount already carries its own.
+	if value.IsNegative() {
+		return value, nil
+	}
 	switch strings.ToUpper(strings.Trim(cols.cell(raw, types.StatementColumnDrCr), ". ")) {
 	case "DR", "D", "DEBIT", "WITHDRAWAL":
 		return value.Abs().Neg(), nil
