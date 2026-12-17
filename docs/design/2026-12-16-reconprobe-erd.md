@@ -1,6 +1,6 @@
 # `reconprobe` — Post-Action Billing Reconciliation & Guardrail Service
 
-**Status:** Build-Ready (v1 — Post Carbon Review)  
+**Status:** Build-Ready (v1 — Post Carbon Review); PR 3 packaging and rollout runbook added  
 **Date:** 2026-12-16  
 **Module:** `internal/ee/reconprobe/`
 
@@ -653,3 +653,4 @@ Every future post-action check implements the **exact same `core.Check` interfac
 1. **PR 1 — Base Layer (`internal/ee/reconprobe/`):** Standalone `go.mod`, config, `core` types & runner (`recon_leases`, windowed + sweep modes, partition maintenance), `store` Postgres migrations + repository, `incident` tracker + Slack notifier, HTTP `/healthz` + `/status`, CLI (`run`, `once`, `validate`, `migrate`).
 2. **PR 2 — Sources & Anchor Check (`wallet_alerts`):** Tenant-scoped Flexprice PG RO + partition-bounded ClickHouse `meter_usage` + bulk Temporal `ListWorkflowExecutions` adapters, Tracks A/B/C (`credit_balance_breach`, `usage_alert_workflow`, `alert_delivery`) + full unit/integration tests.
 3. **PR 3 — Packaging & Rollout:** Dockerfile, Helm templates (`templates/reconprobe/`), non-blocking `system_events` index migration, RDS role/DB provisioning runbook, shadow dry-run calibration, canary → fleet rollout.
+   - Delivered: `Dockerfile.reconprobe`, chart templates under `templates/reconprobe/` (disabled by default, shadow mode, tenant-allowlist latch), the `system_events` index migration (`migrations/versioned/postgres/20261217100000_system_events_entity_created_idx.sql`, also declared in `ent/schema/systemevent.go`), CI (`publish-reconprobe-image.yml`, `reconprobe module tests`, chart render checks), and the provisioning, calibration, rollout and rollback procedures in [`docs/runbooks/reconprobe.md`](../runbooks/reconprobe.md). Remaining is operational: execute the runbook (staging shadow, canary, fleet).
