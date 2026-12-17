@@ -607,6 +607,20 @@ func (_c *SubscriptionCreate) SetNillableAutoInvoiceThreshold(v *decimal.Decimal
 	return _c
 }
 
+// SetMarkupPercent sets the "markup_percent" field.
+func (_c *SubscriptionCreate) SetMarkupPercent(v decimal.Decimal) *SubscriptionCreate {
+	_c.mutation.SetMarkupPercent(v)
+	return _c
+}
+
+// SetNillableMarkupPercent sets the "markup_percent" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableMarkupPercent(v *decimal.Decimal) *SubscriptionCreate {
+	if v != nil {
+		_c.SetMarkupPercent(*v)
+	}
+	return _c
+}
+
 // SetSyncedPriceSequence sets the "synced_price_sequence" field.
 func (_c *SubscriptionCreate) SetSyncedPriceSequence(v int64) *SubscriptionCreate {
 	_c.mutation.SetSyncedPriceSequence(v)
@@ -1246,6 +1260,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.AutoInvoiceThreshold(); ok {
 		_spec.SetField(subscription.FieldAutoInvoiceThreshold, field.TypeOther, value)
 		_node.AutoInvoiceThreshold = &value
+	}
+	if value, ok := _c.mutation.MarkupPercent(); ok {
+		_spec.SetField(subscription.FieldMarkupPercent, field.TypeOther, value)
+		_node.MarkupPercent = &value
 	}
 	if value, ok := _c.mutation.SyncedPriceSequence(); ok {
 		_spec.SetField(subscription.FieldSyncedPriceSequence, field.TypeInt64, value)
@@ -1961,6 +1979,24 @@ func (u *SubscriptionUpsert) UpdateAutoInvoiceThreshold() *SubscriptionUpsert {
 // ClearAutoInvoiceThreshold clears the value of the "auto_invoice_threshold" field.
 func (u *SubscriptionUpsert) ClearAutoInvoiceThreshold() *SubscriptionUpsert {
 	u.SetNull(subscription.FieldAutoInvoiceThreshold)
+	return u
+}
+
+// SetMarkupPercent sets the "markup_percent" field.
+func (u *SubscriptionUpsert) SetMarkupPercent(v decimal.Decimal) *SubscriptionUpsert {
+	u.Set(subscription.FieldMarkupPercent, v)
+	return u
+}
+
+// UpdateMarkupPercent sets the "markup_percent" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateMarkupPercent() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldMarkupPercent)
+	return u
+}
+
+// ClearMarkupPercent clears the value of the "markup_percent" field.
+func (u *SubscriptionUpsert) ClearMarkupPercent() *SubscriptionUpsert {
+	u.SetNull(subscription.FieldMarkupPercent)
 	return u
 }
 
@@ -2691,6 +2727,27 @@ func (u *SubscriptionUpsertOne) UpdateAutoInvoiceThreshold() *SubscriptionUpsert
 func (u *SubscriptionUpsertOne) ClearAutoInvoiceThreshold() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.ClearAutoInvoiceThreshold()
+	})
+}
+
+// SetMarkupPercent sets the "markup_percent" field.
+func (u *SubscriptionUpsertOne) SetMarkupPercent(v decimal.Decimal) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetMarkupPercent(v)
+	})
+}
+
+// UpdateMarkupPercent sets the "markup_percent" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateMarkupPercent() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateMarkupPercent()
+	})
+}
+
+// ClearMarkupPercent clears the value of the "markup_percent" field.
+func (u *SubscriptionUpsertOne) ClearMarkupPercent() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearMarkupPercent()
 	})
 }
 
@@ -3594,6 +3651,27 @@ func (u *SubscriptionUpsertBulk) UpdateAutoInvoiceThreshold() *SubscriptionUpser
 func (u *SubscriptionUpsertBulk) ClearAutoInvoiceThreshold() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.ClearAutoInvoiceThreshold()
+	})
+}
+
+// SetMarkupPercent sets the "markup_percent" field.
+func (u *SubscriptionUpsertBulk) SetMarkupPercent(v decimal.Decimal) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetMarkupPercent(v)
+	})
+}
+
+// UpdateMarkupPercent sets the "markup_percent" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateMarkupPercent() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateMarkupPercent()
+	})
+}
+
+// ClearMarkupPercent clears the value of the "markup_percent" field.
+func (u *SubscriptionUpsertBulk) ClearMarkupPercent() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearMarkupPercent()
 	})
 }
 

@@ -861,15 +861,9 @@ func (s *scheduledTaskService) startForceRun(ctx context.Context, task *schedule
 	// Determine time range and mode
 	var startTime, endTime time.Time
 	var mode string
-	var err error
 
-	noWindow := customStart == nil && customEnd == nil &&
-		(task.Schedule != nil || task.Interval == types.ScheduledTaskIntervalManual)
-
-	if noWindow {
-		mode = "force run"
-	} else if customStart != nil && customEnd != nil {
-		// User provided custom time range
+	hasCustomWindow := customStart != nil && customEnd != nil
+	if hasCustomWindow {
 		startTime = *customStart
 		endTime = *customEnd
 		mode = "custom"
@@ -878,22 +872,7 @@ func (s *scheduledTaskService) startForceRun(ctx context.Context, task *schedule
 			"end_time", endTime,
 			"duration", endTime.Sub(startTime))
 	} else {
-		// Calculate automatically based on interval boundaries
-		interval := types.ScheduledTaskInterval(task.Interval)
-		currentTime := clock.Now()
-
-		// Calculate interval boundaries for force run
-		if startTime, endTime, err = scheduledtask.Bounds(interval, nil, currentTime); err != nil {
-			return nil, err
-		}
 		mode = "force run"
-
-		s.logger.Info(ctx, "using automatic time range based on interval boundaries",
-			"start_time", startTime,
-			"end_time", endTime,
-			"current_time", currentTime,
-			"interval", interval,
-			"duration", endTime.Sub(startTime))
 	}
 
 	// Generate task ID and use it as workflow ID (they must be the same)
@@ -912,7 +891,7 @@ func (s *scheduledTaskService) startForceRun(ctx context.Context, task *schedule
 		UserID:              types.GetUserID(ctx),
 		CustomerExternalIDs: req.CustomerExternalIDs,
 	}
-	if !noWindow {
+	if hasCustomWindow {
 		run.Start = &startTime
 		run.End = &endTime
 	}
@@ -934,7 +913,7 @@ func (s *scheduledTaskService) startForceRun(ctx context.Context, task *schedule
 		Message:    "Force run triggered successfully",
 		Mode:       mode,
 	}
-	if !noWindow {
+	if hasCustomWindow {
 		resp.StartTime, resp.EndTime = &startTime, &endTime
 	}
 	return resp, nil
