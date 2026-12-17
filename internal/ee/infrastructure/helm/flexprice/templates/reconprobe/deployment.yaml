@@ -64,7 +64,8 @@ spec:
         into production lets a compromised push reach a pod that mounts
         database credentials. Pin a tag or digest per region.
       */}}
-      {{- $image := printf "%s:%s" .Values.reconprobe.image.repository (.Values.reconprobe.image.tag | default .Chart.AppVersion) }}
+      {{- $ref := .Values.reconprobe.image.tag | default .Chart.AppVersion }}
+      {{- $image := ternary (printf "%s@%s" .Values.reconprobe.image.repository $ref) (printf "%s:%s" .Values.reconprobe.image.repository $ref) (hasPrefix "sha256:" $ref) }}
       {{- if .Values.reconprobe.migrate.enabled }}
       initContainers:
         # Applies the embedded store migrations and the monthly evaluation

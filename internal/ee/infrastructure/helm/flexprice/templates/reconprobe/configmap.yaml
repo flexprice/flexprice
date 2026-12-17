@@ -41,5 +41,5 @@ metadata:
     {{- include "flexprice.componentLabels" (dict "ctx" . "component" "reconprobe") | nindent 4 }}
 data:
   config.yaml: |
-    {{- toYaml $cfg | nindent 4 }}
+    {{- regexReplaceAll "(?m): (\\$\\{RECONPROBE_[A-Z0-9_]+\\})$" (toYaml $cfg) ": \"${1}\"" | nindent 4 }}
 {{- end }}

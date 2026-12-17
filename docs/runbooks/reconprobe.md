@@ -107,7 +107,7 @@ cluster when `UsageOnEventsClickHouse` is true, the reports cluster otherwise
 ```sql
 CREATE SETTINGS PROFILE IF NOT EXISTS reconprobe_ro_profile
     SETTINGS readonly = 1, max_execution_time = 10, max_rows_to_read = 5000000,
-             max_memory_usage = 4000000000;   -- an explicit cap; the application's 90 GB ceiling is not for a watchdog
+             max_memory_usage = 96636764160;  -- matches the 90 GB client setting required by repository convention
 CREATE USER IF NOT EXISTS reconprobe_ro
     IDENTIFIED WITH sha256_password BY '<generate; store in your secret manager>'
     SETTINGS PROFILE 'reconprobe_ro_profile';
@@ -117,11 +117,18 @@ GRANT SELECT ON flexprice.meter_usage TO reconprobe_ro;
 Use the real database name for `flexprice`. Verify as that user:
 `SELECT count() FROM flexprice.meter_usage WHERE timestamp >= now() - INTERVAL 1 HOUR`
 works; `SELECT 1 FROM flexprice.events LIMIT 1` fails with `ACCESS_DENIED`; and
-`INSERT` fails with `READONLY`. The binary also sends `readonly=1`,
-`max_execution_time` and `max_rows_to_read` on every connection; the profile is the
-server-side guarantee behind it.
+`INSERT` fails with `READONLY`. The binary sends `readonly=1`, `max_execution_time`,
+`max_rows_to_read`, and `max_memory_usage` on every connection; the profile is the
+server-side guarantee behind it. Under `readonly = 1`, ClickHouse rejects any
+client-sent setting whose value differs from the profile—so keep
+`sources.clickhouse.max_execution_seconds` and `max_rows_to_read` equal to the
+profile values, or mark those settings `CHANGEABLE_IN_READONLY` (requires
+`settings_constraints_replace_previous` on the server; never make `readonly`
+changeable) and set `max_memory_usage` to match.
 
-If `reconprobe.sources.clickhouse.addr` ends in `:9440` the client uses TLS.
+TLS is enabled by default for ClickHouse regardless of port (`sources.clickhouse.tls`
+defaults to `true`). Set `sources.clickhouse.tls: false` explicitly only for plaintext
+local or in-cluster ClusterIP ClickHouse endpoints.
 
 ### 1.4 Temporal
 
@@ -277,11 +284,11 @@ allowlist in a `--config` file) for several tenants. Run it for:
    would have caught it.
 
 Read the output (`summary` has `evaluated_count`, `ok_count`, `late_count`,
-`missed_count`, `drift_count`; each evaluation names its `failed_hop`):
+`missed_count`, `drift_count`; each evaluation uses PascalCase Go field names such as `Verdict` and `FailedHop`):
 
 ```bash
 jq '.summary' window-1.json
-jq -r '.evaluations[] | select(.verdict != "ok") | [.verdict, .failed_hop, .lag_ms, .entity_id] | @tsv' window-1.json
+jq -r '.evaluations[] | select(.Verdict != "ok") | [.Verdict, .FailedHop, .LagMs, .EntityID] | @tsv' window-1.json
 ```
 
 Every non-OK evaluation is either a real problem (file it) or a threshold that is
@@ -318,7 +325,7 @@ GROUP BY 1, 2;
 
 ### 4.3 What to tune
 
-Set these in `reconprobe.config` (snake_case keys, `checks.wallet_alerts.*`;
+Set these in `reconprobe.config` (snake_case keys; wallet-alert knobs under `checks.wallet_alerts.*`, Slack knobs under top-level `slack.*`;
 defaults in `internal/ee/reconprobe/config/default.yaml`). Change one at a time, and
 only on evidence from 4.1 or 4.2.
 
@@ -454,8 +461,10 @@ reachable from inside the cluster network and nowhere else, so:
 ## 8. Day-2
 
 - **Image bumps.** Pin `reconprobe.image.tag` to the 12-character SHA tag published
-  by the workflow (the `develop` and `main` tags move). The publish job fails on
-  fixable HIGH/CRITICAL findings, so a tag that exists has passed Trivy.
+  by the workflow (the `develop` and `main` tags move). Because the workflow pushes
+  the SHA tag before Trivy runs, tag existence alone does not confirm the scan
+  passed—verify the workflow run for that SHA completed successfully (reached the
+  Promote step) before pinning it.
 - **Config changes** roll the pod automatically (the config checksum annotation).
 - **Retention.** `store.retention.evaluations_months` (3) and
   `resolved_findings_days` (180) bound the database. Partition creation and the
