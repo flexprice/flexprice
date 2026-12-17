@@ -390,3 +390,46 @@ func TestHandleExternalPaymentFromWebhook_UnknownAllocationIsImportedOnRedeliver
 	require.Len(t, invoices.applied, 1)
 	require.True(t, want.Equal(invoices.applied[0]), "applied %s", invoices.applied[0])
 }
+
+type emptyMappingRepo struct {
+	entityintegrationmapping.Repository
+}
+
+func (emptyMappingRepo) List(_ context.Context, _ *types.EntityIntegrationMappingFilter) ([]*entityintegrationmapping.EntityIntegrationMapping, error) {
+	return nil, nil
+}
+
+// A shared line only fails the webhook for a payment that would otherwise be imported now.
+func TestHandleExternalPaymentFromWebhook_UnknownAllocationOutsideImportIsSkipped(t *testing.T) {
+	log, err := logger.NewLogger(&config.Configuration{Logging: config.LoggingConfig{Level: types.LogLevelInfo}})
+	require.NoError(t, err)
+
+	sharedLine := PaymentLine{Amount: 100, LinkedTxn: []LinkedTxn{{TxnId: "qb_inv_1", TxnType: "Invoice"}, {TxnId: "qb_inv_2", TxnType: "Invoice"}}}
+	qbPaymentID := "qb_pay_1"
+
+	tests := []struct {
+		name            string
+		mappings        entityintegrationmapping.Repository
+		alreadyImported bool
+	}{
+		{name: "invoice not in Flexprice", mappings: emptyMappingRepo{}},
+		{name: "payment already imported", mappings: fakeMappingRepo{}, alreadyImported: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			payments := newFakePaymentService()
+			if tt.alreadyImported {
+				payments.byID["pay_existing"] = dto.PaymentResponse{GatewayPaymentID: &qbPaymentID}
+			}
+			invoices := &fakeInvoiceService{}
+			svc := NewPaymentService(PaymentServiceParams{
+				Client:                       &fakeQBClient{payment: &PaymentResponse{ID: qbPaymentID, TotalAmt: 100, Line: []PaymentLine{sharedLine}}},
+				EntityIntegrationMappingRepo: tt.mappings,
+				Logger:                       log,
+			})
+
+			require.NoError(t, svc.HandleExternalPaymentFromWebhook(context.Background(), qbPaymentID, payments, invoices, &fakeDB{payments: payments}))
+			require.Empty(t, invoices.applied)
+		})
+	}
+}

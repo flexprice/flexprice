@@ -83,11 +83,6 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 		return nil
 	}
 
-	amount, ok := invoiceAllocation(qbPayment, qbInvoiceID)
-	if !ok {
-		return errUnknownInvoiceAllocation(qbPaymentID, qbInvoiceID)
-	}
-
 	// Find Flexprice invoice via mapping
 	invoiceMapping, err := s.findInvoiceMappingByProviderID(ctx, qbInvoiceID)
 	if err != nil {
@@ -108,13 +103,20 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 	s.logger.Info(ctx, "found Flexprice invoice for QuickBooks payment",
 		"flexprice_invoice_id", flexpriceInvoiceID,
 		"quickbooks_invoice_id", qbInvoiceID,
-		"quickbooks_payment_id", qbPaymentID,
-		"payment_amount", amount)
+		"quickbooks_payment_id", qbPaymentID)
 
+	amount, allocationKnown := invoiceAllocation(qbPayment, qbInvoiceID)
 	applied := false
 	err = db.WithTx(ctx, func(txCtx context.Context) error {
 		if lockErr := db.LockWithWait(txCtx, postgres.LockRequest{Key: "quickbooks_payment:" + qbPayment.ID}); lockErr != nil {
 			return lockErr
+		}
+		imported, importedErr := isImported(txCtx, qbPayment.ID, paymentService)
+		if importedErr != nil || imported {
+			return importedErr
+		}
+		if !allocationKnown {
+			return errUnknownInvoiceAllocation(qbPaymentID, qbInvoiceID)
 		}
 		created, createErr := s.createExternalPaymentRecord(txCtx, qbPayment, qbInvoiceID, invoiceMapping.ID, flexpriceInvoiceID, amount, paymentService, invoiceService)
 		if createErr != nil || !created {
@@ -153,17 +155,6 @@ func (s *PaymentService) HandleExternalPaymentFromWebhook(ctx context.Context, q
 // It must run under the payment lock and returns true only when this call
 // moved an unfinished payment to succeeded.
 func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPayment *PaymentResponse, qbInvoiceID, entityMappingID, invoiceID string, amount decimal.Decimal, paymentService interfaces.PaymentService, invoiceService interfaces.InvoiceService) (bool, error) {
-	// Any row with this gateway ID was already processed.
-	filter := types.NewNoLimitPaymentFilter()
-	filter.GatewayPaymentID = &qbPayment.ID
-	listResp, err := paymentService.ListPayments(ctx, filter)
-	if err != nil {
-		return false, err
-	}
-	if listResp != nil && len(listResp.Items) > 0 {
-		return false, nil
-	}
-
 	// Get invoice to get currency
 	invoiceResp, err := invoiceService.GetInvoice(ctx, invoiceID)
 	if err != nil {
@@ -257,6 +248,17 @@ func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPaym
 		"amount", amount)
 
 	return true, nil
+}
+
+// isImported reports whether a payment row already carries this QuickBooks payment ID.
+func isImported(ctx context.Context, qbPaymentID string, paymentService interfaces.PaymentService) (bool, error) {
+	filter := types.NewNoLimitPaymentFilter()
+	filter.GatewayPaymentID = &qbPaymentID
+	listResp, err := paymentService.ListPayments(ctx, filter)
+	if err != nil {
+		return false, err
+	}
+	return listResp != nil && len(listResp.Items) > 0, nil
 }
 
 // firstLinkedInvoiceID returns the first QuickBooks invoice the payment is applied to.
