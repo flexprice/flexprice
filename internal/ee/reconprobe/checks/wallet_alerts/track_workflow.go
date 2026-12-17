@@ -122,7 +122,7 @@ func (c *Check) runTrackWorkflow(
 			Detail:     fmt.Sprintf("events=%d min=%s max=%s", act.EventCount, act.MinIngestedAt.UTC().Format(time.RFC3339), act.MaxIngestedAt.UTC().Format(time.RFC3339)),
 		}
 
-		exec := selectWorkflowExecution(workflows[wfID], act.MinIngestedAt.Add(-delay))
+		exec := selectResponsibleExecution(workflows[wfID], act.MaxIngestedAt)
 		eval := evaluateWorkflowHop(act.TenantID, act.EnvironmentID, customerID, fp, wfID, usageHop, exec, expectedAt, deadline, lagSLA, now)
 		evals = append(evals, eval)
 	}
@@ -210,6 +210,26 @@ func (c *Check) runTrackWorkflow(
 	}
 
 	return evals, nil
+}
+
+// selectResponsibleExecution picks the execution that had the chance to process the newest usage
+// event in the window: the earliest execution still running, or closed at/after that event.
+// Later executions belong to later usage (possibly past the window end) and must not be judged
+// against this event, and executions that closed before the event cannot have seen it. Returns
+// nil when no execution has covered the event yet, which the caller treats as "within grace" or
+// "missed" depending on the deadline.
+func selectResponsibleExecution(execs []sources.WorkflowExecution, newestEvent time.Time) *sources.WorkflowExecution {
+	var best *sources.WorkflowExecution
+	for i := range execs {
+		e := &execs[i]
+		if e.CloseTime != nil && e.CloseTime.Before(newestEvent) {
+			continue
+		}
+		if best == nil || e.StartTime.Before(best.StartTime) {
+			best = e
+		}
+	}
+	return best
 }
 
 func selectWorkflowExecution(execs []sources.WorkflowExecution, earliestStart time.Time) *sources.WorkflowExecution {
