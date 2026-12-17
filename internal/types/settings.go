@@ -925,7 +925,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		},
 		SettingKeyARRConfig: {
 			Key:          SettingKeyARRConfig,
-			DefaultValue: map[string]interface{}{"enabled": false},
+			DefaultValue: map[string]interface{}{},
 			Description:  "Enable ARR Waterfall analytics",
 		},
 		SettingKeyBrandingConfig: {
@@ -1347,10 +1347,11 @@ func (c TransactionsConfig) Validate() error {
 }
 
 // ARRConfig holds per-environment ARR waterfall settings.
+// Enabled is a pointer so a version-only update leaves global feature_configs.arr.enabled inheritance intact.
 // CalcVersion overrides the global arr.calc_version when set, allowing a targeted backfill for one tenant x env.
 type ARRConfig struct {
-	Enabled     bool `json:"enabled"`
-	CalcVersion *int `json:"calc_version,omitempty"`
+	Enabled     *bool `json:"enabled,omitempty"`
+	CalcVersion *int  `json:"calc_version,omitempty"`
 }
 
 func (c ARRConfig) Validate() error {

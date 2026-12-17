@@ -306,8 +306,8 @@ func TestCommitmentGrossARR(t *testing.T) {
 		dailyMeter.ID: dailyMeter,
 	}
 	lines := []*subscription.SubscriptionLineItem{
-		{ID: "li_hourly", PriceID: hourlyPrice.ID},
-		{ID: "li_daily", PriceID: meterBucketPrice.ID, MeterID: dailyMeter.ID},
+		{ID: "li_hourly", PriceID: hourlyPrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: "mtr_hourly", StartDate: arrDate(2026, 1, 1)},
+		{ID: "li_daily", PriceID: meterBucketPrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: dailyMeter.ID, StartDate: arrDate(2026, 1, 1)},
 	}
 
 	tests := []struct {
@@ -352,6 +352,7 @@ func TestCommitmentGrossARR(t *testing.T) {
 				ScopeEntityType: types.CommitmentScopePrice,
 				ScopeEntityID:   hourlyPrice.ID,
 				Value:           decimal.NewFromInt(10),
+				StartDate:       arrDate(2026, 1, 1),
 				ActiveWindows:   types.ActiveWindows{{Start: types.Bucket{Hour: 9}, End: types.Bucket{Hour: 17}}},
 			},
 			wantOK: true,
@@ -367,6 +368,7 @@ func TestCommitmentGrossARR(t *testing.T) {
 				ScopeEntityType: types.CommitmentScopeMeter,
 				ScopeEntityID:   dailyMeter.ID,
 				Value:           decimal.NewFromInt(100), // $100/day * 365 = 36500
+				StartDate:       arrDate(2026, 1, 1),
 			},
 			wantOK: true,
 			want:   "36500",
@@ -406,6 +408,27 @@ func TestCommitmentGrossARR(t *testing.T) {
 			require.True(t, got.Equal(decimal.RequireFromString(tc.want)), "got %s, want %s", got, tc.want)
 		})
 	}
+
+	t.Run("window commitment ignores ended usage line before term start", func(t *testing.T) {
+		jan1 := arrDate(2026, 1, 1)
+		mar1 := arrDate(2026, 3, 1)
+		replacedLines := []*subscription.SubscriptionLineItem{
+			{ID: "li_old_hourly", PriceID: hourlyPrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: "mtr_hourly", StartDate: jan1, EndDate: mar1},
+			{ID: "li_new_daily", PriceID: meterBucketPrice.ID, PriceType: types.PRICE_TYPE_USAGE, MeterID: dailyMeter.ID, StartDate: mar1},
+		}
+		c := &commitment.Commitment{
+			Binding:         true,
+			Type:            types.COMMITMENT_TYPE_AMOUNT,
+			Measurement:     types.CommitmentMeasurementWindow,
+			ScopeEntityType: types.CommitmentScopeSubscription,
+			ScopeEntityID:   "sub_1",
+			Value:           decimal.NewFromInt(10),
+			StartDate:       mar1,
+		}
+		got, ok := commitmentGrossARR(ctx, priceSvc, monthlySub, c, replacedLines, pricesByID, metersByID)
+		require.True(t, ok)
+		require.True(t, got.Equal(decimal.NewFromInt(3650)), "expected $10/day * 365 = 3650, got %s", got)
+	})
 }
 
 func TestLegacySubCommitmentGrossARR(t *testing.T) {
@@ -554,12 +577,41 @@ func TestLegacyLineItemCommitmentGrossARR(t *testing.T) {
 						PriceID:         bucketPrice.ID,
 						CommitmentType:  types.COMMITMENT_TYPE_AMOUNT,
 						CommitmentValue: decimal.NewFromInt(50),
-						TrueUpEnabled:   false, // excluded
+						TrueUpEnabled:   false,
 					},
 				},
 			},
 			wantOK: true,
 			want:   "116800",
+		},
+		{
+			name: "time-of-day buckets plus default true-up covers uncovered windows",
+			li: &subscription.SubscriptionLineItem{
+				CommitmentType:          types.COMMITMENT_TYPE_AMOUNT,
+				CommitmentAmount:        lo.ToPtr(decimal.NewFromInt(10)), // $10/hr for uncovered 12h/day -> 10*12*365 = 43800
+				CommitmentWindowed:      true,
+				CommitmentTrueUpEnabled: true,
+				CommitmentTimeBuckets: types.TimeOfDayBuckets{
+					{
+						Start:           types.Bucket{Hour: 9},
+						End:             types.Bucket{Hour: 17}, // 8h/day at $20/hr -> 58400
+						PriceID:         bucketPrice.ID,
+						CommitmentType:  types.COMMITMENT_TYPE_AMOUNT,
+						CommitmentValue: decimal.NewFromInt(20),
+						TrueUpEnabled:   true,
+					},
+					{
+						Start:           types.Bucket{Hour: 17},
+						End:             types.Bucket{Hour: 21}, // 4h/day covered with true-up off (not billed at default)
+						PriceID:         bucketPrice.ID,
+						CommitmentType:  types.COMMITMENT_TYPE_AMOUNT,
+						CommitmentValue: decimal.NewFromInt(5),
+						TrueUpEnabled:   false,
+					},
+				},
+			},
+			wantOK: true,
+			want:   "102200", // 58400 + 43800
 		},
 	}
 
@@ -672,7 +724,7 @@ func TestApplyRecurringCoupons(t *testing.T) {
 					ID:                     "ca_line",
 					SubscriptionLineItemID: lo.ToPtr("li_a"),
 					StartDate:              jan1,
-					Coupon:                 pctCoupon(types.CouponCadenceForever, 40), // li_a remaining = 6000 (equal to li_b)
+					Coupon:                 pctCoupon(types.CouponCadenceForever, 40),
 				},
 				{
 					ID:        "ca_sub",
@@ -751,11 +803,111 @@ func TestApplyRecurringCoupons(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			applyRecurringCoupons(tc.lines, tc.coupons, segStart, time.UTC, tc.subPeriod, 1, "usd")
+			sub := &subscription.Subscription{
+				BillingPeriod:      tc.subPeriod,
+				BillingPeriodCount: 1,
+				Currency:           "usd",
+				StartDate:          jan1,
+				Timezone:           "UTC",
+			}
+			applyRecurringCoupons(tc.lines, tc.coupons, sub, segStart, time.UTC)
 			for _, l := range tc.lines {
 				want := decimal.RequireFromString(tc.want[l.lineID])
 				require.True(t, l.discount.Equal(want), "line %s: got %s, want %s", l.lineID, l.discount, want)
 			}
 		})
 	}
+
+	t.Run("repeated coupon without EndDate expires via DurationInPeriods and 23:59:59 end is inclusive", func(t *testing.T) {
+		sub := &subscription.Subscription{
+			BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+			BillingPeriodCount: 1,
+			Currency:           "usd",
+			StartDate:          jan1,
+			BillingAnchor:      jan1,
+			Timezone:           "UTC",
+		}
+		repNoEnd := &coupon_association.CouponAssociation{
+			ID:        "ca_rep_no_end",
+			StartDate: jan1,
+			Coupon: &coupon.Coupon{
+				Type:              types.CouponTypePercentage,
+				Cadence:           types.CouponCadenceRepeated,
+				PercentageOff:     lo.ToPtr(decimal.NewFromInt(10)),
+				DurationInPeriods: lo.ToPtr(3),
+			},
+		}
+		mar31End := time.Date(2026, 3, 31, 23, 59, 59, 0, time.UTC)
+		repStoredEnd := &coupon_association.CouponAssociation{
+			ID:        "ca_rep_stored",
+			StartDate: jan1,
+			EndDate:   &mar31End,
+			Coupon: &coupon.Coupon{
+				Type:              types.CouponTypePercentage,
+				Cadence:           types.CouponCadenceRepeated,
+				PercentageOff:     lo.ToPtr(decimal.NewFromInt(10)),
+				DurationInPeriods: lo.ToPtr(3),
+			},
+		}
+		require.True(t, isRecurringCouponActive(repNoEnd, sub, arrDate(2026, 3, 31), time.UTC))
+		require.False(t, isRecurringCouponActive(repNoEnd, sub, arrDate(2026, 4, 1), time.UTC))
+		require.True(t, isRecurringCouponActive(repStoredEnd, sub, arrDate(2026, 3, 31), time.UTC))
+		require.False(t, isRecurringCouponActive(repStoredEnd, sub, arrDate(2026, 4, 1), time.UTC))
+	})
+
+	t.Run("subscription coupon conserves total budget under rounding", func(t *testing.T) {
+		sub := &subscription.Subscription{
+			BillingPeriod:      types.BILLING_PERIOD_ANNUAL,
+			BillingPeriodCount: 1,
+			Currency:           "usd",
+			StartDate:          jan1,
+			Timezone:           "UTC",
+		}
+		fiveEqual := []*arrFixedLine{
+			{lineID: "l1", gross: decimal.NewFromInt(1)},
+			{lineID: "l2", gross: decimal.NewFromInt(1)},
+			{lineID: "l3", gross: decimal.NewFromInt(1)},
+			{lineID: "l4", gross: decimal.NewFromInt(1)},
+			{lineID: "l5", gross: decimal.NewFromInt(1)},
+		}
+		threeCents := &coupon_association.CouponAssociation{
+			ID:        "ca_3c",
+			StartDate: jan1,
+			Coupon: &coupon.Coupon{
+				Type:      types.CouponTypeFixed,
+				Cadence:   types.CouponCadenceForever,
+				AmountOff: lo.ToPtr(decimal.RequireFromString("0.03")),
+			},
+		}
+		applyRecurringCoupons(fiveEqual, []*coupon_association.CouponAssociation{threeCents}, sub, segStart, time.UTC)
+		sum := decimal.Zero
+		for _, l := range fiveEqual {
+			sum = sum.Add(l.discount)
+		}
+		require.True(t, sum.Equal(decimal.RequireFromString("0.03")), "got %s", sum)
+
+		skewed := []*arrFixedLine{
+			{lineID: "a1", gross: decimal.RequireFromString("0.10")},
+			{lineID: "a2", gross: decimal.RequireFromString("0.10")},
+			{lineID: "a3", gross: decimal.RequireFromString("0.10")},
+			{lineID: "a4", gross: decimal.RequireFromString("0.10")},
+			{lineID: "a5", gross: decimal.RequireFromString("0.10")},
+			{lineID: "a6", gross: decimal.RequireFromString("0.01")},
+		}
+		twoCents := &coupon_association.CouponAssociation{
+			ID:        "ca_2c",
+			StartDate: jan1,
+			Coupon: &coupon.Coupon{
+				Type:      types.CouponTypeFixed,
+				Cadence:   types.CouponCadenceForever,
+				AmountOff: lo.ToPtr(decimal.RequireFromString("0.02")),
+			},
+		}
+		applyRecurringCoupons(skewed, []*coupon_association.CouponAssociation{twoCents}, sub, segStart, time.UTC)
+		sum = decimal.Zero
+		for _, l := range skewed {
+			sum = sum.Add(l.discount)
+		}
+		require.True(t, sum.Equal(decimal.RequireFromString("0.02")), "got %s", sum)
+	})
 }
