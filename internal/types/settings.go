@@ -1278,7 +1278,7 @@ func ValidateSettingValue(key SettingKey, value map[string]interface{}) error {
 		return cfg.Validate()
 
 	case SettingKeyARRConfig:
-		cfg, err := utils.ToStruct[FeatureConfig](value)
+		cfg, err := utils.ToStruct[ARRConfig](value)
 		if err != nil {
 			return err
 		}
@@ -1470,6 +1470,22 @@ type TransactionsConfig struct {
 }
 
 func (c TransactionsConfig) Validate() error {
+	return nil
+}
+
+// ARRConfig holds per-environment ARR waterfall settings.
+// CalcVersion overrides the global arr.calc_version when set, allowing a targeted backfill for one tenant x env.
+type ARRConfig struct {
+	Enabled     bool `json:"enabled"`
+	CalcVersion *int `json:"calc_version,omitempty"`
+}
+
+func (c ARRConfig) Validate() error {
+	if c.CalcVersion != nil && *c.CalcVersion < 1 {
+		return ierr.NewError("calc_version must be at least 1").
+			WithHint("calc_version must be a positive integer").
+			Mark(ierr.ErrValidation)
+	}
 	return nil
 }
 

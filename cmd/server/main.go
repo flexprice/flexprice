@@ -336,6 +336,7 @@ func main() {
 			service.NewFeatureService,
 			service.NewActivityService,
 			service.NewCollectionsService,
+			service.NewARRService,
 			service.NewReminderService,
 			service.NewEntitlementService,
 			service.NewEntitlementGrantService,
