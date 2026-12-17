@@ -698,6 +698,7 @@ func (s *addonService) SyncAddonPrices(ctx context.Context, addonID string) (*dt
 	// New line items can carry a meter the usage rollup cannot hold.
 	if lineItemsCreated+lineItemsTerminated > 0 {
 		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupAddon, addonID)
+		publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypeAddon, addonID)
 	}
 
 	s.Logger.Info(ctx, "completed addon usage price synchronization",

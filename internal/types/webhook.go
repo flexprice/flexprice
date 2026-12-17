@@ -256,6 +256,18 @@ const (
 	WebhookEventEventRejected WebhookEventName = "event.rejected"
 )
 
+// internal-only event names (consumed by internal workers, skipped by customer webhook delivery)
+const (
+	WebhookEventPriceSyncCompleted   WebhookEventName = "price_sync.completed"
+	WebhookEventPriceProductAssigned WebhookEventName = "price.product_assigned"
+)
+
+// InternalWebhookEvents lists events consumed only by internal workers and skipped by customer webhook delivery.
+var InternalWebhookEvents = []WebhookEventName{
+	WebhookEventPriceSyncCompleted,
+	WebhookEventPriceProductAssigned,
+}
+
 // RejectedEventReason explains why an event matched no meter.
 type RejectedEventReason = string
 

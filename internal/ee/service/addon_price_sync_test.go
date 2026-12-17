@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/suite"
@@ -41,6 +43,7 @@ func (s *AddonPriceSyncSuite) SetupTest() {
 		BillingInstalmentRepo:    s.GetStores().BillingInstalmentRepo,
 		SubscriptionLineItemRepo: s.GetStores().SubscriptionLineItemRepo,
 		SettingsRepo:             s.GetStores().SettingsRepo,
+		WebhookPublisher:         s.GetWebhookPublisher(),
 	}
 	s.svc = &addonService{ServiceParams: s.params}
 }
@@ -206,6 +209,15 @@ func (s *AddonPriceSyncSuite) TestOverrideUsageCharge_SyncsAllHolders() {
 	}
 	s.EqualValues(3, s.watermark("aa-a"))
 	s.EqualValues(3, s.watermark("aa-b"))
+
+	emitted := s.GetWebhookPublisher().(*testutil.InMemoryWebhookPublisher).Events()
+	s.Require().Len(emitted, 1)
+	s.Equal(types.WebhookEventPriceSyncCompleted, emitted[0].EventName)
+	s.Equal(types.SystemEntityTypeAddon, emitted[0].EntityType)
+	s.Equal("addon-a", emitted[0].EntityID)
+	var payload webhookDto.InternalPriceSyncEvent
+	s.Require().NoError(json.Unmarshal(emitted[0].Payload, &payload))
+	s.Equal(webhookDto.InternalPriceSyncEvent{EntityType: types.SystemEntityTypeAddon, EntityID: "addon-a"}, payload)
 }
 
 // Variant 1: a charge already has a future-dated timeline on the subscription (an

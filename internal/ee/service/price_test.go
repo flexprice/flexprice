@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	cockroachErrors "github.com/cockroachdb/errors"
 	"sort"
 	"strings"
@@ -15,12 +16,14 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/priceunit"
+	"github.com/flexprice/flexprice/internal/domain/product"
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/utils"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
@@ -37,8 +40,10 @@ type PriceServiceSuite struct {
 	planRepo      *testutil.InMemoryPlanStore
 	priceUnitRepo *testutil.InMemoryPriceUnitStore
 	addonRepo     *testutil.InMemoryAddonStore
-	featureRepo   *testutil.InMemoryFeatureStore
-	logger        *logger.Logger
+	featureRepo      *testutil.InMemoryFeatureStore
+	productRepo      *testutil.InMemoryProductStore
+	webhookPublisher *testutil.InMemoryWebhookPublisher
+	logger           *logger.Logger
 }
 
 func TestPriceService(t *testing.T) {
@@ -53,19 +58,23 @@ func (s *PriceServiceSuite) SetupTest() {
 	s.priceUnitRepo = testutil.NewInMemoryPriceUnitStore()
 	s.addonRepo = testutil.NewInMemoryAddonStore()
 	s.featureRepo = testutil.NewInMemoryFeatureStore()
+	s.productRepo = testutil.NewInMemoryProductStore()
+	s.webhookPublisher = testutil.NewInMemoryWebhookPublisher()
 	s.logger = logger.NewNoopLogger()
 
 	serviceParams := ServiceParams{
-		PriceRepo:     s.priceRepo,
-		MeterRepo:     s.meterRepo,
-		PlanRepo:      s.planRepo,
-		AddonRepo:     s.addonRepo,
-		SubRepo:       testutil.NewInMemorySubscriptionStore(),
-		PriceUnitRepo: s.priceUnitRepo,
-		FeatureRepo:   s.featureRepo,
-		SettingsRepo:  testutil.NewInMemorySettingsStore(),
-		Logger:        s.logger,
-		DB:            testutil.NewMockPostgresClient(s.logger),
+		PriceRepo:        s.priceRepo,
+		MeterRepo:        s.meterRepo,
+		PlanRepo:         s.planRepo,
+		AddonRepo:        s.addonRepo,
+		SubRepo:          testutil.NewInMemorySubscriptionStore(),
+		PriceUnitRepo:    s.priceUnitRepo,
+		FeatureRepo:      s.featureRepo,
+		ProductRepo:      s.productRepo,
+		SettingsRepo:     testutil.NewInMemorySettingsStore(),
+		WebhookPublisher: s.webhookPublisher,
+		Logger:           s.logger,
+		DB:               testutil.NewMockPostgresClient(s.logger),
 	}
 	s.serviceParams = serviceParams
 	s.priceService = NewPriceService(serviceParams)
@@ -575,6 +584,54 @@ func (s *PriceServiceSuite) TestUpdatePrice() {
 	s.NotNil(resp)
 	s.Equal(req.Description, resp.Price.Description)
 	s.Equal(req.Metadata, map[string]string(resp.Price.Metadata)) // Convert Metadata for comparison
+}
+
+func (s *PriceServiceSuite) TestUpdatePrice_ProductAssignedEvent() {
+	s.Require().NoError(s.productRepo.Create(s.ctx, product.NewBuilder(nil).
+		WithID("prod-1").
+		WithName("Product 1").
+		WithLookupKey("prod-1").
+		WithStatus(types.StatusPublished).
+		Build()))
+
+	s.Require().NoError(s.priceRepo.Create(s.ctx, &price.Price{
+		ID:            "price-assign",
+		Amount:        decimal.NewFromInt(100),
+		Currency:      "usd",
+		EntityType:    types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:      "plan-1",
+		PriceUnitType: types.PRICE_UNIT_TYPE_FIAT,
+		BaseModel:     types.GetDefaultBaseModel(s.ctx),
+	}))
+
+	_, err := s.priceService.UpdatePrice(s.ctx, "price-assign", dto.UpdatePriceRequest{Description: "no product"})
+	s.Require().NoError(err)
+	s.Empty(s.webhookPublisher.Events())
+
+	_, err = s.priceService.UpdatePrice(s.ctx, "price-assign", dto.UpdatePriceRequest{ProductID: "prod-1"})
+	s.Require().NoError(err)
+	emitted := s.webhookPublisher.Events()
+	s.Require().Len(emitted, 1)
+	s.Equal(types.WebhookEventPriceProductAssigned, emitted[0].EventName)
+	s.Equal(types.SystemEntityTypePrice, emitted[0].EntityType)
+	s.Equal("price-assign", emitted[0].EntityID)
+	var payload webhookDto.InternalPriceProductAssignedEvent
+	s.Require().NoError(json.Unmarshal(emitted[0].Payload, &payload))
+	s.Equal(webhookDto.InternalPriceProductAssignedEvent{
+		PriceID:    "price-assign",
+		EntityType: types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:   "plan-1",
+		ProductID:  "prod-1",
+	}, payload)
+
+	s.webhookPublisher.Reset()
+	_, err = s.priceService.UpdatePrice(s.ctx, "price-assign", dto.UpdatePriceRequest{ProductID: "prod-1"})
+	s.Require().NoError(err)
+	s.Empty(s.webhookPublisher.Events())
+
+	_, err = s.priceService.UpdatePrice(s.ctx, "price-assign", dto.UpdatePriceRequest{Description: "after assign"})
+	s.Require().NoError(err)
+	s.Empty(s.webhookPublisher.Events())
 }
 
 func (s *PriceServiceSuite) TestUpdatePrice_EffectiveDateValidation() {
