@@ -173,26 +173,23 @@ func TestSubscriptionWindow(t *testing.T) {
 	}
 }
 
-func TestBuildLineSegments(t *testing.T) {
+func TestSubtractAndCutSpans(t *testing.T) {
 	subWin := arrDaySpan{start: arrDate(2026, 1, 1), end: nil}
 
 	tests := []struct {
-		name      string
-		subWin    arrDaySpan
-		pauses    []*subscription.SubscriptionPause
-		lineStart time.Time
-		lineEnd   *time.Time
-		cutDays   []time.Time
-		want      []arrDaySpan
+		name    string
+		subWin  arrDaySpan
+		pauses  []*subscription.SubscriptionPause
+		cutDays []time.Time
+		want    []arrDaySpan
 	}{
 		{
-			name:      "open line with no pauses or cuts",
-			subWin:    subWin,
-			lineStart: arrDate(2026, 1, 1),
-			want:      []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},
+			name:   "open span with no pauses or cuts",
+			subWin: subWin,
+			want:   []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},
 		},
 		{
-			name:   "completed pause splits open line into before and after",
+			name:   "completed pause splits open span into before and after",
 			subWin: subWin,
 			pauses: []*subscription.SubscriptionPause{
 				{
@@ -201,14 +198,13 @@ func TestBuildLineSegments(t *testing.T) {
 					ResumedAt:   arrDatePtr(2026, 3, 1),
 				},
 			},
-			lineStart: arrDate(2026, 1, 1),
 			want: []arrDaySpan{
 				{start: arrDate(2026, 1, 1), end: arrDatePtr(2026, 2, 1)},
 				{start: arrDate(2026, 3, 1), end: nil},
 			},
 		},
 		{
-			name:   "active indefinite pause closes line at pause start",
+			name:   "active indefinite pause closes span at pause start",
 			subWin: subWin,
 			pauses: []*subscription.SubscriptionPause{
 				{
@@ -216,7 +212,6 @@ func TestBuildLineSegments(t *testing.T) {
 					PauseStart:  arrDate(2026, 2, 15),
 				},
 			},
-			lineStart: arrDate(2026, 1, 1),
 			want: []arrDaySpan{
 				{start: arrDate(2026, 1, 1), end: arrDatePtr(2026, 2, 15)},
 			},
@@ -236,8 +231,7 @@ func TestBuildLineSegments(t *testing.T) {
 					PauseEnd:    arrDatePtr(2026, 5, 1),
 				},
 			},
-			lineStart: arrDate(2026, 1, 1),
-			want:      []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},
+			want: []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},
 		},
 		{
 			name:   "same-day pause and resume ignored",
@@ -249,20 +243,11 @@ func TestBuildLineSegments(t *testing.T) {
 					ResumedAt:   lo.ToPtr(time.Date(2026, 2, 1, 18, 0, 0, 0, time.UTC)),
 				},
 			},
-			lineStart: arrDate(2026, 1, 1),
-			want:      []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},
+			want: []arrDaySpan{{start: arrDate(2026, 1, 1), end: nil}},
 		},
 		{
-			name:      "same-day line start and end dropped (end-of-day wins)",
-			subWin:    subWin,
-			lineStart: time.Date(2026, 3, 15, 9, 0, 0, 0, time.UTC),
-			lineEnd:   lo.ToPtr(time.Date(2026, 3, 15, 17, 0, 0, 0, time.UTC)),
-			want:      nil,
-		},
-		{
-			name:      "cut days split segment and deduplicate",
-			subWin:    arrDaySpan{start: arrDate(2026, 1, 1), end: arrDatePtr(2026, 6, 1)},
-			lineStart: arrDate(2026, 1, 1),
+			name:   "cut days split segment and deduplicate",
+			subWin: arrDaySpan{start: arrDate(2026, 1, 1), end: arrDatePtr(2026, 6, 1)},
 			cutDays: []time.Time{
 				arrDate(2025, 12, 1), // before span: ignored
 				arrDate(2026, 4, 1),
@@ -281,8 +266,8 @@ func TestBuildLineSegments(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			pauses := pauseSpans(tc.pauses, time.UTC)
-			got := buildLineSegments(tc.subWin, pauses, tc.lineStart, tc.lineEnd, tc.cutDays, time.UTC)
+			active := subtractSpans(tc.subWin, pauseSpans(tc.pauses, time.UTC))
+			got := cutSpans(active, tc.cutDays)
 			require.Equal(t, tc.want, got)
 		})
 	}

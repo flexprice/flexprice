@@ -103,57 +103,6 @@ func pauseSpans(pauses []*subscription.SubscriptionPause, loc *time.Location) []
 	return spans
 }
 
-// buildLineSegments clamps a line to the subscription window, subtracts pauses, and splits on cutDays.
-func buildLineSegments(
-	subWindow arrDaySpan,
-	pauses []arrDaySpan,
-	lineStart time.Time,
-	lineEnd *time.Time,
-	cutDays []time.Time,
-	loc *time.Location,
-) []arrDaySpan {
-	startDay := subWindow.start
-	if !lineStart.IsZero() {
-		startDay = utils.LocalDay(lineStart, loc)
-	}
-
-	var endDay *time.Time
-	if lineEnd != nil && !lineEnd.IsZero() {
-		d := utils.LocalDay(*lineEnd, loc)
-		endDay = &d
-	}
-
-	clamped, ok := clampSpan(arrDaySpan{start: startDay, end: endDay}, subWindow)
-	if !ok {
-		return nil
-	}
-
-	active := subtractSpans(clamped, pauses)
-	if len(active) == 0 {
-		return nil
-	}
-
-	return cutSpans(active, cutDays)
-}
-
-func clampSpan(a, b arrDaySpan) (arrDaySpan, bool) {
-	start := a.start
-	if b.start.After(start) {
-		start = b.start
-	}
-
-	end := a.end
-	if b.end != nil && (end == nil || b.end.Before(*end)) {
-		d := *b.end
-		end = &d
-	}
-
-	if end != nil && !end.After(start) {
-		return arrDaySpan{}, false
-	}
-	return arrDaySpan{start: start, end: end}, true
-}
-
 func subtractSpans(base arrDaySpan, exclusions []arrDaySpan) []arrDaySpan {
 	active := []arrDaySpan{base}
 	for _, ex := range exclusions {
