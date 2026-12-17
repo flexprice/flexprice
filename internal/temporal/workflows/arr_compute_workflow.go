@@ -59,24 +59,22 @@ func ARRCompute(ctx workflow.Context, in models.ARRComputeInput) (*models.ARRCom
 	eventsDone := in.ReplayEventsDone
 	targets := append([]models.ARRReplayBulkTarget(nil), in.ReplayBulkTargets...)
 
-	if in.Scope == types.ARRComputeScopeReplay {
-		if !eventsDone {
-			var err error
-			cursor, eventsDone, targets, pagesUsed, err = runARRReplayEvents(ctx, listCtx, batchCtx, in, cursor, targets, res)
-			if err != nil {
-				return nil, err
-			}
-			if !eventsDone {
-				in.Cursor = cursor
-				in.ReplayEventsDone = false
-				in.ReplayBulkTargets = targets
-				in.ProcessedCount = res.ProcessedCount
-				in.FailedIDs = res.FailedIDs
-				return nil, workflow.NewContinueAsNewError(ctx, ARRCompute, in)
-			}
-		}
-	} else {
+	if in.Scope != types.ARRComputeScopeReplay {
 		targets = []models.ARRReplayBulkTarget{{Scope: in.Scope, ScopeID: in.ScopeID}}
+	} else if !eventsDone {
+		var err error
+		cursor, eventsDone, targets, pagesUsed, err = runARRReplayEvents(ctx, listCtx, batchCtx, in, cursor, targets, res)
+		if err != nil {
+			return nil, err
+		}
+		if !eventsDone {
+			in.Cursor = cursor
+			in.ReplayEventsDone = false
+			in.ReplayBulkTargets = targets
+			in.ProcessedCount = res.ProcessedCount
+			in.FailedIDs = res.FailedIDs
+			return nil, workflow.NewContinueAsNewError(ctx, ARRCompute, in)
+		}
 	}
 
 	for len(targets) > 0 {
