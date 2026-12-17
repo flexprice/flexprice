@@ -1293,6 +1293,46 @@ func (s *CreditNoteServiceSuite) TestLineItemCreditCap_IgnoresFinalizedNegativeL
 	s.Contains(err.Error(), "credit amount too high for line item")
 }
 
+func (s *CreditNoteServiceSuite) TestCreateCreditNote_RetryOfFinalizedRequestReturnsOriginal() {
+	// The request credits 40 of line_1's 50, so its retry would be over the line's charge if
+	// the finalized original were counted against it.
+	explicitKey := "finalized-retry-explicit-key"
+	tests := []struct {
+		name           string
+		idempotencyKey *string
+		reason         types.CreditNoteReason
+	}{
+		{name: "explicit_idempotency_key", idempotencyKey: &explicitKey, reason: types.CreditNoteReasonUnsatisfactory},
+		{name: "generated_idempotency_key", reason: types.CreditNoteReasonService},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			newRequest := func() *dto.CreateCreditNoteRequest {
+				return &dto.CreateCreditNoteRequest{
+					InvoiceID:         s.testData.invoices.finalized.ID,
+					Reason:            tt.reason,
+					IdempotencyKey:    tt.idempotencyKey,
+					ProcessCreditNote: true,
+					LineItems: []dto.CreateCreditNoteLineItemRequest{
+						{InvoiceLineItemID: "line_1", Amount: decimal.NewFromFloat(40.00)},
+					},
+				}
+			}
+
+			original, err := s.service.CreateCreditNote(s.GetContext(), newRequest())
+			s.Require().NoError(err)
+			s.Require().Equal(types.CreditNoteStatusFinalized, original.CreditNoteStatus)
+
+			retried, err := s.service.CreateCreditNote(s.GetContext(), newRequest())
+			s.Require().NoError(err)
+			s.Equal(original.ID, retried.ID)
+			s.Equal(types.CreditNoteStatusFinalized, retried.CreditNoteStatus)
+		})
+	}
+}
+
 func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_LineCreditRecheck() {
 	// Two drafts, each within line_1's 50 charge and together within the invoice's 110
 	// refundable, whose combined credit on line_1 (80) exceeds what that line charged.

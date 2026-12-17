@@ -89,14 +89,24 @@ func (s *creditNoteService) CreateCreditNote(ctx context.Context, req *dto.Creat
 			return err
 		}
 
-		// Validate credit note creation rules (reads the now-locked invoice)
-		if err := s.ValidateCreditNoteCreation(tx, req); err != nil {
-			return err
-		}
-
 		// Get invoice with line items
 		inv, err := s.InvoiceRepo.Get(tx, req.InvoiceID)
 		if err != nil {
+			return err
+		}
+
+		// A retry gets back the credit note it already created. This runs before validation,
+		// which would otherwise count that credit note against its own line credit.
+		if existingCreditNote := s.findRetriedCreditNote(tx, req, inv); existingCreditNote != nil {
+			s.Logger.Info(ctx, "returning existing credit note for idempotency key",
+				"idempotency_key", existingCreditNote.IdempotencyKey,
+				"existing_credit_note_id", existingCreditNote.ID)
+			creditNote = existingCreditNote
+			return nil
+		}
+
+		// Validate credit note creation rules (reads the now-locked invoice)
+		if err := s.ValidateCreditNoteCreation(tx, req); err != nil {
 			return err
 		}
 
@@ -110,16 +120,6 @@ func (s *creditNoteService) CreateCreditNote(ctx context.Context, req *dto.Creat
 		// call and would break retry matching if hashed.
 		if req.IdempotencyKey == nil {
 			req.IdempotencyKey = lo.ToPtr(s.generateCreditNoteIdempotencyKey(req, creditNoteType))
-		}
-
-		// Check if idempotency key is already used
-		if existingCreditNote, err := s.CreditNoteRepo.GetByIdempotencyKey(tx, *req.IdempotencyKey); err == nil {
-			// Return existing credit note for idempotent behavior
-			s.Logger.Info(ctx, "returning existing credit note for idempotency key",
-				"idempotency_key", *req.IdempotencyKey,
-				"existing_credit_note_id", existingCreditNote.ID)
-			creditNote = existingCreditNote
-			return nil
 		}
 
 		// Generate credit note number if not provided
@@ -344,6 +344,28 @@ func creditNoteTaxReference(cn *creditnote.CreditNote) string {
 		return key
 	}
 	return strings.TrimPrefix(cn.ID, types.UUID_PREFIX_CREDIT_NOTE+"_")
+}
+
+// findRetriedCreditNote returns the credit note an earlier call with the same idempotency key
+// created, or nil. Without a key in the request it uses the key creation would generate; an
+// invoice whose payment status has no credit note type cannot have one.
+func (s *creditNoteService) findRetriedCreditNote(ctx context.Context, req *dto.CreateCreditNoteRequest, inv *invoice.Invoice) *creditnote.CreditNote {
+	idempotencyKey := ""
+	if req.IdempotencyKey != nil {
+		idempotencyKey = *req.IdempotencyKey
+	} else {
+		creditNoteType, err := s.getCreditNoteType(inv)
+		if err != nil {
+			return nil
+		}
+		idempotencyKey = s.generateCreditNoteIdempotencyKey(req, creditNoteType)
+	}
+
+	existingCreditNote, err := s.CreditNoteRepo.GetByIdempotencyKey(ctx, idempotencyKey)
+	if err != nil {
+		return nil
+	}
+	return existingCreditNote
 }
 
 // generateCreditNoteIdempotencyKey hashes stable request content only;
