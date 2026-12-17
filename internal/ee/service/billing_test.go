@@ -2817,6 +2817,64 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			wantErr:             false,
 		},
 		{
+			// A grant owns this quota, so no shared balance is built. The allowance still
+			// renews on the billing period, so it must be subtracted from the charge
+			// directly: falling through to the monthly reader would re-read all 240
+			// seeded events and bill 140 units against a 40-unit normal charge.
+			name: "grant_backed_matching_period_does_not_re_read_the_period",
+			setupFunc: func() {
+				meteredFeature := &feature.Feature{
+					ID:        "feat_grant_backed",
+					Name:      "Feature grant_backed",
+					Type:      types.FeatureTypeMetered,
+					MeterID:   s.testData.meters.apiCalls.ID,
+					BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+				}
+				s.NoError(s.GetStores().FeatureRepo.Create(s.GetContext(), meteredFeature))
+
+				grantBacked := &entitlement.Entitlement{
+					ID:               "ent_grant_backed",
+					EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
+					EntityID:         s.testData.plan.ID,
+					FeatureID:        meteredFeature.ID,
+					FeatureType:      types.FeatureTypeMetered,
+					IsEnabled:        true,
+					UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+					GrantMeasure:     types.EntitlementGrantMeasureQuantity,
+					GrantQuota:       lo.ToPtr(decimal.NewFromInt(100)),
+					// The ent schema defaults this column, and the in-memory store does
+					// not, so set it here or the aggregate reports no grant config.
+					AggregationMode: types.EntitlementAggregationModeAdditive,
+					BaseModel:       types.GetDefaultBaseModel(s.GetContext()),
+				}
+				_, err := s.GetStores().EntitlementRepo.Create(s.GetContext(), grantBacked)
+				s.NoError(err)
+
+				for i := 0; i < 240; i++ {
+					event := &events.Event{
+						ID:                 s.GetUUID(),
+						TenantID:           s.testData.subscription.TenantID,
+						EventName:          s.testData.meters.apiCalls.EventName,
+						ExternalCustomerID: s.testData.customer.ExternalID,
+						Timestamp:          s.testData.now.Add(-1 * time.Hour),
+						Properties:         map[string]interface{}{},
+					}
+					s.NoError(s.GetStores().EventRepo.InsertEvent(s.GetContext(), event))
+				}
+			},
+			charges: func() []*dto.SubscriptionUsageByMetersResponse {
+				return []*dto.SubscriptionUsageByMetersResponse{
+					apiCallsCharge(40, 0.8, false, 0),
+					apiCallsCharge(200, 8, true, 2),
+				}
+			},
+			expectedLineItems: 2,
+			// The 100-unit quota clears the 40-unit normal charge, and the overage
+			// charge stays off the allowance path on a grant-backed meter: $0 + $8.
+			expectedTotalAmount: decimal.NewFromFloat(8),
+			wantErr:             false,
+		},
+		{
 			name: "vanilla_no_entitlements",
 			setupFunc: func() {
 				// Create test events to simulate actual usage
@@ -3026,10 +3084,14 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 	ctx := s.GetContext()
 
 	tests := []struct {
-		name             string
-		billingModel     types.BillingModel
-		setupPrice       func() *price.Price
-		bucketValues     []decimal.Decimal // Max values per bucket
+		name         string
+		billingModel types.BillingModel
+		setupPrice   func() *price.Price
+		bucketValues []decimal.Decimal // Max values per bucket
+		// entitlementLimit and entitlementReset add a plan entitlement on the bucketed
+		// meter; zero limit means no entitlement.
+		entitlementLimit int64
+		entitlementReset types.EntitlementUsageResetPeriod
 		expectedAmount   decimal.Decimal
 		expectedQuantity decimal.Decimal
 		description      string
@@ -3122,6 +3184,37 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 			description:      "Tiered slab: Bucket1→max=9→9*$0.10=$0.90, Bucket2→max=15→10*$0.10+5*$0.05=$1.25, Total=$2.15",
 		},
 		{
+			// The bucketed branch above already applies the entitlement as a flat
+			// subtraction, so this charge must not also reach the per-period allowance
+			// path: its daily reader would re-read usage and reprice the charge from the
+			// daily figure instead of 19 - 5 = 14 units at $0.10.
+			name:         "bucketed_max_with_daily_entitlement_skips_allowance_path",
+			billingModel: types.BILLING_MODEL_FLAT_FEE,
+			setupPrice: func() *price.Price {
+				return &price.Price{
+					ID:                 "price_bucketed_daily_ent",
+					Amount:             decimal.NewFromFloat(0.10),
+					Currency:           "usd",
+					EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+					EntityID:           s.testData.plan.ID,
+					Type:               types.PRICE_TYPE_USAGE,
+					BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+					BillingPeriodCount: 1,
+					BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+					BillingCadence:     types.BILLING_CADENCE_RECURRING,
+					InvoiceCadence:     types.InvoiceCadenceArrear,
+					MeterID:            s.testData.meters.apiCalls.ID,
+					BaseModel:          types.GetDefaultBaseModel(ctx),
+				}
+			},
+			bucketValues:     []decimal.Decimal{decimal.NewFromInt(9), decimal.NewFromInt(10)},
+			entitlementLimit: 5,
+			entitlementReset: types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY,
+			expectedAmount:   decimal.NewFromFloat(1.40),
+			expectedQuantity: decimal.NewFromInt(14),
+			description:      "Bucketed max 9+10=19 units, less a 5-unit entitlement = 14 units at $0.10 = $1.40",
+		},
+		{
 			name:         "bucketed_max_tiered_volume",
 			billingModel: types.BILLING_MODEL_TIERED,
 			setupPrice: func() *price.Price {
@@ -3175,6 +3268,31 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithBucketedMaxAggregatio
 				BaseModel: types.GetDefaultBaseModel(ctx),
 			}
 			s.NoError(s.GetStores().MeterRepo.CreateMeter(ctx, bucketedMaxMeter))
+
+			if tt.entitlementLimit > 0 {
+				bucketedFeature := &feature.Feature{
+					ID:        "feat_bucketed_" + tt.name,
+					Name:      "Bucketed feature",
+					Type:      types.FeatureTypeMetered,
+					MeterID:   bucketedMaxMeter.ID,
+					BaseModel: types.GetDefaultBaseModel(ctx),
+				}
+				s.NoError(s.GetStores().FeatureRepo.Create(ctx, bucketedFeature))
+
+				_, entErr := s.GetStores().EntitlementRepo.Create(ctx, &entitlement.Entitlement{
+					ID:               "ent_bucketed_" + tt.name,
+					EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
+					EntityID:         s.testData.plan.ID,
+					FeatureID:        bucketedFeature.ID,
+					FeatureType:      types.FeatureTypeMetered,
+					IsEnabled:        true,
+					UsageLimit:       lo.ToPtr(tt.entitlementLimit),
+					UsageResetPeriod: tt.entitlementReset,
+					AggregationMode:  types.EntitlementAggregationModeAdditive,
+					BaseModel:        types.GetDefaultBaseModel(ctx),
+				})
+				s.NoError(entErr)
+			}
 
 			// Create price with specific billing model
 			testPrice := tt.setupPrice()

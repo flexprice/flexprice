@@ -1012,10 +1012,11 @@ func (s *billingService) CalculateUsageCharges(
 			isBucketed := price.IsBucketedMax(matchingCharge.Price, meter) ||
 				price.IsBucketedSum(matchingCharge.Price, meter)
 
-			// This engine applies no entitlement grants of its own, so it passes
-			// meterHasGrants false; legacyAllowanceAppliesTo still keeps a grant-backed
-			// aggregate off the overage path.
-			if legacyAllowanceAppliesTo(matchingCharge, matchingEntitlement, sub, isBucketed, false) {
+			// A bucketed charge is priced above and this engine's adjuster has no
+			// bucketed branch, unlike the one in CalculateMeterUsageCharges, so it must
+			// not reach the allowance at all. This engine also applies no entitlement
+			// grants of its own, hence meterHasGrants false.
+			if !isBucketed && legacyAllowanceAppliesTo(matchingCharge, matchingEntitlement, sub, isBucketed, false) {
 				var adjustErr error
 
 				quantityForCalculation, entitlementAdjustedQty, adjustErr = s.applyEntitlementAdjustment(
@@ -3480,6 +3481,13 @@ func (s *billingService) applyEntitlementAdjustment(
 	switch {
 	case itemAllowance != nil:
 		billableQuantity = itemAllowance.consume(rawQuantity)
+
+	case entitlement.UsageResetPeriod == types.EntitlementUsageResetPeriod(sub.BillingPeriod):
+		// No shared balance to draw on — a grant owns this quota — but the allowance
+		// still renews on the billing period, so subtract it from this charge rather
+		// than falling through to a reader that re-reads the whole period.
+		usageAllowed := decimal.NewFromInt(*entitlement.UsageLimit)
+		billableQuantity = decimal.Max(rawQuantity.Sub(usageAllowed), decimal.Zero)
 
 	case entitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY:
 		billableQuantity, err = s.calculateDailyResetUsage(ctx, sub, item, charge, entitlement, meterInfo, extCustomerIDsForUsage, eventService, periodStart, periodEnd)
