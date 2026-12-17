@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"sort"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -273,7 +272,7 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	}
 	// An eligible customer with no usage since usage rollup started is never active, so it would never get a
 	// watermark and every read of it would go to ClickHouse from its period start.
-	uncheckpointed, err := s.uncheckpointedCustomers(ctx, s.backfillLimit())
+	uncheckpointed, err := s.CustomerRepo.ListUncheckpointedCustomerExternalIDs(ctx, s.backfillLimit())
 	if err != nil {
 		return nil, err
 	}
@@ -331,74 +330,6 @@ func (s *usageCheckpointService) batchDelay() time.Duration {
 		return config.DefaultUsageRollupBatchDelay
 	}
 	return s.Config.UsageRollup.GetCheckpointBatchDelay()
-}
-
-// uncheckpointedCustomers returns the external IDs of up to limit eligible customers with an active
-// or trialing subscription and no watermark, newest first (ID descending) so recent signups are
-// checkpointed ahead of older dormant accounts.
-func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, limit int) ([]string, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
-
-	filter := types.NewNoLimitCustomerFilter()
-	filter.UsageRollupEligible = lo.ToPtr(true)
-
-	var candidates []*customer.Customer
-	after := ""
-	for {
-		page, err := s.CustomerRepo.ListByFilterPage(ctx, filter, after, checkpointBatchSize)
-		if err != nil {
-			return nil, err
-		}
-		if len(page) == 0 {
-			break
-		}
-		after = page[len(page)-1].ID
-
-		customerIDs := lo.Map(page, func(c *customer.Customer, _ int) string { return c.ID })
-		watermarks, err := s.MeterUsageCheckpointRepo.ListMeterUsageCheckpointWatermarks(ctx, customerIDs)
-		if err != nil {
-			return nil, err
-		}
-		checkpointed := lo.SliceToMap(watermarks, func(w *meterusagecheckpoint.MeterUsageCheckpointWatermark) (string, bool) {
-			return w.CustomerID, true
-		})
-		unwatermarked := lo.Filter(page, func(c *customer.Customer, _ int) bool { return !checkpointed[c.ID] })
-		if len(unwatermarked) > 0 {
-			active, err := s.customersWithActiveSubscription(ctx, lo.Map(unwatermarked, func(c *customer.Customer, _ int) string { return c.ID }))
-			if err != nil {
-				return nil, err
-			}
-			for _, c := range unwatermarked {
-				if active[c.ID] {
-					candidates = append(candidates, c)
-				}
-			}
-		}
-		if len(page) < checkpointBatchSize {
-			break
-		}
-	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].ID > candidates[j].ID })
-	if len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	return lo.Map(candidates, func(c *customer.Customer, _ int) string { return c.ExternalID }), nil
-}
-
-func (s *usageCheckpointService) customersWithActiveSubscription(ctx context.Context, customerIDs []string) (map[string]bool, error) {
-	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
-		QueryFilter:        types.NewNoLimitQueryFilter(),
-		CustomerIDs:        customerIDs,
-		SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return lo.SliceToMap(subs, func(sub *subscription.Subscription) (string, bool) {
-		return sub.CustomerID, true
-	}), nil
 }
 
 // checkpointMeters returns the aggregation of each meter a daily total holds, leaving out unsupported

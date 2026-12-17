@@ -197,6 +197,8 @@ func newCheckpointHarness(t *testing.T, periodEnd time.Time) *checkpointHarness 
 		checkpoints: testutil.NewInMemoryMeterUsageCheckpointStore(),
 		lineItems:   testutil.NewInMemorySubscriptionLineItemStore(),
 	}
+	customers.CheckpointSubscriptions = subs
+	customers.Checkpoints = h.checkpoints
 	h.svc = &usageCheckpointService{ServiceParams: ServiceParams{
 		Logger: logger.NewNoopLogger(),
 		Config: &config.Configuration{UsageRollup: config.UsageRollupConfig{

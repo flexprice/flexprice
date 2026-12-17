@@ -19,6 +19,11 @@ type Repository interface {
 	List(ctx context.Context, filter *types.CustomerFilter) ([]*Customer, error)
 	Count(ctx context.Context, filter *types.CustomerFilter) (int, error)
 	ListAll(ctx context.Context, filter *types.CustomerFilter) ([]*Customer, error)
+	// ListUncheckpointedCustomerExternalIDs returns up to limit eligible customers with a
+	// published active or trialing subscription and no published watermark, newest ID first.
+	// No matches or a nonpositive limit returns no IDs and no error.
+	ListUncheckpointedCustomerExternalIDs(ctx context.Context, limit int) ([]string, error)
+
 	// ListByFilterPage pages matches by id.
 	ListByFilterPage(ctx context.Context, filter *types.CustomerFilter, afterID string, limit int) ([]*Customer, error)
 	// ListMetadataPageByFilter pages ID and metadata only.
