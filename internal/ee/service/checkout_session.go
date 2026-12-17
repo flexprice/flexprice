@@ -69,22 +69,19 @@ func ensureNoPendingCheckoutSession(ctx context.Context, sp ServiceParams, subsc
 		Mark(ierr.ErrAlreadyExists)
 }
 
-// ensureCheckoutIdempotencyKeyNotSpent rejects a completed session's key so a paid checkout cannot
-// bill again. A failed or expired holder's invoice and payment were archived as it ended, so its key
-// is free; an active holder is left to the unique index. Keys span customers: the error names no session.
+// ensureCheckoutIdempotencyKeyNotSpent rejects a key any completed session holds, so a paid
+// checkout cannot bill again. Failed and expired attempts archived their drafts as they ended and
+// do not block a new one. Keys span customers: the error names no session.
 func ensureCheckoutIdempotencyKeyNotSpent(ctx context.Context, sp ServiceParams, key *string) error {
 	if key == nil || *key == "" {
 		return nil
 	}
 
-	existing, err := sp.CheckoutSessionRepo.GetByIdempotencyKey(ctx, *key)
-	if ierr.IsNotFound(err) {
-		return nil
-	}
+	spent, err := sp.CheckoutSessionRepo.HasCompletedSessionForIdempotencyKey(ctx, *key)
 	if err != nil {
 		return err
 	}
-	if existing.CheckoutStatus != types.CheckoutStatusCompleted {
+	if !spent {
 		return nil
 	}
 
@@ -93,12 +90,31 @@ func ensureCheckoutIdempotencyKeyNotSpent(ctx context.Context, sp ServiceParams,
 		Mark(ierr.ErrAlreadyExists)
 }
 
-// insertCheckoutSession stores a new session unless its idempotency key is already spent.
+// insertCheckoutSession stores a new session unless its idempotency key is already spent, and checks
+// again once the row exists: the active-key unique index stops any other holder from completing after
+// that, so the second read sees every competing completion. A session that fails it ends failed.
 func (s *checkoutSessionService) insertCheckoutSession(ctx context.Context, session *domainCheckout.CheckoutSession) error {
 	if err := ensureCheckoutIdempotencyKeyNotSpent(ctx, s.ServiceParams, session.IdempotencyKey); err != nil {
 		return err
 	}
-	return s.CheckoutSessionRepo.Create(ctx, session)
+	if err := s.CheckoutSessionRepo.Create(ctx, session); err != nil {
+		return err
+	}
+
+	err := ensureCheckoutIdempotencyKeyNotSpent(ctx, s.ServiceParams, session.IdempotencyKey)
+	if err == nil {
+		return nil
+	}
+
+	reason := "idempotency key already used by a completed checkout session"
+	if _, markErr := s.CheckoutSessionRepo.MarkTerminal(context.WithoutCancel(ctx), session.ID, types.CheckoutStatusFailed, &reason, false); markErr != nil {
+		s.Logger.Error(ctx, "failed to fail checkout session over a spent idempotency key",
+			"session_id", session.ID,
+			"error", markErr,
+			"original_err", err,
+		)
+	}
+	return err
 }
 
 // openCheckoutSessionIDs returns the ids of the customer's checkout sessions that are still open.

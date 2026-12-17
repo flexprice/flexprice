@@ -185,8 +185,8 @@ type CheckoutSession struct {
 	ProviderResult *JSONBCheckoutProviderResult `db:"provider_result,jsonb" json:"provider_result,omitempty" activity:"redact"`
 
 	// IdempotencyKey is caller-supplied. The database enforces uniqueness while the
-	// session is active (initiated|pending); the service rejects a key a completed
-	// session already holds. A failed or expired session releases its key.
+	// session is active (initiated|pending); the service rejects a key any completed
+	// session holds. A failed or expired session releases its key.
 	IdempotencyKey *string `db:"idempotency_key" json:"idempotency_key,omitempty"`
 
 	// Redirect URLs sent to the payment provider. The provider redirects the

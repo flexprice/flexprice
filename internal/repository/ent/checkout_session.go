@@ -244,14 +244,14 @@ func (r *checkoutSessionRepository) GetByIdempotencyKey(ctx context.Context, key
 			entCheckout.TenantID(types.GetTenantID(ctx)),
 			entCheckout.EnvironmentID(types.GetEnvironmentID(ctx)),
 			entCheckout.StatusEQ(string(types.StatusPublished)),
+			entCheckout.CheckoutStatusIn(types.ActiveCheckoutStatuses()...),
 		).
-		Order(ent.Desc(entCheckout.FieldCreatedAt)).
 		First(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		if ent.IsNotFound(err) {
 			return nil, ierr.WithError(err).
-				WithHint("no checkout session found for idempotency key").
+				WithHint("no active checkout session found for idempotency key").
 				Mark(ierr.ErrNotFound)
 		}
 		return nil, ierr.WithError(err).WithHint("get by idempotency key failed").Mark(ierr.ErrDatabase)
@@ -259,6 +259,31 @@ func (r *checkoutSessionRepository) GetByIdempotencyKey(ctx context.Context, key
 
 	SetSpanSuccess(span)
 	return domainCheckout.FromEnt(e), nil
+}
+
+func (r *checkoutSessionRepository) HasCompletedSessionForIdempotencyKey(ctx context.Context, key string) (bool, error) {
+	span := StartRepositorySpan(ctx, "checkout_session", "has_completed_session_for_idempotency_key", map[string]interface{}{
+		"idempotency_key": key,
+	})
+	defer FinishSpan(span)
+
+	// The writer, because a replica can lag the completion the post-insert check must see.
+	exists, err := r.client.Writer(ctx).CheckoutSession.Query().
+		Where(
+			entCheckout.IdempotencyKeyEQ(key),
+			entCheckout.TenantID(types.GetTenantID(ctx)),
+			entCheckout.EnvironmentID(types.GetEnvironmentID(ctx)),
+			entCheckout.StatusEQ(string(types.StatusPublished)),
+			entCheckout.CheckoutStatusEQ(types.CheckoutStatusCompleted),
+		).
+		Exist(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return false, ierr.WithError(err).WithHint("checking the checkout idempotency key failed").Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return exists, nil
 }
 
 func (r *checkoutSessionRepository) GetByCheckoutInvoiceID(ctx context.Context, invoiceID string) (*domainCheckout.CheckoutSession, error) {

@@ -1,6 +1,6 @@
 -- migrate:up transaction:false
--- Backs the idempotency check a checkout runs before it drafts an invoice or a payment:
--- a key stays spent once its session completes. The unique index only holds active
+-- Backs the idempotency check a checkout runs around its session insert: a key stays
+-- spent once any session holding it completes. The unique index only holds active
 -- sessions, so without this the lookup scans the session history.
 --
 -- statement_timeout must be 0 on the connection; a build killed by a timeout leaves an

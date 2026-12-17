@@ -1253,6 +1253,77 @@ func (s *CheckoutPollSuite) TestStartPayFirst_RejectsKeyOfCompletedSession() {
 	s.Empty(s.provider.linkRequests, "the gateway is never contacted")
 }
 
+// A paid key stays spent even when later attempts under it failed or expired.
+func (s *CheckoutPollSuite) TestStartPayFirst_RejectsPaidKeyBehindLaterAttempts() {
+	ctx := s.GetContext()
+	key := "plan_checkout:sub_001:plan_001"
+	s.seedSessionHoldingKey(key, types.CheckoutStatusCompleted)
+	s.seedSessionHoldingKey(key, types.CheckoutStatusFailed)
+	s.seedSessionHoldingKey(key, types.CheckoutStatusExpired)
+	draft := s.seedOneOffDraft()
+
+	_, err := s.svc.StartPayFirstCheckoutSession(ctx, s.payInvoiceRequest(draft, key))
+	s.Require().Error(err)
+	s.True(ierr.IsAlreadyExists(err), "the paid key is rejected, got %v", err)
+
+	sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Len(sessions, 3, "no new session over the paid key")
+	s.Empty(s.provider.linkRequests, "the gateway is never contacted")
+}
+
+// The holder's payment lands after the pre-insert check passed. The recheck after the insert
+// still sees it: the new session ends failed before any gateway call, and the draft is archived.
+func (s *CheckoutPollSuite) TestStartPayFirst_RechecksKeyAfterInsert() {
+	ctx := s.GetContext()
+	key := "trial_end:sub_001"
+	holder := s.seedSession(types.CheckoutStatusPending, "", "")
+	holder.IdempotencyKey = &key
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, holder))
+	draft := s.seedOneOffDraft()
+
+	params := s.buildParams()
+	params.CheckoutSessionRepo = &completesHolderOnInsert{
+		Repository: s.GetStores().CheckoutSessionRepo,
+		holderID:   holder.ID,
+	}
+	svc := NewCheckoutSessionService(params).(*checkoutSessionService)
+
+	_, err := svc.StartPayFirstCheckoutSession(ctx, s.payInvoiceRequest(draft, key))
+	s.Require().Error(err)
+	s.True(ierr.IsAlreadyExists(err), "the key completed under the new session, got %v", err)
+
+	sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Require().Len(sessions, 2)
+	for _, session := range sessions {
+		if session.ID == holder.ID {
+			s.Equal(types.CheckoutStatusCompleted, session.CheckoutStatus)
+			continue
+		}
+		s.Equal(types.CheckoutStatusFailed, session.CheckoutStatus, "the new session must not stay open")
+	}
+
+	archived, err := s.GetStores().InvoiceRepo.Get(ctx, draft.ID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusDeleted, archived.Status, "the caller's draft is archived")
+	s.Empty(s.provider.linkRequests, "the gateway is never contacted")
+}
+
+// completesHolderOnInsert completes the holder's checkout just before storing the new session,
+// as a payment landing between the pre-insert check and the insert would.
+type completesHolderOnInsert struct {
+	domainCheckout.Repository
+	holderID string
+}
+
+func (r *completesHolderOnInsert) Create(ctx context.Context, session *domainCheckout.CheckoutSession) error {
+	if _, err := r.Repository.MarkCompleted(ctx, r.holderID, time.Now().UTC(), nil); err != nil {
+		return err
+	}
+	return r.Repository.Create(ctx, session)
+}
+
 // Trial-end and self-billing checkouts reuse one key per subscription, so a failed or expired
 // attempt must not block the next one.
 func (s *CheckoutPollSuite) TestStartPayFirst_FinishedUnpaidSessionReleasesKey() {
