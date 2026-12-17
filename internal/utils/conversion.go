@@ -56,3 +56,22 @@ func ToMap[T any](value T) (map[string]interface{}, error) {
 
 	return result, nil
 }
+
+// MapInt reads an integer value from a string-keyed map, accepting int, int64, and whole float64
+// (as produced by encoding/json unmarshaling into map[string]interface{}).
+func MapInt(m map[string]interface{}, key string) (int, bool) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	case float64:
+		return int(n), true
+	default:
+		return 0, false
+	}
+}
