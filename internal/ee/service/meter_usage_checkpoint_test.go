@@ -531,8 +531,9 @@ func TestUsageCheckpointUncheckpointedNewestFirstAndLimit(t *testing.T) {
 		require.NoError(t, h.svc.CustomerRepo.SetUsageRollupEligible(ctx, id, true))
 	}
 
-	// Limit to 2: newest IDs (cus_3, cus_2) must be checkpointed first.
-	result, err := h.svc.UpdateCustomerCheckpointsWithOptions(ctx, checkpointHour(7), UsageCheckpointOptions{UncheckpointedLimit: 2})
+	// Limit to 2 via config: newest IDs (cus_3, cus_2) must be checkpointed first.
+	h.svc.Config.UsageRollup.CheckpointUncheckpointedLimit = 2
+	result, err := h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
 	require.NoError(t, err)
 	require.Equal(t, 2, result.Customers)
 	require.Equal(t, 2, result.Outcomes["updated"])
@@ -546,32 +547,13 @@ func TestUsageCheckpointUncheckpointedNewestFirstAndLimit(t *testing.T) {
 	require.ElementsMatch(t, []string{"cus_3", "cus_2"}, wmIDs, "newest eligible customers are checkpointed first")
 
 	// Next run picks up the remaining cus_1.
-	result, err = h.svc.UpdateCustomerCheckpointsWithOptions(ctx, checkpointHour(8), UsageCheckpointOptions{UncheckpointedLimit: 2})
+	result, err = h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(8))
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Customers)
 	require.Equal(t, 1, result.Outcomes["updated"])
 	wms, err = h.checkpoints.ListMeterUsageCheckpointWatermarks(ctx, []string{"cus_1"})
 	require.NoError(t, err)
 	require.Len(t, wms, 1)
-}
-
-func TestUsageCheckpointManualExternalCustomerIDs(t *testing.T) {
-	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
-	ctx := usageRollupCtx()
-	h.ingest(t, "cust_1", "e1", checkpointHour(6), 4)
-	h.ingest(t, "cust_2", "e2", checkpointHour(6), 7)
-
-	result, err := h.svc.UpdateCustomerCheckpointsWithOptions(ctx, checkpointHour(7), UsageCheckpointOptions{
-		ExternalCustomerIDs: []string{"cust_2", "cust_2", ""},
-	})
-	require.NoError(t, err)
-	require.Equal(t, 1, result.Customers)
-	require.Equal(t, 1, result.Outcomes["updated"])
-	require.Equal(t, map[string]string{"m_sum": "7", "m_count": "1", "m_max": "7"}, h.totals(t, "cus_2", checkpointHour(7)))
-
-	wms, err := h.checkpoints.ListMeterUsageCheckpointWatermarks(ctx, []string{"cus_1"})
-	require.NoError(t, err)
-	require.Empty(t, wms, "manual run skips active customers not in ExternalCustomerIDs")
 }
 
 func TestUsageCheckpointSeparatesActiveAndIdleBatchesAndPaces(t *testing.T) {

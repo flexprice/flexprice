@@ -39,10 +39,7 @@ func (a *UsageCheckpointActivities) CheckpointEnvironmentUsageActivity(ctx conte
 	ctx = context.WithValue(ctx, types.CtxTenantID, input.TenantID)
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, input.EnvironmentID)
 	cutoff := a.config.UsageRollup.Cutoff(input.ScheduledTime)
-	result, err := a.checkpointService.UpdateCustomerCheckpointsWithOptions(ctx, cutoff, service.UsageCheckpointOptions{
-		ExternalCustomerIDs: input.ExternalCustomerIDs,
-		UncheckpointedLimit: input.UncheckpointedLimit,
-	})
+	result, err := a.checkpointService.UpdateCustomerCheckpoints(ctx, cutoff)
 	if err != nil {
 		a.logger.Error(ctx, "usage checkpoint: environment failed", "error", err,
 			"tenant_id", input.TenantID, "environment_id", input.EnvironmentID)

@@ -174,14 +174,6 @@ func (s *meterUsageService) SaveUsageCheckpointsForSubscription(
 	return nil
 }
 
-// UsageCheckpointOptions customizes a single checkpoint run (e.g. a manual Temporal backfill).
-type UsageCheckpointOptions struct {
-	// ExternalCustomerIDs, when non-empty, checkpoints only these customers and skips activity/backlog discovery.
-	ExternalCustomerIDs []string
-	// UncheckpointedLimit overrides the configured cap on uncheckpointed eligible customers for this run.
-	UncheckpointedLimit int
-}
-
 // UsageCheckpointService adds finalized ClickHouse usage to daily meter totals for customers
 // whose usage is in the Redis hourly totals.
 type UsageCheckpointService interface {
@@ -192,10 +184,6 @@ type UsageCheckpointService interface {
 	// cutoff, and of up to the configured cap of eligible customers never checkpointed, in the tenant and
 	// environment in ctx, up to cutoff.
 	UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error)
-
-	// UpdateCustomerCheckpointsWithOptions runs UpdateCustomerCheckpoints with optional manual targeting
-	// or backlog-limit overrides.
-	UpdateCustomerCheckpointsWithOptions(ctx context.Context, cutoff time.Time, opts UsageCheckpointOptions) (*UsageCheckpointResult, error)
 }
 
 // UsageCheckpointEnvironment names one tenant environment to checkpoint.
@@ -280,63 +268,42 @@ func (s *usageCheckpointService) ActiveEnvironments(ctx context.Context) ([]Usag
 }
 
 func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error) {
-	return s.UpdateCustomerCheckpointsWithOptions(ctx, cutoff, UsageCheckpointOptions{})
-}
+	// Only the hour this run finalizes: a customer missed by a failed run is caught up the next time
+	// they are active, from their watermark.
+	activity, err := s.MeterUsageRepo.GetUsageActivitySince(ctx, &events.UsageActivityParams{
+		TenantID:        types.GetTenantID(ctx),
+		EnvironmentID:   types.GetEnvironmentID(ctx),
+		TimestampAfter:  cutoff.Add(-time.Hour),
+		TimestampBefore: cutoff,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// An eligible customer with no usage since usage rollup started is never active, so it would never get a
+	// watermark and every read of it would go to ClickHouse from its period start.
+	uncheckpointed, err := s.uncheckpointedCustomers(ctx, s.uncheckpointedLimit())
+	if err != nil {
+		return nil, err
+	}
 
-func (s *usageCheckpointService) UpdateCustomerCheckpointsWithOptions(
-	ctx context.Context,
-	cutoff time.Time,
-	opts UsageCheckpointOptions,
-) (*UsageCheckpointResult, error) {
-	var batches [][]string
-	if len(opts.ExternalCustomerIDs) > 0 {
-		targeted := lo.Uniq(lo.Filter(opts.ExternalCustomerIDs, func(id string, _ int) bool { return id != "" }))
-		batches = lo.Chunk(targeted, checkpointBatchSize)
-	} else {
-		// Only the hour this run finalizes: a customer missed by a failed run is caught up the next time
-		// they are active, from their watermark.
-		activity, err := s.MeterUsageRepo.GetUsageActivitySince(ctx, &events.UsageActivityParams{
-			TenantID:        types.GetTenantID(ctx),
-			EnvironmentID:   types.GetEnvironmentID(ctx),
-			TimestampAfter:  cutoff.Add(-time.Hour),
-			TimestampBefore: cutoff,
-		})
-		if err != nil {
-			return nil, err
-		}
-		limit := opts.UncheckpointedLimit
-		if limit <= 0 {
-			limit = s.uncheckpointedLimit()
-		}
-		// An eligible customer with no usage since usage rollup started is never active, so it would never get a
-		// watermark and every read of it would go to ClickHouse from its period start.
-		uncheckpointed, err := s.uncheckpointedCustomers(ctx, limit)
-		if err != nil {
-			return nil, err
-		}
-
-		activeIDs := lo.Uniq(activity.ExternalCustomerIDs)
-		seen := make(map[string]bool, len(activeIDs))
-		for _, id := range activeIDs {
+	activeIDs := lo.Uniq(activity.ExternalCustomerIDs)
+	seen := make(map[string]bool, len(activeIDs))
+	for _, id := range activeIDs {
+		seen[id] = true
+	}
+	idleIDs := make([]string, 0, len(uncheckpointed))
+	for _, id := range uncheckpointed {
+		if !seen[id] {
 			seen[id] = true
+			idleIDs = append(idleIDs, id)
 		}
-		idleIDs := make([]string, 0, len(uncheckpointed))
-		for _, id := range uncheckpointed {
-			if !seen[id] {
-				seen[id] = true
-				idleIDs = append(idleIDs, id)
-			}
-		}
-
-		// Keep active (1-hour) batches separate from uncheckpointed (multi-day first-checkpoint) batches
-		// so a multi-day first scan never widens an active batch or mixes distant signup dates.
-		batches = append(lo.Chunk(activeIDs, checkpointBatchSize), lo.Chunk(idleIDs, checkpointBatchSize)...)
 	}
 
-	totalCustomers := 0
-	for _, batch := range batches {
-		totalCustomers += len(batch)
-	}
+	// Keep active (1-hour) batches separate from uncheckpointed (multi-day first-checkpoint) batches
+	// so a multi-day first scan never widens an active batch or mixes distant signup dates.
+	batches := append(lo.Chunk(activeIDs, checkpointBatchSize), lo.Chunk(idleIDs, checkpointBatchSize)...)
+
+	totalCustomers := len(activeIDs) + len(idleIDs)
 	result := &UsageCheckpointResult{Customers: totalCustomers, Outcomes: make(map[string]int)}
 	if len(batches) == 0 {
 		return result, nil
