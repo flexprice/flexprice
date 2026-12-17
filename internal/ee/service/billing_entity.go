@@ -345,7 +345,7 @@ func (s *billingEntityService) ScopeToConnection(ctx context.Context, connection
 			WithReportableDetails(map[string]any{"connection_id": connectionID}).
 			Mark(ierr.ErrNotFound)
 	}
-	return connection.WithOwner(ctx, conn), nil
+	return connection.WithNamed(ctx, conn), nil
 }
 
 func (s *billingEntityService) ScopeToPayment(ctx context.Context, p *payment.Payment) (context.Context, error) {

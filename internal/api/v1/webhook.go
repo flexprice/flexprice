@@ -146,6 +146,21 @@ func (h *WebhookHandler) rejectWebhookContext(c *gin.Context, err error) {
 	c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Failed to process webhook"})
 }
 
+// rejectAmbiguousConnection answers 409 when the URL names no connection and several of the provider's
+// connections could take the webhook, and reports whether it did.
+func (h *WebhookHandler) rejectAmbiguousConnection(c *gin.Context, err error) bool {
+	if !ierr.IsInvalidOperation(err) {
+		return false
+	}
+	h.logger.Info(c.Request.Context(), "webhook rejected: several connections match and the URL names none",
+		"tenant_id", c.Param("tenant_id"),
+		"environment_id", c.Param("environment_id"))
+	c.AbortWithStatusJSON(http.StatusConflict, gin.H{
+		"error": "Several connections match this webhook; add ?connection=<connection id> to the webhook URL",
+	})
+	return true
+}
+
 // GetDashboardURL handles the GET /webhooks/dashboard endpoint
 func (h *WebhookHandler) GetDashboardURL(c *gin.Context) {
 	if !h.config.Webhook.Svix.Enabled {
@@ -265,6 +280,9 @@ func (h *WebhookHandler) HandleStripeWebhook(c *gin.Context) {
 
 	// Get Stripe client and configuration
 	_, stripeConfig, err := stripeIntegration.Client.GetStripeClient(ctx)
+	if h.rejectAmbiguousConnection(c, err) {
+		return
+	}
 	if err != nil {
 		h.logger.Error(c.Request.Context(), "failed to get Stripe client and configuration",
 			"error", err,
@@ -1333,6 +1351,10 @@ func (h *WebhookHandler) HandlePaddleWebhook(c *gin.Context) {
 	}
 
 	paddleIntegration, err := h.integrationFactory.GetPaddleIntegration(ctx)
+	if h.rejectAmbiguousConnection(c, err) {
+		handled = true
+		return
+	}
 	if err != nil {
 		if ierr.IsNotFound(err) {
 			h.logger.Info(ctx, "Paddle connection not configured, ignoring webhook",
@@ -1428,6 +1450,9 @@ func (h *WebhookHandler) HandleWhopWebhook(c *gin.Context) {
 
 	// Get connection to check if webhook secret is configured
 	conn, err := whopIntegration.Client.GetConnection(ctx)
+	if h.rejectAmbiguousConnection(c, err) {
+		return
+	}
 	if err != nil {
 		h.logger.Error(ctx, "failed to get Whop connection", "error", err)
 		return
