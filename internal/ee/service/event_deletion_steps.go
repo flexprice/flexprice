@@ -415,18 +415,6 @@ func (s *eventDeletionService) submitWhenClear(
 	}
 }
 
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
-}
-
 func (s *eventDeletionService) NoteFailure(ctx context.Context, requestID string, step types.EventDeletionStep, code string) error {
 	progress := &events.DeletionProgress{
 		Step:      &step,

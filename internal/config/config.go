@@ -1166,6 +1166,8 @@ type UsageRollupConfig struct {
 	CutoffGrace time.Duration `mapstructure:"cutoff_grace" default:"10m"`
 	// HourlyUsageTTL is how long an hour's usage lives in Redis after its last write.
 	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
+	// CheckpointBatchDelay pauses between consecutive checkpoint batches to smooth ClickHouse load.
+	CheckpointBatchDelay time.Duration `mapstructure:"checkpoint_batch_delay" default:"2s"`
 }
 
 // UsageBenchmarkConfig samples wallet balance reads of usage rollup tenants onto Kafka; a consumer computes each
@@ -1184,6 +1186,7 @@ const (
 	DefaultUsageRollupLateWindow     = 3 * time.Hour
 	DefaultUsageRollupCutoffGrace    = 10 * time.Minute
 	DefaultUsageRollupHourlyUsageTTL = 6 * time.Hour
+	DefaultUsageRollupBatchDelay     = 2 * time.Second
 )
 
 func durationOrDefault(d, fallback time.Duration) time.Duration {
@@ -1203,6 +1206,13 @@ func (c UsageRollupConfig) GetCutoffGrace() time.Duration {
 
 func (c UsageRollupConfig) GetHourlyUsageTTL() time.Duration {
 	return durationOrDefault(c.HourlyUsageTTL, DefaultUsageRollupHourlyUsageTTL)
+}
+
+func (c UsageRollupConfig) GetCheckpointBatchDelay() time.Duration {
+	if c.CheckpointBatchDelay <= 0 {
+		return DefaultUsageRollupBatchDelay
+	}
+	return c.CheckpointBatchDelay
 }
 
 // Cutoff is the start of the oldest hour still kept in Redis. Usage stamped before it

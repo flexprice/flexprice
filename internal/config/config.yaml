@@ -594,6 +594,7 @@ usage_rollup:
   late_window: "3h" # usage newer than this stays in Redis; older is finalized by the checkpoint job
   cutoff_grace: "10m" # lets ClickHouse catch up before the checkpoint job reads an hour
   hourly_usage_ttl: "6h" # must exceed late_window + cutoff_grace + 1h
+  checkpoint_batch_delay: "2s" # pause between 500-customer checkpoint batches to smooth ClickHouse load
 
 # Usage-driven alert pipeline: meter-usage post-insert schedules a debounced
 # per-customer Temporal workflow (spend + entitlement grants + wallet alerts).
