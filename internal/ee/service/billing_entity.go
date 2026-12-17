@@ -348,6 +348,32 @@ func (s *billingEntityService) ScopeToConnection(ctx context.Context, connection
 	return connection.WithNamed(ctx, conn), nil
 }
 
+func (s *billingEntityService) ScopeToOnlyConnection(ctx context.Context, provider types.SecretProvider) (context.Context, error) {
+	published, err := s.ConnectionRepo.ListAllPublished(ctx)
+	if err != nil {
+		return ctx, err
+	}
+
+	var only *connection.Connection
+	for _, c := range connection.InScope(ctx, published) {
+		if c.ProviderType != provider {
+			continue
+		}
+		if only != nil {
+			return ctx, ierr.NewError("several connections match the provider").
+				WithHintf("More than one published %s connection exists here; name the connection to use", provider).
+				WithReportableDetails(map[string]any{"provider_type": provider}).
+				Mark(ierr.ErrInvalidOperation)
+		}
+		only = c
+	}
+
+	if only == nil {
+		return ctx, nil
+	}
+	return connection.WithNamed(ctx, only), nil
+}
+
 func (s *billingEntityService) ScopeToPayment(ctx context.Context, p *payment.Payment) (context.Context, error) {
 	connectionID := lo.FromPtr(p.ConnectionID)
 	if connectionID == "" {

@@ -47,9 +47,8 @@ func WithNamed(ctx context.Context, c *Connection) context.Context {
 	return types.SetConnectionID(WithOwner(ctx, c), c.ID)
 }
 
-// ForProvider picks the provider's connection from the published connections for ctx. When ctx names
-// a connection of the provider, only that one is returned. Otherwise the one in scope is returned, and
-// several in scope are rejected rather than resolved to an arbitrary one. Storage keeps the first match.
+// ForProvider picks the provider's connection from the published connections for ctx: the connection
+// ctx names when it is the provider's, else the first one in scope.
 func ForProvider(ctx context.Context, published []*Connection, provider types.SecretProvider) (*Connection, error) {
 	var candidates []*Connection
 	for _, c := range InScope(ctx, published) {
@@ -62,12 +61,6 @@ func ForProvider(ctx context.Context, published []*Connection, provider types.Se
 		return namedCandidate(candidates, namedID, provider)
 	}
 
-	if len(candidates) > 1 && !IsStorageProvider(provider) {
-		return nil, ierr.NewError("several connections match the provider").
-			WithHintf("More than one published %s connection exists here; archive the duplicates or name the connection to use", provider).
-			WithReportableDetails(map[string]any{"provider_type": provider, "connection_count": len(candidates)}).
-			Mark(ierr.ErrInvalidOperation)
-	}
 	if len(candidates) == 0 {
 		return nil, providerNotFound(provider)
 	}

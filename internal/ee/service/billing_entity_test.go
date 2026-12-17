@@ -276,6 +276,54 @@ func (s *BillingEntityServiceSuite) TestScopeToPayment() {
 	s.Equal("be_eu", types.GetBillingEntityID(scoped))
 }
 
+func (s *BillingEntityServiceSuite) TestScopeToOnlyConnection() {
+	env := types.GetEnvironmentID(s.GetContext())
+
+	tests := []struct {
+		name        string
+		ownerByID   map[string]string // "" is unowned
+		entityInCtx string
+		wantPinned  string
+		wantErr     error
+	}{
+		{name: "none_leaves_ctx_unpinned"},
+		{name: "one_is_pinned", ownerByID: map[string]string{"conn_a": ""}, wantPinned: "conn_a"},
+		{name: "several_are_ambiguous", ownerByID: map[string]string{"conn_a": "", "conn_b": ""}, wantErr: ierr.ErrInvalidOperation},
+		{name: "other_entitys_connection_is_ignored", ownerByID: map[string]string{"conn_a": "be_default", "conn_b": "be_eu"}, entityInCtx: "be_default", wantPinned: "conn_a"},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			s.ClearStores()
+			ctx := s.GetContext()
+			for id, owner := range tc.ownerByID {
+				conn := &connection.Connection{
+					ID:            id,
+					Name:          id,
+					ProviderType:  types.SecretProviderStripe,
+					EnvironmentID: env,
+					BaseModel:     types.GetDefaultBaseModel(ctx),
+				}
+				if owner != "" {
+					conn.BillingEntityID = &owner
+				}
+				s.Require().NoError(s.GetStores().ConnectionRepo.Create(ctx, conn))
+			}
+			if tc.entityInCtx != "" {
+				ctx = types.SetBillingEntityID(ctx, tc.entityInCtx)
+			}
+
+			scoped, err := s.service.ScopeToOnlyConnection(ctx, types.SecretProviderStripe)
+			if tc.wantErr != nil {
+				s.True(errors.Is(err, tc.wantErr), "got %v", err)
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(tc.wantPinned, types.GetConnectionID(scoped))
+		})
+	}
+}
+
 func (s *BillingEntityServiceSuite) TestSaveBrandingKeyMergesSettings() {
 	logo, icon := lo.ToPtr("t/logo.png"), lo.ToPtr("t/icon.png")
 	grace := &types.SubscriptionConfigOverride{GracePeriodDays: lo.ToPtr(3)}

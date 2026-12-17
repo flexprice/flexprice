@@ -99,8 +99,6 @@ func TestForProvider(t *testing.T) {
 	ownedStripeA := conn("conn_stripe_owned_a", types.SecretProviderStripe, "be_a")
 	ownedStripeB := conn("conn_stripe_owned_b", types.SecretProviderStripe, "be_b")
 	hubspot := conn("conn_hubspot", types.SecretProviderHubSpot, "")
-	s3A := conn("conn_s3_a", types.SecretProviderS3, "")
-	s3B := conn("conn_s3_b", types.SecretProviderS3, "")
 
 	named := func(c *Connection) context.Context {
 		return WithNamed(context.Background(), c)
@@ -115,12 +113,11 @@ func TestForProvider(t *testing.T) {
 		wantErr  func(error) bool
 	}{
 		{name: "single_connection_in_scope", ctx: context.Background(), conns: []*Connection{hubspot, stripeA}, provider: types.SecretProviderStripe, want: "conn_stripe_a"},
-		{name: "several_unnamed_are_ambiguous", ctx: context.Background(), conns: []*Connection{stripeA, stripeB}, provider: types.SecretProviderStripe, wantErr: ierr.IsInvalidOperation},
+		{name: "unnamed_keeps_first_in_scope", ctx: context.Background(), conns: []*Connection{stripeA, stripeB}, provider: types.SecretProviderStripe, want: "conn_stripe_a"},
 		{name: "named_wins_over_first", ctx: named(stripeB), conns: []*Connection{stripeA, stripeB}, provider: types.SecretProviderStripe, want: "conn_stripe_b"},
 		{name: "named_owned_wins_across_entities", ctx: named(ownedStripeB), conns: []*Connection{ownedStripeA, ownedStripeB}, provider: types.SecretProviderStripe, want: "conn_stripe_owned_b"},
 		{name: "named_no_longer_published", ctx: named(stripeB), conns: []*Connection{stripeA}, provider: types.SecretProviderStripe, wantErr: ierr.IsNotFound},
 		{name: "named_another_provider_keeps_scope", ctx: named(stripeA), conns: []*Connection{stripeA, hubspot}, provider: types.SecretProviderHubSpot, want: "conn_hubspot"},
-		{name: "storage_keeps_first", ctx: context.Background(), conns: []*Connection{s3A, s3B}, provider: types.SecretProviderS3, want: "conn_s3_a"},
 		{name: "none_for_provider", ctx: context.Background(), conns: []*Connection{hubspot}, provider: types.SecretProviderStripe, wantErr: ierr.IsNotFound},
 	}
 
