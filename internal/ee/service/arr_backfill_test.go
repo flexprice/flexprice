@@ -148,8 +148,27 @@ func (s *ARRBackfillSuite) seedExec(status types.WorkflowExecutionStatus, scope 
 	})
 }
 
+func (s *ARRBackfillSuite) enableARR(ctx context.Context) {
+	orig := arrTemporalService
+	arrTemporalService = func() temporalservice.TemporalService { return nil }
+	defer func() { arrTemporalService = orig }()
+	_, err := s.settingsService.UpdateSettingByKey(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
+		Value: map[string]interface{}{"enabled": true},
+	})
+	s.Require().NoError(err)
+}
+
+func (s *ARRBackfillSuite) TestStartBackfill_DisabledRejected() {
+	ctx := s.testCtx()
+	_, started, err := s.arrService.StartBackfill(ctx, false)
+	s.Require().False(started)
+	s.Require().True(ierr.IsValidation(err))
+	s.Require().Empty(s.temporalSvc.calls)
+}
+
 func (s *ARRBackfillSuite) TestStartBackfill_IdempotentAndVersionBump() {
 	ctx := s.testCtx()
+	s.enableARR(ctx)
 	envID := types.GetEnvironmentID(ctx)
 
 	// Fresh env starts v1 with REJECT_DUPLICATE.
@@ -188,6 +207,7 @@ func (s *ARRBackfillSuite) TestStartBackfill_IdempotentAndVersionBump() {
 
 func (s *ARRBackfillSuite) TestStartBackfill_AlreadyStartedIsNoOp() {
 	ctx := s.testCtx()
+	s.enableARR(ctx)
 	s.temporalSvc.startErr = serviceerror.NewWorkflowExecutionAlreadyStarted("already running", "", "run_1")
 
 	_, started, err := s.arrService.StartBackfill(ctx, false)
@@ -197,6 +217,7 @@ func (s *ARRBackfillSuite) TestStartBackfill_AlreadyStartedIsNoOp() {
 
 func (s *ARRBackfillSuite) TestForceBackfill_RerunsCompletedRefusesRunning() {
 	ctx := s.testCtx()
+	s.enableARR(ctx)
 	s.seedExec(types.WorkflowExecutionStatusCompleted, "environment", 1)
 
 	_, started, err := s.arrService.StartBackfill(ctx, true)

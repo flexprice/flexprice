@@ -313,6 +313,7 @@ func main() {
 			adminsvc.NewSettingsService,
 			adminsvc.NewDLQService,
 			adminsvc.NewRevenueRecognitionService,
+			adminsvc.NewARRService,
 			service.NewMeterService,
 			service.NewEventService,
 			service.NewEventDeletionWindowService,
@@ -609,6 +610,7 @@ func provideAdminHandlers(
 	settings adminsvc.SettingsService,
 	dlq adminsvc.DLQService,
 	revenueRecognition adminsvc.RevenueRecognitionService,
+	arr adminsvc.ARRService,
 ) adminapi.Handlers {
 	return adminapi.Handlers{
 		Health:             adminv1.NewHealthHandler(),
@@ -619,6 +621,7 @@ func provideAdminHandlers(
 		Settings:           adminv1.NewSettingsHandler(settings),
 		DLQ:                adminv1.NewDLQHandler(dlq),
 		RevenueRecognition: adminv1.NewRevenueRecognitionHandler(revenueRecognition),
+		ARR:                adminv1.NewARRHandler(arr),
 	}
 }
 
