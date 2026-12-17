@@ -962,6 +962,18 @@ func (s *InvoiceVoidRecalculateSuite) TestRecalculateInvoice_AutoVoidsNonVoidedI
 				return s.buildFinalizedInvoice("inv_fin_autovoid", decimal.Zero, decimal.Zero, types.PaymentStatusPending)
 			},
 		},
+		{
+			name: "zero total marked succeeded at finalize",
+			build: func() *invoice.Invoice {
+				inv := s.buildFinalizedInvoice("inv_zero_autovoid", decimal.Zero, decimal.Zero, types.PaymentStatusSucceeded)
+				inv.Subtotal = decimal.Zero
+				inv.Total = decimal.Zero
+				inv.AmountDue = decimal.Zero
+				inv.AmountRemaining = decimal.Zero
+				s.Require().NoError(s.invoiceRepo.Update(s.GetContext(), inv))
+				return inv
+			},
+		},
 	}
 
 	for _, tt := range tests {
