@@ -292,12 +292,20 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 
 	tests := []struct {
 		name        string
+		disabled    bool
 		rows        []*workflowexecution.WorkflowExecution
 		windowEnd   time.Time
 		startErr    error
 		wantStarted bool
 		wantStart   *time.Time
 	}{
+		{
+			name:        "skips when ARR feature flag is disabled",
+			disabled:    true,
+			rows:        []*workflowexecution.WorkflowExecution{makeExec(types.WorkflowExecutionStatusCompleted, types.ARRComputeScopeEnvironment, t1, nil)},
+			windowEnd:   t2,
+			wantStarted: false,
+		},
 		{
 			name:        "skips when no completed backfill exists",
 			rows:        []*workflowexecution.WorkflowExecution{makeExec(types.WorkflowExecutionStatusRunning, types.ARRComputeScopeEnvironment, t0, nil)},
@@ -343,6 +351,7 @@ func (s *ARRBackfillSuite) TestStartReplay() {
 
 	for _, tc := range tests {
 		s.Run(tc.name, func() {
+			s.GetConfig().FeatureConfigs = config.FeatureConfigs{types.FeatureFlagARR: {Enabled: !tc.disabled}}
 			s.execRepo.rows = tc.rows
 			s.temporalSvc.calls = nil
 			s.temporalSvc.startErr = tc.startErr
