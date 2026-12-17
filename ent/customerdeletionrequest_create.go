@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/customerdeletionrequest"
@@ -19,6 +21,7 @@ type CustomerDeletionRequestCreate struct {
 	config
 	mutation *CustomerDeletionRequestMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -375,6 +378,7 @@ func (_c *CustomerDeletionRequestCreate) createSpec() (*CustomerDeletionRequest,
 		_node = &CustomerDeletionRequest{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(customerdeletionrequest.Table, sqlgraph.NewFieldSpec(customerdeletionrequest.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -458,11 +462,643 @@ func (_c *CustomerDeletionRequestCreate) createSpec() (*CustomerDeletionRequest,
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CustomerDeletionRequest.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CustomerDeletionRequestUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CustomerDeletionRequestCreate) OnConflict(opts ...sql.ConflictOption) *CustomerDeletionRequestUpsertOne {
+	_c.conflict = opts
+	return &CustomerDeletionRequestUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CustomerDeletionRequest.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CustomerDeletionRequestCreate) OnConflictColumns(columns ...string) *CustomerDeletionRequestUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CustomerDeletionRequestUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// CustomerDeletionRequestUpsertOne is the builder for "upsert"-ing
+	//  one CustomerDeletionRequest node.
+	CustomerDeletionRequestUpsertOne struct {
+		create *CustomerDeletionRequestCreate
+	}
+
+	// CustomerDeletionRequestUpsert is the "OnConflict" setter.
+	CustomerDeletionRequestUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *CustomerDeletionRequestUpsert) SetStatus(v string) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateStatus() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerDeletionRequestUpsert) SetUpdatedAt(v time.Time) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateUpdatedAt() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerDeletionRequestUpsert) SetUpdatedBy(v string) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateUpdatedBy() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerDeletionRequestUpsert) ClearUpdatedBy() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldUpdatedBy)
+	return u
+}
+
+// SetExternalID sets the "external_id" field.
+func (u *CustomerDeletionRequestUpsert) SetExternalID(v string) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldExternalID, v)
+	return u
+}
+
+// UpdateExternalID sets the "external_id" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateExternalID() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldExternalID)
+	return u
+}
+
+// ClearExternalID clears the value of the "external_id" field.
+func (u *CustomerDeletionRequestUpsert) ClearExternalID() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldExternalID)
+	return u
+}
+
+// SetSubjectRef sets the "subject_ref" field.
+func (u *CustomerDeletionRequestUpsert) SetSubjectRef(v string) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldSubjectRef, v)
+	return u
+}
+
+// UpdateSubjectRef sets the "subject_ref" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateSubjectRef() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldSubjectRef)
+	return u
+}
+
+// ClearSubjectRef clears the value of the "subject_ref" field.
+func (u *CustomerDeletionRequestUpsert) ClearSubjectRef() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldSubjectRef)
+	return u
+}
+
+// SetState sets the "state" field.
+func (u *CustomerDeletionRequestUpsert) SetState(v types.CustomerDeletionState) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldState, v)
+	return u
+}
+
+// UpdateState sets the "state" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateState() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldState)
+	return u
+}
+
+// SetRequestedAt sets the "requested_at" field.
+func (u *CustomerDeletionRequestUpsert) SetRequestedAt(v time.Time) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldRequestedAt, v)
+	return u
+}
+
+// UpdateRequestedAt sets the "requested_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateRequestedAt() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldRequestedAt)
+	return u
+}
+
+// SetSuppressedAt sets the "suppressed_at" field.
+func (u *CustomerDeletionRequestUpsert) SetSuppressedAt(v time.Time) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldSuppressedAt, v)
+	return u
+}
+
+// UpdateSuppressedAt sets the "suppressed_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateSuppressedAt() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldSuppressedAt)
+	return u
+}
+
+// ClearSuppressedAt clears the value of the "suppressed_at" field.
+func (u *CustomerDeletionRequestUpsert) ClearSuppressedAt() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldSuppressedAt)
+	return u
+}
+
+// SetRedactedAt sets the "redacted_at" field.
+func (u *CustomerDeletionRequestUpsert) SetRedactedAt(v time.Time) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldRedactedAt, v)
+	return u
+}
+
+// UpdateRedactedAt sets the "redacted_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateRedactedAt() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldRedactedAt)
+	return u
+}
+
+// ClearRedactedAt clears the value of the "redacted_at" field.
+func (u *CustomerDeletionRequestUpsert) ClearRedactedAt() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldRedactedAt)
+	return u
+}
+
+// SetCooldownUntil sets the "cooldown_until" field.
+func (u *CustomerDeletionRequestUpsert) SetCooldownUntil(v time.Time) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldCooldownUntil, v)
+	return u
+}
+
+// UpdateCooldownUntil sets the "cooldown_until" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateCooldownUntil() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldCooldownUntil)
+	return u
+}
+
+// ClearCooldownUntil clears the value of the "cooldown_until" field.
+func (u *CustomerDeletionRequestUpsert) ClearCooldownUntil() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldCooldownUntil)
+	return u
+}
+
+// SetIrreversibleStartedAt sets the "irreversible_started_at" field.
+func (u *CustomerDeletionRequestUpsert) SetIrreversibleStartedAt(v time.Time) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldIrreversibleStartedAt, v)
+	return u
+}
+
+// UpdateIrreversibleStartedAt sets the "irreversible_started_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateIrreversibleStartedAt() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldIrreversibleStartedAt)
+	return u
+}
+
+// ClearIrreversibleStartedAt clears the value of the "irreversible_started_at" field.
+func (u *CustomerDeletionRequestUpsert) ClearIrreversibleStartedAt() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldIrreversibleStartedAt)
+	return u
+}
+
+// SetRequestedVia sets the "requested_via" field.
+func (u *CustomerDeletionRequestUpsert) SetRequestedVia(v types.CustomerDeletionRequestedVia) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldRequestedVia, v)
+	return u
+}
+
+// UpdateRequestedVia sets the "requested_via" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateRequestedVia() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldRequestedVia)
+	return u
+}
+
+// SetRetentionPolicy sets the "retention_policy" field.
+func (u *CustomerDeletionRequestUpsert) SetRetentionPolicy(v map[string]interface{}) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldRetentionPolicy, v)
+	return u
+}
+
+// UpdateRetentionPolicy sets the "retention_policy" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateRetentionPolicy() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldRetentionPolicy)
+	return u
+}
+
+// ClearRetentionPolicy clears the value of the "retention_policy" field.
+func (u *CustomerDeletionRequestUpsert) ClearRetentionPolicy() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldRetentionPolicy)
+	return u
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CustomerDeletionRequestUpsert) SetFailureReason(v string) *CustomerDeletionRequestUpsert {
+	u.Set(customerdeletionrequest.FieldFailureReason, v)
+	return u
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsert) UpdateFailureReason() *CustomerDeletionRequestUpsert {
+	u.SetExcluded(customerdeletionrequest.FieldFailureReason)
+	return u
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CustomerDeletionRequestUpsert) ClearFailureReason() *CustomerDeletionRequestUpsert {
+	u.SetNull(customerdeletionrequest.FieldFailureReason)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.CustomerDeletionRequest.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(customerdeletionrequest.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CustomerDeletionRequestUpsertOne) UpdateNewValues() *CustomerDeletionRequestUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(customerdeletionrequest.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(customerdeletionrequest.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(customerdeletionrequest.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(customerdeletionrequest.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(customerdeletionrequest.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(customerdeletionrequest.FieldCustomerID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CustomerDeletionRequest.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *CustomerDeletionRequestUpsertOne) Ignore() *CustomerDeletionRequestUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CustomerDeletionRequestUpsertOne) DoNothing() *CustomerDeletionRequestUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CustomerDeletionRequestCreate.OnConflict
+// documentation for more info.
+func (u *CustomerDeletionRequestUpsertOne) Update(set func(*CustomerDeletionRequestUpsert)) *CustomerDeletionRequestUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CustomerDeletionRequestUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CustomerDeletionRequestUpsertOne) SetStatus(v string) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateStatus() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerDeletionRequestUpsertOne) SetUpdatedAt(v time.Time) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateUpdatedAt() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerDeletionRequestUpsertOne) SetUpdatedBy(v string) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateUpdatedBy() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearUpdatedBy() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetExternalID sets the "external_id" field.
+func (u *CustomerDeletionRequestUpsertOne) SetExternalID(v string) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetExternalID(v)
+	})
+}
+
+// UpdateExternalID sets the "external_id" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateExternalID() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateExternalID()
+	})
+}
+
+// ClearExternalID clears the value of the "external_id" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearExternalID() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearExternalID()
+	})
+}
+
+// SetSubjectRef sets the "subject_ref" field.
+func (u *CustomerDeletionRequestUpsertOne) SetSubjectRef(v string) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetSubjectRef(v)
+	})
+}
+
+// UpdateSubjectRef sets the "subject_ref" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateSubjectRef() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateSubjectRef()
+	})
+}
+
+// ClearSubjectRef clears the value of the "subject_ref" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearSubjectRef() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearSubjectRef()
+	})
+}
+
+// SetState sets the "state" field.
+func (u *CustomerDeletionRequestUpsertOne) SetState(v types.CustomerDeletionState) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetState(v)
+	})
+}
+
+// UpdateState sets the "state" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateState() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateState()
+	})
+}
+
+// SetRequestedAt sets the "requested_at" field.
+func (u *CustomerDeletionRequestUpsertOne) SetRequestedAt(v time.Time) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetRequestedAt(v)
+	})
+}
+
+// UpdateRequestedAt sets the "requested_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateRequestedAt() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateRequestedAt()
+	})
+}
+
+// SetSuppressedAt sets the "suppressed_at" field.
+func (u *CustomerDeletionRequestUpsertOne) SetSuppressedAt(v time.Time) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetSuppressedAt(v)
+	})
+}
+
+// UpdateSuppressedAt sets the "suppressed_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateSuppressedAt() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateSuppressedAt()
+	})
+}
+
+// ClearSuppressedAt clears the value of the "suppressed_at" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearSuppressedAt() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearSuppressedAt()
+	})
+}
+
+// SetRedactedAt sets the "redacted_at" field.
+func (u *CustomerDeletionRequestUpsertOne) SetRedactedAt(v time.Time) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetRedactedAt(v)
+	})
+}
+
+// UpdateRedactedAt sets the "redacted_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateRedactedAt() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateRedactedAt()
+	})
+}
+
+// ClearRedactedAt clears the value of the "redacted_at" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearRedactedAt() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearRedactedAt()
+	})
+}
+
+// SetCooldownUntil sets the "cooldown_until" field.
+func (u *CustomerDeletionRequestUpsertOne) SetCooldownUntil(v time.Time) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetCooldownUntil(v)
+	})
+}
+
+// UpdateCooldownUntil sets the "cooldown_until" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateCooldownUntil() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateCooldownUntil()
+	})
+}
+
+// ClearCooldownUntil clears the value of the "cooldown_until" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearCooldownUntil() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearCooldownUntil()
+	})
+}
+
+// SetIrreversibleStartedAt sets the "irreversible_started_at" field.
+func (u *CustomerDeletionRequestUpsertOne) SetIrreversibleStartedAt(v time.Time) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetIrreversibleStartedAt(v)
+	})
+}
+
+// UpdateIrreversibleStartedAt sets the "irreversible_started_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateIrreversibleStartedAt() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateIrreversibleStartedAt()
+	})
+}
+
+// ClearIrreversibleStartedAt clears the value of the "irreversible_started_at" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearIrreversibleStartedAt() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearIrreversibleStartedAt()
+	})
+}
+
+// SetRequestedVia sets the "requested_via" field.
+func (u *CustomerDeletionRequestUpsertOne) SetRequestedVia(v types.CustomerDeletionRequestedVia) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetRequestedVia(v)
+	})
+}
+
+// UpdateRequestedVia sets the "requested_via" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateRequestedVia() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateRequestedVia()
+	})
+}
+
+// SetRetentionPolicy sets the "retention_policy" field.
+func (u *CustomerDeletionRequestUpsertOne) SetRetentionPolicy(v map[string]interface{}) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetRetentionPolicy(v)
+	})
+}
+
+// UpdateRetentionPolicy sets the "retention_policy" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateRetentionPolicy() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateRetentionPolicy()
+	})
+}
+
+// ClearRetentionPolicy clears the value of the "retention_policy" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearRetentionPolicy() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearRetentionPolicy()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CustomerDeletionRequestUpsertOne) SetFailureReason(v string) *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertOne) UpdateFailureReason() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CustomerDeletionRequestUpsertOne) ClearFailureReason() *CustomerDeletionRequestUpsertOne {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// Exec executes the query.
+func (u *CustomerDeletionRequestUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CustomerDeletionRequestCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CustomerDeletionRequestUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *CustomerDeletionRequestUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: CustomerDeletionRequestUpsertOne.ID is not supported by MySQL driver. Use CustomerDeletionRequestUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *CustomerDeletionRequestUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // CustomerDeletionRequestCreateBulk is the builder for creating many CustomerDeletionRequest entities in bulk.
 type CustomerDeletionRequestCreateBulk struct {
 	config
 	err      error
 	builders []*CustomerDeletionRequestCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the CustomerDeletionRequest entities in the database.
@@ -492,6 +1128,7 @@ func (_c *CustomerDeletionRequestCreateBulk) Save(ctx context.Context) ([]*Custo
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -538,6 +1175,394 @@ func (_c *CustomerDeletionRequestCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *CustomerDeletionRequestCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.CustomerDeletionRequest.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.CustomerDeletionRequestUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *CustomerDeletionRequestCreateBulk) OnConflict(opts ...sql.ConflictOption) *CustomerDeletionRequestUpsertBulk {
+	_c.conflict = opts
+	return &CustomerDeletionRequestUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.CustomerDeletionRequest.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *CustomerDeletionRequestCreateBulk) OnConflictColumns(columns ...string) *CustomerDeletionRequestUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &CustomerDeletionRequestUpsertBulk{
+		create: _c,
+	}
+}
+
+// CustomerDeletionRequestUpsertBulk is the builder for "upsert"-ing
+// a bulk of CustomerDeletionRequest nodes.
+type CustomerDeletionRequestUpsertBulk struct {
+	create *CustomerDeletionRequestCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.CustomerDeletionRequest.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(customerdeletionrequest.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *CustomerDeletionRequestUpsertBulk) UpdateNewValues() *CustomerDeletionRequestUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(customerdeletionrequest.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(customerdeletionrequest.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(customerdeletionrequest.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(customerdeletionrequest.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(customerdeletionrequest.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(customerdeletionrequest.FieldCustomerID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.CustomerDeletionRequest.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *CustomerDeletionRequestUpsertBulk) Ignore() *CustomerDeletionRequestUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *CustomerDeletionRequestUpsertBulk) DoNothing() *CustomerDeletionRequestUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the CustomerDeletionRequestCreateBulk.OnConflict
+// documentation for more info.
+func (u *CustomerDeletionRequestUpsertBulk) Update(set func(*CustomerDeletionRequestUpsert)) *CustomerDeletionRequestUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&CustomerDeletionRequestUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetStatus(v string) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateStatus() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetUpdatedAt(v time.Time) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateUpdatedAt() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetUpdatedBy(v string) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateUpdatedBy() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearUpdatedBy() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetExternalID sets the "external_id" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetExternalID(v string) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetExternalID(v)
+	})
+}
+
+// UpdateExternalID sets the "external_id" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateExternalID() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateExternalID()
+	})
+}
+
+// ClearExternalID clears the value of the "external_id" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearExternalID() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearExternalID()
+	})
+}
+
+// SetSubjectRef sets the "subject_ref" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetSubjectRef(v string) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetSubjectRef(v)
+	})
+}
+
+// UpdateSubjectRef sets the "subject_ref" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateSubjectRef() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateSubjectRef()
+	})
+}
+
+// ClearSubjectRef clears the value of the "subject_ref" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearSubjectRef() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearSubjectRef()
+	})
+}
+
+// SetState sets the "state" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetState(v types.CustomerDeletionState) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetState(v)
+	})
+}
+
+// UpdateState sets the "state" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateState() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateState()
+	})
+}
+
+// SetRequestedAt sets the "requested_at" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetRequestedAt(v time.Time) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetRequestedAt(v)
+	})
+}
+
+// UpdateRequestedAt sets the "requested_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateRequestedAt() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateRequestedAt()
+	})
+}
+
+// SetSuppressedAt sets the "suppressed_at" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetSuppressedAt(v time.Time) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetSuppressedAt(v)
+	})
+}
+
+// UpdateSuppressedAt sets the "suppressed_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateSuppressedAt() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateSuppressedAt()
+	})
+}
+
+// ClearSuppressedAt clears the value of the "suppressed_at" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearSuppressedAt() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearSuppressedAt()
+	})
+}
+
+// SetRedactedAt sets the "redacted_at" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetRedactedAt(v time.Time) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetRedactedAt(v)
+	})
+}
+
+// UpdateRedactedAt sets the "redacted_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateRedactedAt() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateRedactedAt()
+	})
+}
+
+// ClearRedactedAt clears the value of the "redacted_at" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearRedactedAt() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearRedactedAt()
+	})
+}
+
+// SetCooldownUntil sets the "cooldown_until" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetCooldownUntil(v time.Time) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetCooldownUntil(v)
+	})
+}
+
+// UpdateCooldownUntil sets the "cooldown_until" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateCooldownUntil() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateCooldownUntil()
+	})
+}
+
+// ClearCooldownUntil clears the value of the "cooldown_until" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearCooldownUntil() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearCooldownUntil()
+	})
+}
+
+// SetIrreversibleStartedAt sets the "irreversible_started_at" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetIrreversibleStartedAt(v time.Time) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetIrreversibleStartedAt(v)
+	})
+}
+
+// UpdateIrreversibleStartedAt sets the "irreversible_started_at" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateIrreversibleStartedAt() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateIrreversibleStartedAt()
+	})
+}
+
+// ClearIrreversibleStartedAt clears the value of the "irreversible_started_at" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearIrreversibleStartedAt() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearIrreversibleStartedAt()
+	})
+}
+
+// SetRequestedVia sets the "requested_via" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetRequestedVia(v types.CustomerDeletionRequestedVia) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetRequestedVia(v)
+	})
+}
+
+// UpdateRequestedVia sets the "requested_via" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateRequestedVia() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateRequestedVia()
+	})
+}
+
+// SetRetentionPolicy sets the "retention_policy" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetRetentionPolicy(v map[string]interface{}) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetRetentionPolicy(v)
+	})
+}
+
+// UpdateRetentionPolicy sets the "retention_policy" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateRetentionPolicy() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateRetentionPolicy()
+	})
+}
+
+// ClearRetentionPolicy clears the value of the "retention_policy" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearRetentionPolicy() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearRetentionPolicy()
+	})
+}
+
+// SetFailureReason sets the "failure_reason" field.
+func (u *CustomerDeletionRequestUpsertBulk) SetFailureReason(v string) *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.SetFailureReason(v)
+	})
+}
+
+// UpdateFailureReason sets the "failure_reason" field to the value that was provided on create.
+func (u *CustomerDeletionRequestUpsertBulk) UpdateFailureReason() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.UpdateFailureReason()
+	})
+}
+
+// ClearFailureReason clears the value of the "failure_reason" field.
+func (u *CustomerDeletionRequestUpsertBulk) ClearFailureReason() *CustomerDeletionRequestUpsertBulk {
+	return u.Update(func(s *CustomerDeletionRequestUpsert) {
+		s.ClearFailureReason()
+	})
+}
+
+// Exec executes the query.
+func (u *CustomerDeletionRequestUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the CustomerDeletionRequestCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for CustomerDeletionRequestCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *CustomerDeletionRequestUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

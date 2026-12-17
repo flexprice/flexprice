@@ -152,6 +152,7 @@ func RegisterWorkflowsAndActivities(
 		meterUsageService,
 		params.EventRepo,
 		params.SubscriptionLineItemRepo,
+		params.CommitmentRepo,
 		params.RevenueFactRepo,
 		service.NewAnalyticsService(params),
 	)
@@ -560,6 +561,7 @@ func buildWorkerConfig(
 			contractExtractionActivities.MatchContractCustomer,
 			contractExtractionActivities.MarkCustomerMatchUnavailable,
 			bankStatementClassificationActivities.ClassifyBankStatement,
+			bankStatementClassificationActivities.MarkBankStatementSuggestionFailed,
 			invoiceActs.PublishInvoiceSyncWebhookActivity,
 			stripeCustomerSyncActivities.SyncCustomerToStripe,
 			razorpayCustomerSyncActivities.SyncCustomerToRazorpay,

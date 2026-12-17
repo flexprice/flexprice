@@ -18,6 +18,7 @@ post-install/post-upgrade hook Job. Touches no backend objects.
 | `tokenAudience` | `""` | gcp only, `<project>.svc.id.goog` |
 | `serviceAccount.create`, `.name`, `.annotations` | `true`, `""`, `{}` | IRSA or Workload Identity binding |
 | `prune` | `false` | delete bucket objects missing from the build; keeps old chunks for open tabs by default |
+| `gzip` | `true` | gzip text assets at rest, served with `Content-Encoding: gzip`; `index.html`, `meta.json`, `build-info.json` stay plain |
 | `asHook` | `true` | `false` renders a plain Job |
 | `maxOldSpaceMb` | `6144` | keep below the memory limit |
 | `resources`, `syncResources`, `nodeSelector`, `tolerations` | | passthrough |

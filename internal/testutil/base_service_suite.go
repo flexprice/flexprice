@@ -65,6 +65,8 @@ import (
 	"github.com/flexprice/flexprice/internal/pdf"
 	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/publisher"
+	arrfactRepo "github.com/flexprice/flexprice/internal/repository/arrfact"
+	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/security"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
@@ -129,6 +131,8 @@ type Stores struct {
 	UsageRecordRepo              usagerecord.Repository
 	AnalyticsViewRepo            domainAnalytics.Repository
 	RevenueFactRepo              revenuefact.Repository
+	ARRFactRepo                  arrfactRepo.Repository
+	ProductRepo                  productRepo.Repository
 	SelfBillingClickHouseRepo    domainsb.ClickHouseRepository
 	SelfBillingPostgresRepo      domainsb.PostgresRepository
 	CommitmentRepo               commitment.Repository
@@ -314,6 +318,8 @@ func (s *BaseServiceTestSuite) setupStores() {
 		UsageRecordRepo:              NewInMemoryUsageRecordStore(),
 		AnalyticsViewRepo:            NewInMemoryAnalyticsViewStore(),
 		RevenueFactRepo:              NewInMemoryRevenueFactStore(),
+		ARRFactRepo:                  NewInMemoryARRFactStore(),
+		ProductRepo:                  NewInMemoryProductStore(),
 		SelfBillingClickHouseRepo:    selfBillingStore,
 		SelfBillingPostgresRepo:      selfBillingStore,
 		CommitmentRepo:               NewInMemoryCommitmentStore(),
@@ -391,6 +397,8 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.UsageRecordRepo.(*InMemoryUsageRecordStore).Clear()
 	s.stores.AnalyticsViewRepo.(*InMemoryAnalyticsViewStore).Clear()
 	s.stores.RevenueFactRepo.(*InMemoryRevenueFactStore).Clear()
+	s.stores.ARRFactRepo.(*InMemoryARRFactStore).Clear()
+	s.stores.ProductRepo.(*InMemoryProductStore).Clear()
 	s.stores.SelfBillingClickHouseRepo.(*InMemorySelfBillingStore).Clear()
 	s.stores.CommitmentRepo.(*InMemoryCommitmentStore).Clear()
 	s.stores.BillingTermRepo.(*InMemoryBillingTermStore).Clear()

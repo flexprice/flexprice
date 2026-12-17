@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/paymentmethod"
@@ -19,6 +21,7 @@ type PaymentMethodCreate struct {
 	config
 	mutation *PaymentMethodMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -329,6 +332,7 @@ func (_c *PaymentMethodCreate) createSpec() (*PaymentMethod, *sqlgraph.CreateSpe
 		_node = &PaymentMethod{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(paymentmethod.Table, sqlgraph.NewFieldSpec(paymentmethod.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -392,11 +396,422 @@ func (_c *PaymentMethodCreate) createSpec() (*PaymentMethod, *sqlgraph.CreateSpe
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.PaymentMethod.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PaymentMethodUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PaymentMethodCreate) OnConflict(opts ...sql.ConflictOption) *PaymentMethodUpsertOne {
+	_c.conflict = opts
+	return &PaymentMethodUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.PaymentMethod.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PaymentMethodCreate) OnConflictColumns(columns ...string) *PaymentMethodUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PaymentMethodUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// PaymentMethodUpsertOne is the builder for "upsert"-ing
+	//  one PaymentMethod node.
+	PaymentMethodUpsertOne struct {
+		create *PaymentMethodCreate
+	}
+
+	// PaymentMethodUpsert is the "OnConflict" setter.
+	PaymentMethodUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *PaymentMethodUpsert) SetStatus(v string) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdateStatus() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PaymentMethodUpsert) SetUpdatedAt(v time.Time) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdateUpdatedAt() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PaymentMethodUpsert) SetUpdatedBy(v string) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdateUpdatedBy() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PaymentMethodUpsert) ClearUpdatedBy() *PaymentMethodUpsert {
+	u.SetNull(paymentmethod.FieldUpdatedBy)
+	return u
+}
+
+// SetType sets the "type" field.
+func (u *PaymentMethodUpsert) SetType(v types.PaymentMethodType) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldType, v)
+	return u
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdateType() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldType)
+	return u
+}
+
+// SetGateway sets the "gateway" field.
+func (u *PaymentMethodUpsert) SetGateway(v types.PaymentGatewayType) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldGateway, v)
+	return u
+}
+
+// UpdateGateway sets the "gateway" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdateGateway() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldGateway)
+	return u
+}
+
+// SetGatewayMethodID sets the "gateway_method_id" field.
+func (u *PaymentMethodUpsert) SetGatewayMethodID(v string) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldGatewayMethodID, v)
+	return u
+}
+
+// UpdateGatewayMethodID sets the "gateway_method_id" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdateGatewayMethodID() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldGatewayMethodID)
+	return u
+}
+
+// SetPaymentMethodStatus sets the "payment_method_status" field.
+func (u *PaymentMethodUpsert) SetPaymentMethodStatus(v types.PaymentMethodStatus) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldPaymentMethodStatus, v)
+	return u
+}
+
+// UpdatePaymentMethodStatus sets the "payment_method_status" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdatePaymentMethodStatus() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldPaymentMethodStatus)
+	return u
+}
+
+// SetIsDefault sets the "is_default" field.
+func (u *PaymentMethodUpsert) SetIsDefault(v bool) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldIsDefault, v)
+	return u
+}
+
+// UpdateIsDefault sets the "is_default" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdateIsDefault() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldIsDefault)
+	return u
+}
+
+// SetMethodDetails sets the "method_details" field.
+func (u *PaymentMethodUpsert) SetMethodDetails(v map[string]interface{}) *PaymentMethodUpsert {
+	u.Set(paymentmethod.FieldMethodDetails, v)
+	return u
+}
+
+// UpdateMethodDetails sets the "method_details" field to the value that was provided on create.
+func (u *PaymentMethodUpsert) UpdateMethodDetails() *PaymentMethodUpsert {
+	u.SetExcluded(paymentmethod.FieldMethodDetails)
+	return u
+}
+
+// ClearMethodDetails clears the value of the "method_details" field.
+func (u *PaymentMethodUpsert) ClearMethodDetails() *PaymentMethodUpsert {
+	u.SetNull(paymentmethod.FieldMethodDetails)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.PaymentMethod.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(paymentmethod.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PaymentMethodUpsertOne) UpdateNewValues() *PaymentMethodUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(paymentmethod.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(paymentmethod.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(paymentmethod.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(paymentmethod.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(paymentmethod.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(paymentmethod.FieldCustomerID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.PaymentMethod.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *PaymentMethodUpsertOne) Ignore() *PaymentMethodUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PaymentMethodUpsertOne) DoNothing() *PaymentMethodUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PaymentMethodCreate.OnConflict
+// documentation for more info.
+func (u *PaymentMethodUpsertOne) Update(set func(*PaymentMethodUpsert)) *PaymentMethodUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PaymentMethodUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PaymentMethodUpsertOne) SetStatus(v string) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdateStatus() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PaymentMethodUpsertOne) SetUpdatedAt(v time.Time) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdateUpdatedAt() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PaymentMethodUpsertOne) SetUpdatedBy(v string) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdateUpdatedBy() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PaymentMethodUpsertOne) ClearUpdatedBy() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetType sets the "type" field.
+func (u *PaymentMethodUpsertOne) SetType(v types.PaymentMethodType) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetType(v)
+	})
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdateType() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateType()
+	})
+}
+
+// SetGateway sets the "gateway" field.
+func (u *PaymentMethodUpsertOne) SetGateway(v types.PaymentGatewayType) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetGateway(v)
+	})
+}
+
+// UpdateGateway sets the "gateway" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdateGateway() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateGateway()
+	})
+}
+
+// SetGatewayMethodID sets the "gateway_method_id" field.
+func (u *PaymentMethodUpsertOne) SetGatewayMethodID(v string) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetGatewayMethodID(v)
+	})
+}
+
+// UpdateGatewayMethodID sets the "gateway_method_id" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdateGatewayMethodID() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateGatewayMethodID()
+	})
+}
+
+// SetPaymentMethodStatus sets the "payment_method_status" field.
+func (u *PaymentMethodUpsertOne) SetPaymentMethodStatus(v types.PaymentMethodStatus) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetPaymentMethodStatus(v)
+	})
+}
+
+// UpdatePaymentMethodStatus sets the "payment_method_status" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdatePaymentMethodStatus() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdatePaymentMethodStatus()
+	})
+}
+
+// SetIsDefault sets the "is_default" field.
+func (u *PaymentMethodUpsertOne) SetIsDefault(v bool) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetIsDefault(v)
+	})
+}
+
+// UpdateIsDefault sets the "is_default" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdateIsDefault() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateIsDefault()
+	})
+}
+
+// SetMethodDetails sets the "method_details" field.
+func (u *PaymentMethodUpsertOne) SetMethodDetails(v map[string]interface{}) *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetMethodDetails(v)
+	})
+}
+
+// UpdateMethodDetails sets the "method_details" field to the value that was provided on create.
+func (u *PaymentMethodUpsertOne) UpdateMethodDetails() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateMethodDetails()
+	})
+}
+
+// ClearMethodDetails clears the value of the "method_details" field.
+func (u *PaymentMethodUpsertOne) ClearMethodDetails() *PaymentMethodUpsertOne {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.ClearMethodDetails()
+	})
+}
+
+// Exec executes the query.
+func (u *PaymentMethodUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PaymentMethodCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PaymentMethodUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *PaymentMethodUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: PaymentMethodUpsertOne.ID is not supported by MySQL driver. Use PaymentMethodUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *PaymentMethodUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // PaymentMethodCreateBulk is the builder for creating many PaymentMethod entities in bulk.
 type PaymentMethodCreateBulk struct {
 	config
 	err      error
 	builders []*PaymentMethodCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the PaymentMethod entities in the database.
@@ -426,6 +841,7 @@ func (_c *PaymentMethodCreateBulk) Save(ctx context.Context) ([]*PaymentMethod, 
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -472,6 +888,275 @@ func (_c *PaymentMethodCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *PaymentMethodCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.PaymentMethod.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PaymentMethodUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PaymentMethodCreateBulk) OnConflict(opts ...sql.ConflictOption) *PaymentMethodUpsertBulk {
+	_c.conflict = opts
+	return &PaymentMethodUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.PaymentMethod.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PaymentMethodCreateBulk) OnConflictColumns(columns ...string) *PaymentMethodUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PaymentMethodUpsertBulk{
+		create: _c,
+	}
+}
+
+// PaymentMethodUpsertBulk is the builder for "upsert"-ing
+// a bulk of PaymentMethod nodes.
+type PaymentMethodUpsertBulk struct {
+	create *PaymentMethodCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.PaymentMethod.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(paymentmethod.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PaymentMethodUpsertBulk) UpdateNewValues() *PaymentMethodUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(paymentmethod.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(paymentmethod.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(paymentmethod.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(paymentmethod.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(paymentmethod.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(paymentmethod.FieldCustomerID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.PaymentMethod.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *PaymentMethodUpsertBulk) Ignore() *PaymentMethodUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PaymentMethodUpsertBulk) DoNothing() *PaymentMethodUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PaymentMethodCreateBulk.OnConflict
+// documentation for more info.
+func (u *PaymentMethodUpsertBulk) Update(set func(*PaymentMethodUpsert)) *PaymentMethodUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PaymentMethodUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PaymentMethodUpsertBulk) SetStatus(v string) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdateStatus() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PaymentMethodUpsertBulk) SetUpdatedAt(v time.Time) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdateUpdatedAt() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PaymentMethodUpsertBulk) SetUpdatedBy(v string) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdateUpdatedBy() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PaymentMethodUpsertBulk) ClearUpdatedBy() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetType sets the "type" field.
+func (u *PaymentMethodUpsertBulk) SetType(v types.PaymentMethodType) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetType(v)
+	})
+}
+
+// UpdateType sets the "type" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdateType() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateType()
+	})
+}
+
+// SetGateway sets the "gateway" field.
+func (u *PaymentMethodUpsertBulk) SetGateway(v types.PaymentGatewayType) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetGateway(v)
+	})
+}
+
+// UpdateGateway sets the "gateway" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdateGateway() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateGateway()
+	})
+}
+
+// SetGatewayMethodID sets the "gateway_method_id" field.
+func (u *PaymentMethodUpsertBulk) SetGatewayMethodID(v string) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetGatewayMethodID(v)
+	})
+}
+
+// UpdateGatewayMethodID sets the "gateway_method_id" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdateGatewayMethodID() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateGatewayMethodID()
+	})
+}
+
+// SetPaymentMethodStatus sets the "payment_method_status" field.
+func (u *PaymentMethodUpsertBulk) SetPaymentMethodStatus(v types.PaymentMethodStatus) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetPaymentMethodStatus(v)
+	})
+}
+
+// UpdatePaymentMethodStatus sets the "payment_method_status" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdatePaymentMethodStatus() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdatePaymentMethodStatus()
+	})
+}
+
+// SetIsDefault sets the "is_default" field.
+func (u *PaymentMethodUpsertBulk) SetIsDefault(v bool) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetIsDefault(v)
+	})
+}
+
+// UpdateIsDefault sets the "is_default" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdateIsDefault() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateIsDefault()
+	})
+}
+
+// SetMethodDetails sets the "method_details" field.
+func (u *PaymentMethodUpsertBulk) SetMethodDetails(v map[string]interface{}) *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.SetMethodDetails(v)
+	})
+}
+
+// UpdateMethodDetails sets the "method_details" field to the value that was provided on create.
+func (u *PaymentMethodUpsertBulk) UpdateMethodDetails() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.UpdateMethodDetails()
+	})
+}
+
+// ClearMethodDetails clears the value of the "method_details" field.
+func (u *PaymentMethodUpsertBulk) ClearMethodDetails() *PaymentMethodUpsertBulk {
+	return u.Update(func(s *PaymentMethodUpsert) {
+		s.ClearMethodDetails()
+	})
+}
+
+// Exec executes the query.
+func (u *PaymentMethodUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the PaymentMethodCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PaymentMethodCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PaymentMethodUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

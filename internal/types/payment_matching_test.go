@@ -13,6 +13,7 @@ func TestBankTransactionEnumsValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{"known classification", MatchClassificationExactMatch.Validate(), false},
+		{"suggestion failed", MatchClassificationSuggestionFailed.Validate(), false},
 		{"no classification yet", MatchClassification("").Validate(), false},
 		{"unknown classification", MatchClassification("MAYBE").Validate(), true},
 		{"uppercase classification", MatchClassification("EXACT_MATCH").Validate(), true},

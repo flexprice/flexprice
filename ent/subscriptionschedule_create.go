@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/subscription"
@@ -20,6 +22,7 @@ type SubscriptionScheduleCreate struct {
 	config
 	mutation *SubscriptionScheduleMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -329,6 +332,7 @@ func (_c *SubscriptionScheduleCreate) createSpec() (*SubscriptionSchedule, *sqlg
 		_node = &SubscriptionSchedule{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(subscriptionschedule.Table, sqlgraph.NewFieldSpec(subscriptionschedule.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -413,11 +417,549 @@ func (_c *SubscriptionScheduleCreate) createSpec() (*SubscriptionSchedule, *sqlg
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.SubscriptionSchedule.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SubscriptionScheduleUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SubscriptionScheduleCreate) OnConflict(opts ...sql.ConflictOption) *SubscriptionScheduleUpsertOne {
+	_c.conflict = opts
+	return &SubscriptionScheduleUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.SubscriptionSchedule.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SubscriptionScheduleCreate) OnConflictColumns(columns ...string) *SubscriptionScheduleUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SubscriptionScheduleUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// SubscriptionScheduleUpsertOne is the builder for "upsert"-ing
+	//  one SubscriptionSchedule node.
+	SubscriptionScheduleUpsertOne struct {
+		create *SubscriptionScheduleCreate
+	}
+
+	// SubscriptionScheduleUpsert is the "OnConflict" setter.
+	SubscriptionScheduleUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionScheduleUpsert) SetStatus(v string) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateStatus() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionScheduleUpsert) SetUpdatedAt(v time.Time) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateUpdatedAt() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionScheduleUpsert) SetUpdatedBy(v string) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateUpdatedBy() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionScheduleUpsert) ClearUpdatedBy() *SubscriptionScheduleUpsert {
+	u.SetNull(subscriptionschedule.FieldUpdatedBy)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionScheduleUpsert) SetMetadata(v map[string]string) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateMetadata() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionScheduleUpsert) ClearMetadata() *SubscriptionScheduleUpsert {
+	u.SetNull(subscriptionschedule.FieldMetadata)
+	return u
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *SubscriptionScheduleUpsert) SetSubscriptionID(v string) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldSubscriptionID, v)
+	return u
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateSubscriptionID() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldSubscriptionID)
+	return u
+}
+
+// SetScheduleType sets the "schedule_type" field.
+func (u *SubscriptionScheduleUpsert) SetScheduleType(v types.SubscriptionScheduleChangeType) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldScheduleType, v)
+	return u
+}
+
+// UpdateScheduleType sets the "schedule_type" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateScheduleType() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldScheduleType)
+	return u
+}
+
+// SetScheduledAt sets the "scheduled_at" field.
+func (u *SubscriptionScheduleUpsert) SetScheduledAt(v time.Time) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldScheduledAt, v)
+	return u
+}
+
+// UpdateScheduledAt sets the "scheduled_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateScheduledAt() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldScheduledAt)
+	return u
+}
+
+// SetConfiguration sets the "configuration" field.
+func (u *SubscriptionScheduleUpsert) SetConfiguration(v map[string]interface{}) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldConfiguration, v)
+	return u
+}
+
+// UpdateConfiguration sets the "configuration" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateConfiguration() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldConfiguration)
+	return u
+}
+
+// SetExecutedAt sets the "executed_at" field.
+func (u *SubscriptionScheduleUpsert) SetExecutedAt(v time.Time) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldExecutedAt, v)
+	return u
+}
+
+// UpdateExecutedAt sets the "executed_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateExecutedAt() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldExecutedAt)
+	return u
+}
+
+// ClearExecutedAt clears the value of the "executed_at" field.
+func (u *SubscriptionScheduleUpsert) ClearExecutedAt() *SubscriptionScheduleUpsert {
+	u.SetNull(subscriptionschedule.FieldExecutedAt)
+	return u
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *SubscriptionScheduleUpsert) SetCancelledAt(v time.Time) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldCancelledAt, v)
+	return u
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateCancelledAt() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldCancelledAt)
+	return u
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *SubscriptionScheduleUpsert) ClearCancelledAt() *SubscriptionScheduleUpsert {
+	u.SetNull(subscriptionschedule.FieldCancelledAt)
+	return u
+}
+
+// SetExecutionResult sets the "execution_result" field.
+func (u *SubscriptionScheduleUpsert) SetExecutionResult(v map[string]interface{}) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldExecutionResult, v)
+	return u
+}
+
+// UpdateExecutionResult sets the "execution_result" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateExecutionResult() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldExecutionResult)
+	return u
+}
+
+// ClearExecutionResult clears the value of the "execution_result" field.
+func (u *SubscriptionScheduleUpsert) ClearExecutionResult() *SubscriptionScheduleUpsert {
+	u.SetNull(subscriptionschedule.FieldExecutionResult)
+	return u
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (u *SubscriptionScheduleUpsert) SetErrorMessage(v string) *SubscriptionScheduleUpsert {
+	u.Set(subscriptionschedule.FieldErrorMessage, v)
+	return u
+}
+
+// UpdateErrorMessage sets the "error_message" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsert) UpdateErrorMessage() *SubscriptionScheduleUpsert {
+	u.SetExcluded(subscriptionschedule.FieldErrorMessage)
+	return u
+}
+
+// ClearErrorMessage clears the value of the "error_message" field.
+func (u *SubscriptionScheduleUpsert) ClearErrorMessage() *SubscriptionScheduleUpsert {
+	u.SetNull(subscriptionschedule.FieldErrorMessage)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionSchedule.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(subscriptionschedule.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SubscriptionScheduleUpsertOne) UpdateNewValues() *SubscriptionScheduleUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(subscriptionschedule.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(subscriptionschedule.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(subscriptionschedule.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(subscriptionschedule.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(subscriptionschedule.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionSchedule.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *SubscriptionScheduleUpsertOne) Ignore() *SubscriptionScheduleUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SubscriptionScheduleUpsertOne) DoNothing() *SubscriptionScheduleUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SubscriptionScheduleCreate.OnConflict
+// documentation for more info.
+func (u *SubscriptionScheduleUpsertOne) Update(set func(*SubscriptionScheduleUpsert)) *SubscriptionScheduleUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SubscriptionScheduleUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionScheduleUpsertOne) SetStatus(v string) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateStatus() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionScheduleUpsertOne) SetUpdatedAt(v time.Time) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateUpdatedAt() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionScheduleUpsertOne) SetUpdatedBy(v string) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateUpdatedBy() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionScheduleUpsertOne) ClearUpdatedBy() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionScheduleUpsertOne) SetMetadata(v map[string]string) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateMetadata() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionScheduleUpsertOne) ClearMetadata() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *SubscriptionScheduleUpsertOne) SetSubscriptionID(v string) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateSubscriptionID() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// SetScheduleType sets the "schedule_type" field.
+func (u *SubscriptionScheduleUpsertOne) SetScheduleType(v types.SubscriptionScheduleChangeType) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetScheduleType(v)
+	})
+}
+
+// UpdateScheduleType sets the "schedule_type" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateScheduleType() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateScheduleType()
+	})
+}
+
+// SetScheduledAt sets the "scheduled_at" field.
+func (u *SubscriptionScheduleUpsertOne) SetScheduledAt(v time.Time) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetScheduledAt(v)
+	})
+}
+
+// UpdateScheduledAt sets the "scheduled_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateScheduledAt() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateScheduledAt()
+	})
+}
+
+// SetConfiguration sets the "configuration" field.
+func (u *SubscriptionScheduleUpsertOne) SetConfiguration(v map[string]interface{}) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetConfiguration(v)
+	})
+}
+
+// UpdateConfiguration sets the "configuration" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateConfiguration() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateConfiguration()
+	})
+}
+
+// SetExecutedAt sets the "executed_at" field.
+func (u *SubscriptionScheduleUpsertOne) SetExecutedAt(v time.Time) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetExecutedAt(v)
+	})
+}
+
+// UpdateExecutedAt sets the "executed_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateExecutedAt() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateExecutedAt()
+	})
+}
+
+// ClearExecutedAt clears the value of the "executed_at" field.
+func (u *SubscriptionScheduleUpsertOne) ClearExecutedAt() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearExecutedAt()
+	})
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *SubscriptionScheduleUpsertOne) SetCancelledAt(v time.Time) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetCancelledAt(v)
+	})
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateCancelledAt() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateCancelledAt()
+	})
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *SubscriptionScheduleUpsertOne) ClearCancelledAt() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearCancelledAt()
+	})
+}
+
+// SetExecutionResult sets the "execution_result" field.
+func (u *SubscriptionScheduleUpsertOne) SetExecutionResult(v map[string]interface{}) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetExecutionResult(v)
+	})
+}
+
+// UpdateExecutionResult sets the "execution_result" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateExecutionResult() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateExecutionResult()
+	})
+}
+
+// ClearExecutionResult clears the value of the "execution_result" field.
+func (u *SubscriptionScheduleUpsertOne) ClearExecutionResult() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearExecutionResult()
+	})
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (u *SubscriptionScheduleUpsertOne) SetErrorMessage(v string) *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetErrorMessage(v)
+	})
+}
+
+// UpdateErrorMessage sets the "error_message" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertOne) UpdateErrorMessage() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateErrorMessage()
+	})
+}
+
+// ClearErrorMessage clears the value of the "error_message" field.
+func (u *SubscriptionScheduleUpsertOne) ClearErrorMessage() *SubscriptionScheduleUpsertOne {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearErrorMessage()
+	})
+}
+
+// Exec executes the query.
+func (u *SubscriptionScheduleUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SubscriptionScheduleCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SubscriptionScheduleUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *SubscriptionScheduleUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: SubscriptionScheduleUpsertOne.ID is not supported by MySQL driver. Use SubscriptionScheduleUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *SubscriptionScheduleUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // SubscriptionScheduleCreateBulk is the builder for creating many SubscriptionSchedule entities in bulk.
 type SubscriptionScheduleCreateBulk struct {
 	config
 	err      error
 	builders []*SubscriptionScheduleCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the SubscriptionSchedule entities in the database.
@@ -447,6 +989,7 @@ func (_c *SubscriptionScheduleCreateBulk) Save(ctx context.Context) ([]*Subscrip
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -493,6 +1036,342 @@ func (_c *SubscriptionScheduleCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *SubscriptionScheduleCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.SubscriptionSchedule.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.SubscriptionScheduleUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *SubscriptionScheduleCreateBulk) OnConflict(opts ...sql.ConflictOption) *SubscriptionScheduleUpsertBulk {
+	_c.conflict = opts
+	return &SubscriptionScheduleUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.SubscriptionSchedule.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *SubscriptionScheduleCreateBulk) OnConflictColumns(columns ...string) *SubscriptionScheduleUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &SubscriptionScheduleUpsertBulk{
+		create: _c,
+	}
+}
+
+// SubscriptionScheduleUpsertBulk is the builder for "upsert"-ing
+// a bulk of SubscriptionSchedule nodes.
+type SubscriptionScheduleUpsertBulk struct {
+	create *SubscriptionScheduleCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.SubscriptionSchedule.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(subscriptionschedule.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *SubscriptionScheduleUpsertBulk) UpdateNewValues() *SubscriptionScheduleUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(subscriptionschedule.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(subscriptionschedule.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(subscriptionschedule.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(subscriptionschedule.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(subscriptionschedule.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.SubscriptionSchedule.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *SubscriptionScheduleUpsertBulk) Ignore() *SubscriptionScheduleUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *SubscriptionScheduleUpsertBulk) DoNothing() *SubscriptionScheduleUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the SubscriptionScheduleCreateBulk.OnConflict
+// documentation for more info.
+func (u *SubscriptionScheduleUpsertBulk) Update(set func(*SubscriptionScheduleUpsert)) *SubscriptionScheduleUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&SubscriptionScheduleUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *SubscriptionScheduleUpsertBulk) SetStatus(v string) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateStatus() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *SubscriptionScheduleUpsertBulk) SetUpdatedAt(v time.Time) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateUpdatedAt() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *SubscriptionScheduleUpsertBulk) SetUpdatedBy(v string) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateUpdatedBy() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *SubscriptionScheduleUpsertBulk) ClearUpdatedBy() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *SubscriptionScheduleUpsertBulk) SetMetadata(v map[string]string) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateMetadata() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *SubscriptionScheduleUpsertBulk) ClearMetadata() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSubscriptionID sets the "subscription_id" field.
+func (u *SubscriptionScheduleUpsertBulk) SetSubscriptionID(v string) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetSubscriptionID(v)
+	})
+}
+
+// UpdateSubscriptionID sets the "subscription_id" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateSubscriptionID() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateSubscriptionID()
+	})
+}
+
+// SetScheduleType sets the "schedule_type" field.
+func (u *SubscriptionScheduleUpsertBulk) SetScheduleType(v types.SubscriptionScheduleChangeType) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetScheduleType(v)
+	})
+}
+
+// UpdateScheduleType sets the "schedule_type" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateScheduleType() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateScheduleType()
+	})
+}
+
+// SetScheduledAt sets the "scheduled_at" field.
+func (u *SubscriptionScheduleUpsertBulk) SetScheduledAt(v time.Time) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetScheduledAt(v)
+	})
+}
+
+// UpdateScheduledAt sets the "scheduled_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateScheduledAt() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateScheduledAt()
+	})
+}
+
+// SetConfiguration sets the "configuration" field.
+func (u *SubscriptionScheduleUpsertBulk) SetConfiguration(v map[string]interface{}) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetConfiguration(v)
+	})
+}
+
+// UpdateConfiguration sets the "configuration" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateConfiguration() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateConfiguration()
+	})
+}
+
+// SetExecutedAt sets the "executed_at" field.
+func (u *SubscriptionScheduleUpsertBulk) SetExecutedAt(v time.Time) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetExecutedAt(v)
+	})
+}
+
+// UpdateExecutedAt sets the "executed_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateExecutedAt() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateExecutedAt()
+	})
+}
+
+// ClearExecutedAt clears the value of the "executed_at" field.
+func (u *SubscriptionScheduleUpsertBulk) ClearExecutedAt() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearExecutedAt()
+	})
+}
+
+// SetCancelledAt sets the "cancelled_at" field.
+func (u *SubscriptionScheduleUpsertBulk) SetCancelledAt(v time.Time) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetCancelledAt(v)
+	})
+}
+
+// UpdateCancelledAt sets the "cancelled_at" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateCancelledAt() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateCancelledAt()
+	})
+}
+
+// ClearCancelledAt clears the value of the "cancelled_at" field.
+func (u *SubscriptionScheduleUpsertBulk) ClearCancelledAt() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearCancelledAt()
+	})
+}
+
+// SetExecutionResult sets the "execution_result" field.
+func (u *SubscriptionScheduleUpsertBulk) SetExecutionResult(v map[string]interface{}) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetExecutionResult(v)
+	})
+}
+
+// UpdateExecutionResult sets the "execution_result" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateExecutionResult() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateExecutionResult()
+	})
+}
+
+// ClearExecutionResult clears the value of the "execution_result" field.
+func (u *SubscriptionScheduleUpsertBulk) ClearExecutionResult() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearExecutionResult()
+	})
+}
+
+// SetErrorMessage sets the "error_message" field.
+func (u *SubscriptionScheduleUpsertBulk) SetErrorMessage(v string) *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.SetErrorMessage(v)
+	})
+}
+
+// UpdateErrorMessage sets the "error_message" field to the value that was provided on create.
+func (u *SubscriptionScheduleUpsertBulk) UpdateErrorMessage() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.UpdateErrorMessage()
+	})
+}
+
+// ClearErrorMessage clears the value of the "error_message" field.
+func (u *SubscriptionScheduleUpsertBulk) ClearErrorMessage() *SubscriptionScheduleUpsertBulk {
+	return u.Update(func(s *SubscriptionScheduleUpsert) {
+		s.ClearErrorMessage()
+	})
+}
+
+// Exec executes the query.
+func (u *SubscriptionScheduleUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the SubscriptionScheduleCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for SubscriptionScheduleCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *SubscriptionScheduleUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

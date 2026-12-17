@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/workflowexecution"
@@ -19,6 +21,7 @@ type WorkflowExecutionCreate struct {
 	config
 	mutation *WorkflowExecutionMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -380,6 +383,7 @@ func (_c *WorkflowExecutionCreate) createSpec() (*WorkflowExecution, *sqlgraph.C
 		_node = &WorkflowExecution{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(workflowexecution.Table, sqlgraph.NewFieldSpec(workflowexecution.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -459,11 +463,614 @@ func (_c *WorkflowExecutionCreate) createSpec() (*WorkflowExecution, *sqlgraph.C
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.WorkflowExecution.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.WorkflowExecutionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *WorkflowExecutionCreate) OnConflict(opts ...sql.ConflictOption) *WorkflowExecutionUpsertOne {
+	_c.conflict = opts
+	return &WorkflowExecutionUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.WorkflowExecution.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *WorkflowExecutionCreate) OnConflictColumns(columns ...string) *WorkflowExecutionUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &WorkflowExecutionUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// WorkflowExecutionUpsertOne is the builder for "upsert"-ing
+	//  one WorkflowExecution node.
+	WorkflowExecutionUpsertOne struct {
+		create *WorkflowExecutionCreate
+	}
+
+	// WorkflowExecutionUpsert is the "OnConflict" setter.
+	WorkflowExecutionUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *WorkflowExecutionUpsert) SetStatus(v string) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateStatus() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WorkflowExecutionUpsert) SetUpdatedAt(v time.Time) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateUpdatedAt() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WorkflowExecutionUpsert) SetUpdatedBy(v string) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateUpdatedBy() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WorkflowExecutionUpsert) ClearUpdatedBy() *WorkflowExecutionUpsert {
+	u.SetNull(workflowexecution.FieldUpdatedBy)
+	return u
+}
+
+// SetWorkflowID sets the "workflow_id" field.
+func (u *WorkflowExecutionUpsert) SetWorkflowID(v string) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldWorkflowID, v)
+	return u
+}
+
+// UpdateWorkflowID sets the "workflow_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateWorkflowID() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldWorkflowID)
+	return u
+}
+
+// SetRunID sets the "run_id" field.
+func (u *WorkflowExecutionUpsert) SetRunID(v string) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldRunID, v)
+	return u
+}
+
+// UpdateRunID sets the "run_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateRunID() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldRunID)
+	return u
+}
+
+// SetWorkflowType sets the "workflow_type" field.
+func (u *WorkflowExecutionUpsert) SetWorkflowType(v string) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldWorkflowType, v)
+	return u
+}
+
+// UpdateWorkflowType sets the "workflow_type" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateWorkflowType() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldWorkflowType)
+	return u
+}
+
+// SetTaskQueue sets the "task_queue" field.
+func (u *WorkflowExecutionUpsert) SetTaskQueue(v string) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldTaskQueue, v)
+	return u
+}
+
+// UpdateTaskQueue sets the "task_queue" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateTaskQueue() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldTaskQueue)
+	return u
+}
+
+// SetStartTime sets the "start_time" field.
+func (u *WorkflowExecutionUpsert) SetStartTime(v time.Time) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldStartTime, v)
+	return u
+}
+
+// UpdateStartTime sets the "start_time" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateStartTime() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldStartTime)
+	return u
+}
+
+// SetEndTime sets the "end_time" field.
+func (u *WorkflowExecutionUpsert) SetEndTime(v time.Time) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldEndTime, v)
+	return u
+}
+
+// UpdateEndTime sets the "end_time" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateEndTime() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldEndTime)
+	return u
+}
+
+// ClearEndTime clears the value of the "end_time" field.
+func (u *WorkflowExecutionUpsert) ClearEndTime() *WorkflowExecutionUpsert {
+	u.SetNull(workflowexecution.FieldEndTime)
+	return u
+}
+
+// SetDurationMs sets the "duration_ms" field.
+func (u *WorkflowExecutionUpsert) SetDurationMs(v int64) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldDurationMs, v)
+	return u
+}
+
+// UpdateDurationMs sets the "duration_ms" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateDurationMs() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldDurationMs)
+	return u
+}
+
+// AddDurationMs adds v to the "duration_ms" field.
+func (u *WorkflowExecutionUpsert) AddDurationMs(v int64) *WorkflowExecutionUpsert {
+	u.Add(workflowexecution.FieldDurationMs, v)
+	return u
+}
+
+// ClearDurationMs clears the value of the "duration_ms" field.
+func (u *WorkflowExecutionUpsert) ClearDurationMs() *WorkflowExecutionUpsert {
+	u.SetNull(workflowexecution.FieldDurationMs)
+	return u
+}
+
+// SetWorkflowStatus sets the "workflow_status" field.
+func (u *WorkflowExecutionUpsert) SetWorkflowStatus(v types.WorkflowExecutionStatus) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldWorkflowStatus, v)
+	return u
+}
+
+// UpdateWorkflowStatus sets the "workflow_status" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateWorkflowStatus() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldWorkflowStatus)
+	return u
+}
+
+// SetEntity sets the "entity" field.
+func (u *WorkflowExecutionUpsert) SetEntity(v string) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldEntity, v)
+	return u
+}
+
+// UpdateEntity sets the "entity" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateEntity() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldEntity)
+	return u
+}
+
+// ClearEntity clears the value of the "entity" field.
+func (u *WorkflowExecutionUpsert) ClearEntity() *WorkflowExecutionUpsert {
+	u.SetNull(workflowexecution.FieldEntity)
+	return u
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *WorkflowExecutionUpsert) SetEntityID(v string) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldEntityID, v)
+	return u
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateEntityID() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldEntityID)
+	return u
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *WorkflowExecutionUpsert) ClearEntityID() *WorkflowExecutionUpsert {
+	u.SetNull(workflowexecution.FieldEntityID)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *WorkflowExecutionUpsert) SetMetadata(v map[string]interface{}) *WorkflowExecutionUpsert {
+	u.Set(workflowexecution.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsert) UpdateMetadata() *WorkflowExecutionUpsert {
+	u.SetExcluded(workflowexecution.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *WorkflowExecutionUpsert) ClearMetadata() *WorkflowExecutionUpsert {
+	u.SetNull(workflowexecution.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.WorkflowExecution.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(workflowexecution.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *WorkflowExecutionUpsertOne) UpdateNewValues() *WorkflowExecutionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(workflowexecution.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(workflowexecution.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(workflowexecution.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(workflowexecution.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(workflowexecution.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.WorkflowExecution.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *WorkflowExecutionUpsertOne) Ignore() *WorkflowExecutionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *WorkflowExecutionUpsertOne) DoNothing() *WorkflowExecutionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the WorkflowExecutionCreate.OnConflict
+// documentation for more info.
+func (u *WorkflowExecutionUpsertOne) Update(set func(*WorkflowExecutionUpsert)) *WorkflowExecutionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&WorkflowExecutionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *WorkflowExecutionUpsertOne) SetStatus(v string) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateStatus() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WorkflowExecutionUpsertOne) SetUpdatedAt(v time.Time) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateUpdatedAt() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WorkflowExecutionUpsertOne) SetUpdatedBy(v string) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateUpdatedBy() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WorkflowExecutionUpsertOne) ClearUpdatedBy() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetWorkflowID sets the "workflow_id" field.
+func (u *WorkflowExecutionUpsertOne) SetWorkflowID(v string) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetWorkflowID(v)
+	})
+}
+
+// UpdateWorkflowID sets the "workflow_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateWorkflowID() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateWorkflowID()
+	})
+}
+
+// SetRunID sets the "run_id" field.
+func (u *WorkflowExecutionUpsertOne) SetRunID(v string) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetRunID(v)
+	})
+}
+
+// UpdateRunID sets the "run_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateRunID() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateRunID()
+	})
+}
+
+// SetWorkflowType sets the "workflow_type" field.
+func (u *WorkflowExecutionUpsertOne) SetWorkflowType(v string) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetWorkflowType(v)
+	})
+}
+
+// UpdateWorkflowType sets the "workflow_type" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateWorkflowType() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateWorkflowType()
+	})
+}
+
+// SetTaskQueue sets the "task_queue" field.
+func (u *WorkflowExecutionUpsertOne) SetTaskQueue(v string) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetTaskQueue(v)
+	})
+}
+
+// UpdateTaskQueue sets the "task_queue" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateTaskQueue() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateTaskQueue()
+	})
+}
+
+// SetStartTime sets the "start_time" field.
+func (u *WorkflowExecutionUpsertOne) SetStartTime(v time.Time) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetStartTime(v)
+	})
+}
+
+// UpdateStartTime sets the "start_time" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateStartTime() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateStartTime()
+	})
+}
+
+// SetEndTime sets the "end_time" field.
+func (u *WorkflowExecutionUpsertOne) SetEndTime(v time.Time) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetEndTime(v)
+	})
+}
+
+// UpdateEndTime sets the "end_time" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateEndTime() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateEndTime()
+	})
+}
+
+// ClearEndTime clears the value of the "end_time" field.
+func (u *WorkflowExecutionUpsertOne) ClearEndTime() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearEndTime()
+	})
+}
+
+// SetDurationMs sets the "duration_ms" field.
+func (u *WorkflowExecutionUpsertOne) SetDurationMs(v int64) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetDurationMs(v)
+	})
+}
+
+// AddDurationMs adds v to the "duration_ms" field.
+func (u *WorkflowExecutionUpsertOne) AddDurationMs(v int64) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.AddDurationMs(v)
+	})
+}
+
+// UpdateDurationMs sets the "duration_ms" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateDurationMs() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateDurationMs()
+	})
+}
+
+// ClearDurationMs clears the value of the "duration_ms" field.
+func (u *WorkflowExecutionUpsertOne) ClearDurationMs() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearDurationMs()
+	})
+}
+
+// SetWorkflowStatus sets the "workflow_status" field.
+func (u *WorkflowExecutionUpsertOne) SetWorkflowStatus(v types.WorkflowExecutionStatus) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetWorkflowStatus(v)
+	})
+}
+
+// UpdateWorkflowStatus sets the "workflow_status" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateWorkflowStatus() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateWorkflowStatus()
+	})
+}
+
+// SetEntity sets the "entity" field.
+func (u *WorkflowExecutionUpsertOne) SetEntity(v string) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetEntity(v)
+	})
+}
+
+// UpdateEntity sets the "entity" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateEntity() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateEntity()
+	})
+}
+
+// ClearEntity clears the value of the "entity" field.
+func (u *WorkflowExecutionUpsertOne) ClearEntity() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearEntity()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *WorkflowExecutionUpsertOne) SetEntityID(v string) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateEntityID() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *WorkflowExecutionUpsertOne) ClearEntityID() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearEntityID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *WorkflowExecutionUpsertOne) SetMetadata(v map[string]interface{}) *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertOne) UpdateMetadata() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *WorkflowExecutionUpsertOne) ClearMetadata() *WorkflowExecutionUpsertOne {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *WorkflowExecutionUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for WorkflowExecutionCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *WorkflowExecutionUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *WorkflowExecutionUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: WorkflowExecutionUpsertOne.ID is not supported by MySQL driver. Use WorkflowExecutionUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *WorkflowExecutionUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // WorkflowExecutionCreateBulk is the builder for creating many WorkflowExecution entities in bulk.
 type WorkflowExecutionCreateBulk struct {
 	config
 	err      error
 	builders []*WorkflowExecutionCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the WorkflowExecution entities in the database.
@@ -493,6 +1100,7 @@ func (_c *WorkflowExecutionCreateBulk) Save(ctx context.Context) ([]*WorkflowExe
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -539,6 +1147,377 @@ func (_c *WorkflowExecutionCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *WorkflowExecutionCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.WorkflowExecution.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.WorkflowExecutionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *WorkflowExecutionCreateBulk) OnConflict(opts ...sql.ConflictOption) *WorkflowExecutionUpsertBulk {
+	_c.conflict = opts
+	return &WorkflowExecutionUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.WorkflowExecution.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *WorkflowExecutionCreateBulk) OnConflictColumns(columns ...string) *WorkflowExecutionUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &WorkflowExecutionUpsertBulk{
+		create: _c,
+	}
+}
+
+// WorkflowExecutionUpsertBulk is the builder for "upsert"-ing
+// a bulk of WorkflowExecution nodes.
+type WorkflowExecutionUpsertBulk struct {
+	create *WorkflowExecutionCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.WorkflowExecution.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(workflowexecution.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *WorkflowExecutionUpsertBulk) UpdateNewValues() *WorkflowExecutionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(workflowexecution.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(workflowexecution.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(workflowexecution.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(workflowexecution.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(workflowexecution.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.WorkflowExecution.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *WorkflowExecutionUpsertBulk) Ignore() *WorkflowExecutionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *WorkflowExecutionUpsertBulk) DoNothing() *WorkflowExecutionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the WorkflowExecutionCreateBulk.OnConflict
+// documentation for more info.
+func (u *WorkflowExecutionUpsertBulk) Update(set func(*WorkflowExecutionUpsert)) *WorkflowExecutionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&WorkflowExecutionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *WorkflowExecutionUpsertBulk) SetStatus(v string) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateStatus() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *WorkflowExecutionUpsertBulk) SetUpdatedAt(v time.Time) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateUpdatedAt() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *WorkflowExecutionUpsertBulk) SetUpdatedBy(v string) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateUpdatedBy() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *WorkflowExecutionUpsertBulk) ClearUpdatedBy() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetWorkflowID sets the "workflow_id" field.
+func (u *WorkflowExecutionUpsertBulk) SetWorkflowID(v string) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetWorkflowID(v)
+	})
+}
+
+// UpdateWorkflowID sets the "workflow_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateWorkflowID() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateWorkflowID()
+	})
+}
+
+// SetRunID sets the "run_id" field.
+func (u *WorkflowExecutionUpsertBulk) SetRunID(v string) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetRunID(v)
+	})
+}
+
+// UpdateRunID sets the "run_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateRunID() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateRunID()
+	})
+}
+
+// SetWorkflowType sets the "workflow_type" field.
+func (u *WorkflowExecutionUpsertBulk) SetWorkflowType(v string) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetWorkflowType(v)
+	})
+}
+
+// UpdateWorkflowType sets the "workflow_type" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateWorkflowType() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateWorkflowType()
+	})
+}
+
+// SetTaskQueue sets the "task_queue" field.
+func (u *WorkflowExecutionUpsertBulk) SetTaskQueue(v string) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetTaskQueue(v)
+	})
+}
+
+// UpdateTaskQueue sets the "task_queue" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateTaskQueue() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateTaskQueue()
+	})
+}
+
+// SetStartTime sets the "start_time" field.
+func (u *WorkflowExecutionUpsertBulk) SetStartTime(v time.Time) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetStartTime(v)
+	})
+}
+
+// UpdateStartTime sets the "start_time" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateStartTime() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateStartTime()
+	})
+}
+
+// SetEndTime sets the "end_time" field.
+func (u *WorkflowExecutionUpsertBulk) SetEndTime(v time.Time) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetEndTime(v)
+	})
+}
+
+// UpdateEndTime sets the "end_time" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateEndTime() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateEndTime()
+	})
+}
+
+// ClearEndTime clears the value of the "end_time" field.
+func (u *WorkflowExecutionUpsertBulk) ClearEndTime() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearEndTime()
+	})
+}
+
+// SetDurationMs sets the "duration_ms" field.
+func (u *WorkflowExecutionUpsertBulk) SetDurationMs(v int64) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetDurationMs(v)
+	})
+}
+
+// AddDurationMs adds v to the "duration_ms" field.
+func (u *WorkflowExecutionUpsertBulk) AddDurationMs(v int64) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.AddDurationMs(v)
+	})
+}
+
+// UpdateDurationMs sets the "duration_ms" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateDurationMs() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateDurationMs()
+	})
+}
+
+// ClearDurationMs clears the value of the "duration_ms" field.
+func (u *WorkflowExecutionUpsertBulk) ClearDurationMs() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearDurationMs()
+	})
+}
+
+// SetWorkflowStatus sets the "workflow_status" field.
+func (u *WorkflowExecutionUpsertBulk) SetWorkflowStatus(v types.WorkflowExecutionStatus) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetWorkflowStatus(v)
+	})
+}
+
+// UpdateWorkflowStatus sets the "workflow_status" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateWorkflowStatus() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateWorkflowStatus()
+	})
+}
+
+// SetEntity sets the "entity" field.
+func (u *WorkflowExecutionUpsertBulk) SetEntity(v string) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetEntity(v)
+	})
+}
+
+// UpdateEntity sets the "entity" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateEntity() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateEntity()
+	})
+}
+
+// ClearEntity clears the value of the "entity" field.
+func (u *WorkflowExecutionUpsertBulk) ClearEntity() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearEntity()
+	})
+}
+
+// SetEntityID sets the "entity_id" field.
+func (u *WorkflowExecutionUpsertBulk) SetEntityID(v string) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetEntityID(v)
+	})
+}
+
+// UpdateEntityID sets the "entity_id" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateEntityID() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateEntityID()
+	})
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (u *WorkflowExecutionUpsertBulk) ClearEntityID() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearEntityID()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *WorkflowExecutionUpsertBulk) SetMetadata(v map[string]interface{}) *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *WorkflowExecutionUpsertBulk) UpdateMetadata() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *WorkflowExecutionUpsertBulk) ClearMetadata() *WorkflowExecutionUpsertBulk {
+	return u.Update(func(s *WorkflowExecutionUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *WorkflowExecutionUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the WorkflowExecutionCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for WorkflowExecutionCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *WorkflowExecutionUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/alias"
@@ -19,6 +21,7 @@ type AliasCreate struct {
 	config
 	mutation *AliasMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -290,6 +293,7 @@ func (_c *AliasCreate) createSpec() (*Alias, *sqlgraph.CreateSpec) {
 		_node = &Alias{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(alias.Table, sqlgraph.NewFieldSpec(alias.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -345,11 +349,311 @@ func (_c *AliasCreate) createSpec() (*Alias, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Alias.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AliasUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AliasCreate) OnConflict(opts ...sql.ConflictOption) *AliasUpsertOne {
+	_c.conflict = opts
+	return &AliasUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Alias.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AliasCreate) OnConflictColumns(columns ...string) *AliasUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AliasUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// AliasUpsertOne is the builder for "upsert"-ing
+	//  one Alias node.
+	AliasUpsertOne struct {
+		create *AliasCreate
+	}
+
+	// AliasUpsert is the "OnConflict" setter.
+	AliasUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *AliasUpsert) SetStatus(v string) *AliasUpsert {
+	u.Set(alias.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AliasUpsert) UpdateStatus() *AliasUpsert {
+	u.SetExcluded(alias.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AliasUpsert) SetUpdatedAt(v time.Time) *AliasUpsert {
+	u.Set(alias.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AliasUpsert) UpdateUpdatedAt() *AliasUpsert {
+	u.SetExcluded(alias.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AliasUpsert) SetUpdatedBy(v string) *AliasUpsert {
+	u.Set(alias.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AliasUpsert) UpdateUpdatedBy() *AliasUpsert {
+	u.SetExcluded(alias.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AliasUpsert) ClearUpdatedBy() *AliasUpsert {
+	u.SetNull(alias.FieldUpdatedBy)
+	return u
+}
+
+// SetSourceType sets the "source_type" field.
+func (u *AliasUpsert) SetSourceType(v types.AliasSource) *AliasUpsert {
+	u.Set(alias.FieldSourceType, v)
+	return u
+}
+
+// UpdateSourceType sets the "source_type" field to the value that was provided on create.
+func (u *AliasUpsert) UpdateSourceType() *AliasUpsert {
+	u.SetExcluded(alias.FieldSourceType)
+	return u
+}
+
+// SetSourceID sets the "source_id" field.
+func (u *AliasUpsert) SetSourceID(v string) *AliasUpsert {
+	u.Set(alias.FieldSourceID, v)
+	return u
+}
+
+// UpdateSourceID sets the "source_id" field to the value that was provided on create.
+func (u *AliasUpsert) UpdateSourceID() *AliasUpsert {
+	u.SetExcluded(alias.FieldSourceID)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Alias.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(alias.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AliasUpsertOne) UpdateNewValues() *AliasUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(alias.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(alias.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(alias.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(alias.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(alias.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(alias.FieldEntityID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(alias.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.ValueNormalized(); exists {
+			s.SetIgnore(alias.FieldValueNormalized)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Alias.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *AliasUpsertOne) Ignore() *AliasUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AliasUpsertOne) DoNothing() *AliasUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AliasCreate.OnConflict
+// documentation for more info.
+func (u *AliasUpsertOne) Update(set func(*AliasUpsert)) *AliasUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AliasUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AliasUpsertOne) SetStatus(v string) *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AliasUpsertOne) UpdateStatus() *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AliasUpsertOne) SetUpdatedAt(v time.Time) *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AliasUpsertOne) UpdateUpdatedAt() *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AliasUpsertOne) SetUpdatedBy(v string) *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AliasUpsertOne) UpdateUpdatedBy() *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AliasUpsertOne) ClearUpdatedBy() *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetSourceType sets the "source_type" field.
+func (u *AliasUpsertOne) SetSourceType(v types.AliasSource) *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetSourceType(v)
+	})
+}
+
+// UpdateSourceType sets the "source_type" field to the value that was provided on create.
+func (u *AliasUpsertOne) UpdateSourceType() *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateSourceType()
+	})
+}
+
+// SetSourceID sets the "source_id" field.
+func (u *AliasUpsertOne) SetSourceID(v string) *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetSourceID(v)
+	})
+}
+
+// UpdateSourceID sets the "source_id" field to the value that was provided on create.
+func (u *AliasUpsertOne) UpdateSourceID() *AliasUpsertOne {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateSourceID()
+	})
+}
+
+// Exec executes the query.
+func (u *AliasUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AliasCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AliasUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *AliasUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: AliasUpsertOne.ID is not supported by MySQL driver. Use AliasUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *AliasUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // AliasCreateBulk is the builder for creating many Alias entities in bulk.
 type AliasCreateBulk struct {
 	config
 	err      error
 	builders []*AliasCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Alias entities in the database.
@@ -379,6 +683,7 @@ func (_c *AliasCreateBulk) Save(ctx context.Context) ([]*Alias, error) {
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -425,6 +730,218 @@ func (_c *AliasCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *AliasCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Alias.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.AliasUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *AliasCreateBulk) OnConflict(opts ...sql.ConflictOption) *AliasUpsertBulk {
+	_c.conflict = opts
+	return &AliasUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Alias.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *AliasCreateBulk) OnConflictColumns(columns ...string) *AliasUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &AliasUpsertBulk{
+		create: _c,
+	}
+}
+
+// AliasUpsertBulk is the builder for "upsert"-ing
+// a bulk of Alias nodes.
+type AliasUpsertBulk struct {
+	create *AliasCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Alias.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(alias.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *AliasUpsertBulk) UpdateNewValues() *AliasUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(alias.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(alias.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(alias.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(alias.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(alias.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(alias.FieldEntityID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(alias.FieldEntityType)
+			}
+			if _, exists := b.mutation.ValueNormalized(); exists {
+				s.SetIgnore(alias.FieldValueNormalized)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Alias.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *AliasUpsertBulk) Ignore() *AliasUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *AliasUpsertBulk) DoNothing() *AliasUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the AliasCreateBulk.OnConflict
+// documentation for more info.
+func (u *AliasUpsertBulk) Update(set func(*AliasUpsert)) *AliasUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&AliasUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *AliasUpsertBulk) SetStatus(v string) *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *AliasUpsertBulk) UpdateStatus() *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *AliasUpsertBulk) SetUpdatedAt(v time.Time) *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *AliasUpsertBulk) UpdateUpdatedAt() *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *AliasUpsertBulk) SetUpdatedBy(v string) *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *AliasUpsertBulk) UpdateUpdatedBy() *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *AliasUpsertBulk) ClearUpdatedBy() *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetSourceType sets the "source_type" field.
+func (u *AliasUpsertBulk) SetSourceType(v types.AliasSource) *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetSourceType(v)
+	})
+}
+
+// UpdateSourceType sets the "source_type" field to the value that was provided on create.
+func (u *AliasUpsertBulk) UpdateSourceType() *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateSourceType()
+	})
+}
+
+// SetSourceID sets the "source_id" field.
+func (u *AliasUpsertBulk) SetSourceID(v string) *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.SetSourceID(v)
+	})
+}
+
+// UpdateSourceID sets the "source_id" field to the value that was provided on create.
+func (u *AliasUpsertBulk) UpdateSourceID() *AliasUpsertBulk {
+	return u.Update(func(s *AliasUpsert) {
+		s.UpdateSourceID()
+	})
+}
+
+// Exec executes the query.
+func (u *AliasUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the AliasCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for AliasCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *AliasUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

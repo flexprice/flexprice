@@ -14,6 +14,7 @@ type Commitment struct {
 	ID                  string                            `json:"id"`
 	SubscriptionID      string                            `json:"subscription_id"`
 	CustomerID          string                            `json:"customer_id"`
+	ProductID           *string                           `json:"product_id,omitempty"`
 	Name                string                            `json:"name"`
 	InvoiceLabel        string                            `json:"invoice_label"`
 	InvoiceDescription  *string                           `json:"invoice_description,omitempty"`
@@ -92,6 +93,7 @@ func FromEnt(e *ent.Commitment) *Commitment {
 		ID:                  e.ID,
 		SubscriptionID:      e.SubscriptionID,
 		CustomerID:          e.CustomerID,
+		ProductID:           e.ProductID,
 		Name:                e.Name,
 		InvoiceLabel:        e.InvoiceLabel,
 		InvoiceDescription:  e.InvoiceDescription,

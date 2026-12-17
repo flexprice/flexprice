@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/connection"
@@ -19,6 +21,7 @@ type ConnectionCreate struct {
 	config
 	mutation *ConnectionMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -285,6 +288,7 @@ func (_c *ConnectionCreate) createSpec() (*Connection, *sqlgraph.CreateSpec) {
 		_node = &Connection{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(connection.Table, sqlgraph.NewFieldSpec(connection.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -344,11 +348,458 @@ func (_c *ConnectionCreate) createSpec() (*Connection, *sqlgraph.CreateSpec) {
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Connection.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ConnectionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ConnectionCreate) OnConflict(opts ...sql.ConflictOption) *ConnectionUpsertOne {
+	_c.conflict = opts
+	return &ConnectionUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Connection.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ConnectionCreate) OnConflictColumns(columns ...string) *ConnectionUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ConnectionUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// ConnectionUpsertOne is the builder for "upsert"-ing
+	//  one Connection node.
+	ConnectionUpsertOne struct {
+		create *ConnectionCreate
+	}
+
+	// ConnectionUpsert is the "OnConflict" setter.
+	ConnectionUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *ConnectionUpsert) SetStatus(v string) *ConnectionUpsert {
+	u.Set(connection.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateStatus() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ConnectionUpsert) SetUpdatedAt(v time.Time) *ConnectionUpsert {
+	u.Set(connection.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateUpdatedAt() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ConnectionUpsert) SetUpdatedBy(v string) *ConnectionUpsert {
+	u.Set(connection.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateUpdatedBy() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ConnectionUpsert) ClearUpdatedBy() *ConnectionUpsert {
+	u.SetNull(connection.FieldUpdatedBy)
+	return u
+}
+
+// SetName sets the "name" field.
+func (u *ConnectionUpsert) SetName(v string) *ConnectionUpsert {
+	u.Set(connection.FieldName, v)
+	return u
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateName() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldName)
+	return u
+}
+
+// SetProviderType sets the "provider_type" field.
+func (u *ConnectionUpsert) SetProviderType(v string) *ConnectionUpsert {
+	u.Set(connection.FieldProviderType, v)
+	return u
+}
+
+// UpdateProviderType sets the "provider_type" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateProviderType() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldProviderType)
+	return u
+}
+
+// SetEncryptedSecretData sets the "encrypted_secret_data" field.
+func (u *ConnectionUpsert) SetEncryptedSecretData(v map[string]interface{}) *ConnectionUpsert {
+	u.Set(connection.FieldEncryptedSecretData, v)
+	return u
+}
+
+// UpdateEncryptedSecretData sets the "encrypted_secret_data" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateEncryptedSecretData() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldEncryptedSecretData)
+	return u
+}
+
+// ClearEncryptedSecretData clears the value of the "encrypted_secret_data" field.
+func (u *ConnectionUpsert) ClearEncryptedSecretData() *ConnectionUpsert {
+	u.SetNull(connection.FieldEncryptedSecretData)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *ConnectionUpsert) SetMetadata(v map[string]interface{}) *ConnectionUpsert {
+	u.Set(connection.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateMetadata() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *ConnectionUpsert) ClearMetadata() *ConnectionUpsert {
+	u.SetNull(connection.FieldMetadata)
+	return u
+}
+
+// SetSyncConfig sets the "sync_config" field.
+func (u *ConnectionUpsert) SetSyncConfig(v *types.SyncConfig) *ConnectionUpsert {
+	u.Set(connection.FieldSyncConfig, v)
+	return u
+}
+
+// UpdateSyncConfig sets the "sync_config" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateSyncConfig() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldSyncConfig)
+	return u
+}
+
+// ClearSyncConfig clears the value of the "sync_config" field.
+func (u *ConnectionUpsert) ClearSyncConfig() *ConnectionUpsert {
+	u.SetNull(connection.FieldSyncConfig)
+	return u
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *ConnectionUpsert) SetBillingEntityID(v string) *ConnectionUpsert {
+	u.Set(connection.FieldBillingEntityID, v)
+	return u
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *ConnectionUpsert) UpdateBillingEntityID() *ConnectionUpsert {
+	u.SetExcluded(connection.FieldBillingEntityID)
+	return u
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *ConnectionUpsert) ClearBillingEntityID() *ConnectionUpsert {
+	u.SetNull(connection.FieldBillingEntityID)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.Connection.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(connection.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ConnectionUpsertOne) UpdateNewValues() *ConnectionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(connection.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(connection.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(connection.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(connection.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(connection.FieldEnvironmentID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Connection.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *ConnectionUpsertOne) Ignore() *ConnectionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ConnectionUpsertOne) DoNothing() *ConnectionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ConnectionCreate.OnConflict
+// documentation for more info.
+func (u *ConnectionUpsertOne) Update(set func(*ConnectionUpsert)) *ConnectionUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ConnectionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *ConnectionUpsertOne) SetStatus(v string) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateStatus() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ConnectionUpsertOne) SetUpdatedAt(v time.Time) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateUpdatedAt() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ConnectionUpsertOne) SetUpdatedBy(v string) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateUpdatedBy() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ConnectionUpsertOne) ClearUpdatedBy() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *ConnectionUpsertOne) SetName(v string) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateName() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetProviderType sets the "provider_type" field.
+func (u *ConnectionUpsertOne) SetProviderType(v string) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetProviderType(v)
+	})
+}
+
+// UpdateProviderType sets the "provider_type" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateProviderType() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateProviderType()
+	})
+}
+
+// SetEncryptedSecretData sets the "encrypted_secret_data" field.
+func (u *ConnectionUpsertOne) SetEncryptedSecretData(v map[string]interface{}) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetEncryptedSecretData(v)
+	})
+}
+
+// UpdateEncryptedSecretData sets the "encrypted_secret_data" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateEncryptedSecretData() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateEncryptedSecretData()
+	})
+}
+
+// ClearEncryptedSecretData clears the value of the "encrypted_secret_data" field.
+func (u *ConnectionUpsertOne) ClearEncryptedSecretData() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearEncryptedSecretData()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *ConnectionUpsertOne) SetMetadata(v map[string]interface{}) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateMetadata() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *ConnectionUpsertOne) ClearMetadata() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSyncConfig sets the "sync_config" field.
+func (u *ConnectionUpsertOne) SetSyncConfig(v *types.SyncConfig) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetSyncConfig(v)
+	})
+}
+
+// UpdateSyncConfig sets the "sync_config" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateSyncConfig() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateSyncConfig()
+	})
+}
+
+// ClearSyncConfig clears the value of the "sync_config" field.
+func (u *ConnectionUpsertOne) ClearSyncConfig() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearSyncConfig()
+	})
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *ConnectionUpsertOne) SetBillingEntityID(v string) *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetBillingEntityID(v)
+	})
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *ConnectionUpsertOne) UpdateBillingEntityID() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateBillingEntityID()
+	})
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *ConnectionUpsertOne) ClearBillingEntityID() *ConnectionUpsertOne {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearBillingEntityID()
+	})
+}
+
+// Exec executes the query.
+func (u *ConnectionUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ConnectionCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ConnectionUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *ConnectionUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: ConnectionUpsertOne.ID is not supported by MySQL driver. Use ConnectionUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *ConnectionUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // ConnectionCreateBulk is the builder for creating many Connection entities in bulk.
 type ConnectionCreateBulk struct {
 	config
 	err      error
 	builders []*ConnectionCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the Connection entities in the database.
@@ -378,6 +829,7 @@ func (_c *ConnectionCreateBulk) Save(ctx context.Context) ([]*Connection, error)
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -424,6 +876,293 @@ func (_c *ConnectionCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *ConnectionCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.Connection.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.ConnectionUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *ConnectionCreateBulk) OnConflict(opts ...sql.ConflictOption) *ConnectionUpsertBulk {
+	_c.conflict = opts
+	return &ConnectionUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.Connection.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *ConnectionCreateBulk) OnConflictColumns(columns ...string) *ConnectionUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &ConnectionUpsertBulk{
+		create: _c,
+	}
+}
+
+// ConnectionUpsertBulk is the builder for "upsert"-ing
+// a bulk of Connection nodes.
+type ConnectionUpsertBulk struct {
+	create *ConnectionCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.Connection.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(connection.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *ConnectionUpsertBulk) UpdateNewValues() *ConnectionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(connection.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(connection.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(connection.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(connection.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(connection.FieldEnvironmentID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.Connection.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *ConnectionUpsertBulk) Ignore() *ConnectionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *ConnectionUpsertBulk) DoNothing() *ConnectionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the ConnectionCreateBulk.OnConflict
+// documentation for more info.
+func (u *ConnectionUpsertBulk) Update(set func(*ConnectionUpsert)) *ConnectionUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&ConnectionUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *ConnectionUpsertBulk) SetStatus(v string) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateStatus() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *ConnectionUpsertBulk) SetUpdatedAt(v time.Time) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateUpdatedAt() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *ConnectionUpsertBulk) SetUpdatedBy(v string) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateUpdatedBy() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *ConnectionUpsertBulk) ClearUpdatedBy() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetName sets the "name" field.
+func (u *ConnectionUpsertBulk) SetName(v string) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetName(v)
+	})
+}
+
+// UpdateName sets the "name" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateName() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateName()
+	})
+}
+
+// SetProviderType sets the "provider_type" field.
+func (u *ConnectionUpsertBulk) SetProviderType(v string) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetProviderType(v)
+	})
+}
+
+// UpdateProviderType sets the "provider_type" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateProviderType() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateProviderType()
+	})
+}
+
+// SetEncryptedSecretData sets the "encrypted_secret_data" field.
+func (u *ConnectionUpsertBulk) SetEncryptedSecretData(v map[string]interface{}) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetEncryptedSecretData(v)
+	})
+}
+
+// UpdateEncryptedSecretData sets the "encrypted_secret_data" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateEncryptedSecretData() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateEncryptedSecretData()
+	})
+}
+
+// ClearEncryptedSecretData clears the value of the "encrypted_secret_data" field.
+func (u *ConnectionUpsertBulk) ClearEncryptedSecretData() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearEncryptedSecretData()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *ConnectionUpsertBulk) SetMetadata(v map[string]interface{}) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateMetadata() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *ConnectionUpsertBulk) ClearMetadata() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// SetSyncConfig sets the "sync_config" field.
+func (u *ConnectionUpsertBulk) SetSyncConfig(v *types.SyncConfig) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetSyncConfig(v)
+	})
+}
+
+// UpdateSyncConfig sets the "sync_config" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateSyncConfig() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateSyncConfig()
+	})
+}
+
+// ClearSyncConfig clears the value of the "sync_config" field.
+func (u *ConnectionUpsertBulk) ClearSyncConfig() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearSyncConfig()
+	})
+}
+
+// SetBillingEntityID sets the "billing_entity_id" field.
+func (u *ConnectionUpsertBulk) SetBillingEntityID(v string) *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.SetBillingEntityID(v)
+	})
+}
+
+// UpdateBillingEntityID sets the "billing_entity_id" field to the value that was provided on create.
+func (u *ConnectionUpsertBulk) UpdateBillingEntityID() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.UpdateBillingEntityID()
+	})
+}
+
+// ClearBillingEntityID clears the value of the "billing_entity_id" field.
+func (u *ConnectionUpsertBulk) ClearBillingEntityID() *ConnectionUpsertBulk {
+	return u.Update(func(s *ConnectionUpsert) {
+		s.ClearBillingEntityID()
+	})
+}
+
+// Exec executes the query.
+func (u *ConnectionUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the ConnectionCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for ConnectionCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *ConnectionUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

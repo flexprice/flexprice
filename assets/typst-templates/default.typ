@@ -99,6 +99,24 @@
   }
 }
 
+// Logo fits 1.4cm tall, narrowed for very wide logos so it never passes 6cm.
+#let brand-logo(path) = context {
+  let size = measure(image(path))
+  if size.width / size.height * 1.4cm > 6cm {
+    image(path, width: 6cm)
+  } else {
+    image(path, height: 1.4cm)
+  }
+}
+
+#let brand-icon-and-name(path, name) = grid(
+  columns: (auto, auto),
+  gutter: 0.6em,
+  align: horizon,
+  image(path, height: 1.1cm),
+  text(weight: "bold", size: 1.3em)[#name],
+)
+
 #let default-invoice(
   language: "en",
   currency: "$",
@@ -312,7 +330,7 @@
       ),
         [#item.at("display_name", default: item.at("plan_display_name", default: "Plan"))], 
         [#interval],
-        [#format-number(item.quantity)],
+        [#item.at("quantity_display", default: format-number(item.quantity))],
         [#amount-display]
       )
     } else {
@@ -326,7 +344,7 @@
         ),
         [#item.at("display_name", default: item.at("plan_display_name", default: "Plan"))], 
         [#interval],
-        [#format-number(item.quantity)],
+        [#item.at("quantity_display", default: format-number(item.quantity))],
         [#amount-display]
       )
     }
@@ -365,7 +383,7 @@
               stroke: none,
               [#text(size: 0.85em, fill: rgb("#666666"), weight: "regular")[└─ #resource_name]],
               [],
-              [#text(size: 0.9em, weight: "medium")[#format-number(usage_value)]],
+              [#text(size: 0.9em, weight: "medium")[#usage_item.at("usage_display", default: format-number(usage_value))]],
             [#text(size: 0.9em, weight: "medium")[#currency #format-currency(cost_value, precision: precision)]]
             )
           }

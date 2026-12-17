@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/entitlementgrant"
@@ -20,6 +22,7 @@ type EntitlementGrantCreate struct {
 	config
 	mutation *EntitlementGrantMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -450,6 +453,7 @@ func (_c *EntitlementGrantCreate) createSpec() (*EntitlementGrant, *sqlgraph.Cre
 		_node = &EntitlementGrant{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(entitlementgrant.Table, sqlgraph.NewFieldSpec(entitlementgrant.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -545,11 +549,495 @@ func (_c *EntitlementGrantCreate) createSpec() (*EntitlementGrant, *sqlgraph.Cre
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.EntitlementGrant.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EntitlementGrantUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EntitlementGrantCreate) OnConflict(opts ...sql.ConflictOption) *EntitlementGrantUpsertOne {
+	_c.conflict = opts
+	return &EntitlementGrantUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.EntitlementGrant.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EntitlementGrantCreate) OnConflictColumns(columns ...string) *EntitlementGrantUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EntitlementGrantUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// EntitlementGrantUpsertOne is the builder for "upsert"-ing
+	//  one EntitlementGrant node.
+	EntitlementGrantUpsertOne struct {
+		create *EntitlementGrantCreate
+	}
+
+	// EntitlementGrantUpsert is the "OnConflict" setter.
+	EntitlementGrantUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *EntitlementGrantUpsert) SetStatus(v string) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateStatus() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntitlementGrantUpsert) SetUpdatedAt(v time.Time) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateUpdatedAt() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntitlementGrantUpsert) SetUpdatedBy(v string) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateUpdatedBy() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntitlementGrantUpsert) ClearUpdatedBy() *EntitlementGrantUpsert {
+	u.SetNull(entitlementgrant.FieldUpdatedBy)
+	return u
+}
+
+// SetUnlimited sets the "unlimited" field.
+func (u *EntitlementGrantUpsert) SetUnlimited(v bool) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldUnlimited, v)
+	return u
+}
+
+// UpdateUnlimited sets the "unlimited" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateUnlimited() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldUnlimited)
+	return u
+}
+
+// SetUsage sets the "usage" field.
+func (u *EntitlementGrantUpsert) SetUsage(v decimal.Decimal) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldUsage, v)
+	return u
+}
+
+// UpdateUsage sets the "usage" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateUsage() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldUsage)
+	return u
+}
+
+// SetValidTo sets the "valid_to" field.
+func (u *EntitlementGrantUpsert) SetValidTo(v time.Time) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldValidTo, v)
+	return u
+}
+
+// UpdateValidTo sets the "valid_to" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateValidTo() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldValidTo)
+	return u
+}
+
+// SetGrantStatus sets the "grant_status" field.
+func (u *EntitlementGrantUpsert) SetGrantStatus(v types.EntitlementGrantStatus) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldGrantStatus, v)
+	return u
+}
+
+// UpdateGrantStatus sets the "grant_status" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateGrantStatus() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldGrantStatus)
+	return u
+}
+
+// SetLastComputedAt sets the "last_computed_at" field.
+func (u *EntitlementGrantUpsert) SetLastComputedAt(v time.Time) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldLastComputedAt, v)
+	return u
+}
+
+// UpdateLastComputedAt sets the "last_computed_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateLastComputedAt() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldLastComputedAt)
+	return u
+}
+
+// ClearLastComputedAt clears the value of the "last_computed_at" field.
+func (u *EntitlementGrantUpsert) ClearLastComputedAt() *EntitlementGrantUpsert {
+	u.SetNull(entitlementgrant.FieldLastComputedAt)
+	return u
+}
+
+// SetQuotaCrossedAt sets the "quota_crossed_at" field.
+func (u *EntitlementGrantUpsert) SetQuotaCrossedAt(v time.Time) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldQuotaCrossedAt, v)
+	return u
+}
+
+// UpdateQuotaCrossedAt sets the "quota_crossed_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateQuotaCrossedAt() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldQuotaCrossedAt)
+	return u
+}
+
+// ClearQuotaCrossedAt clears the value of the "quota_crossed_at" field.
+func (u *EntitlementGrantUpsert) ClearQuotaCrossedAt() *EntitlementGrantUpsert {
+	u.SetNull(entitlementgrant.FieldQuotaCrossedAt)
+	return u
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EntitlementGrantUpsert) SetMetadata(v types.Metadata) *EntitlementGrantUpsert {
+	u.Set(entitlementgrant.FieldMetadata, v)
+	return u
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EntitlementGrantUpsert) UpdateMetadata() *EntitlementGrantUpsert {
+	u.SetExcluded(entitlementgrant.FieldMetadata)
+	return u
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EntitlementGrantUpsert) ClearMetadata() *EntitlementGrantUpsert {
+	u.SetNull(entitlementgrant.FieldMetadata)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.EntitlementGrant.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(entitlementgrant.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EntitlementGrantUpsertOne) UpdateNewValues() *EntitlementGrantUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(entitlementgrant.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(entitlementgrant.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(entitlementgrant.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(entitlementgrant.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(entitlementgrant.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.EntitlementConfigID(); exists {
+			s.SetIgnore(entitlementgrant.FieldEntitlementConfigID)
+		}
+		if _, exists := u.create.mutation.CustomerID(); exists {
+			s.SetIgnore(entitlementgrant.FieldCustomerID)
+		}
+		if _, exists := u.create.mutation.SubscriptionID(); exists {
+			s.SetIgnore(entitlementgrant.FieldSubscriptionID)
+		}
+		if _, exists := u.create.mutation.ScopeEntityType(); exists {
+			s.SetIgnore(entitlementgrant.FieldScopeEntityType)
+		}
+		if _, exists := u.create.mutation.ScopeEntityID(); exists {
+			s.SetIgnore(entitlementgrant.FieldScopeEntityID)
+		}
+		if _, exists := u.create.mutation.Measure(); exists {
+			s.SetIgnore(entitlementgrant.FieldMeasure)
+		}
+		if _, exists := u.create.mutation.Quota(); exists {
+			s.SetIgnore(entitlementgrant.FieldQuota)
+		}
+		if _, exists := u.create.mutation.ValidFrom(); exists {
+			s.SetIgnore(entitlementgrant.FieldValidFrom)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.EntitlementGrant.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *EntitlementGrantUpsertOne) Ignore() *EntitlementGrantUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EntitlementGrantUpsertOne) DoNothing() *EntitlementGrantUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EntitlementGrantCreate.OnConflict
+// documentation for more info.
+func (u *EntitlementGrantUpsertOne) Update(set func(*EntitlementGrantUpsert)) *EntitlementGrantUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EntitlementGrantUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EntitlementGrantUpsertOne) SetStatus(v string) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateStatus() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntitlementGrantUpsertOne) SetUpdatedAt(v time.Time) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateUpdatedAt() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntitlementGrantUpsertOne) SetUpdatedBy(v string) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateUpdatedBy() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntitlementGrantUpsertOne) ClearUpdatedBy() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetUnlimited sets the "unlimited" field.
+func (u *EntitlementGrantUpsertOne) SetUnlimited(v bool) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetUnlimited(v)
+	})
+}
+
+// UpdateUnlimited sets the "unlimited" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateUnlimited() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateUnlimited()
+	})
+}
+
+// SetUsage sets the "usage" field.
+func (u *EntitlementGrantUpsertOne) SetUsage(v decimal.Decimal) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetUsage(v)
+	})
+}
+
+// UpdateUsage sets the "usage" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateUsage() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateUsage()
+	})
+}
+
+// SetValidTo sets the "valid_to" field.
+func (u *EntitlementGrantUpsertOne) SetValidTo(v time.Time) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetValidTo(v)
+	})
+}
+
+// UpdateValidTo sets the "valid_to" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateValidTo() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateValidTo()
+	})
+}
+
+// SetGrantStatus sets the "grant_status" field.
+func (u *EntitlementGrantUpsertOne) SetGrantStatus(v types.EntitlementGrantStatus) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetGrantStatus(v)
+	})
+}
+
+// UpdateGrantStatus sets the "grant_status" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateGrantStatus() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateGrantStatus()
+	})
+}
+
+// SetLastComputedAt sets the "last_computed_at" field.
+func (u *EntitlementGrantUpsertOne) SetLastComputedAt(v time.Time) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetLastComputedAt(v)
+	})
+}
+
+// UpdateLastComputedAt sets the "last_computed_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateLastComputedAt() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateLastComputedAt()
+	})
+}
+
+// ClearLastComputedAt clears the value of the "last_computed_at" field.
+func (u *EntitlementGrantUpsertOne) ClearLastComputedAt() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.ClearLastComputedAt()
+	})
+}
+
+// SetQuotaCrossedAt sets the "quota_crossed_at" field.
+func (u *EntitlementGrantUpsertOne) SetQuotaCrossedAt(v time.Time) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetQuotaCrossedAt(v)
+	})
+}
+
+// UpdateQuotaCrossedAt sets the "quota_crossed_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateQuotaCrossedAt() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateQuotaCrossedAt()
+	})
+}
+
+// ClearQuotaCrossedAt clears the value of the "quota_crossed_at" field.
+func (u *EntitlementGrantUpsertOne) ClearQuotaCrossedAt() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.ClearQuotaCrossedAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EntitlementGrantUpsertOne) SetMetadata(v types.Metadata) *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertOne) UpdateMetadata() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EntitlementGrantUpsertOne) ClearMetadata() *EntitlementGrantUpsertOne {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *EntitlementGrantUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EntitlementGrantCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EntitlementGrantUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *EntitlementGrantUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: EntitlementGrantUpsertOne.ID is not supported by MySQL driver. Use EntitlementGrantUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *EntitlementGrantUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // EntitlementGrantCreateBulk is the builder for creating many EntitlementGrant entities in bulk.
 type EntitlementGrantCreateBulk struct {
 	config
 	err      error
 	builders []*EntitlementGrantCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the EntitlementGrant entities in the database.
@@ -579,6 +1067,7 @@ func (_c *EntitlementGrantCreateBulk) Save(ctx context.Context) ([]*EntitlementG
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -625,6 +1114,324 @@ func (_c *EntitlementGrantCreateBulk) Exec(ctx context.Context) error {
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *EntitlementGrantCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.EntitlementGrant.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.EntitlementGrantUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *EntitlementGrantCreateBulk) OnConflict(opts ...sql.ConflictOption) *EntitlementGrantUpsertBulk {
+	_c.conflict = opts
+	return &EntitlementGrantUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.EntitlementGrant.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *EntitlementGrantCreateBulk) OnConflictColumns(columns ...string) *EntitlementGrantUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &EntitlementGrantUpsertBulk{
+		create: _c,
+	}
+}
+
+// EntitlementGrantUpsertBulk is the builder for "upsert"-ing
+// a bulk of EntitlementGrant nodes.
+type EntitlementGrantUpsertBulk struct {
+	create *EntitlementGrantCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.EntitlementGrant.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(entitlementgrant.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *EntitlementGrantUpsertBulk) UpdateNewValues() *EntitlementGrantUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(entitlementgrant.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(entitlementgrant.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(entitlementgrant.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(entitlementgrant.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(entitlementgrant.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.EntitlementConfigID(); exists {
+				s.SetIgnore(entitlementgrant.FieldEntitlementConfigID)
+			}
+			if _, exists := b.mutation.CustomerID(); exists {
+				s.SetIgnore(entitlementgrant.FieldCustomerID)
+			}
+			if _, exists := b.mutation.SubscriptionID(); exists {
+				s.SetIgnore(entitlementgrant.FieldSubscriptionID)
+			}
+			if _, exists := b.mutation.ScopeEntityType(); exists {
+				s.SetIgnore(entitlementgrant.FieldScopeEntityType)
+			}
+			if _, exists := b.mutation.ScopeEntityID(); exists {
+				s.SetIgnore(entitlementgrant.FieldScopeEntityID)
+			}
+			if _, exists := b.mutation.Measure(); exists {
+				s.SetIgnore(entitlementgrant.FieldMeasure)
+			}
+			if _, exists := b.mutation.Quota(); exists {
+				s.SetIgnore(entitlementgrant.FieldQuota)
+			}
+			if _, exists := b.mutation.ValidFrom(); exists {
+				s.SetIgnore(entitlementgrant.FieldValidFrom)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.EntitlementGrant.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *EntitlementGrantUpsertBulk) Ignore() *EntitlementGrantUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *EntitlementGrantUpsertBulk) DoNothing() *EntitlementGrantUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the EntitlementGrantCreateBulk.OnConflict
+// documentation for more info.
+func (u *EntitlementGrantUpsertBulk) Update(set func(*EntitlementGrantUpsert)) *EntitlementGrantUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&EntitlementGrantUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *EntitlementGrantUpsertBulk) SetStatus(v string) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateStatus() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *EntitlementGrantUpsertBulk) SetUpdatedAt(v time.Time) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateUpdatedAt() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *EntitlementGrantUpsertBulk) SetUpdatedBy(v string) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateUpdatedBy() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *EntitlementGrantUpsertBulk) ClearUpdatedBy() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// SetUnlimited sets the "unlimited" field.
+func (u *EntitlementGrantUpsertBulk) SetUnlimited(v bool) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetUnlimited(v)
+	})
+}
+
+// UpdateUnlimited sets the "unlimited" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateUnlimited() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateUnlimited()
+	})
+}
+
+// SetUsage sets the "usage" field.
+func (u *EntitlementGrantUpsertBulk) SetUsage(v decimal.Decimal) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetUsage(v)
+	})
+}
+
+// UpdateUsage sets the "usage" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateUsage() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateUsage()
+	})
+}
+
+// SetValidTo sets the "valid_to" field.
+func (u *EntitlementGrantUpsertBulk) SetValidTo(v time.Time) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetValidTo(v)
+	})
+}
+
+// UpdateValidTo sets the "valid_to" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateValidTo() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateValidTo()
+	})
+}
+
+// SetGrantStatus sets the "grant_status" field.
+func (u *EntitlementGrantUpsertBulk) SetGrantStatus(v types.EntitlementGrantStatus) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetGrantStatus(v)
+	})
+}
+
+// UpdateGrantStatus sets the "grant_status" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateGrantStatus() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateGrantStatus()
+	})
+}
+
+// SetLastComputedAt sets the "last_computed_at" field.
+func (u *EntitlementGrantUpsertBulk) SetLastComputedAt(v time.Time) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetLastComputedAt(v)
+	})
+}
+
+// UpdateLastComputedAt sets the "last_computed_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateLastComputedAt() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateLastComputedAt()
+	})
+}
+
+// ClearLastComputedAt clears the value of the "last_computed_at" field.
+func (u *EntitlementGrantUpsertBulk) ClearLastComputedAt() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.ClearLastComputedAt()
+	})
+}
+
+// SetQuotaCrossedAt sets the "quota_crossed_at" field.
+func (u *EntitlementGrantUpsertBulk) SetQuotaCrossedAt(v time.Time) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetQuotaCrossedAt(v)
+	})
+}
+
+// UpdateQuotaCrossedAt sets the "quota_crossed_at" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateQuotaCrossedAt() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateQuotaCrossedAt()
+	})
+}
+
+// ClearQuotaCrossedAt clears the value of the "quota_crossed_at" field.
+func (u *EntitlementGrantUpsertBulk) ClearQuotaCrossedAt() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.ClearQuotaCrossedAt()
+	})
+}
+
+// SetMetadata sets the "metadata" field.
+func (u *EntitlementGrantUpsertBulk) SetMetadata(v types.Metadata) *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.SetMetadata(v)
+	})
+}
+
+// UpdateMetadata sets the "metadata" field to the value that was provided on create.
+func (u *EntitlementGrantUpsertBulk) UpdateMetadata() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.UpdateMetadata()
+	})
+}
+
+// ClearMetadata clears the value of the "metadata" field.
+func (u *EntitlementGrantUpsertBulk) ClearMetadata() *EntitlementGrantUpsertBulk {
+	return u.Update(func(s *EntitlementGrantUpsert) {
+		s.ClearMetadata()
+	})
+}
+
+// Exec executes the query.
+func (u *EntitlementGrantUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the EntitlementGrantCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for EntitlementGrantCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *EntitlementGrantUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

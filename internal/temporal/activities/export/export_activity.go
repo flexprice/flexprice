@@ -10,6 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/connection"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -45,6 +46,7 @@ type ExportActivity struct {
 	usageAnalyticsGetter     syncExport.UsageAnalyticsGetter
 	eventRepo                events.Repository
 	subscriptionLineItemRepo subscription.LineItemRepository
+	commitmentRepo           commitment.Repository
 	revenueFactRepo          revenuefact.Repository
 	reportRunner             syncExport.ReportRunner
 }
@@ -65,6 +67,7 @@ func NewExportActivity(
 	usageAnalyticsGetter syncExport.UsageAnalyticsGetter,
 	eventRepo events.Repository,
 	subscriptionLineItemRepo subscription.LineItemRepository,
+	commitmentRepo commitment.Repository,
 	revenueFactRepo revenuefact.Repository,
 	reportRunner syncExport.ReportRunner,
 ) *ExportActivity {
@@ -83,6 +86,7 @@ func NewExportActivity(
 		usageAnalyticsGetter:     usageAnalyticsGetter,
 		eventRepo:                eventRepo,
 		subscriptionLineItemRepo: subscriptionLineItemRepo,
+		commitmentRepo:           commitmentRepo,
 		revenueFactRepo:          revenueFactRepo,
 		reportRunner:             reportRunner,
 	}
@@ -261,5 +265,23 @@ func (a *ExportActivity) exportRequest(input ExportDataInput) *dto.ExportRequest
 }
 
 func (a *ExportActivity) exportService() *syncExport.ExportService {
-	return syncExport.NewExportServiceWithWallet(a.meterUsageRepo, a.priceRepo, a.invoiceRepo, a.walletRepo, a.walletBalanceGetter, a.customerRepo, a.connectionRepo, a.integrationFactory, a.storageResolver, a.config, a.logger, a.usageAnalyticsGetter, a.eventRepo, a.subscriptionLineItemRepo, a.revenueFactRepo, a.reportRunner)
+	return syncExport.NewExportServiceWithWallet(
+		a.meterUsageRepo,
+		a.priceRepo,
+		a.invoiceRepo,
+		a.walletRepo,
+		a.walletBalanceGetter,
+		a.customerRepo,
+		a.connectionRepo,
+		a.integrationFactory,
+		a.storageResolver,
+		a.config,
+		a.logger,
+		a.usageAnalyticsGetter,
+		a.eventRepo,
+		a.subscriptionLineItemRepo,
+		a.commitmentRepo,
+		a.revenueFactRepo,
+		a.reportRunner,
+	)
 }

@@ -18,8 +18,10 @@ import (
 	"github.com/gocarina/gocsv"
 )
 
-// EventExporter handles meter usage export operations
-type EventExporter struct {
+const exportBatchSize = 500
+
+// MeterUsageEventsExporter handles meter usage export operations
+type MeterUsageEventsExporter struct {
 	meterUsageRepo     events.MeterUsageRepository
 	priceRepo          price.Repository
 	integrationFactory *integration.Factory
@@ -50,15 +52,15 @@ type FeatureUsageCSV struct {
 	UniqueHash              string `csv:"unique_hash"`               // Deduplication hash
 }
 
-// NewEventExporter creates a new event exporter
-func NewEventExporter(
+// NewMeterUsageEventsExporter creates a new meter usage exporter
+func NewMeterUsageEventsExporter(
 	meterUsageRepo events.MeterUsageRepository,
 	priceRepo price.Repository,
 	integrationFactory *integration.Factory,
 	cfg *config.Configuration,
 	logger *logger.Logger,
-) *EventExporter {
-	return &EventExporter{
+) *MeterUsageEventsExporter {
+	return &MeterUsageEventsExporter{
 		meterUsageRepo:     meterUsageRepo,
 		priceRepo:          priceRepo,
 		integrationFactory: integrationFactory,
@@ -68,7 +70,7 @@ func NewEventExporter(
 }
 
 // PrepareData fetches meter usage data in batches and converts it to CSV format.
-func (e *EventExporter) PrepareData(ctx context.Context, request *dto.ExportRequest) ([]byte, int, error) {
+func (e *MeterUsageEventsExporter) PrepareData(ctx context.Context, request *dto.ExportRequest) ([]byte, int, error) {
 	var buf bytes.Buffer
 	totalRecords, err := e.WriteData(ctx, request, &buf)
 	if err != nil {
@@ -79,15 +81,13 @@ func (e *EventExporter) PrepareData(ctx context.Context, request *dto.ExportRequ
 
 // WriteData writes meter usage as CSV in batches, preserving the FeatureUsageCSV schema.
 // Fields unavailable in meter_usage remain empty.
-func (e *EventExporter) WriteData(ctx context.Context, request *dto.ExportRequest, w io.Writer) (int, error) {
-	const batchSize = 500
-
+func (e *MeterUsageEventsExporter) WriteData(ctx context.Context, request *dto.ExportRequest, w io.Writer) (int, error) {
 	e.logger.Info(ctx, "starting batched meter usage data fetch",
 		"tenant_id", request.TenantID,
 		"env_id", request.EnvID,
 		"start_time", request.StartTime,
 		"end_time", request.EndTime,
-		"batch_size", batchSize)
+		"batch_size", exportBatchSize)
 
 	rowCount, err := e.meterUsageRepo.CountMeterUsageForExport(ctx, request.StartTime, request.EndTime)
 	if err != nil {
@@ -104,13 +104,13 @@ func (e *EventExporter) WriteData(ctx context.Context, request *dto.ExportReques
 	for {
 		e.logger.Debug(ctx, "fetching meter_usage batch",
 			"offset", offset,
-			"batch_size", batchSize)
+			"batch_size", exportBatchSize)
 
 		usageData, err := e.meterUsageRepo.GetMeterUsageForExport(
 			ctx,
 			request.StartTime,
 			request.EndTime,
-			batchSize,
+			exportBatchSize,
 			offset,
 		)
 		if err != nil {
@@ -118,7 +118,7 @@ func (e *EventExporter) WriteData(ctx context.Context, request *dto.ExportReques
 				WithHint("Failed to fetch meter usage data batch").
 				WithReportableDetails(map[string]interface{}{
 					"offset":     offset,
-					"batch_size": batchSize,
+					"batch_size": exportBatchSize,
 				}).
 				Mark(ierr.ErrDatabase)
 		}
@@ -144,9 +144,9 @@ func (e *EventExporter) WriteData(ctx context.Context, request *dto.ExportReques
 		}
 
 		totalRecords += len(usageData)
-		offset += batchSize
+		offset += exportBatchSize
 
-		if len(usageData) < batchSize {
+		if len(usageData) < exportBatchSize {
 			break
 		}
 	}
@@ -170,7 +170,7 @@ func (e *EventExporter) WriteData(ctx context.Context, request *dto.ExportReques
 
 // convertMeterUsageToCSVRecords maps MeterUsage rows into FeatureUsageCSV with
 // feature_usage-only columns left blank.
-func (e *EventExporter) convertMeterUsageToCSVRecords(usageData []*events.MeterUsage) ([]*FeatureUsageCSV, error) {
+func (e *MeterUsageEventsExporter) convertMeterUsageToCSVRecords(usageData []*events.MeterUsage) ([]*FeatureUsageCSV, error) {
 	records := make([]*FeatureUsageCSV, 0, len(usageData))
 
 	for _, usage := range usageData {
@@ -202,6 +202,109 @@ func (e *EventExporter) convertMeterUsageToCSVRecords(usageData []*events.MeterU
 }
 
 // GetFilenamePrefix returns the prefix for the exported file
-func (e *EventExporter) GetFilenamePrefix() string {
+func (e *MeterUsageEventsExporter) GetFilenamePrefix() string {
 	return string(types.ScheduledTaskEntityTypeEvents)
+}
+
+type EventsExporter struct {
+	eventRepo events.Repository
+	logger    *logger.Logger
+}
+
+func NewEventsExporter(eventRepo events.Repository, logger *logger.Logger) *EventsExporter {
+	return &EventsExporter{eventRepo: eventRepo, logger: logger}
+}
+
+type EventCSV struct {
+	ID                 string `csv:"id"`
+	TenantID           string `csv:"tenant_id"`
+	EnvironmentID      string `csv:"environment_id"`
+	ExternalCustomerID string `csv:"external_customer_id"`
+	CustomerID         string `csv:"customer_id"`
+	EventName          string `csv:"event_name"`
+	Source             string `csv:"source"`
+	Timestamp          string `csv:"timestamp"`
+	IngestedAt         string `csv:"ingested_at"`
+	Properties         string `csv:"properties"`
+}
+
+func (e *EventsExporter) PrepareData(ctx context.Context, request *dto.ExportRequest) ([]byte, int, error) {
+	var buf bytes.Buffer
+	totalRecords, err := e.WriteData(ctx, request, &buf)
+	if err != nil {
+		return nil, 0, err
+	}
+	return buf.Bytes(), totalRecords, nil
+}
+
+func (e *EventsExporter) WriteData(ctx context.Context, request *dto.ExportRequest, w io.Writer) (int, error) {
+	params := &events.GetEventsParams{
+		StartTime: request.StartTime,
+		// GetEvents includes EndTime; export windows exclude it.
+		EndTime:    request.EndTime.Add(-time.Millisecond),
+		PageSize:   1,
+		CountTotal: true,
+	}
+	_, rowCount, err := e.eventRepo.GetEvents(ctx, params)
+	if err != nil {
+		return 0, err
+	}
+	if err := enforceExportVolume(ctx, e.logger, request.EntityType, request.TenantID, request.StartTime, request.EndTime, int(rowCount)); err != nil {
+		return 0, err
+	}
+
+	params.PageSize = exportBatchSize
+	params.CountTotal = false
+	csvWriter := gocsv.DefaultCSVWriter(w)
+	totalRecords := 0
+	for {
+		batch, _, err := e.eventRepo.GetEvents(ctx, params)
+		if err != nil {
+			return 0, err
+		}
+
+		records := make([]*EventCSV, 0, len(batch))
+		for _, event := range batch {
+			propertiesJSON, err := json.Marshal(event.Properties)
+			if err != nil {
+				propertiesJSON = []byte("{}")
+			}
+			records = append(records, &EventCSV{
+				ID:                 event.ID,
+				TenantID:           event.TenantID,
+				EnvironmentID:      event.EnvironmentID,
+				ExternalCustomerID: event.ExternalCustomerID,
+				CustomerID:         event.CustomerID,
+				EventName:          event.EventName,
+				Source:             event.Source,
+				Timestamp:          event.Timestamp.Format(time.RFC3339Nano),
+				IngestedAt:         event.IngestedAt.Format(time.RFC3339Nano),
+				Properties:         string(propertiesJSON),
+			})
+		}
+
+		if totalRecords == 0 {
+			err = gocsv.MarshalCSV(records, csvWriter)
+		} else {
+			err = gocsv.MarshalCSVWithoutHeaders(records, csvWriter)
+		}
+		if err != nil {
+			return 0, ierr.WithError(err).
+				WithHint("Failed to marshal data to CSV").
+				Mark(ierr.ErrInternal)
+		}
+
+		totalRecords += len(batch)
+		if len(batch) < exportBatchSize {
+			break
+		}
+		last := batch[len(batch)-1]
+		params.IterLast = &events.EventIterator{Timestamp: last.Timestamp, ID: last.ID}
+	}
+
+	return totalRecords, nil
+}
+
+func (e *EventsExporter) GetFilenamePrefix() string {
+	return string(types.ScheduledTaskEntityTypeRawEvents)
 }

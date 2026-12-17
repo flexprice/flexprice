@@ -182,18 +182,12 @@ var FeatureExpandConfig = ExpandConfig{
 	},
 }
 
-// ReportingUnit defines the display (reporting) unit and conversion from the base feature unit.
-// Stored as a single JSON column; API shape: "reporting_unit": { "unit_singular", "unit_plural", "conversion_rate" }.
-//
-// Formula:
-//
-//	reporting_unit_value = unit_value × conversion_rate
-//
-// Example: base unit = "ms", unit_singular = "second", unit_plural = "seconds", conversion_rate = 0.001 → 5000 ms → 5 seconds.
+// ReportingUnit converts base usage to display units by dividing by ConversionRate.
+// For example, 5,000 milliseconds at 1,000 milliseconds per second display as 5 seconds.
 type ReportingUnit struct {
 	UnitSingular   string           `json:"unit_singular"`                        // Display unit label, singular (e.g. "second")
 	UnitPlural     string           `json:"unit_plural"`                          // Display unit label, plural (e.g. "seconds")
-	ConversionRate *decimal.Decimal `json:"conversion_rate" swaggertype:"string"` // Multiplier: reporting_unit_value = unit_value * conversion_rate; must be > 0
+	ConversionRate *decimal.Decimal `json:"conversion_rate" swaggertype:"string"` // Base units per reporting unit. Must be positive.
 }
 
 // Validate checks that when reporting_unit is provided it has unit_singular, unit_plural, and conversion_rate (all required).

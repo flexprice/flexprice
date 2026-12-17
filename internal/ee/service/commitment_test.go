@@ -16,6 +16,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
+	"github.com/flexprice/flexprice/internal/domain/product"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/postgres"
@@ -210,6 +211,152 @@ func (s *CommitmentServiceSuite) TestCreate_ComputesNoStoredTotalForPerPeriod() 
 	s.Equal("Base", resp.InvoiceLabel)
 	s.Equal(s.fx.customer.ID, resp.CustomerID)
 	s.Nil(resp.OveragePriceID)
+	s.Nil(resp.ProductID)
+}
+
+func (s *CommitmentServiceSuite) TestCreate_ProductID() {
+	ctx := s.GetContext()
+	published := product.NewBuilder(nil).
+		WithID("prod_valid").
+		WithName("Compute").
+		WithLookupKey("compute").
+		WithStatus(types.StatusPublished).
+		Build()
+	s.Require().NoError(s.GetStores().ProductRepo.Create(ctx, published))
+
+	archived := product.NewBuilder(nil).
+		WithID("prod_archived").
+		WithName("Legacy").
+		WithLookupKey("legacy").
+		WithStatus(types.StatusArchived).
+		Build()
+	s.Require().NoError(s.GetStores().ProductRepo.Create(ctx, archived))
+
+	otherEnvCtx := context.WithValue(ctx, types.CtxEnvironmentID, "env_other")
+	otherEnvProd := product.NewBuilder(nil).
+		WithID("prod_other_env").
+		WithName("Other Env").
+		WithLookupKey("other-env").
+		WithStatus(types.StatusPublished).
+		Build()
+	s.Require().NoError(s.GetStores().ProductRepo.Create(otherEnvCtx, otherEnvProd))
+
+	tests := []struct {
+		name          string
+		productID     *string
+		wantProductID *string
+		wantErr       bool
+	}{
+		{
+			name:          "omitted product_id stores nil",
+			productID:     nil,
+			wantProductID: nil,
+		},
+		{
+			name:          "valid product stored and returned",
+			productID:     lo.ToPtr("prod_valid"),
+			wantProductID: lo.ToPtr("prod_valid"),
+		},
+		{
+			name:      "unknown product rejected",
+			productID: lo.ToPtr("prod_missing"),
+			wantErr:   true,
+		},
+		{
+			name:      "archived product rejected",
+			productID: lo.ToPtr("prod_archived"),
+			wantErr:   true,
+		},
+		{
+			name:      "product in another environment rejected",
+			productID: lo.ToPtr("prod_other_env"),
+			wantErr:   true,
+		},
+	}
+
+	for i, tc := range tests {
+		s.Run(tc.name, func() {
+			req := validReq(s.fx.sub.ID, s.fx.priceAPI.ID)
+			req.Priority = i
+			req.ProductID = tc.productID
+
+			resp, err := s.svc.Create(ctx, req)
+			if tc.wantErr {
+				s.Require().Error(err)
+				s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
+				s.Contains(err.Error(), "product not found")
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(tc.wantProductID, resp.ProductID)
+
+			got, err := s.svc.Get(ctx, resp.ID)
+			s.Require().NoError(err)
+			s.Equal(tc.wantProductID, got.ProductID)
+		})
+	}
+}
+
+func (s *CommitmentServiceSuite) TestUpdate_ProductID() {
+	ctx := s.GetContext()
+	for _, p := range []*product.Product{
+		product.NewBuilder(nil).WithID("prod_1").WithName("P1").WithLookupKey("p1").WithStatus(types.StatusPublished).Build(),
+		product.NewBuilder(nil).WithID("prod_2").WithName("P2").WithLookupKey("p2").WithStatus(types.StatusPublished).Build(),
+		product.NewBuilder(nil).WithID("prod_arch").WithName("Arch").WithLookupKey("arch").WithStatus(types.StatusArchived).Build(),
+	} {
+		s.Require().NoError(s.GetStores().ProductRepo.Create(ctx, p))
+	}
+
+	created, err := s.svc.Create(ctx, validReq(s.fx.sub.ID, s.fx.priceAPI.ID))
+	s.Require().NoError(err)
+	s.Nil(created.ProductID)
+
+	tests := []struct {
+		name          string
+		productID     *string
+		wantProductID *string
+		wantErrSubstr string
+	}{
+		{
+			name:          "rejects unknown product when unset",
+			productID:     lo.ToPtr("prod_missing"),
+			wantErrSubstr: "product not found",
+		},
+		{
+			name:          "rejects archived product when unset",
+			productID:     lo.ToPtr("prod_arch"),
+			wantErrSubstr: "product not found",
+		},
+		{
+			name:          "sets product_id once when unset",
+			productID:     lo.ToPtr("prod_1"),
+			wantProductID: lo.ToPtr("prod_1"),
+		},
+		{
+			name:          "same product_id is idempotent",
+			productID:     lo.ToPtr("prod_1"),
+			wantProductID: lo.ToPtr("prod_1"),
+		},
+		{
+			name:          "rejects changing product_id once set",
+			productID:     lo.ToPtr("prod_2"),
+			wantErrSubstr: "product_id cannot be changed",
+		},
+	}
+
+	for _, tc := range tests {
+		s.Run(tc.name, func() {
+			resp, err := s.svc.Update(ctx, created.ID, dto.UpdateCommitmentRequest{ProductID: tc.productID})
+			if tc.wantErrSubstr != "" {
+				s.Require().Error(err)
+				s.True(ierr.IsValidation(err), "expected validation error, got %v", err)
+				s.Contains(err.Error(), tc.wantErrSubstr)
+				return
+			}
+			s.Require().NoError(err)
+			s.Equal(tc.wantProductID, resp.ProductID)
+		})
+	}
 }
 
 func (s *CommitmentServiceSuite) TestCreate_CommittedAndOveragePricesAreSubscriptionScoped() {
@@ -1254,6 +1401,7 @@ func fullServiceParams(s *testutil.BaseServiceTestSuite) ServiceParams {
 		CommitmentRepo:               st.CommitmentRepo,
 		BillingTermRepo:              st.BillingTermRepo,
 		BillingInstalmentRepo:        st.BillingInstalmentRepo,
+		ProductRepo:                  st.ProductRepo,
 		CheckoutSessionRepo:          st.CheckoutSessionRepo,
 		TaxAssociationRepo:           st.TaxAssociationRepo,
 		TaxRateRepo:                  st.TaxRateRepo,

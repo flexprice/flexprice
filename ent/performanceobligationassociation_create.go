@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"entgo.io/ent/dialect"
+	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/flexprice/flexprice/ent/performanceobligationassociation"
@@ -18,6 +20,7 @@ type PerformanceObligationAssociationCreate struct {
 	config
 	mutation *PerformanceObligationAssociationMutation
 	hooks    []Hook
+	conflict []sql.ConflictOption
 }
 
 // SetTenantID sets the "tenant_id" field.
@@ -261,6 +264,7 @@ func (_c *PerformanceObligationAssociationCreate) createSpec() (*PerformanceObli
 		_node = &PerformanceObligationAssociation{config: _c.config}
 		_spec = sqlgraph.NewCreateSpec(performanceobligationassociation.Table, sqlgraph.NewFieldSpec(performanceobligationassociation.FieldID, field.TypeString))
 	)
+	_spec.OnConflict = _c.conflict
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
@@ -308,11 +312,259 @@ func (_c *PerformanceObligationAssociationCreate) createSpec() (*PerformanceObli
 	return _node, _spec
 }
 
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.PerformanceObligationAssociation.Create().
+//		SetTenantID(v).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PerformanceObligationAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PerformanceObligationAssociationCreate) OnConflict(opts ...sql.ConflictOption) *PerformanceObligationAssociationUpsertOne {
+	_c.conflict = opts
+	return &PerformanceObligationAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.PerformanceObligationAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PerformanceObligationAssociationCreate) OnConflictColumns(columns ...string) *PerformanceObligationAssociationUpsertOne {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PerformanceObligationAssociationUpsertOne{
+		create: _c,
+	}
+}
+
+type (
+	// PerformanceObligationAssociationUpsertOne is the builder for "upsert"-ing
+	//  one PerformanceObligationAssociation node.
+	PerformanceObligationAssociationUpsertOne struct {
+		create *PerformanceObligationAssociationCreate
+	}
+
+	// PerformanceObligationAssociationUpsert is the "OnConflict" setter.
+	PerformanceObligationAssociationUpsert struct {
+		*sql.UpdateSet
+	}
+)
+
+// SetStatus sets the "status" field.
+func (u *PerformanceObligationAssociationUpsert) SetStatus(v string) *PerformanceObligationAssociationUpsert {
+	u.Set(performanceobligationassociation.FieldStatus, v)
+	return u
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsert) UpdateStatus() *PerformanceObligationAssociationUpsert {
+	u.SetExcluded(performanceobligationassociation.FieldStatus)
+	return u
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PerformanceObligationAssociationUpsert) SetUpdatedAt(v time.Time) *PerformanceObligationAssociationUpsert {
+	u.Set(performanceobligationassociation.FieldUpdatedAt, v)
+	return u
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsert) UpdateUpdatedAt() *PerformanceObligationAssociationUpsert {
+	u.SetExcluded(performanceobligationassociation.FieldUpdatedAt)
+	return u
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PerformanceObligationAssociationUpsert) SetUpdatedBy(v string) *PerformanceObligationAssociationUpsert {
+	u.Set(performanceobligationassociation.FieldUpdatedBy, v)
+	return u
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsert) UpdateUpdatedBy() *PerformanceObligationAssociationUpsert {
+	u.SetExcluded(performanceobligationassociation.FieldUpdatedBy)
+	return u
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PerformanceObligationAssociationUpsert) ClearUpdatedBy() *PerformanceObligationAssociationUpsert {
+	u.SetNull(performanceobligationassociation.FieldUpdatedBy)
+	return u
+}
+
+// UpdateNewValues updates the mutable fields using the new values that were set on create except the ID field.
+// Using this option is equivalent to using:
+//
+//	client.PerformanceObligationAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(performanceobligationassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PerformanceObligationAssociationUpsertOne) UpdateNewValues() *PerformanceObligationAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		if _, exists := u.create.mutation.ID(); exists {
+			s.SetIgnore(performanceobligationassociation.FieldID)
+		}
+		if _, exists := u.create.mutation.TenantID(); exists {
+			s.SetIgnore(performanceobligationassociation.FieldTenantID)
+		}
+		if _, exists := u.create.mutation.CreatedAt(); exists {
+			s.SetIgnore(performanceobligationassociation.FieldCreatedAt)
+		}
+		if _, exists := u.create.mutation.CreatedBy(); exists {
+			s.SetIgnore(performanceobligationassociation.FieldCreatedBy)
+		}
+		if _, exists := u.create.mutation.EnvironmentID(); exists {
+			s.SetIgnore(performanceobligationassociation.FieldEnvironmentID)
+		}
+		if _, exists := u.create.mutation.PobID(); exists {
+			s.SetIgnore(performanceobligationassociation.FieldPobID)
+		}
+		if _, exists := u.create.mutation.EntityType(); exists {
+			s.SetIgnore(performanceobligationassociation.FieldEntityType)
+		}
+		if _, exists := u.create.mutation.EntityID(); exists {
+			s.SetIgnore(performanceobligationassociation.FieldEntityID)
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.PerformanceObligationAssociation.Create().
+//	    OnConflict(sql.ResolveWithIgnore()).
+//	    Exec(ctx)
+func (u *PerformanceObligationAssociationUpsertOne) Ignore() *PerformanceObligationAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PerformanceObligationAssociationUpsertOne) DoNothing() *PerformanceObligationAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PerformanceObligationAssociationCreate.OnConflict
+// documentation for more info.
+func (u *PerformanceObligationAssociationUpsertOne) Update(set func(*PerformanceObligationAssociationUpsert)) *PerformanceObligationAssociationUpsertOne {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PerformanceObligationAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PerformanceObligationAssociationUpsertOne) SetStatus(v string) *PerformanceObligationAssociationUpsertOne {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsertOne) UpdateStatus() *PerformanceObligationAssociationUpsertOne {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PerformanceObligationAssociationUpsertOne) SetUpdatedAt(v time.Time) *PerformanceObligationAssociationUpsertOne {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsertOne) UpdateUpdatedAt() *PerformanceObligationAssociationUpsertOne {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PerformanceObligationAssociationUpsertOne) SetUpdatedBy(v string) *PerformanceObligationAssociationUpsertOne {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsertOne) UpdateUpdatedBy() *PerformanceObligationAssociationUpsertOne {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PerformanceObligationAssociationUpsertOne) ClearUpdatedBy() *PerformanceObligationAssociationUpsertOne {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// Exec executes the query.
+func (u *PerformanceObligationAssociationUpsertOne) Exec(ctx context.Context) error {
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PerformanceObligationAssociationCreate.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PerformanceObligationAssociationUpsertOne) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// Exec executes the UPSERT query and returns the inserted/updated ID.
+func (u *PerformanceObligationAssociationUpsertOne) ID(ctx context.Context) (id string, err error) {
+	if u.create.driver.Dialect() == dialect.MySQL {
+		// In case of "ON CONFLICT", there is no way to get back non-numeric ID
+		// fields from the database since MySQL does not support the RETURNING clause.
+		return id, errors.New("ent: PerformanceObligationAssociationUpsertOne.ID is not supported by MySQL driver. Use PerformanceObligationAssociationUpsertOne.Exec instead")
+	}
+	node, err := u.create.Save(ctx)
+	if err != nil {
+		return id, err
+	}
+	return node.ID, nil
+}
+
+// IDX is like ID, but panics if an error occurs.
+func (u *PerformanceObligationAssociationUpsertOne) IDX(ctx context.Context) string {
+	id, err := u.ID(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 // PerformanceObligationAssociationCreateBulk is the builder for creating many PerformanceObligationAssociation entities in bulk.
 type PerformanceObligationAssociationCreateBulk struct {
 	config
 	err      error
 	builders []*PerformanceObligationAssociationCreate
+	conflict []sql.ConflictOption
 }
 
 // Save creates the PerformanceObligationAssociation entities in the database.
@@ -342,6 +594,7 @@ func (_c *PerformanceObligationAssociationCreateBulk) Save(ctx context.Context) 
 					_, err = mutators[i+1].Mutate(root, _c.builders[i+1].mutation)
 				} else {
 					spec := &sqlgraph.BatchCreateSpec{Nodes: specs}
+					spec.OnConflict = _c.conflict
 					// Invoke the actual operation on the latest mutation in the chain.
 					if err = sqlgraph.BatchCreate(ctx, _c.driver, spec); err != nil {
 						if sqlgraph.IsConstraintError(err) {
@@ -388,6 +641,190 @@ func (_c *PerformanceObligationAssociationCreateBulk) Exec(ctx context.Context) 
 // ExecX is like Exec, but panics if an error occurs.
 func (_c *PerformanceObligationAssociationCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
+		panic(err)
+	}
+}
+
+// OnConflict allows configuring the `ON CONFLICT` / `ON DUPLICATE KEY` clause
+// of the `INSERT` statement. For example:
+//
+//	client.PerformanceObligationAssociation.CreateBulk(builders...).
+//		OnConflict(
+//			// Update the row with the new values
+//			// the was proposed for insertion.
+//			sql.ResolveWithNewValues(),
+//		).
+//		// Override some of the fields with custom
+//		// update values.
+//		Update(func(u *ent.PerformanceObligationAssociationUpsert) {
+//			SetTenantID(v+v).
+//		}).
+//		Exec(ctx)
+func (_c *PerformanceObligationAssociationCreateBulk) OnConflict(opts ...sql.ConflictOption) *PerformanceObligationAssociationUpsertBulk {
+	_c.conflict = opts
+	return &PerformanceObligationAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// OnConflictColumns calls `OnConflict` and configures the columns
+// as conflict target. Using this option is equivalent to using:
+//
+//	client.PerformanceObligationAssociation.Create().
+//		OnConflict(sql.ConflictColumns(columns...)).
+//		Exec(ctx)
+func (_c *PerformanceObligationAssociationCreateBulk) OnConflictColumns(columns ...string) *PerformanceObligationAssociationUpsertBulk {
+	_c.conflict = append(_c.conflict, sql.ConflictColumns(columns...))
+	return &PerformanceObligationAssociationUpsertBulk{
+		create: _c,
+	}
+}
+
+// PerformanceObligationAssociationUpsertBulk is the builder for "upsert"-ing
+// a bulk of PerformanceObligationAssociation nodes.
+type PerformanceObligationAssociationUpsertBulk struct {
+	create *PerformanceObligationAssociationCreateBulk
+}
+
+// UpdateNewValues updates the mutable fields using the new values that
+// were set on create. Using this option is equivalent to using:
+//
+//	client.PerformanceObligationAssociation.Create().
+//		OnConflict(
+//			sql.ResolveWithNewValues(),
+//			sql.ResolveWith(func(u *sql.UpdateSet) {
+//				u.SetIgnore(performanceobligationassociation.FieldID)
+//			}),
+//		).
+//		Exec(ctx)
+func (u *PerformanceObligationAssociationUpsertBulk) UpdateNewValues() *PerformanceObligationAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithNewValues())
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
+		for _, b := range u.create.builders {
+			if _, exists := b.mutation.ID(); exists {
+				s.SetIgnore(performanceobligationassociation.FieldID)
+			}
+			if _, exists := b.mutation.TenantID(); exists {
+				s.SetIgnore(performanceobligationassociation.FieldTenantID)
+			}
+			if _, exists := b.mutation.CreatedAt(); exists {
+				s.SetIgnore(performanceobligationassociation.FieldCreatedAt)
+			}
+			if _, exists := b.mutation.CreatedBy(); exists {
+				s.SetIgnore(performanceobligationassociation.FieldCreatedBy)
+			}
+			if _, exists := b.mutation.EnvironmentID(); exists {
+				s.SetIgnore(performanceobligationassociation.FieldEnvironmentID)
+			}
+			if _, exists := b.mutation.PobID(); exists {
+				s.SetIgnore(performanceobligationassociation.FieldPobID)
+			}
+			if _, exists := b.mutation.EntityType(); exists {
+				s.SetIgnore(performanceobligationassociation.FieldEntityType)
+			}
+			if _, exists := b.mutation.EntityID(); exists {
+				s.SetIgnore(performanceobligationassociation.FieldEntityID)
+			}
+		}
+	}))
+	return u
+}
+
+// Ignore sets each column to itself in case of conflict.
+// Using this option is equivalent to using:
+//
+//	client.PerformanceObligationAssociation.Create().
+//		OnConflict(sql.ResolveWithIgnore()).
+//		Exec(ctx)
+func (u *PerformanceObligationAssociationUpsertBulk) Ignore() *PerformanceObligationAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWithIgnore())
+	return u
+}
+
+// DoNothing configures the conflict_action to `DO NOTHING`.
+// Supported only by SQLite and PostgreSQL.
+func (u *PerformanceObligationAssociationUpsertBulk) DoNothing() *PerformanceObligationAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.DoNothing())
+	return u
+}
+
+// Update allows overriding fields `UPDATE` values. See the PerformanceObligationAssociationCreateBulk.OnConflict
+// documentation for more info.
+func (u *PerformanceObligationAssociationUpsertBulk) Update(set func(*PerformanceObligationAssociationUpsert)) *PerformanceObligationAssociationUpsertBulk {
+	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(update *sql.UpdateSet) {
+		set(&PerformanceObligationAssociationUpsert{UpdateSet: update})
+	}))
+	return u
+}
+
+// SetStatus sets the "status" field.
+func (u *PerformanceObligationAssociationUpsertBulk) SetStatus(v string) *PerformanceObligationAssociationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.SetStatus(v)
+	})
+}
+
+// UpdateStatus sets the "status" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsertBulk) UpdateStatus() *PerformanceObligationAssociationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.UpdateStatus()
+	})
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (u *PerformanceObligationAssociationUpsertBulk) SetUpdatedAt(v time.Time) *PerformanceObligationAssociationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.SetUpdatedAt(v)
+	})
+}
+
+// UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsertBulk) UpdateUpdatedAt() *PerformanceObligationAssociationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.UpdateUpdatedAt()
+	})
+}
+
+// SetUpdatedBy sets the "updated_by" field.
+func (u *PerformanceObligationAssociationUpsertBulk) SetUpdatedBy(v string) *PerformanceObligationAssociationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.SetUpdatedBy(v)
+	})
+}
+
+// UpdateUpdatedBy sets the "updated_by" field to the value that was provided on create.
+func (u *PerformanceObligationAssociationUpsertBulk) UpdateUpdatedBy() *PerformanceObligationAssociationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.UpdateUpdatedBy()
+	})
+}
+
+// ClearUpdatedBy clears the value of the "updated_by" field.
+func (u *PerformanceObligationAssociationUpsertBulk) ClearUpdatedBy() *PerformanceObligationAssociationUpsertBulk {
+	return u.Update(func(s *PerformanceObligationAssociationUpsert) {
+		s.ClearUpdatedBy()
+	})
+}
+
+// Exec executes the query.
+func (u *PerformanceObligationAssociationUpsertBulk) Exec(ctx context.Context) error {
+	if u.create.err != nil {
+		return u.create.err
+	}
+	for i, b := range u.create.builders {
+		if len(b.conflict) != 0 {
+			return fmt.Errorf("ent: OnConflict was set for builder %d. Set it on the PerformanceObligationAssociationCreateBulk instead", i)
+		}
+	}
+	if len(u.create.conflict) == 0 {
+		return errors.New("ent: missing options for PerformanceObligationAssociationCreateBulk.OnConflict")
+	}
+	return u.create.Exec(ctx)
+}
+
+// ExecX is like Exec, but panics if an error occurs.
+func (u *PerformanceObligationAssociationUpsertBulk) ExecX(ctx context.Context) {
+	if err := u.create.Exec(ctx); err != nil {
 		panic(err)
 	}
 }

@@ -1,6 +1,6 @@
 // Cost Breakdown template — a simplified pre-invoice document (no tax table, no addresses).
 // Reuses date/number/currency helpers from default.typ.
-#import "default.typ": parse-date, format-date, format-currency, format-number
+#import "default.typ": parse-date, format-date, format-currency, format-number, brand-logo, brand-icon-and-name
 
 #let invoice-data = json(sys.inputs.path)
 
@@ -37,6 +37,15 @@
 #let recipient = invoice-data.at("recipient", default: (:))
 #let period-start = short-date(invoice-data.at("period_start", default: ""))
 #let period-end = short-date(invoice-data.at("period_end", default: ""))
+
+// Branding: logo, else icon with the biller's name; neither shows nothing.
+#if "banner_image" in invoice-data {
+  brand-logo(invoice-data.banner_image)
+  v(12pt)
+} else if "biller_icon" in invoice-data {
+  brand-icon-and-name(invoice-data.biller_icon, biller.at("name", default: ""))
+  v(12pt)
+}
 
 // Title
 #text(size: 22pt, weight: "bold")[Cost Breakdown]
@@ -102,7 +111,7 @@
     (
       [#name],
       [#interval],
-      [#qty-str],
+      [#item.at("quantity_display", default: qty-str)],
       [#currency #format-currency(item.at("amount", default: 0), precision: precision)],
     )
   }).flatten(),

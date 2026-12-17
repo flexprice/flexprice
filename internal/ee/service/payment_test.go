@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
+	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/metrics/metricstest"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -1776,4 +1777,67 @@ func (s *PaymentServiceSuite) TestBankLinePaymentCannotBeVoided() {
 	stored, err := s.GetStores().PaymentRepo.Get(ctx, succeeded.ID)
 	s.Require().NoError(err)
 	s.Equal(types.PaymentStatusRefunded, stored.PaymentStatus)
+}
+
+// staleReadPaymentRepo serves the payment as the caller first read it, before a concurrent request claimed it.
+type staleReadPaymentRepo struct {
+	payment.Repository
+	readStatus types.PaymentStatus
+}
+
+func (r *staleReadPaymentRepo) Get(ctx context.Context, id string) (*payment.Payment, error) {
+	stored, err := r.Repository.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	stale := *stored
+	stale.PaymentStatus = r.readStatus
+	return &stale, nil
+}
+
+// A request that read the payment as PENDING after another request claimed it must not debit the wallet again.
+func (s *PaymentServiceSuite) TestProcessPayment_ConcurrentClaimDoesNotDebitWalletTwice() {
+	ctx := s.GetContext()
+	creditsWallet := &wallet.Wallet{
+		ID:             "wallet_concurrent_claim",
+		CustomerID:     s.testData.customer.ID,
+		Currency:       "usd",
+		Balance:        decimal.NewFromFloat(100),
+		CreditBalance:  decimal.NewFromFloat(100),
+		ConversionRate: decimal.NewFromFloat(1),
+		WalletStatus:   types.WalletStatusActive,
+		WalletType:     types.WalletTypePostPaid,
+		BaseModel:      types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, creditsWallet))
+
+	p := s.newMetricsPayment("pay_concurrent_claim", "", types.PaymentMethodTypeCredits, types.PaymentStatusProcessing)
+	p.PaymentMethodID = creditsWallet.ID
+	s.Require().NoError(s.GetStores().PaymentRepo.Update(ctx, p))
+
+	processor := NewPaymentProcessorService(ServiceParams{
+		Logger:           s.GetLogger(),
+		Config:           s.GetConfig(),
+		DB:               s.GetDB(),
+		PaymentRepo:      &staleReadPaymentRepo{Repository: s.GetStores().PaymentRepo, readStatus: types.PaymentStatusPending},
+		InvoiceRepo:      s.GetStores().InvoiceRepo,
+		CustomerRepo:     s.GetStores().CustomerRepo,
+		WalletRepo:       s.GetStores().WalletRepo,
+		TenantRepo:       s.GetStores().TenantRepo,
+		EnvironmentRepo:  s.GetStores().EnvironmentRepo,
+		SettingsRepo:     s.GetStores().SettingsRepo,
+		EventPublisher:   s.GetPublisher(),
+		WebhookPublisher: s.GetWebhookPublisher(),
+	})
+
+	_, err := processor.ProcessPayment(ctx, p.ID)
+	s.True(ierr.IsInvalidOperation(err))
+
+	got, err := s.GetStores().PaymentRepo.Get(ctx, p.ID)
+	s.Require().NoError(err)
+	s.Equal(types.PaymentStatusProcessing, got.PaymentStatus)
+
+	walletAfter, err := s.GetStores().WalletRepo.GetWalletByID(ctx, creditsWallet.ID)
+	s.Require().NoError(err)
+	s.True(decimal.NewFromFloat(100).Equal(walletAfter.Balance))
 }
