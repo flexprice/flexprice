@@ -190,7 +190,19 @@ func (s *subscriptionChangeService) ExecuteSubscriptionChange(
 	// - If change_at is "period_end": schedule for end of billing period
 	// - If change_at is "immediate" or not provided: execute immediately
 	if req.ChangeAt != nil && *req.ChangeAt == types.ScheduleTypePeriodEnd {
-		return s.scheduleChangeForPeriodEnd(ctx, subscriptionID, req)
+		var response *dto.SubscriptionChangeExecuteResponse
+		err := s.serviceParams.DB.WithTx(ctx, func(txCtx context.Context) error {
+			if _, err := s.serviceParams.SubRepo.GetForUpdate(txCtx, subscriptionID); err != nil {
+				return err
+			}
+			if err := rejectPendingMarkup(txCtx, s.serviceParams, subscriptionID); err != nil {
+				return err
+			}
+			var err error
+			response, err = s.scheduleChangeForPeriodEnd(txCtx, subscriptionID, req)
+			return err
+		})
+		return response, err
 	}
 
 	// IMMEDIATE EXECUTION PATH (when change_at is "immediate")
@@ -213,6 +225,12 @@ func (s *subscriptionChangeService) ExecuteSubscriptionChangeInternal(
 
 	// Execute the change within a transaction
 	err := s.serviceParams.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := s.serviceParams.SubRepo.GetForUpdate(txCtx, subscriptionID); err != nil {
+			return err
+		}
+		if err := rejectPendingMarkup(txCtx, s.serviceParams, subscriptionID); err != nil {
+			return err
+		}
 		// Get current subscription with line items
 		currentSub, lineItems, err := s.serviceParams.SubRepo.GetWithLineItems(txCtx, subscriptionID)
 		if err != nil {

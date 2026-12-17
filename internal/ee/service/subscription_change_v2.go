@@ -1572,6 +1572,9 @@ func (s *subscriptionService) planChangeScheduleToSupersede(
 	req dto.SubscriptionChangeV2Request,
 	executingScheduleID string,
 ) (*subscription.SubscriptionSchedule, error) {
+	if err := rejectPendingMarkup(ctx, s.ServiceParams, subscriptionID); err != nil {
+		return nil, err
+	}
 	existing, err := s.conflictingPlanChangeSchedule(ctx, subscriptionID, executingScheduleID)
 	if err != nil || existing == nil {
 		return nil, err

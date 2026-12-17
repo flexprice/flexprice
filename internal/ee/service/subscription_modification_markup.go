@@ -2,10 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/clock"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
@@ -18,66 +19,87 @@ func (s *subscriptionModificationService) executeMarkupModification(
 	params *dto.SubModifyMarkupParams,
 ) (*dto.SubscriptionModifyResponse, error) {
 	sp := s.serviceParams
-	var sub *subscription.Subscription
 	var changed []dto.ChangedLineItem
+	var schedule *subscription.SubscriptionSchedule
 	err := sp.DB.WithTx(ctx, func(ctx context.Context) error {
-		// The lock makes concurrent markup changes on one subscription run one after the other, and holds
-		// back a price sync's stamp, so the change is validated and written against the same line items.
-		if _, err := sp.SubRepo.GetForUpdate(ctx, subscriptionID); err != nil {
-			return err
-		}
-
-		now := clock.Now()
-		lineItems, sources, resolved, err := s.resolveMarkupChange(ctx, subscriptionID, params, now)
+		sub, err := sp.SubRepo.GetForUpdate(ctx, subscriptionID)
 		if err != nil {
 			return err
 		}
-		sub = resolved
-
-		sub.MarkupPercent = params.MarkupPercent
-		if err := sp.SubRepo.Update(ctx, sub); err != nil {
+		effective, err := s.markupChangeTime(ctx, sub, params)
+		if err != nil {
 			return err
 		}
-
-		for _, li := range lineItems {
-			priceID := sources[li.ID].ID
-			if params.MarkupPercent != nil {
-				if priceID, err = createMarkupPrice(ctx, sp, sources[li.ID], *params.MarkupPercent, sub.ID); err != nil {
-					return err
-				}
+		if params.ChangeAt != nil && *params.ChangeAt == types.ScheduleTypePeriodEnd {
+			if _, _, _, err := s.resolveMarkupChange(ctx, subscriptionID, params, effective); err != nil {
+				return err
 			}
-
-			from := markupEffectiveFrom(li, now)
-			req := dto.UpdateSubscriptionLineItemRequest{PriceID: priceID, EffectiveFrom: &from}
-			created, ended, err := s.subscriptionService.versionLineItemFrom(ctx, sub, li.ID, req, from)
+			schedule = subscription.NewPendingScheduleBuilder(ctx, sub, types.SubscriptionScheduleChangeTypeMarkupChange, effective).Build()
+			schedule.Configuration, err = json.Marshal(params)
 			if err != nil {
 				return err
 			}
-			changed = append(changed, changedLineItemPair(ended, created, from, created.EndDate)...)
+			return sp.SubScheduleRepo.Create(ctx, schedule)
 		}
-		return nil
+		changed, _, err = s.applyMarkupChange(ctx, subscriptionID, params, effective)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-
-	sp.Logger.Info(ctx, "changed subscription markup",
-		"subscription_id", sub.ID,
-		"action", params.Action,
-		"line_items_moved", len(changed)/2,
-	)
-	NotifySubscriptionChanged(ctx, sp, sub.ID)
-	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, sub.ID)
-
-	subResp, err := s.subscriptionService.GetSubscription(ctx, sub.ID)
+	if schedule == nil {
+		s.notifyMarkupChanged(ctx, subscriptionID, params, len(changed)/2)
+	}
+	subResp, err := s.subscriptionService.GetSubscription(ctx, subscriptionID)
 	if err != nil {
 		return nil, err
 	}
+	resp := &dto.SubscriptionModifyResponse{Subscription: subResp, ChangedResources: dto.ChangedResources{LineItems: changed}}
+	if schedule != nil {
+		resp.IsScheduled = true
+		resp.ScheduleID = &schedule.ID
+		resp.ScheduledAt = &schedule.ScheduledAt
+	}
+	return resp, nil
+}
 
-	return &dto.SubscriptionModifyResponse{
-		Subscription:     subResp,
-		ChangedResources: dto.ChangedResources{LineItems: changed},
-	}, nil
+func (s *subscriptionModificationService) notifyMarkupChanged(ctx context.Context, id string, params *dto.SubModifyMarkupParams, moved int) {
+	sp := s.serviceParams
+	sp.Logger.Info(ctx, "changed subscription markup", "subscription_id", id, "action", params.Action, "line_items_moved", moved)
+	NotifySubscriptionChanged(ctx, sp, id)
+	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, id)
+}
+
+// applyMarkupChange resolves current prices under the subscription lock for both immediate and scheduled edits.
+func (s *subscriptionModificationService) applyMarkupChange(ctx context.Context, id string, params *dto.SubModifyMarkupParams, effective time.Time) ([]dto.ChangedLineItem, *subscription.Subscription, error) {
+	sp := s.serviceParams
+	lineItems, sources, sub, err := s.resolveMarkupChange(ctx, id, params, effective)
+	if err != nil {
+		return nil, nil, err
+	}
+	var changed []dto.ChangedLineItem
+	sub = subscription.NewSubscriptionBuilder(sub).WithMarkupPercent(params.MarkupPercent).Build()
+	if err := sp.SubRepo.Update(ctx, sub); err != nil {
+		return nil, nil, err
+	}
+
+	for _, li := range lineItems {
+		priceID := sources[li.ID].ID
+		if params.MarkupPercent != nil {
+			if priceID, err = createMarkupPrice(ctx, sp, sources[li.ID], *params.MarkupPercent, sub.ID); err != nil {
+				return nil, nil, err
+			}
+		}
+
+		from := markupEffectiveFrom(li, effective)
+		req := dto.UpdateSubscriptionLineItemRequest{PriceID: priceID, EffectiveFrom: &from}
+		created, ended, err := s.subscriptionService.versionLineItemFrom(ctx, sub, li.ID, req, from)
+		if err != nil {
+			return nil, nil, err
+		}
+		changed = append(changed, changedLineItemPair(ended, created, from, created.EndDate)...)
+	}
+	return changed, sub, nil
 }
 
 // markupEffectiveFrom is when a line item moves to its new price: now, or its own start for a line that has
@@ -96,7 +118,14 @@ func (s *subscriptionModificationService) previewMarkupModification(
 	subscriptionID string,
 	params *dto.SubModifyMarkupParams,
 ) (*dto.SubscriptionModifyResponse, error) {
-	now := clock.Now()
+	current, err := s.serviceParams.SubRepo.Get(ctx, subscriptionID)
+	if err != nil {
+		return nil, err
+	}
+	now, err := s.markupChangeTime(ctx, current, params)
+	if err != nil {
+		return nil, err
+	}
 	lineItems, sources, sub, err := s.resolveMarkupChange(ctx, subscriptionID, params, now)
 	if err != nil {
 		return nil, err
@@ -119,10 +148,15 @@ func (s *subscriptionModificationService) previewMarkupModification(
 		return nil, err
 	}
 
-	return &dto.SubscriptionModifyResponse{
+	resp := &dto.SubscriptionModifyResponse{
 		Subscription:     subResp,
 		ChangedResources: dto.ChangedResources{LineItems: changed},
-	}, nil
+	}
+	if params.ChangeAt != nil && *params.ChangeAt == types.ScheduleTypePeriodEnd {
+		resp.IsScheduled = true
+		resp.ScheduledAt = &now
+	}
+	return resp, nil
 }
 
 // resolveMarkupChange validates the change and returns the usage line items it moves, with the plan or
@@ -215,6 +249,9 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 		lineItems = append(lineItems, li)
 	}
 
+	if err := s.checkMarkupPriceCommitments(ctx, sub, lineItems, effective); err != nil {
+		return nil, nil, nil, err
+	}
 	return lineItems, sources, sub, nil
 }
 
@@ -258,5 +295,51 @@ func (s *subscriptionModificationService) checkPricesSynced(ctx context.Context,
 		}
 	}
 
+	return nil
+}
+
+// A markup replaces price IDs while keeping meters and groups. Check the whole
+// set together so two moving lines cannot count as coverage for each other.
+func (s *subscriptionModificationService) checkMarkupPriceCommitments(
+	ctx context.Context, sub *subscription.Subscription, moving []*subscription.SubscriptionLineItem, effective time.Time,
+) error {
+	if len(moving) == 0 {
+		return nil
+	}
+	active, err := s.serviceParams.CommitmentRepo.List(ctx, commitment.NewSubscriptionFilter(sub.ID, types.CommitmentStatusActive))
+	if err != nil {
+		return err
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	movingIDs := lo.KeyBy(moving, func(li *subscription.SubscriptionLineItem) string { return li.ID })
+	for _, c := range active {
+		if !c.Binding || c.ScopeEntityType != types.CommitmentScopePrice {
+			continue
+		}
+		end := termEnd(sub, c)
+		from := maxTime(effective, c.StartDate)
+		if endReached(end, from) {
+			continue
+		}
+		moved := false
+		var remaining []*subscription.SubscriptionLineItem
+		for _, li := range sub.LineItems {
+			if li.Status != types.StatusPublished || li.PriceType != types.PRICE_TYPE_USAGE || li.PriceID != c.ScopeEntityID {
+				continue
+			}
+			if _, ok := movingIDs[li.ID]; ok {
+				moved = true
+				continue
+			}
+			remaining = append(remaining, li)
+		}
+		if moved {
+			if gap, uncovered := coverageGap(remaining, from, end); uncovered {
+				return ierr.Validationf("Changing the markup breaks binding commitment %s's price coverage at %s. Keep a covering line through the term or terminate the commitment first.", c.ID, gap.Format(time.RFC3339))
+			}
+		}
+	}
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
+	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/plan"
@@ -2866,4 +2867,96 @@ func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RefusedWhi
 	billed, lines := s.markupOpenPrice(sub.ID)
 	s.Equal(1, lines)
 	s.Equal(planPrice.ID, billed.ID)
+}
+
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_PeriodEnd() {
+	ctx := s.GetContext()
+	sub := s.createActiveSub(s.createCustomer("markup-period-end").ID)
+	s.createUsageCharge(sub)
+	req := markupRequest(dto.SubModifyMarkupActionSet, "25")
+	req.MarkupParams.ChangeAt = lo.ToPtr(types.ScheduleTypePeriodEnd)
+	svc := s.service.(*subscriptionModificationService).subscriptionService
+	preview, err := s.service.Preview(ctx, sub.ID, req)
+	s.Require().NoError(err)
+	s.Require().Equal(&sub.CurrentPeriodEnd, preview.ScheduledAt)
+	resp, err := s.service.Execute(ctx, sub.ID, req)
+	s.Require().NoError(err)
+	s.Require().NotNil(resp.ScheduleID)
+	s.Nil(resp.Subscription.MarkupPercent)
+	s.Empty(resp.ChangedResources.LineItems)
+	_, err = s.service.Execute(ctx, sub.ID, req)
+	s.Error(err)
+	s.Require().NoError(svc.ProcessPendingMarkupChanges(ctx, sub, nil, sub.CurrentPeriodStart))
+	s.Nil(sub.MarkupPercent)
+	for range 2 {
+		s.Require().NoError(svc.ProcessPendingMarkupChanges(ctx, sub, nil, sub.CurrentPeriodEnd))
+	}
+	s.Require().NotNil(sub.MarkupPercent)
+	s.Equal("25", sub.MarkupPercent.String())
+	_, lines := s.markupOpenPrice(sub.ID)
+	s.Equal(2, lines)
+	schedule, err := svc.SubScheduleRepo.Get(ctx, *resp.ScheduleID)
+	s.Require().NoError(err)
+	s.Equal(types.ScheduleStatusExecuted, schedule.Status)
+}
+
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_RevalidateAtRenewal() {
+	ctx := s.GetContext()
+	sub := s.createActiveSub(s.createCustomer("markup-renewal-sync").ID)
+	planPrice := s.createUsageCharge(sub)
+	req := markupRequest(dto.SubModifyMarkupActionSet, "15")
+	req.MarkupParams.ChangeAt = lo.ToPtr(types.ScheduleTypePeriodEnd)
+	resp, err := s.service.Execute(ctx, sub.ID, req)
+	s.Require().NoError(err)
+	planPrice.Sequence = 5
+	s.Require().NoError(s.GetStores().PriceRepo.Update(ctx, planPrice, false))
+	svc := s.service.(*subscriptionModificationService).subscriptionService
+	s.Require().NoError(svc.ProcessPendingMarkupChanges(ctx, sub, nil, sub.CurrentPeriodEnd))
+	schedule, err := svc.SubScheduleRepo.Get(ctx, *resp.ScheduleID)
+	s.Require().NoError(err)
+	s.Equal(types.ScheduleStatusFailed, schedule.Status)
+	s.NotNil(schedule.ErrorMessage)
+	s.Nil(sub.MarkupPercent)
+	billed, lines := s.markupOpenPrice(sub.ID)
+	s.Equal(1, lines)
+	s.Equal(planPrice.ID, billed.ID)
+}
+
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_CancelScheduledRemoval() {
+	ctx := s.GetContext()
+	sub := s.createActiveSub(s.createCustomer("markup-cancel").ID)
+	s.createUsageCharge(sub)
+	_, err := s.service.Execute(ctx, sub.ID, markupRequest(dto.SubModifyMarkupActionSet, "25"))
+	s.Require().NoError(err)
+	req := markupRequest(dto.SubModifyMarkupActionRemove, "")
+	req.MarkupParams.ChangeAt = lo.ToPtr(types.ScheduleTypePeriodEnd)
+	resp, err := s.service.Execute(ctx, sub.ID, req)
+	s.Require().NoError(err)
+	svc := s.service.(*subscriptionModificationService).subscriptionService
+	s.Require().NoError(NewSubscriptionScheduleService(svc.ServiceParams, nil).Cancel(ctx, *resp.ScheduleID))
+	s.Require().NoError(svc.ProcessPendingMarkupChanges(ctx, sub, nil, sub.CurrentPeriodEnd))
+	stored, err := svc.SubRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal("25", stored.MarkupPercent.String())
+	_, lines := s.markupOpenPrice(sub.ID)
+	s.Equal(2, lines)
+}
+
+func (s *SubscriptionModificationServiceSuite) TestMarkupModification_BindingPriceAtBoundary() {
+	ctx := s.GetContext()
+	sub := s.createActiveSub(s.createCustomer("markup-binding").ID)
+	p := s.createUsageCharge(sub)
+	_, err := s.GetStores().CommitmentRepo.Create(ctx, &commitment.Commitment{
+		ID: types.GenerateUUIDWithPrefix(types.UUID_PREFIX_COMMITMENT), SubscriptionID: sub.ID, CustomerID: sub.CustomerID,
+		ScopeEntityType: types.CommitmentScopePrice, ScopeEntityID: p.ID, Binding: true,
+		StartDate: sub.StartDate, EndDate: &sub.CurrentPeriodEnd, CommitmentStatus: types.CommitmentStatusActive,
+		BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: types.GetEnvironmentID(ctx),
+	})
+	s.Require().NoError(err)
+	req := markupRequest(dto.SubModifyMarkupActionSet, "25")
+	_, err = s.service.Preview(ctx, sub.ID, req)
+	s.Require().Error(err)
+	req.MarkupParams.ChangeAt = lo.ToPtr(types.ScheduleTypePeriodEnd)
+	_, err = s.service.Execute(ctx, sub.ID, req)
+	s.Require().NoError(err, "the commitment ends at the requested boundary")
 }

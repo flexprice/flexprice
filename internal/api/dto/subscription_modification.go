@@ -401,6 +401,8 @@ func (r *SubModifyCouponParams) Validate() error {
 // SubModifyMarkupParams is the payload for setting or removing a subscription's markup.
 // The change applies from now: usage before it keeps the rate it had.
 type SubModifyMarkupParams struct {
+	// When to apply the change. Defaults to immediate.
+	ChangeAt *types.ScheduleType `json:"change_at,omitempty"`
 	// Required. "set" to add or change the markup; "remove" to bill the standard rates again.
 	Action SubModifyMarkupAction `json:"action" binding:"required"`
 	// Required for the set action. Greater than 0 and at most 1000, with at most 2 decimal places.
@@ -408,6 +410,11 @@ type SubModifyMarkupParams struct {
 }
 
 func (r *SubModifyMarkupParams) Validate() error {
+	if r.ChangeAt != nil {
+		if err := r.ChangeAt.Validate(); err != nil {
+			return err
+		}
+	}
 	switch r.Action {
 	case SubModifyMarkupActionSet:
 		if r.MarkupPercent == nil {
@@ -821,6 +828,10 @@ type ChangedResources struct {
 
 // SubscriptionModifyResponse is the response from execute and preview endpoints.
 type SubscriptionModifyResponse struct {
+	IsScheduled bool       `json:"is_scheduled,omitempty"`
+	ScheduleID  *string    `json:"schedule_id,omitempty"`
+	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
+
 	// The subscription after the modification.
 	Subscription *SubscriptionResponse `json:"subscription"`
 	// All resources created or mutated as a result of this modification.

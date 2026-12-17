@@ -24750,6 +24750,9 @@ const docTemplate = `{
         "ConfigurationDetails": {
             "type": "object",
             "properties": {
+                "markup_change": {
+                    "$ref": "#/definitions/SubModifyMarkupParams"
+                },
                 "plan_change": {
                     "$ref": "#/definitions/PlanChangeScheduleDetails"
                 }
@@ -34794,6 +34797,14 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "change_at": {
+                    "description": "When to apply the change. Defaults to immediate.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/types.ScheduleType"
+                        }
+                    ]
+                },
                 "markup_percent": {
                     "description": "Required for the set action. Greater than 0 and at most 1000, with at most 2 decimal places.",
                     "type": "string"
@@ -35521,6 +35532,15 @@ const docTemplate = `{
                             "$ref": "#/definitions/CheckoutSessionResponse"
                         }
                     ]
+                },
+                "is_scheduled": {
+                    "type": "boolean"
+                },
+                "schedule_id": {
+                    "type": "string"
+                },
+                "scheduled_at": {
+                    "type": "string"
                 },
                 "subscription": {
                     "description": "The subscription after the modification.",
@@ -44706,10 +44726,12 @@ const docTemplate = `{
         "types.SubscriptionScheduleChangeType": {
             "type": "string",
             "enum": [
+                "markup_change",
                 "plan_change",
                 "cancellation"
             ],
             "x-enum-varnames": [
+                "SubscriptionScheduleChangeTypeMarkupChange",
                 "SubscriptionScheduleChangeTypePlanChange",
                 "SubscriptionScheduleChangeTypeCancellation"
             ]
