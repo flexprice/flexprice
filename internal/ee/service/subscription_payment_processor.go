@@ -8,7 +8,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 
 	"github.com/shopspring/decimal"
 )
@@ -794,7 +793,7 @@ func (s *subscriptionPaymentProcessor) processPaymentMethodCharge(
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypeCard,
 		PaymentMethodID:   paymentMethodID,
-		Amount:            lo.ToPtr(amount),
+		Amount:            decimal.NewNullDecimal(amount),
 		Currency:          inv.Currency,
 		ProcessPayment:    true,
 		Metadata: types.Metadata{

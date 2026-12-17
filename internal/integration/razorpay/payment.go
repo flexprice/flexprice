@@ -631,7 +631,7 @@ func (s *PaymentService) createExternalPaymentRecord(
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     invoiceID,
 		PaymentMethodType: types.PaymentMethodTypeCard, // Default to card
-		Amount:            lo.ToPtr(amount),
+		Amount:            decimal.NewNullDecimal(amount),
 		Currency:          strings.ToUpper(currency),
 		PaymentGateway:    &gatewayType,
 		ProcessPayment:    false, // Don't process - already succeeded in Razorpay

@@ -87,9 +87,9 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 				}).
 				Mark(ierr.ErrValidation)
 		}
-		if req.Amount == nil {
+		if !req.Amount.Valid {
 			p.Amount = invoice.AmountRemaining
-			req.Amount = lo.ToPtr(invoice.AmountRemaining)
+			req.Amount = decimal.NewNullDecimal(invoice.AmountRemaining)
 		}
 
 		// validate the invoice payment eligibility
@@ -322,8 +322,8 @@ func (s *paymentService) validateInvoicePaymentEligibility(ctx context.Context, 
 		return errInvoiceVoided(invoice.ID)
 	}
 
-	if p.ProcessPayment && lo.FromPtr(p.Amount).GreaterThan(invoice.AmountRemaining) {
-		return errPaymentExceedsRemaining(invoice.ID, lo.FromPtr(p.Amount), invoice.AmountRemaining)
+	if p.ProcessPayment && p.Amount.Decimal.GreaterThan(invoice.AmountRemaining) {
+		return errPaymentExceedsRemaining(invoice.ID, p.Amount.Decimal, invoice.AmountRemaining)
 	}
 
 	// A cross-currency draft is only payable after it converts at finalize.
@@ -443,7 +443,7 @@ func (s *paymentService) selectWalletForPayment(ctx context.Context, invoice *in
 	// Find first wallet with sufficient balance
 	var selectedWallet *wallet.Wallet
 	for _, w := range wallets {
-		if w.Balance.GreaterThanOrEqual(lo.FromPtr(p.Amount)) {
+		if w.Balance.GreaterThanOrEqual(p.Amount.Decimal) {
 			selectedWallet = w
 			break
 		}
@@ -454,7 +454,7 @@ func (s *paymentService) selectWalletForPayment(ctx context.Context, invoice *in
 			WithHint("Customer does not have an active wallet with sufficient balance").
 			WithReportableDetails(map[string]interface{}{
 				"customer_id": invoice.CustomerID,
-				"amount":      lo.FromPtr(p.Amount),
+				"amount":      p.Amount.Decimal,
 				"currency":    p.Currency,
 			}).
 			Mark(ierr.ErrInvalidOperation)

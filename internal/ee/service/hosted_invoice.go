@@ -6,6 +6,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/auth"
@@ -180,7 +181,7 @@ func (s *hostedInvoiceService) PayInvoice(ctx context.Context, req *dto.HostedIn
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(gateway),
-		Amount:            lo.ToPtr(inv.AmountRemaining),
+		Amount:            decimal.NewNullDecimal(inv.AmountRemaining),
 		Currency:          inv.Currency,
 		SuccessURL:        returnURL,
 		CancelURL:         returnURL,

@@ -9,7 +9,6 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/types"
-	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
@@ -332,7 +331,7 @@ func (s *walletPaymentService) createWalletPayment(
 
 	// Create payment request
 	paymentReq := dto.CreatePaymentRequest{
-		Amount:            lo.ToPtr(paymentAmount),
+		Amount:            decimal.NewNullDecimal(paymentAmount),
 		Currency:          inv.Currency,
 		PaymentMethodType: types.PaymentMethodTypeCredits,
 		PaymentMethodID:   w.ID,

@@ -163,7 +163,7 @@ func (s *bankTransactionService) payInvoice(ctx context.Context, payments servic
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypeOffline,
-		Amount:            lo.ToPtr(l.Amount),
+		Amount:            decimal.NewNullDecimal(l.Amount),
 		Currency:          line.Currency,
 		ProcessPayment:    true,
 		BankTransactionID: lo.ToPtr(line.ID),

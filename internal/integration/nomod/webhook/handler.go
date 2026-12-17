@@ -175,7 +175,7 @@ func (h *Handler) handleInvoicePayment(ctx context.Context, charge *nomod.Charge
 
 	now := clock.Now()
 	createReq := dto.CreatePaymentRequest{
-		Amount:            lo.ToPtr(amount),
+		Amount:            decimal.NewNullDecimal(amount),
 		Currency:          charge.Currency,
 		DestinationID:     flexpriceInvoiceID,
 		DestinationType:   types.PaymentDestinationTypeInvoice,

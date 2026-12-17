@@ -292,10 +292,12 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 // succeeded or are in flight. The caller holds the invoice lock and claims the payment under it, so two payments
 // cannot both take the same balance. Succeeded payments are summed too, as one may not be applied to the invoice yet.
 func (p *paymentProcessor) requireWithinInvoiceRemaining(ctx context.Context, inv *invoice.Invoice, incoming *payment.Payment) error {
+	destinationType := string(types.PaymentDestinationTypeInvoice)
+	invoiceID := inv.ID
 	invoicePayments, err := p.PaymentRepo.List(ctx, &types.PaymentFilter{
 		QueryFilter:     types.NewNoLimitQueryFilter(),
-		DestinationType: lo.ToPtr(string(types.PaymentDestinationTypeInvoice)),
-		DestinationID:   lo.ToPtr(inv.ID),
+		DestinationType: &destinationType,
+		DestinationID:   &invoiceID,
 	})
 	if err != nil {
 		return err

@@ -947,7 +947,7 @@ func (s *InvoiceService) ProcessChargebeePaymentFromWebhook(
 
 	createPaymentReq := dto.CreatePaymentRequest{
 		IdempotencyKey:    req.ChargebeeTransactionID, // Use transaction ID as idempotency key to prevent duplicates
-		Amount:            lo.ToPtr(req.Amount),
+		Amount:            decimal.NewNullDecimal(req.Amount),
 		Currency:          req.Currency,
 		PaymentMethodType: methodType,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeChargebee),

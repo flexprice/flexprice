@@ -115,7 +115,7 @@ func (s *PaymentServiceSuite) TestCreatePaymentWithPaymentLink() {
 		DestinationID:     s.testData.invoice.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-		Amount:            lo.ToPtr(decimal.NewFromFloat(100)),
+		Amount:            decimal.NewNullDecimal(decimal.NewFromFloat(100)),
 		Currency:          "usd",
 		ProcessPayment:    false, // Don't process immediately
 	}
@@ -138,7 +138,7 @@ func (s *PaymentServiceSuite) TestCreatePaymentLink_InitiatedStatus() {
 		DestinationID:     s.testData.invoice.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-		Amount:            lo.ToPtr(decimal.NewFromInt(1000)),
+		Amount:            decimal.NewNullDecimal(decimal.NewFromInt(1000)),
 		Currency:          "usd",
 		ProcessPayment:    false, // Don't process immediately to avoid Stripe calls
 	}
@@ -166,7 +166,7 @@ func (s *PaymentServiceSuite) TestCreatePaymentLink_TaxIDCollection() {
 			DestinationID:     s.testData.invoice.ID,
 			PaymentMethodType: types.PaymentMethodTypePaymentLink,
 			PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-			Amount:            lo.ToPtr(decimal.NewFromInt(1000)),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(1000)),
 			Currency:          "usd",
 			ProcessPayment:    false, // Don't process immediately to avoid Stripe calls
 		}
@@ -234,7 +234,7 @@ func (s *PaymentServiceSuite) TestPaymentProcessor_PaymentLinkFlow() {
 		DestinationID:     s.testData.invoice.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeStripe),
-		Amount:            lo.ToPtr(decimal.NewFromInt(1000)),
+		Amount:            decimal.NewNullDecimal(decimal.NewFromInt(1000)),
 		Currency:          "usd",
 		ProcessPayment:    false, // Don't process immediately
 	}
@@ -502,7 +502,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_CustomerDestination_ValidatesCus
 			DestinationType:   types.PaymentDestinationTypeCustomer,
 			DestinationID:     "cust_does_not_exist",
 			PaymentMethodType: types.PaymentMethodTypeCard,
-			Amount:            lo.ToPtr(decimal.NewFromInt(100)),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 			Currency:          "usd",
 			ProcessPayment:    false,
 		}
@@ -516,7 +516,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_CustomerDestination_ValidatesCus
 			DestinationType:   types.PaymentDestinationTypeCustomer,
 			DestinationID:     s.testData.customer.ID,
 			PaymentMethodType: types.PaymentMethodTypeCard,
-			Amount:            lo.ToPtr(decimal.NewFromInt(100)),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 			Currency:          "usd",
 			ProcessPayment:    false,
 		}
@@ -544,7 +544,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_RetryIsIdempotent() {
 			DestinationType:   types.PaymentDestinationTypeInvoice,
 			DestinationID:     s.testData.invoice.ID,
 			PaymentMethodType: types.PaymentMethodTypeOffline,
-			Amount:            lo.ToPtr(decimal.NewFromInt(100)),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 			Currency:          "usd",
 			ProcessPayment:    false,
 		}
@@ -572,7 +572,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_DistinctIdempotencyKeysCreateDis
 			DestinationType:   types.PaymentDestinationTypeInvoice,
 			DestinationID:     s.testData.invoice.ID,
 			PaymentMethodType: types.PaymentMethodTypeOffline,
-			Amount:            lo.ToPtr(decimal.NewFromInt(100)),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 			Currency:          "usd",
 			ProcessPayment:    false,
 			IdempotencyKey:    key,
@@ -607,7 +607,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_ConcurrentRetriesReturnSamePayme
 				DestinationType:   types.PaymentDestinationTypeInvoice,
 				DestinationID:     s.testData.invoice.ID,
 				PaymentMethodType: types.PaymentMethodTypeOffline,
-				Amount:            lo.ToPtr(decimal.NewFromInt(100)),
+				Amount:            decimal.NewNullDecimal(decimal.NewFromInt(100)),
 				Currency:          "usd",
 				ProcessPayment:    false,
 			})
@@ -1037,7 +1037,7 @@ func (s *PaymentServiceSuite) TestPaymentCreationCountedWithCheckoutLabel() {
 		DestinationID:     s.testData.invoice.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(types.PaymentGatewayTypeRazorpay),
-		Amount:            lo.ToPtr(decimal.NewFromInt(10)),
+		Amount:            decimal.NewNullDecimal(decimal.NewFromInt(10)),
 		Currency:          "usd",
 	})
 	s.NoError(err)
@@ -1348,7 +1348,7 @@ func (s *PaymentServiceSuite) TestPaymentEvents_PublishedPerPath() {
 			DestinationType:   types.PaymentDestinationTypeInvoice,
 			DestinationID:     s.testData.invoice.ID,
 			PaymentMethodType: method,
-			Amount:            lo.ToPtr(decimal.NewFromInt(amount)),
+			Amount:            decimal.NewNullDecimal(decimal.NewFromInt(amount)),
 			Currency:          "usd",
 			ProcessPayment:    process,
 		}
@@ -1713,7 +1713,7 @@ func (s *PaymentServiceSuite) TestCreatePayment_BankLinePayment() {
 		return &dto.CreatePaymentRequest{
 			IdempotencyKey: types.GenerateUUID(), DestinationType: types.PaymentDestinationTypeInvoice,
 			DestinationID: s.testData.invoice.ID, PaymentMethodType: method,
-			Amount: lo.ToPtr(decimal.NewFromInt(40)), Currency: "usd", ProcessPayment: process, BankTransactionID: lo.ToPtr("btxn_test"),
+			Amount: decimal.NewNullDecimal(decimal.NewFromInt(40)), Currency: "usd", ProcessPayment: process, BankTransactionID: lo.ToPtr("btxn_test"),
 		}
 	}
 	tests := []struct {
@@ -1888,17 +1888,17 @@ func (s *PaymentServiceSuite) TestCreatePayment_AmountWithinInvoiceRemaining() {
 	ctx := types.SetEnvironmentID(s.GetContext(), "test-env-id")
 	tests := []struct {
 		name       string
-		amount     *decimal.Decimal
+		amount     decimal.NullDecimal
 		process    bool
 		wantAmount decimal.Decimal
 		wantErr    bool
 	}{
-		{name: "omitted pays the remaining balance", amount: nil, wantAmount: decimal.NewFromInt(100)},
-		{name: "explicit zero is refused", amount: lo.ToPtr(decimal.Zero), wantErr: true},
-		{name: "negative is refused", amount: lo.ToPtr(decimal.NewFromInt(-10)), wantErr: true},
-		{name: "processed above the remaining balance is refused", amount: lo.ToPtr(decimal.NewFromInt(150)), process: true, wantErr: true},
-		{name: "processed partial payment succeeds", amount: lo.ToPtr(decimal.NewFromInt(60)), process: true, wantAmount: decimal.NewFromInt(60)},
-		{name: "processed exact remaining balance succeeds", amount: lo.ToPtr(decimal.NewFromInt(100)), process: true, wantAmount: decimal.NewFromInt(100)},
+		{name: "omitted pays the remaining balance", wantAmount: decimal.NewFromInt(100)},
+		{name: "explicit zero is refused", amount: decimal.NewNullDecimal(decimal.Zero), wantErr: true},
+		{name: "negative is refused", amount: decimal.NewNullDecimal(decimal.NewFromInt(-10)), wantErr: true},
+		{name: "processed above the remaining balance is refused", amount: decimal.NewNullDecimal(decimal.NewFromInt(150)), process: true, wantErr: true},
+		{name: "processed partial payment succeeds", amount: decimal.NewNullDecimal(decimal.NewFromInt(60)), process: true, wantAmount: decimal.NewFromInt(60)},
+		{name: "processed exact remaining balance succeeds", amount: decimal.NewNullDecimal(decimal.NewFromInt(100)), process: true, wantAmount: decimal.NewFromInt(100)},
 	}
 	for i, tt := range tests {
 		s.Run(tt.name, func() {
@@ -1914,9 +1914,10 @@ func (s *PaymentServiceSuite) TestCreatePayment_AmountWithinInvoiceRemaining() {
 			})
 			if tt.wantErr {
 				s.True(ierr.IsValidation(err), "got %v", err)
+				invoiceID := inv.ID
 				payments, listErr := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{
 					QueryFilter:   types.NewNoLimitQueryFilter(),
-					DestinationID: lo.ToPtr(inv.ID),
+					DestinationID: &invoiceID,
 				})
 				s.Require().NoError(listErr)
 				s.Empty(payments)
@@ -1936,16 +1937,16 @@ func (s *PaymentServiceSuite) TestProcessPayment_AmountWithinInvoiceRemaining() 
 		name    string
 		method  types.PaymentMethodType
 		amount  int64
-		other   *types.PaymentStatus
+		other   types.PaymentStatus
 		otherAt int64
 		wantErr bool
 	}{
 		{name: "offline above the remaining balance", method: types.PaymentMethodTypeOffline, amount: 150, wantErr: true},
 		{name: "credits above the remaining balance", method: types.PaymentMethodTypeCredits, amount: 150, wantErr: true},
-		{name: "offline beside an in-flight payment", method: types.PaymentMethodTypeOffline, amount: 40, other: lo.ToPtr(types.PaymentStatusProcessing), otherAt: 70, wantErr: true},
-		{name: "offline beside a succeeded payment not yet applied", method: types.PaymentMethodTypeOffline, amount: 40, other: lo.ToPtr(types.PaymentStatusSucceeded), otherAt: 70, wantErr: true},
-		{name: "offline that fits beside an in-flight payment", method: types.PaymentMethodTypeOffline, amount: 30, other: lo.ToPtr(types.PaymentStatusProcessing), otherAt: 70},
-		{name: "offline beside a failed payment", method: types.PaymentMethodTypeOffline, amount: 100, other: lo.ToPtr(types.PaymentStatusFailed), otherAt: 100},
+		{name: "offline beside an in-flight payment", method: types.PaymentMethodTypeOffline, amount: 40, other: types.PaymentStatusProcessing, otherAt: 70, wantErr: true},
+		{name: "offline beside a succeeded payment not yet applied", method: types.PaymentMethodTypeOffline, amount: 40, other: types.PaymentStatusSucceeded, otherAt: 70, wantErr: true},
+		{name: "offline that fits beside an in-flight payment", method: types.PaymentMethodTypeOffline, amount: 30, other: types.PaymentStatusProcessing, otherAt: 70},
+		{name: "offline beside a failed payment", method: types.PaymentMethodTypeOffline, amount: 100, other: types.PaymentStatusFailed, otherAt: 100},
 		{name: "offline for the exact remaining balance", method: types.PaymentMethodTypeOffline, amount: 100},
 	}
 	for i, tt := range tests {
@@ -1964,8 +1965,8 @@ func (s *PaymentServiceSuite) TestProcessPayment_AmountWithinInvoiceRemaining() 
 			}
 			s.Require().NoError(s.GetStores().WalletRepo.CreateWallet(ctx, creditsWallet))
 
-			if tt.other != nil {
-				s.storeInvoicePayment(fmt.Sprintf("pay_capped_other_%d", i), inv.ID, types.PaymentMethodTypeOffline, *tt.other, tt.otherAt)
+			if tt.other != "" {
+				s.storeInvoicePayment(fmt.Sprintf("pay_capped_other_%d", i), inv.ID, types.PaymentMethodTypeOffline, tt.other, tt.otherAt)
 			}
 			p := s.storeInvoicePayment(fmt.Sprintf("pay_capped_process_%d", i), inv.ID, tt.method, types.PaymentStatusPending, tt.amount)
 			if tt.method == types.PaymentMethodTypeCredits {

@@ -210,7 +210,7 @@ func (h *Handler) handleInvoicePaid(ctx context.Context, conn *domainconn.Connec
 		IdempotencyKey:    gatewayID,
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     mapping.EntityID,
-		Amount:            lo.ToPtr(amount),
+		Amount:            decimal.NewNullDecimal(amount),
 		Currency:          invResp.Currency,
 		PaymentMethodType: types.PaymentMethodTypeCard,
 		ProcessPayment:    false,

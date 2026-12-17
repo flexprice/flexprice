@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	apidto "github.com/flexprice/flexprice/internal/api/dto"
@@ -68,7 +69,7 @@ func (l *PaymentLifecycle) InitiatePayment(ctx context.Context, params InitiateP
 		DestinationID:     params.DestinationID,
 		PaymentMethodType: params.PaymentMethodType,
 		PaymentGateway:    &gatewayType,
-		Amount:            lo.ToPtr(params.Amount),
+		Amount:            decimal.NewNullDecimal(params.Amount),
 		Currency:          strings.ToUpper(params.Currency),
 		ProcessPayment:    false,
 	}
