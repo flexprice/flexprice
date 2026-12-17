@@ -1368,6 +1368,52 @@ func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_LineCreditRecheck() {
 		"expected refunded amount 40, got %s", inv.RefundedAmount)
 }
 
+// linelessGetCreditNoteRepo returns credit notes from Get without their line items, as a
+// stale or incomplete cache entry would.
+type linelessGetCreditNoteRepo struct {
+	creditnote.Repository
+}
+
+func (r *linelessGetCreditNoteRepo) Get(ctx context.Context, id string) (*creditnote.CreditNote, error) {
+	cn, err := r.Repository.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	cn.LineItems = nil
+	return cn, nil
+}
+
+func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_LineCreditRecheckIgnoresGetLineItems() {
+	draftReq := func(idempotencyKey string) *dto.CreateCreditNoteRequest {
+		return &dto.CreateCreditNoteRequest{
+			InvoiceID:      s.testData.invoices.finalized.ID,
+			Reason:         types.CreditNoteReasonUnsatisfactory,
+			IdempotencyKey: &idempotencyKey,
+			LineItems: []dto.CreateCreditNoteLineItemRequest{
+				{InvoiceLineItemID: "line_1", Amount: decimal.NewFromFloat(40.00)},
+			},
+		}
+	}
+
+	first, err := s.service.CreateCreditNote(s.GetContext(), draftReq("lineless-get-recheck-1"))
+	s.Require().NoError(err)
+	second, err := s.service.CreateCreditNote(s.GetContext(), draftReq("lineless-get-recheck-2"))
+	s.Require().NoError(err)
+	s.Require().NoError(s.service.FinalizeCreditNote(s.GetContext(), first.ID, nil))
+
+	params := s.service.(*creditNoteService).ServiceParams
+	params.CreditNoteRepo = &linelessGetCreditNoteRepo{Repository: s.GetStores().CreditNoteRepo}
+	linelessGetService := NewCreditNoteService(params)
+
+	err = linelessGetService.FinalizeCreditNote(s.GetContext(), second.ID, nil)
+	s.Require().Error(err)
+	s.Contains(err.Error(), "credit amount too high for line item")
+
+	secondAfter, err := s.GetStores().CreditNoteRepo.Get(s.GetContext(), second.ID)
+	s.Require().NoError(err)
+	s.Equal(types.CreditNoteStatusDraft, secondAfter.CreditNoteStatus)
+}
+
 func (s *CreditNoteServiceSuite) TestFinalizeCreditNote_AdjustmentCapacityRecheck() {
 	// Same race as the refund case, but for ADJUSTMENT type, which has no wallet
 	// idempotency backstop against a double-applied recalculation.

@@ -1049,8 +1049,13 @@ func (s *creditNoteService) validateLineItems(ctx context.Context, req *dto.Crea
 // validateCreditNoteLineCredit re-checks a draft's lines against the credit finalized on the
 // invoice since the draft was created. Call it with the invoice row locked.
 func (s *creditNoteService) validateCreditNoteLineCredit(ctx context.Context, cn *creditnote.CreditNote) error {
+	creditNoteLineItems, err := s.storedCreditNoteLineItems(ctx, cn.ID)
+	if err != nil {
+		return err
+	}
+
 	requestedByLineID := make(map[string]decimal.Decimal)
-	for _, creditNoteLineItem := range cn.LineItems {
+	for _, creditNoteLineItem := range creditNoteLineItems {
 		if err := addRequestedLineCredit(requestedByLineID, creditNoteLineItem.InvoiceLineItemID, creditNoteLineItem.Amount); err != nil {
 			return err
 		}
@@ -1062,6 +1067,28 @@ func (s *creditNoteService) validateCreditNoteLineCredit(ctx context.Context, cn
 	}
 
 	return s.validateLineCredit(ctx, cn.InvoiceID, invoiceLineItems, requestedByLineID)
+}
+
+// storedCreditNoteLineItems reads a credit note's line items from the database rather than
+// from Get, which may serve a cached copy that is stale or was cached without its lines.
+func (s *creditNoteService) storedCreditNoteLineItems(ctx context.Context, creditNoteID string) ([]*creditnote.CreditNoteLineItem, error) {
+	filter := types.NewNoLimitCreditNoteFilter()
+	filter.CreditNoteIDs = []string{creditNoteID}
+
+	creditNotes, err := s.CreditNoteRepo.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if len(creditNotes) == 0 {
+		return nil, ierr.NewError("credit note not found").
+			WithHintf("Credit note %s was not found.", creditNoteID).
+			WithReportableDetails(map[string]any{
+				"credit_note_id": creditNoteID,
+			}).
+			Mark(ierr.ErrNotFound)
+	}
+
+	return creditNotes[0].LineItems, nil
 }
 
 // addRequestedLineCredit adds one credit line to the per invoice line totals, rejecting
