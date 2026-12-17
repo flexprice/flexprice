@@ -468,6 +468,11 @@ func TestTrackWorkflow(t *testing.T) {
 				// Continuous usage for 20h; the workflow picked up the newest event promptly. The lag SLA is
 				// anchored on the newest event, so this must be OK (regression: staging false-LATE).
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_long_span", MinIngestedAt: now.Add(-20 * time.Hour), MaxIngestedAt: now.Add(-12 * time.Minute), EventCount: 12500},
+				// A later execution (for newer usage past the window end) must not be judged against this
+				// older event: the earlier on-time execution is the responsible one.
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_two_runs", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 4},
+				// The only execution closed BEFORE the newest event, so it cannot have processed it: past deadline -> missed.
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_stale_only", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
 			},
 			customerMap: map[string]string{
 				sources.ExternalCustomerKey("t1", "e1", "ext_ok"):            "c_ok",
@@ -479,6 +484,8 @@ func TestTrackWorkflow(t *testing.T) {
 				sources.ExternalCustomerKey("t1", "e1", "ext_grace"):         "c_grace",
 				sources.ExternalCustomerKey("t1", "e_fast", "ext_fast_miss"): "c_fast_miss",
 				sources.ExternalCustomerKey("t1", "e1", "ext_long_span"):     "c_long_span",
+				sources.ExternalCustomerKey("t1", "e1", "ext_two_runs"):      "c_two_runs",
+				sources.ExternalCustomerKey("t1", "e1", "ext_stale_only"):    "c_stale_only",
 			},
 			workflows: map[string][]sources.WorkflowExecution{
 				WorkflowID("t1", "e1", "c_ok"): {{
@@ -501,6 +508,16 @@ func TestTrackWorkflow(t *testing.T) {
 					WorkflowID: WorkflowID("t1", "e1", "c_failed"), RunID: "r5", Status: sources.WorkflowStatusFailed,
 					StartTime: t20Ago.Add(5 * time.Minute), CloseTime: timePtr(t20Ago.Add(6 * time.Minute)),
 				}},
+				WorkflowID("t1", "e1", "c_two_runs"): {
+					{WorkflowID: WorkflowID("t1", "e1", "c_two_runs"), RunID: "r7a", Status: sources.WorkflowStatusCompleted,
+						StartTime: t20Ago.Add(5 * time.Minute), CloseTime: timePtr(t20Ago.Add(6 * time.Minute))},
+					{WorkflowID: WorkflowID("t1", "e1", "c_two_runs"), RunID: "r7b", Status: sources.WorkflowStatusCompleted,
+						StartTime: now.Add(-4 * time.Minute), CloseTime: timePtr(now.Add(-3 * time.Minute))},
+				},
+				WorkflowID("t1", "e1", "c_stale_only"): {{
+					WorkflowID: WorkflowID("t1", "e1", "c_stale_only"), RunID: "r8", Status: sources.WorkflowStatusCompleted,
+					StartTime: t20Ago.Add(-6 * time.Minute), CloseTime: timePtr(t20Ago.Add(-5 * time.Minute)),
+				}},
 				WorkflowID("t1", "e1", "c_long_span"): {{
 					WorkflowID: WorkflowID("t1", "e1", "c_long_span"), RunID: "r6", Status: sources.WorkflowStatusCompleted,
 					StartTime: now.Add(-10 * time.Minute), CloseTime: timePtr(now.Add(-7 * time.Minute)),
@@ -522,15 +539,17 @@ func TestTrackWorkflow(t *testing.T) {
 			sev     core.Severity
 			hop     string
 		}{
-			"c_ok":        {core.VerdictOK, core.SeverityInfo, ""},
-			"c_late":      {core.VerdictLate, core.SeverityWarning, "workflow_executed"},
-			"c_run_ok":    {core.VerdictOK, core.SeverityInfo, ""},
-			"c_run_late":  {core.VerdictLate, core.SeverityWarning, "workflow_executed"},
-			"c_failed":    {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
-			"c_missing":   {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
-			"c_grace":     {core.VerdictOK, core.SeverityInfo, ""},
-			"c_fast_miss": {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
-			"c_long_span": {core.VerdictOK, core.SeverityInfo, ""},
+			"c_ok":         {core.VerdictOK, core.SeverityInfo, ""},
+			"c_late":       {core.VerdictLate, core.SeverityWarning, "workflow_executed"},
+			"c_run_ok":     {core.VerdictOK, core.SeverityInfo, ""},
+			"c_run_late":   {core.VerdictLate, core.SeverityWarning, "workflow_executed"},
+			"c_failed":     {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
+			"c_missing":    {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
+			"c_grace":      {core.VerdictOK, core.SeverityInfo, ""},
+			"c_fast_miss":  {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
+			"c_long_span":  {core.VerdictOK, core.SeverityInfo, ""},
+			"c_two_runs":   {core.VerdictOK, core.SeverityInfo, ""},
+			"c_stale_only": {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
 		}
 
 		for custID, w := range want {
