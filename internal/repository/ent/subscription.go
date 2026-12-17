@@ -1568,3 +1568,73 @@ func (r *subscriptionRepository) MarkOverdueGatedSubscriptionsIncomplete(ctx con
 	SetSpanSuccess(span)
 	return ids, nil
 }
+
+func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope types.ARRComputeScope, scopeID, cursor string, limit int) ([]string, error) {
+	span := StartRepositorySpan(ctx, "subscription", "list_ids_for_arr_scope", map[string]interface{}{
+		"scope":    scope,
+		"scope_id": scopeID,
+		"limit":    limit,
+	})
+	defer FinishSpan(span)
+
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+
+	query := r.client.Reader(ctx).Subscription.Query().Where(
+		subscription.TenantID(tenantID),
+		subscription.EnvironmentID(envID),
+		subscription.Status(string(types.StatusPublished)),
+	)
+
+	if cursor != "" {
+		query = query.Where(subscription.IDGT(cursor))
+	}
+
+	switch scope {
+	case types.ARRComputeScopeCustomer:
+		query = query.Where(
+			subscription.CustomerID(scopeID),
+			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
+		)
+	case types.ARRComputeScopePlan:
+		query = query.Where(
+			subscription.PlanID(scopeID),
+			subscription.SubscriptionStatusNotIn(types.SubscriptionStatusDraft, types.SubscriptionStatusCancelled),
+		)
+	case types.ARRComputeScopeAddon:
+		query = query.Where(
+			subscription.SubscriptionStatusNotIn(types.SubscriptionStatusDraft, types.SubscriptionStatusCancelled),
+			subscription.HasLineItemsWith(
+				subscriptionlineitem.TenantID(tenantID),
+				subscriptionlineitem.EnvironmentID(envID),
+				subscriptionlineitem.Status(string(types.StatusPublished)),
+				subscriptionlineitem.EntityTypeEQ(types.InvoiceLineItemEntityTypeAddon),
+				subscriptionlineitem.EntityIDEQ(scopeID),
+			),
+		)
+	case types.ARRComputeScopeEnvironment:
+		query = query.Where(
+			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
+		)
+	default:
+		return nil, ierr.NewErrorf("unsupported ARR compute scope: %s", scope).
+			WithHint("Scope must be customer, plan, addon, or environment").
+			Mark(ierr.ErrValidation)
+	}
+
+	query = query.Order(ent.Asc(subscription.FieldID))
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+
+	ids, err := query.IDs(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list subscription IDs for ARR scope").
+			Mark(ierr.ErrDatabase)
+	}
+
+	SetSpanSuccess(span)
+	return ids, nil
+}
