@@ -311,6 +311,10 @@ func (a *FlushActivities) reportRecord(
 	marketplaceConns []*marketplaceConnection,
 	result *temporalModels.MarketplaceSubscriptionFinalUsageFlushWorkflowResult,
 ) (failed bool, failure *webhookDto.MarketplaceError) {
+	if rec.Synced {
+		return false, nil
+	}
+
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 

@@ -243,12 +243,17 @@ func (c *client) WifSession(ctx context.Context, credentialsJSON string) (*servi
 			Mark(ierr.ErrValidation)
 	}
 
-	baseTransport := http.DefaultTransport
-	if existingClient, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); ok && existingClient != nil && existingClient.Transport != nil {
-		baseTransport = existingClient.Transport
+	httpClient := http.Client{}
+	if existingClient, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); ok && existingClient != nil {
+		httpClient = *existingClient
+	}
+	baseTransport := httpClient.Transport
+	if baseTransport == nil {
+		baseTransport = http.DefaultTransport
 	}
 	tracker := &statusCapturingTransport{base: baseTransport}
-	exchangeCtx := context.WithValue(ctx, oauth2.HTTPClient, &http.Client{Transport: tracker})
+	httpClient.Transport = tracker
+	exchangeCtx := context.WithValue(ctx, oauth2.HTTPClient, &httpClient)
 
 	tokenSource, err := externalaccount.NewTokenSource(exchangeCtx, externalaccount.Config{
 		Audience:                       parsed.Audience,

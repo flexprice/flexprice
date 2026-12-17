@@ -672,6 +672,7 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 	tests := []struct {
 		name               string
 		dropConnection     bool
+		finalAlreadySynced bool
 		assumeRoleErr      error
 		attempts           int
 		acceptOnAttempt    func(attempt int, ts time.Time) bool
@@ -738,6 +739,17 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			wantAgreementCount: 1,
 			wantReason:         types.MarketplaceFailureReasonFlushFailed,
 		},
+		{
+			name:               "already synced final record is excluded from failed_usage_records on later connection failure",
+			dropConnection:     true,
+			finalAlreadySynced: true,
+			attempts:           1,
+			wantFailedIDs:      []string{"ur_paid", "ur_zero"},
+			wantNilConnection:  true,
+			wantFinalRecordID:  "ur_final",
+			wantAgreementCount: 1,
+			wantReason:         types.MarketplaceFailureReasonConnectionUnavailable,
+		},
 	}
 
 	for _, tt := range tests {
@@ -761,7 +773,7 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			for _, rec := range []*usagerecord.UsageRecord{
 				{ID: "ur_paid", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1", Amount: decimal.NewFromFloat(10.00), Currency: "usd", PeriodStart: backlog1End.Add(-3 * time.Hour), PeriodEnd: backlog1End},
 				{ID: "ur_zero", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1", Amount: decimal.Zero, Currency: "usd", PeriodStart: backlog2End.Add(-3 * time.Hour), PeriodEnd: backlog2End},
-				{ID: "ur_final", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1", Amount: decimal.NewFromFloat(5.00), Currency: "usd", PeriodStart: backlog2End, PeriodEnd: cancelAt},
+				{ID: "ur_final", SubscriptionID: "subs_1", CustomerID: "cust_1", PlanID: "plan_1", Amount: decimal.NewFromFloat(5.00), Currency: "usd", PeriodStart: backlog2End, PeriodEnd: cancelAt, Synced: tt.finalAlreadySynced},
 			} {
 				rec.EnvironmentID = "env_mkt"
 				rec.BaseModel = types.GetDefaultBaseModel(f.ctx)
