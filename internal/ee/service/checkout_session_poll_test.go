@@ -14,6 +14,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/payment"
 	"github.com/flexprice/flexprice/internal/domain/plan"
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
@@ -60,6 +61,8 @@ type fakeCheckoutProvider struct {
 	linkRequests []interfaces.CheckoutProviderRequest
 	// onCreateLink runs inside CreatePaymentLink, standing in for a void that lands mid-call.
 	onCreateLink func()
+	// linkErr fails CreatePaymentLink, as a gateway outage would.
+	linkErr error
 
 	// charged makes TryAutoChargingSavedMethod report a submitted saved-method charge.
 	charged bool
@@ -112,6 +115,9 @@ func (f *fakeCheckoutProvider) CreatePaymentLink(_ context.Context, req interfac
 	f.mu.Unlock()
 	if f.onCreateLink != nil {
 		f.onCreateLink()
+	}
+	if f.linkErr != nil {
+		return nil, f.linkErr
 	}
 	return &interfaces.CheckoutProviderResponse{
 		ProviderSessionID: "plink_created",
@@ -1156,4 +1162,121 @@ func (s *CheckoutPollSuite) TestFulfil_ProviderErrorAfterCharge() {
 			s.Equal(tt.want, stored.CheckoutStatus)
 		})
 	}
+}
+
+// A provider failure ends the session FAILED. Retrying with its idempotency key must
+// not mint a second session, draft invoice and payment for the same request.
+func (s *CheckoutPollSuite) TestCreate_FailedSessionKeepsItsIdempotencyKey() {
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
+		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
+		Amount:             decimal.NewFromInt(20),
+		Currency:           "inr",
+		EntityType:         types.PRICE_ENTITY_TYPE_PLAN,
+		EntityID:           "plan_001",
+		Type:               types.PRICE_TYPE_FIXED,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		BillingCadence:     types.BILLING_CADENCE_RECURRING,
+		InvoiceCadence:     types.InvoiceCadenceAdvance,
+		BaseModel:          types.GetDefaultBaseModel(ctx),
+	}))
+	s.provider.linkErr = ierr.NewError("gateway unavailable").Mark(ierr.ErrHTTPClient)
+
+	key := "checkout-retry-key"
+	req := dto.CreateCheckoutSessionRequest{
+		CustomerExternalID: "ext_checkout_poll",
+		Action:             types.CheckoutActionCreateSubscription,
+		Configuration: types.CheckoutConfiguration{
+			CreateSubscriptionParams: &types.CreateSubscriptionParams{
+				PlanID:        "plan_001",
+				Currency:      "inr",
+				BillingPeriod: types.BILLING_PERIOD_MONTHLY,
+			},
+		},
+		CheckoutParams: dto.CheckoutParams{
+			PaymentParams:  dto.PaymentParams{PaymentProvider: types.CheckoutPaymentProviderRazorpay},
+			IdempotencyKey: &key,
+		},
+	}
+
+	_, err := s.svc.Create(ctx, req)
+	s.Require().Error(err, "the provider failure must surface")
+
+	_, err = s.svc.Create(ctx, req)
+	s.Require().Error(err)
+	s.True(ierr.IsAlreadyExists(err), "a spent key is rejected, got %v", err)
+
+	sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Require().Len(sessions, 1, "the retry must not create a second session")
+	s.Equal(types.CheckoutStatusFailed, sessions[0].CheckoutStatus)
+
+	invoices, err := s.GetStores().InvoiceRepo.List(ctx, types.NewNoLimitInvoiceFilter())
+	s.Require().NoError(err)
+	s.Require().Len(invoices, 1, "the retry must not draft a second invoice")
+	s.Equal(types.StatusDeleted, invoices[0].Status, "the failed attempt's draft invoice is archived")
+
+	s.Require().NotNil(sessions[0].CheckoutPaymentID)
+	failedPayment, err := s.GetStores().PaymentRepo.Get(ctx, *sessions[0].CheckoutPaymentID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusArchived, failedPayment.Status, "the failed attempt's payment is archived")
+
+	livePayments, err := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Empty(livePayments, "the retry must not create a second payment")
+}
+
+// Every pay-first caller (gated invoice, wallet top-up, addon, modify) drafts its invoice
+// before the session exists. A key a finished session already holds must not get a new
+// session, and the caller's draft must not be left behind.
+func (s *CheckoutPollSuite) TestStartPayFirst_RejectsKeyOfFinishedSession() {
+	ctx := s.GetContext()
+	key := "pay-first-retry-key"
+	failed := s.seedSession(types.CheckoutStatusPending, "", "")
+	failed.IdempotencyKey = &key
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, failed))
+	_, err := s.GetStores().CheckoutSessionRepo.MarkTerminal(ctx, failed.ID, types.CheckoutStatusFailed, nil, false)
+	s.Require().NoError(err)
+
+	draft := &invoice.Invoice{
+		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:      "cust_001",
+		InvoiceType:     types.InvoiceTypeOneOff,
+		InvoiceStatus:   types.InvoiceStatusDraft,
+		PaymentStatus:   types.PaymentStatusPending,
+		Currency:        "inr",
+		AmountDue:       decimal.NewFromInt(20),
+		AmountRemaining: decimal.NewFromInt(20),
+		Total:           decimal.NewFromInt(20),
+		Subtotal:        decimal.NewFromInt(20),
+		EnvironmentID:   types.GetEnvironmentID(ctx),
+		BaseModel:       types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, draft))
+
+	_, err = s.svc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
+		CustomerID: "cust_001",
+		Action:     types.CheckoutActionPayInvoice,
+		Configuration: types.CheckoutConfiguration{
+			PayInvoiceParams: &types.PayInvoiceParams{InvoiceID: draft.ID},
+		},
+		DraftInvoice: draft,
+		Checkout: &dto.CheckoutParams{
+			PaymentParams:  dto.PaymentParams{PaymentProvider: types.CheckoutPaymentProviderRazorpay},
+			IdempotencyKey: &key,
+		},
+	})
+	s.Require().Error(err)
+	s.True(ierr.IsAlreadyExists(err), "a spent key is rejected, got %v", err)
+
+	sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Len(sessions, 1, "no second session over the spent key")
+
+	archived, err := s.GetStores().InvoiceRepo.Get(ctx, draft.ID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusDeleted, archived.Status, "the caller's draft is archived")
+	s.Empty(s.provider.linkRequests, "the gateway is never contacted")
 }
