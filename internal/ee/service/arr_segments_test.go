@@ -204,12 +204,13 @@ func TestSubtractAndCutSpans(t *testing.T) {
 			},
 		},
 		{
-			name:   "active indefinite pause closes span at pause start",
+			name:   "active pause with scheduled PauseEnd stays open until resumed",
 			subWin: subWin,
 			pauses: []*subscription.SubscriptionPause{
 				{
 					PauseStatus: types.PauseStatusActive,
 					PauseStart:  arrDate(2026, 2, 15),
+					PauseEnd:    arrDatePtr(2026, 3, 1),
 				},
 			},
 			want: []arrDaySpan{
@@ -302,8 +303,8 @@ func TestMergeAdjacentARRFacts(t *testing.T) {
 	t.Run("does not merge across pause gap or different products", func(t *testing.T) {
 		facts := []*arrfact.ARRFact{
 			makeFact("prod_a", arrDate(2026, 1, 1), arrDatePtr(2026, 2, 1), 12000, 0),
-			makeFact("prod_a", arrDate(2026, 3, 1), nil, 12000, 0),
-			makeFact("prod_b", arrDate(2026, 2, 1), arrDatePtr(2026, 3, 1), 12000, 0),
+			makeFact("prod_a", arrDate(2026, 3, 1), arrDatePtr(2026, 4, 1), 12000, 0),
+			makeFact("prod_b", arrDate(2026, 4, 1), nil, 12000, 0),
 		}
 		got := mergeAdjacentARRFacts(facts)
 		require.Len(t, got, 3)

@@ -491,3 +491,29 @@ func (s *ARRServiceSuite) TestComputeSubscription_TenantIsolationAndCalcVersion(
 	s.Require().NoError(err)
 	s.Empty(factsB)
 }
+
+func (s *ARRServiceSuite) TestComputeSubscription_RepeatingDecimalNormalizedToStorageScale() {
+	ctx := s.GetContext()
+	p := s.mustCreatePrice(&price.Price{
+		ID:                 "price_7m",
+		ProductID:          "prod_7m",
+		Type:               types.PRICE_TYPE_FIXED,
+		BillingModel:       types.BILLING_MODEL_FLAT_FEE,
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 7,
+		Amount:             decimal.NewFromInt(1),
+		Currency:           "usd",
+	})
+	start := arrDate(2026, 1, 1)
+	sub := activeMonthlySub("sub_7m", "cus_7m", "plan_7m", start)
+	sub.BillingPeriodCount = 7
+	li := fixedLine("li_7m", p.ID, 1, start)
+	li.BillingPeriodCount = 7
+	s.mustCreateSub(sub, []*subscription.SubscriptionLineItem{li})
+
+	s.Require().NoError(s.arrService.ComputeSubscription(ctx, sub.ID))
+	facts, err := s.GetStores().ARRFactRepo.ListBySubscription(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(facts, 1)
+	s.Equal("1.714285714", facts[0].GrossAmount().String())
+}
