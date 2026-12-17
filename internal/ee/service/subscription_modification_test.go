@@ -769,6 +769,33 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteInheritance_DuplicateC
 	s.Require().Error(err)
 }
 
+// TestExecuteInheritance_RepeatedExternalIDCreatesOneChild verifies that an external id listed
+// twice in one request gives the child a single inherited subscription.
+func (s *SubscriptionModificationServiceSuite) TestExecuteInheritance_RepeatedExternalIDCreatesOneChild() {
+	ctx := s.GetContext()
+
+	parent := s.createCustomer("ext-parent-repeat")
+	child := s.createCustomer("ext-child-repeat")
+	sub := s.createActiveSub(parent.ID)
+
+	req := dto.ExecuteSubscriptionModifyRequest{
+		Type: dto.SubscriptionModifyTypeInheritance,
+		InheritanceParams: &dto.SubModifyInheritanceRequest{
+			ExternalCustomerIDsToInheritSubscription: []string{child.ExternalID, child.ExternalID},
+		},
+	}
+
+	_, err := s.service.Execute(ctx, sub.ID, req)
+	s.Require().NoError(err)
+
+	filter := types.NewNoLimitSubscriptionFilter()
+	filter.CustomerID = child.ID
+	filter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeInherited}
+	inherited, err := s.GetStores().SubscriptionRepo.List(ctx, filter)
+	s.Require().NoError(err)
+	s.Len(inherited, 1)
+}
+
 // TestExecuteInheritance_ChildHasStandaloneSubRejected verifies that a customer with an
 // existing standalone subscription cannot be added as a child via the modification path.
 func (s *SubscriptionModificationServiceSuite) TestExecuteInheritance_ChildHasStandaloneSubRejected() {
