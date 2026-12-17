@@ -142,37 +142,19 @@ func (s *subscriptionModificationService) executeInheritance(
 
 	sp := s.serviceParams
 
-	// 1. Get subscription
-	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
-	if err != nil {
-		return nil, err
-	}
-
-	// 2. Validate: not inherited, is active
-	if sub.SubscriptionType == types.SubscriptionTypeInherited {
-		return nil, ierr.NewError("cannot modify inherited subscription").
-			WithHint("Inheritance can only be applied to standalone or parent subscriptions").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID}).
-			Mark(ierr.ErrValidation)
-	}
-	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
-		return nil, ierr.NewError("subscription is not active").
-			WithHint("Only active subscriptions can be modified for inheritance").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID, "status": sub.SubscriptionStatus}).
-			Mark(ierr.ErrValidation)
-	}
-	if sub.HasPositiveAutoInvoiceThreshold() {
-		return nil, ierr.NewError("cannot add inherited subscriptions while auto_invoice_threshold is set").
-			WithHint("Remove subscription-level auto_invoice_threshold first; it applies only to standalone subscriptions").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID}).
-			Mark(ierr.ErrValidation)
-	}
-
-	// 3. Transaction: validate children under their hierarchy locks, update parent type and
-	// create inherited subscriptions
+	// The parent subscription row is locked before the hierarchy locks, the order a plan change
+	// takes them in, so the two serialise instead of deadlocking.
 	changedSubs := make([]dto.ChangedSubscription, 0)
-	err = sp.DB.WithTx(ctx, func(txCtx context.Context) error {
+	err := sp.DB.WithTx(ctx, func(txCtx context.Context) error {
 		changedSubs = nil // reset for safety in case of retry
+
+		sub, err := sp.SubRepo.GetForUpdate(txCtx, subscriptionID)
+		if err != nil {
+			return err
+		}
+		if err := validateInheritanceParentSubscription(sub); err != nil {
+			return err
+		}
 
 		childCustomerIDs, err := s.subscriptionService.resolveAndLockInheritanceChildren(txCtx, sub.CustomerID, params.ExternalCustomerIDsToInheritSubscription)
 		if err != nil {
@@ -233,6 +215,29 @@ func (s *subscriptionModificationService) executeInheritance(
 	}, nil
 }
 
+// validateInheritanceParentSubscription rejects subscriptions that cannot take inherited children.
+func validateInheritanceParentSubscription(sub *subscription.Subscription) error {
+	if sub.SubscriptionType == types.SubscriptionTypeInherited {
+		return ierr.NewError("cannot modify inherited subscription").
+			WithHint("Inheritance can only be applied to standalone or parent subscriptions").
+			WithReportableDetails(map[string]interface{}{"subscription_id": sub.ID}).
+			Mark(ierr.ErrValidation)
+	}
+	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
+		return ierr.NewError("subscription is not active").
+			WithHint("Only active subscriptions can be modified for inheritance").
+			WithReportableDetails(map[string]interface{}{"subscription_id": sub.ID, "status": sub.SubscriptionStatus}).
+			Mark(ierr.ErrValidation)
+	}
+	if sub.HasPositiveAutoInvoiceThreshold() {
+		return ierr.NewError("cannot add inherited subscriptions while auto_invoice_threshold is set").
+			WithHint("Remove subscription-level auto_invoice_threshold first; it applies only to standalone subscriptions").
+			WithReportableDetails(map[string]interface{}{"subscription_id": sub.ID}).
+			Mark(ierr.ErrValidation)
+	}
+	return nil
+}
+
 func (s *subscriptionModificationService) previewInheritance(
 	ctx context.Context,
 	subscriptionID string,
@@ -250,24 +255,8 @@ func (s *subscriptionModificationService) previewInheritance(
 		return nil, err
 	}
 
-	// Validate
-	if sub.SubscriptionType == types.SubscriptionTypeInherited {
-		return nil, ierr.NewError("cannot modify inherited subscription").
-			WithHint("Inheritance can only be applied to standalone or parent subscriptions").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID}).
-			Mark(ierr.ErrValidation)
-	}
-	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
-		return nil, ierr.NewError("subscription is not active").
-			WithHint("Only active subscriptions can be modified for inheritance").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID, "status": sub.SubscriptionStatus}).
-			Mark(ierr.ErrValidation)
-	}
-	if sub.HasPositiveAutoInvoiceThreshold() {
-		return nil, ierr.NewError("cannot add inherited subscriptions while auto_invoice_threshold is set").
-			WithHint("Remove subscription-level auto_invoice_threshold first; it applies only to standalone subscriptions").
-			WithReportableDetails(map[string]interface{}{"subscription_id": subscriptionID}).
-			Mark(ierr.ErrValidation)
+	if err := validateInheritanceParentSubscription(sub); err != nil {
+		return nil, err
 	}
 
 	// Resolve external customers
