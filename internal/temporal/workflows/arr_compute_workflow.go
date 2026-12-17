@@ -3,6 +3,7 @@ package workflows
 import (
 	"time"
 
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -97,6 +98,12 @@ func ARRCompute(ctx workflow.Context, in models.ARRComputeInput) (*models.ARRCom
 	}
 
 	if len(targets) == 0 {
+		if in.Scope == types.ARRComputeScopeReplay && len(res.FailedIDs) > 0 {
+			return res, ierr.NewError("ARR replay failed for one or more subscriptions").
+				WithHint("Some subscriptions failed during ARR replay; window_end will not advance until a run succeeds").
+				WithReportableDetails(map[string]interface{}{"failed_count": len(res.FailedIDs)}).
+				Mark(ierr.ErrInternal)
+		}
 		return res, nil
 	}
 
