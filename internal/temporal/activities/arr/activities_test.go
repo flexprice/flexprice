@@ -31,6 +31,9 @@ func (s *stubARRService) ComputeSubscription(_ context.Context, subscriptionID s
 }
 
 func (s *stubARRService) CalcVersion(_ context.Context) int { return 1 }
+func (s *stubARRService) StartBackfill(_ context.Context, _ bool) (string, bool, error) {
+	return "", false, nil
+}
 
 func newTestLogger(t *testing.T) *logger.Logger {
 	t.Helper()
