@@ -126,6 +126,7 @@ func (a *ARRActivities) ResolveARRReplayTargets(ctx context.Context, in models.R
 			Mark(ierr.ErrInternal)
 	}
 
+	ctx = types.WithForceWriter(ctx)
 	ctx = context.WithValue(ctx, types.CtxTenantID, in.TenantID)
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, in.EnvironmentID)
 

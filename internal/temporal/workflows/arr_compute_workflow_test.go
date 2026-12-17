@@ -271,6 +271,33 @@ func TestARRCompute_ReplayDirectAndBulkTargets(t *testing.T) {
 	env.AssertExpectations(t)
 }
 
+func TestARRCompute_ReplayFailsWhenAnySubscriptionFails(t *testing.T) {
+	env := newARRTestEnv()
+	start := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+
+	env.OnActivity(ActivityResolveARRReplayTargets, mock.Anything, mock.Anything).Return(&models.ResolveARRReplayTargetsResult{
+		SubscriptionIDs: []string{"sub_1", "sub_2"},
+		HasMore:         false,
+	}, nil).Once()
+	env.OnActivity(ActivityComputeARRBatch, mock.Anything, mock.Anything).Return(&models.ComputeARRBatchResult{
+		ProcessedCount: 2,
+		FailedIDs:      []string{"sub_2"},
+	}, nil).Once()
+
+	env.ExecuteWorkflow(ARRCompute, models.ARRComputeInput{
+		TenantID:       "t1",
+		EnvironmentID:  "e1",
+		Scope:          types.ARRComputeScopeReplay,
+		ARRCalcVersion: 1,
+		WindowStart:    &start,
+		WindowEnd:      &end,
+	})
+
+	require.True(t, env.IsWorkflowCompleted())
+	require.Error(t, env.GetWorkflowError())
+}
+
 func TestARRCompute_ReplayValidationErrors(t *testing.T) {
 	t1 := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
