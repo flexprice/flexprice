@@ -2471,9 +2471,50 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 		MeterUsageRepo:           s.GetStores().MeterUsageRepo,
 	})
 
+	// createMeteredEntitlement registers a metered feature on the test plan together
+	// with a plan entitlement for it. usageLimit nil means an unlimited allowance.
+	createMeteredEntitlement := func(suffix string, usageLimit *int64) {
+		meteredFeature := &feature.Feature{
+			ID:        "feat_" + suffix,
+			Name:      "Feature " + suffix,
+			Type:      types.FeatureTypeMetered,
+			MeterID:   s.testData.meters.apiCalls.ID,
+			BaseModel: types.GetDefaultBaseModel(s.GetContext()),
+		}
+		s.NoError(s.GetStores().FeatureRepo.Create(s.GetContext(), meteredFeature))
+
+		planEntitlement := &entitlement.Entitlement{
+			ID:               "ent_" + suffix,
+			EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
+			EntityID:         s.testData.plan.ID,
+			FeatureID:        meteredFeature.ID,
+			FeatureType:      types.FeatureTypeMetered,
+			IsEnabled:        true,
+			UsageLimit:       usageLimit,
+			UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+			BaseModel:        types.GetDefaultBaseModel(s.GetContext()),
+		}
+		_, err := s.GetStores().EntitlementRepo.Create(s.GetContext(), planEntitlement)
+		s.NoError(err)
+	}
+
+	apiCallsCharge := func(quantity, amount float64, isOverage bool, overageFactor float64) *dto.SubscriptionUsageByMetersResponse {
+		return &dto.SubscriptionUsageByMetersResponse{
+			Price:         s.testData.prices.apiCalls,
+			Quantity:      quantity,
+			Amount:        amount,
+			IsOverage:     isOverage,
+			OverageFactor: overageFactor,
+			MeterID:       s.testData.meters.apiCalls.ID,
+		}
+	}
+
 	tests := []struct {
-		name                string
-		setupFunc           func()
+		name      string
+		setupFunc func()
+		// charges replaces the default single 500-unit non-overage charge, for rows
+		// that need the normal/overage fragments a commitment split produces.
+		charges             func() []*dto.SubscriptionUsageByMetersResponse
 		expectedLineItems   int
 		expectedTotalAmount decimal.Decimal
 		wantErr             bool
@@ -2701,6 +2742,81 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			wantErr:             false,
 		},
 		{
+			// Issue #811: the commitment/overage split runs before entitlements are
+			// known, so a line item's free allowance must be consumed by its normal
+			// fragment first and then carry into its overage fragment.
+			name: "allowance_carries_from_normal_into_overage_fragment",
+			setupFunc: func() {
+				createMeteredEntitlement("carry_into_overage", lo.ToPtr(int64(100)))
+			},
+			charges: func() []*dto.SubscriptionUsageByMetersResponse {
+				// 40 units covered by the commitment at $0.02, then 200 units of
+				// overage priced at the same unit rate with a 2x factor.
+				return []*dto.SubscriptionUsageByMetersResponse{
+					apiCallsCharge(40, 0.8, false, 0),
+					apiCallsCharge(200, 8, true, 2),
+				}
+			},
+			expectedLineItems: 2,
+			// 40 free units clear the normal fragment and the remaining 60 carry into
+			// the overage fragment, leaving 140 of its 200 units billable: $8 * 140/200.
+			expectedTotalAmount: decimal.NewFromFloat(5.60),
+			wantErr:             false,
+		},
+		{
+			// Issue #811 with no normal fragment at all: the whole charge landed in
+			// overage, and the allowance must still come off it.
+			name: "allowance_applies_to_an_entirely_overage_charge",
+			setupFunc: func() {
+				createMeteredEntitlement("entirely_overage", lo.ToPtr(int64(100)))
+			},
+			charges: func() []*dto.SubscriptionUsageByMetersResponse {
+				return []*dto.SubscriptionUsageByMetersResponse{
+					apiCallsCharge(500, 20, true, 2),
+				}
+			},
+			expectedLineItems: 1,
+			// 400 of the 500 units stay billable: $20 * 400/500.
+			expectedTotalAmount: decimal.NewFromFloat(16),
+			wantErr:             false,
+		},
+		{
+			// An allowance the normal fragment consumes entirely must leave the overage
+			// fragment's amount exactly as the split priced it. Re-pricing those 500
+			// units from tier zero would bill 500 * $0.02 * 2 = $20 instead of $15.
+			name: "allowance_exhausted_by_normal_leaves_overage_amount_untouched",
+			setupFunc: func() {
+				createMeteredEntitlement("exhausted_by_normal", lo.ToPtr(int64(1000)))
+			},
+			charges: func() []*dto.SubscriptionUsageByMetersResponse {
+				// A 1500-unit SLAB charge costs $22.50, a blended $0.015 per unit; the
+				// split prices both fragments at that blended rate, not from tier zero.
+				return []*dto.SubscriptionUsageByMetersResponse{
+					apiCallsCharge(1000, 15, false, 0),
+					apiCallsCharge(500, 15, true, 2),
+				}
+			},
+			expectedLineItems:   2,
+			expectedTotalAmount: decimal.NewFromFloat(15),
+			wantErr:             false,
+		},
+		{
+			// An unlimited allowance frees the overage fragment too.
+			name: "unlimited_allowance_frees_the_overage_fragment",
+			setupFunc: func() {
+				createMeteredEntitlement("unlimited_overage", nil)
+			},
+			charges: func() []*dto.SubscriptionUsageByMetersResponse {
+				return []*dto.SubscriptionUsageByMetersResponse{
+					apiCallsCharge(300, 6, false, 0),
+					apiCallsCharge(200, 8, true, 2),
+				}
+			},
+			expectedLineItems:   2,
+			expectedTotalAmount: decimal.Zero,
+			wantErr:             false,
+		},
+		{
 			name: "vanilla_no_entitlements",
 			setupFunc: func() {
 				// Create test events to simulate actual usage
@@ -2748,26 +2864,19 @@ func (s *BillingServiceSuite) TestCalculateUsageChargesWithEntitlements() {
 			s.NotNil(apiCallsLineItem, "Expected to find line item for API calls price")
 
 			// Create usage data with proper subscription line item reference
+			charges := []*dto.SubscriptionUsageByMetersResponse{
+				apiCallsCharge(500, 10, false, 0), // $10 without entitlement adjustment (500 * 0.02)
+			}
+			if tt.charges != nil {
+				charges = tt.charges()
+			}
+
 			usage := &dto.GetUsageBySubscriptionResponse{
 				StartTime: s.testData.subscription.CurrentPeriodStart,
 				EndTime:   s.testData.subscription.CurrentPeriodEnd,
 				Currency:  s.testData.subscription.Currency,
-				Charges: []*dto.SubscriptionUsageByMetersResponse{
-					{
-						Price:     s.testData.prices.apiCalls,
-						Quantity:  500, // 500 units of usage
-						Amount:    10,  // $10 without entitlement adjustment (500 * 0.02)
-						IsOverage: false,
-						MeterID:   s.testData.meters.apiCalls.ID,
-					},
-				},
+				Charges:   charges,
 			}
-
-			// Verify the usage data is properly set up
-			s.Equal(1, len(usage.Charges), "Should have exactly one charge")
-			s.Equal(s.testData.meters.apiCalls.ID, usage.Charges[0].MeterID, "Should be for API calls meter")
-			s.Equal(float64(500), usage.Charges[0].Quantity, "Should have 500 units of usage")
-			s.Equal(float64(10), usage.Charges[0].Amount, "Should have $10 of charges")
 
 			// Calculate charges
 			usageRes, err := s.service.CalculateUsageCharges(s.GetContext(), &dto.CalculateUsageChargesParams{
@@ -3312,6 +3421,137 @@ func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_KeepsBothNormalAndO
 	s.NoError(err)
 	s.Len(lineItems, 2, "Should have one invoice line item for the normal slab AND one for the overage slab")
 	s.True(totalAmount.Equal(decimal.NewFromInt(14)), "Total should include both the normal and overage amounts")
+}
+
+// Issue #811 on the path the issue describes: POST /invoices/preview and period-end
+// invoicing both run through CalculateMeterUsageCharges, so an entitlement's free
+// allowance has to reach an overage fragment here too — not only in the raw-event
+// engine behind the internal preview.
+func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_EntitlementAllowanceReachesOverageFragment() {
+	ctx := s.GetContext()
+	s.setupTestData()
+
+	createMeteredEntitlement := func(suffix string, usageLimit *int64) {
+		meteredFeature := &feature.Feature{
+			ID:        "feat_" + suffix,
+			Name:      "Feature " + suffix,
+			Type:      types.FeatureTypeMetered,
+			MeterID:   s.testData.meters.apiCalls.ID,
+			BaseModel: types.GetDefaultBaseModel(ctx),
+		}
+		s.NoError(s.GetStores().FeatureRepo.Create(ctx, meteredFeature))
+
+		planEntitlement := &entitlement.Entitlement{
+			ID:               "ent_" + suffix,
+			EntityType:       types.ENTITLEMENT_ENTITY_TYPE_PLAN,
+			EntityID:         s.testData.plan.ID,
+			FeatureID:        meteredFeature.ID,
+			FeatureType:      types.FeatureTypeMetered,
+			IsEnabled:        true,
+			UsageLimit:       usageLimit,
+			UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+			BaseModel:        types.GetDefaultBaseModel(ctx),
+		}
+		_, err := s.GetStores().EntitlementRepo.Create(ctx, planEntitlement)
+		s.NoError(err)
+	}
+
+	tests := []struct {
+		name        string
+		usageLimit  *int64
+		charges     func(lineItemID string) []*dto.SubscriptionUsageByMetersResponse
+		expectedSum decimal.Decimal
+	}{
+		{
+			// 40 free units clear the normal fragment and the remaining 60 carry into
+			// the overage fragment, leaving 140 of its 200 units billable: $8 * 140/200.
+			name:       "allowance_carries_from_normal_into_overage_fragment",
+			usageLimit: lo.ToPtr(int64(100)),
+			charges: func(lineItemID string) []*dto.SubscriptionUsageByMetersResponse {
+				return []*dto.SubscriptionUsageByMetersResponse{
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 40, Amount: 0.8},
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 200, Amount: 8, IsOverage: true, OverageFactor: 2},
+				}
+			},
+			expectedSum: decimal.NewFromFloat(5.60),
+		},
+		{
+			// Same split, emitted overage-first. The producer sorts its charges with a
+			// non-stable sort on a key both fragments share, so the allowance must be
+			// spent normal-first regardless of the order they arrive in.
+			name:       "allowance_spends_normal_first_even_when_overage_is_emitted_first",
+			usageLimit: lo.ToPtr(int64(100)),
+			charges: func(lineItemID string) []*dto.SubscriptionUsageByMetersResponse {
+				return []*dto.SubscriptionUsageByMetersResponse{
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 200, Amount: 8, IsOverage: true, OverageFactor: 2},
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 40, Amount: 0.8},
+				}
+			},
+			expectedSum: decimal.NewFromFloat(5.60),
+		},
+		{
+			// No normal fragment at all: 400 of the 500 units stay billable.
+			name:       "allowance_applies_to_an_entirely_overage_charge",
+			usageLimit: lo.ToPtr(int64(100)),
+			charges: func(lineItemID string) []*dto.SubscriptionUsageByMetersResponse {
+				return []*dto.SubscriptionUsageByMetersResponse{
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 500, Amount: 20, IsOverage: true, OverageFactor: 2},
+				}
+			},
+			expectedSum: decimal.NewFromFloat(16),
+		},
+		{
+			// The normal fragment consumes the whole allowance, so the overage
+			// fragment keeps the amount the split gave it. Re-pricing its 500 units
+			// from tier zero would bill 500 * $0.02 * 2 = $20 instead of $15.
+			name:       "allowance_exhausted_by_normal_leaves_overage_amount_untouched",
+			usageLimit: lo.ToPtr(int64(1000)),
+			charges: func(lineItemID string) []*dto.SubscriptionUsageByMetersResponse {
+				return []*dto.SubscriptionUsageByMetersResponse{
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 1000, Amount: 15},
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 500, Amount: 15, IsOverage: true, OverageFactor: 2},
+				}
+			},
+			expectedSum: decimal.NewFromFloat(15),
+		},
+		{
+			name:       "unlimited_allowance_frees_the_overage_fragment",
+			usageLimit: nil,
+			charges: func(lineItemID string) []*dto.SubscriptionUsageByMetersResponse {
+				return []*dto.SubscriptionUsageByMetersResponse{
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 300, Amount: 6},
+					{SubscriptionLineItemID: lineItemID, Price: s.testData.prices.apiCalls, Quantity: 200, Amount: 8, IsOverage: true, OverageFactor: 2},
+				}
+			},
+			expectedSum: decimal.Zero,
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			s.setupTestData()
+			createMeteredEntitlement(tt.name, tt.usageLimit)
+
+			apiCallsLineItem := s.testData.subscription.LineItems[1]
+			usage := &dto.GetUsageBySubscriptionResponse{
+				StartTime: s.testData.subscription.CurrentPeriodStart,
+				EndTime:   s.testData.subscription.CurrentPeriodEnd,
+				Currency:  s.testData.subscription.Currency,
+				Charges:   tt.charges(apiCallsLineItem.ID),
+			}
+
+			_, totalAmount, err := s.service.CalculateMeterUsageCharges(ctx, s.testData.subscription, usage,
+				s.testData.subscription.CurrentPeriodStart,
+				s.testData.subscription.CurrentPeriodEnd,
+				types.UsageSourceInvoiceCreation,
+				nil,
+			)
+
+			s.NoError(err)
+			s.True(tt.expectedSum.Equal(totalAmount), "expected total %s, got %s", tt.expectedSum, totalAmount)
+		})
+	}
 }
 
 func (s *BillingServiceSuite) TestCalculateMeterUsageCharges_MatchesActiveLineItemBySubscriptionLineItemID() {
