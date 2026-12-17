@@ -20,11 +20,44 @@ type periodAllowance struct {
 	remaining decimal.Decimal
 }
 
+// grantBackedAllowance reports whether an aggregate's UsageLimit came from entitlement
+// grants rather than a legacy per-period limit. aggregateMeteredEntitlementsForBilling
+// folds a capped grant's quota into UsageLimit and reports an unlimited grant as no
+// limit at all, so the limit alone cannot tell the two apart.
+func grantBackedAllowance(ent *dto.AggregatedEntitlement) bool {
+	if ent == nil {
+		return false
+	}
+
+	if ent.GrantUnlimited || ent.GrantQuota != nil || ent.GrantMeasure != "" {
+		return true
+	}
+
+	// Parallel mode leaves the top-level GrantConfig empty and keeps each contributor's
+	// own, so the buckets are the only grant signal there.
+	for _, bucket := range ent.Buckets {
+		if bucket == nil {
+			continue
+		}
+
+		if bucket.GrantUnlimited || bucket.GrantQuota != nil || bucket.GrantMeasure != "" {
+			return true
+		}
+	}
+
+	return false
+}
+
 // newLineItemAllowance returns the free-unit balance one line item's fragments share,
 // or nil when the entitlement has no per-billing-period unit allowance to spread: it
 // is absent, disabled, unlimited, or resets on a different window.
 func newLineItemAllowance(ent *dto.AggregatedEntitlement, sub *subscription.Subscription) *periodAllowance {
 	if ent == nil || !ent.IsEnabled || ent.UsageLimit == nil {
+		return nil
+	}
+
+	// Grants own their quota and spend it themselves; see legacyAllowanceAppliesTo.
+	if grantBackedAllowance(ent) {
 		return nil
 	}
 
@@ -75,11 +108,11 @@ func legacyAllowanceAppliesTo(
 		return true
 	}
 
-	// A bucketed quantity is a window aggregate, not units to apportion. On a meter
-	// with grants the quota belongs to them, and they run on the normal charge only;
-	// aggregateMeteredEntitlementsForBilling reports that quota in UsageLimit too, so
-	// spending it again here would apply it twice.
-	if isBucketed || meterHasGrants {
+	// A bucketed quantity is a window aggregate, not units to apportion. On a
+	// grant-backed meter the quota belongs to the grants, which run on the normal
+	// charge only and track their own dated windows; spending it again here would
+	// apply it twice, or waive the charge outright for an unlimited grant.
+	if isBucketed || meterHasGrants || grantBackedAllowance(ent) {
 		return false
 	}
 

@@ -3480,6 +3480,55 @@ func (s *BillingServiceSuite) TestLegacyAllowanceAppliesTo() {
 			want:           true,
 		},
 		{
+			// aggregateMeteredEntitlementsForBilling folds a capped grant's quota into
+			// UsageLimit, so the quota would be spent a second time here. The raw-event
+			// engine applies no grants, so it relies on this signal alone.
+			name:      "overage charge on a grant-backed aggregate with no grants map",
+			isOverage: true,
+			ent: &dto.AggregatedEntitlement{
+				IsEnabled:        true,
+				UsageLimit:       lo.ToPtr(int64(100)),
+				UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+				GrantConfig:      dto.GrantConfig{GrantQuota: lo.ToPtr(decimal.NewFromInt(100))},
+			},
+			want: false,
+		},
+		{
+			// An unlimited grant leaves UsageLimit nil, which would waive the whole
+			// overage charge including usage beyond an earlier capped window.
+			name:      "overage charge on an unlimited grant aggregate",
+			isOverage: true,
+			ent: &dto.AggregatedEntitlement{
+				IsEnabled:        true,
+				UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+				GrantConfig:      dto.GrantConfig{GrantUnlimited: true},
+			},
+			want: false,
+		},
+		{
+			// Parallel mode leaves the top-level GrantConfig empty, so only the buckets
+			// show that the limit came from a grant.
+			name:      "overage charge on a parallel grant-backed aggregate",
+			isOverage: true,
+			ent: &dto.AggregatedEntitlement{
+				IsEnabled:        true,
+				UsageLimit:       lo.ToPtr(int64(100)),
+				UsageResetPeriod: types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY,
+				AggregationMode:  types.EntitlementAggregationModeParallel,
+				Buckets: []*dto.AggregatedEntitlementBucket{
+					{EntitlementID: "ent_a", GrantConfig: dto.GrantConfig{GrantQuota: lo.ToPtr(decimal.NewFromInt(100))}},
+				},
+			},
+			want: false,
+		},
+		{
+			// A genuinely unlimited legacy entitlement still frees the overage charge.
+			name:      "overage charge on an unlimited legacy entitlement",
+			isOverage: true,
+			ent:       monthlyEnt(nil),
+			want:      true,
+		},
+		{
 			name:       "overage charge on a bucketed meter",
 			isOverage:  true,
 			ent:        monthlyEnt(lo.ToPtr(int64(100))),

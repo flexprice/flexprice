@@ -1009,12 +1009,13 @@ func (s *billingService) CalculateUsageCharges(
 			// is included when the allowance resets on the billing period, since the
 			// commitment split ran before the allowance was known — see
 			// applyEntitlementAdjustment and allowanceCoversOverageFragment.
-			applyToThisCharge := entitlementOk && matchingEntitlement.IsEnabled &&
-				!price.IsBucketedMax(matchingCharge.Price, meter) &&
-				!price.IsBucketedSum(matchingCharge.Price, meter) &&
-				(!matchingCharge.IsOverage || allowanceCoversOverageFragment(matchingEntitlement, sub))
+			isBucketed := price.IsBucketedMax(matchingCharge.Price, meter) ||
+				price.IsBucketedSum(matchingCharge.Price, meter)
 
-			if applyToThisCharge {
+			// This engine applies no entitlement grants of its own, so it passes
+			// meterHasGrants false; legacyAllowanceAppliesTo still keeps a grant-backed
+			// aggregate off the overage path.
+			if legacyAllowanceAppliesTo(matchingCharge, matchingEntitlement, sub, isBucketed, false) {
 				var adjustErr error
 
 				quantityForCalculation, entitlementAdjustedQty, adjustErr = s.applyEntitlementAdjustment(
