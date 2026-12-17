@@ -224,12 +224,6 @@ type usageCheckpointService struct {
 	sleep func(ctx context.Context, d time.Duration) error
 }
 
-// uncheckpointedCustomerLister is implemented by Postgres-backed checkpoint repositories to fetch
-// uncheckpointed eligible customers in a single indexed anti-join instead of paging in Go.
-type uncheckpointedCustomerLister interface {
-	ListUncheckpointedCustomerExternalIDs(ctx context.Context, limit int) ([]string, error)
-}
-
 // NewUsageCheckpointService returns the service behind the hourly usage checkpoint job.
 func NewUsageCheckpointService(params ServiceParams) UsageCheckpointService {
 	return &usageCheckpointService{ServiceParams: params}
@@ -359,14 +353,12 @@ func (s *usageCheckpointService) waitBetweenBatches(ctx context.Context) error {
 	}
 }
 
-// uncheckpointedCustomers returns the external IDs of up to limit eligible customers with no watermark,
-// newest first (ID descending) so recent signups are checkpointed ahead of older dormant accounts.
+// uncheckpointedCustomers returns the external IDs of up to limit eligible customers with an active
+// or trialing subscription and no watermark, newest first (ID descending) so recent signups are
+// checkpointed ahead of older dormant accounts.
 func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, limit int) ([]string, error) {
 	if limit <= 0 {
 		return nil, nil
-	}
-	if lister, ok := s.MeterUsageCheckpointRepo.(uncheckpointedCustomerLister); ok {
-		return lister.ListUncheckpointedCustomerExternalIDs(ctx, limit)
 	}
 
 	filter := types.NewNoLimitCustomerFilter()
@@ -392,21 +384,31 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, li
 		checkpointed := lo.SliceToMap(watermarks, func(w *meterusagecheckpoint.MeterUsageCheckpointWatermark) (string, bool) {
 			return w.CustomerID, true
 		})
-		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
-			QueryFilter:        types.NewNoLimitQueryFilter(),
-			CustomerIDs:        customerIDs,
-			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
-		})
-		if err != nil {
-			return nil, err
-		}
-		hasActiveSub := make(map[string]bool, len(subs))
-		for _, sub := range subs {
-			hasActiveSub[sub.CustomerID] = true
-		}
+		var unwatermarked []*customer.Customer
+		var unwatermarkedIDs []string
 		for _, c := range page {
-			if !checkpointed[c.ID] && hasActiveSub[c.ID] {
-				candidates = append(candidates, c)
+			if !checkpointed[c.ID] {
+				unwatermarked = append(unwatermarked, c)
+				unwatermarkedIDs = append(unwatermarkedIDs, c.ID)
+			}
+		}
+		if len(unwatermarkedIDs) > 0 {
+			subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+				QueryFilter:        types.NewNoLimitQueryFilter(),
+				CustomerIDs:        unwatermarkedIDs,
+				SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
+			})
+			if err != nil {
+				return nil, err
+			}
+			hasActiveSub := make(map[string]bool, len(subs))
+			for _, sub := range subs {
+				hasActiveSub[sub.CustomerID] = true
+			}
+			for _, c := range unwatermarked {
+				if hasActiveSub[c.ID] {
+					candidates = append(candidates, c)
+				}
 			}
 		}
 		if len(page) < checkpointBatchSize {

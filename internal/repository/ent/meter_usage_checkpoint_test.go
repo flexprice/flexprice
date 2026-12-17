@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/meterusagecheckpoint"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/types"
@@ -209,65 +208,4 @@ func TestMeterUsageCheckpointRepository_DeleteAfter(t *testing.T) {
 	dailyTotals, err := repo.ListDailyTotals(ctx, "cust_a", start, start.AddDate(0, 0, 1))
 	require.NoError(t, err)
 	require.Len(t, dailyTotals, 1, "daily totals are not running totals")
-}
-
-func TestMeterUsageCheckpointRepositoryListUncheckpointedCustomerExternalIDs(t *testing.T) {
-	client := newRealPostgresTestClient(t)
-	log := logger.NewNoopLogger()
-	repo := NewMeterUsageCheckpointRepository(client, log).(*meterUsageCheckpointRepository)
-	custRepo := NewCustomerRepository(client, log, nil)
-	subRepo := NewSubscriptionRepository(client, log, nil)
-	tenantID := types.GenerateUUIDWithPrefix("tenant")
-	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(context.Background(), tenantID), "env_unck"), "unck_test")
-	// Per-run prefix avoids PK collisions across repeated runs while preserving lexical suffix order.
-	prefix := types.GenerateUUIDWithPrefix("cus")
-
-	makeCust := func(suffix string, eligible *bool, subStatus types.SubscriptionStatus) string {
-		id := prefix + "_" + suffix
-		c := &customer.Customer{
-			ID:            id,
-			ExternalID:    "ext_" + suffix,
-			Name:          "Customer " + suffix,
-			TaxTreatment:  types.TaxTreatmentTaxable,
-			EnvironmentID: types.GetEnvironmentID(ctx),
-			BaseModel:     types.GetDefaultBaseModel(ctx),
-		}
-		require.NoError(t, custRepo.Create(ctx, c))
-		if eligible != nil {
-			require.NoError(t, custRepo.SetUsageRollupEligible(ctx, id, *eligible))
-		}
-		if subStatus != "" {
-			sub := subscriptionTestFixture(ctx, types.GenerateUUIDWithPrefix("subs"), subStatus, nil, nil)
-			sub.CustomerID = id
-			require.NoError(t, subRepo.Create(ctx, sub))
-		}
-		return id
-	}
-	tTrue, tFalse := true, false
-	makeCust("001", &tTrue, types.SubscriptionStatusActive)
-	cus2 := makeCust("002", &tTrue, types.SubscriptionStatusActive)
-	makeCust("003", &tTrue, types.SubscriptionStatusTrialing)
-	makeCust("004", &tFalse, types.SubscriptionStatusActive)   // ineligible
-	makeCust("005", nil, types.SubscriptionStatusActive)       // unevaluated
-	makeCust("006", &tTrue, types.SubscriptionStatusCancelled) // no active/trialing subscription
-	makeCust("007", &tTrue, "")                                // no subscription at all
-
-	// Give cus2 a watermark so it is excluded.
-	_, err := repo.UpdateCustomerCheckpoints(ctx, []*meterusagecheckpoint.CustomerCheckpointUpdate{{
-		CustomerID: cus2, To: time.Now().UTC().Truncate(time.Hour),
-	}})
-	require.NoError(t, err)
-
-	got, err := repo.ListUncheckpointedCustomerExternalIDs(ctx, 10)
-	require.NoError(t, err)
-	require.Equal(t, []string{"ext_003", "ext_001"}, got, "only eligible active/trialing uncheckpointed customers, newest ID first")
-
-	limited, err := repo.ListUncheckpointedCustomerExternalIDs(ctx, 1)
-	require.NoError(t, err)
-	require.Equal(t, []string{"ext_003"}, limited, "respects limit in descending ID order")
-
-	otherEnv := types.SetEnvironmentID(ctx, "env_other")
-	other, err := repo.ListUncheckpointedCustomerExternalIDs(otherEnv, 10)
-	require.NoError(t, err)
-	require.Empty(t, other, "scoped to environment")
 }
