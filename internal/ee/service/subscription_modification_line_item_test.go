@@ -84,6 +84,7 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteLineItemChange_PriceCh
 			sub := s.createActiveSub(cust.ID)
 			oldPrice := s.createRepricableFixedPrice(tc.oldAmount)
 			li := s.createFixedLineItemWithPrice(sub.ID, cust.ID, tc.quantity, types.InvoiceCadenceAdvance, oldPrice.ID)
+			s.recordBilled(li, tc.oldAmount.Mul(tc.quantity))
 
 			resp, err := s.service.Execute(ctx, sub.ID,
 				s.lineItemChangeRequest(li.ID, nil, lo.ToPtr(tc.newAmount), effectiveDate))
@@ -143,6 +144,7 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteLineItemChange_Quantit
 	sub := s.createActiveSub(cust.ID)
 	oldPrice := s.createRepricableFixedPrice(decimal.NewFromInt(10))
 	li := s.createFixedLineItemWithPrice(sub.ID, cust.ID, decimal.NewFromInt(2), types.InvoiceCadenceAdvance, oldPrice.ID)
+	s.recordBilled(li, decimal.NewFromInt(20))
 
 	newQty, newAmount := decimal.NewFromInt(5), decimal.NewFromInt(20)
 	resp, err := s.service.Execute(ctx, sub.ID,
@@ -308,6 +310,7 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteLineItemChange_Checkou
 	sub := s.createActiveSub(cust.ID)
 	oldPrice := s.createRepricableFixedPrice(decimal.NewFromInt(40))
 	li := s.createFixedLineItemWithPrice(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance, oldPrice.ID)
+	s.recordBilled(li, decimal.NewFromInt(40))
 
 	req := s.lineItemChangeRequest(li.ID, nil, lo.ToPtr(decimal.NewFromInt(10)), effectiveDate)
 	req.Checkout = s.checkoutParamsRazorpay()
@@ -455,6 +458,7 @@ func (s *SubscriptionModificationServiceSuite) TestPreviewLineItemChange_Carries
 		sub := s.createActiveSub(cust.ID)
 		p := s.createRepricableFixedPrice(oldAmount)
 		li := s.createFixedLineItemWithPrice(sub.ID, cust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance, p.ID)
+		s.recordBilled(li, oldAmount)
 
 		resp, err := s.service.Preview(ctx, sub.ID,
 			s.lineItemChangeRequest(li.ID, nil, lo.ToPtr(newAmount), effectiveDate))
@@ -687,6 +691,7 @@ func (s *SubscriptionModificationServiceSuite) TestExecuteLineItemChange_Grouped
 	_, child := s.createGroupedChild(parentCust.ID, childCust.ID)
 	p := s.createRepricableFixedPrice(decimal.NewFromInt(40))
 	li := s.createFixedLineItemWithPrice(child.ID, childCust.ID, decimal.NewFromInt(1), types.InvoiceCadenceAdvance, p.ID)
+	s.recordBilled(li, decimal.NewFromInt(40))
 
 	resp, err := s.service.Execute(ctx, child.ID,
 		s.lineItemChangeRequest(li.ID, nil, lo.ToPtr(decimal.NewFromInt(10)), effectiveDate))

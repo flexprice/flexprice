@@ -259,6 +259,7 @@ func (s *LineItemProrationServiceSuite) TestCompute_TieredPrice_ProratesCalculat
 	s.NoError(err)
 	s.True(added.TotalChargeAmount.Equal(decimal.NewFromInt(64)), "attach: got %s", added.TotalChargeAmount)
 
+	s.recordBilled(item.ID, decimal.NewFromInt(96))
 	removed, err := s.svc.Compute(ctx, LineItemProrationRequest{
 		Subscription:  sub,
 		EffectiveDate: effectiveDate,
@@ -408,19 +409,73 @@ func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_CreditNetsPreviou
 		summary.TotalCreditAmount)
 }
 
-// No invoice row is absence of evidence, not evidence of a zero charge: advance
-// charges are stamped with the period they fund, so the charge behind a line item
-// is not always findable at the proration date. The cap falls back to list price
-// rather than silently withholding the credit.
-func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_NoBilledRow_FallsBackToListPrice() {
-	ctx := s.GetContext()
+func (s *LineItemProrationServiceSuite) TestCompute_NoBilledRow_CreditsNothing() {
 	effectiveDate := time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name   string
+		action types.ProrationAction
+	}{
+		{name: "remove item", action: types.ProrationActionRemoveItem},
+		{name: "price change", action: types.ProrationActionPriceChange},
+		{name: "cancellation", action: types.ProrationActionCancellation},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			sub := s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd)
+
+			if tt.action == types.ProrationActionCancellation {
+				result, err := NewProrationService(s.params).CalculateSubscriptionCancellationProration(
+					ctx, sub, []*subscription.SubscriptionLineItem{s.td.lineItem},
+					types.CancellationTypeImmediate, effectiveDate, "test", types.ProrationBehaviorCreateProrations,
+				)
+				s.Require().NoError(err)
+				s.True(result.TotalProrationAmount.IsZero(),
+					"a line item no invoice billed must not be credited; got %s", result.TotalProrationAmount)
+				return
+			}
+
+			entry := LineItemProrationEntry{
+				LineItem:        s.td.lineItem,
+				CurrentPrice:    s.td.fixedPrice,
+				CurrentQuantity: s.td.lineItem.Quantity,
+				Action:          tt.action,
+			}
+			if tt.action == types.ProrationActionPriceChange {
+				cheaper := *s.td.fixedPrice
+				cheaper.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+				cheaper.Amount = decimal.NewFromInt(5)
+				s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &cheaper))
+				entry.NewPrice, entry.NewQuantity = &cheaper, s.td.lineItem.Quantity
+			}
+
+			summary, err := s.svc.Compute(ctx, LineItemProrationRequest{
+				Subscription:   sub,
+				EffectiveDate:  effectiveDate,
+				Behavior:       types.ProrationBehaviorCreateProrations,
+				IdempotencyKey: "test_unbilled_" + string(tt.action),
+				Entries:        []LineItemProrationEntry{entry},
+			})
+			s.Require().NoError(err)
+			s.Require().NotNil(summary)
+			s.True(summary.TotalCreditAmount.IsZero(),
+				"a line item no invoice billed must not be credited; got %s", summary.TotalCreditAmount)
+			s.Empty(summary.CreditLineItems)
+		})
+	}
+}
+
+func (s *LineItemProrationServiceSuite) TestApply_RemoveItem_NoBilledRow_CreatesNoWalletCredit() {
+	ctx := s.GetContext()
 
 	req := LineItemProrationRequest{
 		Subscription:   s.subCopyWithPeriod(s.td.periodStart, s.td.periodEnd),
-		EffectiveDate:  effectiveDate,
+		EffectiveDate:  time.Date(2026, 4, 11, 0, 0, 0, 0, time.UTC),
 		Behavior:       types.ProrationBehaviorCreateProrations,
-		IdempotencyKey: "test_rem_unbilled",
+		IdempotencyKey: "test_apply_remove_unbilled",
 		Entries: []LineItemProrationEntry{{
 			LineItem:     s.td.lineItem,
 			CurrentPrice: s.td.fixedPrice, CurrentQuantity: s.td.lineItem.Quantity,
@@ -428,14 +483,16 @@ func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_NoBilledRow_Falls
 		}},
 	}
 
-	summary, err := s.svc.Compute(ctx, req)
-	s.NoError(err)
-	s.Require().NotNil(summary)
+	_, err := s.applyViaSettle(req)
+	s.Require().NoError(err)
 
-	expected, _ := decimal.NewFromString("13.33")
-	s.True(summary.TotalCreditAmount.Equal(expected),
-		"a line item with no billed row must credit the unused list price; got %s",
-		summary.TotalCreditAmount)
+	wallets, err := s.GetStores().WalletRepo.GetWalletsByFilter(ctx, &types.WalletFilter{
+		QueryFilter: types.NewDefaultQueryFilter(),
+	})
+	s.Require().NoError(err)
+	for _, w := range wallets {
+		s.True(w.Balance.IsZero(), "wallet %s must not be credited for an unbilled line item; got %s", w.ID, w.Balance)
+	}
 }
 
 func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_IgnoresOtherPeriodBilling() {
@@ -450,7 +507,7 @@ func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_IgnoresOtherPerio
 		CustomerID:             s.td.sub.CustomerID,
 		SubscriptionID:         &s.td.sub.ID,
 		SubscriptionLineItemID: &lineItemID,
-		// Deliberately tiny: if March were counted it would cap the credit at $1.
+		// If March were counted it would fund a $1 credit for April.
 		Amount:      decimal.NewFromInt(1),
 		Quantity:    decimal.NewFromInt(1),
 		Currency:    "usd",
@@ -475,9 +532,8 @@ func (s *LineItemProrationServiceSuite) TestCompute_RemoveItem_IgnoresOtherPerio
 	s.NoError(err)
 	s.Require().NotNil(summary)
 
-	expected, _ := decimal.NewFromString("13.33")
-	s.True(summary.TotalCreditAmount.Equal(expected),
-		"a previous period's charge must not cap this period's credit; got %s",
+	s.True(summary.TotalCreditAmount.IsZero(),
+		"a previous period's charge must not fund this period's credit; got %s",
 		summary.TotalCreditAmount)
 }
 

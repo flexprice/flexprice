@@ -8,6 +8,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	domainCheckout "github.com/flexprice/flexprice/internal/domain/checkout"
 	"github.com/flexprice/flexprice/internal/domain/customer"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/plan"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -261,6 +262,26 @@ func (s *SubscriptionModificationServiceSuite) createFixedLineItemWithPrice(
 	}
 	s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Create(ctx, li))
 	return li
+}
+
+// recordBilled stands in for the advance invoice that billed li for the current period.
+func (s *SubscriptionModificationServiceSuite) recordBilled(li *subscription.SubscriptionLineItem, amount decimal.Decimal) {
+	ctx := s.GetContext()
+	periodStart := s.GetNow()
+	periodEnd := periodStart.AddDate(0, 1, 0)
+	s.Require().NoError(s.GetStores().InvoiceLineItemRepo.Create(ctx, &invoice.InvoiceLineItem{
+		ID:                     types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE_LINE_ITEM),
+		InvoiceID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
+		CustomerID:             li.CustomerID,
+		SubscriptionID:         &li.SubscriptionID,
+		SubscriptionLineItemID: &li.ID,
+		Amount:                 amount,
+		Quantity:               li.Quantity,
+		Currency:               li.Currency,
+		PeriodStart:            &periodStart,
+		PeriodEnd:              &periodEnd,
+		BaseModel:              types.GetDefaultBaseModel(ctx),
+	}))
 }
 
 // setSubPeriod overrides CurrentPeriodStart and CurrentPeriodEnd on the subscription
