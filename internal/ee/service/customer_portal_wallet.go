@@ -32,6 +32,17 @@ func (s *customerPortalService) TopUpWallet(ctx context.Context, walletID string
 	if err != nil {
 		return nil, err
 	}
+	if req.Checkout == nil {
+		cfg, err := s.walletTopupConfig(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !cfg.AllowPayLaterPortalTopup {
+			return nil, ierr.NewError("checkout is required for portal wallet top-ups").
+				WithHint("Pay-later wallet top-ups are disabled for this workspace").
+				Mark(ierr.ErrPermissionDenied)
+		}
+	}
 	if err := s.validateTopupAmount(ctx, w, req.CreditsToAdd); err != nil {
 		return nil, err
 	}
@@ -229,13 +240,17 @@ func (s *customerPortalService) validateTopupAmount(ctx context.Context, w *wall
 }
 
 func (s *customerPortalService) minTopupAmount(ctx context.Context, currency string) (decimal.Decimal, error) {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	cfg, err := GetSetting[types.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
+	cfg, err := s.walletTopupConfig(ctx)
 	if err != nil {
 		return decimal.Zero, err
 	}
 
 	return cfg.MinTopupAmount(currency), nil
+}
+
+func (s *customerPortalService) walletTopupConfig(ctx context.Context) (types.WalletTopupConfig, error) {
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	return GetSetting[types.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
 }
 
 func (s *customerPortalService) validateSavedMethodForTopUp(

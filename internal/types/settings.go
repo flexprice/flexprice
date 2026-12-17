@@ -620,6 +620,12 @@ type WalletTopupConfig struct {
 	// MinTopupAmountPerCurrency is the minimum currency amount accepted for a paid
 	// top-up, keyed by upper-case currency code. Absent currency = no minimum.
 	MinTopupAmountPerCurrency map[string]decimal.Decimal `json:"min_topup_amount_per_currency,omitempty" swaggertype:"object"`
+
+	// AllowPayLaterPortalTopup permits end customers to trigger invoiced (pay-later)
+	// wallet top-ups without a checkout session. Disabled by default so pay-first
+	// tenants do not incur finalized unpaid invoices, invoice-number consumption, or
+	// external tax commits from portal callers.
+	AllowPayLaterPortalTopup bool `json:"allow_pay_later_portal_topup"`
 }
 
 // MinTopupAmount returns the configured minimum for a currency, or zero if unset.
@@ -884,6 +890,7 @@ func GetDefaultSettings() (map[SettingKey]DefaultSettingValue, error) {
 		MinTopupAmountPerCurrency: map[string]decimal.Decimal{
 			"USD": decimal.NewFromInt(1),
 		},
+		AllowPayLaterPortalTopup: false,
 	}
 	defaultWalletTopupConfigMap, err := utils.ToMap(defaultWalletTopupConfig)
 	if err != nil {

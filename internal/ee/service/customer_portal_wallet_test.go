@@ -456,6 +456,7 @@ func (s *PortalWalletSuite) TestAutoTopupRequiresWalletOwnership() {
 // even on a tenant that has auto-complete switched on for its own admin top-ups.
 func (s *PortalWalletSuite) TestTopUpNeverAutoCompletesForPortalCustomers() {
 	s.enableAutoCompletePurchasedCredit()
+	s.enablePayLaterPortalTopup()
 
 	resp, err := s.svc.TopUpWallet(s.ctx, s.walletID, &dto.PortalTopUpWalletRequest{
 		CreditsToAdd:   decimal.NewFromInt(5),
@@ -473,14 +474,52 @@ func (s *PortalWalletSuite) TestTopUpNeverAutoCompletesForPortalCustomers() {
 		"credits must not land before payment, got %s", w.CreditBalance)
 }
 
+func (s *PortalWalletSuite) TestTopUpPayLaterRequiresOptIn() {
+	resp, err := s.svc.TopUpWallet(s.ctx, s.walletID, &dto.PortalTopUpWalletRequest{
+		CreditsToAdd:   decimal.NewFromInt(5),
+		IdempotencyKey: lo.ToPtr("idem_pay_later_blocked"),
+	})
+	s.Nil(resp)
+	s.True(ierr.IsPermissionDenied(err), "expected permission denied when pay-later opt-in is off, got %v", err)
+
+	invs, err := s.GetStores().InvoiceRepo.List(s.ctx, types.NewNoLimitInvoiceFilter())
+	s.NoError(err)
+	s.Empty(invs, "no invoice should be created when pay-later top-up is blocked")
+
+	s.enablePayLaterPortalTopup()
+	resp, err = s.svc.TopUpWallet(s.ctx, s.walletID, &dto.PortalTopUpWalletRequest{
+		CreditsToAdd:   decimal.NewFromInt(5),
+		IdempotencyKey: lo.ToPtr("idem_pay_later_allowed"),
+	})
+	s.Require().NoError(err)
+	s.Require().NotNil(resp.WalletTransaction)
+	s.Equal(types.TransactionStatusPending, resp.WalletTransaction.TxStatus)
+	s.NotNil(resp.InvoiceID)
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(s.ctx, s.walletID)
+	s.NoError(err)
+	s.True(w.CreditBalance.Equal(decimal.NewFromInt(10)))
+}
+
+func (s *PortalWalletSuite) enablePayLaterPortalTopup() {
+	s.setSetting(types.SettingKeyWalletTopupConfig, "setting_wallet_topup_config", types.WalletTopupConfig{
+		AllowPayLaterPortalTopup: true,
+	})
+}
+
 func (s *PortalWalletSuite) enableAutoCompletePurchasedCredit() {
-	cfg := types.InvoiceConfig{AutoCompletePurchasedCreditTransaction: true}
+	s.setSetting(types.SettingKeyInvoiceConfig, "setting_invoice_config", types.InvoiceConfig{
+		AutoCompletePurchasedCreditTransaction: true,
+	})
+}
+
+func (s *PortalWalletSuite) setSetting(key types.SettingKey, id string, cfg any) {
 	raw, err := utils.ToMap(cfg)
 	s.Require().NoError(err)
 
 	setting := &settings.Setting{
-		ID:            "setting_invoice_config",
-		Key:           types.SettingKeyInvoiceConfig,
+		ID:            id,
+		Key:           key,
 		Value:         raw,
 		EnvironmentID: types.GetEnvironmentID(s.ctx),
 		BaseModel:     types.GetDefaultBaseModel(s.ctx),
