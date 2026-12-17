@@ -486,7 +486,7 @@ func (s *SettingsServiceSuite) TestCustomerPortalConfig_PlanChangeOffersOnlyExis
 			for _, planID := range tt.planIDs {
 				plans = append(plans, map[string]interface{}{"plan_id": planID, "tier": 1})
 			}
-			planChange, err := utils.ToMap(types.DefaultCustomerPortalPlanChange())
+			planChange, err := utils.ToMap(domainSettings.DefaultCustomerPortalPlanChange())
 			s.Require().NoError(err)
 			planChange["enabled"] = true
 			planChange["plans"] = plans
@@ -503,7 +503,7 @@ func (s *SettingsServiceSuite) TestCustomerPortalConfig_PlanChangeOffersOnlyExis
 
 			stored, err := s.service.GetSettingByKey(ctx, types.SettingKeyCustomerPortalConfig)
 			s.Require().NoError(err)
-			cfg, err := utils.ToStruct[types.CustomerPortalConfig](stored.Value)
+			cfg, err := utils.ToStruct[domainSettings.CustomerPortalConfig](stored.Value)
 			s.Require().NoError(err)
 			s.Equal(!tt.disabled, lo.FromPtr(cfg.PlanChange.Enabled))
 			s.Equal(tt.planIDs, cfg.PlanChange.PlanIDs())

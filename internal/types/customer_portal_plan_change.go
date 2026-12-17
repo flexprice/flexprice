@@ -2,9 +2,10 @@ package types
 
 import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
-	"github.com/flexprice/flexprice/internal/validator"
-	"github.com/samber/lo"
 )
+
+// Plan-change enums live in types so every layer can share them. The portal
+// plan-change entity itself lives in domain/settings.
 
 type PlanChangeTiming string
 
@@ -82,108 +83,55 @@ func (p PlanSwitchAddonPolicy) Validate() error {
 	})
 }
 
-type CustomerPortalPlanChange struct {
-	Enabled              *bool                               `json:"enabled" validate:"required"`
-	Plans                []CustomerPortalPlanOffer           `json:"plans" validate:"omitempty,dive"`
-	Upgrade              PlanChangeTiming                    `json:"upgrade" validate:"required"`
-	Downgrade            PlanChangeTiming                    `json:"downgrade" validate:"required"`
-	Switch               PlanChangeTiming                    `json:"switch" validate:"required"`
-	Exceptions           []CustomerPortalPlanChangeException `json:"exceptions" validate:"omitempty,dive"`
-	OnScheduledChange    ScheduledPlanChangePolicy           `json:"on_scheduled_change" validate:"required"`
-	AllowCancelScheduled *bool                               `json:"allow_cancel_scheduled" validate:"required"`
-	AddonsOnSwitch       PlanSwitchAddonPolicy               `json:"addons_on_switch" validate:"required"`
+func (t PlanChangeTiming) IsAllowed() bool {
+	return t != PlanChangeTimingNotAllowed
 }
 
-type CustomerPortalPlanOffer struct {
-	PlanID string `json:"plan_id" validate:"required"`
-	Tier   *int   `json:"tier,omitempty"`
+func (t PlanChangeTiming) IsDeferred() bool {
+	return t == PlanChangeTimingAtRenewal
 }
 
-type CustomerPortalPlanChangeException struct {
-	FromPlanID string           `json:"from_plan_id" validate:"required"`
-	ToPlanID   string           `json:"to_plan_id" validate:"required"`
-	Rule       PlanChangeTiming `json:"rule" validate:"required"`
+func (t PlanChangeTiming) ChangeAt() ScheduleType {
+	if t.IsDeferred() {
+		return ScheduleTypePeriodEnd
+	}
+	return ScheduleTypeImmediate
 }
 
-func DefaultCustomerPortalPlanChange() CustomerPortalPlanChange {
-	return CustomerPortalPlanChange{
-		Enabled:              lo.ToPtr(false),
-		Plans:                []CustomerPortalPlanOffer{},
-		Upgrade:              PlanChangeTimingNowProrated,
-		Downgrade:            PlanChangeTimingAtRenewal,
-		Switch:               PlanChangeTimingAtRenewal,
-		Exceptions:           []CustomerPortalPlanChangeException{},
-		OnScheduledChange:    ScheduledPlanChangePolicyReplace,
-		AllowCancelScheduled: lo.ToPtr(true),
-		AddonsOnSwitch:       PlanSwitchAddonPolicyKeep,
+func (t PlanChangeTiming) ProrationBehavior() ProrationBehavior {
+	switch t {
+	case PlanChangeTimingNowProrated, PlanChangeTimingNowWithCredit:
+		return ProrationBehaviorCreateProrations
 	}
+	return ProrationBehaviorNone
 }
 
-func (c CustomerPortalPlanChange) PlanIDs() []string {
-	return lo.Map(c.Plans, func(p CustomerPortalPlanOffer, _ int) string { return p.PlanID })
+func (p ScheduledPlanChangePolicy) OnPendingSchedule() OnPendingSchedulePolicy {
+	if p == ScheduledPlanChangePolicyCancelFirst {
+		return OnPendingSchedulePolicyReject
+	}
+	return OnPendingSchedulePolicySupersede
 }
 
-func (c CustomerPortalPlanChange) Validate() error {
-	if c.Enabled != nil && !*c.Enabled {
-		return nil
+func (p PlanSwitchAddonPolicy) EntityChangeBehaviour() EntityChangeBehaviour {
+	if p == PlanSwitchAddonPolicyRemove {
+		return EntityChangeBehaviourDrop
 	}
+	return EntityChangeBehaviourCarry
+}
 
-	if err := validator.ValidateRequest(c); err != nil {
-		return err
-	}
+type PlanChangeBlockedReason string
 
-	directionTimings := []struct {
-		field   string
-		timing  PlanChangeTiming
-		allowed bool
-	}{
-		{field: "upgrade", timing: c.Upgrade, allowed: c.Upgrade.IsUpgradeTiming()},
-		{field: "downgrade", timing: c.Downgrade, allowed: c.Downgrade.IsDowngradeTiming()},
-		{field: "switch", timing: c.Switch, allowed: c.Switch.IsSwitchTiming()},
-	}
-	for _, d := range directionTimings {
-		if err := d.timing.Validate(); err != nil {
-			return err
-		}
-		if !d.allowed {
-			return ierr.NewErrorf("%s cannot be %q", d.field, d.timing).
-				WithHintf("Choose a timing that %s supports", d.field).
-				Mark(ierr.ErrValidation)
-		}
-	}
+const (
+	PlanChangeBlockedReasonNotAllowed      PlanChangeBlockedReason = "not_allowed"
+	PlanChangeBlockedReasonChangeScheduled PlanChangeBlockedReason = "change_scheduled"
+	PlanChangeBlockedReasonNotEligible     PlanChangeBlockedReason = "subscription_not_eligible"
+)
 
-	if err := c.OnScheduledChange.Validate(); err != nil {
-		return err
-	}
-	if err := c.AddonsOnSwitch.Validate(); err != nil {
-		return err
-	}
-
-	planIDs := c.PlanIDs()
-	if duplicates := lo.FindDuplicates(planIDs); len(duplicates) > 0 {
-		return ierr.NewError("plan_change lists a plan more than once").
-			WithHint("Each plan can be offered only once").
-			WithReportableDetails(map[string]any{"duplicate_plan_ids": duplicates}).
-			Mark(ierr.ErrValidation)
-	}
-
-	offered := lo.Keyify(planIDs)
-	for _, exception := range c.Exceptions {
-		if err := exception.Rule.Validate(); err != nil {
-			return err
-		}
-		_, fromOffered := offered[exception.FromPlanID]
-		_, toOffered := offered[exception.ToPlanID]
-		if !fromOffered || !toOffered {
-			return ierr.NewError("plan_change exception names a plan that is not on offer").
-				WithHint("Add both plans of an exception to the plans on offer").
-				WithReportableDetails(map[string]any{
-					"from_plan_id": exception.FromPlanID,
-					"to_plan_id":   exception.ToPlanID,
-				}).
-				Mark(ierr.ErrValidation)
-		}
-	}
-
-	return nil
+func (r PlanChangeBlockedReason) Validate() error {
+	return validateEnum("blocked_reason", r, []PlanChangeBlockedReason{
+		PlanChangeBlockedReasonNotAllowed,
+		PlanChangeBlockedReasonChangeScheduled,
+		PlanChangeBlockedReasonNotEligible,
+	})
 }

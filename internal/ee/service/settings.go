@@ -387,7 +387,7 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 	case types.SettingKeySubscriptionAlertConfig, types.SettingKeyEntitlementAlertConfig:
 		return getSettingByKey[types.AlertToggleConfig](s, ctx, key)
 	case types.SettingKeyCustomerPortalConfig:
-		return getSettingByKey[types.CustomerPortalConfig](s, ctx, key)
+		return getSettingByKey[settings.CustomerPortalConfig](s, ctx, key)
 	case types.SettingKeyEventIngestionFilter:
 		return getSettingByKey[types.EventIngestionFilterConfig](s, ctx, key)
 	case types.SettingKeyPaymentMandateLimits:
@@ -479,7 +479,7 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		if err := s.requirePortalPlansExist(ctx, req); err != nil {
 			return nil, err
 		}
-		return updateSettingByKey[types.CustomerPortalConfig](s, ctx, key, req)
+		return updateSettingByKey[settings.CustomerPortalConfig](s, ctx, key, req)
 	case types.SettingKeyEventIngestionFilter:
 		return updateSettingByKey[types.EventIngestionFilterConfig](s, ctx, key, req)
 	case types.SettingKeyPaymentMandateLimits:
@@ -706,12 +706,12 @@ func (s *settingsService) requirePortalPlansExist(ctx context.Context, req *dto.
 		return nil
 	}
 
-	cfg, err := utils.ToStruct[types.CustomerPortalConfig](req.Value)
+	cfg, err := utils.ToStruct[settings.CustomerPortalConfig](req.Value)
 	if err != nil {
 		return err
 	}
 
-	if !lo.FromPtr(cfg.PlanChange.Enabled) {
+	if !cfg.PlanChange.IsEnabled() {
 		return nil
 	}
 
