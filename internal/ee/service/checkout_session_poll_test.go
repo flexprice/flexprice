@@ -1164,9 +1164,9 @@ func (s *CheckoutPollSuite) TestFulfil_ProviderErrorAfterCharge() {
 	}
 }
 
-// A provider failure ends the session FAILED. Retrying with its idempotency key must
-// not mint a second session, draft invoice and payment for the same request.
-func (s *CheckoutPollSuite) TestCreate_FailedSessionKeepsItsIdempotencyKey() {
+// A provider failure ends the session FAILED with its draft invoice and payment archived.
+// Retrying under the same key is a new attempt: it leaves exactly one live invoice and payment.
+func (s *CheckoutPollSuite) TestCreate_RetryAfterFailedSessionBillsOnce() {
 	ctx := s.GetContext()
 	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &price.Price{
 		ID:                 types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE),
@@ -1204,42 +1204,93 @@ func (s *CheckoutPollSuite) TestCreate_FailedSessionKeepsItsIdempotencyKey() {
 	_, err := s.svc.Create(ctx, req)
 	s.Require().Error(err, "the provider failure must surface")
 
-	_, err = s.svc.Create(ctx, req)
-	s.Require().Error(err)
-	s.True(ierr.IsAlreadyExists(err), "a spent key is rejected, got %v", err)
+	s.provider.linkErr = nil
+	retried, err := s.svc.Create(ctx, req)
+	s.Require().NoError(err, "a failed session releases its key")
 
-	sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	failed, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{
+		QueryFilter:      types.NewNoLimitQueryFilter(),
+		CheckoutStatuses: []types.CheckoutStatus{types.CheckoutStatusFailed},
+	})
 	s.Require().NoError(err)
-	s.Require().Len(sessions, 1, "the retry must not create a second session")
-	s.Equal(types.CheckoutStatusFailed, sessions[0].CheckoutStatus)
+	s.Require().Len(failed, 1)
+	s.NotEqual(failed[0].ID, retried.ID)
 
 	invoices, err := s.GetStores().InvoiceRepo.List(ctx, types.NewNoLimitInvoiceFilter())
 	s.Require().NoError(err)
-	s.Require().Len(invoices, 1, "the retry must not draft a second invoice")
-	s.Equal(types.StatusDeleted, invoices[0].Status, "the failed attempt's draft invoice is archived")
+	s.Len(liveInvoices(invoices), 1, "only the new attempt's invoice is live")
 
-	s.Require().NotNil(sessions[0].CheckoutPaymentID)
-	failedPayment, err := s.GetStores().PaymentRepo.Get(ctx, *sessions[0].CheckoutPaymentID)
+	s.Require().NotNil(failed[0].CheckoutPaymentID)
+	failedPayment, err := s.GetStores().PaymentRepo.Get(ctx, *failed[0].CheckoutPaymentID)
 	s.Require().NoError(err)
 	s.Equal(types.StatusArchived, failedPayment.Status, "the failed attempt's payment is archived")
 
 	livePayments, err := s.GetStores().PaymentRepo.List(ctx, &types.PaymentFilter{QueryFilter: types.NewNoLimitQueryFilter()})
 	s.Require().NoError(err)
-	s.Empty(livePayments, "the retry must not create a second payment")
+	s.Len(livePayments, 1, "only the new attempt's payment is live")
 }
 
-// Every pay-first caller (gated invoice, wallet top-up, addon, modify) drafts its invoice
-// before the session exists. A key a finished session already holds must not get a new
-// session, and the caller's draft must not be left behind.
-func (s *CheckoutPollSuite) TestStartPayFirst_RejectsKeyOfFinishedSession() {
+// Every pay-first caller (gated invoice, wallet top-up, addon, modify, trial end) drafts its
+// invoice before the session exists. A completed session's key must not get a new session,
+// and the caller's draft must not be left behind.
+func (s *CheckoutPollSuite) TestStartPayFirst_RejectsKeyOfCompletedSession() {
 	ctx := s.GetContext()
 	key := "pay-first-retry-key"
-	failed := s.seedSession(types.CheckoutStatusPending, "", "")
-	failed.IdempotencyKey = &key
-	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, failed))
-	_, err := s.GetStores().CheckoutSessionRepo.MarkTerminal(ctx, failed.ID, types.CheckoutStatusFailed, nil, false)
-	s.Require().NoError(err)
+	s.seedSessionHoldingKey(key, types.CheckoutStatusCompleted)
+	draft := s.seedOneOffDraft()
 
+	_, err := s.svc.StartPayFirstCheckoutSession(ctx, s.payInvoiceRequest(draft, key))
+	s.Require().Error(err)
+	s.True(ierr.IsAlreadyExists(err), "a completed session's key is rejected, got %v", err)
+
+	sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
+	s.Require().NoError(err)
+	s.Len(sessions, 1, "no second session over the spent key")
+
+	archived, err := s.GetStores().InvoiceRepo.Get(ctx, draft.ID)
+	s.Require().NoError(err)
+	s.Equal(types.StatusDeleted, archived.Status, "the caller's draft is archived")
+	s.Empty(s.provider.linkRequests, "the gateway is never contacted")
+}
+
+// Trial-end and self-billing checkouts reuse one key per subscription, so a failed or expired
+// attempt must not block the next one.
+func (s *CheckoutPollSuite) TestStartPayFirst_FinishedUnpaidSessionReleasesKey() {
+	for _, status := range []types.CheckoutStatus{types.CheckoutStatusFailed, types.CheckoutStatusExpired} {
+		s.Run(string(status), func() {
+			s.SetupTest()
+			ctx := s.GetContext()
+			key := "trial_end:sub_001"
+			held := s.seedSessionHoldingKey(key, status)
+			draft := s.seedOneOffDraft()
+
+			resp, err := s.svc.StartPayFirstCheckoutSession(ctx, s.payInvoiceRequest(draft, key))
+			s.Require().NoError(err)
+			s.NotEqual(held.ID, resp.ID)
+			s.Equal(types.CheckoutStatusPending, resp.CheckoutStatus)
+		})
+	}
+}
+
+func (s *CheckoutPollSuite) seedSessionHoldingKey(key string, status types.CheckoutStatus) *domainCheckout.CheckoutSession {
+	ctx := s.GetContext()
+	session := s.seedSession(types.CheckoutStatusPending, "", "")
+	session.IdempotencyKey = &key
+	s.Require().NoError(s.GetStores().CheckoutSessionRepo.Update(ctx, session))
+	var claimed bool
+	var err error
+	if status == types.CheckoutStatusCompleted {
+		claimed, err = s.GetStores().CheckoutSessionRepo.MarkCompleted(ctx, session.ID, time.Now().UTC(), nil)
+	} else {
+		claimed, err = s.GetStores().CheckoutSessionRepo.MarkTerminal(ctx, session.ID, status, nil, false)
+	}
+	s.Require().NoError(err)
+	s.Require().True(claimed)
+	return session
+}
+
+func (s *CheckoutPollSuite) seedOneOffDraft() *invoice.Invoice {
+	ctx := s.GetContext()
 	draft := &invoice.Invoice{
 		ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_INVOICE),
 		CustomerID:      "cust_001",
@@ -1255,8 +1306,11 @@ func (s *CheckoutPollSuite) TestStartPayFirst_RejectsKeyOfFinishedSession() {
 		BaseModel:       types.GetDefaultBaseModel(ctx),
 	}
 	s.Require().NoError(s.GetStores().InvoiceRepo.Create(ctx, draft))
+	return draft
+}
 
-	_, err = s.svc.StartPayFirstCheckoutSession(ctx, &dto.PayFirstCheckoutRequest{
+func (s *CheckoutPollSuite) payInvoiceRequest(draft *invoice.Invoice, key string) *dto.PayFirstCheckoutRequest {
+	return &dto.PayFirstCheckoutRequest{
 		CustomerID: "cust_001",
 		Action:     types.CheckoutActionPayInvoice,
 		Configuration: types.CheckoutConfiguration{
@@ -1267,16 +1321,5 @@ func (s *CheckoutPollSuite) TestStartPayFirst_RejectsKeyOfFinishedSession() {
 			PaymentParams:  dto.PaymentParams{PaymentProvider: types.CheckoutPaymentProviderRazorpay},
 			IdempotencyKey: &key,
 		},
-	})
-	s.Require().Error(err)
-	s.True(ierr.IsAlreadyExists(err), "a spent key is rejected, got %v", err)
-
-	sessions, err := s.GetStores().CheckoutSessionRepo.List(ctx, &types.CheckoutSessionFilter{QueryFilter: types.NewNoLimitQueryFilter()})
-	s.Require().NoError(err)
-	s.Len(sessions, 1, "no second session over the spent key")
-
-	archived, err := s.GetStores().InvoiceRepo.Get(ctx, draft.ID)
-	s.Require().NoError(err)
-	s.Equal(types.StatusDeleted, archived.Status, "the caller's draft is archived")
-	s.Empty(s.provider.linkRequests, "the gateway is never contacted")
+	}
 }

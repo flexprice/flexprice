@@ -120,8 +120,8 @@ func (CheckoutSession) Fields() []ent.Field {
 
 func (CheckoutSession) Indexes() []ent.Index {
 	return []ent.Index{
-		// Unique only while active (initiated|pending). Rows written before terminal sessions
-		// kept their key may repeat it, so the service rejects terminal-held keys instead.
+		// Unique only while active (initiated|pending). Failed and expired sessions release their
+		// key, so the service rejects a completed session's key instead.
 		index.Fields("tenant_id", "environment_id", "idempotency_key").
 			Unique().
 			StorageKey(Idx_checkout_session_idempotency_key_active).

@@ -69,10 +69,9 @@ func ensureNoPendingCheckoutSession(ctx context.Context, sp ServiceParams, subsc
 		Mark(ierr.ErrAlreadyExists)
 }
 
-// ensureCheckoutIdempotencyKeyNotSpent rejects a key a terminal session already holds, so a
-// retry after a failed checkout cannot draft a second invoice and payment. An active holder
-// is left to the unique index on insert and to the gated-invoice replay. The key is scoped to
-// the environment, not the customer, so the error names no session.
+// ensureCheckoutIdempotencyKeyNotSpent rejects a completed session's key so a paid checkout cannot
+// bill again. A failed or expired holder's invoice and payment were archived as it ended, so its key
+// is free; an active holder is left to the unique index. Keys span customers: the error names no session.
 func ensureCheckoutIdempotencyKeyNotSpent(ctx context.Context, sp ServiceParams, key *string) error {
 	if key == nil || *key == "" {
 		return nil
@@ -85,12 +84,12 @@ func ensureCheckoutIdempotencyKeyNotSpent(ctx context.Context, sp ServiceParams,
 	if err != nil {
 		return err
 	}
-	if !existing.CheckoutStatus.IsTerminal() {
+	if existing.CheckoutStatus != types.CheckoutStatusCompleted {
 		return nil
 	}
 
 	return ierr.NewError("checkout session idempotency key already used").
-		WithHint("This idempotency key belongs to a finished checkout session; use a new key to start another checkout").
+		WithHint("This idempotency key belongs to a completed checkout session; use a new key to start another checkout").
 		Mark(ierr.ErrAlreadyExists)
 }
 
