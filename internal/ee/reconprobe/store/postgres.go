@@ -695,7 +695,8 @@ SELECT c.relname
 FROM pg_inherits i
 JOIN pg_class p ON p.oid = i.inhparent
 JOIN pg_class c ON c.oid = i.inhrelid
-WHERE p.relname = 'recon_evaluations';`)
+WHERE p.relname = 'recon_evaluations'
+  AND p.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema());`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list evaluation partitions: %w", err)
 	}

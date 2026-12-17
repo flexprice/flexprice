@@ -254,7 +254,7 @@ func expandYAMLNode(n *yaml.Node, lookup func(string) (string, bool)) {
 		if strings.Contains(n.Value, "${") {
 			originalStyle := n.Style
 			n.Value = expandEnvBraced(n.Value, lookup)
-			if originalStyle&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+			if originalStyle&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle|yaml.TaggedStyle) != 0 {
 				n.Tag = "!!str"
 			} else {
 				n.Tag = ""

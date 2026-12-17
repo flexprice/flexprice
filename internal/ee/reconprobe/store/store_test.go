@@ -2,14 +2,50 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/core"
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
+
+// isolatedSchemaDSN creates a disposable schema for this invocation, returns a DSN whose
+// search_path points at it, and drops the schema on cleanup. Re-running the suite against
+// the same database therefore never collides with earlier runs' rows or partitions.
+func isolatedSchemaDSN(t *testing.T, dsn string) string {
+	t.Helper()
+	schema := "rp_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	admin, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatalf("open admin connection: %v", err)
+	}
+	if _, err := admin.Exec("CREATE SCHEMA " + schema); err != nil {
+		_ = admin.Close()
+		t.Fatalf("create schema %s: %v", schema, err)
+	}
+	t.Cleanup(func() {
+		defer func() { _ = admin.Close() }()
+		if _, err := admin.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
+			t.Errorf("drop schema %s: %v", schema, err)
+		}
+	})
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			t.Fatalf("parse dsn: %v", err)
+		}
+		q := u.Query()
+		q.Set("search_path", schema)
+		u.RawQuery = q.Encode()
+		return u.String()
+	}
+	return dsn + " search_path=" + schema
+}
 
 func TestEmbeddedMigrations(t *testing.T) {
 	files, err := EmbeddedMigrations()
@@ -111,7 +147,7 @@ func TestPostgresStoreIntegration(t *testing.T) {
 		t.Skip("RECONPROBE_TEST_PG_DSN not set; skipping Postgres integration test")
 	}
 	ctx := context.Background()
-	st, err := OpenPostgres(dsn, 4)
+	st, err := OpenPostgres(isolatedSchemaDSN(t, dsn), 4)
 	if err != nil {
 		t.Fatalf("OpenPostgres: %v", err)
 	}

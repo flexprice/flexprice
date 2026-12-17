@@ -143,14 +143,20 @@ func (t *Tracker) ProcessRun(ctx context.Context, checkName string, policy core.
 	}
 
 	// 2. Recovery notifications for groups where all open findings have now resolved.
-	resolvedByGroup := make(map[GroupKey][]core.Finding)
+	// Group every resolved finding first and learn the group's notification
+	// history from all of its rows, so the result does not depend on row order.
+	allResolvedByGroup := make(map[GroupKey][]core.Finding)
 	for _, f := range res.ResolvedFindings {
 		key := groupKeyFor(f)
+		allResolvedByGroup[key] = append(allResolvedByGroup[key], f)
 		if f.NotifyCount > 0 {
 			t.mu.Lock()
 			t.notifiedGroups[key] = true
 			t.mu.Unlock()
 		}
+	}
+	resolvedByGroup := make(map[GroupKey][]core.Finding)
+	for key, findings := range allResolvedByGroup {
 		// Only announce recovery once the entire group has zero remaining open findings.
 		if allOpenByGroup[key] > 0 {
 			continue
@@ -161,7 +167,7 @@ func (t *Tracker) ProcessRun(ctx context.Context, checkName string, policy core.
 		if !wasNotified {
 			continue
 		}
-		resolvedByGroup[key] = append(resolvedByGroup[key], f)
+		resolvedByGroup[key] = findings
 	}
 
 	resolvedKeys := sortedGroupKeys(resolvedByGroup)

@@ -305,12 +305,17 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	startedAt := r.now().UTC()
 	explicitWindow := opts.From != nil || opts.To != nil
 
+	timeout := policy.Timeout
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
+	// The tick deadline starts here, at lease acquisition, so setup latency
+	// (window computation, finding discovery) shrinks the check budget instead
+	// of pushing execution past the fenced lease expiry.
+	tickDeadline := time.Now().Add(timeout)
+
 	// Acquire per-check lease unless running in dry-run mode.
 	if !opts.DryRun && r.store != nil {
-		timeout := policy.Timeout
-		if timeout <= 0 {
-			timeout = 2 * time.Minute
-		}
 		leaseTTL := timeout + 30*time.Second
 		acquired, err := r.store.AcquireLease(ctx, checkName, r.cfg.HolderID, leaseTTL, startedAt)
 		if err != nil {
@@ -373,11 +378,7 @@ func (r *Runner) RunOnce(ctx context.Context, checkName string, opts RunOnceOpti
 	}
 
 	// Execute check with timeout and panic recovery.
-	timeout := policy.Timeout
-	if timeout <= 0 {
-		timeout = 2 * time.Minute
-	}
-	checkCtx, cancel := context.WithTimeout(ctx, timeout)
+	checkCtx, cancel := context.WithDeadline(ctx, tickDeadline)
 	evals, runErr := r.executeSafe(checkCtx, chk, win)
 	cancel()
 

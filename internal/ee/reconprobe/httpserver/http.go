@@ -120,7 +120,7 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 
 	if s.store != nil {
 		if err := s.store.Ping(ctx); err != nil {
-			s.log.Warn("healthz store ping failed", "error", err)
+			s.log.ErrorContext(ctx, "healthz store ping failed", "error", err)
 			resp.StoreOK = false
 			resp.StoreError = "store_unavailable"
 		}

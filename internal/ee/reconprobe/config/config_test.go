@@ -172,6 +172,22 @@ store:
 		t.Fatalf("expected DSN %q, got %q", secretDSN, cfg.Store.DSN)
 	}
 
+	// An explicit !!str tag keeps the expanded value a string even when it looks like null.
+	for _, tc := range []struct{ name, pass, want string }{
+		{"null stays a string", "null", "null"},
+		{"plain value", "abc", "abc"},
+	} {
+		cfg, err = LoadBytesWithLookup([]byte("store:\n  dsn: !!str ${PASS}\n"), func(k string) (string, bool) {
+			return tc.pass, k == "PASS"
+		})
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", tc.name, err)
+		}
+		if cfg.Store.DSN != tc.want {
+			t.Fatalf("%s: expected dsn %q, got %q", tc.name, tc.want, cfg.Store.DSN)
+		}
+	}
+
 	// Comment-only YAML yields defaults cleanly instead of failing with io.EOF.
 	cfg, err = LoadBytesWithLookup([]byte("# defaults only\n# nothing configured\n"), func(string) (string, bool) { return "", false })
 	if err != nil {

@@ -355,6 +355,55 @@ func TestRunnerLeaseContentionAndDryRunAndBackfill(t *testing.T) {
 	}
 }
 
+// slowDiscoveryStore adds latency to finding discovery, which runs after the lease is acquired.
+type slowDiscoveryStore struct {
+	*store.MemoryStore
+	delay time.Duration
+}
+
+func (s *slowDiscoveryStore) ListOpenFindings(ctx context.Context, checkName string) ([]core.Finding, error) {
+	time.Sleep(s.delay)
+	return s.MemoryStore.ListOpenFindings(ctx, checkName)
+}
+
+func TestRunnerCheckDeadlineStartsAtLeaseAcquisition(t *testing.T) {
+	const timeout = time.Hour
+	tests := []struct {
+		name  string
+		delay time.Duration
+	}{
+		{"no setup latency", 0},
+		{"setup latency consumes check budget", 150 * time.Millisecond},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := &slowDiscoveryStore{MemoryStore: store.NewMemoryStore(), delay: tt.delay}
+			var remaining time.Duration
+			chk := &fakeCheck{
+				name:   "wallet_alerts",
+				policy: core.Policy{Enabled: true, Timeout: timeout},
+				fn: func(ctx context.Context, _ core.Window, _ sources.Sources) ([]core.Evaluation, error) {
+					dl, ok := ctx.Deadline()
+					if !ok {
+						t.Error("check context has no deadline")
+					}
+					remaining = time.Until(dl)
+					return nil, nil
+				},
+			}
+			reg := core.NewRegistry()
+			_ = reg.Register(chk)
+			runner := core.NewRunner(reg, sources.NewNopSources(sources.Scope{}), st, nil, core.RunnerConfig{HolderID: "holder-a"})
+			if _, _, err := runner.RunOnce(context.Background(), "wallet_alerts", core.RunOnceOptions{}); err != nil {
+				t.Fatalf("RunOnce: %v", err)
+			}
+			if max := timeout - tt.delay; remaining > max {
+				t.Fatalf("check budget %v exceeds timeout minus setup latency %v", remaining, max)
+			}
+		})
+	}
+}
+
 func TestRunnerHealthFreshness(t *testing.T) {
 	ctx := context.Background()
 	st := store.NewMemoryStore()

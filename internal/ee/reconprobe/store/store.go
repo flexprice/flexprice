@@ -23,6 +23,13 @@ var migrationsFS embed.FS
 var ErrLeaseLost = errors.New("store: check lease lost or expired")
 
 // ReconStore is the full persistence contract for the dedicated reconprobe database.
+//
+// Scope: this database belongs to reconprobe alone (runs, findings, digests, retention),
+// so its fleet-wide reads and maintenance writes (ListOpenFindings, MarkFindingsNotified,
+// CountOpenFindingsByCheck, GetDigestStats, PruneResolvedFindings) operate on reconprobe's
+// own rows, not on tenant data. This is the documented exception in the repository
+// AGENTS.md (Hard invariants > Multi-tenancy). Discovery over Flexprice stores stays
+// read-only and tenant-scoped in the sources package.
 type ReconStore interface {
 	Migrate(ctx context.Context) error
 	Ping(ctx context.Context) error

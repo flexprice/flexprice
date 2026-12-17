@@ -217,6 +217,47 @@ func TestTrackerDebounceRenotifyAndRecovery(t *testing.T) {
 	}
 }
 
+func TestTrackerRecoveryIndependentOfResolvedRowOrder(t *testing.T) {
+	base := time.Date(2026, time.December, 16, 14, 0, 0, 0, time.UTC)
+	resolvedAt := base.Add(10 * time.Minute)
+	mk := func(id string, notifyCount int, firstSeen time.Time) core.Finding {
+		return core.Finding{
+			ID: id, CheckName: "wallet_alerts", Fingerprint: "fp_" + id,
+			TenantID: "t1", EnvironmentID: "env1", EntityType: "wallet", EntityID: id,
+			Verdict: core.VerdictMissed, Severity: core.SeverityCritical, FailedHop: "webhook_delivered",
+			State: core.FindingResolved, NotifyCount: notifyCount, FirstSeenAt: firstSeen, ResolvedAt: &resolvedAt,
+		}
+	}
+	notified := mk("a", 1, base)
+	unnotified := mk("b", 0, base.Add(-time.Minute))
+
+	tests := []struct {
+		name     string
+		resolved []core.Finding
+	}{
+		{"unnotified row first", []core.Finding{unnotified, notified}},
+		{"notified row first", []core.Finding{notified, unnotified}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spy := &spyNotifier{}
+			// Fresh tracker simulates a restart: notification history only comes from the rows.
+			tr := incident.NewTracker(spy, newSpyMarker(), incident.TrackerConfig{})
+			err := tr.ProcessRun(context.Background(), "wallet_alerts", core.AlertingPolicy{}, core.SaveRunResult{ResolvedFindings: tt.resolved}, resolvedAt)
+			if err != nil {
+				t.Fatalf("ProcessRun: %v", err)
+			}
+			if len(spy.resolved) != 1 {
+				t.Fatalf("expected exactly 1 recovery, got %d", len(spy.resolved))
+			}
+			got := spy.resolved[0]
+			if got.ResolvedCount != 2 || !got.FirstSeenAt.Equal(unnotified.FirstSeenAt) {
+				t.Fatalf("expected 2 resolved findings with first_seen %v, got count=%d first_seen=%v", unnotified.FirstSeenAt, got.ResolvedCount, got.FirstSeenAt)
+			}
+		})
+	}
+}
+
 func TestTrackerInfraErrorsThresholdAndBackoff(t *testing.T) {
 	ctx := context.Background()
 	spy := &spyNotifier{}
