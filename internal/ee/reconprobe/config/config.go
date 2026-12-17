@@ -240,6 +240,9 @@ func LoadBytesWithLookup(raw []byte, lookup func(string) (string, bool)) (*Confi
 	if err := strictDec.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("config: decode yaml: %w", err)
 	}
+	// Normalize webhook URL once after decoding so trailing newlines (e.g. YAML
+	// literal blocks or secret values) do not pass Validate and fail http.NewRequest.
+	cfg.Slack.WebhookURL = strings.TrimSpace(cfg.Slack.WebhookURL)
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}

@@ -206,4 +206,14 @@ store:
 	if _, err := LoadBytesWithLookup([]byte("slack:\n  webhook_url: http://hooks.slack.com/services/T/B/X\n"), func(string) (string, bool) { return "", false }); err == nil || !strings.Contains(err.Error(), "https") {
 		t.Fatalf("expected https webhook validation error, got %v", err)
 	}
+
+	// Trailing whitespace/newline in Slack webhook URL (e.g. YAML literal block or secret)
+	// must be normalized on load so runtime HTTP requests do not reject control characters.
+	cfgTrim, err := LoadBytesWithLookup([]byte("slack:\n  webhook_url: |\n    https://hooks.slack.com/services/T/B/X\n"), func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatalf("unexpected error loading multiline webhook_url: %v", err)
+	}
+	if cfgTrim.Slack.WebhookURL != "https://hooks.slack.com/services/T/B/X" {
+		t.Fatalf("expected trimmed webhook_url, got %q", cfgTrim.Slack.WebhookURL)
+	}
 }
