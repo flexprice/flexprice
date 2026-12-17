@@ -65,9 +65,9 @@ func (r *stubWorkflowExecutionRepo) UpdateStatus(_ context.Context, _, _ string,
 }
 
 type startedWorkflowCall struct {
-	opts     models.StartWorkflowOptions
-	wfType   types.TemporalWorkflowType
-	input    models.ARRComputeInput
+	opts   models.StartWorkflowOptions
+	wfType types.TemporalWorkflowType
+	input  models.ARRComputeInput
 }
 
 type arrStubTemporalService struct {

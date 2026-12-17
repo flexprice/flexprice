@@ -153,29 +153,39 @@ func (s *arrService) listARREnabledEnvironments(ctx context.Context) ([]types.Te
 	settingsSvc := service.NewSettingsService(s.ServiceParams)
 	var out []types.TenantEnvironment
 	for _, tenantID := range tenantIDs {
-		tenantCtx := types.SetTenantID(ctx, tenantID)
-		for offset := 0; ; offset += environmentPageSize {
-			envs, err := s.EnvironmentRepo.List(tenantCtx, types.Filter{Limit: environmentPageSize, Offset: offset})
-			if err != nil {
-				return nil, err
+		envs, err := s.listTenantARREnvironments(ctx, settingsSvc, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, envs...)
+	}
+	return out, nil
+}
+
+func (s *arrService) listTenantARREnvironments(ctx context.Context, settingsSvc service.SettingsService, tenantID string) ([]types.TenantEnvironment, error) {
+	tenantCtx := types.SetTenantID(ctx, tenantID)
+	var out []types.TenantEnvironment
+	for offset := 0; ; offset += environmentPageSize {
+		envs, err := s.EnvironmentRepo.List(tenantCtx, types.Filter{Limit: environmentPageSize, Offset: offset})
+		if err != nil {
+			return nil, err
+		}
+		for _, env := range envs {
+			if env == nil {
+				continue
 			}
-			for _, env := range envs {
-				if env == nil {
-					continue
-				}
-				envCtx := types.SetEnvironmentID(tenantCtx, env.ID)
-				enabled, err := settingsSvc.IsFeatureEnabled(envCtx, types.FeatureFlagARR)
-				if err != nil || !enabled {
-					continue
-				}
-				out = append(out, types.TenantEnvironment{
-					TenantID:      tenantID,
-					EnvironmentID: env.ID,
-				})
+			envCtx := types.SetEnvironmentID(tenantCtx, env.ID)
+			enabled, err := settingsSvc.IsFeatureEnabled(envCtx, types.FeatureFlagARR)
+			if err != nil || !enabled {
+				continue
 			}
-			if len(envs) < environmentPageSize {
-				break
-			}
+			out = append(out, types.TenantEnvironment{
+				TenantID:      tenantID,
+				EnvironmentID: env.ID,
+			})
+		}
+		if len(envs) < environmentPageSize {
+			break
 		}
 	}
 	return out, nil
