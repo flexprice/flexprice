@@ -475,25 +475,48 @@ WHERE id = ANY($2);`,
 
 // ListPendingRecoveries returns resolved findings of checkName that were announced as
 // open (notify_count > 0) but whose recovery notice has not been delivered yet, and that
-// resolved at or after notBefore. Oldest first, at most limit rows.
+// resolved at or after notBefore. Findings are returned as whole alert groups (tenant,
+// environment, failed hop), oldest group first, so a recovery summary is never split
+// across batches. Groups that still have an open finding are skipped before the limit is
+// applied, so they cannot starve fully cleared groups. limit bounds the row count, except
+// that a single group larger than limit is still returned whole.
 func (s *PostgresStore) ListPendingRecoveries(ctx context.Context, checkName string, notBefore time.Time, limit int) ([]core.Finding, error) {
 	if limit < 1 {
 		return nil, nil
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT id, check_name, fingerprint, tenant_id, environment_id, customer_id,
-       entity_type, entity_id, verdict, severity, failed_hop, lag_ms,
-       expected_value, actual_value, drift_value, amount_at_risk, currency,
-       chain_json, state, consecutive_hits, first_seen_at, last_seen_at,
-       resolved_at, last_notified_at, notify_count, recovery_notified_at
-FROM recon_findings
-WHERE check_name = $1
-  AND state = 'resolved'
-  AND notify_count > 0
-  AND recovery_notified_at IS NULL
-  AND resolved_at >= $2
-ORDER BY resolved_at ASC, id ASC
-LIMIT $3;`, checkName, notBefore.UTC(), limit)
+WITH eligible AS (
+    SELECT f.*
+    FROM recon_findings f
+    WHERE f.check_name = $1
+      AND f.state = 'resolved'
+      AND f.notify_count > 0
+      AND f.recovery_notified_at IS NULL
+      AND f.resolved_at >= $2
+      AND NOT EXISTS (
+          SELECT 1 FROM recon_findings o
+          WHERE o.check_name = f.check_name AND o.tenant_id = f.tenant_id
+            AND o.environment_id = f.environment_id AND o.failed_hop = f.failed_hop
+            AND o.state = 'open')
+), grp AS (
+    SELECT tenant_id, environment_id, failed_hop,
+           MIN(resolved_at) AS oldest, COUNT(*) AS size
+    FROM eligible
+    GROUP BY tenant_id, environment_id, failed_hop
+), budget AS (
+    SELECT *, SUM(size) OVER (ORDER BY oldest, tenant_id, environment_id, failed_hop)::bigint AS running
+    FROM grp
+)
+SELECT e.id, e.check_name, e.fingerprint, e.tenant_id, e.environment_id, e.customer_id,
+       e.entity_type, e.entity_id, e.verdict, e.severity, e.failed_hop, e.lag_ms,
+       e.expected_value, e.actual_value, e.drift_value, e.amount_at_risk, e.currency,
+       e.chain_json, e.state, e.consecutive_hits, e.first_seen_at, e.last_seen_at,
+       e.resolved_at, e.last_notified_at, e.notify_count, e.recovery_notified_at
+FROM eligible e
+JOIN budget b USING (tenant_id, environment_id, failed_hop)
+WHERE b.running <= $3 OR b.running = b.size
+ORDER BY b.oldest ASC, e.tenant_id, e.environment_id, e.failed_hop, e.resolved_at ASC, e.id ASC;`,
+		checkName, notBefore.UTC(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list pending recoveries: %w", err)
 	}
@@ -513,17 +536,29 @@ LIMIT $3;`, checkName, notBefore.UTC(), limit)
 	return out, nil
 }
 
-// MarkRecoveryNotified records that a recovery notice covering findingIDs was delivered.
-// Only resolved rows are touched, so a finding that reopened meanwhile is left alone.
-func (s *PostgresStore) MarkRecoveryNotified(ctx context.Context, findingIDs []string, at time.Time) error {
-	if len(findingIDs) == 0 {
+// MarkRecoveryNotified records that a recovery notice covering findings was delivered.
+// A finding is marked only while it is still the resolution that was delivered (same
+// resolved_at), so a late acknowledgement cannot retire a re-resolved finding whose own
+// notice is still outstanding.
+func (s *PostgresStore) MarkRecoveryNotified(ctx context.Context, findings []core.Finding, at time.Time) error {
+	ids := make([]string, 0, len(findings))
+	resolvedAts := make([]time.Time, 0, len(findings))
+	for _, f := range findings {
+		if f.ResolvedAt == nil {
+			continue
+		}
+		ids = append(ids, f.ID)
+		resolvedAts = append(resolvedAts, f.ResolvedAt.UTC())
+	}
+	if len(ids) == 0 {
 		return nil
 	}
 	_, err := s.db.ExecContext(ctx, `
-UPDATE recon_findings
+UPDATE recon_findings f
 SET recovery_notified_at = $1
-WHERE id = ANY($2) AND state = 'resolved';`,
-		at.UTC(), pq.Array(findingIDs),
+FROM unnest($2::text[], $3::timestamptz[]) AS v(id, resolved_at)
+WHERE f.id = v.id AND f.state = 'resolved' AND f.resolved_at = v.resolved_at;`,
+		at.UTC(), pq.Array(ids), pq.Array(resolvedAts),
 	)
 	if err != nil {
 		return fmt.Errorf("store: mark recovery notified: %w", err)

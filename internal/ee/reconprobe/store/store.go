@@ -22,12 +22,8 @@ var migrationsFS embed.FS
 // an active lease for the check at commit time.
 var ErrLeaseLost = errors.New("store: check lease lost or expired")
 
-// ReconStore is the full persistence contract for the dedicated reconprobe database.
-//
-// Scope: this database belongs to reconprobe alone (runs, findings, digests, retention),
-// so its fleet-wide reads and maintenance writes (ListOpenFindings, MarkFindingsNotified,
-// CountOpenFindingsByCheck, GetDigestStats, PruneResolvedFindings) operate on reconprobe's
-// own rows, not on tenant data. This is the documented exception in the repository
+// ReconStore is the persistence contract for reconprobe's own database. Fleet-wide reads
+// and maintenance here touch reconprobe's own rows, the documented exception in the repo
 // AGENTS.md (Hard invariants > Multi-tenancy). Discovery over Flexprice stores stays
 // read-only and tenant-scoped in the sources package.
 type ReconStore interface {
@@ -41,7 +37,7 @@ type ReconStore interface {
 	SaveRunAndResults(ctx context.Context, in core.SaveRunInput) (core.SaveRunResult, error)
 	MarkFindingsNotified(ctx context.Context, findingIDs []string, notifiedAt time.Time) error
 	ListPendingRecoveries(ctx context.Context, checkName string, notBefore time.Time, limit int) ([]core.Finding, error)
-	MarkRecoveryNotified(ctx context.Context, findingIDs []string, at time.Time) error
+	MarkRecoveryNotified(ctx context.Context, findings []core.Finding, at time.Time) error
 	GetLatestRuns(ctx context.Context) (map[string]core.RunSummary, error)
 	CountOpenFindingsByCheck(ctx context.Context) (map[string]int, error)
 	GetDigestStats(ctx context.Context, since, until time.Time) (core.DigestStats, error)

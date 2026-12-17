@@ -28,7 +28,7 @@ type recoveryStep struct {
 
 	wantRecoveryNotices int   // cumulative delivered recovery notices
 	wantNoticeCounts    []int // ResolvedCount of every delivered notice, in order
-	wantPending         int   // pending recoveries left in the store (unbounded age)
+	wantPending         int   // deliverable pending recoveries in the store (unbounded age; groups with an open sibling are not listed)
 }
 
 func TestRecoveryNoticeIsRetriedUntilDelivered(t *testing.T) {
@@ -82,9 +82,9 @@ func TestRecoveryNoticeIsRetriedUntilDelivered(t *testing.T) {
 				{name: "a resolves, slack down", advance: time.Minute, evals: map[string]string{"fp_a": "ok"}, failResolved: true,
 					wantPending: 1},
 				{name: "c opens in same group: no recovery notice", advance: time.Minute, evals: map[string]string{"fp_c": "bad"},
-					wantRecoveryNotices: 0, wantPending: 1},
+					wantRecoveryNotices: 0, wantPending: 0},
 				{name: "c still open: still suppressed", advance: time.Minute, evals: map[string]string{"fp_c": "bad"},
-					wantRecoveryNotices: 0, wantPending: 1},
+					wantRecoveryNotices: 0, wantPending: 0},
 				{name: "c resolves: one notice covers a and c", advance: time.Minute, evals: map[string]string{"fp_c": "ok"},
 					wantRecoveryNotices: 1, wantNoticeCounts: []int{2}, wantPending: 0},
 			},
@@ -95,7 +95,7 @@ func TestRecoveryNoticeIsRetriedUntilDelivered(t *testing.T) {
 			steps: []recoveryStep{
 				{name: "open a and b", evals: map[string]string{"fp_a": "bad", "fp_b": "bad"}},
 				{name: "a resolves, b open: suppressed", advance: time.Minute, evals: map[string]string{"fp_a": "ok", "fp_b": "bad"},
-					wantRecoveryNotices: 0, wantPending: 1},
+					wantRecoveryNotices: 0, wantPending: 0},
 				{name: "b resolves: notice covers both", advance: time.Minute, evals: map[string]string{"fp_b": "ok"},
 					wantRecoveryNotices: 1, wantNoticeCounts: []int{2}, wantPending: 0},
 			},
@@ -138,6 +138,10 @@ func TestRecoveryNoticeIsRetriedUntilDelivered(t *testing.T) {
 				ctx := context.Background()
 				st := be.open(t)
 				now := time.Date(2026, time.December, 16, 14, 0, 0, 0, time.UTC)
+				// Migrate only creates partitions for the wall-clock month; cover the fixed clock.
+				if err := st.EnsureMonthlyPartitions(ctx, now, 1); err != nil {
+					t.Fatalf("EnsureMonthlyPartitions: %v", err)
+				}
 				spy := &spyNotifier{}
 
 				evals := map[string]string{}

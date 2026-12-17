@@ -79,11 +79,11 @@ func newSpyMarker() *spyMarker {
 	}
 }
 
-func (m *spyMarker) MarkRecoveryNotified(_ context.Context, ids []string, at time.Time) error {
+func (m *spyMarker) MarkRecoveryNotified(_ context.Context, findings []core.Finding, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, id := range ids {
-		m.recovered[id] = at
+	for _, f := range findings {
+		m.recovered[f.ID] = at
 	}
 	return nil
 }

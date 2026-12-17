@@ -355,39 +355,44 @@ func TestRunnerLeaseContentionAndDryRunAndBackfill(t *testing.T) {
 	}
 }
 
-// slowDiscoveryStore adds latency to finding discovery, which runs after the lease is acquired.
-type slowDiscoveryStore struct {
+// stampedStore records the wall-clock instant of lease acquisition and of finding
+// discovery (which runs after the lease), so the deadline test needs no real waiting.
+type stampedStore struct {
 	*store.MemoryStore
-	delay time.Duration
+	leaseAt, discoveredAt time.Time
 }
 
-func (s *slowDiscoveryStore) ListOpenFindings(ctx context.Context, checkName string) ([]core.Finding, error) {
-	time.Sleep(s.delay)
+func (s *stampedStore) AcquireLease(ctx context.Context, checkName, holderID string, ttl time.Duration, now time.Time) (bool, error) {
+	s.leaseAt = time.Now()
+	return s.MemoryStore.AcquireLease(ctx, checkName, holderID, ttl, now)
+}
+
+func (s *stampedStore) ListOpenFindings(ctx context.Context, checkName string) ([]core.Finding, error) {
+	s.discoveredAt = time.Now()
 	return s.MemoryStore.ListOpenFindings(ctx, checkName)
 }
 
 func TestRunnerCheckDeadlineStartsAtLeaseAcquisition(t *testing.T) {
-	const timeout = time.Hour
 	tests := []struct {
-		name  string
-		delay time.Duration
+		name    string
+		timeout time.Duration
 	}{
-		{"no setup latency", 0},
-		{"setup latency consumes check budget", 150 * time.Millisecond},
+		{"short timeout", time.Minute},
+		{"long timeout", time.Hour},
+		{"default timeout", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			st := &slowDiscoveryStore{MemoryStore: store.NewMemoryStore(), delay: tt.delay}
-			var remaining time.Duration
+			st := &stampedStore{MemoryStore: store.NewMemoryStore()}
+			var deadline time.Time
 			chk := &fakeCheck{
 				name:   "wallet_alerts",
-				policy: core.Policy{Enabled: true, Timeout: timeout},
+				policy: core.Policy{Enabled: true, Timeout: tt.timeout},
 				fn: func(ctx context.Context, _ core.Window, _ sources.Sources) ([]core.Evaluation, error) {
-					dl, ok := ctx.Deadline()
-					if !ok {
+					var ok bool
+					if deadline, ok = ctx.Deadline(); !ok {
 						t.Error("check context has no deadline")
 					}
-					remaining = time.Until(dl)
 					return nil, nil
 				},
 			}
@@ -397,8 +402,17 @@ func TestRunnerCheckDeadlineStartsAtLeaseAcquisition(t *testing.T) {
 			if _, _, err := runner.RunOnce(context.Background(), "wallet_alerts", core.RunOnceOptions{}); err != nil {
 				t.Fatalf("RunOnce: %v", err)
 			}
-			if max := timeout - tt.delay; remaining > max {
-				t.Fatalf("check budget %v exceeds timeout minus setup latency %v", remaining, max)
+			wantTimeout := tt.timeout
+			if wantTimeout <= 0 {
+				wantTimeout = 2 * time.Minute
+			}
+			if st.discoveredAt.Before(st.leaseAt) {
+				t.Fatalf("discovery (%v) ran before lease acquisition (%v)", st.discoveredAt, st.leaseAt)
+			}
+			// The budget is anchored at or before lease acquisition, so setup latency
+			// (discovery) can only shrink it and never extends it past the fenced lease.
+			if start := deadline.Add(-wantTimeout); start.After(st.leaseAt) {
+				t.Fatalf("check deadline anchored %v after lease acquisition", start.Sub(st.leaseAt))
 			}
 		})
 	}

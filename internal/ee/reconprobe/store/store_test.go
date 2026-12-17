@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -373,7 +374,7 @@ func runStoreContractSuite(t *testing.T, ctx context.Context, st ReconStore) {
 	if err := st.MarkRecoveryNotified(ctx, nil, resolvedAt); err != nil {
 		t.Fatalf("MarkRecoveryNotified(empty): %v", err)
 	}
-	if err := st.MarkRecoveryNotified(ctx, []string{res3.ResolvedFindings[0].ID}, resolvedAt.Add(time.Minute)); err != nil {
+	if err := st.MarkRecoveryNotified(ctx, res3.ResolvedFindings, resolvedAt.Add(time.Minute)); err != nil {
 		t.Fatalf("MarkRecoveryNotified: %v", err)
 	}
 	if got, err := st.ListPendingRecoveries(ctx, "test_check", time.Time{}, 10); err != nil || len(got) != 0 {
@@ -424,7 +425,7 @@ func runStoreContractSuite(t *testing.T, ctx context.Context, st ReconStore) {
 	if got, err := st.ListPendingRecoveries(ctx, "test_check", time.Time{}, 10); err != nil || len(got) != 1 || got[0].ID != reopen.OpenFindings[0].ID {
 		t.Fatalf("announced resolved finding must be pending, got (%+v, %v)", got, err)
 	}
-	if err := st.MarkRecoveryNotified(ctx, []string{reopen.OpenFindings[0].ID}, base.Add(14*time.Minute)); err != nil {
+	if err := st.MarkRecoveryNotified(ctx, resolveAgain.ResolvedFindings, base.Add(14*time.Minute)); err != nil {
 		t.Fatalf("MarkRecoveryNotified #2: %v", err)
 	}
 
@@ -482,5 +483,252 @@ func TestMemoryStoreLeaseFencing(t *testing.T) {
 		LeaseHolderID: "holder-a",
 	}); err != nil {
 		t.Fatalf("expected active lease save to succeed, got %v", err)
+	}
+}
+
+// recoveryBackends opens a fresh, migrated store per case: memory always, Postgres when
+// RECONPROBE_TEST_PG_DSN is set.
+func recoveryBackends() []struct {
+	name string
+	open func(t *testing.T) ReconStore
+} {
+	return []struct {
+		name string
+		open func(t *testing.T) ReconStore
+	}{
+		{"memory", func(*testing.T) ReconStore { return NewMemoryStore() }},
+		{"postgres", func(t *testing.T) ReconStore {
+			dsn := os.Getenv("RECONPROBE_TEST_PG_DSN")
+			if dsn == "" {
+				t.Skip("RECONPROBE_TEST_PG_DSN not set; skipping Postgres case")
+			}
+			st, err := OpenPostgres(isolatedSchemaDSN(t, dsn), 4)
+			if err != nil {
+				t.Fatalf("OpenPostgres: %v", err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			if err := st.Migrate(context.Background()); err != nil {
+				t.Fatalf("Migrate: %v", err)
+			}
+			return st
+		}},
+	}
+}
+
+// seedAnnouncedFindings opens every spec'd finding, marks it announced, then resolves the
+// ones with resolveMin > 0 (minutes after base, one run per distinct minute). It returns
+// the resolved findings by fingerprint.
+type recoverySeed struct {
+	fp, tenant, hop string
+	resolveMin      int // 0 leaves the finding open
+}
+
+func seedAnnouncedFindings(t *testing.T, ctx context.Context, st ReconStore, base time.Time, seeds []recoverySeed) map[string]core.Finding {
+	t.Helper()
+	if err := st.EnsureMonthlyPartitions(ctx, base, 1); err != nil {
+		t.Fatalf("EnsureMonthlyPartitions: %v", err)
+	}
+	eval := func(s recoverySeed, v core.Verdict) core.Evaluation {
+		e := core.Evaluation{
+			CheckName: "chk", TenantID: s.tenant, EnvironmentID: "env1",
+			EntityType: "wallet", EntityID: "w_" + s.fp, Fingerprint: s.fp, Verdict: v,
+		}
+		if v != core.VerdictOK {
+			e.Severity, e.FailedHop = core.SeverityCritical, s.hop
+		}
+		return e
+	}
+	var evals []core.Evaluation
+	for _, s := range seeds {
+		evals = append(evals, eval(s, core.VerdictMissed))
+	}
+	opened, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+		Run:         core.RunSummary{RunID: "seed_open", CheckName: "chk", Status: core.RunStatusOK, StartedAt: base, FinishedAt: base},
+		Evaluations: evals, Now: base,
+	})
+	if err != nil {
+		t.Fatalf("seed open: %v", err)
+	}
+	idByFP := make(map[string]string)
+	var ids []string
+	for _, f := range opened.OpenFindings {
+		idByFP[f.Fingerprint] = f.ID
+		ids = append(ids, f.ID)
+	}
+	if err := st.MarkFindingsNotified(ctx, ids, base); err != nil {
+		t.Fatalf("seed notify: %v", err)
+	}
+	byMinute := make(map[int][]recoverySeed)
+	var minutes []int
+	for _, s := range seeds {
+		if s.resolveMin > 0 {
+			if _, ok := byMinute[s.resolveMin]; !ok {
+				minutes = append(minutes, s.resolveMin)
+			}
+			byMinute[s.resolveMin] = append(byMinute[s.resolveMin], s)
+		}
+	}
+	sort.Ints(minutes)
+	resolved := make(map[string]core.Finding)
+	for _, m := range minutes {
+		at := base.Add(time.Duration(m) * time.Minute)
+		in := core.SaveRunInput{
+			Run: core.RunSummary{RunID: "seed_resolve_" + at.Format("1504"), CheckName: "chk", Status: core.RunStatusOK, StartedAt: at, FinishedAt: at},
+			Now: at,
+		}
+		for _, s := range byMinute[m] {
+			in.OpenEntities = append(in.OpenEntities, core.OpenEntityRef{FindingID: idByFP[s.fp], Fingerprint: s.fp, EntityType: "wallet", EntityID: "w_" + s.fp})
+			in.Evaluations = append(in.Evaluations, eval(s, core.VerdictOK))
+		}
+		res, err := st.SaveRunAndResults(ctx, in)
+		if err != nil {
+			t.Fatalf("seed resolve @%dm: %v", m, err)
+		}
+		for _, f := range res.ResolvedFindings {
+			resolved[f.Fingerprint] = f
+		}
+	}
+	return resolved
+}
+
+func TestListPendingRecoveriesKeepsGroupsWhole(t *testing.T) {
+	base := time.Date(2026, time.December, 16, 14, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name  string
+		seeds []recoverySeed
+		limit int
+		want  []string // fingerprints of the returned groups, sorted
+	}{
+		{
+			name: "oversized first group is returned whole, later groups wait",
+			seeds: []recoverySeed{
+				{"a1", "t1", "hop", 1}, {"a2", "t1", "hop", 1}, {"a3", "t1", "hop", 1},
+				{"b1", "t2", "hop", 2},
+			},
+			limit: 2,
+			want:  []string{"a1", "a2", "a3"},
+		},
+		{
+			name: "group that does not fit the remaining budget is deferred whole",
+			seeds: []recoverySeed{
+				{"a1", "t1", "hop", 1}, {"a2", "t1", "hop", 1},
+				{"b1", "t2", "hop", 2}, {"b2", "t2", "hop", 2},
+			},
+			limit: 3,
+			want:  []string{"a1", "a2"},
+		},
+		{
+			name: "groups that fit are batched together, oldest first",
+			seeds: []recoverySeed{
+				{"b1", "t2", "hop", 2},
+				{"a1", "t1", "hop", 1}, {"a2", "t1", "hop", 1},
+			},
+			limit: 3,
+			want:  []string{"a1", "a2", "b1"},
+		},
+		{
+			name: "group with an open sibling is skipped before the limit applies",
+			seeds: []recoverySeed{
+				{"a1", "t1", "hop", 1}, {"a2", "t1", "hop", 0},
+				{"b1", "t2", "hop", 2},
+			},
+			limit: 1,
+			want:  []string{"b1"},
+		},
+		{
+			name: "same tenant, different failed hop is a separate group",
+			seeds: []recoverySeed{
+				{"a1", "t1", "hop_x", 1}, {"a2", "t1", "hop_y", 0},
+				{"b1", "t1", "hop_z", 2},
+			},
+			limit: 5,
+			want:  []string{"a1", "b1"},
+		},
+	}
+	for _, be := range recoveryBackends() {
+		for _, tt := range tests {
+			t.Run(be.name+"/"+tt.name, func(t *testing.T) {
+				ctx := context.Background()
+				st := be.open(t)
+				seedAnnouncedFindings(t, ctx, st, base, tt.seeds)
+				got, err := st.ListPendingRecoveries(ctx, "chk", time.Time{}, tt.limit)
+				if err != nil {
+					t.Fatalf("ListPendingRecoveries: %v", err)
+				}
+				var gotFPs []string
+				for _, f := range got {
+					gotFPs = append(gotFPs, f.Fingerprint)
+				}
+				// Rows of one group share a resolved_at, so only their set is defined.
+				sort.Strings(gotFPs)
+				if strings.Join(gotFPs, ",") != strings.Join(tt.want, ",") {
+					t.Fatalf("ListPendingRecoveries(limit=%d) = %v, want %v", tt.limit, gotFPs, tt.want)
+				}
+			})
+		}
+	}
+}
+
+func TestMarkRecoveryNotifiedIgnoresSupersededResolution(t *testing.T) {
+	base := time.Date(2026, time.December, 16, 14, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name        string
+		ackStale    bool // acknowledge the first resolution instead of the current one
+		wantPending int
+	}{
+		{"ack for the delivered resolution retires it", false, 0},
+		{"late ack for a superseded resolution leaves the new one pending", true, 1},
+	}
+	for _, be := range recoveryBackends() {
+		for _, tt := range tests {
+			t.Run(be.name+"/"+tt.name, func(t *testing.T) {
+				ctx := context.Background()
+				st := be.open(t)
+				first := seedAnnouncedFindings(t, ctx, st, base, []recoverySeed{{"a1", "t1", "hop", 1}})["a1"]
+				stale := first
+
+				// Reopen and resolve again; the same finding ID now has a newer resolution.
+				later := base.Add(10 * time.Minute)
+				reopen := core.Evaluation{
+					CheckName: "chk", TenantID: "t1", EnvironmentID: "env1", EntityType: "wallet", EntityID: "w_a1",
+					Fingerprint: "a1", Verdict: core.VerdictMissed, Severity: core.SeverityCritical, FailedHop: "hop",
+				}
+				opened, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+					Run:         core.RunSummary{RunID: "reopen", CheckName: "chk", Status: core.RunStatusOK, StartedAt: later, FinishedAt: later},
+					Evaluations: []core.Evaluation{reopen}, Now: later,
+				})
+				if err != nil || len(opened.OpenFindings) != 1 {
+					t.Fatalf("reopen = (%+v, %v)", opened, err)
+				}
+				if err := st.MarkFindingsNotified(ctx, []string{first.ID}, later); err != nil {
+					t.Fatalf("MarkFindingsNotified: %v", err)
+				}
+				ok := reopen
+				ok.Verdict, ok.Severity, ok.FailedHop = core.VerdictOK, "", ""
+				resolveAt := later.Add(time.Minute)
+				res, err := st.SaveRunAndResults(ctx, core.SaveRunInput{
+					Run:          core.RunSummary{RunID: "re_resolve", CheckName: "chk", Status: core.RunStatusOK, StartedAt: resolveAt, FinishedAt: resolveAt},
+					OpenEntities: []core.OpenEntityRef{{FindingID: first.ID, Fingerprint: "a1", EntityType: "wallet", EntityID: "w_a1"}},
+					Evaluations:  []core.Evaluation{ok}, Now: resolveAt,
+				})
+				if err != nil || len(res.ResolvedFindings) != 1 {
+					t.Fatalf("re-resolve = (%+v, %v)", res, err)
+				}
+				ack := res.ResolvedFindings
+				if tt.ackStale {
+					ack = []core.Finding{stale}
+				}
+				if err := st.MarkRecoveryNotified(ctx, ack, resolveAt.Add(time.Minute)); err != nil {
+					t.Fatalf("MarkRecoveryNotified: %v", err)
+				}
+				pending, err := st.ListPendingRecoveries(ctx, "chk", time.Time{}, 10)
+				if err != nil {
+					t.Fatalf("ListPendingRecoveries: %v", err)
+				}
+				if len(pending) != tt.wantPending {
+					t.Fatalf("pending recoveries = %d, want %d (%+v)", len(pending), tt.wantPending, pending)
+				}
+			})
+		}
 	}
 }

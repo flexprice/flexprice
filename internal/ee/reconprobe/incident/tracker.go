@@ -14,9 +14,10 @@ import (
 // FindingMarker records notification timestamps and counts back to the store.
 type FindingMarker interface {
 	MarkFindingsNotified(ctx context.Context, findingIDs []string, notifiedAt time.Time) error
-	// MarkRecoveryNotified records that a recovery notice covering findingIDs was delivered,
-	// so the store stops offering them as pending recoveries.
-	MarkRecoveryNotified(ctx context.Context, findingIDs []string, at time.Time) error
+	// MarkRecoveryNotified records that a recovery notice covering findings was delivered,
+	// so the store stops offering them as pending recoveries. Each finding identifies the
+	// resolution that was delivered (ID and ResolvedAt); a later re-resolution is unaffected.
+	MarkRecoveryNotified(ctx context.Context, findings []core.Finding, at time.Time) error
 }
 
 // TrackerConfig tunes debounce, reminder cadence, and infra alerting.
@@ -197,14 +198,10 @@ func (t *Tracker) ProcessRun(ctx context.Context, checkName string, policy core.
 		// A failed NotifyResolved above leaves the rows pending, and the runner offers
 		// them again on the next tick (at-least-once delivery).
 		if t.marker != nil {
-			ids := make([]string, len(grp.Findings))
-			for i, f := range grp.Findings {
-				ids[i] = f.ID
-			}
-			if err := t.marker.MarkRecoveryNotified(ctx, ids, now); err != nil {
+			if err := t.marker.MarkRecoveryNotified(ctx, grp.Findings, now); err != nil {
 				t.log.Error("failed to mark recovery notified",
 					"check", key.CheckName,
-					"count", len(ids),
+					"count", len(grp.Findings),
 					"error", err,
 				)
 				if firstErr == nil {

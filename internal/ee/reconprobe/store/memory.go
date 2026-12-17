@@ -297,33 +297,78 @@ func (m *MemoryStore) ListPendingRecoveries(_ context.Context, checkName string,
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	notBefore = notBefore.UTC()
-	var out []core.Finding
+	type groupKey struct{ tenant, env, hop string }
+	keyOf := func(f *core.Finding) groupKey { return groupKey{f.TenantID, f.EnvironmentID, f.FailedHop} }
+
+	blocked := make(map[groupKey]bool)
+	for _, f := range m.findings {
+		if f.CheckName == checkName && f.State == core.FindingOpen {
+			blocked[keyOf(f)] = true
+		}
+	}
+	type group struct {
+		key    groupKey
+		oldest time.Time
+		rows   []core.Finding
+	}
+	byKey := make(map[groupKey]*group)
 	for _, f := range m.findings {
 		if f.CheckName != checkName || f.State != core.FindingResolved || f.NotifyCount < 1 ||
-			f.RecoveryNotifiedAt != nil || f.ResolvedAt == nil || f.ResolvedAt.Before(notBefore) {
+			f.RecoveryNotifiedAt != nil || f.ResolvedAt == nil || f.ResolvedAt.Before(notBefore) || blocked[keyOf(f)] {
 			continue
 		}
-		out = append(out, cloneFinding(*f))
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].ResolvedAt.Equal(*out[j].ResolvedAt) {
-			return out[i].ResolvedAt.Before(*out[j].ResolvedAt)
+		g := byKey[keyOf(f)]
+		if g == nil {
+			g = &group{key: keyOf(f), oldest: *f.ResolvedAt}
+			byKey[g.key] = g
 		}
-		return out[i].ID < out[j].ID
+		if f.ResolvedAt.Before(g.oldest) {
+			g.oldest = *f.ResolvedAt
+		}
+		g.rows = append(g.rows, cloneFinding(*f))
+	}
+	groups := make([]*group, 0, len(byKey))
+	for _, g := range byKey {
+		sort.Slice(g.rows, func(i, j int) bool {
+			if !g.rows[i].ResolvedAt.Equal(*g.rows[j].ResolvedAt) {
+				return g.rows[i].ResolvedAt.Before(*g.rows[j].ResolvedAt)
+			}
+			return g.rows[i].ID < g.rows[j].ID
+		})
+		groups = append(groups, g)
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		a, b := groups[i], groups[j]
+		if !a.oldest.Equal(b.oldest) {
+			return a.oldest.Before(b.oldest)
+		}
+		if a.key.tenant != b.key.tenant {
+			return a.key.tenant < b.key.tenant
+		}
+		if a.key.env != b.key.env {
+			return a.key.env < b.key.env
+		}
+		return a.key.hop < b.key.hop
 	})
-	if len(out) > limit {
-		out = out[:limit]
+	var out []core.Finding
+	for _, g := range groups {
+		// Whole groups only; a lone group larger than limit is still returned whole.
+		if len(out) > 0 && len(out)+len(g.rows) > limit {
+			break
+		}
+		out = append(out, g.rows...)
 	}
 	return out, nil
 }
 
 // MarkRecoveryNotified mirrors PostgresStore.MarkRecoveryNotified.
-func (m *MemoryStore) MarkRecoveryNotified(_ context.Context, findingIDs []string, at time.Time) error {
+func (m *MemoryStore) MarkRecoveryNotified(_ context.Context, findings []core.Finding, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t := at.UTC()
-	for _, id := range findingIDs {
-		if f, ok := m.findingsByID[id]; ok && f.State == core.FindingResolved {
+	for _, d := range findings {
+		f, ok := m.findingsByID[d.ID]
+		if ok && f.State == core.FindingResolved && d.ResolvedAt != nil && f.ResolvedAt != nil && f.ResolvedAt.Equal(*d.ResolvedAt) {
 			cp := t
 			f.RecoveryNotifiedAt = &cp
 		}
