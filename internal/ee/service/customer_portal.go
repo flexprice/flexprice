@@ -196,7 +196,14 @@ func (s *customerPortalService) GetSubscriptions(ctx context.Context, req dto.Po
 		QueryFilter: queryFilter,
 	}
 
-	return subscriptionService.ListSubscriptions(ctx, filter)
+	resp, err := subscriptionService.ListSubscriptions(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	for _, sub := range resp.Items {
+		hideMarkupFromCustomer(sub)
+	}
+	return resp, nil
 }
 
 // GetSubscription returns a specific subscription
@@ -221,7 +228,23 @@ func (s *customerPortalService) GetSubscription(ctx context.Context, subscriptio
 			Mark(ierr.ErrNotFound)
 	}
 
+	hideMarkupFromCustomer(subscription)
 	return subscription, nil
+}
+
+// hideMarkupFromCustomer clears the reseller's markup from a subscription shown to its own customer, who
+// sees only the marked-up prices: the percentage, and which plan price each marked-up price was built from.
+func hideMarkupFromCustomer(resp *dto.SubscriptionResponse) {
+	if resp == nil || resp.Subscription == nil {
+		return
+	}
+	resp.MarkupPercent = nil
+	for _, li := range resp.LineItems {
+		if li != nil && li.Price != nil {
+			li.Price.OverriddenPriceID = ""
+			li.Price.OverrideSource = ""
+		}
+	}
 }
 
 // GetInvoices returns invoices for the portal customer

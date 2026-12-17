@@ -106,6 +106,8 @@ const (
 	FieldSubscriptionType = "subscription_type"
 	// FieldAutoInvoiceThreshold holds the string denoting the auto_invoice_threshold field in the database.
 	FieldAutoInvoiceThreshold = "auto_invoice_threshold"
+	// FieldMarkupPercent holds the string denoting the markup_percent field in the database.
+	FieldMarkupPercent = "markup_percent"
 	// FieldSyncedPriceSequence holds the string denoting the synced_price_sequence field in the database.
 	FieldSyncedPriceSequence = "synced_price_sequence"
 	// FieldSettings holds the string denoting the settings field in the database.
@@ -234,6 +236,7 @@ var Columns = []string{
 	FieldPaymentTerms,
 	FieldSubscriptionType,
 	FieldAutoInvoiceThreshold,
+	FieldMarkupPercent,
 	FieldSyncedPriceSequence,
 	FieldSettings,
 }
@@ -541,6 +544,11 @@ func BySubscriptionType(opts ...sql.OrderTermOption) OrderOption {
 // ByAutoInvoiceThreshold orders the results by the auto_invoice_threshold field.
 func ByAutoInvoiceThreshold(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAutoInvoiceThreshold, opts...).ToFunc()
+}
+
+// ByMarkupPercent orders the results by the markup_percent field.
+func ByMarkupPercent(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMarkupPercent, opts...).ToFunc()
 }
 
 // BySyncedPriceSequence orders the results by the synced_price_sequence field.
