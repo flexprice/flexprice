@@ -87,12 +87,7 @@ func (s *subscriptionService) processPendingMarkupChange(ctx context.Context, su
 				WithHint("Schedule the markup change again for the next renewal.").
 				Mark(ierr.ErrValidation)
 		}
-		if err := json.Unmarshal(schedule.Configuration, &params); err != nil {
-			return ierr.WithError(err).
-				WithHint("Invalid scheduled markup configuration.").
-				Mark(ierr.ErrValidation)
-		}
-		if err := params.Validate(); err != nil {
+		if err := decodeScheduledMarkup(schedule, &params); err != nil {
 			return err
 		}
 		changed, updated, err = mod.applyMarkupChange(ctx, sub.ID, &params, schedule.ScheduledAt)
@@ -136,4 +131,13 @@ func (s *subscriptionService) processPendingMarkupChange(ctx context.Context, su
 		mod.notifyMarkupChanged(ctx, sub.ID, &params, len(changed)/2)
 	}
 	return nil
+}
+
+func decodeScheduledMarkup(schedule *subscription.SubscriptionSchedule, params *dto.SubModifyMarkupParams) error {
+	if err := json.Unmarshal(schedule.Configuration, params); err != nil {
+		return ierr.WithError(err).
+			WithHint("Invalid scheduled markup configuration.").
+			Mark(ierr.ErrValidation)
+	}
+	return params.Validate()
 }

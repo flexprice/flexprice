@@ -159,6 +159,19 @@ func (s *subscriptionModificationService) previewMarkupModification(
 	return resp, nil
 }
 
+func isMarkupChangeCandidate(li *subscription.SubscriptionLineItem, effective time.Time) bool {
+	if li.Status != types.StatusPublished || li.PriceType != types.PRICE_TYPE_USAGE {
+		return false
+	}
+	if li.EntityType != types.SubscriptionLineItemEntityTypePlan && li.EntityType != types.SubscriptionLineItemEntityTypeAddon {
+		return false
+	}
+	if !li.EndDate.IsZero() && !li.EndDate.After(effective) {
+		return false
+	}
+	return true
+}
+
 // resolveMarkupChange validates the change and returns the usage line items it moves, with the plan or
 // addon price each one is priced from, keyed by line item ID.
 func (s *subscriptionModificationService) resolveMarkupChange(
@@ -208,13 +221,7 @@ func (s *subscriptionModificationService) resolveMarkupChange(
 	sources := make(map[string]*dto.PriceResponse)
 	var lineItems []*subscription.SubscriptionLineItem
 	for _, li := range sub.LineItems {
-		if li.Status != types.StatusPublished || li.PriceType != types.PRICE_TYPE_USAGE {
-			continue
-		}
-		if li.EntityType != types.SubscriptionLineItemEntityTypePlan && li.EntityType != types.SubscriptionLineItemEntityTypeAddon {
-			continue
-		}
-		if !li.EndDate.IsZero() && !li.EndDate.After(effective) {
+		if !isMarkupChangeCandidate(li, effective) {
 			continue
 		}
 
