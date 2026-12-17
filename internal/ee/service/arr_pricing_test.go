@@ -3,8 +3,11 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/flexprice/flexprice/internal/domain/commitment"
+	"github.com/flexprice/flexprice/internal/domain/coupon"
+	"github.com/flexprice/flexprice/internal/domain/coupon_association"
 	"github.com/flexprice/flexprice/internal/domain/meter"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
@@ -568,6 +571,191 @@ func TestLegacyLineItemCommitmentGrossARR(t *testing.T) {
 				return
 			}
 			require.True(t, got.Equal(decimal.RequireFromString(tc.want)), "got %s, want %s", got, tc.want)
+		})
+	}
+}
+
+func TestApplyRecurringCoupons(t *testing.T) {
+	segStart := arrDate(2026, 2, 1)
+	jan1 := arrDate(2026, 1, 1)
+	feb1 := arrDate(2026, 2, 1)
+	mar1 := arrDate(2026, 3, 1)
+
+	pctCoupon := func(cadence types.CouponCadence, pct int64) *coupon.Coupon {
+		return &coupon.Coupon{
+			Type:          types.CouponTypePercentage,
+			Cadence:       cadence,
+			PercentageOff: lo.ToPtr(decimal.NewFromInt(pct)),
+		}
+	}
+	fixedCoupon := func(cadence types.CouponCadence, amt int64) *coupon.Coupon {
+		return &coupon.Coupon{
+			Type:      types.CouponTypeFixed,
+			Cadence:   cadence,
+			AmountOff: lo.ToPtr(decimal.NewFromInt(amt)),
+		}
+	}
+
+	tests := []struct {
+		name      string
+		lines     []*arrFixedLine
+		coupons   []*coupon_association.CouponAssociation
+		subPeriod types.BillingPeriod
+		want      map[string]string
+	}{
+		{
+			name: "line-level forever percentage coupon (Acme example)",
+			lines: []*arrFixedLine{
+				{lineID: "li_platform", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(12000)},
+				{lineID: "li_seats", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(6000)},
+			},
+			coupons: []*coupon_association.CouponAssociation{
+				{
+					ID:                     "ca_1",
+					SubscriptionLineItemID: lo.ToPtr("li_platform"),
+					StartDate:              jan1,
+					Coupon:                 pctCoupon(types.CouponCadenceForever, 20),
+				},
+			},
+			subPeriod: types.BILLING_PERIOD_MONTHLY,
+			want:      map[string]string{"li_platform": "2400", "li_seats": "0"},
+		},
+		{
+			name: "line-level compounding: 20% then 10%",
+			lines: []*arrFixedLine{
+				{lineID: "li_1", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(10000)},
+			},
+			coupons: []*coupon_association.CouponAssociation{
+				{
+					ID:                     "ca_1",
+					SubscriptionLineItemID: lo.ToPtr("li_1"),
+					StartDate:              jan1,
+					Coupon:                 pctCoupon(types.CouponCadenceForever, 20),
+					BaseModel:              types.BaseModel{CreatedAt: jan1},
+				},
+				{
+					ID:                     "ca_2",
+					SubscriptionLineItemID: lo.ToPtr("li_1"),
+					StartDate:              jan1,
+					Coupon:                 pctCoupon(types.CouponCadenceRepeated, 10),
+					BaseModel:              types.BaseModel{CreatedAt: jan1.Add(time.Hour)},
+				},
+			},
+			subPeriod: types.BILLING_PERIOD_MONTHLY,
+			want:      map[string]string{"li_1": "2800"}, // 2000 + 10% of 8000 = 2800
+		},
+		{
+			name: "line-level fixed coupon annualized to line cadence",
+			lines: []*arrFixedLine{
+				{lineID: "li_1", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(1200)},
+			},
+			coupons: []*coupon_association.CouponAssociation{
+				{
+					ID:                     "ca_1",
+					SubscriptionLineItemID: lo.ToPtr("li_1"),
+					StartDate:              jan1,
+					EndDate:                &mar1,
+					Coupon:                 fixedCoupon(types.CouponCadenceRepeated, 25), // $25/mo -> $300/yr
+				},
+			},
+			subPeriod: types.BILLING_PERIOD_MONTHLY,
+			want:      map[string]string{"li_1": "300"},
+		},
+		{
+			name: "subscription-level coupon spreads weighted by gross minus line discount",
+			lines: []*arrFixedLine{
+				{lineID: "li_a", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(10000)},
+				{lineID: "li_b", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(6000)},
+			},
+			coupons: []*coupon_association.CouponAssociation{
+				{
+					ID:                     "ca_line",
+					SubscriptionLineItemID: lo.ToPtr("li_a"),
+					StartDate:              jan1,
+					Coupon:                 pctCoupon(types.CouponCadenceForever, 40), // li_a remaining = 6000 (equal to li_b)
+				},
+				{
+					ID:        "ca_sub",
+					StartDate: jan1,
+					Coupon:    fixedCoupon(types.CouponCadenceForever, 100), // $100/mo = $1200/yr -> 600 each
+				},
+			},
+			subPeriod: types.BILLING_PERIOD_MONTHLY,
+			want:      map[string]string{"li_a": "4600", "li_b": "600"},
+		},
+		{
+			name: "subscription-level fixed coupon rounding remainder lands on last line",
+			lines: []*arrFixedLine{
+				{lineID: "li_c", billingPeriod: types.BILLING_PERIOD_ANNUAL, billingCount: 1, gross: decimal.NewFromInt(1000)},
+				{lineID: "li_a", billingPeriod: types.BILLING_PERIOD_ANNUAL, billingCount: 1, gross: decimal.NewFromInt(1000)},
+				{lineID: "li_b", billingPeriod: types.BILLING_PERIOD_ANNUAL, billingCount: 1, gross: decimal.NewFromInt(1000)},
+			},
+			coupons: []*coupon_association.CouponAssociation{
+				{
+					ID:        "ca_sub",
+					StartDate: jan1,
+					Coupon:    fixedCoupon(types.CouponCadenceForever, 100), // $100/yr split 3 ways: 33.33, 33.33, 33.34
+				},
+			},
+			subPeriod: types.BILLING_PERIOD_ANNUAL,
+			want:      map[string]string{"li_a": "33.33", "li_b": "33.33", "li_c": "33.34"},
+		},
+		{
+			name: "ONCE cadence, expired, future, and archived coupons skipped",
+			lines: []*arrFixedLine{
+				{lineID: "li_1", billingPeriod: types.BILLING_PERIOD_MONTHLY, billingCount: 1, gross: decimal.NewFromInt(1200)},
+			},
+			coupons: []*coupon_association.CouponAssociation{
+				{
+					ID:        "ca_once",
+					StartDate: jan1,
+					Coupon:    pctCoupon(types.CouponCadenceOnce, 50),
+				},
+				{
+					ID:        "ca_expired",
+					StartDate: jan1,
+					EndDate:   &feb1, // ended on segStart -> inactive
+					Coupon:    pctCoupon(types.CouponCadenceRepeated, 50),
+				},
+				{
+					ID:        "ca_future",
+					StartDate: mar1, // starts after segStart -> inactive
+					Coupon:    pctCoupon(types.CouponCadenceForever, 50),
+				},
+				{
+					ID:        "ca_archived",
+					StartDate: jan1,
+					Coupon:    pctCoupon(types.CouponCadenceForever, 50),
+					BaseModel: types.BaseModel{Status: types.StatusArchived},
+				},
+			},
+			subPeriod: types.BILLING_PERIOD_MONTHLY,
+			want:      map[string]string{"li_1": "0"},
+		},
+		{
+			name: "subscription coupon capped at line remaining amount",
+			lines: []*arrFixedLine{
+				{lineID: "li_1", billingPeriod: types.BILLING_PERIOD_ANNUAL, billingCount: 1, gross: decimal.NewFromInt(500)},
+			},
+			coupons: []*coupon_association.CouponAssociation{
+				{
+					ID:        "ca_huge",
+					StartDate: jan1,
+					Coupon:    fixedCoupon(types.CouponCadenceForever, 2000),
+				},
+			},
+			subPeriod: types.BILLING_PERIOD_ANNUAL,
+			want:      map[string]string{"li_1": "500"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			applyRecurringCoupons(tc.lines, tc.coupons, segStart, time.UTC, tc.subPeriod, 1, "usd")
+			for _, l := range tc.lines {
+				want := decimal.RequireFromString(tc.want[l.lineID])
+				require.True(t, l.discount.Equal(want), "line %s: got %s, want %s", l.lineID, l.discount, want)
+			}
 		})
 	}
 }
