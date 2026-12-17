@@ -1209,7 +1209,10 @@ func (c UsageRollupConfig) GetHourlyUsageTTL() time.Duration {
 }
 
 func (c UsageRollupConfig) GetCheckpointBatchDelay() time.Duration {
-	return durationOrDefault(c.CheckpointBatchDelay, DefaultUsageRollupBatchDelay)
+	if c.CheckpointBatchDelay <= 0 {
+		return DefaultUsageRollupBatchDelay
+	}
+	return c.CheckpointBatchDelay
 }
 
 // Cutoff is the start of the oldest hour still kept in Redis. Usage stamped before it
