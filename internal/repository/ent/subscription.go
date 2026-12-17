@@ -90,6 +90,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetNillableCommitmentAmount(sub.CommitmentAmount).
 		SetNillableOverageFactor(sub.OverageFactor).
 		SetNillableAutoInvoiceThreshold(sub.AutoInvoiceThreshold).
+		SetNillableMarkupPercent(sub.MarkupPercent).
 		SetNillableCommitmentDuration(sub.CommitmentDuration).
 		SetStatus(string(sub.Status)).
 		SetCreatedBy(sub.CreatedBy).
@@ -309,6 +310,11 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 		query.SetSettings(sub.Settings)
 	} else {
 		query.ClearSettings()
+	}
+	if sub.MarkupPercent != nil {
+		query.SetMarkupPercent(*sub.MarkupPercent)
+	} else {
+		query.ClearMarkupPercent()
 	}
 
 	// Handle nullable date fields - explicitly clear if nil

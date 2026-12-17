@@ -214,6 +214,13 @@ func (Subscription) Fields() []ent.Field {
 				"postgres": "decimal(20,6)",
 			}).
 			Comment("Threshold usage amount (in subscription currency) that triggers an intermediate invoice. Overrides plan-level threshold when set."),
+		field.Other("markup_percent", decimal.Decimal{}).
+			Optional().
+			Nillable().
+			SchemaType(map[string]string{
+				"postgres": "decimal(10,2)",
+			}).
+			Comment("Percentage added to the plan's usage prices for this subscription. Null when the subscription has no markup."),
 
 		// Plan-price sequence up to which this subscription's line items
 		// have been reconciled with its plan's prices. Bumped by the
