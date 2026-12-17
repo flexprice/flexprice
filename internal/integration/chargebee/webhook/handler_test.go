@@ -7,10 +7,11 @@ package webhook
 import (
 	"context"
 	"encoding/json"
-	"github.com/flexprice/flexprice/internal/metrics/metricstest"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/flexprice/flexprice/internal/metrics/metricstest"
+	"github.com/stretchr/testify/require"
 
 	"github.com/flexprice/flexprice/internal/cache"
 	"github.com/shopspring/decimal"
@@ -465,6 +466,41 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentIsSettle
 	s.Equal(string(types.PaymentStatusSucceeded), *s.paymentSvc.updateReqs[0].PaymentStatus)
 	s.Equal(testChargebeeTxnID, *s.paymentSvc.updateReqs[0].GatewayPaymentID)
 	s.Equal([]string{testFlexpriceInvoiceID}, invoiceSvc.reconciled)
+}
+
+func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_MismatchedLinkPaymentIsNotSettled() {
+	tests := []struct {
+		name     string
+		amount   int64
+		currency string
+	}{
+		{name: "short amount", amount: 1, currency: "USD"},
+		{name: "zero amount", amount: 0, currency: "USD"},
+		{name: "different currency", amount: 10000, currency: "EUR"},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			invoiceSvc := &fakeInvoiceService{}
+			s.services.InvoiceService = invoiceSvc
+			s.paymentSvc.payment.DestinationType = types.PaymentDestinationTypeInvoice
+			s.paymentSvc.payment.DestinationID = testFlexpriceInvoiceID
+
+			content, err := json.Marshal(map[string]any{
+				"transaction": map[string]any{"id": testChargebeeTxnID, "amount": tt.amount, "currency_code": tt.currency},
+				"invoice":     map[string]any{"id": "cb_inv_unmapped", "notes": paymentNotes(testFlexpricePaymentID)},
+			})
+			s.Require().NoError(err)
+			event := s.event(EventPaymentSucceeded)
+			event.Content = content
+
+			s.Require().NoError(s.handler.handlePaymentSucceeded(s.ctx, event, s.services))
+
+			s.Empty(s.paymentSvc.updateReqs, "a mismatched capture must not mark the payment succeeded")
+			s.Empty(invoiceSvc.reconciled)
+			s.Equal(types.PaymentStatusPending, s.paymentSvc.payment.PaymentStatus)
+		})
+	}
 }
 
 func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_FailedLinkPaymentIsRefundedAndStaysFailed() {
