@@ -262,28 +262,6 @@ func (Price) Fields() []ent.Field {
 			Optional().
 			Nillable(),
 
-		// The exact plan or add-on price version this subscription price's amounts were computed from.
-		// parent_price_id is the charge (its first version); this is the version. Set only on MARKUP
-		// overrides: price sync ends the line item of a version that ended, sees that a new version already
-		// has its copy, and a markup change rebuilds the rate from this version. A MANUAL override sets its
-		// own pricing, so it has none.
-		field.String("overridden_price_id").
-			SchemaType(map[string]string{
-				"postgres": "varchar(50)",
-			}).
-			Optional().
-			Nillable(),
-
-		// How a subscription's override was made: MANUAL (pricing set by hand) or MARKUP (computed from
-		// overridden_price_id). Null on plan and add-on prices, and on overrides made before it was recorded.
-		field.String("override_source").
-			SchemaType(map[string]string{
-				"postgres": "varchar(50)",
-			}).
-			GoType(types.PriceOverrideSource("")).
-			Optional().
-			Nillable(),
-
 		field.Time("start_date").
 			Nillable().
 			Default(time.Now).
@@ -356,8 +334,5 @@ func (Price) Indexes() []ent.Index {
 		// Scoped to SUBSCRIPTION-scoped published rows to keep the index small.
 		index.Fields("tenant_id", "environment_id", "entity_id", "parent_price_id").
 			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text))")),
-		// Covers the markup-copy probes in the plan-price sync: by (entity_id = sub_id, overridden_price_id = plan_price_id).
-		index.Fields("tenant_id", "environment_id", "entity_id", "overridden_price_id").
-			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((entity_type)::text = 'SUBSCRIPTION'::text) AND (overridden_price_id IS NOT NULL))")),
 	}
 }
