@@ -3801,28 +3801,38 @@ func listActiveLineItems(
 // renewalBillsNextPeriod reports whether an advance renewal invoice bills the advance charges of the period starting at
 // nextPeriodStart, so the closing cycle invoice leaves them out. Grouped children follow their parent's renewal.
 func (s *billingService) renewalBillsNextPeriod(ctx context.Context, sub *subscription.Subscription, nextPeriodStart time.Time) (bool, error) {
-	// While the period is open, positive lead days keep advance charges off the draft.
-	// If lead days were turned off after issuance, fall through to check whether a computed renewal already owns them.
-	periodOpen := clock.Now().Before(nextPeriodStart)
-	if periodOpen {
-		settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-		config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	owner := sub
+	if sub.SubscriptionType == types.SubscriptionTypeGroupedInvoicing && sub.ParentSubscriptionID != nil {
+		parent, err := s.SubRepo.Get(ctx, *sub.ParentSubscriptionID)
 		if err != nil {
 			return false, err
 		}
-		if config.RenewalInvoiceLeadDays > 0 {
-			return true, nil
-		}
+		owner = parent
 	}
 
-	ownerID := sub.ID
-	if sub.SubscriptionType == types.SubscriptionTypeGroupedInvoicing && sub.ParentSubscriptionID != nil {
-		ownerID = *sub.ParentSubscriptionID
+	// While the period is open, positive lead days keep advance charges off the draft for eligible subscriptions.
+	// If lead days were turned off after issuance or the subscription is ineligible, fall through to check for a computed renewal.
+	useRenewal, err := s.openPeriodUsesRenewal(ctx, owner, nextPeriodStart)
+	if err != nil || useRenewal {
+		return useRenewal, err
 	}
 
-	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, ownerID, nextPeriodStart)
+	renewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, owner.ID, nextPeriodStart)
 	if err != nil {
 		return false, err
 	}
 	return renewalBillsAdvanceCharges(renewal), nil
+}
+
+func (s *billingService) openPeriodUsesRenewal(ctx context.Context, owner *subscription.Subscription, nextPeriodStart time.Time) (bool, error) {
+	if !clock.Now().Before(nextPeriodStart) || !owner.CurrentPeriodEnd.Equal(nextPeriodStart) {
+		return false, nil
+	}
+	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
+	config, err := GetSetting[types.SubscriptionConfig](settingsSvc, ctx, types.SettingKeySubscriptionConfig)
+	if err != nil || config.RenewalInvoiceLeadDays <= 0 {
+		return false, err
+	}
+	_, eligible, err := renewalEligiblePeriodEnd(ctx, s.SubscriptionLineItemRepo, owner, config.RenewalInvoiceLeadDays)
+	return eligible, err
 }

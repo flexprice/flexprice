@@ -5893,6 +5893,16 @@ func (s *subscriptionService) HandleSubscriptionActivatingInvoicePaid(ctx contex
 	if reason == types.InvoiceBillingReasonSubscriptionRenewal && (inv.PeriodStart == nil || inv.PeriodStart.After(sub.CurrentPeriodStart)) {
 		return nil
 	}
+	// Paying an older renewal must not activate the subscription while the current period's renewal is unpaid.
+	if reason == types.InvoiceBillingReasonSubscriptionRenewal && inv.PeriodStart.Before(sub.CurrentPeriodStart) {
+		currentRenewal, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodStart)
+		if err != nil {
+			return err
+		}
+		if renewalAwaitingPayment(currentRenewal) {
+			return nil
+		}
+	}
 
 	if reason == types.InvoiceBillingReasonSubscriptionTrialEnd {
 		return s.completeTrialConversionToActive(ctx, sub)
@@ -9157,11 +9167,16 @@ func (s *subscriptionService) raiseEnvironmentRenewalInvoices(ctx context.Contex
 
 // raiseRenewalInvoice drafts, computes, and optionally finalizes and collects the subscription's renewal invoice.
 func (s *subscriptionService) raiseRenewalInvoice(ctx context.Context, sub *subscription.Subscription, leadDays int, autoFinalize bool) error {
+	ctx, err := NewBillingEntityService(s.ServiceParams).ScopeToSubscription(ctx, sub.ID)
+	if err != nil {
+		return err
+	}
 	ctx = types.WithForceWriter(ctx)
 	inv, err := findRenewalInvoice(ctx, s.InvoiceRepo, sub.ID, sub.CurrentPeriodEnd)
 	if err != nil {
 		return err
 	}
+	existingDraft := inv != nil
 	if inv == nil {
 		inv, err = s.renewalDraft(ctx, sub.ID, leadDays)
 		if err != nil || inv == nil {
@@ -9174,6 +9189,13 @@ func (s *subscriptionService) raiseRenewalInvoice(ctx context.Context, sub *subs
 
 	invoices := NewInvoiceService(s.ServiceParams)
 	if inv.LastComputedAt == nil {
+		if existingDraft {
+			// Re-check under the subscription lock in case cancellation or changes made this draft ineligible.
+			eligible, err := s.isRenewalStillEligible(ctx, sub.ID, leadDays)
+			if err != nil || !eligible {
+				return err
+			}
+		}
 		computed, skipped, err := invoices.ComputeInvoice(ctx, inv.ID, nil)
 		if err != nil || skipped {
 			return err
@@ -9189,6 +9211,20 @@ func (s *subscriptionService) raiseRenewalInvoice(ctx context.Context, sub *subs
 	}
 	payment := dto.NewPaymentParametersFromSubscription(sub.CollectionMethod, sub.PaymentBehavior, sub.GatewayPaymentMethodID)
 	return invoices.ProcessDraftInvoice(ctx, inv.ID, payment.NormalizePaymentParameters(), sub, types.InvoiceFlowRenewal)
+}
+
+func (s *subscriptionService) isRenewalStillEligible(ctx context.Context, subscriptionID string, leadDays int) (bool, error) {
+	var eligible bool
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		lockedSub, txErr := s.SubRepo.GetForUpdate(txCtx, subscriptionID)
+		if txErr != nil {
+			return txErr
+		}
+		_, ok, txErr := s.renewalPeriodEnd(txCtx, lockedSub, leadDays, clock.Now())
+		eligible = ok
+		return txErr
+	})
+	return eligible, err
 }
 
 // renewalDraft creates and returns a renewal draft for the subscription if eligible, or returns an existing one.
@@ -9239,15 +9275,28 @@ func (s *subscriptionService) renewalPeriodEnd(
 ) (time.Time, bool, error) {
 	renewsAt := sub.CurrentPeriodEnd
 	windowOpensAt := renewsAt.AddDate(0, 0, -leadDays)
+	if now.Before(windowOpensAt) || !now.Before(renewsAt) {
+		return time.Time{}, false, nil
+	}
+	return renewalEligiblePeriodEnd(ctx, s.SubscriptionLineItemRepo, sub, leadDays)
+}
+
+// renewalEligiblePeriodEnd returns the next period's end date and whether sub qualifies for an advance renewal
+// under leadDays, independent of whether the lead window has opened yet.
+func renewalEligiblePeriodEnd(
+	ctx context.Context,
+	lineItemRepo subscription.LineItemRepository,
+	sub *subscription.Subscription,
+	leadDays int,
+) (time.Time, bool, error) {
+	renewsAt := sub.CurrentPeriodEnd
+	windowOpensAt := renewsAt.AddDate(0, 0, -leadDays)
 
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive ||
 		(sub.SubscriptionType != types.SubscriptionTypeStandalone && sub.SubscriptionType != types.SubscriptionTypeParent) {
 		return time.Time{}, false, nil
 	}
-	if now.Before(windowOpensAt) || !now.Before(renewsAt) || !windowOpensAt.After(sub.CurrentPeriodStart) {
-		return time.Time{}, false, nil
-	}
-	if cancelsBy(sub, renewsAt) {
+	if !windowOpensAt.After(sub.CurrentPeriodStart) || cancelsBy(sub, renewsAt) {
 		return time.Time{}, false, nil
 	}
 
@@ -9268,7 +9317,7 @@ func (s *subscriptionService) renewalPeriodEnd(
 		return time.Time{}, false, nil
 	}
 
-	lineItems, err := listActiveLineItems(ctx, s.SubscriptionLineItemRepo, sub.ID, renewsAt)
+	lineItems, err := listActiveLineItems(ctx, lineItemRepo, sub.ID, renewsAt)
 	if err != nil {
 		return time.Time{}, false, err
 	}
@@ -9333,6 +9382,13 @@ func renewalInvoiceFilter() *types.InvoiceFilter {
 // renewalBillsAdvanceCharges reports whether a renewal invoice computed charges, which it keeps even once voided.
 func renewalBillsAdvanceCharges(renewal *invoice.Invoice) bool {
 	return renewal != nil && renewal.LastComputedAt != nil && renewal.InvoiceStatus != types.InvoiceStatusSkipped
+}
+
+// renewalAwaitingPayment reports whether a renewal with computed charges is still unpaid (neither voided nor settled).
+func renewalAwaitingPayment(renewal *invoice.Invoice) bool {
+	return renewalBillsAdvanceCharges(renewal) &&
+		renewal.InvoiceStatus != types.InvoiceStatusVoided &&
+		(renewal.InvoiceStatus != types.InvoiceStatusFinalized || renewal.AmountRemaining.IsPositive())
 }
 
 // renewalLineItems keeps the line items that bill in [periodStart, periodEnd). A line ending at periodStart leaves the

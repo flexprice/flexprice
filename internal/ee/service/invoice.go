@@ -724,8 +724,13 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 
 	// A renewal is computed once; computed or skipped renewals keep their outcome so a credit note or void corrects them.
 	isRenewal := types.InvoiceBillingReason(inv.BillingReason) == types.InvoiceBillingReasonSubscriptionRenewal
-	if isRenewal && (inv.LastComputedAt != nil || inv.InvoiceStatus == types.InvoiceStatusSkipped) {
-		return inv, inv.InvoiceStatus == types.InvoiceStatusSkipped, nil
+	if isRenewal {
+		if inv.LastComputedAt != nil || inv.InvoiceStatus == types.InvoiceStatusSkipped {
+			return inv, inv.InvoiceStatus == types.InvoiceStatusSkipped, nil
+		}
+		if err := validateRenewalComputationWindow(inv, clock.Now()); err != nil {
+			return nil, false, err
+		}
 	}
 
 	// 2. Compute the request OUTSIDE the lock (expensive for subscription invoices).
@@ -826,6 +831,11 @@ func (s *invoiceService) ComputeInvoice(ctx context.Context, invoiceID string, r
 			return nil
 		}
 		computedAt := clock.Now()
+		if isRenewal {
+			if lockErr := validateRenewalComputationWindow(inv, computedAt); lockErr != nil {
+				return lockErr
+			}
+		}
 		computed = true
 
 		// The math below runs in the denomination; credits applied at expiry must survive recompute.
@@ -4898,6 +4908,18 @@ func (s *invoiceService) reconcileLineItems(
 	result = append(result, toUpdate...)
 	result = append(result, toInsert...)
 	return result, nil
+}
+
+// validateRenewalComputationWindow rejects computing an unfinished renewal once its period has started,
+// since the closing cycle takes over advance charges at the boundary.
+func validateRenewalComputationWindow(inv *invoice.Invoice, now time.Time) error {
+	if inv.PeriodStart == nil || now.Before(*inv.PeriodStart) {
+		return nil
+	}
+	return ierr.NewError("renewal invoice window has closed").
+		WithHint("Uncomputed renewal invoices cannot be computed once their billing period has started").
+		WithReportableDetails(map[string]interface{}{"invoice_id": inv.ID}).
+		Mark(ierr.ErrValidation)
 }
 
 // validateRecalculableReason rejects advance renewal invoices, which keep the charges they were issued with.

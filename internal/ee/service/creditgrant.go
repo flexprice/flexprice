@@ -1644,8 +1644,7 @@ func (s *creditGrantService) ShouldGateApplicationOnPayment(
 		return false, err
 	}
 	if renewalBillsAdvanceCharges(renewal) {
-		return renewal.InvoiceStatus != types.InvoiceStatusVoided &&
-			(renewal.InvoiceStatus != types.InvoiceStatusFinalized || renewal.AmountRemaining.IsPositive()), nil
+		return renewalAwaitingPayment(renewal), nil
 	}
 
 	// Only the latest renewal invoice decides, so fetch just that one rather than the whole history.

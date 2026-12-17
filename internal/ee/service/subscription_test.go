@@ -10,12 +10,14 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/addon"
+	"github.com/flexprice/flexprice/internal/domain/billingentity"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
 	"github.com/flexprice/flexprice/internal/domain/coupon"
 	"github.com/flexprice/flexprice/internal/domain/creditgrant"
 	"github.com/flexprice/flexprice/internal/domain/creditgrantapplication"
 	"github.com/flexprice/flexprice/internal/domain/customer"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
+	"github.com/flexprice/flexprice/internal/domain/environment"
 	"github.com/flexprice/flexprice/internal/domain/events"
 	"github.com/flexprice/flexprice/internal/domain/feature"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
@@ -27,6 +29,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	taxrate "github.com/flexprice/flexprice/internal/domain/tax"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
@@ -12023,6 +12026,7 @@ func (s *SubscriptionRenewalInvoiceSuite) SetupTest() {
 		InvoiceLineItemRepo:        stores.InvoiceLineItemRepo,
 		TenantRepo:                 stores.TenantRepo,
 		EnvironmentRepo:            stores.EnvironmentRepo,
+		BillingEntityRepo:          stores.BillingEntityRepo,
 		FeatureRepo:                stores.FeatureRepo,
 		EntitlementRepo:            stores.EntitlementRepo,
 		WalletRepo:                 stores.WalletRepo,
@@ -12229,7 +12233,7 @@ func (s *SubscriptionRenewalInvoiceSuite) TestRaiseDueRenewalInvoices() {
 			s.Require().Len(renewals, 1)
 			renewal := renewals[0]
 			s.True(renewal.PeriodStart.Equal(tt.renewsAt))
-			s.True(renewal.PeriodEnd.Equal(tt.renewsAt.AddDate(0, 1, 0)))
+			s.True(renewal.PeriodEnd.Equal(types.AddMonthsClamped(tt.renewsAt, 1)))
 			s.NotNil(renewal.LastComputedAt)
 			s.Equal(types.InvoiceStatusFinalized, renewal.InvoiceStatus)
 			s.Require().NotNil(renewal.IssueDate)
@@ -12250,6 +12254,8 @@ func (s *SubscriptionRenewalInvoiceSuite) TestRenewalBillsNextPeriod() {
 		name     string
 		leadDays int
 		renewsAt time.Time
+		cadences []types.InvoiceCadence
+		adjust   func(*subscription.Subscription)
 		renewal  *invoice.Invoice
 		want     bool
 	}{
@@ -12264,6 +12270,34 @@ func (s *SubscriptionRenewalInvoiceSuite) TestRenewalBillsNextPeriod() {
 			leadDays: 0,
 			renewsAt: future,
 			want:     false,
+		},
+		{
+			name:     "open period ineligible mixed advance and arrear bills the advance charges",
+			leadDays: 3,
+			renewsAt: future,
+			cadences: []types.InvoiceCadence{types.InvoiceCadenceAdvance, types.InvoiceCadenceArrear},
+			want:     false,
+		},
+		{
+			name:     "open period cancelling at renewal bills the advance charges",
+			leadDays: 3,
+			renewsAt: future,
+			adjust:   func(sub *subscription.Subscription) { sub.CancelAtPeriodEnd = true },
+			want:     false,
+		},
+		{
+			name:     "open period with lead days as long as period bills the advance charges",
+			leadDays: 40,
+			renewsAt: future,
+			want:     false,
+		},
+		{
+			name:     "open period ineligible with computed renewal still respects computed renewal",
+			leadDays: 3,
+			renewsAt: future,
+			adjust:   func(sub *subscription.Subscription) { sub.CancelAtPeriodEnd = true },
+			renewal:  &invoice.Invoice{InvoiceStatus: types.InvoiceStatusFinalized, LastComputedAt: lo.ToPtr(past)},
+			want:     true,
 		},
 		{
 			name:     "open period after lead days disabled still respects computed renewal",
@@ -12321,7 +12355,15 @@ func (s *SubscriptionRenewalInvoiceSuite) TestRenewalBillsNextPeriod() {
 			s.SetupTest()
 			ctx := s.GetContext()
 			s.setLeadDays(tt.leadDays)
-			sub := s.seedSubscription(tt.renewsAt, types.InvoiceCadenceAdvance)
+			cadences := tt.cadences
+			if cadences == nil {
+				cadences = []types.InvoiceCadence{types.InvoiceCadenceAdvance}
+			}
+			sub := s.seedSubscription(tt.renewsAt, cadences...)
+			if tt.adjust != nil {
+				tt.adjust(sub)
+				s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+			}
 			if tt.renewal != nil {
 				s.storeRenewal(sub, tt.renewal)
 			}
@@ -12590,6 +12632,130 @@ func (s *SubscriptionRenewalInvoiceSuite) TestRecalculateRejectsRenewal() {
 	_, err := NewInvoiceService(s.params).RecalculateInvoiceV2(ctx, renewal.ID, false)
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err))
+}
+
+func (s *SubscriptionRenewalInvoiceSuite) TestUncomputedRenewalGuards() {
+	ctx := s.GetContext()
+	invSvc := NewInvoiceService(s.params)
+
+	// Uncomputed renewal cannot be computed once PeriodStart has arrived; already-computed returns cleanly.
+	past := clock.Now().Add(-time.Hour).Truncate(time.Second)
+	pastSub := s.seedSubscription(past, types.InvoiceCadenceAdvance)
+	staleDraft := s.storeRenewal(pastSub, &invoice.Invoice{InvoiceStatus: types.InvoiceStatusDraft})
+	_, _, err := invSvc.ComputeInvoice(ctx, staleDraft.ID, nil)
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err))
+
+	computedPast := s.storeRenewal(pastSub, &invoice.Invoice{
+		InvoiceStatus:  types.InvoiceStatusDraft,
+		LastComputedAt: lo.ToPtr(past.Add(-24 * time.Hour)),
+	})
+	gotComputed, skipped, err := invSvc.ComputeInvoice(ctx, computedPast.ID, nil)
+	s.Require().NoError(err)
+	s.False(skipped)
+	s.Equal(computedPast.ID, gotComputed.ID)
+
+	// Retrying an existing uncomputed renewal draft skips compute if the subscription became ineligible.
+	s.setLeadDays(5)
+	soon := clock.Now().Add(3 * 24 * time.Hour).Truncate(time.Second)
+	cancellingSub := s.seedSubscription(soon, types.InvoiceCadenceAdvance)
+	pendingDraft := s.storeRenewal(cancellingSub, &invoice.Invoice{InvoiceStatus: types.InvoiceStatusDraft})
+	cancellingSub.CancelAtPeriodEnd = true
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, cancellingSub))
+
+	s.Require().NoError(NewSubscriptionService(s.params).RaiseDueRenewalInvoices(ctx))
+	reloaded, err := s.GetStores().InvoiceRepo.Get(ctx, pendingDraft.ID)
+	s.Require().NoError(err)
+	s.Nil(reloaded.LastComputedAt)
+	s.Equal(types.InvoiceStatusDraft, reloaded.InvoiceStatus)
+}
+
+func (s *SubscriptionRenewalInvoiceSuite) TestOlderRenewalPaymentWaitsForCurrentRenewal() {
+	ctx := s.GetContext()
+	now := clock.Now().Truncate(time.Second)
+	pStart := now.AddDate(0, 0, -5)
+	pEnd := pStart.AddDate(0, 1, 0)
+	prevStart := pStart.AddDate(0, -1, 0)
+
+	sub := s.seedSubscription(pEnd, types.InvoiceCadenceAdvance)
+	sub.CurrentPeriodStart = pStart
+	sub.SubscriptionStatus = types.SubscriptionStatusIncomplete
+	sub.PaymentBehavior = string(types.PaymentBehaviorDefaultIncomplete)
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, sub))
+
+	oldRenewal := s.storeRenewalForPeriod(sub, prevStart, pStart, &invoice.Invoice{
+		InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusSucceeded,
+		LastComputedAt: lo.ToPtr(prevStart.AddDate(0, 0, -3)),
+		AmountDue:      decimal.NewFromInt(100), AmountPaid: decimal.NewFromInt(100), AmountRemaining: decimal.Zero,
+	})
+	currentRenewal := s.storeRenewalForPeriod(sub, pStart, pEnd, &invoice.Invoice{
+		InvoiceStatus: types.InvoiceStatusFinalized, PaymentStatus: types.PaymentStatusPending,
+		LastComputedAt: lo.ToPtr(pStart.AddDate(0, 0, -3)),
+		AmountDue:      decimal.NewFromInt(100), AmountRemaining: decimal.NewFromInt(100),
+	})
+
+	svc := NewSubscriptionService(s.params)
+	s.Require().NoError(svc.HandleSubscriptionActivatingInvoicePaid(ctx, oldRenewal))
+	got, err := s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusIncomplete, got.SubscriptionStatus)
+
+	currentRenewal.AmountRemaining, currentRenewal.PaymentStatus = decimal.Zero, types.PaymentStatusSucceeded
+	s.Require().NoError(s.GetStores().InvoiceRepo.Update(ctx, currentRenewal))
+	s.Require().NoError(svc.HandleSubscriptionActivatingInvoicePaid(ctx, oldRenewal))
+	got, err = s.GetStores().SubscriptionRepo.Get(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Equal(types.SubscriptionStatusActive, got.SubscriptionStatus)
+}
+
+type billingEntityCaptureInvoiceRepo struct {
+	invoice.Repository
+	entityIDs *[]string
+}
+
+func (r billingEntityCaptureInvoiceRepo) Update(ctx context.Context, inv *invoice.Invoice) error {
+	*r.entityIDs = append(*r.entityIDs, types.GetBillingEntityID(ctx))
+	return r.Repository.Update(ctx, inv)
+}
+
+func (s *SubscriptionRenewalInvoiceSuite) TestRaiseRenewalScopesBillingEntity() {
+	ctx := s.GetContext()
+	envID := types.GetEnvironmentID(ctx)
+	s.setLeadDays(5)
+	s.Require().NoError(s.GetStores().TenantRepo.Create(ctx, &tenant.Tenant{
+		ID: types.GetTenantID(ctx), Name: "Acme", Status: types.StatusPublished,
+	}))
+	s.Require().NoError(s.GetStores().EnvironmentRepo.Create(ctx, &environment.Environment{
+		ID: envID, Name: "Renewal", Type: types.EnvironmentDevelopment,
+	}))
+	s.Require().NoError(NewBillingEntityService(s.params).(*billingEntityService).setMode(ctx, types.BillingEntityModeEnabled))
+	for _, e := range []*billingentity.BillingEntity{
+		{ID: "be_default", Name: "Default", IsDefault: true, InvoiceNumberPrefix: "INV", EnvironmentID: envID, BaseModel: types.GetDefaultBaseModel(ctx)},
+		{ID: "be_eu", Name: "EU", IsDefault: false, InvoiceNumberPrefix: "EU", EnvironmentID: envID, BaseModel: types.GetDefaultBaseModel(ctx)},
+	} {
+		s.Require().NoError(s.GetStores().BillingEntityRepo.Create(ctx, e))
+	}
+
+	soon := clock.Now().Add(3 * 24 * time.Hour).Truncate(time.Second)
+	sub := s.seedSubscription(soon, types.InvoiceCadenceAdvance)
+	cust, err := s.GetStores().CustomerRepo.Get(ctx, sub.CustomerID)
+	s.Require().NoError(err)
+	cust.BillingEntityID = lo.ToPtr("be_eu")
+	s.Require().NoError(s.GetStores().CustomerRepo.Update(ctx, cust))
+
+	var seenEntities []string
+	params := s.params
+	params.InvoiceRepo = billingEntityCaptureInvoiceRepo{Repository: s.params.InvoiceRepo, entityIDs: &seenEntities}
+	s.Require().NoError(NewSubscriptionService(params).RaiseDueRenewalInvoices(ctx))
+
+	renewals := s.renewals(sub.ID)
+	s.Require().Len(renewals, 1)
+	s.Equal(types.InvoiceStatusFinalized, renewals[0].InvoiceStatus)
+	s.Equal("be_eu", lo.FromPtr(renewals[0].BillingEntityID))
+	s.Require().NotEmpty(seenEntities)
+	for _, got := range seenEntities {
+		s.Equal("be_eu", got)
+	}
 }
 
 // storeRenewal persists inv as the subscription's renewal invoice for the period after its current one.
