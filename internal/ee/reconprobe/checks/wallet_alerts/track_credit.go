@@ -265,7 +265,9 @@ func (c *Check) runTrackCredit(
 			continue
 		}
 
-		if latest.CreatedAt.Before(cutoff) {
+		ow, hasOpen := open.openWallets[wallet.ID]
+		hasOpenDeliveryFailure := hasOpen && (ow.FailedHop == "webhook_delivered" || ow.FailedHop == "event_persisted")
+		if latest.CreatedAt.Before(cutoff) && !hasOpenDeliveryFailure {
 			t := latest.CreatedAt
 			evals = append(evals, core.Evaluation{
 				CheckName:     CheckName,

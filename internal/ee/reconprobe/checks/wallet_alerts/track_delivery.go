@@ -3,6 +3,7 @@ package wallet_alerts
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"time"
 
@@ -16,6 +17,12 @@ type systemEventKey struct {
 	envID     string
 	entityID  string
 	eventName string
+}
+
+var transportURLPattern = regexp.MustCompile(`https?://[^\s"'<>)]+`)
+
+func sanitizeFailureReason(reason string) string {
+	return transportURLPattern.ReplaceAllString(reason, "[redacted-url]")
 }
 
 func indexSystemEvents(events []sources.SystemEventRecord) map[systemEventKey][]sources.SystemEventRecord {
@@ -200,7 +207,7 @@ func (c *Check) evaluateDelivery(
 	if se.FailureCount >= c.cfg.SLA.MaxDeliveryFailures || age > c.cfg.SLA.MaxDeliveryLag {
 		reason := ""
 		if se.FailureReason != nil {
-			reason = *se.FailureReason
+			reason = sanitizeFailureReason(*se.FailureReason)
 		}
 		lagMs := age.Milliseconds()
 		if lagMs < 0 {

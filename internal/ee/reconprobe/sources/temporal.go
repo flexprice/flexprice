@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -36,6 +37,9 @@ func OpenTemporal(cfg config.TemporalSourceConfig, lg *slog.Logger) (*TemporalSo
 	pageSize := cfg.PageSize
 	if pageSize < 1 {
 		pageSize = 1000
+	}
+	if pageSize > math.MaxInt32 {
+		return nil, fmt.Errorf("sources/temporal: page_size %d exceeds maximum %d", pageSize, math.MaxInt32)
 	}
 	if lg == nil {
 		lg = slog.Default()

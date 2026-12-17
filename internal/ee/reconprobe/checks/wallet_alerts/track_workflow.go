@@ -73,12 +73,21 @@ func (c *Check) runTrackWorkflow(
 		mapped = append(mapped, mappedActivity{act: act, customerID: custID})
 	}
 
-	if len(mapped) == 0 && len(openCustomers) == 0 {
+	var scopedOpen []openCustomerRef
+	for _, oc := range openCustomers {
+		if ws.Scope().AllowsTenant(oc.TenantID) {
+			scopedOpen = append(scopedOpen, oc)
+		}
+	}
+
+	if len(mapped) == 0 && len(scopedOpen) == 0 {
 		return nil, nil
 	}
 
 	startAfter := w.Start.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer)
-	for _, oc := range openCustomers {
+	openByFP := make(map[string]struct{}, len(scopedOpen))
+	for _, oc := range scopedOpen {
+		openByFP[oc.Fingerprint] = struct{}{}
 		anchor := oc.MaxIngestedAt
 		if anchor.IsZero() {
 			anchor = oc.FirstSeenAt
@@ -131,15 +140,16 @@ func (c *Check) runTrackWorkflow(
 
 		exec := selectResponsibleExecution(workflows[wfID], act.MaxIngestedAt)
 		eval := evaluateWorkflowHop(act.TenantID, act.EnvironmentID, customerID, fp, wfID, usageHop, exec, expectedAt, deadline, lagSLA, now)
+		if _, isOpen := openByFP[fp]; isOpen && eval.Verdict == core.VerdictOK && isPendingWorkflow(exec) {
+			delete(seenCustomers, fp)
+			continue
+		}
 		evals = append(evals, eval)
 	}
 
 	// Re-verify Set C open Track B findings that did not have new usage in this window.
-	for _, oc := range openCustomers {
+	for _, oc := range scopedOpen {
 		if _, ok := seenCustomers[oc.Fingerprint]; ok {
-			continue
-		}
-		if !ws.Scope().AllowsTenant(oc.TenantID) {
 			continue
 		}
 		ec, stillEnabled := enabledMap[sources.TenantEnv{TenantID: oc.TenantID, EnvironmentID: oc.EnvironmentID}]
@@ -189,42 +199,83 @@ func (c *Check) runTrackWorkflow(
 		}
 		exec := selectResponsibleExecution(workflows[wfID], usageAt)
 		if exec != nil && exec.Status == sources.WorkflowStatusCompleted {
-			obs := exec.StartTime
-			if exec.CloseTime != nil {
-				obs = *exec.CloseTime
+			sameLateRun := oc.Verdict == core.VerdictLate && oc.LastRunID != "" && exec.RunID == oc.LastRunID
+			if sameLateRun {
+				if later := selectSubsequentCompleted(workflows[wfID], oc.LastRunID, oc.LastObservedAt); later != nil {
+					exec = later
+					sameLateRun = false
+				}
 			}
-			evals = append(evals, core.Evaluation{
-				CheckName:     CheckName,
-				TenantID:      oc.TenantID,
-				EnvironmentID: oc.EnvironmentID,
-				CustomerID:    oc.CustomerID,
-				EntityType:    "customer",
-				EntityID:      oc.CustomerID,
-				Fingerprint:   oc.Fingerprint,
-				Verdict:       core.VerdictOK,
-				Severity:      core.SeverityInfo,
-				ActualAt:      &obs,
-				Hops: []core.Hop{
-					usageHop,
-					{
-						Name:       "workflow_executed",
-						Status:     core.HopOK,
-						ObservedAt: &obs,
-						RefID:      exec.RunID,
-						Detail:     fmt.Sprintf("subsequent %s completed", wfID),
+			if !sameLateRun {
+				obs := exec.StartTime
+				if exec.CloseTime != nil {
+					obs = *exec.CloseTime
+				}
+				evals = append(evals, core.Evaluation{
+					CheckName:     CheckName,
+					TenantID:      oc.TenantID,
+					EnvironmentID: oc.EnvironmentID,
+					CustomerID:    oc.CustomerID,
+					EntityType:    "customer",
+					EntityID:      oc.CustomerID,
+					Fingerprint:   oc.Fingerprint,
+					Verdict:       core.VerdictOK,
+					Severity:      core.SeverityInfo,
+					ActualAt:      &obs,
+					Hops: []core.Hop{
+						usageHop,
+						{
+							Name:       "workflow_executed",
+							Status:     core.HopOK,
+							ObservedAt: &obs,
+							RefID:      exec.RunID,
+							Detail:     fmt.Sprintf("subsequent %s completed", wfID),
+						},
 					},
-				},
-				RecordHistory: true,
-			})
-			continue
+					RecordHistory: true,
+				})
+				continue
+			}
 		}
 
 		deadline := usageAt.Add(delay).Add(c.cfg.SLA.WorkflowDelayBuffer)
 		lagSLA := usageAt.Add(delay).Add(c.cfg.SLA.MaxWorkflowLag)
-		evals = append(evals, evaluateWorkflowHop(oc.TenantID, oc.EnvironmentID, oc.CustomerID, oc.Fingerprint, wfID, usageHop, exec, usageAt.Add(delay), deadline, lagSLA, now))
+		eval := evaluateWorkflowHop(oc.TenantID, oc.EnvironmentID, oc.CustomerID, oc.Fingerprint, wfID, usageHop, exec, usageAt.Add(delay), deadline, lagSLA, now)
+		if eval.Verdict == core.VerdictOK && isPendingWorkflow(exec) {
+			continue
+		}
+		evals = append(evals, eval)
 	}
 
 	return evals, nil
+}
+
+func isPendingWorkflow(exec *sources.WorkflowExecution) bool {
+	return exec == nil || exec.Status == sources.WorkflowStatusRunning || exec.Status == sources.WorkflowStatusContinuedAsNew
+}
+
+func selectSubsequentCompleted(execs []sources.WorkflowExecution, prevRunID string, prevObservedAt time.Time) *sources.WorkflowExecution {
+	var best *sources.WorkflowExecution
+	for i := range execs {
+		e := &execs[i]
+		if e.Status != sources.WorkflowStatusCompleted {
+			continue
+		}
+		if prevRunID != "" && e.RunID == prevRunID {
+			continue
+		}
+		obs := e.StartTime
+		if e.CloseTime != nil {
+			obs = *e.CloseTime
+		}
+		if !prevObservedAt.IsZero() && !obs.After(prevObservedAt) {
+			continue
+		}
+		if best == nil || e.StartTime.Before(best.StartTime) {
+			best = e
+		}
+	}
+	return best
 }
 
 // selectResponsibleExecution picks the execution that had the chance to process the newest usage

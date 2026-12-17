@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -170,8 +171,8 @@ func TestHelpers(t *testing.T) {
 		{TenantID: "t1", EnvironmentID: "e1"},
 		{TenantID: "t2", EnvironmentID: "e2"},
 	})
-	if len(tenants) != 2 || len(envs) != 2 {
-		t.Fatalf("splitTenantEnvs dedup failed: tenants=%v envs=%v", tenants, envs)
+	if len(tenants) != 2 || len(envs) != 2 || tenants[0] != "t1" || envs[0] != "e1" || tenants[1] != "t2" || envs[1] != "e2" {
+		t.Fatalf("splitTenantEnvs pairs mismatch: tenants=%v envs=%v", tenants, envs)
 	}
 
 	if s, err := decodeAlertSettings(nil); err != nil || s != nil {
@@ -204,5 +205,9 @@ func TestHelpers(t *testing.T) {
 	}
 	if got := mapWorkflowStatus(enumspb.WORKFLOW_EXECUTION_STATUS_UNSPECIFIED); got != WorkflowStatusUnknown {
 		t.Fatalf("mapWorkflowStatus(UNSPECIFIED) = %q", got)
+	}
+
+	if _, err := OpenTemporal(config.TemporalSourceConfig{Enabled: true, Address: "localhost:7233", PageSize: math.MaxInt32 + 1}, nil); err == nil {
+		t.Fatalf("expected OpenTemporal to reject page_size > math.MaxInt32")
 	}
 }

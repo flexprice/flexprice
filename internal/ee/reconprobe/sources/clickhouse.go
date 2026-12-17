@@ -149,12 +149,12 @@ func (c *ClickHouseSource) ListActiveUsageCustomers(
 		WHERE tenant_id IN ?
 		  AND environment_id IN ?
 		  AND timestamp >= toStartOfDay(toDateTime(?) - INTERVAL 1 DAY)
-		  AND ingested_at >= ?
-		  AND ingested_at <= ?
+		  AND ingested_at >= fromUnixTimestamp64Milli(?, 'UTC')
+		  AND ingested_at <= fromUnixTimestamp64Milli(?, 'UTC')
 		GROUP BY tenant_id, environment_id, external_customer_id
 		ORDER BY max_ingested_at DESC
 		LIMIT ?
-	`, tenants, envIDs, from.UTC(), from.UTC(), to.UTC(), limit+1)
+	`, tenants, envIDs, from.UTC(), from.UTC().UnixMilli(), to.UTC().UnixMilli(), limit+1)
 	if err != nil {
 		return nil, fmt.Errorf("sources/clickhouse: query meter_usage: %w", err)
 	}

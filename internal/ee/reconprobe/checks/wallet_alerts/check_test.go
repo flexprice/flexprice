@@ -14,20 +14,22 @@ import (
 )
 
 type fakeWalletAlertSources struct {
-	scope            sources.Scope
-	envConfigs       []sources.EnvAlertConfig
-	debitedWallets   []sources.WalletRecord
-	latestAlertLogs  map[string]sources.AlertLogRecord
-	alertLogs        []sources.AlertLogRecord
-	systemEvents     []sources.SystemEventRecord
-	customerMap      map[string]string
-	hasClickHouse    bool
-	usageActivities  []sources.UsageActivity
-	hasTemporal      bool
-	workflows        map[string][]sources.WorkflowExecution
-	seenExtraWallets []string
-	seenExtraLogs    []string
-	seenUsageEnvs    []sources.TenantEnv
+	scope               sources.Scope
+	envConfigs          []sources.EnvAlertConfig
+	debitedWallets      []sources.WalletRecord
+	latestAlertLogs     map[string]sources.AlertLogRecord
+	alertLogs           []sources.AlertLogRecord
+	systemEvents        []sources.SystemEventRecord
+	customerMap         map[string]string
+	hasClickHouse       bool
+	usageActivities     []sources.UsageActivity
+	hasTemporal         bool
+	workflows           map[string][]sources.WorkflowExecution
+	seenExtraWallets    []string
+	seenExtraLogs       []string
+	seenUsageEnvs       []sources.TenantEnv
+	seenWorkflowStart   time.Time
+	workflowQueryCalled bool
 }
 
 var _ sources.WalletAlertSources = (*fakeWalletAlertSources)(nil)
@@ -100,7 +102,9 @@ func (f *fakeWalletAlertSources) ListActiveUsageCustomers(_ context.Context, env
 	return out, nil
 }
 
-func (f *fakeWalletAlertSources) ListUsageAlertWorkflows(_ context.Context, _ time.Time) (map[string][]sources.WorkflowExecution, error) {
+func (f *fakeWalletAlertSources) ListUsageAlertWorkflows(_ context.Context, startAfter time.Time) (map[string][]sources.WorkflowExecution, error) {
+	f.workflowQueryCalled = true
+	f.seenWorkflowStart = startAfter
 	if f.workflows == nil {
 		return map[string][]sources.WorkflowExecution{}, nil
 	}
@@ -826,5 +830,160 @@ func TestTrackDeliveryOpenEntityReverify(t *testing.T) {
 	}
 	if len(evals) != 1 || evals[0].Verdict != core.VerdictOK || evals[0].Fingerprint != fp {
 		t.Fatalf("expected open delivery finding to auto-resolve, got %+v", evals)
+	}
+}
+
+func TestTrackWorkflowReviewRegressions(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	win := core.Window{Start: now.Add(-15 * time.Minute), End: now}
+
+	t.Run("excluded tenant open finding does not widen Temporal query", func(t *testing.T) {
+		fpOther := usageWorkflowFingerprint("t_other", "e1", "c_other")
+		wOpen := core.Window{
+			Start: win.Start,
+			End:   win.End,
+			OpenEntities: []core.OpenEntityRef{{
+				TenantID: "t_other", EnvironmentID: "e1", CustomerID: "c_other",
+				EntityType: "customer", EntityID: "c_other", Fingerprint: fpOther,
+				FirstSeenAt: now.Add(-24 * time.Hour),
+			}},
+		}
+		src := &fakeWalletAlertSources{
+			scope:         sources.Scope{TenantAllowlist: []string{"t1"}},
+			hasClickHouse: true,
+			hasTemporal:   true,
+			envConfigs:    []sources.EnvAlertConfig{{TenantID: "t1", EnvironmentID: "e1", WalletAlert: belowSettings(true, "10", "", "")}},
+		}
+		if _, err := defaultTestCheck(now).Run(context.Background(), wOpen, src); err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if src.workflowQueryCalled {
+			t.Fatalf("expected Temporal query to be skipped when only excluded tenant has open findings, got startAfter=%s", src.seenWorkflowStart)
+		}
+	})
+
+	t.Run("late workflow finding requires strictly subsequent completion to clear", func(t *testing.T) {
+		fp := usageWorkflowFingerprint("t1", "e1", "c_late")
+		wfID := WorkflowID("t1", "e1", "c_late")
+		usageAt := now.Add(-2 * time.Hour)
+		lateClose := usageAt.Add(1 * time.Hour)
+		wOpen := core.Window{
+			Start: win.Start,
+			End:   win.End,
+			OpenEntities: []core.OpenEntityRef{{
+				TenantID: "t1", EnvironmentID: "e1", CustomerID: "c_late",
+				EntityType: "customer", EntityID: "c_late", Fingerprint: fp,
+				Verdict: core.VerdictLate, FailedHop: "workflow_executed",
+				FirstSeenAt: lateClose,
+				Hops: []core.Hop{
+					{Name: "usage_ingested", Metadata: map[string]any{"max_ingested_at": usageAt.UTC().Format(time.RFC3339Nano)}},
+					{Name: "workflow_executed", Status: core.HopLate, RefID: "run_late", ObservedAt: &lateClose},
+				},
+			}},
+		}
+		src := &fakeWalletAlertSources{
+			hasClickHouse: true,
+			hasTemporal:   true,
+			envConfigs:    []sources.EnvAlertConfig{{TenantID: "t1", EnvironmentID: "e1", WalletAlert: belowSettings(true, "10", "", "")}},
+			workflows: map[string][]sources.WorkflowExecution{
+				wfID: {{WorkflowID: wfID, RunID: "run_late", Status: sources.WorkflowStatusCompleted, StartTime: usageAt.Add(10 * time.Minute), CloseTime: &lateClose}},
+			},
+		}
+		evals, err := defaultTestCheck(now).Run(context.Background(), wOpen, src)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		if len(evals) != 1 || evals[0].Verdict != core.VerdictLate {
+			t.Fatalf("expected same late run to keep finding Late, got %+v", evals)
+		}
+
+		// Adding a strictly subsequent completed run clears it.
+		laterClose := lateClose.Add(10 * time.Minute)
+		src.workflows[wfID] = append(src.workflows[wfID], sources.WorkflowExecution{
+			WorkflowID: wfID, RunID: "run_later", Status: sources.WorkflowStatusCompleted,
+			StartTime: lateClose.Add(time.Minute), CloseTime: &laterClose,
+		})
+		evals, err = defaultTestCheck(now).Run(context.Background(), wOpen, src)
+		if err != nil {
+			t.Fatalf("Run with subsequent completion: %v", err)
+		}
+		if len(evals) != 1 || evals[0].Verdict != core.VerdictOK {
+			t.Fatalf("expected subsequent completed run to clear Late finding, got %+v", evals)
+		}
+	})
+
+	t.Run("pending new usage within grace does not resolve open missing workflow finding", func(t *testing.T) {
+		fp := usageWorkflowFingerprint("t1", "e1", "c_pending")
+		oldUsage := now.Add(-1 * time.Hour)
+		newUsage := now.Add(-1 * time.Minute)
+		wOpen := core.Window{
+			Start: win.Start,
+			End:   win.End,
+			OpenEntities: []core.OpenEntityRef{{
+				TenantID: "t1", EnvironmentID: "e1", CustomerID: "c_pending",
+				EntityType: "customer", EntityID: "c_pending", Fingerprint: fp,
+				Verdict: core.VerdictMissed, FailedHop: "workflow_executed",
+				FirstSeenAt: oldUsage.Add(15 * time.Minute),
+				Hops: []core.Hop{
+					{Name: "usage_ingested", Metadata: map[string]any{"max_ingested_at": oldUsage.UTC().Format(time.RFC3339Nano)}},
+				},
+			}},
+		}
+		src := &fakeWalletAlertSources{
+			hasClickHouse:   true,
+			hasTemporal:     true,
+			envConfigs:      []sources.EnvAlertConfig{{TenantID: "t1", EnvironmentID: "e1", WalletAlert: belowSettings(true, "10", "", "")}},
+			usageActivities: []sources.UsageActivity{{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_pending", MinIngestedAt: newUsage, MaxIngestedAt: newUsage, EventCount: 1}},
+			customerMap:     map[string]string{sources.ExternalCustomerKey("t1", "e1", "ext_pending"): "c_pending"},
+		}
+		evals, err := defaultTestCheck(now).Run(context.Background(), wOpen, src)
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		for _, e := range evals {
+			if e.Fingerprint == fp && e.Verdict == core.VerdictOK {
+				t.Fatalf("pending new usage must not resolve open missing finding: %+v", e)
+			}
+		}
+	})
+}
+
+func TestTrackCreditKeepsDeliveryRecheckPastCutoffForOpenFailure(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	win := core.Window{Start: now.Add(-15 * time.Minute), End: now}
+	fp := creditBreachFingerprint("t1", "e1", "w_old_fail")
+	win.OpenEntities = []core.OpenEntityRef{{
+		TenantID: "t1", EnvironmentID: "e1", CustomerID: "c1",
+		EntityType: "wallet", EntityID: "w_old_fail", Fingerprint: fp,
+		Verdict: core.VerdictMissed, FailedHop: "webhook_delivered",
+	}}
+	oldAlertAt := now.Add(-48 * time.Hour)
+	src := &fakeWalletAlertSources{
+		envConfigs: []sources.EnvAlertConfig{{TenantID: "t1", EnvironmentID: "e1", WalletAlert: belowSettings(true, "100", "", "")}},
+		debitedWallets: []sources.WalletRecord{{
+			ID: "w_old_fail", TenantID: "t1", EnvironmentID: "e1", CustomerID: "c1",
+			Currency: "USD", WalletType: "PRE_PAID", WalletStatus: "active",
+			CreditBalance: decimal.NewFromInt(10), AlertState: "in_alarm", UpdatedAt: oldAlertAt,
+		}},
+		latestAlertLogs: map[string]sources.AlertLogRecord{
+			"w_old_fail": {ID: "al_old", TenantID: "t1", EnvironmentID: "e1", EntityID: "w_old_fail", AlertType: alertTypeLowCreditBalance, AlertStatus: "in_alarm", CreatedAt: oldAlertAt},
+		},
+		systemEvents: []sources.SystemEventRecord{
+			{ID: "se_old", TenantID: "t1", EnvironmentID: "e1", EntityID: "w_old_fail", EventName: eventCreditBalanceDropped, CreatedAt: oldAlertAt.Add(time.Second), PublishedAt: nil, FailureCount: 5, FailureReason: strPtr("Post \"https://user:pass@hook.example.com/cb?token=secret123\": context deadline exceeded")},
+		},
+	}
+	evals, err := defaultTestCheck(now).Run(context.Background(), win, src)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(evals) != 1 || evals[0].Verdict != core.VerdictMissed {
+		t.Fatalf("expected open delivery failure past 24h cutoff to stay Missed, got %+v", evals)
+	}
+	lastDetail := evals[0].Hops[len(evals[0].Hops)-1].Detail
+	if strings.Contains(lastDetail, "secret123") || strings.Contains(lastDetail, "hook.example.com") {
+		t.Fatalf("expected endpoint URL redacted from failure_reason, got %q", lastDetail)
+	}
+	if !strings.Contains(lastDetail, "context deadline exceeded") {
+		t.Fatalf("expected failure class preserved, got %q", lastDetail)
 	}
 }

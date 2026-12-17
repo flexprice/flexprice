@@ -69,15 +69,19 @@ type openWalletRef struct {
 	CustomerID    string
 	WalletID      string
 	Fingerprint   string
+	FailedHop     string
 }
 
 type openCustomerRef struct {
-	TenantID      string
-	EnvironmentID string
-	CustomerID    string
-	Fingerprint   string
-	FirstSeenAt   time.Time
-	MaxIngestedAt time.Time
+	TenantID       string
+	EnvironmentID  string
+	CustomerID     string
+	Fingerprint    string
+	Verdict        core.Verdict
+	FirstSeenAt    time.Time
+	MaxIngestedAt  time.Time
+	LastRunID      string
+	LastObservedAt time.Time
 }
 
 type parsedOpenEntities struct {
@@ -106,15 +110,20 @@ func parseOpenEntities(open []core.OpenEntityRef) parsedOpenEntities {
 				CustomerID:    oe.CustomerID,
 				WalletID:      id,
 				Fingerprint:   oe.Fingerprint,
+				FailedHop:     oe.FailedHop,
 			}
 		case "usage_wf":
+			runID, observedAt := extractWorkflowHop(oe.Hops)
 			res.openCustomers = append(res.openCustomers, openCustomerRef{
-				TenantID:      tenantID,
-				EnvironmentID: envID,
-				CustomerID:    id,
-				Fingerprint:   oe.Fingerprint,
-				FirstSeenAt:   oe.FirstSeenAt,
-				MaxIngestedAt: extractUsageMaxIngestedAt(oe.Hops),
+				TenantID:       tenantID,
+				EnvironmentID:  envID,
+				CustomerID:     id,
+				Fingerprint:    oe.Fingerprint,
+				Verdict:        oe.Verdict,
+				FirstSeenAt:    oe.FirstSeenAt,
+				MaxIngestedAt:  extractUsageMaxIngestedAt(oe.Hops),
+				LastRunID:      runID,
+				LastObservedAt: observedAt,
 			})
 		case "delivery":
 			res.extraAlertLogIDs = append(res.extraAlertLogIDs, id)
@@ -164,9 +173,9 @@ func (c *Check) Run(ctx context.Context, w core.Window, src sources.Sources) ([]
 	if c.cfg.UsageAlertsEnabled {
 		switch {
 		case !ws.HasClickHouse():
-			c.log.Warn("skipping wallet_alerts usage_alert_workflow track: clickhouse source not configured")
+			c.log.InfoContext(ctx, "skipping wallet_alerts usage_alert_workflow track: clickhouse source not configured")
 		case !ws.HasTemporal():
-			c.log.Warn("skipping wallet_alerts usage_alert_workflow track: temporal source not configured")
+			c.log.InfoContext(ctx, "skipping wallet_alerts usage_alert_workflow track: temporal source not configured")
 		default:
 			wfEvals, err := c.runTrackWorkflow(ctx, w, now, ws, envConfigs, open.openCustomers)
 			if err != nil {
@@ -196,6 +205,20 @@ func dedupTenantEnvs(in []sources.TenantEnv) []sources.TenantEnv {
 		out = append(out, e)
 	}
 	return out
+}
+
+func extractWorkflowHop(hops []core.Hop) (string, time.Time) {
+	for _, h := range hops {
+		if h.Name != "workflow_executed" {
+			continue
+		}
+		var obs time.Time
+		if h.ObservedAt != nil {
+			obs = h.ObservedAt.UTC()
+		}
+		return h.RefID, obs
+	}
+	return "", time.Time{}
 }
 
 func int64Ptr(v int64) *int64 { return &v }

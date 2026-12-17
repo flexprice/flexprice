@@ -367,8 +367,8 @@ func (c *Config) Validate() error {
 	if c.Sources.ClickHouse.MaxExecutionSeconds < 1 {
 		errs = append(errs, fmt.Errorf("sources.clickhouse.max_execution_seconds must be >= 1, got %d", c.Sources.ClickHouse.MaxExecutionSeconds))
 	}
-	if c.Sources.Temporal.PageSize < 1 {
-		errs = append(errs, fmt.Errorf("sources.temporal.page_size must be >= 1, got %d", c.Sources.Temporal.PageSize))
+	if c.Sources.Temporal.PageSize < 1 || c.Sources.Temporal.PageSize > math.MaxInt32 {
+		errs = append(errs, fmt.Errorf("sources.temporal.page_size must be between 1 and %d, got %d", math.MaxInt32, c.Sources.Temporal.PageSize))
 	}
 	if c.Slack.BotToken != "" && strings.TrimSpace(c.Slack.Channel) == "" {
 		errs = append(errs, errors.New("slack.channel is required when slack.bot_token is set"))

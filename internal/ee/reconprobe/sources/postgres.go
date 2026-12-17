@@ -240,7 +240,7 @@ func (p *PostgresSource) ListDebitedWallets(
 				  AND wt.created_at >= $3
 				  AND wt.created_at <= $4
 				GROUP BY wt.tenant_id, wt.environment_id, wt.wallet_id
-			)
+			),
 			discovered AS (
 				SELECT
 					w.id,
