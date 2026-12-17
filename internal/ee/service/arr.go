@@ -18,6 +18,9 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// arrFactDecimalScale matches numeric(38,9) in arr_facts so SameRate diffing is idempotent on repeating decimals.
+const arrFactDecimalScale = 9
+
 // ARRService computes and persists constant-rate ARR fact segments for subscriptions.
 type ARRService interface {
 	ComputeSubscription(ctx context.Context, subscriptionID string) error
@@ -266,8 +269,8 @@ func computeSubscriptionARRFacts(
 				WithSegmentStart(sp.start).
 				WithSegmentEnd(sp.end).
 				WithCurrency(sub.Currency).
-				WithGrossAmount(totals.gross).
-				WithDiscount(totals.discount).
+				WithGrossAmount(totals.gross.Round(arrFactDecimalScale)).
+				WithDiscount(totals.discount.Round(arrFactDecimalScale)).
 				Build())
 		}
 	}

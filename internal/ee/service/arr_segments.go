@@ -84,9 +84,12 @@ func pauseSpans(pauses []*subscription.SubscriptionPause, loc *time.Location) []
 		}
 
 		startDay := utils.LocalDay(p.PauseStart, loc)
-		endTS := p.ResumedAt
-		if endTS == nil {
-			endTS = p.PauseEnd
+		var endTS *time.Time
+		if p.PauseStatus == types.PauseStatusCompleted {
+			endTS = p.ResumedAt
+			if endTS == nil {
+				endTS = p.PauseEnd
+			}
 		}
 
 		var endDay *time.Time
