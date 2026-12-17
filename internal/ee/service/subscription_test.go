@@ -10502,6 +10502,72 @@ func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildr
 	s.Empty(parentAssocs, "parent must not carry the child's coupon association")
 }
 
+func (s *SubscriptionServiceSuite) TestCreateSubscription_InheritsOnlyPublishedCustomerTaxRates() {
+	ctx := s.GetContext()
+	stores := s.GetStores()
+	taxService := NewTaxService(s.service.(*subscriptionService).ServiceParams)
+	pct := decimal.NewFromInt(8)
+	newRate := func(code string) *taxrate.TaxRate {
+		rate := &taxrate.TaxRate{
+			ID:              types.GenerateUUIDWithPrefix(types.UUID_PREFIX_TAX_RATE),
+			Name:            code,
+			Code:            code,
+			TaxRateStatus:   types.TaxRateStatusActive,
+			TaxRateType:     types.TaxRateTypePercentage,
+			PercentageValue: &pct,
+			EnvironmentID:   types.GetEnvironmentID(ctx),
+			BaseModel:       types.GetDefaultBaseModel(ctx),
+		}
+		s.Require().NoError(stores.TaxRateRepo.Create(ctx, rate))
+		return rate
+	}
+
+	archived := newRate("archived_customer_default")
+	active := newRate("active_customer_default")
+	for _, rate := range []*taxrate.TaxRate{archived, active} {
+		_, err := taxService.CreateTaxAssociation(ctx, &dto.CreateTaxAssociationRequest{
+			TaxRateCode: rate.Code,
+			EntityType:  types.TaxRateEntityTypeCustomer,
+			EntityID:    s.testData.customer.ID,
+			Currency:    "usd",
+			AutoApply:   true,
+		})
+		s.Require().NoError(err)
+	}
+	archived.Status = types.StatusArchived
+	s.Require().NoError(stores.TaxRateRepo.Update(ctx, archived))
+
+	resp, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		IncludePriceIDs:    lo.ToPtr([]string{s.testData.prices.fixedMonthly.ID}),
+		StartDate:          lo.ToPtr(s.testData.now),
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+		CollectionMethod:   lo.ToPtr(types.CollectionMethodSendInvoice),
+	})
+	s.Require().NoError(err)
+
+	links := types.NewNoLimitTaxAssociationFilter()
+	links.EntityType = types.TaxRateEntityTypeSubscription
+	links.EntityID = resp.ID
+	associations, err := stores.TaxAssociationRepo.List(ctx, links)
+	s.Require().NoError(err)
+	s.Require().Len(associations, 1)
+	s.Equal(active.ID, associations[0].TaxRateID)
+
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.SubscriptionID = resp.ID
+	invoices, err := stores.InvoiceRepo.List(ctx, filter)
+	s.Require().NoError(err)
+	s.Require().Len(invoices, 1)
+	s.Equal("10", invoices[0].Subtotal.String())
+	s.Equal("0.8", invoices[0].TotalTax.String())
+	s.Equal("10.8", invoices[0].Total.String())
+}
+
 func (s *SubscriptionServiceSuite) TestCreateSubscription_GroupedInvoicingChildrenToCreate_TaxRateOverrides() {
 	ctx := s.GetContext()
 	seatPlan := s.setupSeatFeePlan()
