@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/ee/reconprobe/checks/wallet_alerts"
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/config"
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/core"
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/httpserver"
@@ -68,8 +69,8 @@ func printUsage() {
 
 Subcommands:
   run       Run migrations, HTTP server (/healthz, /status), and scheduled checks
-  once      Run a single check once (supports --check, --from, --to, --dry-run)
-  validate  Validate YAML configuration and optional database connectivity
+  once      Run a single check once (supports --check, --from, --to, --tenant, --dry-run)
+  validate  Validate YAML configuration and optional database/source connectivity
   migrate   Apply embedded SQL migrations and ensure monthly evaluation partitions
   status    Query latest run summaries and open finding counts from the reconprobe DB
 `)
@@ -103,10 +104,16 @@ func cmdRun(ctx context.Context, args []string, lg *slog.Logger) error {
 		return fmt.Errorf("migrate reconprobe store: %w", err)
 	}
 
-	src := buildSources(cfg)
+	src, err := buildSources(cfg, lg)
+	if err != nil {
+		return err
+	}
 	defer func() { _ = src.Close() }()
 
-	reg := buildRegistry(cfg)
+	reg, err := buildRegistry(cfg, lg)
+	if err != nil {
+		return err
+	}
 	notifier := buildNotifier(cfg, lg)
 	tracker := incident.NewTracker(notifier, st, incident.TrackerConfig{
 		RenotifyEvery:       cfg.Slack.RenotifyEvery,
@@ -150,6 +157,7 @@ func cmdOnce(ctx context.Context, args []string, lg *slog.Logger) error {
 	checkName := fs.String("check", "", "Name of the check to execute")
 	fromStr := fs.String("from", "", "Explicit window start (RFC3339)")
 	toStr := fs.String("to", "", "Explicit window end (RFC3339)")
+	tenant := fs.String("tenant", "", "Optional tenant ID to append to scope.tenant_allowlist")
 	dryRun := fs.Bool("dry-run", false, "Run without persisting to Postgres or posting to Slack")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -162,6 +170,9 @@ func cmdOnce(ctx context.Context, args []string, lg *slog.Logger) error {
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
 		return err
+	}
+	if t := strings.TrimSpace(*tenant); t != "" {
+		cfg.Scope.TenantAllowlist = append(cfg.Scope.TenantAllowlist, t)
 	}
 
 	opts := core.RunOnceOptions{DryRun: *dryRun}
@@ -195,10 +206,16 @@ func cmdOnce(ctx context.Context, args []string, lg *slog.Logger) error {
 		st = pg
 	}
 
-	src := buildSources(cfg)
+	src, err := buildSources(cfg, lg)
+	if err != nil {
+		return err
+	}
 	defer func() { _ = src.Close() }()
 
-	reg := buildRegistry(cfg)
+	reg, err := buildRegistry(cfg, lg)
+	if err != nil {
+		return err
+	}
 	var tracker core.IncidentHandler
 	if !*dryRun {
 		tracker = incident.NewTracker(buildNotifier(cfg, lg), st, incident.TrackerConfig{
@@ -255,6 +272,24 @@ func cmdValidate(ctx context.Context, args []string, lg *slog.Logger) error {
 			return fmt.Errorf("validate store connectivity: %w", err)
 		}
 		lg.Info("store connectivity verified")
+	}
+
+	src, err := buildSources(cfg, lg)
+	if err != nil {
+		return fmt.Errorf("validate sources config: %w", err)
+	}
+	defer func() { _ = src.Close() }()
+	if b, ok := src.(*sources.Bundle); ok && b.HasAny() {
+		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if err := b.Ping(pingCtx); err != nil {
+			return fmt.Errorf("validate source connectivity: %w", err)
+		}
+		lg.Info("source connectivity verified",
+			"postgres", b.HasPostgres(),
+			"clickhouse", b.HasClickHouse(),
+			"temporal", b.HasTemporal(),
+		)
 	}
 
 	fmt.Println("config valid")
@@ -327,16 +362,20 @@ func cmdStatus(ctx context.Context, args []string, _ *slog.Logger) error {
 	})
 }
 
-func buildSources(cfg *config.Config) sources.Sources {
-	return sources.NewNopSources(sources.Scope{
+func buildSources(cfg *config.Config, lg *slog.Logger) (sources.Sources, error) {
+	scope := sources.Scope{
 		TenantAllowlist:   cfg.Scope.TenantAllowlist,
 		TenantExcludelist: cfg.Scope.TenantExcludelist,
-	})
+	}
+	return sources.Open(cfg.Sources, scope, lg)
 }
 
-func buildRegistry(_ *config.Config) *core.Registry {
-	// Concrete checks (starting with checks/wallet_alerts in PR 2) register here.
-	return core.NewRegistry()
+func buildRegistry(cfg *config.Config, lg *slog.Logger) (*core.Registry, error) {
+	reg := core.NewRegistry()
+	if err := reg.Register(wallet_alerts.New(cfg.Checks.WalletAlerts, lg)); err != nil {
+		return nil, fmt.Errorf("register %s: %w", wallet_alerts.CheckName, err)
+	}
+	return reg, nil
 }
 
 func buildNotifier(cfg *config.Config, lg *slog.Logger) incident.Notifier {

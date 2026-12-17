@@ -1,0 +1,384 @@
+package wallet_alerts
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/ee/reconprobe/core"
+	"github.com/flexprice/flexprice/internal/ee/reconprobe/sources"
+)
+
+func (c *Check) runTrackWorkflow(
+	ctx context.Context,
+	w core.Window,
+	now time.Time,
+	ws sources.WalletAlertSources,
+	envConfigs []sources.EnvAlertConfig,
+	openCustomers []openCustomerRef,
+) ([]core.Evaluation, error) {
+	enabledMap := make(map[sources.TenantEnv]sources.EnvAlertConfig)
+	enabledEnvs := make([]sources.TenantEnv, 0, len(envConfigs))
+	maxDelay := defaultScheduleDelay
+
+	for _, ec := range envConfigs {
+		if !IsAlertEnabled(ec.WalletAlert) {
+			continue
+		}
+		te := ec.TenantEnv()
+		enabledMap[te] = ec
+		enabledEnvs = append(enabledEnvs, te)
+		if d := envScheduleDelay(&ec); d > maxDelay {
+			maxDelay = d
+		}
+	}
+
+	if len(enabledEnvs) == 0 && len(openCustomers) == 0 {
+		return nil, nil
+	}
+
+	var (
+		activities []sources.UsageActivity
+		custMap    map[string]string
+		err        error
+	)
+
+	if len(enabledEnvs) > 0 {
+		activities, err = ws.ListActiveUsageCustomers(ctx, enabledEnvs, w.Start, w.End, c.cfg.MaxBatchSize)
+		if err != nil {
+			return nil, err
+		}
+		if len(activities) > 0 {
+			extIDs := make([]string, 0, len(activities))
+			for _, act := range activities {
+				extIDs = append(extIDs, act.ExternalCustomerID)
+			}
+			custMap, err = ws.MapExternalCustomersWithPrepaidWallets(ctx, enabledEnvs, extIDs)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	type mappedActivity struct {
+		act        sources.UsageActivity
+		customerID string
+	}
+	var mapped []mappedActivity
+	for _, act := range activities {
+		custID, ok := custMap[sources.ExternalCustomerKey(act.TenantID, act.EnvironmentID, act.ExternalCustomerID)]
+		if !ok || custID == "" {
+			continue
+		}
+		mapped = append(mapped, mappedActivity{act: act, customerID: custID})
+	}
+
+	if len(mapped) == 0 && len(openCustomers) == 0 {
+		return nil, nil
+	}
+
+	startAfter := w.Start.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer)
+	for _, oc := range openCustomers {
+		if !oc.FirstSeenAt.IsZero() {
+			candidate := oc.FirstSeenAt.Add(-maxDelay - c.cfg.SLA.WorkflowDelayBuffer)
+			if candidate.Before(startAfter) {
+				startAfter = candidate
+			}
+		}
+	}
+
+	workflows, err := ws.ListUsageAlertWorkflows(ctx, startAfter)
+	if err != nil {
+		return nil, err
+	}
+
+	var (
+		evals         []core.Evaluation
+		seenCustomers = make(map[string]struct{}, len(mapped))
+	)
+
+	for _, ma := range mapped {
+		act := ma.act
+		customerID := ma.customerID
+		fp := usageWorkflowFingerprint(act.TenantID, act.EnvironmentID, customerID)
+		seenCustomers[fp] = struct{}{}
+
+		ec := enabledMap[sources.TenantEnv{TenantID: act.TenantID, EnvironmentID: act.EnvironmentID}]
+		delay := envScheduleDelay(&ec)
+		deadline := act.MaxIngestedAt.Add(delay).Add(c.cfg.SLA.WorkflowDelayBuffer)
+		lagSLA := act.MinIngestedAt.Add(delay).Add(c.cfg.SLA.MaxWorkflowLag)
+		expectedAt := act.MaxIngestedAt.Add(delay)
+		wfID := WorkflowID(act.TenantID, act.EnvironmentID, customerID)
+		minIngested := act.MinIngestedAt
+
+		usageHop := core.Hop{
+			Name:       "usage_ingested",
+			Status:     core.HopOK,
+			ObservedAt: &minIngested,
+			Detail:     fmt.Sprintf("events=%d min=%s max=%s", act.EventCount, act.MinIngestedAt.UTC().Format(time.RFC3339), act.MaxIngestedAt.UTC().Format(time.RFC3339)),
+		}
+
+		exec := selectWorkflowExecution(workflows[wfID], act.MinIngestedAt.Add(-delay))
+		eval := evaluateWorkflowHop(act.TenantID, act.EnvironmentID, customerID, fp, wfID, usageHop, exec, expectedAt, deadline, lagSLA, now)
+		evals = append(evals, eval)
+	}
+
+	// Re-verify Set C open Track B findings that did not have new usage in this window.
+	for _, oc := range openCustomers {
+		if _, ok := seenCustomers[oc.Fingerprint]; ok {
+			continue
+		}
+		if !ws.Scope().AllowsTenant(oc.TenantID) {
+			continue
+		}
+		ec, stillEnabled := enabledMap[sources.TenantEnv{TenantID: oc.TenantID, EnvironmentID: oc.EnvironmentID}]
+		if !stillEnabled {
+			evals = append(evals, core.Evaluation{
+				CheckName:     CheckName,
+				TenantID:      oc.TenantID,
+				EnvironmentID: oc.EnvironmentID,
+				CustomerID:    oc.CustomerID,
+				EntityType:    "customer",
+				EntityID:      oc.CustomerID,
+				Fingerprint:   oc.Fingerprint,
+				Verdict:       core.VerdictOK,
+				Severity:      core.SeverityInfo,
+				Hops: []core.Hop{
+					{
+						Name:       "workflow_executed",
+						Status:     core.HopSkipped,
+						ObservedAt: &now,
+						Detail:     "wallet alerts disabled for environment",
+					},
+				},
+				RecordHistory: false,
+			})
+			continue
+		}
+
+		delay := envScheduleDelay(&ec)
+		wfID := WorkflowID(oc.TenantID, oc.EnvironmentID, oc.CustomerID)
+		firstSeen := oc.FirstSeenAt
+		if firstSeen.IsZero() {
+			firstSeen = w.Start
+		}
+		usageHop := core.Hop{
+			Name:       "usage_ingested",
+			Status:     core.HopOK,
+			ObservedAt: &firstSeen,
+			Detail:     "re-verifying open finding from prior window",
+		}
+		exec := selectWorkflowExecution(workflows[wfID], firstSeen.Add(-delay))
+		if exec != nil && exec.Status == sources.WorkflowStatusCompleted {
+			obs := exec.StartTime
+			if exec.CloseTime != nil {
+				obs = *exec.CloseTime
+			}
+			evals = append(evals, core.Evaluation{
+				CheckName:     CheckName,
+				TenantID:      oc.TenantID,
+				EnvironmentID: oc.EnvironmentID,
+				CustomerID:    oc.CustomerID,
+				EntityType:    "customer",
+				EntityID:      oc.CustomerID,
+				Fingerprint:   oc.Fingerprint,
+				Verdict:       core.VerdictOK,
+				Severity:      core.SeverityInfo,
+				ActualAt:      &obs,
+				Hops: []core.Hop{
+					usageHop,
+					{
+						Name:       "workflow_executed",
+						Status:     core.HopOK,
+						ObservedAt: &obs,
+						RefID:      exec.RunID,
+						Detail:     fmt.Sprintf("subsequent %s completed", wfID),
+					},
+				},
+				RecordHistory: true,
+			})
+			continue
+		}
+
+		deadline := firstSeen.Add(delay).Add(c.cfg.SLA.WorkflowDelayBuffer)
+		lagSLA := firstSeen.Add(delay).Add(c.cfg.SLA.MaxWorkflowLag)
+		evals = append(evals, evaluateWorkflowHop(oc.TenantID, oc.EnvironmentID, oc.CustomerID, oc.Fingerprint, wfID, usageHop, exec, firstSeen.Add(delay), deadline, lagSLA, now))
+	}
+
+	return evals, nil
+}
+
+func selectWorkflowExecution(execs []sources.WorkflowExecution, earliestStart time.Time) *sources.WorkflowExecution {
+	if len(execs) == 0 {
+		return nil
+	}
+	var bestRecent *sources.WorkflowExecution
+	var bestOverall *sources.WorkflowExecution
+	for i := range execs {
+		e := &execs[i]
+		if bestOverall == nil || e.StartTime.After(bestOverall.StartTime) {
+			bestOverall = e
+		}
+		if !e.StartTime.Before(earliestStart) {
+			if bestRecent == nil || e.StartTime.After(bestRecent.StartTime) {
+				bestRecent = e
+			}
+		}
+	}
+	if bestRecent != nil {
+		return bestRecent
+	}
+	return bestOverall
+}
+
+func evaluateWorkflowHop(
+	tenantID, envID, customerID, fp, wfID string,
+	usageHop core.Hop,
+	exec *sources.WorkflowExecution,
+	expectedAt, deadline, lagSLA, now time.Time,
+) core.Evaluation {
+	base := core.Evaluation{
+		CheckName:     CheckName,
+		TenantID:      tenantID,
+		EnvironmentID: envID,
+		CustomerID:    customerID,
+		EntityType:    "customer",
+		EntityID:      customerID,
+		Fingerprint:   fp,
+		ExpectedAt:    &expectedAt,
+	}
+
+	if exec == nil {
+		if !now.After(deadline) {
+			base.Verdict = core.VerdictOK
+			base.Severity = core.SeverityInfo
+			base.Hops = []core.Hop{
+				usageHop,
+				{
+					Name:   "workflow_executed",
+					Status: core.HopOK,
+					Detail: fmt.Sprintf("%s not yet started; within delay grace until %s", wfID, deadline.UTC().Format(time.RFC3339)),
+				},
+			}
+			return base
+		}
+		base.Verdict = core.VerdictMissed
+		base.Severity = core.SeverityCritical
+		base.FailedHop = "workflow_executed"
+		base.Hops = []core.Hop{
+			usageHop,
+			{
+				Name:   "workflow_executed",
+				Status: core.HopMissing,
+				Detail: fmt.Sprintf("no %s execution found past deadline %s", wfID, deadline.UTC().Format(time.RFC3339)),
+			},
+		}
+		return base
+	}
+
+	switch exec.Status {
+	case sources.WorkflowStatusCompleted:
+		obs := exec.StartTime
+		if exec.CloseTime != nil {
+			obs = *exec.CloseTime
+		}
+		lagMs := obs.Sub(expectedAt).Milliseconds()
+		if lagMs < 0 {
+			lagMs = 0
+		}
+		base.ActualAt = &obs
+		base.LagMs = &lagMs
+		base.RecordHistory = true
+		if exec.CloseTime != nil && exec.CloseTime.After(lagSLA) {
+			base.Verdict = core.VerdictLate
+			base.Severity = core.SeverityWarning
+			base.FailedHop = "workflow_executed"
+			base.Hops = []core.Hop{
+				usageHop,
+				{
+					Name:       "workflow_executed",
+					Status:     core.HopLate,
+					ObservedAt: &obs,
+					LagMs:      &lagMs,
+					RefID:      exec.RunID,
+					Detail:     fmt.Sprintf("%s completed after max_workflow_lag (%s > %s)", wfID, obs.UTC().Format(time.RFC3339), lagSLA.UTC().Format(time.RFC3339)),
+				},
+			}
+			return base
+		}
+		base.Verdict = core.VerdictOK
+		base.Severity = core.SeverityInfo
+		base.Hops = []core.Hop{
+			usageHop,
+			{
+				Name:       "workflow_executed",
+				Status:     core.HopOK,
+				ObservedAt: &obs,
+				LagMs:      &lagMs,
+				RefID:      exec.RunID,
+				Detail:     fmt.Sprintf("%s completed within SLA", wfID),
+			},
+		}
+		return base
+
+	case sources.WorkflowStatusRunning, sources.WorkflowStatusContinuedAsNew:
+		start := exec.StartTime
+		if !now.After(deadline) {
+			base.Verdict = core.VerdictOK
+			base.Severity = core.SeverityInfo
+			base.ActualAt = &start
+			base.Hops = []core.Hop{
+				usageHop,
+				{
+					Name:       "workflow_executed",
+					Status:     core.HopOK,
+					ObservedAt: &start,
+					RefID:      exec.RunID,
+					Detail:     fmt.Sprintf("%s status=%s within schedule delay until %s", wfID, exec.Status, deadline.UTC().Format(time.RFC3339)),
+				},
+			}
+			return base
+		}
+		lagMs := now.Sub(expectedAt).Milliseconds()
+		if lagMs < 0 {
+			lagMs = 0
+		}
+		base.Verdict = core.VerdictLate
+		base.Severity = core.SeverityWarning
+		base.FailedHop = "workflow_executed"
+		base.LagMs = &lagMs
+		base.Hops = []core.Hop{
+			usageHop,
+			{
+				Name:       "workflow_executed",
+				Status:     core.HopLate,
+				ObservedAt: &start,
+				LagMs:      &lagMs,
+				RefID:      exec.RunID,
+				Detail:     fmt.Sprintf("%s still %s past deadline %s", wfID, exec.Status, deadline.UTC().Format(time.RFC3339)),
+			},
+		}
+		return base
+
+	default:
+		obs := exec.StartTime
+		if exec.CloseTime != nil {
+			obs = *exec.CloseTime
+		}
+		base.Verdict = core.VerdictMissed
+		base.Severity = core.SeverityCritical
+		base.FailedHop = "workflow_executed"
+		base.ActualAt = &obs
+		base.Hops = []core.Hop{
+			usageHop,
+			{
+				Name:       "workflow_executed",
+				Status:     core.HopFailed,
+				ObservedAt: &obs,
+				RefID:      exec.RunID,
+				Detail:     fmt.Sprintf("%s ended with status=%s", wfID, exec.Status),
+			},
+		}
+		return base
+	}
+}
