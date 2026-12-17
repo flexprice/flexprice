@@ -468,3 +468,30 @@ func (s *SettingsServiceSuite) TestARRConfig_InvalidValueRejected() {
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
 }
+
+func (s *SettingsServiceSuite) TestARRConfig_CalcVersionOnlyUpdatePreservesGlobalEnabled() {
+	ctx := s.GetContext()
+	cfg := *s.GetConfig()
+	cfg.FeatureConfigs = config.FeatureConfigs{
+		types.FeatureFlagARR: {Enabled: true},
+	}
+	svc := NewSettingsService(ServiceParams{
+		Logger:       s.GetLogger(),
+		Config:       &cfg,
+		DB:           s.GetDB(),
+		SettingsRepo: s.GetStores().SettingsRepo,
+	})
+
+	_, err := s.update(svc, ctx, types.SettingKeyARRConfig, map[string]interface{}{"calc_version": 2})
+	s.Require().NoError(err)
+
+	enabled, err := svc.IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	s.Require().NoError(err)
+	s.True(enabled, "version-only update must not overwrite inherited global enabled=true")
+
+	_, err = s.update(svc, ctx, types.SettingKeyARRConfig, map[string]interface{}{"enabled": false})
+	s.Require().NoError(err)
+	enabled, err = svc.IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	s.Require().NoError(err)
+	s.False(enabled)
+}

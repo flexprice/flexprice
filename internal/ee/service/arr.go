@@ -80,7 +80,7 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 			return err
 		}
 
-		sub, lineItems, err := s.SubRepo.GetWithLineItems(txCtx, subscriptionID)
+		sub, err := s.SubRepo.Get(txCtx, subscriptionID)
 		if err != nil {
 			if ierr.IsNotFound(err) {
 				return s.applyARRDiff(txCtx, existing, nil)
@@ -92,6 +92,16 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 		subWin, ok := subscriptionWindow(sub, loc)
 		if !ok {
 			return s.applyARRDiff(txCtx, existing, nil)
+		}
+
+		// Load all published line items (including historical ones ended before CurrentPeriodStart)
+		// so renewals never erase prior ARR segments.
+		lineFilter := types.NewNoLimitSubscriptionLineItemFilter()
+		lineFilter.SubscriptionIDs = []string{subscriptionID}
+		lineFilter.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
+		lineItems, err := s.SubscriptionLineItemRepo.List(txCtx, lineFilter)
+		if err != nil {
+			return err
 		}
 
 		pauses, err := s.SubRepo.ListPauses(txCtx, subscriptionID)
@@ -219,7 +229,7 @@ func computeSubscriptionARRFacts(
 		return nil
 	}
 
-	cutDays := collectARRCutDays(lineItems, commitments, coupons, loc)
+	cutDays := collectARRCutDays(sub, lineItems, commitments, coupons, loc)
 	atomicSpans := cutSpans(activeSpans, cutDays)
 
 	var planID *string
@@ -239,68 +249,9 @@ func computeSubscriptionARRFacts(
 
 	var facts []*arrfact.ARRFact
 	for _, sp := range atomicSpans {
-		fixedLines := make([]*arrFixedLine, 0, len(lineItems))
-		totalsByProduct := make(map[string]*arrProductTotals)
-		addTotal := func(productID string, gross, discount decimal.Decimal) {
-			t, ok := totalsByProduct[productID]
-			if !ok {
-				t = &arrProductTotals{}
-				totalsByProduct[productID] = t
-			}
-			t.gross = t.gross.Add(gross)
-			t.discount = t.discount.Add(discount)
-		}
-
-		for _, li := range lineItems {
-			var liEnd *time.Time
-			if !li.EndDate.IsZero() {
-				liEnd = &li.EndDate
-			}
-			if !lineActiveOnDay(li.StartDate, liEnd, sp.start, loc) {
-				continue
-			}
-			p := pricesByID[li.PriceID]
-			if gross, ok := fixedLineGrossARR(ctx, priceSvc, li, p); ok {
-				period := li.BillingPeriod
-				if period == "" {
-					period = p.BillingPeriod
-				}
-				count := li.BillingPeriodCount
-				if count <= 0 {
-					count = p.BillingPeriodCount
-				}
-				fixedLines = append(fixedLines, &arrFixedLine{
-					lineID:        li.ID,
-					productID:     p.ProductID,
-					billingPeriod: period,
-					billingCount:  count,
-					gross:         gross,
-				})
-				continue
-			}
-			if gross, ok := legacyLineItemCommitmentGrossARR(ctx, priceSvc, li, p, metersByID[li.MeterID], pricesByID); ok {
-				addTotal(p.ProductID, gross, decimal.Zero)
-			}
-		}
-
-		applyRecurringCoupons(fixedLines, coupons, sp.start, loc, sub.BillingPeriod, sub.BillingPeriodCount, sub.Currency)
-		for _, fl := range fixedLines {
-			addTotal(fl.productID, fl.gross, fl.discount)
-		}
-
-		for _, c := range commitments {
-			if !lineActiveOnDay(c.StartDate, c.EffectiveEnd(), sp.start, loc) {
-				continue
-			}
-			if gross, ok := commitmentGrossARR(ctx, priceSvc, sub, c, lineItems, pricesByID, metersByID); ok {
-				addTotal(lo.FromPtr(c.ProductID), gross, decimal.Zero)
-			}
-		}
-
-		if hasLegacySub {
-			addTotal("", legacySubGross, decimal.Zero)
-		}
-
+		totalsByProduct := priceSpanByProduct(
+			ctx, priceSvc, sub, sp, loc, lineItems, commitments, coupons, pricesByID, metersByID, legacySubGross, hasLegacySub,
+		)
 		for productID, totals := range totalsByProduct {
 			if !totals.gross.IsPositive() {
 				continue
@@ -324,34 +275,117 @@ func computeSubscriptionARRFacts(
 	return mergeAdjacentARRFacts(facts)
 }
 
+func priceSpanByProduct(
+	ctx context.Context,
+	priceSvc PriceService,
+	sub *subscription.Subscription,
+	sp arrDaySpan,
+	loc *time.Location,
+	lineItems []*subscription.SubscriptionLineItem,
+	commitments []*commitment.Commitment,
+	coupons []*coupon_association.CouponAssociation,
+	pricesByID map[string]*price.Price,
+	metersByID map[string]*meter.Meter,
+	legacySubGross decimal.Decimal,
+	hasLegacySub bool,
+) map[string]*arrProductTotals {
+	totalsByProduct := make(map[string]*arrProductTotals)
+	addTotal := func(productID string, gross, discount decimal.Decimal) {
+		t, ok := totalsByProduct[productID]
+		if !ok {
+			t = &arrProductTotals{}
+			totalsByProduct[productID] = t
+		}
+		t.gross = t.gross.Add(gross)
+		t.discount = t.discount.Add(discount)
+	}
+
+	fixedLines := make([]*arrFixedLine, 0, len(lineItems))
+	for _, li := range lineItems {
+		var liEnd *time.Time
+		if !li.EndDate.IsZero() {
+			liEnd = &li.EndDate
+		}
+		if !lineActiveOnDay(li.StartDate, liEnd, sp.start, loc) {
+			continue
+		}
+		p := pricesByID[li.PriceID]
+		if gross, ok := fixedLineGrossARR(ctx, priceSvc, li, p); ok {
+			fixedLines = append(fixedLines, newARRFixedLine(li, p, gross))
+			continue
+		}
+		if gross, ok := legacyLineItemCommitmentGrossARR(ctx, priceSvc, li, p, metersByID[li.MeterID], pricesByID); ok {
+			addTotal(p.ProductID, gross, decimal.Zero)
+		}
+	}
+
+	applyRecurringCoupons(fixedLines, coupons, sub, sp.start, loc)
+	for _, fl := range fixedLines {
+		addTotal(fl.productID, fl.gross, fl.discount)
+	}
+
+	for _, c := range commitments {
+		if !lineActiveOnDay(c.StartDate, c.EffectiveEnd(), sp.start, loc) {
+			continue
+		}
+		if gross, ok := commitmentGrossARR(ctx, priceSvc, sub, c, lineItems, pricesByID, metersByID); ok {
+			addTotal(lo.FromPtr(c.ProductID), gross, decimal.Zero)
+		}
+	}
+
+	if hasLegacySub {
+		addTotal("", legacySubGross, decimal.Zero)
+	}
+	return totalsByProduct
+}
+
+func newARRFixedLine(li *subscription.SubscriptionLineItem, p *price.Price, gross decimal.Decimal) *arrFixedLine {
+	period := li.BillingPeriod
+	if period == "" {
+		period = p.BillingPeriod
+	}
+	count := li.BillingPeriodCount
+	if count <= 0 {
+		count = p.BillingPeriodCount
+	}
+	return &arrFixedLine{
+		lineID:        li.ID,
+		productID:     p.ProductID,
+		billingPeriod: period,
+		billingCount:  count,
+		gross:         gross,
+	}
+}
+
 func collectARRCutDays(
+	sub *subscription.Subscription,
 	lineItems []*subscription.SubscriptionLineItem,
 	commitments []*commitment.Commitment,
 	coupons []*coupon_association.CouponAssociation,
 	loc *time.Location,
 ) []time.Time {
 	var cuts []time.Time
-	add := func(t time.Time) {
+	addDay := func(t time.Time) {
 		if !t.IsZero() {
 			cuts = append(cuts, utils.LocalDay(t, loc))
 		}
 	}
-	addPtr := func(t *time.Time) {
+	addOptionalDay := func(t *time.Time) {
 		if t != nil && !t.IsZero() {
 			cuts = append(cuts, utils.LocalDay(*t, loc))
 		}
 	}
 
 	for _, li := range lineItems {
-		add(li.StartDate)
-		add(li.EndDate)
+		addDay(li.StartDate)
+		addDay(li.EndDate)
 	}
 	for _, c := range commitments {
 		if c == nil || !c.Binding {
 			continue
 		}
-		add(c.StartDate)
-		addPtr(c.EffectiveEnd())
+		addDay(c.StartDate)
+		addOptionalDay(c.EffectiveEnd())
 	}
 	for _, ca := range coupons {
 		if ca == nil || ca.Coupon == nil {
@@ -360,8 +394,10 @@ func collectARRCutDays(
 		if ca.Coupon.Cadence != types.CouponCadenceRepeated && ca.Coupon.Cadence != types.CouponCadenceForever {
 			continue
 		}
-		add(ca.StartDate)
-		addPtr(ca.EndDate)
+		addDay(ca.StartDate)
+		if endDay := effectiveCouponEndDay(ca, sub, loc); endDay != nil {
+			cuts = append(cuts, *endDay)
+		}
 	}
 	return cuts
 }

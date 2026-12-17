@@ -17,6 +17,11 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const (
+	minutesPerARRDay = 24 * 60
+	daysPerARRYear   = 365
+)
+
 // fixedLineGrossARR returns the annualized gross ARR for a recurring fixed line item.
 // e.g. $50/month × 10 seats → 6,000; usage, one-time, cost-sheet, and zero-cost lines return false.
 func fixedLineGrossARR(
@@ -83,13 +88,7 @@ func commitmentGrossARR(
 
 	perUnit := c.Value
 	if c.Type == types.COMMITMENT_TYPE_QUANTITY {
-		var ratePrice *price.Price
-		if c.CommittedPriceID != nil {
-			ratePrice = pricesByID[*c.CommittedPriceID]
-		}
-		if ratePrice == nil && c.ScopeEntityType == types.CommitmentScopePrice {
-			ratePrice = pricesByID[c.ScopeEntityID]
-		}
+		ratePrice := resolveCommitmentRatePrice(c, pricesByID)
 		if ratePrice == nil {
 			return decimal.Zero, false
 		}
@@ -101,16 +100,8 @@ func commitmentGrossARR(
 
 	var gross decimal.Decimal
 	if c.Measurement == types.CommitmentMeasurementWindow {
-		var bucket types.WindowSize
-		for _, li := range lines {
-			if !commitmentCoversLine(c, li, pricesByID[li.PriceID]) {
-				continue
-			}
-			if bs := price.ResolveBucketSize(pricesByID[li.PriceID], metersByID[li.MeterID]); bs != "" {
-				bucket = bs
-				break
-			}
-		}
+		cc := &commitmentContext{Sub: sub, Lines: lines, Prices: pricesByID, Meters: metersByID}
+		bucket := bucketFor(c, cc)
 		if bucket == "" && c.CommittedPriceID != nil {
 			bucket = price.ResolveBucketSize(pricesByID[*c.CommittedPriceID], nil)
 		}
@@ -123,6 +114,18 @@ func commitmentGrossARR(
 		return decimal.Zero, false
 	}
 	return gross, true
+}
+
+func resolveCommitmentRatePrice(c *commitment.Commitment, pricesByID map[string]*price.Price) *price.Price {
+	if c.CommittedPriceID != nil {
+		if p := pricesByID[*c.CommittedPriceID]; p != nil {
+			return p
+		}
+	}
+	if c.ScopeEntityType == types.CommitmentScopePrice {
+		return pricesByID[c.ScopeEntityID]
+	}
+	return nil
 }
 
 // legacySubCommitmentGrossARR returns annualized ARR for a legacy subscription-level commitment.
@@ -164,42 +167,14 @@ func legacyLineItemCommitmentGrossARR(
 	}
 
 	if li.HasCommitmentTimeBuckets() {
-		bucketSize := price.ResolveBucketSize(p, m)
-		if bucketSize == "" {
-			return decimal.Zero, false
-		}
-		total := decimal.Zero
-		for _, b := range li.CommitmentTimeBuckets {
-			if !b.TrueUpEnabled || !b.HasCommitment() {
-				continue
-			}
-			perWindow := b.CommitmentValue
-			if b.CommitmentType == types.COMMITMENT_TYPE_QUANTITY {
-				bp := pricesByID[b.PriceID]
-				if bp == nil {
-					bp = p
-				}
-				perWindow = priceSvc.CalculateCost(ctx, bp, b.CommitmentValue)
-			}
-			win := types.ActiveWindows{{Start: b.Start, End: b.End}}
-			total = total.Add(perWindow.Mul(bucketSize.WindowsPerYear(win)))
-		}
-		if !total.IsPositive() {
-			return decimal.Zero, false
-		}
-		return total, true
+		return legacyBucketCommitmentGrossARR(ctx, priceSvc, li, p, m, pricesByID)
 	}
 
 	if !li.CommitmentTrueUpEnabled || !li.HasCommitment() {
 		return decimal.Zero, false
 	}
 
-	var perUnit decimal.Decimal
-	if li.CommitmentType == types.COMMITMENT_TYPE_QUANTITY || (li.CommitmentAmount == nil && li.CommitmentQuantity != nil) {
-		perUnit = priceSvc.CalculateCost(ctx, p, lo.FromPtr(li.CommitmentQuantity))
-	} else {
-		perUnit = lo.FromPtr(li.CommitmentAmount)
-	}
+	perUnit := legacyLineItemPerUnitCommitment(ctx, priceSvc, li, p)
 	if !perUnit.IsPositive() {
 		return decimal.Zero, false
 	}
@@ -208,15 +183,7 @@ func legacyLineItemCommitmentGrossARR(
 	if li.CommitmentWindowed {
 		gross = perUnit.Mul(price.ResolveBucketSize(p, m).WindowsPerYear(nil))
 	} else {
-		period := li.BillingPeriod
-		count := li.BillingPeriodCount
-		if li.CommitmentDuration != nil && *li.CommitmentDuration != "" {
-			period = *li.CommitmentDuration
-			count = 1
-		} else if period == "" {
-			period = p.BillingPeriod
-			count = p.BillingPeriodCount
-		}
+		period, count := legacyLineItemCommitmentCadence(li, p)
 		gross = types.Annualize(perUnit, period, count)
 	}
 
@@ -224,6 +191,82 @@ func legacyLineItemCommitmentGrossARR(
 		return decimal.Zero, false
 	}
 	return gross, true
+}
+
+// legacyBucketCommitmentGrossARR sums true-up-enabled time-of-day buckets and adds the line's
+// default true-up commitment for any minutes not covered by a configured bucket.
+func legacyBucketCommitmentGrossARR(
+	ctx context.Context,
+	priceSvc PriceService,
+	li *subscription.SubscriptionLineItem,
+	p *price.Price,
+	m *meter.Meter,
+	pricesByID map[string]*price.Price,
+) (decimal.Decimal, bool) {
+	bucketSize := price.ResolveBucketSize(p, m)
+	if bucketSize == "" {
+		return decimal.Zero, false
+	}
+
+	total := decimal.Zero
+	coveredWindows := make(types.ActiveWindows, 0, len(li.CommitmentTimeBuckets))
+	for _, b := range li.CommitmentTimeBuckets {
+		win := types.ActiveWindow{Start: b.Start, End: b.End}
+		coveredWindows = append(coveredWindows, win)
+		if !b.TrueUpEnabled || !b.HasCommitment() {
+			continue
+		}
+		perWindow := b.CommitmentValue
+		if b.CommitmentType == types.COMMITMENT_TYPE_QUANTITY {
+			bp := pricesByID[b.PriceID]
+			if bp == nil {
+				bp = p
+			}
+			perWindow = priceSvc.CalculateCost(ctx, bp, b.CommitmentValue)
+		}
+		total = total.Add(perWindow.Mul(bucketSize.WindowsPerYear(types.ActiveWindows{win})))
+	}
+
+	if li.CommitmentTrueUpEnabled && li.HasCommitment() {
+		uncoveredMinutes := minutesPerARRDay - coveredWindows.CoveredMinutes()
+		bucketMinutes := bucketSize.ToMinutes()
+		if uncoveredMinutes > 0 && bucketMinutes > 0 {
+			perWindow := legacyLineItemPerUnitCommitment(ctx, priceSvc, li, p)
+			if perWindow.IsPositive() {
+				uncoveredWindowsPerYear := decimal.NewFromInt(int64(uncoveredMinutes)).
+					Mul(decimal.NewFromInt(daysPerARRYear)).
+					Div(decimal.NewFromInt(int64(bucketMinutes)))
+				total = total.Add(perWindow.Mul(uncoveredWindowsPerYear))
+			}
+		}
+	}
+
+	if !total.IsPositive() {
+		return decimal.Zero, false
+	}
+	return total, true
+}
+
+func legacyLineItemPerUnitCommitment(
+	ctx context.Context,
+	priceSvc PriceService,
+	li *subscription.SubscriptionLineItem,
+	p *price.Price,
+) decimal.Decimal {
+	if li.CommitmentType == types.COMMITMENT_TYPE_QUANTITY || (li.CommitmentAmount == nil && li.CommitmentQuantity != nil) {
+		return priceSvc.CalculateCost(ctx, p, lo.FromPtr(li.CommitmentQuantity))
+	}
+	return lo.FromPtr(li.CommitmentAmount)
+}
+
+func legacyLineItemCommitmentCadence(li *subscription.SubscriptionLineItem, p *price.Price) (types.BillingPeriod, int) {
+	if li.CommitmentDuration != nil && *li.CommitmentDuration != "" {
+		return *li.CommitmentDuration, 1
+	}
+	if li.BillingPeriod != "" {
+		return li.BillingPeriod, li.BillingPeriodCount
+	}
+	return p.BillingPeriod, p.BillingPeriodCount
 }
 
 // arrFixedLine holds one active fixed line's annualized gross and accumulated recurring discount on a segment.
@@ -236,7 +279,55 @@ type arrFixedLine struct {
 	discount      decimal.Decimal
 }
 
-func isRecurringCouponActive(ca *coupon_association.CouponAssociation, segmentStart time.Time, loc *time.Location) bool {
+// effectiveCouponEndDay returns the exclusive local day on which a recurring coupon stops applying.
+// computeCouponEndDate stores EndDate as (nextPeriodStart - 1s), e.g. Mar 31 23:59:59 for a Jan 1
+// 3-month coupon; adding 1s aligns both 23:59:59 inclusive ends and 00:00:00 exclusive ends to Apr 1.
+func effectiveCouponEndDay(
+	ca *coupon_association.CouponAssociation,
+	sub *subscription.Subscription,
+	loc *time.Location,
+) *time.Time {
+	if ca == nil {
+		return nil
+	}
+	if ca.EndDate != nil && !ca.EndDate.IsZero() {
+		d := utils.LocalDay(ca.EndDate.Add(time.Second), loc)
+		return &d
+	}
+	if ca.Coupon == nil || ca.Coupon.Cadence != types.CouponCadenceRepeated ||
+		ca.Coupon.DurationInPeriods == nil || *ca.Coupon.DurationInPeriods <= 0 || sub == nil {
+		return nil
+	}
+
+	start := ca.StartDate
+	if start.IsZero() {
+		start = sub.StartDate
+	}
+	if start.IsZero() {
+		return nil
+	}
+	anchor := sub.BillingAnchor
+	if anchor.IsZero() {
+		anchor = start
+	}
+	periodCount := sub.BillingPeriodCount
+	if periodCount <= 0 {
+		periodCount = 1
+	}
+	end, err := computeCouponEndDate(start, anchor, sub.BillingPeriod, periodCount, *ca.Coupon.DurationInPeriods, sub.Timezone)
+	if err != nil {
+		return nil
+	}
+	d := utils.LocalDay(end.Add(time.Second), loc)
+	return &d
+}
+
+func isRecurringCouponActive(
+	ca *coupon_association.CouponAssociation,
+	sub *subscription.Subscription,
+	segmentStart time.Time,
+	loc *time.Location,
+) bool {
 	if ca == nil || ca.Coupon == nil {
 		return false
 	}
@@ -249,7 +340,7 @@ func isRecurringCouponActive(ca *coupon_association.CouponAssociation, segmentSt
 	if !ca.StartDate.IsZero() && utils.LocalDay(ca.StartDate, loc).After(segmentStart) {
 		return false
 	}
-	if ca.EndDate != nil && !ca.EndDate.IsZero() && !utils.LocalDay(*ca.EndDate, loc).After(segmentStart) {
+	if endDay := effectiveCouponEndDay(ca, sub, loc); endDay != nil && !endDay.After(segmentStart) {
 		return false
 	}
 	return true
@@ -288,19 +379,17 @@ func applyAnnualizedCoupon(c *coupon.Coupon, base decimal.Decimal, period types.
 func applyRecurringCoupons(
 	lines []*arrFixedLine,
 	coupons []*coupon_association.CouponAssociation,
+	sub *subscription.Subscription,
 	segmentStart time.Time,
 	loc *time.Location,
-	subPeriod types.BillingPeriod,
-	subCount int,
-	currency string,
 ) {
-	if len(lines) == 0 || len(coupons) == 0 {
+	if len(lines) == 0 || len(coupons) == 0 || sub == nil {
 		return
 	}
 
 	active := make([]*coupon_association.CouponAssociation, 0, len(coupons))
 	for _, ca := range coupons {
-		if isRecurringCouponActive(ca, segmentStart, loc) {
+		if isRecurringCouponActive(ca, sub, segmentStart, loc) {
 			active = append(active, ca)
 		}
 	}
@@ -321,12 +410,20 @@ func applyRecurringCoupons(
 		return 0
 	})
 
+	applyLineCoupons(lines, active, sub.Currency)
+	for _, ca := range active {
+		if !ca.IsSubscriptionLineItemLevel() {
+			distributeSubCoupon(lines, ca.Coupon, sub.BillingPeriod, sub.BillingPeriodCount, sub.Currency)
+		}
+	}
+}
+
+func applyLineCoupons(lines []*arrFixedLine, active []*coupon_association.CouponAssociation, currency string) {
 	linesByID := make(map[string]*arrFixedLine, len(lines))
 	for _, l := range lines {
 		linesByID[l.lineID] = l
 	}
 
-	// Pass 1: line-level coupons compound directly on their line.
 	for _, ca := range active {
 		if !ca.IsSubscriptionLineItemLevel() {
 			continue
@@ -342,60 +439,80 @@ func applyRecurringCoupons(
 		disc := applyAnnualizedCoupon(ca.Coupon, rem, l.billingPeriod, l.billingCount, currency)
 		l.discount = l.discount.Add(disc)
 	}
+}
 
-	// Pass 2: subscription-level coupons spread proportionally over active fixed lines.
-	for _, ca := range active {
-		if ca.IsSubscriptionLineItemLevel() {
-			continue
+func distributeSubCoupon(
+	lines []*arrFixedLine,
+	c *coupon.Coupon,
+	subPeriod types.BillingPeriod,
+	subCount int,
+	currency string,
+) {
+	eligible := make([]*arrFixedLine, 0, len(lines))
+	totalRemaining := decimal.Zero
+	for _, l := range lines {
+		rem := l.gross.Sub(l.discount)
+		if rem.IsPositive() {
+			eligible = append(eligible, l)
+			totalRemaining = totalRemaining.Add(rem)
 		}
-		eligible := make([]*arrFixedLine, 0, len(lines))
-		totalRemaining := decimal.Zero
-		for _, l := range lines {
-			rem := l.gross.Sub(l.discount)
-			if rem.IsPositive() {
-				eligible = append(eligible, l)
-				totalRemaining = totalRemaining.Add(rem)
-			}
+	}
+	if len(eligible) == 0 || !totalRemaining.IsPositive() {
+		return
+	}
+
+	subDiscount := applyAnnualizedCoupon(c, totalRemaining, subPeriod, subCount, currency)
+	if !subDiscount.IsPositive() {
+		return
+	}
+
+	slices.SortFunc(eligible, func(a, b *arrFixedLine) int {
+		if cmp := b.gross.Sub(b.discount).Cmp(a.gross.Sub(a.discount)); cmp != 0 {
+			return cmp
 		}
-		if len(eligible) == 0 || !totalRemaining.IsPositive() {
+		if a.lineID < b.lineID {
+			return -1
+		}
+		if a.lineID > b.lineID {
+			return 1
+		}
+		return 0
+	})
+
+	remainingDiscount := subDiscount
+	for i, l := range eligible {
+		if !remainingDiscount.IsPositive() {
 			break
 		}
+		rem := l.gross.Sub(l.discount)
+		share := remainingDiscount
+		if i < len(eligible)-1 {
+			share = types.RoundToCurrencyPrecision(rem.Div(totalRemaining).Mul(subDiscount), currency)
+			if share.GreaterThan(remainingDiscount) {
+				share = remainingDiscount
+			}
+		}
+		if share.GreaterThan(rem) {
+			share = rem
+		}
+		l.discount = l.discount.Add(share)
+		remainingDiscount = remainingDiscount.Sub(share)
+	}
 
-		subDiscount := applyAnnualizedCoupon(ca.Coupon, totalRemaining, subPeriod, subCount, currency)
-		if !subDiscount.IsPositive() {
+	// If the last line hit its remaining capacity, place any unallocated budget on earlier lines with capacity.
+	for _, l := range eligible {
+		if !remainingDiscount.IsPositive() {
+			break
+		}
+		rem := l.gross.Sub(l.discount)
+		if !rem.IsPositive() {
 			continue
 		}
-
-		slices.SortFunc(eligible, func(a, b *arrFixedLine) int {
-			if cmp := b.gross.Sub(b.discount).Cmp(a.gross.Sub(a.discount)); cmp != 0 {
-				return cmp
-			}
-			if a.lineID < b.lineID {
-				return -1
-			}
-			if a.lineID > b.lineID {
-				return 1
-			}
-			return 0
-		})
-
-		remainingDiscount := subDiscount
-		for i, l := range eligible {
-			rem := l.gross.Sub(l.discount)
-			var share decimal.Decimal
-			if i == len(eligible)-1 {
-				share = remainingDiscount
-			} else {
-				share = types.RoundToCurrencyPrecision(rem.Div(totalRemaining).Mul(subDiscount), currency)
-			}
-			if share.GreaterThan(rem) {
-				share = rem
-			}
-			if share.IsNegative() {
-				share = decimal.Zero
-			}
-			l.discount = l.discount.Add(share)
-			remainingDiscount = remainingDiscount.Sub(share)
+		extra := remainingDiscount
+		if extra.GreaterThan(rem) {
+			extra = rem
 		}
+		l.discount = l.discount.Add(extra)
+		remainingDiscount = remainingDiscount.Sub(extra)
 	}
 }
