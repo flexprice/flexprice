@@ -2093,6 +2093,56 @@ func (s *SubscriptionServiceSuite) TestCreateSubscriptionChecksInheritanceChildU
 	s.Empty(locks.heldKeys, "locks are released when the transaction ends")
 }
 
+// TestCreateSubscriptionLocksGroupedInvoicingRowsBeforeHierarchy verifies that a parent created over
+// existing subscriptions row-locks them before any hierarchy lock, the order plan changes and
+// inheritance take, so the paths serialise instead of deadlocking.
+func (s *SubscriptionServiceSuite) TestCreateSubscriptionLocksGroupedInvoicingRowsBeforeHierarchy() {
+	ctx := s.GetContext()
+
+	member := &customer.Customer{
+		ID:         types.GenerateUUIDWithPrefix(types.UUID_PREFIX_CUSTOMER),
+		ExternalID: "ext_grouped_member_locked",
+		Name:       "Grouped Member Locked",
+		Email:      "grouped-member-locked@example.com",
+		BaseModel:  types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().CustomerRepo.Create(ctx, member))
+
+	baseReq := dto.CreateSubscriptionRequest{
+		PlanID:             s.testData.plan.ID,
+		StartDate:          &s.testData.now,
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+	}
+	memberReq := baseReq
+	memberReq.CustomerID = member.ID
+	memberSub, err := s.service.CreateSubscription(ctx, memberReq)
+	s.Require().NoError(err)
+
+	locks := newHierarchyLockRecorder(s.GetDB())
+	params := s.service.(*subscriptionService).ServiceParams
+	params.DB = locks
+	params.SubRepo = &customerSubscriptionReadRecorder{
+		Repository: s.GetStores().SubscriptionRepo,
+		locks:      locks,
+		customerID: member.ID,
+	}
+	svc := NewSubscriptionService(params)
+
+	parentReq := baseReq
+	parentReq.CustomerID = s.testData.customer.ID
+	parentReq.Inheritance = &dto.SubscriptionInheritanceConfig{
+		SubscriptionsIDsForGroupedInvoicing: []string{memberSub.ID},
+	}
+	_, err = svc.CreateSubscription(ctx, parentReq)
+	s.Require().NoError(err)
+
+	s.Require().NotEmpty(locks.lockOrder)
+	s.Equal("subscription_row:"+memberSub.ID, locks.lockOrder[0])
+}
+
 func (s *SubscriptionServiceSuite) TestCreateSubscription_AutoInvoiceThresholdRejectedWithInheritanceChildren() {
 	ctx := s.GetContext()
 
