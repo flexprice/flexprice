@@ -251,8 +251,6 @@ func (s *BaseServiceTestSuite) setupStores() {
 	invoiceStore.SetLineItemStore(invLineItemStore)
 	subStore.SetInvoiceStore(invoiceStore)
 	customerStore := NewInMemoryCustomerStore()
-	customerStore.CheckpointSubscriptions = subStore
-	customerStore.Checkpoints = NewInMemoryMeterUsageCheckpointStore()
 	subStore.SetCustomerStore(customerStore)
 	settingsStore := NewInMemorySettingsStore()
 	subStore.SetSettingsStore(settingsStore)
@@ -313,7 +311,7 @@ func (s *BaseServiceTestSuite) setupStores() {
 		AlertRepo:                    NewInMemoryAlertSettingsStore(),
 		GroupRepo:                    NewInMemoryGroupStore(),
 		MeterUsageRepo:               NewInMemoryMeterUsageStore(),
-		MeterUsageCheckpointRepo:     customerStore.Checkpoints,
+		MeterUsageCheckpointRepo:     NewInMemoryMeterUsageCheckpointStore(),
 		PlanPriceSyncRepo:            planPriceSyncStore,
 		AddonPriceSyncRepo:           addonPriceSyncStore,
 		CheckoutSessionRepo:          NewInMemoryCheckoutSessionStore(),

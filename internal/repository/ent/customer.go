@@ -14,10 +14,8 @@ import (
 
 	"github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/ent/customer"
-	wm "github.com/flexprice/flexprice/ent/meterusagecheckpointwatermark"
 	"github.com/flexprice/flexprice/ent/predicate"
 	"github.com/flexprice/flexprice/ent/schema"
-	"github.com/flexprice/flexprice/ent/subscription"
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/cache"
 	domainCustomer "github.com/flexprice/flexprice/internal/domain/customer"
@@ -342,41 +340,6 @@ func (r *customerRepository) keysetQuery(ctx context.Context, filter *types.Cust
 		query = query.Where(customer.IDGT(afterID))
 	}
 	return query.Order(ent.Asc(customer.FieldID)).Limit(limit), nil
-}
-
-func (r *customerRepository) ListUncheckpointedCustomerExternalIDs(ctx context.Context, limit int) ([]string, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
-	span := StartRepositorySpan(ctx, "customer", "list_uncheckpointed_customer_external_ids", map[string]interface{}{"limit": limit})
-	defer FinishSpan(span)
-
-	tenantID, envID := types.GetTenantID(ctx), types.GetEnvironmentID(ctx)
-	published := string(types.StatusPublished)
-	ids, err := r.client.Reader(ctx).Customer.Query().
-		Where(customer.TenantID(tenantID), customer.EnvironmentID(envID),
-			customer.Status(published), customer.UsageRollupEligible(true),
-			func(c *entsql.Selector) {
-				// EXISTS keeps each customer unique even with multiple qualifying subscriptions.
-				sub := entsql.Select().From(entsql.Table(subscription.Table))
-				subscription.And(subscription.TenantID(tenantID), subscription.EnvironmentID(envID),
-					subscription.Status(published),
-					subscription.SubscriptionStatusIn(types.SubscriptionStatusActive, types.SubscriptionStatusTrialing))(sub)
-				sub.Where(entsql.ColumnsEQ(sub.C(subscription.FieldCustomerID), c.C(customer.FieldID)))
-
-				mark := entsql.Select().From(entsql.Table(wm.Table))
-				wm.And(wm.TenantID(tenantID), wm.EnvironmentID(envID), wm.Status(published))(mark)
-				mark.Where(entsql.ColumnsEQ(mark.C(wm.FieldCustomerID), c.C(customer.FieldID)))
-				c.Where(entsql.Exists(sub)).Where(entsql.NotExists(mark))
-			}).
-		Order(ent.Desc(customer.FieldID)).Limit(limit).
-		Select(customer.FieldExternalID).Strings(ctx)
-	if err != nil {
-		SetSpanError(span, err)
-		return nil, ierr.WithError(err).WithHint("Failed to list uncheckpointed customers").Mark(ierr.ErrDatabase)
-	}
-	SetSpanSuccess(span)
-	return ids, nil
 }
 
 func (r *customerRepository) ListByFilterPage(ctx context.Context, filter *types.CustomerFilter, afterID string, limit int) ([]*domainCustomer.Customer, error) {

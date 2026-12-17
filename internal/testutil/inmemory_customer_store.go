@@ -15,9 +15,7 @@ import (
 // InMemoryCustomerStore implements customer.Repository
 type InMemoryCustomerStore struct {
 	*InMemoryStore[*customer.Customer]
-	CheckpointSubscriptions *InMemorySubscriptionStore
-	Checkpoints             *InMemoryMeterUsageCheckpointStore
-	realtimeEligible        sync.Map // customer ID -> bool
+	realtimeEligible sync.Map // customer ID -> bool
 }
 
 // NewInMemoryCustomerStore creates a new in-memory customer store
@@ -132,50 +130,6 @@ func (s *InMemoryCustomerStore) List(ctx context.Context, filter *types.Customer
 	return lo.Map(items, func(c *customer.Customer, _ int) *customer.Customer {
 		return copyCustomer(c)
 	}), nil
-}
-
-func (s *InMemoryCustomerStore) ListUncheckpointedCustomerExternalIDs(ctx context.Context, limit int) ([]string, error) {
-	if limit <= 0 || s.CheckpointSubscriptions == nil {
-		return nil, nil
-	}
-	filter := types.NewNoLimitCustomerFilter()
-	filter.UsageRollupEligible = lo.ToPtr(true)
-	customers, err := s.ListAll(ctx, filter)
-	if err != nil || len(customers) == 0 {
-		return nil, err
-	}
-	ids := lo.Map(customers, func(c *customer.Customer, _ int) string { return c.ID })
-	subs, err := s.CheckpointSubscriptions.List(ctx, &types.SubscriptionFilter{
-		QueryFilter: types.NewNoLimitQueryFilter(), CustomerIDs: ids,
-		SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
-	})
-	if err != nil {
-		return nil, err
-	}
-	eligible := make(map[string]bool)
-	for _, sub := range subs {
-		eligible[sub.CustomerID] = true
-	}
-	if s.Checkpoints != nil {
-		marks, err := s.Checkpoints.ListMeterUsageCheckpointWatermarks(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, mark := range marks {
-			delete(eligible, mark.CustomerID)
-		}
-	}
-	sort.Slice(customers, func(i, j int) bool { return customers[i].ID > customers[j].ID })
-	var result []string
-	for _, c := range customers {
-		if eligible[c.ID] {
-			result = append(result, c.ExternalID)
-			if len(result) == limit {
-				break
-			}
-		}
-	}
-	return result, nil
 }
 
 func (s *InMemoryCustomerStore) ListByFilterPage(ctx context.Context, filter *types.CustomerFilter, afterID string, limit int) ([]*customer.Customer, error) {

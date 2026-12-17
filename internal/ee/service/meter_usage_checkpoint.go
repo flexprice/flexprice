@@ -179,9 +179,8 @@ type UsageCheckpointService interface {
 	// ActiveEnvironments returns every environment of the tenants with usage rollup on.
 	ActiveEnvironments(ctx context.Context) ([]UsageCheckpointEnvironment, error)
 
-	// UpdateCustomerCheckpoints brings the daily totals of the customers active in the hour before
-	// cutoff, and of up to the configured cap of eligible customers never checkpointed, in the tenant and
-	// environment in ctx, up to cutoff.
+	// UpdateCustomerCheckpoints advances daily totals for customers with usage
+	// in the hour before cutoff, scoped to the tenant and environment in ctx.
 	UpdateCustomerCheckpoints(ctx context.Context, cutoff time.Time) (*UsageCheckpointResult, error)
 }
 
@@ -270,32 +269,10 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	// An eligible customer with no usage since usage rollup started is never active, so it would never get a
-	// watermark and every read of it would go to ClickHouse from its period start.
-	uncheckpointed, err := s.CustomerRepo.ListUncheckpointedCustomerExternalIDs(ctx, s.backfillLimit())
-	if err != nil {
-		return nil, err
-	}
-
+	// Customers without a watermark catch up from their period start on their first active hour.
 	activeIDs := lo.Uniq(activity.ExternalCustomerIDs)
-	seen := make(map[string]bool, len(activeIDs))
-	for _, id := range activeIDs {
-		seen[id] = true
-	}
-	idleIDs := make([]string, 0, len(uncheckpointed))
-	for _, id := range uncheckpointed {
-		if !seen[id] {
-			seen[id] = true
-			idleIDs = append(idleIDs, id)
-		}
-	}
-
-	// Keep active (1-hour) batches separate from uncheckpointed (multi-day first-checkpoint) batches
-	// so a multi-day first scan never widens an active batch or mixes distant signup dates.
-	batches := append(lo.Chunk(activeIDs, checkpointBatchSize), lo.Chunk(idleIDs, checkpointBatchSize)...)
-
-	totalCustomers := len(activeIDs) + len(idleIDs)
-	result := &UsageCheckpointResult{Customers: totalCustomers, Outcomes: make(map[string]int)}
+	batches := lo.Chunk(activeIDs, checkpointBatchSize)
+	result := &UsageCheckpointResult{Customers: len(activeIDs), Outcomes: make(map[string]int)}
 	if len(batches) == 0 {
 		return result, nil
 	}
@@ -316,13 +293,6 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 		}
 	}
 	return result, nil
-}
-
-func (s *usageCheckpointService) backfillLimit() int {
-	if s.Config == nil {
-		return config.DefaultUsageRollupBackfillLimit
-	}
-	return s.Config.UsageRollup.GetCheckpointBackfillLimit()
 }
 
 func (s *usageCheckpointService) batchDelay() time.Duration {

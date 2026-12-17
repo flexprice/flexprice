@@ -1,6 +1,6 @@
 # internal/repository/ent
 
-Postgres repositories. Each file implements the interface in `internal/domain/<entity>/repository.go` and is the only place that queries that entity's table. Read the root `AGENTS.md` first; this file holds what every method here must do. `wallet.go` and `customer.go` are the reference implementations.
+Postgres repositories. Each file implements the interface in `internal/domain/<entity>/repository.go` and owns writes to that entity's table. Read the root `AGENTS.md` first; this file holds what every method here must do. `wallet.go` and `customer.go` are the reference implementations.
 
 ## Shape of a repository
 
@@ -16,6 +16,13 @@ func NewWalletRepository(client postgres.IClient, log *logger.Logger, redisCache
 ```
 
 The constructor returns the domain interface and is provided in `cmd/server/main.go`. A new method goes on the domain interface, here, and in `internal/testutil/inmemory_<entity>_store.go`, in the same PR; the service tests run on the in-memory store.
+
+## Repository ownership
+
+- Route writes through the repository that owns the entity. Services coordinate changes across repositories and define transaction boundaries.
+- For reads within the same database, use joins, EXISTS or NOT EXISTS when they avoid unnecessary round trips or let the database filter and limit results. Prefer existing methods when they are equally efficient.
+- Scope every participating table to the tenant and environment and apply its visibility and status rules. Keep business decisions in the service. Test isolation and eligibility for cross-table queries.
+- Consider a dedicated query repository for complex projections spanning several domains.
 
 ## Every method
 
@@ -62,6 +69,5 @@ Only some entities are cached (41 of 87 repositories today). Do not add a cache 
 ## Do not
 
 - Apply business rules here. A repository filters, reads, writes and maps errors; whether a wallet may be frozen is the service's decision.
-- Reach into another entity's table. Call that entity's repository.
 - Query in a loop. Add a `List` with an id filter or a bulk method.
 - Return `ent` types, `fmt.Errorf`, or an error without `Mark`.
