@@ -91,7 +91,11 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 			WithHint("Tenant and environment context are required to start ARR replay").
 			Mark(ierr.ErrValidation)
 	}
-	if s.WorkflowExecutionRepo == nil {
+	enabled, err := NewSettingsService(s.ServiceParams).IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	if err != nil {
+		return "", false, err
+	}
+	if !enabled || s.WorkflowExecutionRepo == nil {
 		return "", false, nil
 	}
 
