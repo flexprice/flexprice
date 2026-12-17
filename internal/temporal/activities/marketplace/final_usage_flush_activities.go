@@ -164,8 +164,11 @@ func (a *FlushActivities) MarketplaceSubscriptionFinalUsageFlushActivity(
 				switch {
 				case ierr.IsNotFound(err):
 					failureReason = types.MarketplaceFailureReasonConnectionUnavailable
-				case ierr.IsValidation(err) || ierr.IsHTTPClient(err):
+				case ierr.IsValidation(err):
 					failureReason = types.MarketplaceFailureReasonAuthFailed
+					failureMessage = err.Error()
+				case ierr.IsHTTPClient(err):
+					failureReason = types.MarketplaceFailureReasonProviderError
 					failureMessage = err.Error()
 				}
 			}

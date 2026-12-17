@@ -204,8 +204,8 @@ func (r *MarketplaceReporter) reportRecordToMarketplaces(
 }
 
 // prepareMarketplaceConnection authenticates one connection and loads its provider's entity mappings.
-// Sentinel errors separate tenant failures from internal ones: ErrNotFound for missing config,
-// ErrValidation/ErrHTTPClient for marketplace auth rejections, and all other errors for internal failures.
+// Sentinel errors separate failure kinds: ErrNotFound for missing config, ErrValidation for
+// marketplace auth rejections, ErrHTTPClient for transient transport/5xx failures, and others internal.
 func (r *MarketplaceReporter) prepareMarketplaceConnection(ctx context.Context, conn *connection.Connection) (*marketplaceConnection, error) {
 	switch conn.ProviderType {
 	case types.SecretProviderAWSMarketplace:

@@ -429,7 +429,8 @@ func TestReportRecord_MultiMarketplaceOutcomes(t *testing.T) {
 }
 
 func TestPrepareConnectionPublishesAuthFailed(t *testing.T) {
-	entraExpired := ierr.NewError(`status 401: {"error":"invalid_client","error_description":"AADSTS7000222: The provided client secret keys are expired."}`).Mark(ierr.ErrHTTPClient)
+	entraExpired := ierr.NewError(`status 401: {"error":"invalid_client","error_description":"AADSTS7000222: The provided client secret keys are expired."}`).Mark(ierr.ErrValidation)
+	transportTimeout := ierr.NewError("context deadline exceeded").Mark(ierr.ErrHTTPClient)
 	platformMissing := ierr.NewError("aws marketplace credentials are not configured").Mark(ierr.ErrSystem)
 
 	tests := []struct {
@@ -461,6 +462,16 @@ func TestPrepareConnectionPublishesAuthFailed(t *testing.T) {
 			gcp:          &fakeGCPClient{wifErr: ierr.NewError("oauth2: invalid_grant").Mark(ierr.ErrValidation)},
 			wantPublish:  true,
 			wantContains: "invalid_grant",
+		},
+		{
+			name:     "transient transport timeout during auth does not publish auth_failed",
+			provider: types.SecretProviderAWSMarketplace,
+			aws:      &fakeAWSClient{assumeRoleErr: transportTimeout},
+		},
+		{
+			name:     "transient entra 5xx or timeout does not publish auth_failed",
+			provider: types.SecretProviderAzureMarketplace,
+			azure:    &fakeAzureClient{tokenErr: transportTimeout},
 		},
 		{
 			name:     "flexprice's own missing aws credentials are not sent to the tenant",
@@ -709,6 +720,16 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			wantErrContains:    "AccessDenied",
 		},
 		{
+			name:               "STS transport timeout classifies flush failure as provider_error, not auth_failed",
+			assumeRoleErr:      ierr.NewError("context deadline exceeded").Mark(ierr.ErrHTTPClient),
+			attempts:           1,
+			wantFailedIDs:      []string{"ur_paid", "ur_zero", "ur_final"},
+			wantFinalRecordID:  "ur_final",
+			wantAgreementCount: 1,
+			wantReason:         types.MarketplaceFailureReasonProviderError,
+			wantErrContains:    "context deadline exceeded",
+		},
+		{
 			name:               "flexprice platform ErrSystem classifies flush failure as flush_failed without leaking message",
 			assumeRoleErr:      ierr.NewError("aws marketplace credentials are not configured").Mark(ierr.ErrSystem),
 			attempts:           1,
@@ -781,8 +802,8 @@ func TestFlushActivity_UnreportedBillableRecordsOnFailure(t *testing.T) {
 			assert.Equal(t, types.SecretProviderAWSMarketplace, got.Agreements[0].Marketplace)
 			assert.Equal(t, "agreement_1", got.Agreements[0].AgreementID)
 			assert.Equal(t, tt.wantNilConnection, got.Agreements[0].ConnectionID == "")
-			if tt.assumeRoleErr == nil || ierr.IsSystem(tt.assumeRoleErr) {
-				assert.Empty(t, f.publisher.Events(), "flush activity must not emit per-record or ErrSystem webhooks")
+			if tt.assumeRoleErr == nil || !ierr.IsValidation(tt.assumeRoleErr) {
+				assert.Empty(t, f.publisher.Events(), "flush activity must not emit per-record, transport, or ErrSystem webhooks")
 			}
 
 			var gotFailedIDs []string

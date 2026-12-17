@@ -875,7 +875,7 @@ func WebhookEventMarketplaceUsageFlushCompleted() {}
 
 // WebhookEventMarketplaceUsageFlushFailed godoc
 // @Summary marketplace.usage_flush.failed
-// @Description Fired once the final usage flush for a cancelled subscription fails after its last retry. failed_usage_records lists every billable usage record still unreported after the last attempt, and error carries the failure reason (plus marketplace error message when reached). Doc-only for parsing.
+// @Description Fired once the final usage flush for a cancelled subscription fails after its last retry. When available from the final attempt, failed_usage_records lists the billable usage records that remained unreported; an omitted list does not mean no usage remains unreported. error carries the failure reason (plus marketplace error message when reached). Doc-only for parsing.
 // @Tags Webhook Events
 // @Accept json
 // @Produce json

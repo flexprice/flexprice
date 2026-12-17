@@ -19867,6 +19867,121 @@ const docTemplate = `{
                 }
             }
         },
+        "/webhook-events/marketplace.connection.auth_failed": {
+            "post": {
+                "description": "Fired when a marketplace connection fails to authenticate during a reporting run, for example an expired Azure client secret or an AWS role that can no longer be assumed. Carries connection_id and error. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.connection.auth_failed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.usage_flush.completed": {
+            "post": {
+                "description": "Fired once a cancelled subscription's final usage has been reported. Delink the mapping or end the marketplace agreement only after this event. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.usage_flush.completed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.usage_flush.failed": {
+            "post": {
+                "description": "Fired once the final usage flush for a cancelled subscription fails after its last retry. When available from the final attempt, failed_usage_records lists the billable usage records that remained unreported; an omitted list does not mean no usage remains unreported. error carries the failure reason (plus marketplace error message when reached). Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.usage_flush.failed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.usage_report.failed": {
+            "post": {
+                "description": "Fired when the reporting cron fails to report a usage record to AWS, GCP or Azure Marketplace. Carries connection_id, subscription_id, agreement_id, usage_record, and error. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.usage_report.failed",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
+        "/webhook-events/marketplace.usage_report.succeeded": {
+            "post": {
+                "description": "Fired when AWS, GCP or Azure Marketplace accepts a usage record from the reporting cron. usage_record.syncs carries the marketplace's reporting id. Not fired when Azure's zero quantity is skipped. Doc-only for parsing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Webhook Events"
+                ],
+                "summary": "marketplace.usage_report.succeeded",
+                "responses": {
+                    "200": {
+                        "description": "Webhook payload",
+                        "schema": {
+                            "$ref": "#/definitions/webhookDto.MarketplaceWebhookPayload"
+                        }
+                    }
+                }
+            }
+        },
         "/webhook-events/payment.attempt.failed": {
             "post": {
                 "description": "Fired when one charge attempt is declined and the payment stays open for retry. Doc-only for parsing.",
@@ -45730,7 +45845,12 @@ const docTemplate = `{
                 "mandate.cancelled",
                 "mandate.setup_attempt_failed",
                 "mandate.setup_expired",
-                "event.rejected"
+                "event.rejected",
+                "marketplace.usage_report.failed",
+                "marketplace.usage_report.succeeded",
+                "marketplace.connection.auth_failed",
+                "marketplace.usage_flush.completed",
+                "marketplace.usage_flush.failed"
             ],
             "x-enum-varnames": [
                 "WebhookEventSubscriptionCreated",
@@ -45812,7 +45932,12 @@ const docTemplate = `{
                 "WebhookEventMandateCancelled",
                 "WebhookEventMandateSetupAttemptFailed",
                 "WebhookEventMandateSetupExpired",
-                "WebhookEventEventRejected"
+                "WebhookEventEventRejected",
+                "WebhookEventMarketplaceUsageReportFailed",
+                "WebhookEventMarketplaceUsageReportSucceeded",
+                "WebhookEventMarketplaceConnectionAuthFailed",
+                "WebhookEventMarketplaceUsageFlushCompleted",
+                "WebhookEventMarketplaceUsageFlushFailed"
             ]
         },
         "types.WindowSize": {
@@ -47645,6 +47770,25 @@ const docTemplate = `{
                 }
             }
         },
+        "types.MarketplaceFailureReason": {
+            "type": "string",
+            "enum": [
+                "auth_failed",
+                "connection_unavailable",
+                "missing_mapping",
+                "invalid_quantity",
+                "provider_error",
+                "flush_failed"
+            ],
+            "x-enum-varnames": [
+                "MarketplaceFailureReasonAuthFailed",
+                "MarketplaceFailureReasonConnectionUnavailable",
+                "MarketplaceFailureReasonMissingMapping",
+                "MarketplaceFailureReasonInvalidQuantity",
+                "MarketplaceFailureReasonProviderError",
+                "MarketplaceFailureReasonFlushFailed"
+            ]
+        },
         "types.MatchClassification": {
             "type": "string",
             "enum": [
@@ -48684,6 +48828,96 @@ const docTemplate = `{
                 },
                 "mandate": {
                     "$ref": "#/definitions/webhookDto.Mandate"
+                }
+            }
+        },
+        "webhookDto.MarketplaceError": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "occurred_at": {
+                    "type": "string"
+                },
+                "reason": {
+                    "$ref": "#/definitions/types.MarketplaceFailureReason"
+                }
+            }
+        },
+        "webhookDto.MarketplaceUsageRecord": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "customer_external_id": {
+                    "type": "string"
+                },
+                "customer_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "period_end": {
+                    "type": "string"
+                },
+                "period_start": {
+                    "type": "string"
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "synced": {
+                    "type": "boolean"
+                },
+                "syncs": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/types.UsageRecordSyncEntry"
+                    }
+                }
+            }
+        },
+        "webhookDto.MarketplaceWebhookPayload": {
+            "type": "object",
+            "properties": {
+                "agreement_id": {
+                    "type": "string"
+                },
+                "cancel_at": {
+                    "type": "string"
+                },
+                "connection_id": {
+                    "type": "string"
+                },
+                "error": {
+                    "$ref": "#/definitions/webhookDto.MarketplaceError"
+                },
+                "event_type": {
+                    "$ref": "#/definitions/types.WebhookEventName"
+                },
+                "failed_usage_records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/webhookDto.MarketplaceUsageRecord"
+                    }
+                },
+                "marketplace": {
+                    "$ref": "#/definitions/types.SecretProvider"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "usage_record": {
+                    "$ref": "#/definitions/webhookDto.MarketplaceUsageRecord"
                 }
             }
         },

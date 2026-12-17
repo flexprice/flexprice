@@ -134,11 +134,17 @@ func (c *client) GetToken(ctx context.Context, tenantID, clientID, clientSecret 
 		// transport failure names the token URL, which embeds the tenant id.
 		reason := sendFailureReason(err, clientSecret, clientID, tenantID)
 		c.logger.Error(ctx, "azure marketplace token request failed", "error", reason)
+		// Only a 4xx response from Entra ID means the tenant's credentials were rejected;
+		// transport timeouts and 5xx outages are transient upstream failures, not auth rejections.
+		sentinel := ierr.ErrHTTPClient
+		if httpErr, ok := httpclient.IsHTTPError(err); ok && httpErr.StatusCode >= http.StatusBadRequest && httpErr.StatusCode < http.StatusInternalServerError {
+			sentinel = ierr.ErrValidation
+		}
 		// NewError(reason), not WithError(err): wrapping would drop the reason, since the underlying
 		// httpclient error stringifies to a bare "http client error".
 		return Token{}, ierr.NewError(reason).
 			WithHint("Failed to authenticate with the provided tenant_id, client_id and client_secret.").
-			Mark(ierr.ErrValidation)
+			Mark(sentinel)
 	}
 
 	// expires_in's JSON type is not consistent across documentation and live responses — Microsoft's

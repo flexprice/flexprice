@@ -31,10 +31,11 @@ func usageRecordSnapshot(rec *usagerecord.UsageRecord) *webhookDto.MarketplaceUs
 }
 
 // publishConnectionAuthFailed tells the tenant their connection could not authenticate, so nothing
-// on it can be reported until it is fixed. A failure of Flexprice's own credentials (ErrSystem) is
-// not the tenant's to fix, so it is only logged and alerted on.
+// on it can be reported until it is fixed. Only actual tenant credential rejections (ErrValidation)
+// fire this event; platform failures (ErrSystem) and transient transport/5xx errors (ErrHTTPClient)
+// are logged only.
 func (r *MarketplaceReporter) publishConnectionAuthFailed(ctx context.Context, conn *connection.Connection, err error) {
-	if ierr.IsSystem(err) {
+	if !ierr.IsValidation(err) {
 		return
 	}
 
