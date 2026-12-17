@@ -1166,8 +1166,8 @@ type UsageRollupConfig struct {
 	CutoffGrace time.Duration `mapstructure:"cutoff_grace" default:"10m"`
 	// HourlyUsageTTL is how long an hour's usage lives in Redis after its last write.
 	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
-	// CheckpointUncheckpointedLimit caps how many eligible customers with no watermark each hourly run drains.
-	CheckpointUncheckpointedLimit int `mapstructure:"checkpoint_uncheckpointed_limit" default:"4000"`
+	// CheckpointBackfillLimit caps how many eligible customers with no watermark each hourly run drains.
+	CheckpointBackfillLimit int `mapstructure:"checkpoint_backfill_limit" default:"4000"`
 	// CheckpointBatchDelay pauses between consecutive checkpoint batches to smooth ClickHouse load.
 	CheckpointBatchDelay time.Duration `mapstructure:"checkpoint_batch_delay" default:"2s"`
 }
@@ -1185,11 +1185,11 @@ type UsageBenchmarkConfig struct {
 
 // Usage rollup window defaults, used when a setting is unset.
 const (
-	DefaultUsageRollupLateWindow          = 3 * time.Hour
-	DefaultUsageRollupCutoffGrace         = 10 * time.Minute
-	DefaultUsageRollupHourlyUsageTTL      = 6 * time.Hour
-	DefaultUsageRollupUncheckpointedLimit = 4000
-	DefaultUsageRollupBatchDelay          = 2 * time.Second
+	DefaultUsageRollupLateWindow     = 3 * time.Hour
+	DefaultUsageRollupCutoffGrace    = 10 * time.Minute
+	DefaultUsageRollupHourlyUsageTTL = 6 * time.Hour
+	DefaultUsageRollupBackfillLimit  = 4000
+	DefaultUsageRollupBatchDelay     = 2 * time.Second
 )
 
 func durationOrDefault(d, fallback time.Duration) time.Duration {
@@ -1211,11 +1211,11 @@ func (c UsageRollupConfig) GetHourlyUsageTTL() time.Duration {
 	return durationOrDefault(c.HourlyUsageTTL, DefaultUsageRollupHourlyUsageTTL)
 }
 
-func (c UsageRollupConfig) GetCheckpointUncheckpointedLimit() int {
-	if c.CheckpointUncheckpointedLimit <= 0 {
-		return DefaultUsageRollupUncheckpointedLimit
+func (c UsageRollupConfig) GetCheckpointBackfillLimit() int {
+	if c.CheckpointBackfillLimit <= 0 {
+		return DefaultUsageRollupBackfillLimit
 	}
-	return c.CheckpointUncheckpointedLimit
+	return c.CheckpointBackfillLimit
 }
 
 func (c UsageRollupConfig) GetCheckpointBatchDelay() time.Duration {

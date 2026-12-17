@@ -273,7 +273,7 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	}
 	// An eligible customer with no usage since usage rollup started is never active, so it would never get a
 	// watermark and every read of it would go to ClickHouse from its period start.
-	uncheckpointed, err := s.uncheckpointedCustomers(ctx, s.uncheckpointedLimit())
+	uncheckpointed, err := s.uncheckpointedCustomers(ctx, s.backfillLimit())
 	if err != nil {
 		return nil, err
 	}
@@ -319,11 +319,11 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 	return result, nil
 }
 
-func (s *usageCheckpointService) uncheckpointedLimit() int {
+func (s *usageCheckpointService) backfillLimit() int {
 	if s.Config == nil {
-		return config.DefaultUsageRollupUncheckpointedLimit
+		return config.DefaultUsageRollupBackfillLimit
 	}
-	return s.Config.UsageRollup.GetCheckpointUncheckpointedLimit()
+	return s.Config.UsageRollup.GetCheckpointBackfillLimit()
 }
 
 func (s *usageCheckpointService) batchDelay() time.Duration {
@@ -366,7 +366,7 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, li
 		})
 		unwatermarked := lo.Filter(page, func(c *customer.Customer, _ int) bool { return !checkpointed[c.ID] })
 		if len(unwatermarked) > 0 {
-			active, err := s.customersWithActiveSub(ctx, lo.Map(unwatermarked, func(c *customer.Customer, _ int) string { return c.ID }))
+			active, err := s.customersWithActiveSubscription(ctx, lo.Map(unwatermarked, func(c *customer.Customer, _ int) string { return c.ID }))
 			if err != nil {
 				return nil, err
 			}
@@ -387,7 +387,7 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, li
 	return lo.Map(candidates, func(c *customer.Customer, _ int) string { return c.ExternalID }), nil
 }
 
-func (s *usageCheckpointService) customersWithActiveSub(ctx context.Context, customerIDs []string) (map[string]bool, error) {
+func (s *usageCheckpointService) customersWithActiveSubscription(ctx context.Context, customerIDs []string) (map[string]bool, error) {
 	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
 		QueryFilter:        types.NewNoLimitQueryFilter(),
 		CustomerIDs:        customerIDs,

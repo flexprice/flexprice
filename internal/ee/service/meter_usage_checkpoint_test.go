@@ -538,7 +538,7 @@ func TestUsageCheckpointUncheckpointedNewestFirstAndLimit(t *testing.T) {
 
 	// Limit to 2 via config: cus_4 has no active subscription so it must not take a slot;
 	// newest subscribers (cus_3, cus_2) must be checkpointed first.
-	h.svc.Config.UsageRollup.CheckpointUncheckpointedLimit = 2
+	h.svc.Config.UsageRollup.CheckpointBackfillLimit = 2
 	result, err := h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
 	require.NoError(t, err)
 	require.Equal(t, 2, result.Customers)
