@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"github.com/flexprice/flexprice/internal/integration"
 	paddleint "github.com/flexprice/flexprice/internal/integration/paddle"
 	"github.com/flexprice/flexprice/internal/integration/payments"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	invoiceTemporalModels "github.com/flexprice/flexprice/internal/temporal/models/invoice"
 	subscriptionModels "github.com/flexprice/flexprice/internal/temporal/models/subscription"
@@ -8149,7 +8151,7 @@ func (s *subscriptionService) resolveExternalCustomersForInheritance(ctx context
 	// Drop empty strings and short-circuit on empty input. Without this, the customer
 	// repo's `if len(ExternalIDs) > 0` guard treats an empty slice as "no filter" and,
 	// combined with NewNoLimitCustomerFilter, loads every customer in the tenant/env.
-	externalIDs = lo.Compact(externalIDs)
+	externalIDs = uniqueInheritanceExternalIDs(externalIDs)
 	if len(externalIDs) == 0 {
 		return nil, nil
 	}
@@ -8250,6 +8252,76 @@ func (s *subscriptionService) resolveExternalCustomersForInheritance(ctx context
 		childCustomerIDs = append(childCustomerIDs, cust.ID)
 	}
 	return childCustomerIDs, nil
+}
+
+// uniqueInheritanceExternalIDs drops empty and repeated external ids, keeping first-seen order,
+// so one request never creates two inherited subscriptions for the same child.
+func uniqueInheritanceExternalIDs(externalIDs []string) []string {
+	seen := make(map[string]bool, len(externalIDs))
+	unique := make([]string, 0, len(externalIDs))
+	for _, extID := range externalIDs {
+		if extID == "" || seen[extID] {
+			continue
+		}
+		seen[extID] = true
+		unique = append(unique, extID)
+	}
+	return unique
+}
+
+// resolveAndLockInheritanceChildren resolves and validates the child customers like
+// resolveExternalCustomersForInheritance, holding the hierarchy lock of the parent and every child
+// until the caller's transaction ends. Must run inside the transaction that creates the inherited
+// subscriptions, so a concurrent request cannot give the same child a second parent.
+func (s *subscriptionService) resolveAndLockInheritanceChildren(ctx context.Context, parentCustomerID string, externalIDs []string) ([]string, error) {
+	childCustomerIDs, err := s.resolveExternalCustomersForInheritance(ctx, parentCustomerID, externalIDs)
+	if err != nil {
+		return nil, err
+	}
+	if len(childCustomerIDs) == 0 {
+		return nil, nil
+	}
+
+	lockIDs := make([]string, 0, len(childCustomerIDs)+1)
+	lockIDs = append(lockIDs, parentCustomerID)
+	lockIDs = append(lockIDs, childCustomerIDs...)
+	if err := s.lockCustomerHierarchy(ctx, lockIDs...); err != nil {
+		return nil, err
+	}
+
+	// Re-read under the locks: a request that held them first may have committed an inherited
+	// subscription for one of these children under another parent.
+	lockedChildIDs, err := s.resolveExternalCustomersForInheritance(ctx, parentCustomerID, externalIDs)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Equal(childCustomerIDs, lockedChildIDs) {
+		return nil, ierr.NewError("child customers changed while the request was processed").
+			WithHint("Retry the request").
+			WithReportableDetails(map[string]any{"external_customer_ids": externalIDs}).
+			Mark(ierr.ErrAlreadyExists)
+	}
+	return lockedChildIDs, nil
+}
+
+// lockCustomerHierarchy takes the transaction-scoped lock that serialises changes to which
+// subscriptions a customer holds through the hierarchy. Keys are locked in sorted order so two
+// requests over overlapping customers cannot deadlock.
+func (s *subscriptionService) lockCustomerHierarchy(ctx context.Context, customerIDs ...string) error {
+	sortedIDs := slices.Clone(customerIDs)
+	slices.Sort(sortedIDs)
+	sortedIDs = slices.Compact(sortedIDs)
+
+	for _, customerID := range sortedIDs {
+		key := fmt.Sprintf("customer_hierarchy:%s:%s:%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx), customerID)
+		if err := s.DB.LockWithWait(ctx, postgres.LockRequest{Key: key}); err != nil {
+			return ierr.WithError(err).
+				WithHint("Another subscription change for this customer is in progress; retry the request").
+				WithReportableDetails(map[string]any{"customer_id": customerID}).
+				Mark(ierr.ErrDatabase)
+		}
+	}
+	return nil
 }
 
 // validateSubscriptionBillingCurrency checks the subscription can be converted to its invoicing
@@ -8416,7 +8488,7 @@ func (s *subscriptionService) prepareSubscriptionInheritanceForCreate(ctx contex
 	}
 
 	if len(inh.ExternalCustomerIDsToInheritSubscription) > 0 {
-		resolved, err := s.resolveExternalCustomersForInheritance(ctx, sub.CustomerID, inh.ExternalCustomerIDsToInheritSubscription)
+		resolved, err := s.resolveAndLockInheritanceChildren(ctx, sub.CustomerID, inh.ExternalCustomerIDsToInheritSubscription)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -8445,6 +8517,10 @@ func (s *subscriptionService) validateNoInheritedSubForSubscriber(ctx context.Co
 	if skipTypes[sub.SubscriptionType] {
 		return nil
 	}
+	if err := s.lockCustomerHierarchy(ctx, sub.CustomerID); err != nil {
+		return err
+	}
+
 	subscriberFilter := types.NewSubscriptionFilter()
 	subscriberFilter.CustomerID = sub.CustomerID
 	subscriberFilter.SubscriptionTypes = []types.SubscriptionType{types.SubscriptionTypeInherited}
