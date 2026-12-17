@@ -76,7 +76,10 @@ func (s *SlackNotifier) post(ctx context.Context, text string) error {
 		return errors.New("slack: endpoint not configured")
 	}
 	body := map[string]any{"text": text}
-	if s.channel != "" {
+	// A channel override is only meaningful for chat.postMessage (bot token). An
+	// incoming webhook is bound to its own channel and Slack answers 404
+	// (channel_not_found) when the payload names a channel it does not accept.
+	if s.channel != "" && s.botToken != "" {
 		body["channel"] = s.channel
 	}
 	buf, err := json.Marshal(body)

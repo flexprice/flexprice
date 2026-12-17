@@ -364,6 +364,10 @@ func TestSlackNotifierWebhookPayloadAndSecretSafety(t *testing.T) {
 	if err := n.NotifyIncident(ctx, grp); err != nil {
 		t.Fatalf("NotifyIncident: %v", err)
 	}
+	// Webhook mode must not send a channel override (Slack returns 404 for it).
+	if ch, ok := received["channel"]; ok {
+		t.Errorf("webhook payload must not carry channel override, got %v", ch)
+	}
 	text, _ := received["text"].(string)
 	for _, want := range []string{
 		"[RECON MISSED] wallet_alerts | tenant=t_acme (env_prod) | failed_hop=webhook_delivered",
