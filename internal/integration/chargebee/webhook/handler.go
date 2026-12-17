@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
 	"github.com/flexprice/flexprice/internal/metrics"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -133,7 +134,7 @@ func (h *Handler) handlePaymentSucceeded(ctx context.Context, event *ChargebeeWe
 	// A payment link created for an existing invoice has no checkout session, and the
 	// hosted page invoices the charge on a Chargebee invoice of its own, so there is no
 	// mapping either — the note is the only thread back. Settle that payment directly.
-	if handled, err := h.settleLinkedPayment(ctx, flexpricePaymentID, transaction.ID, services); err != nil {
+	if handled, err := h.settleLinkedPayment(ctx, flexpricePaymentID, transaction, services); err != nil {
 		return nil // Already logged; don't fail webhook processing
 	} else if handled {
 		return nil
@@ -309,9 +310,11 @@ func (h *Handler) handleCheckoutSessionForPayment(
 // same path every other gateway's webhook uses.
 func (h *Handler) settleLinkedPayment(
 	ctx context.Context,
-	flexpricePaymentID, chargebeeTransactionID string,
+	flexpricePaymentID string,
+	transaction *ChargebeeTransaction,
 	services *ServiceDependencies,
 ) (bool, error) {
+	chargebeeTransactionID := transaction.ID
 	if flexpricePaymentID == "" || services == nil ||
 		services.PaymentService == nil || services.InvoiceService == nil {
 		return false, nil
@@ -336,10 +339,20 @@ func (h *Handler) settleLinkedPayment(
 		return true, nil
 	}
 
-	// Settlement books the payment's own amount and does not check it against
-	// transaction.Amount: the hosted page charges exactly what the link was created
-	// for, so the two agree. A capture short of the payment amount — if Chargebee
-	// ever allowed one — would mark the invoice paid in full for less money.
+	// Settlement books the payment's own amount, so a capture that differs from it is
+	// left unsettled for review rather than marking the invoice paid for other money.
+	if !types.GatewayAmountMatches(transaction.Amount, transaction.CurrencyCode, payment.Amount, payment.Currency) {
+		h.logger.Error(ctx, "chargebee capture does not match flexprice payment, not recording success",
+			"error", "amount or currency mismatch",
+			"flexprice_payment_id", flexpricePaymentID,
+			"chargebee_transaction_id", chargebeeTransactionID,
+			"chargebee_amount", transaction.Amount,
+			"chargebee_currency", transaction.CurrencyCode,
+			"expected_amount", payment.Amount.String(),
+			"expected_currency", payment.Currency)
+		return true, nil
+	}
+
 	lifecycle := payments.NewPaymentLifecycle(services.PaymentService, services.InvoiceService, h.logger)
 	if err := lifecycle.RecordPaymentSuccess(ctx, payments.RecordPaymentSuccessParams{
 		FlexpricePaymentID: flexpricePaymentID,

@@ -572,6 +572,21 @@ func (s *PaymentService) ProcessExternalRazorpayPayment(
 		"razorpay_invoice_id", razorpayInvoiceID,
 		"flexprice_invoice_id", flexpriceInvoiceID)
 
+	invoiceResp, err := invoiceService.GetInvoice(ctx, flexpriceInvoiceID)
+	if err != nil {
+		s.logger.Error(ctx, "failed to get FlexPrice invoice for external payment",
+			"error", err,
+			"flexprice_invoice_id", flexpriceInvoiceID)
+		return err
+	}
+	if err := validateExternalPaymentForInvoice(payment, invoiceResp); err != nil {
+		s.logger.Error(ctx, "external razorpay payment does not match flexprice invoice, not recording it",
+			"error", err,
+			"razorpay_payment_id", razorpayPaymentID,
+			"flexprice_invoice_id", flexpriceInvoiceID)
+		return err
+	}
+
 	// Step 3: Create external payment record
 	err = s.createExternalPaymentRecord(ctx, payment, flexpriceInvoiceID, paymentService)
 	if err != nil {
@@ -716,6 +731,25 @@ func (s *PaymentService) PaymentExistsByGatewayPaymentID(
 
 	// Return true if any payment exists with this gateway payment ID
 	return len(payments.Items) > 0, nil
+}
+
+// validateExternalPaymentForInvoice allows a payment to settle part of an invoice, never
+// nothing and never in a currency other than the invoice's.
+func validateExternalPaymentForInvoice(payment map[string]interface{}, invoiceResp *dto.InvoiceResponse) error {
+	amount := extractAmountFromPayment(payment)
+	currency := lo.FromPtrOr(extractStringFromMap(payment, "currency"), "")
+	if amount.IsPositive() && strings.EqualFold(currency, invoiceResp.Currency) {
+		return nil
+	}
+	return ierr.NewError("razorpay payment does not match invoice").
+		WithHint("The payment amount must be positive and in the invoice currency").
+		WithReportableDetails(map[string]interface{}{
+			"invoice_id":       invoiceResp.ID,
+			"amount":           amount.String(),
+			"currency":         currency,
+			"invoice_currency": invoiceResp.Currency,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 // extractStringFromMap safely extracts a string value from map

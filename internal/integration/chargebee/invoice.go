@@ -3,6 +3,7 @@ package chargebee
 import (
 	"context"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/clock"
@@ -935,6 +936,17 @@ func (s *InvoiceService) ProcessChargebeePaymentFromWebhook(
 		return nil
 	}
 
+	if err := validateWebhookPaymentForInvoice(req, inv); err != nil {
+		s.Logger.Error(ctx, "chargebee payment does not match flexprice invoice, not recording it",
+			"error", err,
+			"flexprice_invoice_id", req.FlexpriceInvoiceID,
+			"chargebee_transaction_id", req.ChargebeeTransactionID,
+			"amount", req.Amount.String(),
+			"currency", req.Currency,
+			"invoice_currency", inv.Currency)
+		return err
+	}
+
 	// Step 3: Create payment record in FlexPrice
 	now := clock.Now()
 	methodType, mapped := paymentMethodTypeFor(enum.PaymentMethod(req.PaymentMethod))
@@ -1005,6 +1017,23 @@ func (s *InvoiceService) ProcessChargebeePaymentFromWebhook(
 		"chargebee_transaction_id", req.ChargebeeTransactionID)
 
 	return nil
+}
+
+// validateWebhookPaymentForInvoice allows a payment to settle part of an invoice, never
+// nothing and never in a currency other than the invoice's.
+func validateWebhookPaymentForInvoice(req ChargebeeWebhookPaymentRequest, inv *invoice.Invoice) error {
+	if req.Amount.IsPositive() && strings.EqualFold(req.Currency, inv.Currency) {
+		return nil
+	}
+	return ierr.NewError("chargebee payment does not match invoice").
+		WithHint("The payment amount must be positive and in the invoice currency").
+		WithReportableDetails(map[string]interface{}{
+			"invoice_id":       inv.ID,
+			"amount":           req.Amount.String(),
+			"currency":         req.Currency,
+			"invoice_currency": inv.Currency,
+		}).
+		Mark(ierr.ErrValidation)
 }
 
 // PaymentExistsByGatewayPaymentID checks if a payment already exists with the given gateway payment ID

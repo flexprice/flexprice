@@ -104,32 +104,67 @@ type stripeCheckoutDiscountEntry struct {
 	AppliedAt      time.Time `json:"applied_at"`
 }
 
-// computeCheckoutDiscount is pure (no Stripe calls) so it's unit-testable directly.
-func computeCheckoutDiscount(session *stripe.CheckoutSession, requestedAmount decimal.Decimal) (discountAmount decimal.Decimal, metadataJSON string, err error) {
-	actualAmount := types.FromSmallestUnit(session.AmountTotal, string(session.Currency))
-	if !actualAmount.LessThan(requestedAmount) {
+// computeCheckoutDiscount checks the captured session total against the payment it settles.
+// A shortfall is accepted only when Stripe recorded a discount on the session that covers it;
+// any other amount or currency mismatch is an error, and the payment must stay unsettled.
+func computeCheckoutDiscount(session *stripe.CheckoutSession, requestedAmount decimal.Decimal, requestedCurrency string) (decimal.Decimal, string, error) {
+	capturedCurrency := string(session.Currency)
+	if types.GatewayAmountMatches(session.AmountTotal, capturedCurrency, requestedAmount, requestedCurrency) {
 		return decimal.Zero, "", nil
 	}
 
-	discountAmount = requestedAmount.Sub(actualAmount)
+	recordedDiscount := checkoutRecordedDiscount(session)
+	discountCoversShortfall := len(session.Discounts) > 0 && recordedDiscount > 0 &&
+		types.GatewayAmountMatches(session.AmountTotal+recordedDiscount, capturedCurrency, requestedAmount, requestedCurrency)
+	if !discountCoversShortfall {
+		return decimal.Zero, "", ierr.NewError("checkout session total does not match the payment").
+			WithHint("The captured amount or currency differs from the payment and no discount on the session accounts for it").
+			WithReportableDetails(map[string]interface{}{
+				"requested_amount":   requestedAmount.String(),
+				"requested_currency": requestedCurrency,
+				"captured_amount":    session.AmountTotal,
+				"captured_currency":  capturedCurrency,
+				"recorded_discount":  recordedDiscount,
+			}).
+			Mark(ierr.ErrValidation)
+	}
 
 	entries := make([]stripeCheckoutDiscountEntry, 0, len(session.Discounts))
 	for _, d := range session.Discounts {
-		entries = append(entries, stripeCheckoutDiscountEntry{
-			StripeCouponID: lo.TernaryF(d.Coupon != nil, func() string { return d.Coupon.ID }, func() string { return "" }),
-			Name:           lo.TernaryF(d.Coupon != nil, func() string { return d.Coupon.Name }, func() string { return "" }),
-			AmountOff:      lo.TernaryF(d.Coupon != nil, func() int64 { return d.Coupon.AmountOff }, func() int64 { return 0 }),
-			PercentOff:     lo.TernaryF(d.Coupon != nil, func() float64 { return d.Coupon.PercentOff }, func() float64 { return 0 }),
-			PromotionCode:  lo.TernaryF(d.PromotionCode != nil, func() string { return d.PromotionCode.Code }, func() string { return "" }),
-			AppliedAt:      clock.Now(),
-		})
+		if d == nil {
+			continue
+		}
+		entries = append(entries, newStripeCheckoutDiscountEntry(d))
 	}
 
 	metadataBytes, err := json.Marshal(entries)
 	if err != nil {
-		return discountAmount, "", err
+		return decimal.Zero, "", ierr.WithError(err).
+			WithHint("Failed to encode checkout discount metadata").
+			Mark(ierr.ErrInternal)
 	}
-	return discountAmount, string(metadataBytes), nil
+	return types.FromSmallestUnit(recordedDiscount, capturedCurrency), string(metadataBytes), nil
+}
+
+func checkoutRecordedDiscount(session *stripe.CheckoutSession) int64 {
+	if session.TotalDetails == nil {
+		return 0
+	}
+	return session.TotalDetails.AmountDiscount
+}
+
+func newStripeCheckoutDiscountEntry(d *stripe.CheckoutSessionDiscount) stripeCheckoutDiscountEntry {
+	entry := stripeCheckoutDiscountEntry{AppliedAt: clock.Now()}
+	if d.Coupon != nil {
+		entry.StripeCouponID = d.Coupon.ID
+		entry.Name = d.Coupon.Name
+		entry.AmountOff = d.Coupon.AmountOff
+		entry.PercentOff = d.Coupon.PercentOff
+	}
+	if d.PromotionCode != nil {
+		entry.PromotionCode = d.PromotionCode.Code
+	}
+	return entry
 }
 
 // NewPaymentService creates a new Stripe payment service
@@ -2006,28 +2041,28 @@ func (s *PaymentService) HandleFlexPriceCheckoutPayment(
 		"flexprice_payment_id", payment.ID,
 		"has_payment_intent", paymentIntent != nil)
 
-	// Mark payment as succeeded
-	paymentStatus := string(types.PaymentStatusSucceeded)
+	discountAmount, discountMetadataJSON, err := computeCheckoutDiscount(session, payment.Amount, payment.Currency)
+	if err != nil {
+		s.logger.Error(ctx, "checkout session does not match payment, leaving payment unsettled for review",
+			"error", err,
+			"payment_id", payment.ID,
+			"checkout_session_id", session.ID,
+			"requested_amount", payment.Amount.String(),
+			"requested_currency", payment.Currency,
+			"captured_amount", session.AmountTotal,
+			"captured_currency", session.Currency)
+		return err
+	}
+	hasDiscount := discountAmount.IsPositive()
+	settledAmount := payment.Amount.Sub(discountAmount)
 
-	// Update payment record
+	paymentStatus := string(types.PaymentStatusSucceeded)
 	updateReq := dto.UpdatePaymentRequest{
 		PaymentStatus: &paymentStatus,
 	}
-
-	actualAmount := types.FromSmallestUnit(session.AmountTotal, string(session.Currency))
-	if actualAmount.GreaterThan(payment.Amount) {
-		s.logger.Info(ctx, "checkout session captured more than requested, not treating as a discount",
-			"payment_id", payment.ID, "requested", payment.Amount.String(), "captured", actualAmount.String())
+	if hasDiscount {
+		updateReq.Amount = &settledAmount
 	}
-	if !actualAmount.Equal(payment.Amount) {
-		updateReq.Amount = &actualAmount
-	}
-
-	discountAmount, discountMetadataJSON, err := computeCheckoutDiscount(session, payment.Amount)
-	if err != nil {
-		s.logger.Error(ctx, "failed to compute checkout discount", "error", err, "payment_id", payment.ID)
-	}
-	hasDiscount := err == nil && discountAmount.IsPositive()
 
 	// If payment intent exists, extract payment method and gateway payment ID
 	if paymentIntent != nil {
@@ -2118,17 +2153,17 @@ func (s *PaymentService) HandleFlexPriceCheckoutPayment(
 		}
 	}
 
-	err = s.ReconcilePaymentWithInvoice(ctx, payment.ID, actualAmount, paymentService, invoiceService)
+	err = s.ReconcilePaymentWithInvoice(ctx, payment.ID, settledAmount, paymentService, invoiceService)
 	if err != nil {
 		s.logger.Error(ctx, "failed to reconcile payment with invoice",
 			"error", err,
 			"payment_id", payment.ID,
-			"amount", actualAmount.String())
+			"amount", settledAmount.String())
 		// Don't fail the entire webhook processing
 	} else {
 		s.logger.Info(ctx, "successfully reconciled payment with invoice",
 			"payment_id", payment.ID,
-			"amount", actualAmount.String())
+			"amount", settledAmount.String())
 	}
 
 	// Only attach to Stripe invoice and reconcile if we have a payment intent
