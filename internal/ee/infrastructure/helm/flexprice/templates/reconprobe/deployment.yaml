@@ -112,18 +112,21 @@ spec:
               path: /healthz
               port: http
             periodSeconds: 5
+            timeoutSeconds: 4
             failureThreshold: 36
           livenessProbe:
             httpGet:
               path: /healthz
               port: http
             periodSeconds: 30
+            timeoutSeconds: 4
             failureThreshold: 5
           readinessProbe:
             httpGet:
               path: /healthz
               port: http
             periodSeconds: 15
+            timeoutSeconds: 4
           resources:
             {{- toYaml .Values.reconprobe.resources | nindent 12 }}
           volumeMounts:

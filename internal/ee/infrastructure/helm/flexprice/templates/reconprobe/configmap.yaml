@@ -5,7 +5,8 @@
   step an explicit values change instead of the result of forgetting a list.
 */}}
 {{- $scope := .Values.reconprobe.config.scope | default dict }}
-{{- if and (empty (get $scope "tenant_allowlist")) (not .Values.reconprobe.allowFleetWide) }}
+{{- $allowFleet := and (kindIs "bool" .Values.reconprobe.allowFleetWide) .Values.reconprobe.allowFleetWide }}
+{{- if and (empty (get $scope "tenant_allowlist")) (not $allowFleet) }}
 {{- fail "reconprobe.enabled needs reconprobe.config.scope.tenant_allowlist (canary tenant IDs). An empty list scans every tenant; set reconprobe.allowFleetWide=true only once the canary has been signed off (docs/runbooks/reconprobe.md)." }}
 {{- end }}
 {{- /*

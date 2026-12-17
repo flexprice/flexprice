@@ -28,6 +28,10 @@ reconprobe:
       address: "flexprice-temporal-frontend:7233"
       namespace: "default"
   config:
+    # Uncomment if the ClickHouse endpoint on :9000 is plaintext (defaults to TLS).
+    # sources:
+    #   clickhouse:
+    #     tls: false
     scope:
       tenant_allowlist:
         - "REPLACE_WITH_CANARY_TENANT_ID"

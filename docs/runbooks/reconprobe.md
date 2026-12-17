@@ -66,6 +66,7 @@ granting if that file has changed.
 ```sql
 CREATE ROLE reconprobe_ro LOGIN PASSWORD '<generate; store in your secret manager>';
 
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;  -- upgraded PG 14 DBs retain PUBLIC CREATE; re-grant explicitly to roles that need it
 REVOKE ALL ON SCHEMA public FROM reconprobe_ro;
 GRANT USAGE ON SCHEMA public TO reconprobe_ro;
 GRANT SELECT ON TABLE
@@ -77,12 +78,16 @@ GRANT SELECT ON TABLE
     public.customers
 TO reconprobe_ro;
 
--- Belt and braces: the client opens read-only transactions, and the role is
--- read-only on its own, so a bug or a pasted write statement fails closed.
+-- Belt and braces: the client opens read-only transactions, and the role defaults to
+-- read-only (note: a session can override default_transaction_read_only, so table/schema
+-- privileges above are the real enforcement boundary).
 ALTER ROLE reconprobe_ro SET default_transaction_read_only = on;
 ALTER ROLE reconprobe_ro SET statement_timeout = '15s';
 ALTER ROLE reconprobe_ro SET idle_in_transaction_session_timeout = '30s';
 ALTER ROLE reconprobe_ro CONNECTION LIMIT 8;   -- the pool is 4 (sources.postgres.max_open_conns)
+
+-- Verify effective privilege (not just the transaction default):
+SELECT has_schema_privilege('reconprobe_ro', 'public', 'CREATE');  -- must return false
 ```
 
 Do not use `GRANT SELECT ON ALL TABLES`, and do not add default privileges: the
@@ -169,15 +174,18 @@ references it. Name and keys match `reconprobe.existingSecret` and
 | `slack-webhook-url` / `slack-bot-token` | for live alerts | see 1.5 |
 
 Run the connectivity and permission checks from a throwaway pod or a laptop on the
-VPN, with the same environment the pod will have:
+VPN, with the same environment and rendered ConfigMap (`config.yaml`) the pod will have
+(mounting the rendered config ensures settings such as `sources.clickhouse.tls: false`
+for plaintext ClickHouse are honored instead of embedded defaults):
 
 ```bash
 docker run --rm \
+  -v "$(pwd)/config.yaml:/etc/reconprobe/config.yaml:ro" \
   -e RECONPROBE_STORE_DSN -e RECONPROBE_SOURCE_PG_DSN \
   -e RECONPROBE_SOURCE_CH_ADDR -e RECONPROBE_SOURCE_CH_DB \
   -e RECONPROBE_SOURCE_CH_USER -e RECONPROBE_SOURCE_CH_PASS \
   -e RECONPROBE_TEMPORAL_ADDR -e RECONPROBE_TEMPORAL_NAMESPACE \
-  ghcr.io/flexprice/reconprobe:<sha> validate
+  ghcr.io/flexprice/reconprobe:<sha> validate --config /etc/reconprobe/config.yaml
 # → "config valid", after every CONFIGURED source answered a ping. A source with no
 #   address is skipped silently, so check that the log line
 #   "source connectivity verified" shows postgres, clickhouse and temporal all true.
@@ -317,10 +325,11 @@ FROM recon_findings ORDER BY first_seen_at DESC LIMIT 50;
 SELECT check_name, status, count(*), max(duration_ms) AS max_ms, avg(duration_ms)::int AS avg_ms
 FROM recon_runs WHERE started_at > now() - interval '24 hours' GROUP BY 1, 2;
 
-SELECT verdict, failed_hop, percentile_cont(0.5) WITHIN GROUP (ORDER BY lag_ms) AS p50_lag_ms,
+SELECT entity_type, verdict, failed_hop,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY lag_ms) AS p50_lag_ms,
        percentile_cont(0.99) WITHIN GROUP (ORDER BY lag_ms) AS p99_lag_ms, count(*)
 FROM recon_evaluations WHERE evaluated_at > now() - interval '7 days' AND lag_ms IS NOT NULL
-GROUP BY 1, 2;
+GROUP BY 1, 2, 3;
 ```
 
 ### 4.3 What to tune
@@ -466,6 +475,10 @@ reachable from inside the cluster network and nowhere else, so:
   passed—verify the workflow run for that SHA completed successfully (reached the
   Promote step) before pinning it.
 - **Config changes** roll the pod automatically (the config checksum annotation).
+- **Secret rotations.** The out-of-band Secret is not included in the checksum annotation
+  and is read into env vars at startup. After updating any key (e.g. `slack-webhook-url`
+  or database passwords), restart the pod and wait for it to become ready:
+  `kubectl rollout restart deploy/<release>-reconprobe && kubectl rollout status deploy/<release>-reconprobe`.
 - **Retention.** `store.retention.evaluations_months` (3) and
   `resolved_findings_days` (180) bound the database. Partition creation and the
   `DROP TABLE` of expired months run inside `reconprobe run`.
