@@ -197,20 +197,21 @@ func newCheckpointHarness(t *testing.T, periodEnd time.Time) *checkpointHarness 
 		checkpoints: testutil.NewInMemoryMeterUsageCheckpointStore(),
 		lineItems:   testutil.NewInMemorySubscriptionLineItemStore(),
 	}
-	h.svc = &usageCheckpointService{
-		ServiceParams: ServiceParams{
-			Logger:                   logger.NewNoopLogger(),
-			Config:                   &config.Configuration{UsageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_on"}}},
-			CustomerRepo:             customers,
-			SubRepo:                  subs,
-			MeterRepo:                meters,
-			MeterUsageRepo:           h.usage,
-			MeterUsageCheckpointRepo: h.checkpoints,
-			SubscriptionLineItemRepo: h.lineItems,
-			RedisCache:               testutil.NewInMemoryRedis(),
-		},
-		sleep: func(context.Context, time.Duration) error { return nil },
-	}
+	h.svc = &usageCheckpointService{ServiceParams: ServiceParams{
+		Logger: logger.NewNoopLogger(),
+		Config: &config.Configuration{UsageRollup: config.UsageRollupConfig{
+			Enabled:              true,
+			EnabledTenants:       []string{"tenant_on"},
+			CheckpointBatchDelay: time.Millisecond,
+		}},
+		CustomerRepo:             customers,
+		SubRepo:                  subs,
+		MeterRepo:                meters,
+		MeterUsageRepo:           h.usage,
+		MeterUsageCheckpointRepo: h.checkpoints,
+		SubscriptionLineItemRepo: h.lineItems,
+		RedisCache:               testutil.NewInMemoryRedis(),
+	}}
 	for _, n := range []string{"1", "2"} {
 		h.planLineItems(t, "sub_"+n, "cus_"+n, checkpointPeriodStart)
 	}
@@ -568,29 +569,27 @@ func TestUsageCheckpointSeparatesActiveAndIdleBatchesAndPaces(t *testing.T) {
 	h.ingest(t, "cust_1", "e1", checkpointHour(6), 4)
 	require.NoError(t, h.svc.CustomerRepo.SetUsageRollupEligible(ctx, "cus_2", true))
 
-	var sleeps []time.Duration
-	h.svc.sleep = func(_ context.Context, d time.Duration) error {
-		sleeps = append(sleeps, d)
-		return nil
-	}
-
+	h.svc.Config.UsageRollup.CheckpointBatchDelay = 15 * time.Millisecond
+	start := time.Now()
 	result, err := h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
+	elapsed := time.Since(start)
 	require.NoError(t, err)
 	require.Equal(t, 2, result.Customers)
 	require.Equal(t, 2, result.Outcomes["updated"])
-	require.Equal(t, []time.Duration{config.DefaultUsageRollupBatchDelay}, sleeps,
-		"active and uncheckpointed customers run in separate batches with a pause between them")
+	require.Equal(t, 6, h.usage.totalsCalls, "active and idle batches run separately (3 aggregations each)")
+	require.GreaterOrEqual(t, elapsed, 15*time.Millisecond, "pauses between batches")
 
-	// Cancellation during inter-batch pause stops the run before the second batch.
+	// Deadline expiration during the inter-batch pause stops the run before the second batch.
 	h2 := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
 	h2.ingest(t, "cust_1", "e1", checkpointHour(6), 4)
 	require.NoError(t, h2.svc.CustomerRepo.SetUsageRollupEligible(ctx, "cus_2", true))
-	h2.svc.sleep = func(_ context.Context, _ time.Duration) error {
-		return context.Canceled
-	}
-	res2, err := h2.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
-	require.ErrorIs(t, err, context.Canceled)
-	require.Equal(t, 1, res2.Outcomes["updated"], "first batch committed before cancel stopped the second")
+	h2.svc.Config.UsageRollup.CheckpointBatchDelay = 200 * time.Millisecond
+	timeoutCtx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+
+	res2, err := h2.svc.UpdateCustomerCheckpoints(timeoutCtx, checkpointHour(7))
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Equal(t, 1, res2.Outcomes["updated"], "first batch committed before deadline stopped the second")
 	wms, err := h2.checkpoints.ListMeterUsageCheckpointWatermarks(ctx, []string{"cus_2"})
 	require.NoError(t, err)
 	require.Empty(t, wms)

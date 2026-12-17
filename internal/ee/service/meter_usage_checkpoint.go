@@ -220,8 +220,6 @@ const checkpointBatchSize = 500
 
 type usageCheckpointService struct {
 	ServiceParams
-	// sleep overrides the inter-batch pause in tests; nil uses a context-aware timer.
-	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // NewUsageCheckpointService returns the service behind the hourly usage checkpoint job.
@@ -310,7 +308,7 @@ func (s *usageCheckpointService) UpdateCustomerCheckpoints(ctx context.Context, 
 
 	for i, batch := range batches {
 		if i > 0 {
-			if err := s.waitBetweenBatches(ctx); err != nil {
+			if err := sleepCtx(ctx, s.batchDelay()); err != nil {
 				return result, err
 			}
 		}
@@ -333,24 +331,6 @@ func (s *usageCheckpointService) batchDelay() time.Duration {
 		return config.DefaultUsageRollupBatchDelay
 	}
 	return s.Config.UsageRollup.GetCheckpointBatchDelay()
-}
-
-func (s *usageCheckpointService) waitBetweenBatches(ctx context.Context) error {
-	d := s.batchDelay()
-	if d <= 0 {
-		return nil
-	}
-	if s.sleep != nil {
-		return s.sleep(ctx, d)
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }
 
 // uncheckpointedCustomers returns the external IDs of up to limit eligible customers with an active
@@ -384,29 +364,14 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, li
 		checkpointed := lo.SliceToMap(watermarks, func(w *meterusagecheckpoint.MeterUsageCheckpointWatermark) (string, bool) {
 			return w.CustomerID, true
 		})
-		var unwatermarked []*customer.Customer
-		var unwatermarkedIDs []string
-		for _, c := range page {
-			if !checkpointed[c.ID] {
-				unwatermarked = append(unwatermarked, c)
-				unwatermarkedIDs = append(unwatermarkedIDs, c.ID)
-			}
-		}
-		if len(unwatermarkedIDs) > 0 {
-			subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
-				QueryFilter:        types.NewNoLimitQueryFilter(),
-				CustomerIDs:        unwatermarkedIDs,
-				SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
-			})
+		unwatermarked := lo.Filter(page, func(c *customer.Customer, _ int) bool { return !checkpointed[c.ID] })
+		if len(unwatermarked) > 0 {
+			active, err := s.customersWithActiveSub(ctx, lo.Map(unwatermarked, func(c *customer.Customer, _ int) string { return c.ID }))
 			if err != nil {
 				return nil, err
 			}
-			hasActiveSub := make(map[string]bool, len(subs))
-			for _, sub := range subs {
-				hasActiveSub[sub.CustomerID] = true
-			}
 			for _, c := range unwatermarked {
-				if hasActiveSub[c.ID] {
+				if active[c.ID] {
 					candidates = append(candidates, c)
 				}
 			}
@@ -420,6 +385,20 @@ func (s *usageCheckpointService) uncheckpointedCustomers(ctx context.Context, li
 		candidates = candidates[:limit]
 	}
 	return lo.Map(candidates, func(c *customer.Customer, _ int) string { return c.ExternalID }), nil
+}
+
+func (s *usageCheckpointService) customersWithActiveSub(ctx context.Context, customerIDs []string) (map[string]bool, error) {
+	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+		QueryFilter:        types.NewNoLimitQueryFilter(),
+		CustomerIDs:        customerIDs,
+		SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return lo.SliceToMap(subs, func(sub *subscription.Subscription) (string, bool) {
+		return sub.CustomerID, true
+	}), nil
 }
 
 // checkpointMeters returns the aggregation of each meter a daily total holds, leaving out unsupported
