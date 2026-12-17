@@ -133,6 +133,10 @@ type UpdateSubscriptionLineItemRequest struct {
 	// the current version's start_date replaces it from that date instead, and price fields become optional.
 	EffectiveFrom *time.Time `json:"effective_from,omitempty"`
 
+	// PriceID is set by the service (a markup change) to version the line onto a price it has already built,
+	// instead of an override built from the fields below.
+	PriceID string `json:"-"`
+
 	BillingModel types.BillingModel `json:"billing_model,omitempty"`
 
 	// Amount is the new price amount that overrides the original price
@@ -829,7 +833,8 @@ func validateBucketPoint(b types.Bucket, idx int) error {
 
 // ShouldCreateNewLineItem checks if the request contains any critical fields that require creating a new line item
 func (r *UpdateSubscriptionLineItemRequest) ShouldCreateNewLineItem() bool {
-	return (r.Amount != nil && !r.Amount.IsZero()) ||
+	return r.PriceID != "" ||
+		(r.Amount != nil && !r.Amount.IsZero()) ||
 		r.BillingModel != "" ||
 		r.TierMode != "" ||
 		len(r.Tiers) > 0 ||

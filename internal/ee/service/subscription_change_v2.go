@@ -1012,6 +1012,20 @@ func (s *subscriptionService) applyPlanChangeLineItems(ctx context.Context, r *p
 	if len(r.openingLineItems) == 0 {
 		return nil
 	}
+
+	if r.currentSub.MarkupPercent != nil {
+		opening := make([]*subscription.SubscriptionLineItem, 0, len(r.openingLineItems))
+		targetPrices := make(map[string]*dto.PriceResponse, len(r.openingLineItems))
+		for _, move := range r.openingLineItems {
+			opening = append(opening, move.LineItem)
+			targetPrices[move.NewPrice.ID] = &dto.PriceResponse{Price: move.NewPrice}
+		}
+
+		if err := s.applyMarkup(ctx, r.currentSub, opening, targetPrices); err != nil {
+			return err
+		}
+	}
+
 	toCreate := make([]*subscription.SubscriptionLineItem, 0, len(r.openingLineItems))
 	for _, move := range r.openingLineItems {
 		item := move.LineItem
@@ -1558,6 +1572,9 @@ func (s *subscriptionService) planChangeScheduleToSupersede(
 	req dto.SubscriptionChangeV2Request,
 	executingScheduleID string,
 ) (*subscription.SubscriptionSchedule, error) {
+	if err := rejectPendingMarkup(ctx, s.ServiceParams, subscriptionID); err != nil {
+		return nil, err
+	}
 	existing, err := s.conflictingPlanChangeSchedule(ctx, subscriptionID, executingScheduleID)
 	if err != nil || existing == nil {
 		return nil, err

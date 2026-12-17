@@ -111,6 +111,8 @@ type Subscription struct {
 	SubscriptionType types.SubscriptionType `json:"subscription_type,omitempty"`
 	// Threshold usage amount (in subscription currency) that triggers an intermediate invoice. Overrides plan-level threshold when set.
 	AutoInvoiceThreshold *decimal.Decimal `json:"auto_invoice_threshold,omitempty"`
+	// Percentage added to the plan's usage prices for this subscription. Null when the subscription has no markup.
+	MarkupPercent *decimal.Decimal `json:"markup_percent,omitempty"`
 	// SyncedPriceSequence holds the value of the "synced_price_sequence" field.
 	SyncedPriceSequence int64 `json:"synced_price_sequence,omitempty"`
 	// Settings holds the value of the "settings" field.
@@ -223,7 +225,7 @@ func (*Subscription) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case subscription.FieldCommitmentAmount, subscription.FieldOverageFactor, subscription.FieldAutoInvoiceThreshold:
+		case subscription.FieldCommitmentAmount, subscription.FieldOverageFactor, subscription.FieldAutoInvoiceThreshold, subscription.FieldMarkupPercent:
 			values[i] = &sql.NullScanner{S: new(decimal.Decimal)}
 		case subscription.FieldMetadata, subscription.FieldSettings:
 			values[i] = new([]byte)
@@ -541,6 +543,13 @@ func (_m *Subscription) assignValues(columns []string, values []any) error {
 				_m.AutoInvoiceThreshold = new(decimal.Decimal)
 				*_m.AutoInvoiceThreshold = *value.S.(*decimal.Decimal)
 			}
+		case subscription.FieldMarkupPercent:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field markup_percent", values[i])
+			} else if value.Valid {
+				_m.MarkupPercent = new(decimal.Decimal)
+				*_m.MarkupPercent = *value.S.(*decimal.Decimal)
+			}
 		case subscription.FieldSyncedPriceSequence:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field synced_price_sequence", values[i])
@@ -789,6 +798,11 @@ func (_m *Subscription) String() string {
 	builder.WriteString(", ")
 	if v := _m.AutoInvoiceThreshold; v != nil {
 		builder.WriteString("auto_invoice_threshold=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.MarkupPercent; v != nil {
+		builder.WriteString("markup_percent=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")

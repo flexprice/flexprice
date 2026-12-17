@@ -109,6 +109,8 @@ func (r *priceRepository) Create(ctx context.Context, p *domainPrice.Price) erro
 		priceBuilder = priceBuilder.SetNillableParentPriceID(lo.EmptyableToPtr(p.ParentPriceID))
 	}
 	priceBuilder = priceBuilder.SetNillableProductID(lo.EmptyableToPtr(p.ProductID))
+	priceBuilder = priceBuilder.SetNillableOverriddenPriceID(lo.EmptyableToPtr(p.OverriddenPriceID))
+	priceBuilder = priceBuilder.SetNillableOverrideSource(lo.EmptyableToPtr(p.OverrideSource))
 
 	price, err := priceBuilder.Save(ctx)
 
@@ -496,6 +498,8 @@ func (r *priceRepository) CreateBulk(ctx context.Context, prices []*domainPrice.
 			SetUpdatedBy(p.UpdatedBy).
 			SetNillableGroupID(lo.ToPtr(p.GroupID)).
 			SetNillableProductID(lo.EmptyableToPtr(p.ProductID)).
+			SetNillableOverriddenPriceID(lo.EmptyableToPtr(p.OverriddenPriceID)).
+			SetNillableOverrideSource(lo.EmptyableToPtr(p.OverrideSource)).
 			SetPriceUnitType(p.PriceUnitType).
 			SetNillablePriceUnitID(p.PriceUnitID).
 			SetNillablePriceUnit(p.PriceUnit).

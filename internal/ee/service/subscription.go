@@ -348,6 +348,12 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		}
 	}
 
+	if sub.MarkupPercent != nil {
+		if err = s.applyMarkup(ctx, sub, lineItems, priceMap); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := s.validateLineItemCommitments(ctx, lineItems); err != nil {
 		return nil, err
 	}
@@ -1637,6 +1643,7 @@ func buildOverridePriceRequest(originalPrice *dto.PriceResponse, override dto.Ov
 		DisplayName:          originalPrice.DisplayName,      // Preserve original price display name
 		PriceUnitType:        originalPrice.PriceUnitType,    // Always copy from original (cannot be changed)
 		ProductID:            originalPrice.ProductID,
+		OverrideSource:       types.PriceOverrideSourceManual,
 		SkipEntityValidation: true,
 	}
 	if override.BucketSize == dto.BucketSizeNone {
@@ -3747,6 +3754,11 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 		return s.SubRepo.Update(ctx, sub)
 	}
 
+	// Apply at the first closed boundary, even when catching up several periods.
+	if err := s.ProcessPendingMarkupChanges(ctx, sub, groupedChildren, periods[0].end); err != nil {
+		return err
+	}
+
 	isSubscriptionCancelled := false
 	var cancelledGroupedChildren []*subscription.Subscription
 	// Use db's WithTx for atomic operations
@@ -3944,6 +3956,36 @@ func (s *subscriptionService) processSubscriptionPeriod(ctx context.Context, sub
 		}
 	}
 
+	return nil
+}
+
+// ProcessPendingMarkupChanges applies each subscription's own schedule before renewal.
+func (s *subscriptionService) ProcessPendingMarkupChanges(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	groupedChildren []*subscription.Subscription,
+	boundary time.Time,
+) error {
+	// A parent's cancellation cascades to its children, including their schedules.
+	if end := subscriptionEndDate(sub); end != nil && !end.After(boundary) {
+		groupedChildren = nil
+	}
+	subs := lo.KeyBy(groupedChildren, func(child *subscription.Subscription) string { return child.ID })
+	subs[sub.ID] = sub
+	schedules, err := s.SubScheduleRepo.List(types.WithForceWriter(ctx), &types.SubscriptionScheduleFilter{
+		SubscriptionIDs: lo.Keys(subs),
+		ScheduleType:    []types.SubscriptionScheduleChangeType{types.SubscriptionScheduleChangeTypeMarkupChange},
+		PendingOnly:     true,
+		ScheduledAtEnd:  &boundary,
+	})
+	if err != nil {
+		return err
+	}
+	for _, schedule := range schedules {
+		if err := s.processPendingMarkupChange(ctx, subs[schedule.SubscriptionID], boundary); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
