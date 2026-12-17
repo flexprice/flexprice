@@ -17,10 +17,8 @@ import (
 var arrTemporalService = temporalservice.GetGlobalTemporalService
 
 // StartBackfill starts an environment-scoped ARRCompute backfill at the effective CalcVersion.
-// When force is false, it skips idempotently if a Completed or Running backfill already exists
-// and uses REJECT_DUPLICATE (treating WorkflowExecutionAlreadyStarted as a no-op).
-// When force is true, it skips the Completed check and uses ALLOW_DUPLICATE while still refusing
-// a currently running backfill with ErrAlreadyExists.
+// Without force, it skips Completed/Running rows and uses REJECT_DUPLICATE (AlreadyStarted is a no-op).
+// With force, it re-runs Completed environments via ALLOW_DUPLICATE and refuses Running ones.
 func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, bool, error) {
 	tenantID := types.GetTenantID(ctx)
 	envID := types.GetEnvironmentID(ctx)
