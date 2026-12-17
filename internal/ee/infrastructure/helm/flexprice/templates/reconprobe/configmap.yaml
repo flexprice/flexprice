@@ -1,0 +1,45 @@
+{{- if .Values.reconprobe.enabled }}
+{{- /*
+  Scope guard. An empty tenant_allowlist means FLEET-WIDE, which is the last
+  step of the rollout in docs/runbooks/reconprobe.md, not the first. Make that
+  step an explicit values change instead of the result of forgetting a list.
+*/}}
+{{- $scope := .Values.reconprobe.config.scope | default dict }}
+{{- if and (empty (get $scope "tenant_allowlist")) (not .Values.reconprobe.allowFleetWide) }}
+{{- fail "reconprobe.enabled needs reconprobe.config.scope.tenant_allowlist (canary tenant IDs). An empty list scans every tenant; set reconprobe.allowFleetWide=true only once the canary has been signed off (docs/runbooks/reconprobe.md)." }}
+{{- end }}
+{{- /*
+  config.yaml = the operator's reconprobe.config, with the chart-managed keys
+  laid over it. The DSNs, ClickHouse and Temporal coordinates and Slack
+  credentials are ${RECONPROBE_*} placeholders that the binary expands from the
+  environment, so no secret is ever rendered into the ConfigMap, and a values
+  entry cannot replace a placeholder with a plaintext literal (the chart-managed
+  side wins the merge).
+*/}}
+{{- $managed := dict
+      "http" (dict "port" .Values.reconprobe.service.port)
+      "store" (dict "dsn" "${RECONPROBE_STORE_DSN}")
+      "sources" (dict
+        "postgres" (dict "dsn" "${RECONPROBE_SOURCE_PG_DSN}")
+        "clickhouse" (dict
+          "addr" "${RECONPROBE_SOURCE_CH_ADDR}"
+          "database" "${RECONPROBE_SOURCE_CH_DB}"
+          "username" "${RECONPROBE_SOURCE_CH_USER}"
+          "password" "${RECONPROBE_SOURCE_CH_PASS}")
+        "temporal" (dict
+          "address" "${RECONPROBE_TEMPORAL_ADDR}"
+          "namespace" "${RECONPROBE_TEMPORAL_NAMESPACE}"))
+      "slack" (dict
+        "webhook_url" "${RECONPROBE_SLACK_WEBHOOK_URL}"
+        "bot_token" "${RECONPROBE_SLACK_BOT_TOKEN}") }}
+{{- $cfg := mergeOverwrite (deepCopy .Values.reconprobe.config) $managed }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "flexprice.fullname" . }}-reconprobe
+  labels:
+    {{- include "flexprice.componentLabels" (dict "ctx" . "component" "reconprobe") | nindent 4 }}
+data:
+  config.yaml: |
+    {{- toYaml $cfg | nindent 4 }}
+{{- end }}
