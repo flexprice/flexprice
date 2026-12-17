@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/models"
@@ -227,11 +228,30 @@ func (s *ARRBackfillSuite) TestForceBackfill_RerunsCompletedRefusesRunning() {
 	s.Require().Equal(enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE, s.temporalSvc.calls[0].opts.WorkflowIDReusePolicy)
 	s.Require().True(s.temporalSvc.calls[0].opts.WorkflowExecutionErrorWhenAlreadyStarted)
 
-	// Running backfill is refused even with force.
+	// Stale Running tracking row does not block force; Temporal is the source of truth.
 	s.seedExec(types.WorkflowExecutionStatusRunning, "environment", 1)
+	_, started, err = s.arrService.StartBackfill(ctx, true)
+	s.Require().NoError(err)
+	s.Require().True(started)
+	s.Require().Len(s.temporalSvc.calls, 2)
+
+	// Actually running backfill in Temporal is refused even with force.
+	s.temporalSvc.startErr = serviceerror.NewWorkflowExecutionAlreadyStarted("already running", "", "run_1")
 	_, started, err = s.arrService.StartBackfill(ctx, true)
 	s.Require().False(started)
 	s.Require().True(ierr.IsAlreadyExists(err))
+}
+
+func (s *ARRBackfillSuite) TestUpdateSettingByKey_VersionOnlyWithGlobalEnabled() {
+	ctx := s.testCtx()
+	s.GetConfig().FeatureConfigs = config.FeatureConfigs{types.FeatureFlagARR: {Enabled: true}}
+
+	_, err := s.settingsService.UpdateSettingByKey(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
+		Value: map[string]interface{}{"calc_version": 2},
+	})
+	s.Require().NoError(err)
+	s.Require().Len(s.temporalSvc.calls, 1)
+	s.Require().Equal(2, s.temporalSvc.calls[0].input.ARRCalcVersion)
 }
 
 func (s *ARRBackfillSuite) TestUpdateSettingByKey_TemporalUnavailableDoesNotFailSave() {

@@ -41,10 +41,12 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 	version := s.CalcVersion(ctx)
 	workflowID := fmt.Sprintf("arr-backfill-%s-v%d", envID, version)
 
-	if existingID, skip, err := s.checkExistingBackfill(ctx, envID, version, force); err != nil {
-		return existingID, false, err
-	} else if skip {
-		return existingID, false, nil
+	if !force {
+		if existingID, skip, err := s.checkExistingBackfill(ctx, envID, version); err != nil {
+			return existingID, false, err
+		} else if skip {
+			return existingID, false, nil
+		}
 	}
 
 	temporalSvc := arrTemporalService()
@@ -91,7 +93,7 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 	return workflowID, true, nil
 }
 
-func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, version int, force bool) (string, bool, error) {
+func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, version int) (string, bool, error) {
 	if s.WorkflowExecutionRepo == nil {
 		return "", false, nil
 	}
@@ -113,16 +115,7 @@ func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, ve
 		if execVersion, ok := utils.MapInt(exec.Metadata, "arr_calc_version"); !ok || execVersion != version {
 			continue
 		}
-		if exec.WorkflowStatus == types.WorkflowExecutionStatusRunning {
-			if force {
-				return exec.WorkflowID, false, ierr.NewError("ARR backfill is already running").
-					WithHint("Wait for the active ARR backfill to finish before forcing a new run").
-					WithReportableDetails(map[string]interface{}{"workflow_id": exec.WorkflowID}).
-					Mark(ierr.ErrAlreadyExists)
-			}
-			return exec.WorkflowID, true, nil
-		}
-		if !force && exec.WorkflowStatus == types.WorkflowExecutionStatusCompleted {
+		if exec.WorkflowStatus == types.WorkflowExecutionStatusRunning || exec.WorkflowStatus == types.WorkflowExecutionStatusCompleted {
 			return exec.WorkflowID, true, nil
 		}
 	}
