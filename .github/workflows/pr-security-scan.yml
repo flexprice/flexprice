@@ -4,7 +4,7 @@ name: PR Security Scan
 # tag push against the built image, so dependency CVEs surface at release and
 # Dockerfile misconfig is never scanned. This runs Trivy at PR time instead:
 #   - trivy fs   -> go.sum dependency CVEs (the shift-left dep-CVE gate)
-#   - trivy config -> Dockerfile / Dockerfile.e2eprobe misconfiguration
+#   - trivy config -> Dockerfile / Dockerfile.e2eprobe / Dockerfile.reconprobe misconfiguration
 #
 # Both are hard gates: their HIGH/CRITICAL baselines are 0 on develop.
 # `trivy fs` fails the PR on fixable dep CVEs; `trivy config` fails it on
@@ -40,7 +40,7 @@ jobs:
           format: table
           exit-code: '1'
 
-      # Dockerfile / IaC misconfiguration (Dockerfile, Dockerfile.e2eprobe).
+      # Dockerfile / IaC misconfiguration (Dockerfile, Dockerfile.e2eprobe, Dockerfile.reconprobe).
       # Hard gate: HIGH/CRITICAL baseline is 0 on develop, so a new Dockerfile
       # misconfig blocks the PR.
       - name: Trivy config scan (Dockerfile misconfig)

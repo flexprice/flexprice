@@ -99,6 +99,29 @@ e2eprobe-docker-push:
 	docker buildx build --push --platform linux/amd64,linux/arm64 \
 	  -f Dockerfile.e2eprobe -t $(E2EPROBE_IMAGE) .
 
+# reconprobe: the post-action billing reconciliation service. Its own Go module
+# under internal/ee/reconprobe, like e2eprobe, so the server's targets never
+# touch it. See docs/runbooks/reconprobe.md.
+RECONPROBE_DIR := internal/ee/reconprobe
+.PHONY: test-reconprobe
+test-reconprobe:
+	cd $(RECONPROBE_DIR) && go vet ./... && go test -race ./...
+
+RECONPROBE_IMAGE ?= flexprice/reconprobe
+
+# Single-platform build loaded into the local Docker engine for testing.
+.PHONY: reconprobe-docker-build
+reconprobe-docker-build:
+	docker buildx build --load \
+	  -f Dockerfile.reconprobe -t $(RECONPROBE_IMAGE) .
+
+# Multi-arch build pushed to a registry. Override the tag with
+# RECONPROBE_IMAGE=<registry>/reconprobe:<tag>.
+.PHONY: reconprobe-docker-push
+reconprobe-docker-push:
+	docker buildx build --push --platform linux/amd64,linux/arm64 \
+	  -f Dockerfile.reconprobe -t $(RECONPROBE_IMAGE) .
+
 .PHONY: run-server-local
 run-server-local: run-server
 
