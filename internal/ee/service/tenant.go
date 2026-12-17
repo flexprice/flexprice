@@ -9,6 +9,7 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/auth"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -40,7 +41,7 @@ func (s *tenantService) CreateTenant(ctx context.Context, req dto.CreateTenantRe
 
 	newTenant := req.ToTenant(ctx)
 	if s.Config != nil {
-		newTenant.BillingScope = s.Config.Billing.NormalizedTenantScope()
+		newTenant = tenant.NewBuilder(newTenant).WithBillingScope(s.Config.Billing.NormalizedTenantScope()).Build()
 	}
 
 	if err := s.TenantRepo.Create(ctx, newTenant); err != nil {

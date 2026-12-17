@@ -56,14 +56,18 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 		}
 	}
 
-	// billing_scope isolates deployments sharing one database; an unscoped deployment matches "" and skips tenants stamped for another scope.
+	// billing_scope isolates deployments sharing one database; a missing tenant row is skipped so replica lag cannot leak usage across scopes.
 	tenantScopes, err := s.SelfBillingPostgresRepo.ListTenantBillingScopes(ctx, lo.Uniq(tenantIDs))
 	if err != nil {
 		return err
 	}
 
 	billsTenant := func(tenantID string) bool {
-		return s.Config.Billing.BillsTenant(tenantID, tenantScopes[tenantID])
+		scope, ok := tenantScopes[tenantID]
+		if !ok {
+			return false
+		}
+		return s.Config.Billing.BillsTenant(tenantID, scope)
 	}
 
 	envIDs := make([]string, 0, len(counts)+len(invoices))

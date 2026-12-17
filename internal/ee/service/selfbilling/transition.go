@@ -74,6 +74,14 @@ func (s *selfBillingService) SetTenantStatus(ctx context.Context, tenantID strin
 		if err != nil {
 			return err
 		}
+		// Reject cross-scope status writes before touching the shared row: skipping Cloud sync here
+		// would let the owning deployment's next hourly sync revert the local change.
+		if s.Config != nil && !s.Config.Billing.MatchesTenantScope(t.BillingScope) {
+			return ierr.NewError("tenant belongs to another billing scope").
+				WithHint("Manage this tenant's status from the deployment that owns its billing scope").
+				WithReportableDetails(map[string]any{"tenant_id": tenantID, "billing_scope": t.BillingScope}).
+				Mark(ierr.ErrInvalidOperation)
+		}
 		prev = t.InternalStatus
 		if prev == target {
 			if change.customTrial() {

@@ -65,13 +65,14 @@ func (s *tenantService) CreateTenant(ctx context.Context, req admindto.CreateTen
 	}
 	ctx = types.SetUserID(ctx, userID)
 
-	newTenant := (&dto.CreateTenantRequest{ID: tenantID, Name: req.TenantName}).ToTenant(ctx)
+	tenantBuilder := tenant.NewBuilder((&dto.CreateTenantRequest{ID: tenantID, Name: req.TenantName}).ToTenant(ctx))
 	if s.Config != nil {
-		newTenant.BillingScope = s.Config.Billing.NormalizedTenantScope()
+		tenantBuilder = tenantBuilder.WithBillingScope(s.Config.Billing.NormalizedTenantScope())
 	}
 	if req.CreateProduction {
-		newTenant = tenant.NewBuilder(newTenant).WithInternalStatus(types.TenantInternalStatusActive).Build()
+		tenantBuilder = tenantBuilder.WithInternalStatus(types.TenantInternalStatusActive)
 	}
+	newTenant := tenantBuilder.Build()
 	owner := newOwner(ctx, userID, req.Email)
 	envs := newEnvironments(ctx, req.CreateProduction)
 

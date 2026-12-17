@@ -472,6 +472,11 @@ func TestTenantScope_PortalEndpointsDisabledForForeignTenant(t *testing.T) {
 	s, d := newTestService(fc)
 	s.Config.Billing.TenantScope = "partner"
 	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
+	fc.checkouts["cs_1"] = &remoteCheckout{
+		id:     "cs_1",
+		status: types.CheckoutStatusPending,
+		extID:  "us:t1",
+	}
 
 	ctx := tenantCtx("t1")
 	calls := map[string]func() error{
@@ -501,6 +506,7 @@ func TestTenantScope_PortalEndpointsDisabledForForeignTenant(t *testing.T) {
 	}
 	assert.Empty(t, fc.opened)
 	assert.Empty(t, fc.portalExtIDs)
+	assert.Equal(t, types.CheckoutStatusPending, fc.checkouts["cs_1"].status)
 }
 
 func TestProvision(t *testing.T) {
@@ -722,6 +728,7 @@ func TestRunHourly(t *testing.T) {
 			fc.ingestErr = tt.pushErr
 			s, d := newTestService(fc)
 			seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
+			d.usage.AddTenantScope("t1", "")
 			fc.subs["us:t1"] = activeSub
 
 			// One settled hour of usage, so the push reaches the client. Two hours back,
@@ -756,8 +763,6 @@ func TestOnTenantBillingDetailsUpdated(t *testing.T) {
 	tests := []struct {
 		name          string
 		billingTenant string
-		cfgScope      string
-		tenantScope   string
 		address       tenant.TenantAddress
 		wantPushed    bool
 		wantDetails   billingDetails
@@ -784,24 +789,17 @@ func TestOnTenantBillingDetailsUpdated(t *testing.T) {
 			name:          "billing_tenant_skipped",
 			billingTenant: "t1",
 		},
-		{
-			name:        "foreign_scope_skipped",
-			cfgScope:    "",
-			tenantScope: "partner",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fc := newFakeClient()
 			s, d := newTestService(fc)
 			s.Config.Billing.TenantID = tt.billingTenant
-			s.Config.Billing.TenantScope = tt.cfgScope
 			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
 				ID:             "t1",
 				Name:           "Acme Inc",
 				Status:         types.StatusPublished,
 				InternalStatus: types.TenantInternalStatusTrialing,
-				BillingScope:   tt.tenantScope,
 				BillingDetails: tenant.TenantBillingDetails{Email: "billing@acme.io", Address: tt.address},
 			}))
 
@@ -818,4 +816,22 @@ func TestOnTenantBillingDetailsUpdated(t *testing.T) {
 			assert.True(t, fc.hasCustomer("us:t1"), "the customer is provisioned first, in case the update raced signup")
 		})
 	}
+}
+
+func TestSyncBillingDetails_ForeignScopeSkipped(t *testing.T) {
+	fc := newFakeClient()
+	s, d := newTestService(fc)
+	require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+		ID:             "t1",
+		Name:           "Acme Inc",
+		Status:         types.StatusPublished,
+		InternalStatus: types.TenantInternalStatusTrialing,
+		BillingScope:   "partner",
+		BillingDetails: tenant.TenantBillingDetails{Email: "billing@acme.io"},
+	}))
+
+	require.NoError(t, s.syncBillingDetails(context.Background(), "t1"))
+	_, ok := fc.billingUpdate("us:t1")
+	assert.False(t, ok)
+	assert.False(t, fc.hasCustomer("us:t1"))
 }

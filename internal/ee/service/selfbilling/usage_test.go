@@ -49,6 +49,7 @@ func TestPushUsage_Window(t *testing.T) {
 			fc := newFakeClient()
 			s, d := newTestService(fc)
 			s.Config.Billing.UsageLookbackHours = tt.lookback
+			d.usage.AddTenantScope("t1", "")
 			d.usage.AddEvents(&domainsb.TenantHourEvents{
 				TenantID:      "t1",
 				EnvironmentID: "env_1",
@@ -68,6 +69,8 @@ func TestPushUsage_Events(t *testing.T) {
 	fc := newFakeClient()
 	s, d := newTestService(fc)
 	s.Config.Billing.TenantID = "t_billing"
+	d.usage.AddTenantScope("t1", "")
+	d.usage.AddTenantScope("t_billing", "")
 	d.usage.AddEnvironment("env_1", types.EnvironmentProduction)
 
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
@@ -169,6 +172,7 @@ func TestPushUsage_USDConversion(t *testing.T) {
 			fc := newFakeClient()
 			fc.usdRates = tt.rates
 			s, d := newTestService(fc)
+			d.usage.AddTenantScope("t1", "")
 			d.usage.AddInvoices(&domainsb.TenantHourInvoices{
 				TenantID:      "t1",
 				EnvironmentID: "env_1",
@@ -201,6 +205,7 @@ func TestPushUsage_MissingUSDRateSendsZero(t *testing.T) {
 	fc.usdRates = map[string]decimal.Decimal{"inr": decimal.RequireFromString("0.012")}
 	s, d := newTestService(fc)
 	s.Logger = logger.NewFromSugared(zap.New(core).Sugar())
+	d.usage.AddTenantScope("t1", "")
 
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
@@ -247,6 +252,7 @@ func TestPushUsage_USDRatesErrorReturned(t *testing.T) {
 	fc := newFakeClient()
 	fc.usdRatesErr = errors.New("flexprice cloud down")
 	s, d := newTestService(fc)
+	d.usage.AddTenantScope("t1", "")
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
 		EnvironmentID: "env_1",
@@ -274,6 +280,8 @@ func TestPushUsage_BillingTenantInvoiceNeedsNoRates(t *testing.T) {
 	fc.usdRatesErr = errors.New("flexprice cloud down")
 	s, d := newTestService(fc)
 	s.Config.Billing.TenantID = "t_billing"
+	d.usage.AddTenantScope("t1", "")
+	d.usage.AddTenantScope("t_billing", "")
 
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
@@ -319,6 +327,7 @@ func TestPushUsage_EnvironmentType(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fc := newFakeClient()
 			s, d := newTestService(fc)
+			d.usage.AddTenantScope("t1", "")
 			if tt.envType != "" {
 				d.usage.AddEnvironment("env_1", tt.envType)
 			}
@@ -364,6 +373,7 @@ func TestPushUsage_EnvironmentLookupErrorReturned(t *testing.T) {
 		InMemorySelfBillingStore: d.usage,
 		err:                      lookupErr,
 	}
+	d.usage.AddTenantScope("t1", "")
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
 		EnvironmentID: "env_1",
@@ -391,8 +401,10 @@ func TestPushUsage_Chunking(t *testing.T) {
 			fc := newFakeClient()
 			s, d := newTestService(fc)
 			for i := 0; i < tt.events; i++ {
+				tid := fmt.Sprintf("t%d", i)
+				d.usage.AddTenantScope(tid, "")
 				d.usage.AddEvents(&domainsb.TenantHourEvents{
-					TenantID:      fmt.Sprintf("t%d", i),
+					TenantID:      tid,
 					EnvironmentID: "env_1",
 					Hour:          time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC),
 					Count:         1,
@@ -413,6 +425,7 @@ func TestPushUsage_ClientErrorReturned(t *testing.T) {
 	fc := newFakeClient()
 	fc.ingestErr = errors.New("flexprice cloud down")
 	s, d := newTestService(fc)
+	d.usage.AddTenantScope("t1", "")
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
 		EnvironmentID: "env_1",
@@ -463,10 +476,12 @@ func TestPushUsage_TenantScope(t *testing.T) {
 			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_default", EnvironmentID: "env_d", Hour: hour, Count: 10})
 			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_partner", EnvironmentID: "env_p", Hour: hour, Count: 20})
 			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_other", EnvironmentID: "env_o", Hour: hour, Count: 30})
+			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_missing", EnvironmentID: "env_m", Hour: hour, Count: 40})
 
 			d.usage.AddInvoices(&domainsb.TenantHourInvoices{TenantID: "t_default", EnvironmentID: "env_d", Currency: "usd", Hour: hour, InvoiceCount: 1, Total: decimal.RequireFromString("10")})
 			d.usage.AddInvoices(&domainsb.TenantHourInvoices{TenantID: "t_partner", EnvironmentID: "env_p", Currency: "sar", Hour: hour, InvoiceCount: 1, Total: decimal.RequireFromString("100")})
 			d.usage.AddInvoices(&domainsb.TenantHourInvoices{TenantID: "t_other", EnvironmentID: "env_o", Currency: "eur", Hour: hour, InvoiceCount: 1, Total: decimal.RequireFromString("50")})
+			d.usage.AddInvoices(&domainsb.TenantHourInvoices{TenantID: "t_missing", EnvironmentID: "env_m", Currency: "gbp", Hour: hour, InvoiceCount: 1, Total: decimal.RequireFromString("25")})
 
 			require.NoError(t, s.pushUsage(context.Background(), usageNow))
 

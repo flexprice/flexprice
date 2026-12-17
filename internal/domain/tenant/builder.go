@@ -29,6 +29,12 @@ func (b *Builder) WithBillingAddress(a TenantAddress) *Builder {
 	return b
 }
 
+// WithBillingScope sets the tenant's billing scope.
+func (b *Builder) WithBillingScope(scope string) *Builder {
+	b.t.BillingScope = scope
+	return b
+}
+
 // Build returns the resulting tenant copy.
 func (b *Builder) Build() *Tenant {
 	out := b.t
