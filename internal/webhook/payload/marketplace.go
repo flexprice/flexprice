@@ -35,6 +35,11 @@ func (b *MarketplacePayloadBuilder) BuildPayload(ctx context.Context, eventType 
 			WithHint("Please provide the marketplace").
 			Mark(ierr.ErrInvalidOperation)
 	}
+	if internal.Error != nil {
+		if err := internal.Error.Reason.Validate(); err != nil {
+			return nil, err
+		}
+	}
 
 	return json.Marshal(webhookDto.NewMarketplaceWebhookPayload(&internal, eventType))
 }

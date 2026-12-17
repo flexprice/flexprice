@@ -104,10 +104,10 @@ type MarketplaceSubscriptionFinalUsageFlushWorkflowResult struct {
 	RecordsSkipped   int `json:"records_skipped"`
 
 	// What the outcome webhook reports: the subscription's agreement on each marketplace and every
-	// billable record still unreported when the run ended, with why. Each attempt lists only rows
-	// still unsynced, so after the last attempt FailedUsageRecords is what the flush could not report.
-	Agreements         []MarketplaceFlushAgreement               `json:"agreements,omitempty"`
-	FailedUsageRecords []webhookDto.MarketplaceFailedUsageRecord `json:"failed_usage_records,omitempty"`
+	// billable record still unreported when the run ended. Each attempt lists only rows still
+	// unsynced, so after the last attempt FailedUsageRecords is what the flush could not report.
+	Agreements         []MarketplaceFlushAgreement          `json:"agreements,omitempty"`
+	FailedUsageRecords []*webhookDto.MarketplaceUsageRecord `json:"failed_usage_records,omitempty"`
 }
 
 // MarketplaceFlushAgreement identifies the subscription's agreement on one marketplace connection.
@@ -119,7 +119,8 @@ type MarketplaceFlushAgreement struct {
 }
 
 // MarketplaceFlushWebhookInput is the flush's final outcome, after every retry. Result is the last
-// attempt's, and Error is set when the flush failed.
+// attempt's; FailureReason is set when the flush failed, and FailureMessage is set only when the
+// marketplace itself returned an error.
 type MarketplaceFlushWebhookInput struct {
 	TenantID       string                                               `json:"tenant_id"`
 	EnvironmentID  string                                               `json:"environment_id"`
@@ -127,5 +128,6 @@ type MarketplaceFlushWebhookInput struct {
 	CancelAt       time.Time                                            `json:"cancel_at"`
 	WorkflowRunID  string                                               `json:"workflow_run_id,omitempty"`
 	Result         MarketplaceSubscriptionFinalUsageFlushWorkflowResult `json:"result"`
-	Error          string                                               `json:"error,omitempty"`
+	FailureReason  types.MarketplaceFailureReason                       `json:"failure_reason,omitempty"`
+	FailureMessage string                                               `json:"failure_message,omitempty"`
 }

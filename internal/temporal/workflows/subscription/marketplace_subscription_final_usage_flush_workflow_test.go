@@ -24,13 +24,10 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 		AgreementID:  "arn:aws:license/1",
 	}
 	failedResult := models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{
-		SubscriptionID: "subs_1",
-		RecordsFailed:  1,
-		Agreements:     []models.MarketplaceFlushAgreement{agreement},
-		FailedUsageRecords: []webhookDto.MarketplaceFailedUsageRecord{{
-			UsageRecord: &webhookDto.MarketplaceUsageRecord{ID: "ur_2", SubscriptionID: "subs_1"},
-			Error:       "aws_marketplace: ThrottlingException",
-		}},
+		SubscriptionID:     "subs_1",
+		RecordsFailed:      1,
+		Agreements:         []models.MarketplaceFlushAgreement{agreement},
+		FailedUsageRecords: []*webhookDto.MarketplaceUsageRecord{{ID: "ur_2", SubscriptionID: "subs_1"}},
 	}
 	succeededResult := models.MarketplaceSubscriptionFinalUsageFlushWorkflowResult{
 		SubscriptionID:   "subs_1",
@@ -46,7 +43,8 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 		wantAttempts   int
 		wantWorkflowOK bool
 		wantPublish    bool
-		wantError      string
+		wantReason     types.MarketplaceFailureReason
+		wantMessage    string
 		wantFailedIDs  []string
 	}{
 		{
@@ -58,27 +56,37 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 		{
 			name:           "fails four attempts then succeeds on fifth and publishes completed once",
 			failAttempts:   4,
-			flushErr:       temporal.NewApplicationErrorWithCause("flush failed", "MarketplaceFlushFailed", errors.New("flush failed"), failedResult),
+			flushErr:       temporal.NewApplicationErrorWithCause("ThrottlingException", string(types.MarketplaceFailureReasonProviderError), errors.New("flush failed"), failedResult),
 			wantAttempts:   5,
 			wantWorkflowOK: true,
 			wantPublish:    true,
 		},
 		{
-			name:          "fails all five attempts and publishes failed once with last attempt details",
+			name:          "fails all five attempts and publishes failed once with provider error and unreported records",
 			failAttempts:  5,
-			flushErr:      temporal.NewApplicationErrorWithCause("pgx: dial tcp 10.0.1.5:5432: connection refused", "MarketplaceFlushFailed", errors.New("pgx: dial tcp 10.0.1.5:5432: connection refused"), failedResult),
+			flushErr:      temporal.NewApplicationErrorWithCause("ThrottlingException", string(types.MarketplaceFailureReasonProviderError), errors.New("flush failed"), failedResult),
 			wantAttempts:  5,
 			wantPublish:   true,
-			wantError:     "marketplace subscription flush failed for subscription subs_1",
+			wantReason:    types.MarketplaceFailureReasonProviderError,
+			wantMessage:   "ThrottlingException",
 			wantFailedIDs: []string{"ur_2"},
 		},
 		{
-			name:         "raw infrastructure error never leaks internal details into webhook error",
+			name:          "pre-call application error strips internal diagnostic message from webhook",
+			failAttempts:  5,
+			flushErr:      temporal.NewApplicationErrorWithCause("marketplace subscription flush failed for subscription subs_1", string(types.MarketplaceFailureReasonConnectionUnavailable), errors.New("flush failed"), failedResult),
+			wantAttempts:  5,
+			wantPublish:   true,
+			wantReason:    types.MarketplaceFailureReasonConnectionUnavailable,
+			wantFailedIDs: []string{"ur_2"},
+		},
+		{
+			name:         "raw infrastructure error never leaks internal details and emits flush_failed with empty message",
 			failAttempts: 5,
 			flushErr:     errors.New("ent: failed querying subscription_mappings on db.internal:5432"),
 			wantAttempts: 5,
 			wantPublish:  true,
-			wantError:    "marketplace subscription flush failed for subscription subs_1",
+			wantReason:   types.MarketplaceFailureReasonFlushFailed,
 		},
 		{
 			name:         "canceled flush publishes nothing",
@@ -122,14 +130,15 @@ func TestMarketplaceSubscriptionFinalUsageFlushWorkflow_PublishesOutcomeOnce(t *
 				return
 			}
 			require.Len(t, published, 1)
-			assert.Equal(t, tt.wantError, published[0].Error)
 			assert.NotEmpty(t, published[0].WorkflowRunID)
 			assert.Equal(t, "subs_1", published[0].SubscriptionID)
 			assert.True(t, cancelAt.Equal(published[0].CancelAt))
+			assert.Equal(t, tt.wantReason, published[0].FailureReason)
+			assert.Equal(t, tt.wantMessage, published[0].FailureMessage)
 
 			var failedIDs []string
 			for _, rec := range published[0].Result.FailedUsageRecords {
-				failedIDs = append(failedIDs, rec.UsageRecord.ID)
+				failedIDs = append(failedIDs, rec.ID)
 			}
 			assert.Equal(t, tt.wantFailedIDs, failedIDs)
 		})

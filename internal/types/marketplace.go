@@ -31,3 +31,43 @@ func (t GCPMetricValueType) Validate() error {
 	}
 	return nil
 }
+
+// MarketplaceFailureReason is why a marketplace connection, usage report, or flush failed.
+type MarketplaceFailureReason string
+
+const (
+	// MarketplaceFailureReasonAuthFailed means the marketplace rejected the connection's credentials.
+	MarketplaceFailureReasonAuthFailed MarketplaceFailureReason = "auth_failed"
+	// MarketplaceFailureReasonConnectionUnavailable means the marketplace connection is missing or incomplete.
+	MarketplaceFailureReasonConnectionUnavailable MarketplaceFailureReason = "connection_unavailable"
+	// MarketplaceFailureReasonMissingMapping means a required subscription, customer, or plan mapping is missing or invalid.
+	MarketplaceFailureReasonMissingMapping MarketplaceFailureReason = "missing_mapping"
+	// MarketplaceFailureReasonInvalidQuantity means the usage amount could not be converted to a valid marketplace quantity.
+	MarketplaceFailureReasonInvalidQuantity MarketplaceFailureReason = "invalid_quantity"
+	// MarketplaceFailureReasonProviderError means the marketplace API failed or rejected the usage record.
+	MarketplaceFailureReasonProviderError MarketplaceFailureReason = "provider_error"
+	// MarketplaceFailureReasonFlushFailed means the cancellation flush could not be completed.
+	MarketplaceFailureReasonFlushFailed MarketplaceFailureReason = "flush_failed"
+)
+
+func (r MarketplaceFailureReason) Validate() error {
+	switch r {
+	case MarketplaceFailureReasonAuthFailed,
+		MarketplaceFailureReasonConnectionUnavailable,
+		MarketplaceFailureReasonMissingMapping,
+		MarketplaceFailureReasonInvalidQuantity,
+		MarketplaceFailureReasonProviderError,
+		MarketplaceFailureReasonFlushFailed:
+		return nil
+	default:
+		return ierr.NewErrorf("invalid marketplace failure reason: %q", r).
+			WithHint("Provide a supported marketplace failure reason").
+			Mark(ierr.ErrValidation)
+	}
+}
+
+// HasProviderMessage reports whether this reason comes from a marketplace response whose redacted
+// message should be included in the webhook payload.
+func (r MarketplaceFailureReason) HasProviderMessage() bool {
+	return r == MarketplaceFailureReasonAuthFailed || r == MarketplaceFailureReasonProviderError
+}

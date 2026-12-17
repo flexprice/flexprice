@@ -2,10 +2,10 @@ package subscription
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/temporal/models"
+	"github.com/flexprice/flexprice/internal/types"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )
@@ -91,8 +91,7 @@ func publishMarketplaceFlushOutcome(
 		}
 	}
 	if flushErr != nil {
-		// Never forward raw activity or database errors to tenant webhooks; the worker logs carry them.
-		webhookInput.Error = fmt.Sprintf("marketplace subscription flush failed for subscription %s", input.SubscriptionID)
+		webhookInput.FailureReason, webhookInput.FailureMessage = flushFailureDetails(appErr)
 	}
 
 	ctx, _ = workflow.NewDisconnectedContext(ctx)
@@ -105,4 +104,21 @@ func publishMarketplaceFlushOutcome(
 		workflow.GetLogger(ctx).Error("failed to publish marketplace flush webhook",
 			"error", err, "subscription_id", input.SubscriptionID)
 	}
+}
+
+// flushFailureDetails maps a Temporal application error to a safe webhook failure reason. Raw
+// activity and database messages are dropped; only validated provider reasons forward their message,
+// and any other failure falls back to flush_failed with no message.
+func flushFailureDetails(appErr *temporal.ApplicationError) (types.MarketplaceFailureReason, string) {
+	if appErr == nil {
+		return types.MarketplaceFailureReasonFlushFailed, ""
+	}
+	reason := types.MarketplaceFailureReason(appErr.Type())
+	if reason.Validate() != nil {
+		return types.MarketplaceFailureReasonFlushFailed, ""
+	}
+	if !reason.HasProviderMessage() {
+		return reason, ""
+	}
+	return reason, appErr.Message()
 }

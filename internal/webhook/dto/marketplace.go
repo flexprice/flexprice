@@ -23,31 +23,26 @@ type MarketplaceUsageRecord struct {
 	Syncs              map[string]types.UsageRecordSyncEntry `json:"syncs,omitempty"`
 }
 
-// MarketplaceError is the failure a marketplace event reports. Message is the marketplace's own
-// message, with the tenant's secrets removed.
+// MarketplaceError is the failure a marketplace event reports. Reason is always a stable constant
+// tenants can branch on; Message is populated only when the marketplace itself returned an error
+// (with tenant secrets removed).
 type MarketplaceError struct {
-	Message    string    `json:"message"`
-	OccurredAt time.Time `json:"occurred_at"`
-}
-
-// MarketplaceFailedUsageRecord is a billable usage record a cancellation flush could not report
-// after its last attempt, with the reason it failed.
-type MarketplaceFailedUsageRecord struct {
-	UsageRecord *MarketplaceUsageRecord `json:"usage_record"`
-	Error       string                  `json:"error"`
+	Reason     types.MarketplaceFailureReason `json:"reason"`
+	Message    string                         `json:"message,omitempty"`
+	OccurredAt time.Time                      `json:"occurred_at"`
 }
 
 // InternalMarketplaceEvent is what the publisher puts in WebhookEvent.Payload for every marketplace
 // event. Each event sets only the fields that apply to it.
 type InternalMarketplaceEvent struct {
-	Marketplace        types.SecretProvider           `json:"marketplace,omitempty"`
-	ConnectionID       string                         `json:"connection_id,omitempty"`
-	SubscriptionID     string                         `json:"subscription_id,omitempty"`
-	AgreementID        string                         `json:"agreement_id,omitempty"`
-	UsageRecord        *MarketplaceUsageRecord        `json:"usage_record,omitempty"`
-	FailedUsageRecords []MarketplaceFailedUsageRecord `json:"failed_usage_records,omitempty"`
-	CancelAt           *time.Time                     `json:"cancel_at,omitempty"`
-	Error              *MarketplaceError              `json:"error,omitempty"`
+	Marketplace        types.SecretProvider      `json:"marketplace,omitempty"`
+	ConnectionID       string                    `json:"connection_id,omitempty"`
+	SubscriptionID     string                    `json:"subscription_id,omitempty"`
+	AgreementID        string                    `json:"agreement_id,omitempty"`
+	UsageRecord        *MarketplaceUsageRecord   `json:"usage_record,omitempty"`
+	FailedUsageRecords []*MarketplaceUsageRecord `json:"failed_usage_records,omitempty"`
+	CancelAt           *time.Time                `json:"cancel_at,omitempty"`
+	Error              *MarketplaceError         `json:"error,omitempty"`
 }
 
 // MarketplaceWebhookPayload is the outbound payload for every marketplace event.

@@ -4618,7 +4618,7 @@
                   "failed_usage_records": {
                     "type": "array",
                     "items": {
-                      "$ref": "#/components/schemas/webhookDto.MarketplaceFailedUsageRecord"
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
                     }
                   },
                   "marketplace": {
@@ -4696,7 +4696,7 @@
                   "failed_usage_records": {
                     "type": "array",
                     "items": {
-                      "$ref": "#/components/schemas/webhookDto.MarketplaceFailedUsageRecord"
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
                     }
                   },
                   "marketplace": {
@@ -4733,7 +4733,7 @@
           "Webhook Events"
         ],
         "summary": "marketplace.usage_flush.failed",
-        "description": "Fired once the final usage flush for a cancelled subscription fails after its last retry. failed_usage_records lists every billable usage record still unreported after the last attempt, with each record's failure reason.",
+        "description": "Fired once the final usage flush for a cancelled subscription fails after its last retry. failed_usage_records lists every billable usage record still unreported after the last attempt, and error carries the failure reason (plus marketplace error message when reached).",
         "parameters": [
           {
             "$ref": "#/components/parameters/SvixId"
@@ -4774,7 +4774,7 @@
                   "failed_usage_records": {
                     "type": "array",
                     "items": {
-                      "$ref": "#/components/schemas/webhookDto.MarketplaceFailedUsageRecord"
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
                     }
                   },
                   "marketplace": {
@@ -4852,7 +4852,7 @@
                   "failed_usage_records": {
                     "type": "array",
                     "items": {
-                      "$ref": "#/components/schemas/webhookDto.MarketplaceFailedUsageRecord"
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
                     }
                   },
                   "marketplace": {
@@ -4930,7 +4930,7 @@
                   "failed_usage_records": {
                     "type": "array",
                     "items": {
-                      "$ref": "#/components/schemas/webhookDto.MarketplaceFailedUsageRecord"
+                      "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
                     }
                   },
                   "marketplace": {
@@ -6261,6 +6261,26 @@
         ],
         "x-speakeasy-name-override": "InvoiceType"
       },
+      "types.MarketplaceFailureReason": {
+        "type": "string",
+        "enum": [
+          "auth_failed",
+          "connection_unavailable",
+          "missing_mapping",
+          "invalid_quantity",
+          "provider_error",
+          "flush_failed"
+        ],
+        "x-enum-varnames": [
+          "MarketplaceFailureReasonAuthFailed",
+          "MarketplaceFailureReasonConnectionUnavailable",
+          "MarketplaceFailureReasonMissingMapping",
+          "MarketplaceFailureReasonInvalidQuantity",
+          "MarketplaceFailureReasonProviderError",
+          "MarketplaceFailureReasonFlushFailed"
+        ],
+        "x-speakeasy-name-override": "MarketplaceFailureReason"
+      },
       "types.Metadata": {
         "type": "object",
         "additionalProperties": {
@@ -7531,17 +7551,9 @@
           "occurred_at": {
             "type": "string",
             "format": "date-time"
-          }
-        }
-      },
-      "webhookDto.MarketplaceFailedUsageRecord": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
           },
-          "usage_record": {
-            "$ref": "#/components/schemas/webhookDto.MarketplaceUsageRecord"
+          "reason": {
+            "$ref": "#/components/schemas/types.MarketplaceFailureReason"
           }
         }
       },

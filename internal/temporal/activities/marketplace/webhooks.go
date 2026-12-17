@@ -30,17 +30,6 @@ func usageRecordSnapshot(rec *usagerecord.UsageRecord) *webhookDto.MarketplaceUs
 	}
 }
 
-// newMarketplaceError builds the webhook error for a failed marketplace call.
-func newMarketplaceError(err error) *webhookDto.MarketplaceError {
-	return &webhookDto.MarketplaceError{Message: err.Error(), OccurredAt: clock.Now()}
-}
-
-// newRejectionError builds the webhook error for a record the marketplace answered but rejected, or
-// one that could not be sent at all.
-func newRejectionError(message string) *webhookDto.MarketplaceError {
-	return &webhookDto.MarketplaceError{Message: message, OccurredAt: clock.Now()}
-}
-
 // publishConnectionAuthFailed tells the tenant their connection could not authenticate, so nothing
 // on it can be reported until it is fixed. A failure of Flexprice's own credentials (ErrSystem) is
 // not the tenant's to fix, so it is only logged and alerted on.
@@ -53,7 +42,11 @@ func (r *MarketplaceReporter) publishConnectionAuthFailed(ctx context.Context, c
 	r.marketplaceService.PublishWebhook(ctx, types.WebhookEventMarketplaceConnectionAuthFailed, "", "", &webhookDto.InternalMarketplaceEvent{
 		Marketplace:  conn.ProviderType,
 		ConnectionID: conn.ID,
-		Error:        newMarketplaceError(err),
+		Error: &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonAuthFailed,
+			Message:    err.Error(),
+			OccurredAt: clock.Now(),
+		},
 	}, "")
 }
 

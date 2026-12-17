@@ -203,31 +203,19 @@ func (r *MarketplaceReporter) reportRecordToMarketplaces(
 	return reportedMarketplaces, failures
 }
 
-// prepareMarketplaceConnection authenticates one connection and loads its provider's entity mappings, returning
-// a handle ready to report records through. Called once per connection per run, before any record is
-// touched, so a failure here defers every record for that connection.
+// prepareMarketplaceConnection authenticates one connection and loads its provider's entity mappings.
+// Sentinel errors separate tenant failures from internal ones: ErrNotFound for missing config,
+// ErrValidation/ErrHTTPClient for marketplace auth rejections, and all other errors for internal failures.
 func (r *MarketplaceReporter) prepareMarketplaceConnection(ctx context.Context, conn *connection.Connection) (*marketplaceConnection, error) {
 	switch conn.ProviderType {
 	case types.SecretProviderAWSMarketplace:
-		creds, region, mappings, err := r.authAWSConnection(ctx, conn)
-		if err != nil {
-			return nil, err
-		}
-		return &marketplaceConnection{conn: conn, awsCreds: creds, awsRegion: region, awsMappings: mappings}, nil
+		return r.authAWSConnection(ctx, conn)
 	case types.SecretProviderGCPMarketplace:
-		svc, mappings, err := r.authGCPConnection(ctx, conn)
-		if err != nil {
-			return nil, err
-		}
-		return &marketplaceConnection{conn: conn, gcpSvc: svc, gcpMappings: mappings}, nil
+		return r.authGCPConnection(ctx, conn)
 	case types.SecretProviderAzureMarketplace:
-		token, mappings, err := r.authAzureConnection(ctx, conn)
-		if err != nil {
-			return nil, err
-		}
-		return &marketplaceConnection{conn: conn, azureToken: token, azureMappings: mappings}, nil
+		return r.authAzureConnection(ctx, conn)
 	}
-	return nil, ierr.NewErrorf("unsupported marketplace provider type %q", conn.ProviderType).Mark(ierr.ErrValidation)
+	return nil, ierr.NewErrorf("unsupported marketplace provider type %q", conn.ProviderType).Mark(ierr.ErrNotFound)
 }
 
 // isEligibleForReport applies the validation common to every provider before any payload is built:
@@ -257,24 +245,24 @@ func (r *MarketplaceReporter) isEligibleForReport(ctx context.Context, rec *usag
 
 // authAWSConnection decrypts a connection's AWS secret, loads its mappings, and assumes the tenant's
 // role once.
-func (r *MarketplaceReporter) authAWSConnection(ctx context.Context, conn *connection.Connection) (awssdk.Credentials, string, *awsConnectionMappings, error) {
+func (r *MarketplaceReporter) authAWSConnection(ctx context.Context, conn *connection.Connection) (*marketplaceConnection, error) {
 	tenantID := conn.TenantID
 	environmentID := conn.EnvironmentID
 
 	if conn.EncryptedSecretData.AWSMarketplace == nil {
-		err := ierr.NewError("connection has no aws_marketplace secret data").Mark(ierr.ErrValidation)
+		err := ierr.NewError("connection has no aws_marketplace secret data").Mark(ierr.ErrNotFound)
 		r.logger.Error(ctx, "marketplace usage report: failed to read connection configuration", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "read_connection")
-		return awssdk.Credentials{}, "", nil, err
+		return nil, err
 	}
 
 	// The region is saved on the connection at creation time (sync_config.aws_marketplace.region,
 	// same home as S3's bucket/region); it selects the AWS Marketplace Metering endpoint and is required.
 	if conn.SyncConfig == nil || conn.SyncConfig.AWSMarketplace == nil || conn.SyncConfig.AWSMarketplace.Region == "" {
-		err := ierr.NewError("connection has no region in sync_config").Mark(ierr.ErrValidation)
+		err := ierr.NewError("connection has no region in sync_config").Mark(ierr.ErrNotFound)
 		r.logger.Error(ctx, "marketplace usage report: failed to read connection configuration", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "read_connection")
-		return awssdk.Credentials{}, "", nil, err
+		return nil, err
 	}
 	region := conn.SyncConfig.AWSMarketplace.Region
 
@@ -282,20 +270,20 @@ func (r *MarketplaceReporter) authAWSConnection(ctx context.Context, conn *conne
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to decrypt aws role arn", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "decrypt_role_arn")
-		return awssdk.Credentials{}, "", nil, err
+		return nil, err
 	}
 	externalID, err := r.encryptionService.Decrypt(conn.EncryptedSecretData.AWSMarketplace.ExternalID)
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to decrypt aws external id", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "decrypt_external_id")
-		return awssdk.Credentials{}, "", nil, err
+		return nil, err
 	}
 
 	mappings, err := r.loadAWSMappings(ctx, conn.ID)
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to load entity mappings", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "load_mappings")
-		return awssdk.Credentials{}, "", nil, err
+		return nil, err
 	}
 
 	// Assume the tenant's role once; the same static credentials are reused for every record this
@@ -311,10 +299,10 @@ func (r *MarketplaceReporter) authAWSConnection(ctx context.Context, conn *conne
 			"region", region,
 			"error", err, "stage", "assume_role")
 		r.publishConnectionAuthFailed(ctx, conn, err)
-		return awssdk.Credentials{}, "", nil, err
+		return nil, err
 	}
 
-	return creds, region, mappings, nil
+	return &marketplaceConnection{conn: conn, awsCreds: creds, awsRegion: region, awsMappings: mappings}, nil
 }
 
 // reportAWSRecord reports a single usage record to AWS and returns the sync entry to persist on
@@ -332,7 +320,10 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing license_arn, customer_aws_account_id, or plan dimension mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, newRejectionError("missing license_arn, customer_aws_account_id, or plan dimension mapping")
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonMissingMapping,
+			OccurredAt: clock.Now(),
+		}
 	}
 
 	// ProductCode is sent only for legacy products; for concurrent-agreements products the license
@@ -351,7 +342,10 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "amount", rec.Amount, "currency", rec.Currency, "quantity", quantity,
 			"error", "quantity out of the range aws accepts", "stage", "convert_quantity")
-		return types.UsageRecordSyncEntry{}, newRejectionError("amount in cents is out of the range aws accepts")
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonInvalidQuantity,
+			OccurredAt: clock.Now(),
+		}
 	}
 
 	res, err := r.awsClient.BatchMeterUsage(ctx, marketplaceConn.awsCreds, marketplaceConn.awsRegion, awsmarketplace.UsageRecordInput{
@@ -368,46 +362,27 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount,
 			"error", err, "stage", "batch_meter_usage")
-		return types.UsageRecordSyncEntry{}, newMarketplaceError(err)
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonProviderError,
+			Message:    err.Error(),
+			OccurredAt: clock.Now(),
+		}
 	}
 	if res == nil {
 		// AWS returned the record as unprocessed; leaving it unsynced retries it next run.
 		r.logger.Info(ctx, "marketplace usage report: aws did not process the usage record, will retry next run", "marketplace", string(marketplaceConn.conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount)
-		return types.UsageRecordSyncEntry{}, newRejectionError("aws returned the usage record as unprocessed")
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonProviderError,
+			Message:    "UnprocessedRecord",
+			OccurredAt: clock.Now(),
+		}
 	}
 
-	// A present result is not the same as an accepted record — AWS's Status must be checked. Only
-	// StatusSuccess means the record was honored; the other two are distinct failure modes with
-	// different causes, so each gets its own log line.
-	switch res.Status {
-	case awsmarketplace.StatusSuccess:
-		// falls through to the return below
-	case awsmarketplace.StatusCustomerNotSubscribed:
-		// The buyer has no active agreement for this product, or their AWS account was suspended.
-		// Resolves itself once the buyer (re)subscribes, so it keeps retrying rather than needing
-		// manual action.
-		r.logger.Error(ctx, "marketplace usage report: aws rejected the usage record, customer not subscribed, will retry next run", "marketplace", string(marketplaceConn.conn.ProviderType),
-			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
-			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "customer_id", rec.CustomerID, "license_arn", licenseArn,
-			"dimension", plan.dimension, "amount", rec.Amount, "error", "customer_not_subscribed")
-		return types.UsageRecordSyncEntry{}, newRejectionError(res.Status + ": the buyer has no active agreement for this product, or their aws account is suspended")
-	case awsmarketplace.StatusDuplicateRecord:
-		// NOT "AWS already has this exact record, safe to skip" — AWS has a DIFFERENT record for the
-		// same customer+dimension+timestamp already on file, and rejected this one. Retrying with the
-		// same amount hits the same rejection every time; this needs a human to fix the mismatch.
-		r.logger.Error(ctx, "marketplace usage report: aws rejected the usage record, it conflicts with a different record already on file, needs manual investigation", "marketplace", string(marketplaceConn.conn.ProviderType),
-			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
-			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "customer_id", rec.CustomerID, "license_arn", licenseArn,
-			"dimension", plan.dimension, "amount", rec.Amount, "period_end", rec.PeriodEnd, "error", "duplicate_record")
-		return types.UsageRecordSyncEntry{}, newRejectionError(res.Status + ": aws already holds a different usage record for this customer, dimension and timestamp")
-	default:
-		r.logger.Error(ctx, "marketplace usage report: aws returned an unrecognized status, will retry next run", "marketplace", string(marketplaceConn.conn.ProviderType),
-			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
-			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "license_arn", licenseArn, "dimension", plan.dimension, "amount", rec.Amount,
-			"aws_status", res.Status, "error", "unrecognized_aws_status")
-		return types.UsageRecordSyncEntry{}, newRejectionError(res.Status + ": aws returned an unrecognized status")
+	// A present result is not the same as an accepted record — AWS's Status must be checked.
+	if failure := r.checkAWSResultStatus(ctx, rec, marketplaceConn.conn, licenseArn, plan.dimension, res); failure != nil {
+		return types.UsageRecordSyncEntry{}, failure
 	}
 
 	return types.UsageRecordSyncEntry{
@@ -416,6 +391,51 @@ func (r *MarketplaceReporter) reportAWSRecord(ctx context.Context, rec *usagerec
 		SyncedAt:     clock.Now(),
 		ConnectionID: marketplaceConn.conn.ID,
 	}, nil
+}
+
+// checkAWSResultStatus verifies AWS honored the record. Only StatusSuccess means AWS billed it;
+// every other status is a distinct rejection logged with its cause and returned as a provider error.
+func (r *MarketplaceReporter) checkAWSResultStatus(
+	ctx context.Context,
+	rec *usagerecord.UsageRecord,
+	conn *connection.Connection,
+	licenseArn, dimension string,
+	res *awsmarketplace.BatchMeterUsageResult,
+) *webhookDto.MarketplaceError {
+	tenantID := types.GetTenantID(ctx)
+	environmentID := types.GetEnvironmentID(ctx)
+
+	switch res.Status {
+	case awsmarketplace.StatusSuccess:
+		return nil
+	case awsmarketplace.StatusCustomerNotSubscribed:
+		// The buyer has no active agreement for this product, or their AWS account was suspended.
+		// Resolves itself once the buyer (re)subscribes, so it keeps retrying rather than needing
+		// manual action.
+		r.logger.Error(ctx, "marketplace usage report: aws rejected the usage record, customer not subscribed, will retry next run", "marketplace", string(conn.ProviderType),
+			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
+			"usage_record_id", rec.ID, "connection_id", conn.ID, "customer_id", rec.CustomerID, "license_arn", licenseArn,
+			"dimension", dimension, "amount", rec.Amount, "error", "customer_not_subscribed")
+	case awsmarketplace.StatusDuplicateRecord:
+		// NOT "AWS already has this exact record, safe to skip" — AWS has a DIFFERENT record for the
+		// same customer+dimension+timestamp already on file, and rejected this one. Retrying with the
+		// same amount hits the same rejection every time; this needs a human to fix the mismatch.
+		r.logger.Error(ctx, "marketplace usage report: aws rejected the usage record, it conflicts with a different record already on file, needs manual investigation", "marketplace", string(conn.ProviderType),
+			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
+			"usage_record_id", rec.ID, "connection_id", conn.ID, "customer_id", rec.CustomerID, "license_arn", licenseArn,
+			"dimension", dimension, "amount", rec.Amount, "period_end", rec.PeriodEnd, "error", "duplicate_record")
+	default:
+		r.logger.Error(ctx, "marketplace usage report: aws returned an unrecognized status, will retry next run", "marketplace", string(conn.ProviderType),
+			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
+			"usage_record_id", rec.ID, "connection_id", conn.ID, "license_arn", licenseArn, "dimension", dimension, "amount", rec.Amount,
+			"aws_status", res.Status, "error", "unrecognized_aws_status")
+	}
+
+	return &webhookDto.MarketplaceError{
+		Reason:     types.MarketplaceFailureReasonProviderError,
+		Message:    res.Status,
+		OccurredAt: clock.Now(),
+	}
 }
 
 // loadAWSMappings indexes the connection's subscription, customer and plan mappings.
@@ -479,29 +499,29 @@ func (r *MarketplaceReporter) loadAWSMappings(ctx context.Context, connectionID 
 
 // authGCPConnection decrypts a connection's GCP secret, loads its mappings, and performs the WIF
 // exchange once.
-func (r *MarketplaceReporter) authGCPConnection(ctx context.Context, conn *connection.Connection) (*servicecontrol.Service, *gcpConnectionMappings, error) {
+func (r *MarketplaceReporter) authGCPConnection(ctx context.Context, conn *connection.Connection) (*marketplaceConnection, error) {
 	tenantID := conn.TenantID
 	environmentID := conn.EnvironmentID
 
 	if conn.EncryptedSecretData.GCPMarketplace == nil {
-		err := ierr.NewError("connection has no gcp_marketplace secret data").Mark(ierr.ErrValidation)
+		err := ierr.NewError("connection has no gcp_marketplace secret data").Mark(ierr.ErrNotFound)
 		r.logger.Error(ctx, "marketplace usage report: failed to read connection configuration", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "read_connection")
-		return nil, nil, err
+		return nil, err
 	}
 
 	credentialsJSON, err := r.encryptionService.Decrypt(conn.EncryptedSecretData.GCPMarketplace.CredentialsJSON)
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to decrypt gcp credentials", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "decrypt_credentials_json")
-		return nil, nil, err
+		return nil, err
 	}
 
 	mappings, err := r.loadGCPMappings(ctx, conn.ID)
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to load entity mappings", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "load_mappings")
-		return nil, nil, err
+		return nil, err
 	}
 
 	// One WIF exchange per connection; the resulting client is reused for every record this
@@ -511,10 +531,10 @@ func (r *MarketplaceReporter) authGCPConnection(ctx context.Context, conn *conne
 		r.logger.Error(ctx, "marketplace usage report: failed to establish the gcp workload identity session", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "wif_session")
 		r.publishConnectionAuthFailed(ctx, conn, err)
-		return nil, nil, err
+		return nil, err
 	}
 
-	return svc, mappings, nil
+	return &marketplaceConnection{conn: conn, gcpSvc: svc, gcpMappings: mappings}, nil
 }
 
 // reportGCPRecord reports a single usage record to GCP and returns the sync entry to persist on
@@ -531,7 +551,10 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing usage_reporting_id or plan service_name/metric_name mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, newRejectionError("missing usage_reporting_id or plan service_name/metric_name mapping")
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonMissingMapping,
+			OccurredAt: clock.Now(),
+		}
 	}
 
 	if err := plan.metricValueType.Validate(); err != nil {
@@ -539,7 +562,10 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"metric_value_type", plan.metricValueType, "error", err, "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, newMarketplaceError(err)
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonMissingMapping,
+			OccurredAt: clock.Now(),
+		}
 	}
 
 	// Only called for USD records (see isEligibleForReport). Always a whole number of cents, sent as
@@ -562,7 +588,11 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 		r.logger.Error(ctx, "marketplace usage report: gcp services report call failed", "marketplace", string(marketplaceConn.conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "error", err, "stage", "services_report")
-		return types.UsageRecordSyncEntry{}, newMarketplaceError(err)
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonProviderError,
+			Message:    err.Error(),
+			OccurredAt: clock.Now(),
+		}
 	}
 
 	// HTTP 200 is not the same as accepted — reportErrors must be checked. Common codes:
@@ -572,7 +602,11 @@ func (r *MarketplaceReporter) reportGCPRecord(ctx context.Context, rec *usagerec
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "error", "rejected_by_gcp", "error_code", reportResult.ErrorCode,
 			"error_message", reportResult.ErrorMessage)
-		return types.UsageRecordSyncEntry{}, newRejectionError(strconv.FormatInt(reportResult.ErrorCode, 10) + ": " + reportResult.ErrorMessage)
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonProviderError,
+			Message:    strconv.FormatInt(reportResult.ErrorCode, 10) + ": " + reportResult.ErrorMessage,
+			OccurredAt: clock.Now(),
+		}
 	}
 
 	// GCP returns no per-record receipt; the operationId echoed back (== rec.ID) becomes this
@@ -636,41 +670,41 @@ func (r *MarketplaceReporter) loadGCPMappings(ctx context.Context, connectionID 
 
 // authAzureConnection decrypts a connection's Azure secret, loads its mappings, and requests a
 // client_credentials token once.
-func (r *MarketplaceReporter) authAzureConnection(ctx context.Context, conn *connection.Connection) (azuremarketplace.Token, *azureConnectionMappings, error) {
+func (r *MarketplaceReporter) authAzureConnection(ctx context.Context, conn *connection.Connection) (*marketplaceConnection, error) {
 	tenantID := conn.TenantID
 	environmentID := conn.EnvironmentID
 
 	if conn.EncryptedSecretData.AzureMarketplace == nil {
-		err := ierr.NewError("connection has no azure_marketplace secret data").Mark(ierr.ErrValidation)
+		err := ierr.NewError("connection has no azure_marketplace secret data").Mark(ierr.ErrNotFound)
 		r.logger.Error(ctx, "marketplace usage report: failed to read connection configuration", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "read_connection")
-		return azuremarketplace.Token{}, nil, err
+		return nil, err
 	}
 
 	azureTenantID, err := r.encryptionService.Decrypt(conn.EncryptedSecretData.AzureMarketplace.TenantID)
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to decrypt azure tenant id", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "decrypt_tenant_id")
-		return azuremarketplace.Token{}, nil, err
+		return nil, err
 	}
 	clientID, err := r.encryptionService.Decrypt(conn.EncryptedSecretData.AzureMarketplace.ClientID)
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to decrypt azure client id", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "decrypt_client_id")
-		return azuremarketplace.Token{}, nil, err
+		return nil, err
 	}
 	clientSecret, err := r.encryptionService.Decrypt(conn.EncryptedSecretData.AzureMarketplace.ClientSecret)
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to decrypt azure client secret", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "decrypt_client_secret")
-		return azuremarketplace.Token{}, nil, err
+		return nil, err
 	}
 
 	mappings, err := r.loadAzureMappings(ctx, conn.ID)
 	if err != nil {
 		r.logger.Error(ctx, "marketplace usage report: failed to load entity mappings", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "load_mappings")
-		return azuremarketplace.Token{}, nil, err
+		return nil, err
 	}
 
 	// One token request per connection; the resulting token is reused for every record this
@@ -680,10 +714,10 @@ func (r *MarketplaceReporter) authAzureConnection(ctx context.Context, conn *con
 		r.logger.Error(ctx, "marketplace usage report: failed to obtain an azure access token", "marketplace", string(conn.ProviderType),
 			"tenant_id", tenantID, "environment_id", environmentID, "connection_id", conn.ID, "error", err, "stage", "get_token")
 		r.publishConnectionAuthFailed(ctx, conn, err)
-		return azuremarketplace.Token{}, nil, err
+		return nil, err
 	}
 
-	return token, mappings, nil
+	return &marketplaceConnection{conn: conn, azureToken: token, azureMappings: mappings}, nil
 }
 
 // reportAzureRecord reports a single usage record to Azure and returns the sync entry to persist on
@@ -702,7 +736,10 @@ func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usager
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "customer_id", rec.CustomerID, "plan_id", rec.PlanID, "connection_id", marketplaceConn.conn.ID,
 			"error", "missing resource_id or plan plan_id/dimension mapping", "stage", "resolve_record")
-		return types.UsageRecordSyncEntry{}, newRejectionError("missing resource_id or plan plan_id/dimension mapping")
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonMissingMapping,
+			OccurredAt: clock.Now(),
+		}
 	}
 
 	// Only called for USD records (see isEligibleForReport). Azure's quantity is a double, but is
@@ -744,7 +781,11 @@ func (r *MarketplaceReporter) reportAzureRecord(ctx context.Context, rec *usager
 			"tenant_id", tenantID, "environment_id", environmentID, "subscription_id", rec.SubscriptionID,
 			"usage_record_id", rec.ID, "connection_id", marketplaceConn.conn.ID, "resource_id", resourceID, "dimension", plan.dimension, "amount", rec.Amount,
 			"error", err, "stage", "usage_event")
-		return types.UsageRecordSyncEntry{}, newMarketplaceError(err)
+		return types.UsageRecordSyncEntry{}, &webhookDto.MarketplaceError{
+			Reason:     types.MarketplaceFailureReasonProviderError,
+			Message:    err.Error(),
+			OccurredAt: clock.Now(),
+		}
 	}
 
 	return types.UsageRecordSyncEntry{
