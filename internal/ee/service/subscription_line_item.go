@@ -76,6 +76,16 @@ func (s *subscriptionService) addSubscriptionLineItem(ctx context.Context, subsc
 			resolvedReq.PriceID = createdPrice.ID
 		}
 
+		// A plan usage price added by hand bills the subscription's markup like the plan's own lines.
+		if sub.MarkupPercent != nil && price.Type == types.PRICE_TYPE_USAGE && price.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+			markedUpID, err := createMarkupPrice(txCtx, s.ServiceParams, price, *sub.MarkupPercent, sub.ID)
+			if err != nil {
+				return err
+			}
+
+			resolvedReq.PriceID = markedUpID
+		}
+
 		lineItem = resolvedReq.ToSubscriptionLineItem(txCtx, *params)
 		stripCallerLineageMetadata(lineItem)
 		if usedInlinePrice {
@@ -875,93 +885,7 @@ func (s *subscriptionService) UpdateSubscriptionLineItem(ctx context.Context, li
 
 	// Check if we need to create a new line item (with price overrides)
 	if req.ShouldCreateNewLineItem() {
-		// Execute the complex update within a transaction
-		var newLineItem *subscription.SubscriptionLineItem
-		err = s.DB.WithTx(ctx, func(ctx context.Context) error {
-			locked, lockErr := s.SubscriptionLineItemRepo.GetForUpdate(ctx, lineItemID)
-			if lockErr != nil {
-				return lockErr
-			}
-			if locked.Status != types.StatusPublished {
-				return ierr.NewError("line item is not active").
-					WithHint("Cannot update an inactive line item").
-					WithReportableDetails(map[string]interface{}{
-						"line_item_id": lineItemID,
-						"status":       locked.Status,
-					}).
-					Mark(ierr.ErrValidation)
-			}
-			if successor, findErr := s.findPublishedSuccessor(ctx, locked); findErr != nil {
-				return findErr
-			} else if successor != nil {
-				return alreadyScheduledVersionError(lineItemID, successor.ID)
-			}
-
-			// Effective date must not be before the line item's start date (avoids end_date < start_date).
-			// Only the versioning path terminates the line item, so an in-place edit of a line
-			// that starts in the future must not be blocked by the default now() end date.
-			if !locked.StartDate.IsZero() && endDate.Before(locked.StartDate) {
-				return ierr.NewError("effective date must be on or after line item start date").
-					WithHint("The effective date for terminating this line item cannot be before the line item's start date").
-					WithReportableDetails(map[string]interface{}{
-						"line_item_id":   lineItemID,
-						"start_date":     locked.StartDate,
-						"effective_from": endDate,
-					}).
-					Mark(ierr.ErrValidation)
-			}
-
-			if err := validateLineItemEndDateChange(locked, endDate); err != nil {
-				return err
-			}
-
-			// locked and the repo's copy can be the same object, so this must be read
-			// before deleteSubscriptionLineItem below overwrites EndDate in place.
-			oldEndDate := locked.EndDate
-			endedLineItem := *locked // price overrides repoint locked, so keep the line as it was
-
-			newPriceID, err := s.overrideLineItemPrice(ctx, sub, locked, req)
-			if err != nil {
-				return err
-			}
-
-			// Terminate the existing line item using existing method
-			deleteReq := dto.DeleteSubscriptionLineItemRequest{
-				EffectiveFrom: &endDate,
-			}
-			if _, err := s.deleteSubscriptionLineItem(ctx, lineItemID, deleteReq); err != nil {
-				return err
-			}
-
-			// Create new line item using the DTO method
-			newLineItem = req.ToSubscriptionLineItem(ctx, locked, newPriceID)
-			newLineItem.StartDate = endDate // Start where the old one ends
-			if !oldEndDate.IsZero() {
-				newLineItem.EndDate = oldEndDate // Fill the gap freed up by the backdate
-			}
-			newLineItem.PredecessorLineItemID = lo.ToPtr(lineItemID)
-			newLineItem.SuccessorLineItemID = nil
-			clearLineItemMetadataIDs(newLineItem, lineageMetadataKeys...)
-
-			if err := s.validateLineItemVersion(ctx, sub, req, newLineItem, locked); err != nil {
-				return err
-			}
-
-			// Create the line item directly using repository
-			if err := s.SubscriptionLineItemRepo.Create(ctx, newLineItem); err != nil {
-				return err
-			}
-			predecessor, err := s.SubscriptionLineItemRepo.Get(ctx, lineItemID)
-			if err != nil {
-				return err
-			}
-			if err := checkLineDetach(ctx, s.ServiceParams, sub, &endedLineItem, endDate); err != nil {
-				return err
-			}
-			predecessor.SuccessorLineItemID = lo.ToPtr(newLineItem.ID)
-			return s.SubscriptionLineItemRepo.Update(ctx, predecessor)
-		})
-
+		newLineItem, _, err := s.versionLineItemFrom(ctx, sub, lineItemID, req, endDate)
 		if err != nil {
 			return nil, err
 		}
@@ -1038,6 +962,109 @@ func (s *subscriptionService) UpdateSubscriptionLineItem(ctx context.Context, li
 	}
 }
 
+// versionLineItemFrom ends the line item at endDate and continues it from there on a new version billing
+// the price req asks for (an override built from its fields, or req.PriceID), in one transaction. It returns
+// the new version and the ended one as it was. Events are left to the caller, so a caller that versions
+// several lines in its own transaction publishes once, after commit.
+func (s *subscriptionService) versionLineItemFrom(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	lineItemID string,
+	req dto.UpdateSubscriptionLineItemRequest,
+	endDate time.Time,
+) (*subscription.SubscriptionLineItem, *subscription.SubscriptionLineItem, error) {
+	var newLineItem *subscription.SubscriptionLineItem
+	var endedLineItem subscription.SubscriptionLineItem
+	err := s.DB.WithTx(ctx, func(ctx context.Context) error {
+		locked, lockErr := s.SubscriptionLineItemRepo.GetForUpdate(ctx, lineItemID)
+		if lockErr != nil {
+			return lockErr
+		}
+		if locked.Status != types.StatusPublished {
+			return ierr.NewError("line item is not active").
+				WithHint("Cannot update an inactive line item").
+				WithReportableDetails(map[string]interface{}{
+					"line_item_id": lineItemID,
+					"status":       locked.Status,
+				}).
+				Mark(ierr.ErrValidation)
+		}
+		if successor, findErr := s.findPublishedSuccessor(ctx, locked); findErr != nil {
+			return findErr
+		} else if successor != nil {
+			return alreadyScheduledVersionError(lineItemID, successor.ID)
+		}
+
+		// Effective date must not be before the line item's start date (avoids end_date < start_date).
+		// Only the versioning path terminates the line item, so an in-place edit of a line
+		// that starts in the future must not be blocked by the default now() end date.
+		if !locked.StartDate.IsZero() && endDate.Before(locked.StartDate) {
+			return ierr.NewError("effective date must be on or after line item start date").
+				WithHint("The effective date for terminating this line item cannot be before the line item's start date").
+				WithReportableDetails(map[string]interface{}{
+					"line_item_id":   lineItemID,
+					"start_date":     locked.StartDate,
+					"effective_from": endDate,
+				}).
+				Mark(ierr.ErrValidation)
+		}
+
+		if err := validateLineItemEndDateChange(locked, endDate); err != nil {
+			return err
+		}
+
+		// locked and the repo's copy can be the same object, so this must be read
+		// before deleteSubscriptionLineItem below overwrites EndDate in place.
+		oldEndDate := locked.EndDate
+		endedLineItem = *locked // price overrides repoint locked, so keep the line as it was
+
+		newPriceID, err := s.overrideLineItemPrice(ctx, sub, locked, req)
+		if err != nil {
+			return err
+		}
+
+		// Terminate the existing line item using existing method
+		deleteReq := dto.DeleteSubscriptionLineItemRequest{
+			EffectiveFrom: &endDate,
+		}
+		if _, err := s.deleteSubscriptionLineItem(ctx, lineItemID, deleteReq); err != nil {
+			return err
+		}
+
+		// Create new line item using the DTO method
+		newLineItem = req.ToSubscriptionLineItem(ctx, locked, newPriceID)
+		newLineItem.StartDate = endDate // Start where the old one ends
+		if !oldEndDate.IsZero() {
+			newLineItem.EndDate = oldEndDate // Fill the gap freed up by the backdate
+		}
+		newLineItem.PredecessorLineItemID = lo.ToPtr(lineItemID)
+		newLineItem.SuccessorLineItemID = nil
+		clearLineItemMetadataIDs(newLineItem, lineageMetadataKeys...)
+
+		if err := s.validateLineItemVersion(ctx, sub, req, newLineItem, locked); err != nil {
+			return err
+		}
+
+		// Create the line item directly using repository
+		if err := s.SubscriptionLineItemRepo.Create(ctx, newLineItem); err != nil {
+			return err
+		}
+		predecessor, err := s.SubscriptionLineItemRepo.Get(ctx, lineItemID)
+		if err != nil {
+			return err
+		}
+		if err := checkLineDetach(ctx, s.ServiceParams, sub, &endedLineItem, endDate); err != nil {
+			return err
+		}
+		predecessor.SuccessorLineItemID = lo.ToPtr(newLineItem.ID)
+		return s.SubscriptionLineItemRepo.Update(ctx, predecessor)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return newLineItem, &endedLineItem, nil
+}
+
 // overrideLineItemPrice creates the subscription-scoped price the request's price fields describe
 // and returns its ID; locked is repointed to it.
 func (s *subscriptionService) overrideLineItemPrice(
@@ -1046,6 +1073,10 @@ func (s *subscriptionService) overrideLineItemPrice(
 	locked *subscription.SubscriptionLineItem,
 	req dto.UpdateSubscriptionLineItemRequest,
 ) (string, error) {
+	if req.PriceID != "" {
+		return req.PriceID, nil
+	}
+
 	price, err := NewPriceService(s.ServiceParams).GetPrice(ctx, locked.PriceID)
 	if err != nil {
 		return "", err

@@ -97,6 +97,10 @@ type Price struct {
 	EntityID string `json:"entity_id,omitempty"`
 	// ParentPriceID holds the value of the "parent_price_id" field.
 	ParentPriceID *string `json:"parent_price_id,omitempty"`
+	// OverriddenPriceID holds the value of the "overridden_price_id" field.
+	OverriddenPriceID *string `json:"overridden_price_id,omitempty"`
+	// OverrideSource holds the value of the "override_source" field.
+	OverrideSource *types.PriceOverrideSource `json:"override_source,omitempty"`
 	// StartDate holds the value of the "start_date" field.
 	StartDate *time.Time `json:"start_date,omitempty"`
 	// EndDate holds the value of the "end_date" field.
@@ -157,7 +161,7 @@ func (*Price) scanValues(columns []string) ([]any, error) {
 			values[i] = new(decimal.Decimal)
 		case price.FieldBillingPeriodCount, price.FieldTrialPeriodDays, price.FieldSequence:
 			values[i] = new(sql.NullInt64)
-		case price.FieldID, price.FieldTenantID, price.FieldStatus, price.FieldCreatedBy, price.FieldUpdatedBy, price.FieldEnvironmentID, price.FieldDisplayName, price.FieldCurrency, price.FieldDisplayAmount, price.FieldPriceUnitType, price.FieldPriceUnitID, price.FieldPriceUnit, price.FieldDisplayPriceUnitAmount, price.FieldType, price.FieldBillingPeriod, price.FieldBillingModel, price.FieldBillingCadence, price.FieldInvoiceCadence, price.FieldMeterID, price.FieldTierMode, price.FieldBucketSize, price.FieldLookupKey, price.FieldDescription, price.FieldEntityType, price.FieldEntityID, price.FieldParentPriceID, price.FieldGroupID, price.FieldProductID:
+		case price.FieldID, price.FieldTenantID, price.FieldStatus, price.FieldCreatedBy, price.FieldUpdatedBy, price.FieldEnvironmentID, price.FieldDisplayName, price.FieldCurrency, price.FieldDisplayAmount, price.FieldPriceUnitType, price.FieldPriceUnitID, price.FieldPriceUnit, price.FieldDisplayPriceUnitAmount, price.FieldType, price.FieldBillingPeriod, price.FieldBillingModel, price.FieldBillingCadence, price.FieldInvoiceCadence, price.FieldMeterID, price.FieldTierMode, price.FieldBucketSize, price.FieldLookupKey, price.FieldDescription, price.FieldEntityType, price.FieldEntityID, price.FieldParentPriceID, price.FieldOverriddenPriceID, price.FieldOverrideSource, price.FieldGroupID, price.FieldProductID:
 			values[i] = new(sql.NullString)
 		case price.FieldCreatedAt, price.FieldUpdatedAt, price.FieldStartDate, price.FieldEndDate:
 			values[i] = new(sql.NullTime)
@@ -428,6 +432,20 @@ func (_m *Price) assignValues(columns []string, values []any) error {
 				_m.ParentPriceID = new(string)
 				*_m.ParentPriceID = value.String
 			}
+		case price.FieldOverriddenPriceID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field overridden_price_id", values[i])
+			} else if value.Valid {
+				_m.OverriddenPriceID = new(string)
+				*_m.OverriddenPriceID = value.String
+			}
+		case price.FieldOverrideSource:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field override_source", values[i])
+			} else if value.Valid {
+				_m.OverrideSource = new(types.PriceOverrideSource)
+				*_m.OverrideSource = types.PriceOverrideSource(value.String)
+			}
 		case price.FieldStartDate:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field start_date", values[i])
@@ -636,6 +654,16 @@ func (_m *Price) String() string {
 	if v := _m.ParentPriceID; v != nil {
 		builder.WriteString("parent_price_id=")
 		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.OverriddenPriceID; v != nil {
+		builder.WriteString("overridden_price_id=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	if v := _m.OverrideSource; v != nil {
+		builder.WriteString("override_source=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteString(", ")
 	if v := _m.StartDate; v != nil {
