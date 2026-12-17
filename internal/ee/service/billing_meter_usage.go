@@ -270,6 +270,13 @@ func (s *billingService) CalculateMeterUsageCharges(
 		var cumulativeAdjustedEntitlementQty *decimal.Decimal
 		var cumulativePreferredCharge bool // true once a non-overage charge has set the fields above
 
+		// A commitment split prices a line item's normal and overage fragments before
+		// entitlements are read, so an allowance that resets on the billing period is
+		// shared across them: spend it normal-fragment-first, which means visiting the
+		// fragments in that order rather than the order the producer emitted them.
+		orderNormalFragmentFirst(matchingCharges)
+		itemAllowance := newLineItemAllowance(entitlementsByMeterID[item.MeterID], sub)
+
 		for _, matchingCharge := range matchingCharges {
 			quantityForCalculation := matchingCharge.QuantityDecimal()
 
@@ -308,6 +315,14 @@ func (s *billingService) CalculateMeterUsageCharges(
 				}
 			}
 
+			// An overage fragment joins the entitlement path only when the allowance
+			// resets on the billing period and the meter is not bucketed: a bucketed
+			// fragment's quantity is a window maximum or sum, not units that a shared
+			// allowance can be apportioned across.
+			isBucketed := price.IsBucketedMax(matchingCharge.Price, m) || price.IsBucketedSum(matchingCharge.Price, m)
+			entitlementAppliesToCharge := entitlement != nil && entitlement.IsEnabled &&
+				(!matchingCharge.IsOverage || (!isBucketed && allowanceCoversOverageFragment(entitlement, sub)))
+
 			switch {
 			case grantsApplied:
 				// Grants replaced the legacy entitlement — adjustMeterUsageGrants
@@ -319,17 +334,17 @@ func (s *billingService) CalculateMeterUsageCharges(
 					adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
 					entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
 				}
-			case !matchingCharge.IsOverage && entitlement != nil && entitlement.IsEnabled:
+			case entitlementAppliesToCharge:
 				quantityForCalculation, err = s.adjustMeterUsageEntitlement(
 					ctx, item, m, matchingCharge, entitlement, sub, extCustomerIDs,
-					periodStart, periodEnd, priceService, querySource,
+					periodStart, periodEnd, priceService, querySource, itemAllowance,
 				)
 				if err != nil {
 					return nil, decimal.Zero, err
 				}
 				adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
 				entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-			case !matchingCharge.IsOverage && matchingCharge.Price != nil && !price.IsBucketedMax(matchingCharge.Price, m) && !price.IsBucketedSum(matchingCharge.Price, m):
+			case !matchingCharge.IsOverage && matchingCharge.Price != nil && !isBucketed:
 				// No grant, no entitlement — recalculate cost for non-bucketed meters.
 				adjustedAmount := priceService.CalculateCost(ctx, matchingCharge.Price, quantityForCalculation)
 				matchingCharge.SetAmountWithCurrencyPrecision(adjustedAmount, matchingCharge.Price.Currency)
@@ -556,6 +571,7 @@ func (s *billingService) adjustMeterUsageEntitlement(
 	periodStart, periodEnd time.Time,
 	priceService PriceService,
 	querySource types.UsageSource,
+	itemAllowance *periodAllowance,
 ) (decimal.Decimal, error) {
 	quantity := matchingCharge.QuantityDecimal()
 
@@ -588,7 +604,13 @@ func (s *billingService) adjustMeterUsageEntitlement(
 
 	switch ent.UsageResetPeriod {
 	case types.EntitlementUsageResetPeriod(sub.BillingPeriod):
-		// Simple subtraction — same reset period as billing
+		// Same reset period as billing: the allowance covers the line item's whole
+		// period, so take this fragment's share from the balance its fragments share.
+		if itemAllowance != nil {
+			adjusted = itemAllowance.consume(quantity)
+			break
+		}
+
 		adjusted = decimal.Max(quantity.Sub(allowed), decimal.Zero)
 
 	case types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY:
@@ -662,8 +684,17 @@ func (s *billingService) adjustMeterUsageEntitlement(
 	}
 
 	if matchingCharge.Price != nil {
-		matchingCharge.SetAmountWithCurrencyPrecision(
-			priceService.CalculateCost(ctx, matchingCharge.Price, adjusted), matchingCharge.Price.Currency)
+		if matchingCharge.IsOverage {
+			// The split priced this fragment at the whole charge's blended unit rate,
+			// with the overage factor already applied, so scale it rather than running
+			// it back through CalculateCost from tier zero.
+			matchingCharge.SetAmountWithCurrencyPrecision(
+				overageAmountAfterAllowance(matchingCharge.AmountDecimal(), adjusted, quantity),
+				matchingCharge.Price.Currency)
+		} else {
+			matchingCharge.SetAmountWithCurrencyPrecision(
+				priceService.CalculateCost(ctx, matchingCharge.Price, adjusted), matchingCharge.Price.Currency)
+		}
 	}
 	return adjusted, nil
 }

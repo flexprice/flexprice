@@ -921,6 +921,15 @@ func (s *billingService) CalculateUsageCharges(
 			continue
 		}
 
+		// A shared allowance is spent normal-fragment-first, so the fragments have to
+		// be visited in that order rather than in whatever order the producer emitted.
+		orderNormalFragmentFirst(matchingCharges)
+
+		// itemAllowance is this line item's shared pool of free units, consumed by the
+		// fragments below in order, so units the normal fragment does not need still
+		// come off the overage fragment.
+		itemAllowance := newLineItemAllowance(entitlementsByMeterID[item.MeterID], sub)
+
 		// Process each matching charge individually (normal and overage charges)
 		for _, matchingCharge := range matchingCharges {
 			quantityForCalculation := matchingCharge.QuantityDecimal()
@@ -996,182 +1005,35 @@ func (s *billingService) CalculateUsageCharges(
 				}
 			}
 
-			// Apply entitlement adjustments for non-bucketed meters:
-			// 1. This is not an overage charge
-			// 2. There is a matching entitlement
-			// 3. The entitlement is enabled
-			// 4. This is not a bucketed meter (handled above)
-			if !matchingCharge.IsOverage && entitlementOk && matchingEntitlement.IsEnabled && !price.IsBucketedMax(matchingCharge.Price, meter) && !price.IsBucketedSum(matchingCharge.Price, meter) {
-				if matchingEntitlement.UsageLimit != nil {
+			// Reduce this charge by its entitlement's free allowance. An overage fragment
+			// is included when the allowance resets on the billing period, since the
+			// commitment split ran before the allowance was known — see
+			// applyEntitlementAdjustment and allowanceCoversOverageFragment.
+			applyToThisCharge := entitlementOk && matchingEntitlement.IsEnabled &&
+				!price.IsBucketedMax(matchingCharge.Price, meter) &&
+				!price.IsBucketedSum(matchingCharge.Price, meter) &&
+				(!matchingCharge.IsOverage || allowanceCoversOverageFragment(matchingEntitlement, sub))
 
-					// consider the usage reset period
-					// TODO: Support other reset periods i.e. weekly, yearly
-					// usage limit is set, so we decrement the usage quantity by the already entitled usage
+			if applyToThisCharge {
+				var adjustErr error
 
-					// case 1 : when the usage reset period is billing period
-					if (matchingEntitlement.UsageResetPeriod) == types.EntitlementUsageResetPeriod(sub.BillingPeriod) {
-
-						usageAllowed := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						adjustedQuantity := matchingCharge.QuantityDecimal().Sub(usageAllowed)
-						quantityForCalculation = decimal.Max(adjustedQuantity, decimal.Zero)
-						adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-
-					} else if matchingEntitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY {
-
-						// case 2 : when the usage reset period is daily
-						// For daily reset periods, we need to fetch usage with daily window size
-						// and calculate overage per day, then sum the total overage
-
-						// Create usage request with daily window size
-						usageRequest := &dto.GetUsageByMeterRequest{
-							MeterID:             item.MeterID,
-							PriceID:             item.PriceID,
-							Price:               matchingCharge.Price,
-							ExternalCustomerIDs: extCustomerIDsForUsage,
-							StartTime:           item.GetPeriodStart(periodStart),
-							EndTime:             item.GetPeriodEnd(periodEnd),
-							WindowSize:          types.WindowSizeDay, // Use daily window size
-							Filters:             meter.InclusionFilters(),
-							Meter:               meter,
-							Timezone:            sub.Timezone,
-						}
-
-						// Get usage data with daily windows
-						usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
-						if err != nil {
-							return nil, err
-						}
-
-						// Calculate daily limit
-						dailyLimit := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						totalBillableQuantity := decimal.Zero
-
-						s.Logger.Debug(ctx, "calculating daily usage charges",
-							"subscription_id", sub.ID,
-							"line_item_id", item.ID,
-							"meter_id", item.MeterID,
-							"daily_limit", dailyLimit,
-							"num_daily_windows", len(usageResult.Results))
-
-						// Process each daily window
-						for _, dailyResult := range usageResult.Results {
-							dailyUsage := dailyResult.Value
-
-							// Calculate overage for this day: max(0, daily_usage - daily_limit)
-							dailyOverage := decimal.Max(decimal.Zero, dailyUsage.Sub(dailyLimit))
-
-							if dailyOverage.GreaterThan(decimal.Zero) {
-								// Add to total billable quantity
-								totalBillableQuantity = totalBillableQuantity.Add(dailyOverage)
-
-								s.Logger.Debug(ctx, "daily overage calculated",
-									"subscription_id", sub.ID,
-									"line_item_id", item.ID,
-									"date", dailyResult.WindowSize,
-									"daily_usage", dailyUsage,
-									"daily_limit", dailyLimit,
-									"daily_overage", dailyOverage)
-							}
-						}
-
-						// Use the total billable quantity for calculation
-						quantityForCalculation = totalBillableQuantity
-						adj := rawQtyBeforeEntitlement.Sub(totalBillableQuantity)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-
-					} else if matchingEntitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY {
-
-						// case 3 : when the usage reset period is monthly
-						// For monthly reset periods, we need to fetch usage with monthly window size
-						// and calculate overage per month, then sum the total overage
-
-						// Create usage request with monthly window size
-						usageRequest := &dto.GetUsageByMeterRequest{
-							MeterID:             item.MeterID,
-							PriceID:             item.PriceID,
-							Price:               matchingCharge.Price,
-							ExternalCustomerIDs: extCustomerIDsForUsage,
-							StartTime:           item.GetPeriodStart(periodStart),
-							EndTime:             item.GetPeriodEnd(periodEnd),
-							BillingAnchor:       &sub.BillingAnchor,
-							WindowSize:          types.WindowSizeMonth, // Use monthly window size
-							Filters:             meter.InclusionFilters(),
-							Meter:               meter,
-							Timezone:            sub.Timezone,
-						}
-
-						// Get usage data with monthly windows
-						usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
-						if err != nil {
-							return nil, err
-						}
-
-						// Calculate monthly limit
-						monthlyLimit := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						totalBillableQuantity := decimal.Zero
-
-						s.Logger.Debug(ctx, "calculating monthly usage charges",
-							"subscription_id", sub.ID,
-							"line_item_id", item.ID,
-							"meter_id", item.MeterID,
-							"monthly_limit", monthlyLimit,
-							"num_monthly_windows", len(usageResult.Results))
-
-						// Process each monthly window
-						for _, monthlyResult := range usageResult.Results {
-							monthlyUsage := monthlyResult.Value
-
-							// Calculate overage for this month: max(0, monthly_usage - monthly_limit)
-							monthlyOverage := decimal.Max(decimal.Zero, monthlyUsage.Sub(monthlyLimit))
-
-							if monthlyOverage.GreaterThan(decimal.Zero) {
-								// Add to total billable quantity
-								totalBillableQuantity = totalBillableQuantity.Add(monthlyOverage)
-
-								s.Logger.Debug(ctx, "monthly overage calculated",
-									"subscription_id", sub.ID,
-									"line_item_id", item.ID,
-									"month", monthlyResult.WindowSize,
-									"monthly_usage", monthlyUsage,
-									"monthly_limit", monthlyLimit,
-									"monthly_overage", monthlyOverage)
-							}
-						}
-
-						// Use the total billable quantity for calculation
-						quantityForCalculation = totalBillableQuantity
-						adj := rawQtyBeforeEntitlement.Sub(totalBillableQuantity)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-
-					} else if matchingEntitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER {
-						// Calculate usage for never reset entitlements using helper function
-						usageAllowed := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						quantityForCalculation, err = s.calculateNeverResetUsage(ctx, sub, item, extCustomerIDsForUsage, eventService, periodStart, periodEnd, usageAllowed)
-						if err != nil {
-							return nil, err
-						}
-						adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-					} else {
-						usageAllowed := decimal.NewFromFloat(float64(*matchingEntitlement.UsageLimit))
-						adjustedQuantity := matchingCharge.QuantityDecimal().Sub(usageAllowed)
-						quantityForCalculation = decimal.Max(adjustedQuantity, decimal.Zero)
-						adj := rawQtyBeforeEntitlement.Sub(quantityForCalculation)
-						entitlementAdjustedQty = lo.ToPtr(decimal.Max(adj, decimal.Zero))
-					}
-
-					// Recalculate the amount based on the adjusted quantity (only for non-bucketed meters)
-					if matchingCharge.Price != nil {
-						// For regular pricing, use standard cost calculation
-						adjustedAmount := priceService.CalculateCost(ctx, matchingCharge.Price, quantityForCalculation)
-						matchingCharge.SetAmountDecimal(adjustedAmount)
-					}
-				} else {
-					// unlimited usage allowed, so we set the usage quantity for calculation to 0
-					quantityForCalculation = decimal.Zero
-					matchingCharge.SetAmountDecimal(decimal.Zero)
-					entitlementAdjustedQty = lo.ToPtr(decimal.Max(rawQtyBeforeEntitlement, decimal.Zero))
+				quantityForCalculation, entitlementAdjustedQty, adjustErr = s.applyEntitlementAdjustment(
+					ctx,
+					sub,
+					item,
+					matchingCharge,
+					matchingEntitlement,
+					meter,
+					rawQtyBeforeEntitlement,
+					itemAllowance,
+					extCustomerIDsForUsage,
+					eventService,
+					priceService,
+					periodStart,
+					periodEnd,
+				)
+				if adjustErr != nil {
+					return nil, adjustErr
 				}
 			}
 			// For all other cases (no entitlement, disabled entitlement, or overage),
@@ -3586,6 +3448,198 @@ func (s *billingService) getUsagePercent(usage decimal.Decimal, limit *int64) de
 	}
 
 	return usage.Div(decimal.NewFromInt(*limit))
+}
+
+// applyEntitlementAdjustment reduces one non-bucketed charge fragment by its
+// entitlement's free allowance and re-prices it. itemAllowance is the balance this
+// line item's fragments share, nil unless the allowance resets on the billing period
+// — the only case where a fragment's share is known without re-reading usage.
+func (s *billingService) applyEntitlementAdjustment(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	item *subscription.SubscriptionLineItem,
+	charge *dto.SubscriptionUsageByMetersResponse,
+	entitlement *dto.AggregatedEntitlement,
+	meterInfo *meter.Meter,
+	rawQuantity decimal.Decimal,
+	itemAllowance *periodAllowance,
+	extCustomerIDsForUsage []string,
+	eventService EventService,
+	priceService PriceService,
+	periodStart time.Time,
+	periodEnd time.Time,
+) (billableQuantity decimal.Decimal, freeQuantity *decimal.Decimal, err error) {
+	if entitlement.UsageLimit == nil {
+		// Unlimited allowance: nothing on this fragment is billable.
+		charge.SetAmountDecimal(decimal.Zero)
+
+		return decimal.Zero, lo.ToPtr(decimal.Max(rawQuantity, decimal.Zero)), nil
+	}
+
+	switch {
+	case itemAllowance != nil:
+		billableQuantity = itemAllowance.consume(rawQuantity)
+
+	case entitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_DAILY:
+		billableQuantity, err = s.calculateDailyResetUsage(ctx, sub, item, charge, entitlement, meterInfo, extCustomerIDsForUsage, eventService, periodStart, periodEnd)
+
+	case entitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_MONTHLY:
+		billableQuantity, err = s.calculateMonthlyResetUsage(ctx, sub, item, charge, entitlement, meterInfo, extCustomerIDsForUsage, eventService, periodStart, periodEnd)
+
+	case entitlement.UsageResetPeriod == types.ENTITLEMENT_USAGE_RESET_PERIOD_NEVER:
+		usageAllowed := decimal.NewFromInt(*entitlement.UsageLimit)
+		billableQuantity, err = s.calculateNeverResetUsage(ctx, sub, item, extCustomerIDsForUsage, eventService, periodStart, periodEnd, usageAllowed)
+
+	default:
+		usageAllowed := decimal.NewFromInt(*entitlement.UsageLimit)
+		billableQuantity = decimal.Max(rawQuantity.Sub(usageAllowed), decimal.Zero)
+	}
+
+	if err != nil {
+		return decimal.Zero, nil, err
+	}
+
+	freeQuantity = lo.ToPtr(decimal.Max(rawQuantity.Sub(billableQuantity), decimal.Zero))
+
+	if charge.Price == nil {
+		return billableQuantity, freeQuantity, nil
+	}
+
+	if charge.IsOverage {
+		charge.SetAmountDecimal(overageAmountAfterAllowance(charge.AmountDecimal(), billableQuantity, rawQuantity))
+
+		return billableQuantity, freeQuantity, nil
+	}
+
+	// A normal fragment holds the period's first units, so it does start at tier zero.
+	charge.SetAmountDecimal(priceService.CalculateCost(ctx, charge.Price, billableQuantity))
+
+	return billableQuantity, freeQuantity, nil
+}
+
+// calculateDailyResetUsage sums each day's usage above its daily limit, for an
+// entitlement whose free allowance resets every day.
+func (s *billingService) calculateDailyResetUsage(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	item *subscription.SubscriptionLineItem,
+	charge *dto.SubscriptionUsageByMetersResponse,
+	entitlement *dto.AggregatedEntitlement,
+	meterInfo *meter.Meter,
+	extCustomerIDsForUsage []string,
+	eventService EventService,
+	periodStart time.Time,
+	periodEnd time.Time,
+) (decimal.Decimal, error) {
+	usageRequest := &dto.GetUsageByMeterRequest{
+		MeterID:             item.MeterID,
+		PriceID:             item.PriceID,
+		Price:               charge.Price,
+		ExternalCustomerIDs: extCustomerIDsForUsage,
+		StartTime:           item.GetPeriodStart(periodStart),
+		EndTime:             item.GetPeriodEnd(periodEnd),
+		WindowSize:          types.WindowSizeDay,
+		Filters:             meterInfo.InclusionFilters(),
+		Meter:               meterInfo,
+		Timezone:            sub.Timezone,
+	}
+
+	usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
+	if err != nil {
+		return decimal.Zero, err
+	}
+
+	dailyLimit := decimal.NewFromInt(*entitlement.UsageLimit)
+	billableQuantity := decimal.Zero
+
+	s.Logger.Debug(ctx, "calculating daily usage charges",
+		"subscription_id", sub.ID,
+		"line_item_id", item.ID,
+		"meter_id", item.MeterID,
+		"daily_limit", dailyLimit,
+		"num_daily_windows", len(usageResult.Results))
+
+	for _, dailyResult := range usageResult.Results {
+		dailyOverage := decimal.Max(decimal.Zero, dailyResult.Value.Sub(dailyLimit))
+		if dailyOverage.IsZero() {
+			continue
+		}
+
+		billableQuantity = billableQuantity.Add(dailyOverage)
+
+		s.Logger.Debug(ctx, "daily overage calculated",
+			"subscription_id", sub.ID,
+			"line_item_id", item.ID,
+			"date", dailyResult.WindowSize,
+			"daily_usage", dailyResult.Value,
+			"daily_limit", dailyLimit,
+			"daily_overage", dailyOverage)
+	}
+
+	return billableQuantity, nil
+}
+
+// calculateMonthlyResetUsage sums each month's usage above its monthly limit, for an
+// entitlement whose free allowance resets every month.
+func (s *billingService) calculateMonthlyResetUsage(
+	ctx context.Context,
+	sub *subscription.Subscription,
+	item *subscription.SubscriptionLineItem,
+	charge *dto.SubscriptionUsageByMetersResponse,
+	entitlement *dto.AggregatedEntitlement,
+	meterInfo *meter.Meter,
+	extCustomerIDsForUsage []string,
+	eventService EventService,
+	periodStart time.Time,
+	periodEnd time.Time,
+) (decimal.Decimal, error) {
+	usageRequest := &dto.GetUsageByMeterRequest{
+		MeterID:             item.MeterID,
+		PriceID:             item.PriceID,
+		Price:               charge.Price,
+		ExternalCustomerIDs: extCustomerIDsForUsage,
+		StartTime:           item.GetPeriodStart(periodStart),
+		EndTime:             item.GetPeriodEnd(periodEnd),
+		BillingAnchor:       &sub.BillingAnchor,
+		WindowSize:          types.WindowSizeMonth,
+		Filters:             meterInfo.InclusionFilters(),
+		Meter:               meterInfo,
+		Timezone:            sub.Timezone,
+	}
+
+	usageResult, err := eventService.GetUsageByMeter(ctx, usageRequest)
+	if err != nil {
+		return decimal.Zero, err
+	}
+
+	monthlyLimit := decimal.NewFromInt(*entitlement.UsageLimit)
+	billableQuantity := decimal.Zero
+
+	s.Logger.Debug(ctx, "calculating monthly usage charges",
+		"subscription_id", sub.ID,
+		"line_item_id", item.ID,
+		"meter_id", item.MeterID,
+		"monthly_limit", monthlyLimit,
+		"num_monthly_windows", len(usageResult.Results))
+
+	for _, monthlyResult := range usageResult.Results {
+		monthlyOverage := decimal.Max(decimal.Zero, monthlyResult.Value.Sub(monthlyLimit))
+		if monthlyOverage.IsZero() {
+			continue
+		}
+
+		billableQuantity = billableQuantity.Add(monthlyOverage)
+
+		s.Logger.Debug(ctx, "monthly overage calculated",
+			"subscription_id", sub.ID,
+			"line_item_id", item.ID,
+			"month", monthlyResult.WindowSize,
+			"monthly_usage", monthlyResult.Value,
+			"monthly_limit", monthlyLimit,
+			"monthly_overage", monthlyOverage)
+	}
+
+	return billableQuantity, nil
 }
 
 // calculateNeverResetUsage calculates billable usage for never reset entitlements with line item lifecycle awareness

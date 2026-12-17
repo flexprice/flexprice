@@ -1,0 +1,83 @@
+package service
+
+import (
+	"sort"
+
+	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/shopspring/decimal"
+)
+
+// A commitment splits a line item's usage into a normal fragment and an overage
+// fragment before entitlements are read. These helpers spread one free allowance
+// across those fragments, and both billing engines share them so the free units do
+// not depend on whether usage came from raw events or from meter_usage.
+
+// periodAllowance is one line item's remaining free units from an entitlement whose
+// allowance resets on the billing period, consumed fragment by fragment.
+type periodAllowance struct {
+	remaining decimal.Decimal
+}
+
+// newLineItemAllowance returns the free-unit balance one line item's fragments share,
+// or nil when the entitlement has no per-billing-period unit allowance to spread: it
+// is absent, disabled, unlimited, or resets on a different window.
+func newLineItemAllowance(ent *dto.AggregatedEntitlement, sub *subscription.Subscription) *periodAllowance {
+	if ent == nil || !ent.IsEnabled || ent.UsageLimit == nil {
+		return nil
+	}
+
+	if ent.UsageResetPeriod != types.EntitlementUsageResetPeriod(sub.BillingPeriod) {
+		return nil
+	}
+
+	return &periodAllowance{remaining: decimal.NewFromInt(*ent.UsageLimit)}
+}
+
+// consume takes this fragment's share of the free allowance and reports what is still
+// billable on it.
+func (a *periodAllowance) consume(quantity decimal.Decimal) decimal.Decimal {
+	freeUnits := decimal.Min(a.remaining, quantity)
+	a.remaining = a.remaining.Sub(freeUnits)
+
+	return quantity.Sub(freeUnits)
+}
+
+// allowanceCoversOverageFragment reports whether an allowance should follow a line
+// item's normal fragment into its overage fragment. Only one that resets on the
+// billing period does: the windowed and never-reset readers each re-read the whole
+// period independently of the fragment, so reapplying them would double count.
+func allowanceCoversOverageFragment(ent *dto.AggregatedEntitlement, sub *subscription.Subscription) bool {
+	if ent.UsageLimit == nil {
+		// Unlimited: every unit is free, with no usage to read and nothing to double count.
+		return true
+	}
+
+	return ent.UsageResetPeriod == types.EntitlementUsageResetPeriod(sub.BillingPeriod)
+}
+
+// overageAmountAfterAllowance prices an overage fragment an allowance has shrunk. The
+// split priced it at the whole charge's blended unit rate with the overage factor
+// applied, so it does not start at tier or package zero; re-pricing it with
+// CalculateCost would restart tiering there and bill the wrong amount either way.
+func overageAmountAfterAllowance(currentAmount, billableQuantity, rawQuantity decimal.Decimal) decimal.Decimal {
+	if billableQuantity.Equal(rawQuantity) || rawQuantity.IsZero() {
+		// The allowance reached no units here, so the split's amount stands exactly.
+		return currentAmount
+	}
+
+	billableShare := billableQuantity.Div(rawQuantity)
+
+	return currentAmount.Mul(billableShare)
+}
+
+// orderNormalFragmentFirst puts a line item's non-overage charges before its overage
+// charges, so a shared allowance is spent on the units the commitment covered before
+// those billed at the overage factor. Neither producer guarantees that order:
+// buildMeterUsageResponse sorts with a non-stable sort on a key both fragments share.
+func orderNormalFragmentFirst(charges []*dto.SubscriptionUsageByMetersResponse) {
+	sort.SliceStable(charges, func(i, j int) bool {
+		return !charges[i].IsOverage && charges[j].IsOverage
+	})
+}
