@@ -8304,6 +8304,21 @@ func (s *subscriptionService) resolveAndLockInheritanceChildren(ctx context.Cont
 	return lockedChildIDs, nil
 }
 
+// lockSubscriptionRows row-locks existing subscriptions in id order. Callers take these before
+// any hierarchy lock, the order plan changes and inheritance use, so the paths cannot deadlock.
+func (s *subscriptionService) lockSubscriptionRows(ctx context.Context, subscriptionIDs []string) error {
+	sortedIDs := slices.Clone(subscriptionIDs)
+	slices.Sort(sortedIDs)
+	sortedIDs = slices.Compact(sortedIDs)
+
+	for _, subscriptionID := range sortedIDs {
+		if _, err := s.SubRepo.GetForUpdate(ctx, subscriptionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // lockCustomerHierarchy takes the transaction-scoped lock that serialises changes to which
 // subscriptions a customer holds through the hierarchy. Keys are locked in sorted order so two
 // requests over overlapping customers cannot deadlock.
@@ -8485,6 +8500,10 @@ func (s *subscriptionService) prepareSubscriptionInheritanceForCreate(ctx contex
 			return nil, nil, err
 		}
 		sub.InvoicingCustomerID = lo.ToPtr(invoicingCustomer.ID)
+	}
+
+	if err := s.lockSubscriptionRows(ctx, inh.SubscriptionsIDsForGroupedInvoicing); err != nil {
+		return nil, nil, err
 	}
 
 	if len(inh.ExternalCustomerIDsToInheritSubscription) > 0 {
