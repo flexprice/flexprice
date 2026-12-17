@@ -106,7 +106,11 @@ func (c *Check) runTrackWorkflow(
 		ec := enabledMap[sources.TenantEnv{TenantID: act.TenantID, EnvironmentID: act.EnvironmentID}]
 		delay := envScheduleDelay(&ec)
 		deadline := act.MaxIngestedAt.Add(delay).Add(c.cfg.SLA.WorkflowDelayBuffer)
-		lagSLA := act.MinIngestedAt.Add(delay).Add(c.cfg.SLA.MaxWorkflowLag)
+		// Anchor the lag SLA on the NEWEST event in the window: a customer with
+		// continuous usage has a MinIngestedAt hours old, and UsageAlertWorkflow
+		// debounces/continues-as-new, so the only thing that must complete within
+		// max_workflow_lag is the workflow picking up the latest usage.
+		lagSLA := act.MaxIngestedAt.Add(delay).Add(c.cfg.SLA.MaxWorkflowLag)
 		expectedAt := act.MaxIngestedAt.Add(delay)
 		wfID := WorkflowID(act.TenantID, act.EnvironmentID, customerID)
 		minIngested := act.MinIngestedAt
