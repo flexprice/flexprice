@@ -79,14 +79,24 @@ func (w *workflowTrackingInboundInterceptor) ExecuteWorkflow(
 	errorMsg := ""
 
 	if err != nil {
-		status = types.WorkflowExecutionStatusFailed
-		errorMsg = err.Error()
-		logger.Info("Workflow tracking interceptor: workflow failed, tracking status",
-			"workflow_type", workflowInfo.WorkflowType.Name,
-			"workflow_id", workflowInfo.WorkflowExecution.ID,
-			"status", status,
-			"duration_ms", durationMs,
-		)
+		if workflow.IsContinueAsNewError(err) {
+			status = types.WorkflowExecutionStatusContinuedAsNew
+			logger.Info("Workflow tracking interceptor: workflow continuing as new, tracking status",
+				"workflow_type", workflowInfo.WorkflowType.Name,
+				"workflow_id", workflowInfo.WorkflowExecution.ID,
+				"status", status,
+				"duration_ms", durationMs,
+			)
+		} else {
+			status = types.WorkflowExecutionStatusFailed
+			errorMsg = err.Error()
+			logger.Info("Workflow tracking interceptor: workflow failed, tracking status",
+				"workflow_type", workflowInfo.WorkflowType.Name,
+				"workflow_id", workflowInfo.WorkflowExecution.ID,
+				"status", status,
+				"duration_ms", durationMs,
+			)
+		}
 	} else {
 		logger.Info("Workflow tracking interceptor: workflow completed, tracking status",
 			"workflow_type", workflowInfo.WorkflowType.Name,
@@ -269,6 +279,11 @@ func extractWorkflowContext(args []interface{}) (tenantID, environmentID, userID
 		if !isZeroValue(fieldVal) {
 			metadata[toSnakeCase(field.Name)] = fieldVal.Interface()
 		}
+	}
+
+	if entity == "" && environmentID != "" {
+		entity = "environment"
+		entityID = environmentID
 	}
 
 	return tenantID, environmentID, userID, entity, entityID, metadata
