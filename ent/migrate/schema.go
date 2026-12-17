@@ -3644,6 +3644,16 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{SystemEventsColumns[1], SystemEventsColumns[7]},
 			},
+			{
+				Name:    "idx_system_events_tenant_env_entity_created",
+				Unique:  false,
+				Columns: []*schema.Column{SystemEventsColumns[1], SystemEventsColumns[7], SystemEventsColumns[10], SystemEventsColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					DescColumns: map[string]bool{
+						SystemEventsColumns[3].Name: true,
+					},
+				},
+			},
 		},
 	}
 	// TasksColumns holds the columns for the "tasks" table.
