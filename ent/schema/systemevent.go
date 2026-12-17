@@ -2,6 +2,7 @@ package schema
 
 import (
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	"github.com/flexprice/flexprice/ent/schema/mixin"
@@ -77,5 +78,10 @@ func (SystemEvent) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("tenant_id", "environment_id").
 			StorageKey("idx_system_events_tenant_env"),
+		// Serves the per-entity delivery lookups of the reconprobe wallet_alerts check
+		// (docs/design/2026-12-16-reconprobe-erd.md §5): newest event first for one entity.
+		index.Fields("tenant_id", "environment_id", "entity_id", "created_at").
+			StorageKey("idx_system_events_tenant_env_entity_created").
+			Annotations(entsql.DescColumns("created_at")),
 	}
 }
