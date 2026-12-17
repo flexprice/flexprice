@@ -1271,6 +1271,42 @@ func (u *PriceUpsert) ClearParentPriceID() *PriceUpsert {
 	return u
 }
 
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (u *PriceUpsert) SetOverriddenPriceID(v string) *PriceUpsert {
+	u.Set(price.FieldOverriddenPriceID, v)
+	return u
+}
+
+// UpdateOverriddenPriceID sets the "overridden_price_id" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateOverriddenPriceID() *PriceUpsert {
+	u.SetExcluded(price.FieldOverriddenPriceID)
+	return u
+}
+
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (u *PriceUpsert) ClearOverriddenPriceID() *PriceUpsert {
+	u.SetNull(price.FieldOverriddenPriceID)
+	return u
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (u *PriceUpsert) SetOverrideSource(v types.PriceOverrideSource) *PriceUpsert {
+	u.Set(price.FieldOverrideSource, v)
+	return u
+}
+
+// UpdateOverrideSource sets the "override_source" field to the value that was provided on create.
+func (u *PriceUpsert) UpdateOverrideSource() *PriceUpsert {
+	u.SetExcluded(price.FieldOverrideSource)
+	return u
+}
+
+// ClearOverrideSource clears the value of the "override_source" field.
+func (u *PriceUpsert) ClearOverrideSource() *PriceUpsert {
+	u.SetNull(price.FieldOverrideSource)
+	return u
+}
+
 // SetEndDate sets the "end_date" field.
 func (u *PriceUpsert) SetEndDate(v time.Time) *PriceUpsert {
 	u.Set(price.FieldEndDate, v)
@@ -1653,6 +1689,48 @@ func (u *PriceUpsertOne) UpdateParentPriceID() *PriceUpsertOne {
 func (u *PriceUpsertOne) ClearParentPriceID() *PriceUpsertOne {
 	return u.Update(func(s *PriceUpsert) {
 		s.ClearParentPriceID()
+	})
+}
+
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (u *PriceUpsertOne) SetOverriddenPriceID(v string) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetOverriddenPriceID(v)
+	})
+}
+
+// UpdateOverriddenPriceID sets the "overridden_price_id" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateOverriddenPriceID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateOverriddenPriceID()
+	})
+}
+
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (u *PriceUpsertOne) ClearOverriddenPriceID() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearOverriddenPriceID()
+	})
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (u *PriceUpsertOne) SetOverrideSource(v types.PriceOverrideSource) *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetOverrideSource(v)
+	})
+}
+
+// UpdateOverrideSource sets the "override_source" field to the value that was provided on create.
+func (u *PriceUpsertOne) UpdateOverrideSource() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateOverrideSource()
+	})
+}
+
+// ClearOverrideSource clears the value of the "override_source" field.
+func (u *PriceUpsertOne) ClearOverrideSource() *PriceUpsertOne {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearOverrideSource()
 	})
 }
 
@@ -2217,6 +2295,48 @@ func (u *PriceUpsertBulk) UpdateParentPriceID() *PriceUpsertBulk {
 func (u *PriceUpsertBulk) ClearParentPriceID() *PriceUpsertBulk {
 	return u.Update(func(s *PriceUpsert) {
 		s.ClearParentPriceID()
+	})
+}
+
+// SetOverriddenPriceID sets the "overridden_price_id" field.
+func (u *PriceUpsertBulk) SetOverriddenPriceID(v string) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetOverriddenPriceID(v)
+	})
+}
+
+// UpdateOverriddenPriceID sets the "overridden_price_id" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateOverriddenPriceID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateOverriddenPriceID()
+	})
+}
+
+// ClearOverriddenPriceID clears the value of the "overridden_price_id" field.
+func (u *PriceUpsertBulk) ClearOverriddenPriceID() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearOverriddenPriceID()
+	})
+}
+
+// SetOverrideSource sets the "override_source" field.
+func (u *PriceUpsertBulk) SetOverrideSource(v types.PriceOverrideSource) *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.SetOverrideSource(v)
+	})
+}
+
+// UpdateOverrideSource sets the "override_source" field to the value that was provided on create.
+func (u *PriceUpsertBulk) UpdateOverrideSource() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.UpdateOverrideSource()
+	})
+}
+
+// ClearOverrideSource clears the value of the "override_source" field.
+func (u *PriceUpsertBulk) ClearOverrideSource() *PriceUpsertBulk {
+	return u.Update(func(s *PriceUpsert) {
+		s.ClearOverrideSource()
 	})
 }
 
