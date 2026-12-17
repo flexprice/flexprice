@@ -522,7 +522,7 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		if err != nil {
 			return nil, err
 		}
-		s.handleSideEffects(ctx, key, resp)
+		s.handleSideEffects(ctx, key)
 		return resp, nil
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
@@ -531,11 +531,15 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 	}
 }
 
-func (s *settingsService) handleSideEffects(ctx context.Context, key types.SettingKey, resp *dto.SettingResponse) {
+func (s *settingsService) handleSideEffects(ctx context.Context, key types.SettingKey) {
 	switch key {
 	case types.SettingKeyARRConfig:
-		cfg, err := utils.ToStruct[types.ARRConfig](resp.Value)
-		if err != nil || cfg.Enabled == nil || !*cfg.Enabled {
+		enabled, err := s.IsFeatureEnabled(ctx, types.FeatureFlagARR)
+		if err != nil {
+			s.Logger.Error(ctx, "failed to check ARR feature flag after updating arr_config", "error", err)
+			return
+		}
+		if !enabled {
 			return
 		}
 		wfID, started, berr := NewARRService(s.ServiceParams).StartBackfill(ctx, false)

@@ -176,7 +176,10 @@ func (s *arrService) listTenantARREnvironments(ctx context.Context, settingsSvc 
 			}
 			envCtx := types.SetEnvironmentID(tenantCtx, env.ID)
 			enabled, err := settingsSvc.IsFeatureEnabled(envCtx, types.FeatureFlagARR)
-			if err != nil || !enabled {
+			if err != nil {
+				return nil, err
+			}
+			if !enabled {
 				continue
 			}
 			out = append(out, types.TenantEnvironment{
