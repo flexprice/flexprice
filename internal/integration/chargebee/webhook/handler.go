@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/flexprice/flexprice/internal/metrics"
 
@@ -339,11 +340,12 @@ func (h *Handler) settleLinkedPayment(
 		return true, nil
 	}
 
-	// Settlement books the payment's own amount, so a capture that differs from it is
-	// left unsettled for review rather than marking the invoice paid for other money.
-	if !types.GatewayAmountMatches(transaction.Amount, transaction.CurrencyCode, payment.Amount, payment.Currency) {
+	// Settlement books the payment's own amount, never the transaction's, so the capture
+	// only has to be real money in the payment's currency. Its amount legitimately
+	// differs: Chargebee charges its own sum of the lines plus the tax it computes.
+	if transaction.Amount <= 0 || !strings.EqualFold(transaction.CurrencyCode, payment.Currency) {
 		h.logger.Error(ctx, "chargebee capture does not match flexprice payment, not recording success",
-			"error", "amount or currency mismatch",
+			"error", "non-positive amount or currency mismatch",
 			"flexprice_payment_id", flexpricePaymentID,
 			"chargebee_transaction_id", chargebeeTransactionID,
 			"chargebee_amount", transaction.Amount,

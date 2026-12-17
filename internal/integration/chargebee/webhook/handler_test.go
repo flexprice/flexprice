@@ -468,14 +468,51 @@ func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentIsSettle
 	s.Equal([]string{testFlexpriceInvoiceID}, invoiceSvc.reconciled)
 }
 
+// Chargebee charges its own line sum plus the tax it computes, so a valid capture can
+// differ from the payment; it settles the stored payment without rewriting its amount.
+func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_LinkPaymentWithDifferentAmountSettlesStoredAmount() {
+	tests := []struct {
+		name   string
+		amount int64
+	}{
+		{name: "provider tax on top", amount: 11800},
+		{name: "partial link charged in full", amount: 25000},
+		{name: "lower capture", amount: 9000},
+	}
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.SetupTest()
+			invoiceSvc := &fakeInvoiceService{}
+			s.services.InvoiceService = invoiceSvc
+			s.paymentSvc.payment.DestinationType = types.PaymentDestinationTypeInvoice
+			s.paymentSvc.payment.DestinationID = testFlexpriceInvoiceID
+
+			content, err := json.Marshal(map[string]any{
+				"transaction": map[string]any{"id": testChargebeeTxnID, "amount": tt.amount, "currency_code": "usd"},
+				"invoice":     map[string]any{"id": "cb_inv_unmapped", "notes": paymentNotes(testFlexpricePaymentID)},
+			})
+			s.Require().NoError(err)
+			event := s.event(EventPaymentSucceeded)
+			event.Content = content
+
+			s.Require().NoError(s.handler.handlePaymentSucceeded(s.ctx, event, s.services))
+
+			s.Require().Len(s.paymentSvc.updateReqs, 1)
+			s.Equal(string(types.PaymentStatusSucceeded), *s.paymentSvc.updateReqs[0].PaymentStatus)
+			s.Nil(s.paymentSvc.updateReqs[0].Amount, "the stored payment amount is never rewritten from the capture")
+			s.Equal([]string{testFlexpriceInvoiceID}, invoiceSvc.reconciled)
+		})
+	}
+}
+
 func (s *ChargebeeWebhookCheckoutSuite) TestPaymentSucceeded_MismatchedLinkPaymentIsNotSettled() {
 	tests := []struct {
 		name     string
 		amount   int64
 		currency string
 	}{
-		{name: "short amount", amount: 1, currency: "USD"},
 		{name: "zero amount", amount: 0, currency: "USD"},
+		{name: "negative amount", amount: -100, currency: "USD"},
 		{name: "different currency", amount: 10000, currency: "EUR"},
 	}
 	for _, tt := range tests {
