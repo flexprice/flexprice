@@ -3,11 +3,12 @@ package service
 import (
 	"context"
 	"encoding/json"
-	cockroachErrors "github.com/cockroachdb/errors"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	cockroachErrors "github.com/cockroachdb/errors"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/events"
@@ -32,14 +33,14 @@ import (
 
 type PriceServiceSuite struct {
 	suite.Suite
-	ctx           context.Context
-	priceService  PriceService
-	serviceParams ServiceParams
-	priceRepo     *testutil.InMemoryPriceStore
-	meterRepo     *testutil.InMemoryMeterStore
-	planRepo      *testutil.InMemoryPlanStore
-	priceUnitRepo *testutil.InMemoryPriceUnitStore
-	addonRepo     *testutil.InMemoryAddonStore
+	ctx              context.Context
+	priceService     PriceService
+	serviceParams    ServiceParams
+	priceRepo        *testutil.InMemoryPriceStore
+	meterRepo        *testutil.InMemoryMeterStore
+	planRepo         *testutil.InMemoryPlanStore
+	priceUnitRepo    *testutil.InMemoryPriceUnitStore
+	addonRepo        *testutil.InMemoryAddonStore
 	featureRepo      *testutil.InMemoryFeatureStore
 	productRepo      *testutil.InMemoryProductStore
 	webhookPublisher *testutil.InMemoryWebhookPublisher
