@@ -3,6 +3,7 @@ package workflows
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/flexprice/flexprice/internal/temporal/models"
@@ -66,10 +67,15 @@ func TestARRCompute_PagingBatchingAndPartialFailures(t *testing.T) {
 		HasMore:         false,
 	}, nil).Once()
 
-	var batchSizes []int
+	var (
+		mu         sync.Mutex
+		batchSizes []int
+	)
 	env.OnActivity(ActivityComputeARRBatch, mock.Anything, mock.Anything).Return(
 		func(_ context.Context, in models.ComputeARRBatchInput) (*models.ComputeARRBatchResult, error) {
+			mu.Lock()
 			batchSizes = append(batchSizes, len(in.SubscriptionIDs))
+			mu.Unlock()
 			var failed []string
 			if len(in.SubscriptionIDs) > 0 && in.SubscriptionIDs[0] == "sub_0101" {
 				failed = []string{"sub_0101"}
