@@ -1,0 +1,61 @@
+# syntax=docker/dockerfile:1
+# Build stage
+# Pin the builder to the runner's native arch ($BUILDPLATFORM) and
+# cross-compile to the requested $TARGETARCH. Avoids QEMU emulation of
+# the Go toolchain, which is 10-20x slower on multi-arch builds.
+#
+# Pinned to an exact patch: the image sets GOTOOLCHAIN=local, so the builder
+# Go version must be >= the `go` directive in reconprobe's go.mod or
+# `go mod download` hard-fails. Bump this whenever that directive moves.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
+WORKDIR /app
+
+RUN apk add --no-cache git
+
+# reconprobe is its own Go module: only its directory is needed, not the server.
+COPY internal/ee/reconprobe/go.mod internal/ee/reconprobe/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+
+COPY internal/ee/reconprobe/ .
+
+# TARGETARCH is provided automatically by buildx (e.g. amd64, arm64).
+ARG TARGETARCH
+ENV CGO_ENABLED=0 \
+    GOOS=linux
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    GOARCH=$TARGETARCH go build -ldflags="-w -s" -trimpath -o reconprobe ./cmd/reconprobe
+
+# Final stage
+FROM alpine:3.24
+# VERSION is the commit the image was built from; recorded as a label because
+# the binary does not embed a version string.
+ARG VERSION=dev
+LABEL org.opencontainers.image.revision="${VERSION}"
+# Pick up base-package fixes the tag lags.
+RUN apk --no-cache upgrade && \
+    apk --no-cache add ca-certificates tzdata && \
+    addgroup -S app && adduser -S -G app app
+
+COPY --from=builder /app/reconprobe /usr/local/bin/reconprobe
+
+# Defaults are embedded in the binary (internal/ee/reconprobe/config/default.yaml)
+# and read ${RECONPROBE_*} from the environment, so nothing needs baking here.
+# Mount a YAML file and pass `--config <path>` to override any knob.
+ENV TZ=UTC
+USER app
+
+# Required at runtime (not baked — keeps secrets out of image layers):
+#   RECONPROBE_STORE_DSN       read/write DSN of the dedicated `reconprobe` database
+#   RECONPROBE_SOURCE_PG_DSN   READ-ONLY DSN of the Flexprice Postgres (replica preferred)
+# Optional at runtime:
+#   RECONPROBE_SOURCE_CH_ADDR, RECONPROBE_SOURCE_CH_DB, RECONPROBE_SOURCE_CH_USER,
+#   RECONPROBE_SOURCE_CH_PASS, RECONPROBE_TEMPORAL_ADDR, RECONPROBE_TEMPORAL_NAMESPACE,
+#   RECONPROBE_SLACK_WEBHOOK_URL, RECONPROBE_SLACK_BOT_TOKEN
+#
+# Subcommands: run | once | validate | migrate | status
+# /healthz and /status are unauthenticated: never expose this port publicly.
+EXPOSE 8095
+ENTRYPOINT ["reconprobe"]
+CMD ["run"]

@@ -135,6 +135,55 @@ jobs:
             | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
           grep -q 'payer-stripe' /tmp/e2eprobe-suite-file.yaml
 
+      # reconprobe is off by default (the default render above proves nothing
+      # leaks); enabled it must be scoped to canary tenants, render no secret
+      # and expose no ingress.
+      - name: helm template + kubeconform (reconprobe enabled, shadow canary)
+        run: |
+          set -euo pipefail
+          helm lint internal/ee/infrastructure/helm/flexprice \
+            --set secrets.existingSecret=test \
+            -f internal/ee/infrastructure/helm/values-reconprobe-staging.example.yaml
+          helm template flexprice internal/ee/infrastructure/helm/flexprice \
+            --set secrets.existingSecret=test \
+            -f internal/ee/infrastructure/helm/values-reconprobe-staging.example.yaml \
+            | tee /tmp/reconprobe-render.yaml \
+            | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
+          grep -q 'name: flexprice-reconprobe$' /tmp/reconprobe-render.yaml
+          grep -q 'RECONPROBE_STORE_DSN' /tmp/reconprobe-render.yaml
+          grep -q 'maxSurge: 0' /tmp/reconprobe-render.yaml
+          grep -q 'REPLACE_WITH_CANARY_TENANT_ID' /tmp/reconprobe-render.yaml
+          # Shadow mode: no Slack variables injected (the config.yaml
+          # placeholders are not environment entries).
+          ! grep -q 'name: RECONPROBE_SLACK' /tmp/reconprobe-render.yaml
+
+      - name: helm template (reconprobe guards)
+        run: |
+          set -euo pipefail
+          # Enabled with no tenant scope must refuse to render.
+          if helm template flexprice internal/ee/infrastructure/helm/flexprice \
+              --set secrets.existingSecret=test --set reconprobe.enabled=true >/dev/null 2>&1; then
+            echo "::error::reconprobe rendered without a tenant allowlist or allowFleetWide"
+            exit 1
+          fi
+          # Fleet-wide and live Slack render once deliberately opted into.
+          helm template flexprice internal/ee/infrastructure/helm/flexprice \
+            --set secrets.existingSecret=test \
+            --set reconprobe.enabled=true \
+            --set reconprobe.allowFleetWide=true \
+            --set reconprobe.slack.enabled=true \
+            | tee /tmp/reconprobe-live.yaml \
+            | kubeconform -strict -ignore-missing-schemas -skip "$SKIP_KINDS" -summary -
+          grep -q 'name: RECONPROBE_SLACK_WEBHOOK_URL' /tmp/reconprobe-live.yaml
+          # Reserved variables cannot be overridden through reconprobe.env.
+          if helm template flexprice internal/ee/infrastructure/helm/flexprice \
+              --set secrets.existingSecret=test --set reconprobe.enabled=true \
+              --set reconprobe.allowFleetWide=true \
+              --set reconprobe.env.RECONPROBE_STORE_DSN=postgres://x >/dev/null 2>&1; then
+            echo "::error::reconprobe.env overrode a reserved variable"
+            exit 1
+          fi
+
       - name: helm lint (values-gce.example)
         run: helm lint internal/ee/infrastructure/helm/flexprice -f internal/ee/infrastructure/helm/values-gce.example.yaml
 
