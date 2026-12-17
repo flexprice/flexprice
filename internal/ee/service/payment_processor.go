@@ -291,7 +291,7 @@ func (p *paymentProcessor) ProcessPayment(ctx context.Context, id string) (*paym
 // requireWithinInvoiceRemaining refuses a payment larger than what the invoice still owes after the payments that
 // succeeded or are in flight. The caller holds the invoice lock and claims the payment under it, so two payments
 // cannot both take the same balance. Succeeded payments are summed too, as one may not be applied to the invoice yet.
-func (p *paymentProcessor) requireWithinInvoiceRemaining(ctx context.Context, inv *invoice.Invoice, paymentObj *payment.Payment) error {
+func (p *paymentProcessor) requireWithinInvoiceRemaining(ctx context.Context, inv *invoice.Invoice, incoming *payment.Payment) error {
 	invoicePayments, err := p.PaymentRepo.List(ctx, &types.PaymentFilter{
 		QueryFilter:     types.NewNoLimitQueryFilter(),
 		DestinationType: lo.ToPtr(string(types.PaymentDestinationTypeInvoice)),
@@ -305,7 +305,7 @@ func (p *paymentProcessor) requireWithinInvoiceRemaining(ctx context.Context, in
 	inFlight := decimal.Zero
 	for _, other := range invoicePayments {
 		switch {
-		case other.ID == paymentObj.ID:
+		case other.ID == incoming.ID:
 			continue
 		case other.PaymentStatus == types.PaymentStatusSucceeded:
 			succeeded = succeeded.Add(other.Amount)
@@ -315,8 +315,8 @@ func (p *paymentProcessor) requireWithinInvoiceRemaining(ctx context.Context, in
 	}
 
 	remaining := decimal.Min(inv.AmountRemaining, inv.AmountDue.Sub(succeeded)).Sub(inFlight)
-	if paymentObj.Amount.GreaterThan(remaining) {
-		return errPaymentExceedsRemaining(inv.ID, paymentObj.Amount, decimal.Max(remaining, decimal.Zero))
+	if incoming.Amount.GreaterThan(remaining) {
+		return errPaymentExceedsRemaining(inv.ID, incoming.Amount, decimal.Max(remaining, decimal.Zero))
 	}
 
 	return nil
