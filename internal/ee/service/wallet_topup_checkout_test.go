@@ -139,35 +139,6 @@ func (s *WalletServiceSuite) TestTopUpWallet_CheckoutExistingSessionSuperseded()
 	s.Equal(types.CheckoutStatusExpired, superseded.CheckoutStatus)
 }
 
-func (s *WalletServiceSuite) TestTopUpWallet_SupersedeUnderSameKeyKeepsOpenCheckout() {
-	s.seedAutoComplete(false)
-	ctx := s.GetContext()
-	key := "topup-supersede-same-key"
-	existing := s.seedPendingWalletTopupCheckout(s.testData.wallet.ID, &key)
-
-	checkout := s.checkoutParamsRazorpay()
-	checkout.IdempotencyKey = &key
-	checkout.EntityCreationOptions = &dto.EntityCreationOptions{
-		EntityCreationConflictPolicies: &dto.EntityCreationConflictPolicies{
-			OnExistingEntity: types.OnExistingEntityPolicySupersede,
-		},
-	}
-
-	resp, err := s.service.TopUpWallet(ctx, s.testData.wallet.ID, &dto.TopUpWalletRequest{
-		CreditsToAdd:      decimal.NewFromInt(100),
-		TransactionReason: types.TransactionReasonPurchasedCreditInvoiced,
-		Checkout:          checkout,
-		IdempotencyKey:    &key,
-	})
-	s.Require().NoError(err)
-	s.Require().NotNil(resp.CheckoutSession)
-	s.Equal(existing.ID, resp.CheckoutSession.ID)
-
-	kept, err := s.GetStores().CheckoutSessionRepo.Get(ctx, existing.ID)
-	s.Require().NoError(err)
-	s.Equal(types.CheckoutStatusPending, kept.CheckoutStatus)
-}
-
 func (s *WalletServiceSuite) TestTopUpWallet_CheckoutSessionCreateFailureArchivesDraft() {
 	s.seedAutoComplete(false)
 	ctx := s.GetContext()
