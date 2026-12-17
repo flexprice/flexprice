@@ -182,14 +182,19 @@ func (r *connectionRepository) GetByProvider(ctx context.Context, provider types
 	}
 
 	conn, err := domainConnection.ForProvider(ctx, connections, provider)
-	if err != nil {
-		if ierr.IsNotFound(err) && lo.ContainsBy(connections, func(other *domainConnection.Connection) bool { return other.ProviderType == provider }) {
-			r.log.Info(ctx, "no connection for billing entity",
-				"tenant_id", types.GetTenantID(ctx),
-				"billing_entity_id", types.GetBillingEntityID(ctx),
-				"connection_id", types.GetConnectionID(ctx),
-				"provider_type", provider)
+	if ierr.IsNotFound(err) {
+		for _, other := range connections {
+			if other.ProviderType == provider {
+				r.log.Info(ctx, "no connection for billing entity",
+					"tenant_id", types.GetTenantID(ctx),
+					"billing_entity_id", types.GetBillingEntityID(ctx),
+					"connection_id", types.GetConnectionID(ctx),
+					"provider_type", provider)
+				break
+			}
 		}
+	}
+	if err != nil {
 		SetSpanError(span, err)
 		return nil, err
 	}

@@ -88,7 +88,11 @@ func TestInScope(t *testing.T) {
 
 func TestForProvider(t *testing.T) {
 	conn := func(id string, provider types.SecretProvider, entityID string) *Connection {
-		return &Connection{ID: id, ProviderType: provider, BillingEntityID: lo.EmptyableToPtr(entityID)}
+		c := &Connection{ID: id, ProviderType: provider}
+		if entityID != "" {
+			c.BillingEntityID = &entityID
+		}
+		return c
 	}
 	stripeA := conn("conn_stripe_a", types.SecretProviderStripe, "")
 	stripeB := conn("conn_stripe_b", types.SecretProviderStripe, "")

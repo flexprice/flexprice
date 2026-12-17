@@ -51,14 +51,15 @@ func WithNamed(ctx context.Context, c *Connection) context.Context {
 // a connection of the provider, only that one is returned. Otherwise the one in scope is returned, and
 // several in scope are rejected rather than resolved to an arbitrary one. Storage keeps the first match.
 func ForProvider(ctx context.Context, published []*Connection, provider types.SecretProvider) (*Connection, error) {
-	isProvider := func(c *Connection) bool { return c.ProviderType == provider }
-	candidates := lo.Filter(InScope(ctx, published), func(c *Connection, _ int) bool { return isProvider(c) })
-
-	if namedID := types.GetConnectionID(ctx); namedID != "" {
-		named, ok := lo.Find(published, func(c *Connection) bool { return c.ID == namedID })
-		if !ok || isProvider(named) {
-			return namedCandidate(candidates, namedID, provider)
+	var candidates []*Connection
+	for _, c := range InScope(ctx, published) {
+		if c.ProviderType == provider {
+			candidates = append(candidates, c)
 		}
+	}
+
+	if namedID := types.GetConnectionID(ctx); namedID != "" && namesProvider(published, namedID, provider) {
+		return namedCandidate(candidates, namedID, provider)
 	}
 
 	if len(candidates) > 1 && !IsStorageProvider(provider) {
@@ -73,9 +74,22 @@ func ForProvider(ctx context.Context, published []*Connection, provider types.Se
 	return candidates[0], nil
 }
 
+// namesProvider reports whether the named connection is the provider's. One no longer published counts,
+// so a lookup for the provider fails rather than falling back to another connection.
+func namesProvider(published []*Connection, namedID string, provider types.SecretProvider) bool {
+	for _, c := range published {
+		if c.ID == namedID {
+			return c.ProviderType == provider
+		}
+	}
+	return true
+}
+
 func namedCandidate(candidates []*Connection, namedID string, provider types.SecretProvider) (*Connection, error) {
-	if c, ok := lo.Find(candidates, func(c *Connection) bool { return c.ID == namedID }); ok {
-		return c, nil
+	for _, c := range candidates {
+		if c.ID == namedID {
+			return c, nil
+		}
 	}
 	return nil, providerNotFound(provider)
 }
