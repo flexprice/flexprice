@@ -2,9 +2,12 @@ package arr
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
+	flexent "github.com/flexprice/flexprice/ent"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -19,8 +22,9 @@ import (
 )
 
 type stubARRService struct {
-	called []string
-	failOn map[string]error
+	called    []string
+	failOn    map[string]error
+	resolveFn func(ctx context.Context, eventName types.WebhookEventName, payload json.RawMessage) (string, types.ARRComputeScope, string, error)
 }
 
 func (s *stubARRService) ComputeSubscription(_ context.Context, subscriptionID string) error {
@@ -36,6 +40,12 @@ func (s *stubARRService) StartBackfill(_ context.Context, _ bool) (string, bool,
 	return "", false, nil
 }
 func (s *stubARRService) RegisterHandler(_ *pubsubRouter.Router, _ *config.Configuration) {}
+func (s *stubARRService) ResolveEventTarget(ctx context.Context, eventName types.WebhookEventName, payload json.RawMessage) (string, types.ARRComputeScope, string, error) {
+	if s.resolveFn != nil {
+		return s.resolveFn(ctx, eventName, payload)
+	}
+	return "", "", "", nil
+}
 
 func newTestLogger(t *testing.T) *logger.Logger {
 	t.Helper()
@@ -89,7 +99,7 @@ func TestListARRSubscriptions_ScopesAndPagination(t *testing.T) {
 	seedSub(t, store, "t1", "e2", "sub_5", "cust_1", "plan_1", types.SubscriptionStatusActive, "addon_1")
 	seedSub(t, store, "t2", "e1", "sub_6", "cust_1", "plan_1", types.SubscriptionStatusActive, "addon_1")
 
-	acts := NewARRActivities(store, &stubARRService{}, newTestLogger(t))
+	acts := NewARRActivities(store, testutil.NewInMemorySystemEventStore(), &stubARRService{}, newTestLogger(t))
 
 	tests := []struct {
 		name    string
@@ -147,7 +157,7 @@ func TestListARRSubscriptions_ScopesAndPagination(t *testing.T) {
 func TestComputeARRBatch_PartialFailureAndHeartbeatResume(t *testing.T) {
 	t.Run("records per-sub error without failing batch", func(t *testing.T) {
 		svc := &stubARRService{failOn: map[string]error{"sub_2": errors.New("boom")}}
-		acts := NewARRActivities(testutil.NewInMemorySubscriptionStore(), svc, newTestLogger(t))
+		acts := NewARRActivities(testutil.NewInMemorySubscriptionStore(), testutil.NewInMemorySystemEventStore(), svc, newTestLogger(t))
 
 		var ts testsuite.WorkflowTestSuite
 		env := ts.NewTestActivityEnvironment()
@@ -178,7 +188,7 @@ func TestComputeARRBatch_PartialFailureAndHeartbeatResume(t *testing.T) {
 
 	t.Run("resumes after last heartbeated ID on retry", func(t *testing.T) {
 		svc := &stubARRService{}
-		acts := NewARRActivities(testutil.NewInMemorySubscriptionStore(), svc, newTestLogger(t))
+		acts := NewARRActivities(testutil.NewInMemorySubscriptionStore(), testutil.NewInMemorySystemEventStore(), svc, newTestLogger(t))
 
 		var ts testsuite.WorkflowTestSuite
 		env := ts.NewTestActivityEnvironment()
@@ -198,4 +208,67 @@ func TestComputeARRBatch_PartialFailureAndHeartbeatResume(t *testing.T) {
 		require.Empty(t, res.FailedIDs)
 		require.Equal(t, []string{"sub_3", "sub_4"}, svc.called)
 	})
+}
+
+func TestResolveARRReplayTargets(t *testing.T) {
+	evStore := testutil.NewInMemorySystemEventStore()
+	base := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+
+	evStore.Seed(
+		&flexent.SystemEvent{ID: "ev_1", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventSubscriptionUpdated, CreatedAt: base, Payload: map[string]interface{}{"subscription_id": "sub_1"}},
+		&flexent.SystemEvent{ID: "ev_2", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventSubscriptionUpdated, CreatedAt: base.Add(time.Minute), Payload: map[string]interface{}{"subscription_id": "sub_1"}},
+		&flexent.SystemEvent{ID: "ev_3", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceSyncCompleted, CreatedAt: base.Add(2 * time.Minute), Payload: map[string]interface{}{"entity_type": "plan", "entity_id": "plan_1"}},
+		&flexent.SystemEvent{ID: "ev_4", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceSyncCompleted, CreatedAt: base.Add(3 * time.Minute), Payload: nil},
+		&flexent.SystemEvent{ID: "ev_5", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceSyncCompleted, CreatedAt: base.Add(4 * time.Minute), Payload: map[string]interface{}{"entity_type": "plan", "entity_id": "plan_1"}},
+		&flexent.SystemEvent{ID: "ev_6", TenantID: "t1", EnvironmentID: "e1", EventName: types.WebhookEventPriceProductAssigned, CreatedAt: base.Add(5 * time.Minute), Payload: map[string]interface{}{"entity_type": "ADDON", "entity_id": "addon_1"}},
+	)
+
+	svc := &stubARRService{
+		resolveFn: func(_ context.Context, eventName types.WebhookEventName, payload json.RawMessage) (string, types.ARRComputeScope, string, error) {
+			var m map[string]string
+			require.NoError(t, json.Unmarshal(payload, &m))
+			if id := m["subscription_id"]; id != "" {
+				return id, "", "", nil
+			}
+			switch m["entity_type"] {
+			case "plan":
+				return "", types.ARRComputeScopePlan, m["entity_id"], nil
+			case "ADDON":
+				return "", types.ARRComputeScopeAddon, m["entity_id"], nil
+			}
+			return "", "", "", nil
+		},
+	}
+
+	acts := NewARRActivities(testutil.NewInMemorySubscriptionStore(), evStore, svc, newTestLogger(t))
+
+	p1, err := acts.ResolveARRReplayTargets(context.Background(), models.ResolveARRReplayTargetsInput{
+		TenantID:      "t1",
+		EnvironmentID: "e1",
+		WindowStart:   base,
+		WindowEnd:     base.Add(time.Hour),
+		Limit:         4,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"sub_1"}, p1.SubscriptionIDs)
+	require.Equal(t, []models.ARRReplayBulkTarget{{Scope: types.ARRComputeScopePlan, ScopeID: "plan_1"}}, p1.BulkTargets)
+	require.True(t, p1.HasMore)
+	require.Equal(t, "ev_4", p1.NextCursor)
+
+	p2, err := acts.ResolveARRReplayTargets(context.Background(), models.ResolveARRReplayTargetsInput{
+		TenantID:      "t1",
+		EnvironmentID: "e1",
+		WindowStart:   base,
+		WindowEnd:     base.Add(time.Hour),
+		AfterID:       p1.NextCursor,
+		Limit:         4,
+	})
+	require.NoError(t, err)
+	require.Empty(t, p2.SubscriptionIDs)
+	require.Equal(t, []models.ARRReplayBulkTarget{
+		{Scope: types.ARRComputeScopePlan, ScopeID: "plan_1"},
+		{Scope: types.ARRComputeScopeAddon, ScopeID: "addon_1"},
+	}, p2.BulkTargets)
+	require.False(t, p2.HasMore)
+	require.Equal(t, "ev_6", p2.NextCursor)
 }

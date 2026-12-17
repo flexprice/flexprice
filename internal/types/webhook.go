@@ -294,6 +294,25 @@ var InternalWebhookEvents = []WebhookEventName{
 	WebhookEventPriceProductAssigned,
 }
 
+// ARRTriggerWebhookEvents lists the events that trigger ARR recomputation in both the live consumer and replay.
+var ARRTriggerWebhookEvents = []WebhookEventName{
+	WebhookEventSubscriptionCreated,
+	WebhookEventSubscriptionActivated,
+	WebhookEventSubscriptionUpdated,
+	WebhookEventSubscriptionPaused,
+	WebhookEventSubscriptionCancelled,
+	WebhookEventSubscriptionResumed,
+	WebhookEventSubscriptionPlanChanged,
+	WebhookEventSubscriptionPhaseCreated,
+	WebhookEventSubscriptionPhaseUpdated,
+	WebhookEventSubscriptionPhaseDeleted,
+	WebhookEventCommitmentCreated,
+	WebhookEventCommitmentUpdated,
+	WebhookEventCommitmentTerminated,
+	WebhookEventPriceSyncCompleted,
+	WebhookEventPriceProductAssigned,
+}
+
 // RejectedEventReason explains why an event matched no meter.
 type RejectedEventReason = string
 
