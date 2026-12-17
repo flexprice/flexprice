@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 
 	"github.com/flexprice/flexprice/internal/activity"
 	"github.com/flexprice/flexprice/internal/api/dto"
@@ -86,9 +87,9 @@ func (s *paymentService) CreatePayment(ctx context.Context, req *dto.CreatePayme
 				}).
 				Mark(ierr.ErrValidation)
 		}
-		if p.Amount.IsZero() {
+		if req.Amount == nil {
 			p.Amount = invoice.AmountRemaining
-			req.Amount = invoice.AmountRemaining
+			req.Amount = lo.ToPtr(invoice.AmountRemaining)
 		}
 
 		// validate the invoice payment eligibility
@@ -321,6 +322,10 @@ func (s *paymentService) validateInvoicePaymentEligibility(ctx context.Context, 
 		return errInvoiceVoided(invoice.ID)
 	}
 
+	if p.ProcessPayment && lo.FromPtr(p.Amount).GreaterThan(invoice.AmountRemaining) {
+		return errPaymentExceedsRemaining(invoice.ID, lo.FromPtr(p.Amount), invoice.AmountRemaining)
+	}
+
 	// A cross-currency draft is only payable after it converts at finalize.
 	if invoice.InvoiceStatus == types.InvoiceStatusDraft && invoice.FxConversion == nil {
 		cust, err := s.CustomerRepo.Get(ctx, invoice.CustomerID)
@@ -438,7 +443,7 @@ func (s *paymentService) selectWalletForPayment(ctx context.Context, invoice *in
 	// Find first wallet with sufficient balance
 	var selectedWallet *wallet.Wallet
 	for _, w := range wallets {
-		if w.Balance.GreaterThanOrEqual(p.Amount) {
+		if w.Balance.GreaterThanOrEqual(lo.FromPtr(p.Amount)) {
 			selectedWallet = w
 			break
 		}
@@ -449,7 +454,7 @@ func (s *paymentService) selectWalletForPayment(ctx context.Context, invoice *in
 			WithHint("Customer does not have an active wallet with sufficient balance").
 			WithReportableDetails(map[string]interface{}{
 				"customer_id": invoice.CustomerID,
-				"amount":      p.Amount,
+				"amount":      lo.FromPtr(p.Amount),
 				"currency":    p.Currency,
 			}).
 			Mark(ierr.ErrInvalidOperation)
@@ -1507,6 +1512,17 @@ func errInvoiceVoided(invoiceID string) error {
 		WithHint("Cannot create payment for a voided invoice").
 		WithReportableDetails(map[string]interface{}{
 			"invoice_id": invoiceID,
+		}).
+		Mark(ierr.ErrValidation)
+}
+
+func errPaymentExceedsRemaining(invoiceID string, amount, remaining decimal.Decimal) error {
+	return ierr.NewError("payment amount exceeds invoice remaining balance").
+		WithHint("Payment amount cannot exceed the invoice's remaining balance").
+		WithReportableDetails(map[string]interface{}{
+			"invoice_id":        invoiceID,
+			"payment_amount":    amount.String(),
+			"invoice_remaining": remaining.String(),
 		}).
 		Mark(ierr.ErrValidation)
 }

@@ -48,7 +48,7 @@ func (s *customerPortalService) PayInvoice(ctx context.Context, invoiceID string
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(gateway),
-		Amount:            inv.AmountRemaining,
+		Amount:            lo.ToPtr(inv.AmountRemaining),
 		Currency:          inv.Currency,
 		SuccessURL:        lo.FromPtr(req.SuccessURL),
 		CancelURL:         lo.FromPtr(req.CancelURL),

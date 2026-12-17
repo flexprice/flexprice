@@ -412,7 +412,7 @@ func (s *InvoiceServiceSuite) TestGatedInvoice_DirectPaymentRejectedButCheckoutP
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypeOffline,
-		Amount:            inv.AmountDue,
+		Amount:            lo.ToPtr(inv.AmountDue),
 		Currency:          inv.Currency,
 		ProcessPayment:    false,
 	})

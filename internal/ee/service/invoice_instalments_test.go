@@ -578,7 +578,7 @@ func (s *CommitmentE2ESuite) TestPaymentFinalize_ClaimsInstalments() {
 	s.Require().NoError(NewPaymentService(params).(*paymentService).validateInvoicePaymentEligibility(ctx, draft, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   draft.ID,
-		Amount:          draft.AmountDue,
+		Amount:          lo.ToPtr(draft.AmountDue),
 		Currency:        draft.Currency,
 	}))
 
@@ -628,7 +628,7 @@ func (s *CommitmentE2ESuite) TestPaymentFinalize_StaleDraftKeepsPayment() {
 	err = payments.validateInvoicePaymentEligibility(ctx, draft, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   draft.ID,
-		Amount:          draft.AmountDue,
+		Amount:          lo.ToPtr(draft.AmountDue),
 		Currency:        draft.Currency,
 		ProcessPayment:  true,
 	})
@@ -637,7 +637,7 @@ func (s *CommitmentE2ESuite) TestPaymentFinalize_StaleDraftKeepsPayment() {
 	s.Require().NoError(payments.validateInvoicePaymentEligibility(ctx, draft, &dto.CreatePaymentRequest{
 		DestinationType: types.PaymentDestinationTypeInvoice,
 		DestinationID:   draft.ID,
-		Amount:          draft.AmountDue,
+		Amount:          lo.ToPtr(draft.AmountDue),
 		Currency:        draft.Currency,
 		ProcessPayment:  false,
 	}), "a payment a gateway already collected is recorded")

@@ -206,7 +206,7 @@ func (s *PaymentService) createExternalPaymentRecord(ctx context.Context, qbPaym
 	createReq := &dto.CreatePaymentRequest{
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     invoiceID,
-		Amount:            amount,
+		Amount:            lo.ToPtr(amount),
 		Currency:          invoiceResp.Currency,
 		PaymentMethodType: methodType,
 		ProcessPayment:    false, // Don't process - already succeeded in QuickBooks

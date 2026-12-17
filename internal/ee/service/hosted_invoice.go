@@ -180,7 +180,7 @@ func (s *hostedInvoiceService) PayInvoice(ctx context.Context, req *dto.HostedIn
 		DestinationID:     inv.ID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentGateway:    lo.ToPtr(gateway),
-		Amount:            inv.AmountRemaining,
+		Amount:            lo.ToPtr(inv.AmountRemaining),
 		Currency:          inv.Currency,
 		SuccessURL:        returnURL,
 		CancelURL:         returnURL,

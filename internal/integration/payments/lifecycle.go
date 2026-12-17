@@ -68,7 +68,7 @@ func (l *PaymentLifecycle) InitiatePayment(ctx context.Context, params InitiateP
 		DestinationID:     params.DestinationID,
 		PaymentMethodType: params.PaymentMethodType,
 		PaymentGateway:    &gatewayType,
-		Amount:            params.Amount,
+		Amount:            lo.ToPtr(params.Amount),
 		Currency:          strings.ToUpper(params.Currency),
 		ProcessPayment:    false,
 	}

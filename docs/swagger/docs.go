@@ -26844,7 +26844,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "amount": {
-                    "description": "Amount defaults to the invoice's amount remaining for invoice payments when zero or omitted.",
+                    "description": "Amount defaults to the invoice's amount remaining for invoice payments when omitted; when set it must be positive.",
                     "type": "string"
                 },
                 "cancel_url": {
@@ -30551,9 +30551,6 @@ const docTemplate = `{
         "InvoiceLineItemResponse": {
             "type": "object",
             "properties": {
-                "quantity_display": {
-                    "type": "string"
-                },
                 "adjusted_entitlement_quantity": {
                     "description": "adjusted_entitlement_quantity is the entitlement-covered portion deducted from raw usage.\nNil when no entitlement was applied. Raw usage = Quantity + AdjustedEntitlementQuantity.",
                     "type": "string"
@@ -30668,6 +30665,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "quantity": {
+                    "type": "string"
+                },
+                "quantity_display": {
                     "type": "string"
                 },
                 "status": {
@@ -38541,9 +38541,6 @@ const docTemplate = `{
         "UsageBreakdownItem": {
             "type": "object",
             "properties": {
-                "usage_display": {
-                    "type": "string"
-                },
                 "cost": {
                     "description": "cost is the cost attributed to this group for the line item",
                     "type": "string"
@@ -38565,6 +38562,9 @@ const docTemplate = `{
                 },
                 "usage": {
                     "description": "usage is the total usage amount from this group (optional, for additional context)",
+                    "type": "string"
+                },
+                "usage_display": {
                     "type": "string"
                 }
             }
@@ -41608,8 +41608,8 @@ const docTemplate = `{
             "type": "object",
             "enum": [
                 7200000000000,
-                3600000000000,
-                604800000000000
+                604800000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -41621,8 +41621,8 @@ const docTemplate = `{
             },
             "x-enum-varnames": [
                 "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration",
-                "CollectionsPaidWindow"
+                "CollectionsPaidWindow",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {

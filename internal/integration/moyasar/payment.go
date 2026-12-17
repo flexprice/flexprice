@@ -435,7 +435,7 @@ func (s *PaymentService) CreateExternalPaymentRecord(
 		DestinationType:   types.PaymentDestinationTypeInvoice,
 		DestinationID:     invoiceID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
-		Amount:            amount,
+		Amount:            lo.ToPtr(amount),
 		Currency:          strings.ToUpper(payment.Currency),
 		PaymentGateway:    &gatewayType,
 		ProcessPayment:    false, // Don't process - already settled in Moyasar

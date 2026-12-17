@@ -141,7 +141,7 @@ func (s *PaymentService) createExternalPaymentRecord(
 		DestinationID:     invoiceID,
 		PaymentMethodType: types.PaymentMethodTypePaymentLink,
 		PaymentMethodID:   paddlePaymentMethodID,
-		Amount:            amount,
+		Amount:            lo.ToPtr(amount),
 		Currency:          currency,
 		PaymentGateway:    &gatewayType,
 		ProcessPayment:    false,

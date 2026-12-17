@@ -772,7 +772,7 @@ func (s *InvoiceConversionSuite) TestPaymentBeforeConversionRejected() {
 	err := paySvc.validateInvoicePaymentEligibility(s.ctx(), draft, &dto.CreatePaymentRequest{
 		DestinationID: draft.ID,
 		Currency:      "usd",
-		Amount:        decimal.RequireFromString("100"),
+		Amount:        lo.ToPtr(decimal.RequireFromString("100")),
 	})
 	s.Error(err, "paying an unconverted cross-currency draft must be rejected")
 	s.True(ierr.IsValidation(err))
@@ -784,7 +784,7 @@ func (s *InvoiceConversionSuite) TestPaymentBeforeConversionRejected() {
 	err = paySvc.validateInvoicePaymentEligibility(s.ctx(), converted, &dto.CreatePaymentRequest{
 		DestinationID: converted.ID,
 		Currency:      "inr",
-		Amount:        decimal.RequireFromString("8300"),
+		Amount:        lo.ToPtr(decimal.RequireFromString("8300")),
 	})
 	s.NoError(err, "a converted invoice can be paid in the billing currency")
 }
