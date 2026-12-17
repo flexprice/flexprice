@@ -407,14 +407,21 @@ type prorationGroup struct {
 }
 
 func (s *addonChangeService) quote(ctx context.Context, config *addonChangeConfig) error {
+	sub := config.getSubscription()
+	config.quote = emptyProrationSummary(sub)
+	config.periodStart = sub.CurrentPeriodEnd
+
+	// A draft has not been billed yet: activation invoices every line item it holds then, so a
+	// change before activation owes no proration charge or credit of its own.
+	if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
+		return nil
+	}
+
 	groups, err := s.prorationGroups(ctx, config)
 	if err != nil {
 		return err
 	}
-
-	config.quote = emptyProrationSummary(config.getSubscription())
 	if len(groups) == 0 {
-		config.periodStart = config.getSubscription().CurrentPeriodEnd
 		return nil
 	}
 

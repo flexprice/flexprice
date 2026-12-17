@@ -5,6 +5,8 @@ import (
 
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/feature"
+	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
@@ -866,4 +868,127 @@ func (s *SubscriptionServiceSuite) TestAddonChange_RemovalJustPastThePeriodEndIs
 	})
 	s.Require().Error(err)
 	s.Contains(err.Error(), "outside the current billing period")
+}
+
+// draftMonthlySubscription is the shared fixture moved back to draft, so an addon change runs
+// before the activation invoice has billed anything.
+func (s *SubscriptionServiceSuite) draftMonthlySubscription() *subscription.Subscription {
+	sub := s.monthlyPeriodSubscription()
+	sub.SubscriptionStatus = types.SubscriptionStatusDraft
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(s.GetContext(), sub))
+	return sub
+}
+
+func (s *SubscriptionServiceSuite) invoiceLinesForLineItem(subscriptionID, lineItemID string) []*invoice.InvoiceLineItem {
+	filter := types.NewNoLimitInvoiceFilter()
+	filter.SubscriptionID = subscriptionID
+	invoices, err := s.GetStores().InvoiceRepo.List(s.GetContext(), filter)
+	s.Require().NoError(err)
+
+	lines := make([]*invoice.InvoiceLineItem, 0)
+	for _, inv := range invoices {
+		for _, line := range inv.LineItems {
+			if line.SubscriptionLineItemID != nil && *line.SubscriptionLineItemID == lineItemID {
+				lines = append(lines, line)
+			}
+		}
+	}
+	return lines
+}
+
+func (s *SubscriptionServiceSuite) TestAddonChange_DraftAttach_RaisesNoInvoice() {
+	ctx := s.GetContext()
+	sub := s.draftMonthlySubscription()
+	s.seedFixedPriceAddon("addon_draft_attach", decimal.NewFromInt(30), types.InvoiceCadenceAdvance)
+
+	req := AddonChangeRequest{
+		Subscription: sub,
+		Adds:         []AddonAdd{s.undatedEntry("addon_draft_attach")},
+	}
+
+	previewed, previewSettled, err := s.addonChangeService().Preview(ctx, req)
+	s.Require().NoError(err)
+	s.True(previewed.getQuote().NetAmount().IsZero(), "a draft change quotes no proration")
+	s.Empty(previewSettled.GetChanged(), "a draft change previews no invoice")
+
+	config, settled, err := s.addonChangeService().Execute(ctx, req)
+	s.Require().NoError(err)
+
+	s.True(config.getQuote().NetAmount().IsZero(), "a draft change bills no proration")
+	s.Empty(settled.GetChanged())
+	s.Empty(s.oneOffInvoicesFor(sub.ID), "the activation invoice bills the addon, not the change")
+	s.Empty(s.prorationCredits())
+	s.Len(s.addonLineItemsFor(sub.ID, "addon_draft_attach"), 1, "the addon is still attached")
+}
+
+func (s *SubscriptionServiceSuite) TestAddonChange_DraftRemove_CreditsNothing() {
+	ctx := s.GetContext()
+	sub := s.draftMonthlySubscription()
+	s.seedFixedPriceAddon("addon_draft_remove", decimal.NewFromInt(60), types.InvoiceCadenceAdvance)
+
+	attached, _, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
+		Subscription: sub,
+		Adds:         []AddonAdd{s.addEntry("addon_draft_remove", sub.CurrentPeriodStart)},
+	})
+	s.Require().NoError(err)
+	s.Require().Len(attached.getAttaches(), 1)
+
+	lineItems := s.addonLineItemsFor(sub.ID, "addon_draft_remove")
+	s.Require().Len(lineItems, 1)
+	s.recordBilledForLineItem(lineItems[0].ID, decimal.NewFromInt(60))
+
+	associationID := attached.getAttaches()[0].getAssociation().ID
+	at := sub.CurrentPeriodStart.Add(15 * 24 * time.Hour)
+	config, settled, err := s.addonChangeService().Execute(ctx, AddonChangeRequest{
+		Subscription: sub,
+		Removes:      []*dto.RemoveAddonRequest{s.removeEntry(associationID, at)},
+	})
+	s.Require().NoError(err)
+
+	s.True(config.getQuote().NetAmount().IsZero(), "a draft removal refunds no proration")
+	s.Empty(settled.GetChanged())
+	s.Empty(s.prorationCredits(), "a draft removal must not credit the wallet")
+	s.Empty(s.oneOffInvoicesFor(sub.ID))
+}
+
+func (s *SubscriptionServiceSuite) TestAddonChange_DraftAttach_ActivationBillsTheAddonOnce() {
+	ctx := s.GetContext()
+	addonID := "addon_draft_activate_once"
+	s.seedFixedPriceAddon(addonID, decimal.NewFromInt(5), types.InvoiceCadenceAdvance)
+
+	start := s.testData.now.Truncate(time.Second)
+	collection := types.CollectionMethodSendInvoice
+	behavior := types.PaymentBehaviorDefaultActive
+	created, err := s.service.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+		CustomerID:         s.testData.customer.ID,
+		PlanID:             s.testData.plan.ID,
+		StartDate:          &start,
+		Currency:           "usd",
+		BillingPeriod:      types.BILLING_PERIOD_MONTHLY,
+		BillingPeriodCount: 1,
+		BillingCycle:       types.BillingCycleAnniversary,
+		CollectionMethod:   &collection,
+		PaymentBehavior:    &behavior,
+		SubscriptionStatus: types.SubscriptionStatusDraft,
+	})
+	s.Require().NoError(err)
+
+	draft, lineItems, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, created.ID)
+	s.Require().NoError(err)
+	draft.LineItems = lineItems
+
+	_, _, err = s.addonChangeService().Execute(ctx, AddonChangeRequest{
+		Subscription: draft,
+		Adds:         []AddonAdd{s.addEntry(addonID, start)},
+	})
+	s.Require().NoError(err)
+
+	addonLines := s.addonLineItemsFor(draft.ID, addonID)
+	s.Require().Len(addonLines, 1)
+	s.Empty(s.invoiceLinesForLineItem(draft.ID, addonLines[0].ID), "nothing bills the addon before activation")
+
+	_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{StartDate: &start})
+	s.Require().NoError(err)
+
+	s.Len(s.invoiceLinesForLineItem(draft.ID, addonLines[0].ID), 1, "activation bills the addon exactly once")
 }
