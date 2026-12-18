@@ -9,6 +9,7 @@ import (
 	"time"
 
 	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/logger"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
@@ -49,6 +50,7 @@ func TestPushUsage_Window(t *testing.T) {
 			fc := newFakeClient()
 			s, d := newTestService(fc)
 			s.Config.Billing.UsageLookbackHours = tt.lookback
+			seedTenant(t, d, "t1", types.TenantInternalStatusActive)
 			d.usage.AddEvents(&domainsb.TenantHourEvents{
 				TenantID:      "t1",
 				EnvironmentID: "env_1",
@@ -68,6 +70,8 @@ func TestPushUsage_Events(t *testing.T) {
 	fc := newFakeClient()
 	s, d := newTestService(fc)
 	s.Config.Billing.TenantID = "t_billing"
+	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
+	seedTenant(t, d, "t_billing", types.TenantInternalStatusActive)
 	d.usage.AddEnvironment("env_1", types.EnvironmentProduction)
 
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
@@ -169,6 +173,7 @@ func TestPushUsage_USDConversion(t *testing.T) {
 			fc := newFakeClient()
 			fc.usdRates = tt.rates
 			s, d := newTestService(fc)
+			seedTenant(t, d, "t1", types.TenantInternalStatusActive)
 			d.usage.AddInvoices(&domainsb.TenantHourInvoices{
 				TenantID:      "t1",
 				EnvironmentID: "env_1",
@@ -201,6 +206,7 @@ func TestPushUsage_MissingUSDRateSendsZero(t *testing.T) {
 	fc.usdRates = map[string]decimal.Decimal{"inr": decimal.RequireFromString("0.012")}
 	s, d := newTestService(fc)
 	s.Logger = logger.NewFromSugared(zap.New(core).Sugar())
+	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
 
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
@@ -247,6 +253,7 @@ func TestPushUsage_USDRatesErrorReturned(t *testing.T) {
 	fc := newFakeClient()
 	fc.usdRatesErr = errors.New("flexprice cloud down")
 	s, d := newTestService(fc)
+	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
 		EnvironmentID: "env_1",
@@ -274,6 +281,8 @@ func TestPushUsage_BillingTenantInvoiceNeedsNoRates(t *testing.T) {
 	fc.usdRatesErr = errors.New("flexprice cloud down")
 	s, d := newTestService(fc)
 	s.Config.Billing.TenantID = "t_billing"
+	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
+	seedTenant(t, d, "t_billing", types.TenantInternalStatusActive)
 
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
@@ -319,6 +328,7 @@ func TestPushUsage_EnvironmentType(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fc := newFakeClient()
 			s, d := newTestService(fc)
+			seedTenant(t, d, "t1", types.TenantInternalStatusActive)
 			if tt.envType != "" {
 				d.usage.AddEnvironment("env_1", tt.envType)
 			}
@@ -364,6 +374,7 @@ func TestPushUsage_EnvironmentLookupErrorReturned(t *testing.T) {
 		InMemorySelfBillingStore: d.usage,
 		err:                      lookupErr,
 	}
+	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
 		EnvironmentID: "env_1",
@@ -391,8 +402,10 @@ func TestPushUsage_Chunking(t *testing.T) {
 			fc := newFakeClient()
 			s, d := newTestService(fc)
 			for i := 0; i < tt.events; i++ {
+				tid := fmt.Sprintf("t%d", i)
+				seedTenant(t, d, tid, types.TenantInternalStatusActive)
 				d.usage.AddEvents(&domainsb.TenantHourEvents{
-					TenantID:      fmt.Sprintf("t%d", i),
+					TenantID:      tid,
 					EnvironmentID: "env_1",
 					Hour:          time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC),
 					Count:         1,
@@ -413,6 +426,7 @@ func TestPushUsage_ClientErrorReturned(t *testing.T) {
 	fc := newFakeClient()
 	fc.ingestErr = errors.New("flexprice cloud down")
 	s, d := newTestService(fc)
+	seedTenant(t, d, "t1", types.TenantInternalStatusActive)
 	d.usage.AddEvents(&domainsb.TenantHourEvents{
 		TenantID:      "t1",
 		EnvironmentID: "env_1",
@@ -422,4 +436,98 @@ func TestPushUsage_ClientErrorReturned(t *testing.T) {
 
 	err := s.pushUsage(context.Background(), usageNow)
 	assert.ErrorIs(t, err, fc.ingestErr)
+}
+
+func TestPushUsage_TenantScope(t *testing.T) {
+	hour := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name     string
+		cfgScope string
+		wantIDs  []string
+	}{
+		{
+			name:     "unscoped_skips_scoped_tenants_and_needs_no_fx_for_them",
+			cfgScope: "",
+			wantIDs: []string{
+				"evt:us:t_default:env_d:2026100109",
+				"inv:us:t_default:env_d:USD:2026100109",
+			},
+		},
+		{
+			name:     "scoped_pushes_only_matching_tenants",
+			cfgScope: "partner",
+			wantIDs: []string{
+				"evt:us:t_partner:env_p:2026100109",
+				"inv:us:t_partner:env_p:SAR:2026100109",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fc := newFakeClient()
+			fc.usdRates = map[string]decimal.Decimal{"sar": decimal.RequireFromString("0.266")}
+			s, d := newTestService(fc)
+			s.Config.Billing.TenantScope = tt.cfgScope
+
+			seedTenant(t, d, "t_default", types.TenantInternalStatusActive)
+			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+				ID:           "t_partner",
+				BillingScope: "partner",
+				Status:       types.StatusPublished,
+			}))
+			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+				ID:           "t_other",
+				BillingScope: "other",
+				Status:       types.StatusPublished,
+			}))
+
+			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_default", EnvironmentID: "env_d", Hour: hour, Count: 10})
+			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_partner", EnvironmentID: "env_p", Hour: hour, Count: 20})
+			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_other", EnvironmentID: "env_o", Hour: hour, Count: 30})
+			d.usage.AddEvents(&domainsb.TenantHourEvents{TenantID: "t_missing", EnvironmentID: "env_m", Hour: hour, Count: 40})
+
+			d.usage.AddInvoices(&domainsb.TenantHourInvoices{TenantID: "t_default", EnvironmentID: "env_d", Currency: "usd", Hour: hour, InvoiceCount: 1, Total: decimal.RequireFromString("10")})
+			d.usage.AddInvoices(&domainsb.TenantHourInvoices{TenantID: "t_partner", EnvironmentID: "env_p", Currency: "sar", Hour: hour, InvoiceCount: 1, Total: decimal.RequireFromString("100")})
+			d.usage.AddInvoices(&domainsb.TenantHourInvoices{TenantID: "t_other", EnvironmentID: "env_o", Currency: "eur", Hour: hour, InvoiceCount: 1, Total: decimal.RequireFromString("50")})
+			d.usage.AddInvoices(&domainsb.TenantHourInvoices{TenantID: "t_missing", EnvironmentID: "env_m", Currency: "gbp", Hour: hour, InvoiceCount: 1, Total: decimal.RequireFromString("25")})
+
+			require.NoError(t, s.pushUsage(context.Background(), usageNow))
+
+			gotIDs := lo.Map(allIngested(fc), func(e usageEvent, _ int) string { return e.id })
+			assert.ElementsMatch(t, tt.wantIDs, gotIDs)
+			if tt.cfgScope == "" {
+				assert.Zero(t, fc.usdRateCalls, "non-USD invoices from foreign scopes must not trigger FX rate lookup")
+			}
+		})
+	}
+}
+
+type scopeLookupFailingStore struct {
+	*testutil.InMemorySelfBillingStore
+	err error
+}
+
+func (s *scopeLookupFailingStore) ListTenantBillingScopes(context.Context, []string) (map[string]string, error) {
+	return nil, s.err
+}
+
+func TestPushUsage_TenantScopeLookupErrorReturned(t *testing.T) {
+	fc := newFakeClient()
+	s, d := newTestService(fc)
+	lookupErr := errors.New("postgres down")
+	s.SelfBillingPostgresRepo = &scopeLookupFailingStore{
+		InMemorySelfBillingStore: d.usage,
+		err:                      lookupErr,
+	}
+	d.usage.AddEvents(&domainsb.TenantHourEvents{
+		TenantID:      "t1",
+		EnvironmentID: "env_1",
+		Hour:          time.Date(2026, 10, 1, 11, 0, 0, 0, time.UTC),
+		Count:         1,
+	})
+
+	err := s.pushUsage(context.Background(), usageNow)
+	assert.ErrorIs(t, err, lookupErr)
+	assert.Empty(t, allIngested(fc), "nothing is sent without tenant billing scopes")
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 )
 
-// selfBillingEventCountQuery counts across every tenant on purpose: Flexprice bills each tenant on its ingest volume.
 // Hours are pinned to UTC. Events ingested over 30 days late go uncounted.
 const selfBillingEventCountQuery = `
 SELECT

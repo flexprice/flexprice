@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/config"
@@ -198,8 +200,12 @@ func newCheckpointHarness(t *testing.T, periodEnd time.Time) *checkpointHarness 
 		lineItems:   testutil.NewInMemorySubscriptionLineItemStore(),
 	}
 	h.svc = &usageCheckpointService{ServiceParams: ServiceParams{
-		Logger:                   logger.NewNoopLogger(),
-		Config:                   &config.Configuration{UsageRollup: config.UsageRollupConfig{Enabled: true, EnabledTenants: []string{"tenant_on"}}},
+		Logger: logger.NewNoopLogger(),
+		Config: &config.Configuration{UsageRollup: config.UsageRollupConfig{
+			Enabled:              true,
+			EnabledTenants:       []string{"tenant_on"},
+			CheckpointBatchDelay: time.Millisecond,
+		}},
 		CustomerRepo:             customers,
 		SubRepo:                  subs,
 		MeterRepo:                meters,
@@ -363,6 +369,7 @@ func TestUsageCheckpointStoresUsageAfterPeriodEnd(t *testing.T) {
 
 func TestUsageCheckpointReadsOnlyTheFinalizedHour(t *testing.T) {
 	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
+	require.NoError(t, h.svc.CustomerRepo.SetUsageRollupEligible(usageRollupCtx(), "cus_1", true))
 	h.ingest(t, "cust_1", "e1", checkpointHour(5), 4)
 
 	result, err := h.svc.UpdateCustomerCheckpoints(usageRollupCtx(), checkpointHour(7))
@@ -374,30 +381,6 @@ func TestUsageCheckpointReadsOnlyTheFinalizedHour(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"m_sum": "5", "m_count": "2", "m_max": "4"}, h.totals(t, "cus_1", checkpointHour(8)),
 		"the next active hour catches up from the period start")
-}
-
-// An eligible customer idle since usage rollup started is never active; a run still gives it its first checkpoint,
-// once. Customers not evaluated as eligible are left out.
-func TestUsageCheckpointFirstCheckpointsIdleEligibleCustomers(t *testing.T) {
-	h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
-	ctx := usageRollupCtx()
-	require.NoError(t, h.svc.CustomerRepo.SetUsageRollupEligible(ctx, "cus_1", true))
-	h.ingest(t, "cust_1", "e1", checkpointHour(5), 4)
-
-	result, err := h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
-	require.NoError(t, err)
-	require.Equal(t, map[string]int{"updated": 1}, result.Outcomes, "cus_1 only: cus_2 is not evaluated")
-	require.Equal(t, map[string]string{"m_sum": "4", "m_count": "1", "m_max": "4"}, h.totals(t, "cus_1", checkpointHour(7)),
-		"idle in [06:00, 07:00), still read from its period start")
-
-	require.NoError(t, h.svc.CustomerRepo.SetUsageRollupEligible(ctx, "cus_2", true))
-	_, err = h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(8))
-	require.NoError(t, err)
-	require.Empty(t, h.totals(t, "cus_2", checkpointHour(8)), "no usage: a watermark and no daily rows")
-
-	result, err = h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(9))
-	require.NoError(t, err)
-	require.Zero(t, result.Customers, "checkpointed customers with no new usage are not read again")
 }
 
 func TestUsageCheckpointStoresOneSetOfRowsForEveryPeriod(t *testing.T) {
@@ -508,4 +491,41 @@ func TestLineItemWindows(t *testing.T) {
 		{meterID: "m_a", periodStart: periodStart, start: day(15), end: periodEnd},
 		{meterID: "m_b", periodStart: periodStart, start: day(5), end: day(10)},
 	}, got, "one window per usage line item, clipped to the period; fixed line items get none")
+}
+
+func TestUsageCheckpointActiveBatchDelay(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		timeout     time.Duration
+		wantErr     error
+		wantUpdated int
+	}{
+		{"waits between batches", 3 * time.Second, nil, 2},
+		{"deadline stops second batch", time.Second, context.DeadlineExceeded, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newCheckpointHarness(t, checkpointPeriodStart.AddDate(0, 1, 0))
+				h.svc.Config.UsageRollup.CheckpointBatchDelay = 2 * time.Second
+				// Activity IDs sort lexically. Pad the first batch so cust_2 starts the second.
+				for i := 0; i < checkpointBatchSize-1; i++ {
+					id := "absent_" + strconv.Itoa(i)
+					h.ingest(t, id, id, checkpointHour(6), 1)
+				}
+				h.ingest(t, "cust_1", "e1", checkpointHour(6), 4)
+				h.ingest(t, "cust_2", "e2", checkpointHour(6), 1)
+
+				ctx, cancel := context.WithTimeout(usageRollupCtx(), tc.timeout)
+				defer cancel()
+				start := time.Now()
+				result, err := h.svc.UpdateCustomerCheckpoints(ctx, checkpointHour(7))
+				require.ErrorIs(t, err, tc.wantErr)
+				require.Equal(t, min(tc.timeout, 2*time.Second), time.Since(start))
+				require.Equal(t, tc.wantUpdated, result.Outcomes["updated"])
+				wms, err := h.checkpoints.ListMeterUsageCheckpointWatermarks(usageRollupCtx(), []string{"cus_1", "cus_2"})
+				require.NoError(t, err)
+				require.Len(t, wms, tc.wantUpdated)
+			})
+		})
+	}
 }

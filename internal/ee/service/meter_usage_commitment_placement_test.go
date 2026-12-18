@@ -199,6 +199,11 @@ func TestWindowPlacer(t *testing.T) {
 				}
 			}
 
+			if tt.measurement == types.CommitmentMeasurementWindow {
+				wantUnused := intDec(int64(2 * max(0, tt.periodHours-2)))
+				require.True(t, p.capacityByLine["li_w"].UnusedQuantity.Equal(wantUnused), "unused units in range %s", p.capacityByLine["li_w"].UnusedQuantity)
+			}
+
 			// The hours past the range keep their 2 unused units each, whatever their true-up is worth.
 			beyond := p.beyond("li_w")
 			wantBeyond := decimal.Zero

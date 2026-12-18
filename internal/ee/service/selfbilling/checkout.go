@@ -24,6 +24,14 @@ func (s *selfBillingService) StartCheckout(ctx context.Context, tenantID string,
 		return nil, errDisabled
 	}
 
+	t, err := s.TenantRepo.GetByID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.billsTenant(t) {
+		return nil, errDisabled
+	}
+
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
@@ -34,11 +42,6 @@ func (s *selfBillingService) StartCheckout(ctx context.Context, tenantID string,
 			WithHint("Choose one of the plans offered on the upgrade page").
 			WithReportableDetails(map[string]any{"plan_id": planID}).
 			Mark(ierr.ErrValidation)
-	}
-
-	t, err := s.TenantRepo.GetByID(ctx, tenantID)
-	if err != nil {
-		return nil, err
 	}
 
 	extID := s.extID(tenantID)
@@ -163,12 +166,15 @@ func (s *selfBillingService) PollCheckout(ctx context.Context, tenantID, checkou
 		return nil, errDisabled
 	}
 
-	co, err := s.getCheckout(ctx, tenantID, checkoutID)
+	t, err := s.TenantRepo.GetByID(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
+	if !s.billsTenant(t) {
+		return nil, errDisabled
+	}
 
-	t, err := s.TenantRepo.GetByID(ctx, tenantID)
+	co, err := s.getCheckout(ctx, tenantID, checkoutID)
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +186,14 @@ func (s *selfBillingService) CancelCheckout(ctx context.Context, tenantID, check
 	defer func() { s.logRemoteFailure(ctx, "cancel_checkout", tenantID, err) }()
 
 	if !s.enabled() {
+		return errDisabled
+	}
+
+	t, err := s.TenantRepo.GetByID(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if !s.billsTenant(t) {
 		return errDisabled
 	}
 

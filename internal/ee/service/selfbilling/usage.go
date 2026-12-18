@@ -3,6 +3,7 @@ package selfbilling
 import (
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,30 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 		return err
 	}
 
+	tenantIDs := make([]string, 0, len(counts)+len(invoices))
+	for _, row := range counts {
+		tenantIDs = append(tenantIDs, row.TenantID)
+	}
+	for _, row := range invoices {
+		tenantIDs = append(tenantIDs, row.TenantID)
+	}
+	scopes, err := s.SelfBillingPostgresRepo.ListTenantBillingScopes(ctx, lo.Uniq(tenantIDs))
+	if err != nil {
+		return err
+	}
+
+	// A missing tenant must never match the empty scope.
+	excluded := func(id string) bool {
+		scope, found := scopes[id]
+		return !found || !s.Config.Billing.BillsTenant(id, scope)
+	}
+	counts = slices.DeleteFunc(counts, func(row *domainsb.TenantHourEvents) bool {
+		return excluded(row.TenantID)
+	})
+	invoices = slices.DeleteFunc(invoices, func(row *domainsb.TenantHourInvoices) bool {
+		return excluded(row.TenantID)
+	})
+
 	envIDs := make([]string, 0, len(counts)+len(invoices))
 	for _, c := range counts {
 		envIDs = append(envIDs, c.EnvironmentID)
@@ -61,7 +86,7 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	// Flexprice Cloud's FX rates are read only when a row needs converting, so a USD-only push never depends on them.
 	usdRates := map[string]decimal.Decimal{usdCurrency: decimal.NewFromInt(1)}
 	needsRates := lo.SomeBy(invoices, func(inv *domainsb.TenantHourInvoices) bool {
-		return !s.Config.Billing.IsBillingTenant(inv.TenantID) && !types.IsMatchingCurrency(inv.Currency, usdCurrency)
+		return !types.IsMatchingCurrency(inv.Currency, usdCurrency)
 	})
 	if needsRates {
 		cloudRates, err := s.client.USDRates(ctx)
@@ -73,10 +98,6 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 
 	events := make([]usageEvent, 0, len(counts)+len(invoices))
 	for _, c := range counts {
-		if s.Config.Billing.IsBillingTenant(c.TenantID) {
-			continue
-		}
-
 		hour := c.Hour.UTC()
 		events = append(events, usageEvent{
 			id:        strings.Join([]string{"evt", region, c.TenantID, c.EnvironmentID, hour.Format(eventHourFormat)}, ":"),
@@ -95,10 +116,6 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	// amount repeats usd_amount, the field the invoice_value meter sums; the other amounts stay in the invoice currency.
 	var missingRates []string
 	for _, inv := range invoices {
-		if s.Config.Billing.IsBillingTenant(inv.TenantID) {
-			continue
-		}
-
 		hour := inv.Hour.UTC()
 		currency := strings.ToUpper(inv.Currency)
 		properties := map[string]string{

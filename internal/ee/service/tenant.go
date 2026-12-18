@@ -3,12 +3,9 @@ package service
 import (
 	"context"
 
-	"github.com/flexprice/flexprice/internal/clock"
-
-	"github.com/samber/lo"
-
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/auth"
+	"github.com/flexprice/flexprice/internal/domain/tenant"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -39,6 +36,9 @@ func (s *tenantService) CreateTenant(ctx context.Context, req dto.CreateTenantRe
 	}
 
 	newTenant := req.ToTenant(ctx)
+	if s.Config != nil {
+		newTenant = tenant.NewBuilder(newTenant).WithBillingScope(s.Config.Billing.NormalizedTenantScope()).Build()
+	}
 
 	if err := s.TenantRepo.Create(ctx, newTenant); err != nil {
 		return nil, err
@@ -105,35 +105,26 @@ func (s *tenantService) UpdateTenant(ctx context.Context, id string, req dto.Upd
 		return nil, err
 	}
 
-	// Get the existing tenant
-	existingTenant, err := s.TenantRepo.GetByID(ctx, id)
+	var updated *tenant.Tenant
+	var notifyBilling bool
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		// Update writes internal_status too, so merge settings into the same locked row as billing transitions.
+		current, err := s.TenantRepo.GetForUpdate(txCtx, id)
+		if err != nil {
+			return err
+		}
+
+		details := req.BillingDetails.MergeInto(current.BillingDetails)
+		updated = tenant.NewBuilder(current).WithSettings(req.Name, details, req.Metadata).Build()
+		notifyBilling = current.Name != updated.Name || current.BillingDetails.Address != details.Address
+		return s.TenantRepo.Update(txCtx, updated)
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	before := *existingTenant
-	existingTenant.BillingDetails = req.BillingDetails.MergeInto(existingTenant.BillingDetails)
-
-	// Update the name only if it is explicitly provided (not nil), not empty, and different from existing
-	if req.Name != nil && *req.Name != "" && *req.Name != existingTenant.Name {
-		existingTenant.Name = *req.Name
+	if s.SelfBilling != nil && notifyBilling {
+		s.SelfBilling.OnTenantBillingDetailsUpdated(ctx, updated.ID)
 	}
-
-	if req.Metadata != nil {
-		existingTenant.Metadata = lo.FromPtr(req.Metadata)
-	}
-
-	// Update the timestamp
-	existingTenant.UpdatedAt = clock.Now()
-
-	// Save the updated tenant
-	if err := s.TenantRepo.Update(ctx, existingTenant); err != nil {
-		return nil, err
-	}
-
-	if s.SelfBilling != nil && (before.Name != existingTenant.Name || before.BillingDetails.Address != existingTenant.BillingDetails.Address) {
-		s.SelfBilling.OnTenantBillingDetailsUpdated(ctx, existingTenant.ID)
-	}
-
-	return dto.NewTenantResponse(existingTenant), nil
+	return dto.NewTenantResponse(updated), nil
 }

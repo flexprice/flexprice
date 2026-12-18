@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/Shopify/sarama"
@@ -1051,9 +1052,16 @@ type BillingConfig struct {
 
 	// ZapierWebhookURL receives self-billing lifecycle alerts for Slack; empty disables them.
 	ZapierWebhookURL string `mapstructure:"zapier_webhook_url"`
+
+	// TenantScope isolates tenants on a shared database: new tenants are stamped with it and self-billing
+	// acts only on tenants whose billing_scope matches. Empty matches unscoped tenants.
+	TenantScope string `mapstructure:"tenant_scope"`
 }
 
-const defaultUsageLookback = 6 * time.Hour
+const (
+	defaultUsageLookback = 6 * time.Hour
+	maxTenantScopeLength = 64
+)
 
 // UsageLookback is the usage push window length; a non-positive setting falls back to 6 hours.
 func (c BillingConfig) UsageLookback() time.Duration {
@@ -1103,6 +1111,29 @@ func isSecureURL(raw string) bool {
 // IsBillingTenant reports whether tenantID is the local billing tenant, which never bills itself.
 func (c BillingConfig) IsBillingTenant(tenantID string) bool {
 	return c.TenantID != "" && c.TenantID == tenantID
+}
+
+// NormalizedTenantScope returns TenantScope trimmed of leading and trailing whitespace.
+func (c BillingConfig) NormalizedTenantScope() string {
+	return strings.TrimSpace(c.TenantScope)
+}
+
+// MatchesTenantScope reports whether a tenant's billing_scope belongs to this deployment.
+func (c BillingConfig) MatchesTenantScope(scope string) bool {
+	return strings.TrimSpace(scope) == c.NormalizedTenantScope()
+}
+
+// BillsTenant reports whether this deployment's self-billing owns the tenant.
+func (c BillingConfig) BillsTenant(tenantID, billingScope string) bool {
+	return !c.IsBillingTenant(tenantID) && c.MatchesTenantScope(billingScope)
+}
+
+// validateTenantScope rejects values wider than the tenants.billing_scope column so misconfiguration fails at boot.
+func (c BillingConfig) validateTenantScope() error {
+	if utf8.RuneCountInString(c.NormalizedTenantScope()) > maxTenantScopeLength {
+		return fmt.Errorf("billing.tenant_scope must be at most %d characters", maxTenantScopeLength)
+	}
+	return nil
 }
 
 type EventProcessingConfig struct {
@@ -1166,6 +1197,8 @@ type UsageRollupConfig struct {
 	CutoffGrace time.Duration `mapstructure:"cutoff_grace" default:"10m"`
 	// HourlyUsageTTL is how long an hour's usage lives in Redis after its last write.
 	HourlyUsageTTL time.Duration `mapstructure:"hourly_usage_ttl" default:"6h"`
+	// CheckpointBatchDelay pauses between consecutive checkpoint batches to smooth ClickHouse load.
+	CheckpointBatchDelay time.Duration `mapstructure:"checkpoint_batch_delay" default:"2s"`
 }
 
 // UsageBenchmarkConfig samples wallet balance reads of usage rollup tenants onto Kafka; a consumer computes each
@@ -1184,6 +1217,7 @@ const (
 	DefaultUsageRollupLateWindow     = 3 * time.Hour
 	DefaultUsageRollupCutoffGrace    = 10 * time.Minute
 	DefaultUsageRollupHourlyUsageTTL = 6 * time.Hour
+	DefaultUsageRollupBatchDelay     = 2 * time.Second
 )
 
 func durationOrDefault(d, fallback time.Duration) time.Duration {
@@ -1203,6 +1237,13 @@ func (c UsageRollupConfig) GetCutoffGrace() time.Duration {
 
 func (c UsageRollupConfig) GetHourlyUsageTTL() time.Duration {
 	return durationOrDefault(c.HourlyUsageTTL, DefaultUsageRollupHourlyUsageTTL)
+}
+
+func (c UsageRollupConfig) GetCheckpointBatchDelay() time.Duration {
+	if c.CheckpointBatchDelay <= 0 {
+		return DefaultUsageRollupBatchDelay
+	}
+	return c.CheckpointBatchDelay
 }
 
 // Cutoff is the start of the oldest hour still kept in Redis. Usage stamped before it
@@ -1776,6 +1817,9 @@ func NewValidatedConfig() (*Configuration, error) {
 		return nil, err
 	}
 	if err := cfg.validateEmail(); err != nil {
+		return nil, err
+	}
+	if err := cfg.Billing.validateTenantScope(); err != nil {
 		return nil, err
 	}
 	return cfg, nil

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	entEnvironment "github.com/flexprice/flexprice/ent/environment"
+	entTenant "github.com/flexprice/flexprice/ent/tenant"
 	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
@@ -12,7 +13,6 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// selfBillingInvoiceSumQuery reads across every tenant on purpose: Flexprice bills each tenant on its invoice value.
 const selfBillingInvoiceSumQuery = `
 	SELECT
 		tenant_id,
@@ -136,4 +136,53 @@ func (r *selfBillingRepository) ListEnvironmentTypes(ctx context.Context, enviro
 
 	SetSpanSuccess(span)
 	return out, nil
+}
+
+func (r *selfBillingRepository) ListTenantBillingScopes(ctx context.Context, tenantIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(tenantIDs))
+	if len(tenantIDs) == 0 {
+		return out, nil
+	}
+
+	span := StartRepositorySpan(ctx, "selfbilling", "list_tenant_billing_scopes", map[string]interface{}{
+		"tenant_count": len(tenantIDs),
+	})
+	defer FinishSpan(span)
+
+	tenants, err := r.client.Reader(ctx).Tenant.Query().
+		Where(entTenant.IDIn(tenantIDs...)).
+		Select(entTenant.FieldID, entTenant.FieldBillingScope).
+		All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to read tenant billing scopes for self-billing").
+			Mark(ierr.ErrDatabase)
+	}
+
+	for _, t := range tenants {
+		out[t.ID] = t.BillingScope
+	}
+
+	SetSpanSuccess(span)
+	return out, nil
+}
+
+func (r *selfBillingRepository) ListPublishedBillingTenantIDs(ctx context.Context, scope, billingTenantID string) ([]string, error) {
+	span := StartRepositorySpan(ctx, "selfbilling", "list_billing_tenant_ids", map[string]interface{}{})
+	defer FinishSpan(span)
+
+	ids, err := r.client.Reader(ctx).Tenant.Query().Where(
+		entTenant.BillingScopeEQ(scope),
+		entTenant.IDNEQ(billingTenantID),
+		entTenant.StatusEQ(string(types.StatusPublished)),
+	).IDs(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list tenants for self-billing").
+			Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return ids, nil
 }

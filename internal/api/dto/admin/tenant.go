@@ -104,6 +104,7 @@ type TenantResponse struct {
 	Name           string                     `json:"name"`
 	Status         types.Status               `json:"status"`
 	InternalStatus types.TenantInternalStatus `json:"internal_status"`
+	BillingScope   string                     `json:"billing_scope,omitempty"`
 	CreatedAt      string                     `json:"created_at"`
 }
 
@@ -147,6 +148,7 @@ func NewTenantResponse(t *tenant.Tenant) *TenantResponse {
 		Name:           t.Name,
 		Status:         t.Status,
 		InternalStatus: t.InternalStatus,
+		BillingScope:   t.BillingScope,
 		CreatedAt:      t.CreatedAt.UTC().Format(time.RFC3339),
 	}
 }

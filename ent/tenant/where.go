@@ -79,6 +79,11 @@ func InternalStatus(v string) predicate.Tenant {
 	return predicate.Tenant(sql.FieldEQ(FieldInternalStatus, v))
 }
 
+// BillingScope applies equality check predicate on the "billing_scope" field. It's identical to BillingScopeEQ.
+func BillingScope(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldEQ(FieldBillingScope, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.Tenant {
 	return predicate.Tenant(sql.FieldEQ(FieldCreatedAt, v))
@@ -282,6 +287,71 @@ func InternalStatusEqualFold(v string) predicate.Tenant {
 // InternalStatusContainsFold applies the ContainsFold predicate on the "internal_status" field.
 func InternalStatusContainsFold(v string) predicate.Tenant {
 	return predicate.Tenant(sql.FieldContainsFold(FieldInternalStatus, v))
+}
+
+// BillingScopeEQ applies the EQ predicate on the "billing_scope" field.
+func BillingScopeEQ(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldEQ(FieldBillingScope, v))
+}
+
+// BillingScopeNEQ applies the NEQ predicate on the "billing_scope" field.
+func BillingScopeNEQ(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldNEQ(FieldBillingScope, v))
+}
+
+// BillingScopeIn applies the In predicate on the "billing_scope" field.
+func BillingScopeIn(vs ...string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldIn(FieldBillingScope, vs...))
+}
+
+// BillingScopeNotIn applies the NotIn predicate on the "billing_scope" field.
+func BillingScopeNotIn(vs ...string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldNotIn(FieldBillingScope, vs...))
+}
+
+// BillingScopeGT applies the GT predicate on the "billing_scope" field.
+func BillingScopeGT(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldGT(FieldBillingScope, v))
+}
+
+// BillingScopeGTE applies the GTE predicate on the "billing_scope" field.
+func BillingScopeGTE(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldGTE(FieldBillingScope, v))
+}
+
+// BillingScopeLT applies the LT predicate on the "billing_scope" field.
+func BillingScopeLT(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldLT(FieldBillingScope, v))
+}
+
+// BillingScopeLTE applies the LTE predicate on the "billing_scope" field.
+func BillingScopeLTE(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldLTE(FieldBillingScope, v))
+}
+
+// BillingScopeContains applies the Contains predicate on the "billing_scope" field.
+func BillingScopeContains(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldContains(FieldBillingScope, v))
+}
+
+// BillingScopeHasPrefix applies the HasPrefix predicate on the "billing_scope" field.
+func BillingScopeHasPrefix(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldHasPrefix(FieldBillingScope, v))
+}
+
+// BillingScopeHasSuffix applies the HasSuffix predicate on the "billing_scope" field.
+func BillingScopeHasSuffix(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldHasSuffix(FieldBillingScope, v))
+}
+
+// BillingScopeEqualFold applies the EqualFold predicate on the "billing_scope" field.
+func BillingScopeEqualFold(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldEqualFold(FieldBillingScope, v))
+}
+
+// BillingScopeContainsFold applies the ContainsFold predicate on the "billing_scope" field.
+func BillingScopeContainsFold(v string) predicate.Tenant {
+	return predicate.Tenant(sql.FieldContainsFold(FieldBillingScope, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

@@ -99,7 +99,7 @@ const (
 	PrefixSecret                     = "secret:v1:"
 	PrefixCustomer                   = "customer:v1:"
 	PrefixUser                       = "user:v1:"
-	PrefixTenant                     = "tenant:v1:"
+	PrefixTenant                     = "tenant:v2:"
 	PrefixPlan                       = "plan:v1:"
 	PrefixSubscription               = "subscription:v1:"
 	PrefixPrice                      = "price:v1:"
