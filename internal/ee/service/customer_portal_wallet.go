@@ -54,45 +54,11 @@ func (s *customerPortalService) TopUpWallet(ctx context.Context, walletID string
 	}
 
 	if req.Checkout != nil {
-		provider, err := s.resolveCheckoutProvider(ctx, w.CustomerID, req.Checkout.PaymentProvider)
+		checkout, err := s.portalCheckoutParams(ctx, w.CustomerID, req.Checkout, req.IdempotencyKey)
 		if err != nil {
 			return nil, err
 		}
-
-		collectionMethod := types.CollectionMethodSendInvoice
-		if req.Checkout.UseSavedMethod {
-			gateway, ok := provider.ToPaymentGateway()
-			if !ok {
-				return nil, ierr.NewError("unsupported payment provider for checkout").
-					WithHint("No gateway mapping exists for this provider").
-					WithReportableDetails(map[string]any{"provider": provider}).
-					Mark(ierr.ErrValidation)
-			}
-
-			if err := s.validateSavedMethodForTopUp(ctx, w.CustomerID, gateway); err != nil {
-				return nil, err
-			}
-
-			collectionMethod = types.CollectionMethodChargeAutomatically
-		}
-
-		idempotencyKey := req.Checkout.IdempotencyKey
-		if idempotencyKey == nil {
-			idempotencyKey = req.IdempotencyKey
-		}
-
-		walletReq.Checkout = &dto.CheckoutParams{
-			PaymentParams: dto.PaymentParams{
-				PaymentProvider: provider,
-				PaymentProviderConfig: &types.CheckoutPaymentProviderConfig{
-					CollectionMethod: collectionMethod,
-				},
-			},
-			RedirectionParams:     req.Checkout.RedirectionParams,
-			IdempotencyKey:        idempotencyKey,
-			Metadata:              req.Checkout.Metadata,
-			EntityCreationOptions: req.Checkout.EntityCreationOptions,
-		}
+		walletReq.Checkout = checkout
 	}
 
 	walletSvc := NewWalletService(s.ServiceParams)
@@ -238,7 +204,7 @@ func (s *customerPortalService) minTopupAmount(ctx context.Context, currency str
 	return cfg.MinTopupAmount(currency), nil
 }
 
-func (s *customerPortalService) validateSavedMethodForTopUp(
+func (s *customerPortalService) validateSavedMethodForCheckout(
 	ctx context.Context,
 	customerID string,
 	gateway types.PaymentGatewayType,
@@ -275,7 +241,7 @@ func (s *customerPortalService) validateSavedMethodForTopUp(
 
 	if !hasChargeableMethod {
 		return ierr.NewError("instantaneous charge with saved payment method is not supported for provider").
-			WithHintf("Provider '%s' has no saved payment method that can be charged instantly. Please top up using standard checkout.", gateway).
+			WithHintf("Provider '%s' has no saved payment method that can be charged instantly. Please pay using standard checkout.", gateway).
 			WithReportableDetails(map[string]any{
 				"provider":    gateway,
 				"customer_id": customerID,

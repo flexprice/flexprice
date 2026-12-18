@@ -128,26 +128,36 @@ func (c CustomerPortalPlanChange) Offers(planID string) bool {
 
 // PlanChangeRule is the resolved direction and timing for one from→to pair.
 type PlanChangeRule struct {
-	Direction types.SubscriptionChangeType
-	Timing    types.PlanChangeTiming
+	Direction         types.SubscriptionChangeType
+	Timing            types.PlanChangeTiming
+	Allowed           bool
+	ChangeAt          types.ScheduleType
+	ProrationBehavior types.ProrationBehavior
 }
 
 func (c CustomerPortalPlanChange) RuleFor(fromPlanID, toPlanID string) PlanChangeRule {
 	direction := c.direction(fromPlanID, toPlanID)
+	timing := c.Switch
+	switch direction {
+	case types.SubscriptionChangeTypeUpgrade:
+		timing = c.Upgrade
+	case types.SubscriptionChangeTypeDowngrade:
+		timing = c.Downgrade
+	}
 
 	for _, exception := range c.Exceptions {
 		if exception.FromPlanID == fromPlanID && exception.ToPlanID == toPlanID {
-			return PlanChangeRule{Direction: direction, Timing: exception.Rule}
+			timing = exception.Rule
+			break
 		}
 	}
 
-	switch direction {
-	case types.SubscriptionChangeTypeUpgrade:
-		return PlanChangeRule{Direction: direction, Timing: c.Upgrade}
-	case types.SubscriptionChangeTypeDowngrade:
-		return PlanChangeRule{Direction: direction, Timing: c.Downgrade}
-	default:
-		return PlanChangeRule{Direction: direction, Timing: c.Switch}
+	return PlanChangeRule{
+		Direction:         direction,
+		Timing:            timing,
+		Allowed:           timing.IsAllowed(),
+		ChangeAt:          timing.ChangeAt(),
+		ProrationBehavior: timing.ProrationBehavior(),
 	}
 }
 

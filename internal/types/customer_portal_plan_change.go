@@ -55,34 +55,6 @@ func (t PlanChangeTiming) IsSwitchTiming() bool {
 	return false
 }
 
-type ScheduledPlanChangePolicy string
-
-const (
-	ScheduledPlanChangePolicyReplace     ScheduledPlanChangePolicy = "replace"
-	ScheduledPlanChangePolicyCancelFirst ScheduledPlanChangePolicy = "cancel_first"
-)
-
-func (p ScheduledPlanChangePolicy) Validate() error {
-	return validateEnum("on_scheduled_change", p, []ScheduledPlanChangePolicy{
-		ScheduledPlanChangePolicyReplace,
-		ScheduledPlanChangePolicyCancelFirst,
-	})
-}
-
-type PlanSwitchAddonPolicy string
-
-const (
-	PlanSwitchAddonPolicyKeep   PlanSwitchAddonPolicy = "keep"
-	PlanSwitchAddonPolicyRemove PlanSwitchAddonPolicy = "remove"
-)
-
-func (p PlanSwitchAddonPolicy) Validate() error {
-	return validateEnum("addons_on_switch", p, []PlanSwitchAddonPolicy{
-		PlanSwitchAddonPolicyKeep,
-		PlanSwitchAddonPolicyRemove,
-	})
-}
-
 func (t PlanChangeTiming) IsAllowed() bool {
 	return t != PlanChangeTimingNotAllowed
 }
@@ -106,11 +78,39 @@ func (t PlanChangeTiming) ProrationBehavior() ProrationBehavior {
 	return ProrationBehaviorNone
 }
 
+type ScheduledPlanChangePolicy string
+
+const (
+	ScheduledPlanChangePolicyReplace     ScheduledPlanChangePolicy = "replace"
+	ScheduledPlanChangePolicyCancelFirst ScheduledPlanChangePolicy = "cancel_first"
+)
+
+func (p ScheduledPlanChangePolicy) Validate() error {
+	return validateEnum("on_scheduled_change", p, []ScheduledPlanChangePolicy{
+		ScheduledPlanChangePolicyReplace,
+		ScheduledPlanChangePolicyCancelFirst,
+	})
+}
+
 func (p ScheduledPlanChangePolicy) OnPendingSchedule() OnPendingSchedulePolicy {
 	if p == ScheduledPlanChangePolicyCancelFirst {
 		return OnPendingSchedulePolicyReject
 	}
 	return OnPendingSchedulePolicySupersede
+}
+
+type PlanSwitchAddonPolicy string
+
+const (
+	PlanSwitchAddonPolicyKeep   PlanSwitchAddonPolicy = "keep"
+	PlanSwitchAddonPolicyRemove PlanSwitchAddonPolicy = "remove"
+)
+
+func (p PlanSwitchAddonPolicy) Validate() error {
+	return validateEnum("addons_on_switch", p, []PlanSwitchAddonPolicy{
+		PlanSwitchAddonPolicyKeep,
+		PlanSwitchAddonPolicyRemove,
+	})
 }
 
 func (p PlanSwitchAddonPolicy) EntityChangeBehaviour() EntityChangeBehaviour {

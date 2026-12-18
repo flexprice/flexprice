@@ -353,8 +353,8 @@ func (s *PortalWalletSuite) TestValidateSavedMethodForTopUp_ActiveSavedCard_Succ
 	s.GetIntegrationFactory().SetPaymentMethodProvider(pmProvider)
 
 	portal := s.svc.(*customerPortalService)
-	err := portal.validateSavedMethodForTopUp(s.ctx, "cust_portal", types.PaymentGatewayTypeChargebee)
-	s.NoError(err, "validateSavedMethodForTopUp should pass when an active saved method exists")
+	err := portal.validateSavedMethodForCheckout(s.ctx, "cust_portal", types.PaymentGatewayTypeChargebee)
+	s.NoError(err, "validateSavedMethodForCheckout should pass when an active saved method exists")
 }
 
 func (s *PortalWalletSuite) TestValidateSavedMethodForTopUp_MandateNotInstant() {
@@ -370,7 +370,7 @@ func (s *PortalWalletSuite) TestValidateSavedMethodForTopUp_MandateNotInstant() 
 	})
 
 	portal := s.svc.(*customerPortalService)
-	err := portal.validateSavedMethodForTopUp(s.ctx, "cust_portal", types.PaymentGatewayTypeRazorpay)
+	err := portal.validateSavedMethodForCheckout(s.ctx, "cust_portal", types.PaymentGatewayTypeRazorpay)
 	s.Error(err)
 	s.True(ierr.IsValidation(err))
 }
