@@ -122,18 +122,7 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 				continue
 			}
 			if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
-				var end time.Time
-				switch t := exec.Metadata["window_end"].(type) {
-				case time.Time:
-					end = t
-				case *time.Time:
-					if t != nil {
-						end = *t
-					}
-				case string:
-					end, _ = time.Parse(time.RFC3339Nano, t)
-				}
-				if !end.IsZero() && end.After(latestReplayEnd) {
+				if end := parseARRWindowEnd(exec.Metadata); !end.IsZero() && end.After(latestReplayEnd) {
 					latestReplayEnd = end
 					break
 				}
@@ -307,6 +296,23 @@ func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, ve
 	}
 
 	return "", false, nil
+}
+
+func parseARRWindowEnd(meta map[string]interface{}) time.Time {
+	switch t := meta["window_end"].(type) {
+	case time.Time:
+		return t
+	case *time.Time:
+		if t != nil {
+			return *t
+		}
+	case string:
+		parsed, err := time.Parse(time.RFC3339Nano, t)
+		if err == nil {
+			return parsed
+		}
+	}
+	return time.Time{}
 }
 
 func hasARRScope(meta map[string]interface{}, want types.ARRComputeScope) bool {
