@@ -162,7 +162,7 @@ func newWindowPlacer(
 		for ci, sc := range stack.Commitments {
 			got := alloc.Commitments[ci]
 			bucket := l.scopeByCommitment[sc.ID].bucket
-			costs := allocateInstalments(sc, stack.Windows, bucket, l.sub.BillingAnchor, period.End, instalments[sc.ID])
+			costs := l.allocateInstalments(sc, stack.Windows, bucket, period.End, instalments[sc.ID])
 			for _, take := range got.Takes {
 				key := commitmentLine{commitmentID: sc.ID, lineID: sc.Lines[take.Line].Item.ID}
 				k := at(take.Window)
@@ -223,20 +223,25 @@ type poolCosts []struct {
 
 // Every active bucket reserves the same capacity within one commitment. Difference cumulative
 // shares so adjacent queries and the final bucket together account for the entire instalment.
-func allocateInstalments(
+func (l *commitmentLoader) allocateInstalments(
 	sc *stackedCommitment,
 	starts []time.Time,
 	bucket types.WindowSize,
-	anchor, rangeEnd time.Time,
+	rangeEnd time.Time,
 	instalments []*billingterm.Instalment,
 ) poolCosts {
 	if len(instalments) == 0 || len(starts) == 0 {
 		return nil
 	}
 
+	anchor := l.sub.BillingAnchor
+	endOfTerm := termEnd(l.sub, sc.Commitment)
 	costs := make(poolCosts, len(sc.Pools))
 	for _, inst := range instalments {
-		service := types.Period{Start: inst.ServicePeriodStart, End: inst.ServicePeriodEnd}
+		service := types.Period{Start: maxTime(inst.ServicePeriodStart, sc.StartDate), End: inst.ServicePeriodEnd}
+		if endOfTerm != nil {
+			service.End = minTime(service.End, *endOfTerm)
+		}
 		first := truncateToBucketStart(service.Start.UTC(), bucket, &anchor)
 		// A projected stack extends past the query. The range holding the bucket end owns its cost.
 		end := truncateToBucketStart(minTime(service.End, rangeEnd).UTC(), bucket, &anchor)

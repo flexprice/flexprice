@@ -134,7 +134,9 @@ billing-period pools from these four fields.
 
 For windowed commitments collected through billing terms, `allocated_commitment_cost` on each point and
 the item's `commitment_info` spreads each scheduled or invoiced instalment over the active meter buckets
-in its full service period. The bill date can fall outside the query. Idle buckets retain their share.
+within both its service period and the effective commitment term. After early termination, an invoiced
+instalment is spread over the remaining eligible buckets up to termination, even in historical reports.
+The bill date can fall outside the query. Idle buckets retain their share.
 The range holding a meter bucket's end receives its allocation even when billing projects the open period.
 Read the allocation in the item's currency, which can vary between subscriptions.
 Cancelled instalments, settlement charges and cancellation fees are excluded. Cumulative decimal shares
