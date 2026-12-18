@@ -2433,6 +2433,7 @@ func (s *meterUsageService) toUsageAnalyticsResponseDTO(
 					ComputedTrueUpAmount:             point.ComputedTrueUpAmount,
 
 					ComputedCommitmentUtilizedQuantity: point.ComputedCommitmentUtilizedQuantity,
+					WindowCapacity:                     point.WindowCapacity,
 					ComputedOverageQuantity:            point.ComputedOverageQuantity,
 					ComputedTrueUpQuantity:             point.ComputedTrueUpQuantity,
 				}
@@ -3046,6 +3047,7 @@ func allocateBilledPeriods(data *AnalyticsData, groups []*events.DetailedUsageAn
 			point.ComputedOverageAmount, point.ComputedTrueUpAmount = decimal.Zero, decimal.Zero
 			point.ComputedCommitmentUtilizedQuantity, point.ComputedOverageQuantity = decimal.Zero, decimal.Zero
 			point.ComputedTrueUpQuantity = decimal.Zero
+			point.WindowCapacity = types.WindowCapacity{}
 		}
 	}
 
@@ -3107,8 +3109,10 @@ func allocateBilledPeriods(data *AnalyticsData, groups []*events.DetailedUsageAn
 			continue
 		}
 
+		capacities := splitCapacity(bp.billed.WindowCapacity, weights, weights)
 		for gi, share := range shares {
 			group := groups[gi]
+			group.CommitmentInfo.WindowCapacity = group.CommitmentInfo.AddCapacity(capacities[gi])
 			// A billing-terms commitment covers usage at $0, so a share can carry quantities without an amount.
 			at := pointsIn[gi]
 			if len(at) == 0 && !fill.IsZero() && carriesCharge(&share) {
@@ -3835,6 +3839,7 @@ func (s *meterUsageService) periodCommitments(
 			continue
 		}
 
+		breakdownByLine[lineID].WindowCapacity = placer.capacityByLine[lineID]
 		beyond := placer.beyond(lineID)
 		for _, c := range billedCharges {
 			*c.amount(breakdownByLine[lineID]) = c.amount(breakdownByLine[lineID]).Sub(*c.amount(&beyond))
