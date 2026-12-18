@@ -3475,7 +3475,7 @@ func (s *PriceServiceSuite) TestLatestPlanPublication() {
 	ctx := s.ctx
 	p := &plan.Plan{ID: types.GenerateUUIDWithPrefix("plan"), Name: "Growth", BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: types.GetEnvironmentID(ctx)}
 	s.Require().NoError(s.planRepo.Create(ctx, p))
-	sub := &subscription.Subscription{ID: types.GenerateUUIDWithPrefix("subs"), PricingMode: types.SubscriptionPricingLatest, PlanID: p.ID, BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: p.EnvironmentID}
+	sub := &subscription.Subscription{ID: types.GenerateUUIDWithPrefix("subs"), PricingMode: types.SubscriptionPricingLatest, SubscriptionStatus: types.SubscriptionStatusDraft, PlanID: p.ID, BaseModel: types.GetDefaultBaseModel(ctx), EnvironmentID: p.EnvironmentID}
 	s.Require().NoError(s.serviceParams.SubRepo.Create(ctx, sub))
 	now := clock.Now()
 	past := now.Add(-time.Hour)

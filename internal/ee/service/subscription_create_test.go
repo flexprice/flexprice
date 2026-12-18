@@ -1990,6 +1990,34 @@ func (s *SubscriptionServiceSuite) TestLatestCanCancelAndRetainInvoiceReferences
 	s.True(line.EndDate.Equal(*cancelled.EndDate))
 }
 
+func (s *SubscriptionServiceSuite) TestLatestRefusesEarlyPrepayment() {
+	ctx := s.GetContext()
+	plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.StartDate = lo.ToPtr(clock.Now().AddDate(0, 0, 7))
+	_, err := s.service.CreateSubscription(ctx, req)
+	s.True(ierr.IsValidation(err), "future prepayment must wait for the opening, got %v", err)
+
+	req.SubscriptionStatus = types.SubscriptionStatusDraft
+	draft, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{StartDate: req.StartDate})
+	s.True(ierr.IsValidation(err), "activation must not prepay a future opening, got %v", err)
+	s.Empty(s.invoicesForSubscription(draft.ID))
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRefusesThresholdOnUsageOnlyPlan() {
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.AutoInvoiceThreshold = lo.ToPtr(decimal.NewFromInt(50))
+	_, err := s.service.CreateSubscription(s.GetContext(), req)
+	s.True(ierr.IsValidation(err), "a later fixed charge would invalidate threshold billing, got %v", err)
+}
+
 func (s *SubscriptionServiceSuite) TestLatestRefusesCustomTermsBeforeCreate() {
 	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
 	for _, tc := range []struct {
