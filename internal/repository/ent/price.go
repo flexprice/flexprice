@@ -143,9 +143,12 @@ func (r *priceRepository) Get(ctx context.Context, id string) (*domainPrice.Pric
 	})
 	defer FinishSpan(span)
 
-	// Try to get from cache first
-	if cachedPrice := r.GetCache(ctx, id); cachedPrice != nil {
-		return cachedPrice, nil
+	// Try to get from cache first; a transaction must see the row it just locked or updated.
+	inTx := r.client.TxFromContext(ctx) != nil
+	if !inTx {
+		if cachedPrice := r.GetCache(ctx, id); cachedPrice != nil {
+			return cachedPrice, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
@@ -180,7 +183,9 @@ func (r *priceRepository) Get(ctx context.Context, id string) (*domainPrice.Pric
 	}
 
 	price := domainPrice.FromEnt(p)
-	r.SetCache(ctx, price)
+	if !inTx {
+		r.SetCache(ctx, price)
+	}
 	return price, nil
 }
 
@@ -348,7 +353,7 @@ func (r *priceRepository) Update(ctx context.Context, p *domainPrice.Price, bump
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.DeleteCache(ctx, p.ID)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, p.ID) })
 	return nil
 }
 
@@ -432,7 +437,7 @@ func (r *priceRepository) Delete(ctx context.Context, id string) error {
 			Mark(ierr.ErrDatabase)
 	}
 
-	r.DeleteCache(ctx, id)
+	afterCommit(ctx, func() { r.DeleteCache(ctx, id) })
 	return nil
 }
 
@@ -719,6 +724,10 @@ func (o PriceQueryOptions) GetFieldResolver(field string) (string, error) {
 }
 
 func (r *priceRepository) SetCache(ctx context.Context, price *domainPrice.Price) {
+	// Uncommitted rows must not become visible through the shared cache.
+	if r.client.TxFromContext(ctx) != nil {
+		return
+	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "price", "set", map[string]interface{}{
 		"price_id": price.ID,
 	})
@@ -795,35 +804,43 @@ func (r *priceRepository) ListByIDs(ctx context.Context, ids []string) ([]*domai
 
 	ids = lo.Uniq(lo.Filter(ids, func(id string, _ int) bool { return id != "" }))
 
-	keys := make([]string, len(ids))
-	idByKey := make(map[string]string, len(ids))
-	for i, id := range ids {
-		keys[i] = cache.GenerateKey(ctx, cache.PrefixPrice, id)
-		idByKey[keys[i]] = id
-	}
-
-	cacheSpan, ctx := cache.StartRedisCacheSpan(ctx, "price", "get_bulk", map[string]interface{}{
-		"price_ids_count": len(ids),
-	})
-	foundValues, missingKeys := r.redisCache.GetBulk(ctx, keys)
-	cache.FinishSpan(cacheSpan)
-
 	result := make([]*domainPrice.Price, 0, len(ids))
-	missingIDs := make([]string, 0, len(missingKeys))
-	for _, key := range keys {
-		value, ok := foundValues[key]
-		if !ok {
-			continue
+	missingIDs := make([]string, 0, len(ids))
+
+	// A transaction reads through to the database so it never sees a cached row
+	// that predates an uncommitted write it depends on.
+	inTx := r.client.TxFromContext(ctx) != nil
+	if inTx {
+		missingIDs = ids
+	} else {
+		keys := make([]string, len(ids))
+		idByKey := make(map[string]string, len(ids))
+		for i, id := range ids {
+			keys[i] = cache.GenerateKey(ctx, cache.PrefixPrice, id)
+			idByKey[keys[i]] = id
 		}
-		if p, ok := cache.UnmarshalCacheValue[domainPrice.Price](value); ok {
-			result = append(result, p)
-			continue
+
+		cacheSpan, ctx := cache.StartRedisCacheSpan(ctx, "price", "get_bulk", map[string]interface{}{
+			"price_ids_count": len(ids),
+		})
+		foundValues, missingKeys := r.redisCache.GetBulk(ctx, keys)
+		cache.FinishSpan(cacheSpan)
+
+		for _, key := range keys {
+			value, ok := foundValues[key]
+			if !ok {
+				continue
+			}
+			if p, ok := cache.UnmarshalCacheValue[domainPrice.Price](value); ok {
+				result = append(result, p)
+				continue
+			}
+			// A corrupt cache entry falls back to the database.
+			missingIDs = append(missingIDs, idByKey[key])
 		}
-		// A corrupt cache entry falls back to the database.
-		missingIDs = append(missingIDs, idByKey[key])
-	}
-	for _, key := range missingKeys {
-		missingIDs = append(missingIDs, idByKey[key])
+		for _, key := range missingKeys {
+			missingIDs = append(missingIDs, idByKey[key])
+		}
 	}
 
 	if len(missingIDs) == 0 {
