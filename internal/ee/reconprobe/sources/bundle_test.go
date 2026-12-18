@@ -146,8 +146,27 @@ func TestClickHouseOptionsTLSAndMemoryLimit(t *testing.T) {
 			if (opts.TLS != nil) != tt.wantTLS {
 				t.Fatalf("TLS enabled = %v, want %v", opts.TLS != nil, tt.wantTLS)
 			}
-			if got := opts.Settings["max_memory_usage"]; got != clickHouseMaxMemoryUsage {
-				t.Fatalf("max_memory_usage = %v, want %d", got, clickHouseMaxMemoryUsage)
+			if got := opts.Settings["max_memory_usage"]; got != uint64(90)<<30 {
+				t.Fatalf("max_memory_usage = %v, want %d", got, uint64(90)<<30)
+			}
+		})
+	}
+}
+
+func TestCeilUnixMilli(t *testing.T) {
+	base := time.Date(2026, 12, 16, 0, 0, 0, 500_000_000, time.UTC)
+	tests := []struct {
+		name string
+		in   time.Time
+		want int64
+	}{
+		{"aligned stays", base, base.UnixMilli()},
+		{"sub-millisecond rounds up", base.Add(500 * time.Microsecond), base.UnixMilli() + 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ceilUnixMilli(tt.in); got != tt.want {
+				t.Fatalf("ceilUnixMilli = %d, want %d", got, tt.want)
 			}
 		})
 	}

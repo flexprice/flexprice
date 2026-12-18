@@ -19,7 +19,7 @@ type systemEventKey struct {
 	eventName string
 }
 
-var transportURLPattern = regexp.MustCompile(`https?://[^\s"'<>)]+`)
+var transportURLPattern = regexp.MustCompile(`https?://\S+`)
 
 func sanitizeFailureReason(reason string) string {
 	return transportURLPattern.ReplaceAllString(reason, "[redacted-url]")

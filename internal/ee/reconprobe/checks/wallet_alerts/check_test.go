@@ -190,6 +190,13 @@ func TestEvaluateAlertState(t *testing.T) {
 	}
 }
 
+func TestSanitizeFailureReason(t *testing.T) {
+	got := sanitizeFailureReason("Post https://hooks.example.com/a(b)/token=abc: dial tcp: refused")
+	if strings.Contains(got, "token") || strings.Contains(got, "hooks.example.com") {
+		t.Fatalf("url leaked: %q", got)
+	}
+}
+
 func TestAlertSettingsHelpers(t *testing.T) {
 	walletS := belowSettings(true, "5", "", "")
 	envS := belowSettings(true, "20", "", "")
@@ -405,6 +412,7 @@ func TestTrackWorkflow(t *testing.T) {
 			usageActivities: []sources.UsageActivity{
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext1", MinIngestedAt: now.Add(-20 * time.Minute), MaxIngestedAt: now.Add(-15 * time.Minute), EventCount: 5},
 			},
+			customerMap: map[string]string{sources.ExternalCustomerKey("t1", "e1", "ext1"): "c1"},
 		}
 		evals, err := defaultTestCheck(now).Run(context.Background(), win, src)
 		if err != nil {
@@ -479,6 +487,8 @@ func TestTrackWorkflow(t *testing.T) {
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_late", MinIngestedAt: now.Add(-30 * time.Minute), MaxIngestedAt: now.Add(-30 * time.Minute), EventCount: 3},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_run_ok", MinIngestedAt: t3Ago, MaxIngestedAt: t3Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_run_late", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_run_pending", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
+				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_failed_retry", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_failed", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_missing", MinIngestedAt: t20Ago, MaxIngestedAt: t20Ago, EventCount: 1},
 				{TenantID: "t1", EnvironmentID: "e1", ExternalCustomerID: "ext_grace", MinIngestedAt: t3Ago, MaxIngestedAt: t3Ago, EventCount: 1},
@@ -498,6 +508,8 @@ func TestTrackWorkflow(t *testing.T) {
 				sources.ExternalCustomerKey("t1", "e1", "ext_late"):          "c_late",
 				sources.ExternalCustomerKey("t1", "e1", "ext_run_ok"):        "c_run_ok",
 				sources.ExternalCustomerKey("t1", "e1", "ext_run_late"):      "c_run_late",
+				sources.ExternalCustomerKey("t1", "e1", "ext_run_pending"):   "c_run_pending",
+				sources.ExternalCustomerKey("t1", "e1", "ext_failed_retry"):  "c_failed_retry",
 				sources.ExternalCustomerKey("t1", "e1", "ext_failed"):        "c_failed",
 				sources.ExternalCustomerKey("t1", "e1", "ext_missing"):       "c_missing",
 				sources.ExternalCustomerKey("t1", "e1", "ext_grace"):         "c_grace",
@@ -521,8 +533,18 @@ func TestTrackWorkflow(t *testing.T) {
 				}},
 				WorkflowID("t1", "e1", "c_run_late"): {{
 					WorkflowID: WorkflowID("t1", "e1", "c_run_late"), RunID: "r4", Status: sources.WorkflowStatusRunning,
+					StartTime: t20Ago.Add(12 * time.Minute),
+				}},
+				WorkflowID("t1", "e1", "c_run_pending"): {{
+					WorkflowID: WorkflowID("t1", "e1", "c_run_pending"), RunID: "r4b", Status: sources.WorkflowStatusRunning,
 					StartTime: t20Ago.Add(10 * time.Second),
 				}},
+				WorkflowID("t1", "e1", "c_failed_retry"): {
+					{WorkflowID: WorkflowID("t1", "e1", "c_failed_retry"), RunID: "r5a", Status: sources.WorkflowStatusFailed,
+						StartTime: t20Ago.Add(time.Minute), CloseTime: timePtr(t20Ago.Add(2 * time.Minute))},
+					{WorkflowID: WorkflowID("t1", "e1", "c_failed_retry"), RunID: "r5b", Status: sources.WorkflowStatusCompleted,
+						StartTime: t20Ago.Add(3 * time.Minute), CloseTime: timePtr(t20Ago.Add(4 * time.Minute))},
+				},
 				WorkflowID("t1", "e1", "c_failed"): {{
 					WorkflowID: WorkflowID("t1", "e1", "c_failed"), RunID: "r5", Status: sources.WorkflowStatusFailed,
 					StartTime: t20Ago.Add(5 * time.Minute), CloseTime: timePtr(t20Ago.Add(6 * time.Minute)),
@@ -558,17 +580,19 @@ func TestTrackWorkflow(t *testing.T) {
 			sev     core.Severity
 			hop     string
 		}{
-			"c_ok":         {core.VerdictOK, core.SeverityInfo, ""},
-			"c_late":       {core.VerdictLate, core.SeverityWarning, "workflow_executed"},
-			"c_run_ok":     {core.VerdictOK, core.SeverityInfo, ""},
-			"c_run_late":   {core.VerdictLate, core.SeverityWarning, "workflow_executed"},
-			"c_failed":     {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
-			"c_missing":    {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
-			"c_grace":      {core.VerdictOK, core.SeverityInfo, ""},
-			"c_fast_miss":  {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
-			"c_long_span":  {core.VerdictOK, core.SeverityInfo, ""},
-			"c_two_runs":   {core.VerdictOK, core.SeverityInfo, ""},
-			"c_stale_only": {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
+			"c_ok":           {core.VerdictOK, core.SeverityInfo, ""},
+			"c_late":         {core.VerdictLate, core.SeverityWarning, "workflow_executed"},
+			"c_run_ok":       {core.VerdictOK, core.SeverityInfo, ""},
+			"c_run_late":     {core.VerdictLate, core.SeverityWarning, "workflow_executed"},
+			"c_run_pending":  {core.VerdictOK, core.SeverityInfo, ""},
+			"c_failed_retry": {core.VerdictOK, core.SeverityInfo, ""},
+			"c_failed":       {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
+			"c_missing":      {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
+			"c_grace":        {core.VerdictOK, core.SeverityInfo, ""},
+			"c_fast_miss":    {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
+			"c_long_span":    {core.VerdictOK, core.SeverityInfo, ""},
+			"c_two_runs":     {core.VerdictOK, core.SeverityInfo, ""},
+			"c_stale_only":   {core.VerdictMissed, core.SeverityCritical, "workflow_executed"},
 		}
 
 		for custID, w := range want {

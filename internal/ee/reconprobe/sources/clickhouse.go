@@ -154,7 +154,7 @@ func (c *ClickHouseSource) ListActiveUsageCustomers(
 		GROUP BY tenant_id, environment_id, external_customer_id
 		ORDER BY max_ingested_at DESC
 		LIMIT ?
-	`, tenants, envIDs, from.UTC(), from.UTC().UnixMilli(), to.UTC().UnixMilli(), limit+1)
+	`, tenants, envIDs, from.UTC(), ceilUnixMilli(from), to.UTC().UnixMilli(), limit+1)
 	if err != nil {
 		return nil, fmt.Errorf("sources/clickhouse: query meter_usage: %w", err)
 	}
@@ -191,4 +191,12 @@ func (c *ClickHouseSource) ListActiveUsageCustomers(
 		return nil, fmt.Errorf("sources/clickhouse: iterate meter_usage: %w", err)
 	}
 	return out, nil
+}
+
+func ceilUnixMilli(t time.Time) int64 {
+	ms := t.UnixMilli()
+	if t.Nanosecond()%int(time.Millisecond) != 0 {
+		ms++
+	}
+	return ms
 }

@@ -133,6 +133,11 @@ func TestValidateErrors(t *testing.T) {
 			wantSub: "evaluations_months",
 		},
 		{
+			name:    "oversized max batch size",
+			yaml:    "checks:\n  wallet_alerts:\n    max_batch_size: 9223372036854775807\n",
+			wantSub: "max_batch_size",
+		},
+		{
 			name:    "unknown yaml field rejected",
 			yaml:    "bogus_key: 123\n",
 			wantSub: "decode yaml",

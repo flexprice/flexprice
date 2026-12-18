@@ -15,6 +15,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const maxBatchSizeLimit = 1_000_000
+
 //go:embed default.yaml
 var defaultYAML []byte
 
@@ -417,8 +419,8 @@ func (c *Config) Validate() error {
 		if wa.InitialLookback < 0 {
 			errs = append(errs, fmt.Errorf("checks.wallet_alerts.initial_lookback must be >= 0, got %s", wa.InitialLookback))
 		}
-		if wa.MaxBatchSize < 1 {
-			errs = append(errs, fmt.Errorf("checks.wallet_alerts.max_batch_size must be >= 1, got %d", wa.MaxBatchSize))
+		if wa.MaxBatchSize < 1 || wa.MaxBatchSize > maxBatchSizeLimit {
+			errs = append(errs, fmt.Errorf("checks.wallet_alerts.max_batch_size must be between 1 and %d, got %d", maxBatchSizeLimit, wa.MaxBatchSize))
 		}
 		if wa.SLA.MaxDeliveryFailures < 1 {
 			errs = append(errs, fmt.Errorf("checks.wallet_alerts.sla.max_delivery_failures must be >= 1, got %d", wa.SLA.MaxDeliveryFailures))

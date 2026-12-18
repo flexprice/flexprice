@@ -88,6 +88,9 @@ func (c *Check) runTrackWorkflow(
 	openByFP := make(map[string]struct{}, len(scopedOpen))
 	for _, oc := range scopedOpen {
 		openByFP[oc.Fingerprint] = struct{}{}
+		if _, stillEnabled := enabledMap[sources.TenantEnv{TenantID: oc.TenantID, EnvironmentID: oc.EnvironmentID}]; !stillEnabled {
+			continue
+		}
 		anchor := oc.MaxIngestedAt
 		if anchor.IsZero() {
 			anchor = oc.FirstSeenAt
@@ -250,6 +253,10 @@ func (c *Check) runTrackWorkflow(
 	return evals, nil
 }
 
+func isFailedWorkflow(exec *sources.WorkflowExecution) bool {
+	return exec.Status != sources.WorkflowStatusCompleted && !isPendingWorkflow(exec)
+}
+
 func isPendingWorkflow(exec *sources.WorkflowExecution) bool {
 	return exec == nil || exec.Status == sources.WorkflowStatusRunning || exec.Status == sources.WorkflowStatusContinuedAsNew
 }
@@ -293,6 +300,21 @@ func selectResponsibleExecution(execs []sources.WorkflowExecution, newestEvent t
 		}
 		if best == nil || e.StartTime.Before(best.StartTime) {
 			best = e
+		}
+	}
+	if best != nil && isFailedWorkflow(best) {
+		var retry *sources.WorkflowExecution
+		for i := range execs {
+			e := &execs[i]
+			if e.Status != sources.WorkflowStatusCompleted || !e.StartTime.After(best.StartTime) {
+				continue
+			}
+			if retry == nil || e.StartTime.Before(retry.StartTime) {
+				retry = e
+			}
+		}
+		if retry != nil {
+			best = retry
 		}
 	}
 	// Follow CONTINUED_AS_NEW chains to the earliest successor starting at or after CloseTime
@@ -416,7 +438,11 @@ func evaluateWorkflowHop(
 
 	case sources.WorkflowStatusRunning, sources.WorkflowStatusContinuedAsNew:
 		start := exec.StartTime
-		if !now.After(deadline) {
+		runDeadline := deadline
+		if !start.After(deadline) {
+			runDeadline = lagSLA
+		}
+		if !now.After(runDeadline) {
 			base.Verdict = core.VerdictOK
 			base.Severity = core.SeverityInfo
 			base.ActualAt = &start
@@ -448,7 +474,7 @@ func evaluateWorkflowHop(
 				ObservedAt: &start,
 				LagMs:      &lagMs,
 				RefID:      exec.RunID,
-				Detail:     fmt.Sprintf("%s still %s past deadline %s", wfID, exec.Status, deadline.UTC().Format(time.RFC3339)),
+				Detail:     fmt.Sprintf("%s still %s past deadline %s", wfID, exec.Status, runDeadline.UTC().Format(time.RFC3339)),
 			},
 		}
 		return base
