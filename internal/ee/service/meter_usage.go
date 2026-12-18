@@ -3694,6 +3694,10 @@ type capacitySnapshot struct {
 	instalments  map[string][]*billingterm.Instalment
 }
 
+func hasWindowInstalments(c *commitment.Commitment) bool {
+	return c.Measurement == types.CommitmentMeasurementWindow && lo.FromPtr(c.CollectionMethod) == types.CommitmentCollectionBillingTerms
+}
+
 // Service dates determine allocation. An advance or arrears bill can fall outside the requested range.
 func (s *meterUsageService) capacityInstalments(
 	ctx context.Context,
@@ -3707,7 +3711,7 @@ func (s *meterUsageService) capacityInstalments(
 		instalments:  make(map[string][]*billingterm.Instalment),
 	}
 	for _, c := range overlapping {
-		if c.Measurement != types.CommitmentMeasurementWindow || lo.FromPtr(c.CollectionMethod) != types.CommitmentCollectionBillingTerms {
+		if !hasWindowInstalments(c) || c.EndedBy(span.Start) {
 			continue
 		}
 		for _, line := range usage.Subscription.LineItems {
@@ -3771,15 +3775,21 @@ func (s *meterUsageService) periodCommitments(
 		queried[lineID] = true
 	}
 
-	if len(loader.CommitmentsCovering(queried)) == 0 {
+	covering := loader.CommitmentsCovering(queried)
+	if len(covering) == 0 {
 		return nil, nil, nil
 	}
 
-	// Termination cancels scheduled instalments atomically. Never combine the earlier
-	// instalment read with a term shortened by a concurrent termination.
+	// Creation and termination change instalment eligibility atomically. Only commitments
+	// covering queried lines are expected in the earlier instalment read.
+	selected := lo.SliceToMap(covering, func(id string) (string, bool) { return id, true })
 	for _, sc := range loader.commitments {
-		if at, ok := snapshot.terminatedAt[sc.ID]; ok && !at.Equal(lo.FromPtr(sc.TerminatedAt)) {
-			return nil, nil, ierr.NewError("commitment terminated during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
+		if !selected[sc.ID] || !hasWindowInstalments(sc.Commitment) {
+			continue
+		}
+		at, ok := snapshot.terminatedAt[sc.ID]
+		if !ok || !at.Equal(lo.FromPtr(sc.TerminatedAt)) {
+			return nil, nil, ierr.NewError("commitments changed during analytics").WithHint("Retry the report.").Mark(ierr.ErrVersionConflict)
 		}
 	}
 
