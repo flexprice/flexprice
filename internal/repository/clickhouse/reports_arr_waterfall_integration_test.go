@@ -343,7 +343,7 @@ func TestReportsRepository_ARRWaterfall_MovementsNDRAndPaging(t *testing.T) {
 	require.Len(t, filtered.Items, 1)
 	assert.Equal(t, "cus_b", filtered.Items[0].CustomerID)
 
-	// January has opening = 0 -> NDR is nil.
+	// January starts with zero opening ARR, so NDR is nil.
 	jan, err := repo.QueryARRWaterfall(ctx, &analytics.ARRWaterfallQuery{
 		StartDate:   arrDate(2026, 1, 1),
 		EndDate:     arrDate(2026, 1, 31),
