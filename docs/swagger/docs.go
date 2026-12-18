@@ -30561,9 +30561,6 @@ const docTemplate = `{
         "InvoiceLineItemResponse": {
             "type": "object",
             "properties": {
-                "quantity_display": {
-                    "type": "string"
-                },
                 "adjusted_entitlement_quantity": {
                     "description": "adjusted_entitlement_quantity is the entitlement-covered portion deducted from raw usage.\nNil when no entitlement was applied. Raw usage = Quantity + AdjustedEntitlementQuantity.",
                     "type": "string"
@@ -30678,6 +30675,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "quantity": {
+                    "type": "string"
+                },
+                "quantity_display": {
                     "type": "string"
                 },
                 "status": {
@@ -38621,9 +38621,6 @@ const docTemplate = `{
         "UsageBreakdownItem": {
             "type": "object",
             "properties": {
-                "usage_display": {
-                    "type": "string"
-                },
                 "cost": {
                     "description": "cost is the cost attributed to this group for the line item",
                     "type": "string"
@@ -38645,6 +38642,9 @@ const docTemplate = `{
                 },
                 "usage": {
                     "description": "usage is the total usage amount from this group (optional, for additional context)",
+                    "type": "string"
+                },
+                "usage_display": {
                     "type": "string"
                 }
             }
@@ -40992,14 +40992,16 @@ const docTemplate = `{
                 "modify_subscription",
                 "wallet_topup",
                 "add_addon",
-                "pay_invoice"
+                "pay_invoice",
+                "change_plan"
             ],
             "x-enum-varnames": [
                 "CheckoutActionCreateSubscription",
                 "CheckoutActionModifySubscription",
                 "CheckoutActionWalletTopup",
                 "CheckoutActionAddAddon",
-                "CheckoutActionPayInvoice"
+                "CheckoutActionPayInvoice",
+                "CheckoutActionChangePlan"
             ]
         },
         "types.CheckoutConfiguration": {
@@ -41013,6 +41015,9 @@ const docTemplate = `{
                 },
                 "add_addon_params": {
                     "$ref": "#/definitions/types.AddAddonParams"
+                },
+                "change_plan_params": {
+                    "$ref": "#/definitions/types.ChangePlanParams"
                 },
                 "create_subscription_params": {
                     "$ref": "#/definitions/types.CreateSubscriptionParams"
@@ -47097,6 +47102,21 @@ const docTemplate = `{
                 }
             }
         },
+        "types.ActorType": {
+            "type": "string",
+            "enum": [
+                "user",
+                "api_key",
+                "customer",
+                "system"
+            ],
+            "x-enum-varnames": [
+                "ActorTypeUser",
+                "ActorTypeAPIKey",
+                "ActorTypeCustomer",
+                "ActorTypeSystem"
+            ]
+        },
         "types.BankAccountSource": {
             "type": "string",
             "enum": [
@@ -47177,6 +47197,59 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "last4": {
+                    "type": "string"
+                }
+            }
+        },
+        "types.ChangePlanParams": {
+            "type": "object",
+            "required": [
+                "addon_behaviour",
+                "effective_at",
+                "from_plan_id",
+                "on_pending_schedule",
+                "proration_behavior",
+                "subscription_id",
+                "target_plan_id"
+            ],
+            "properties": {
+                "actor_id": {
+                    "type": "string"
+                },
+                "actor_type": {
+                    "$ref": "#/definitions/types.ActorType"
+                },
+                "addon_behaviour": {
+                    "$ref": "#/definitions/types.EntityChangeBehaviour"
+                },
+                "applied_at": {
+                    "type": "string"
+                },
+                "effective_at": {
+                    "type": "string"
+                },
+                "from_plan_id": {
+                    "type": "string"
+                },
+                "idempotency_key": {
+                    "type": "string"
+                },
+                "on_pending_schedule": {
+                    "$ref": "#/definitions/types.OnPendingSchedulePolicy"
+                },
+                "proration_behavior": {
+                    "$ref": "#/definitions/types.ProrationBehavior"
+                },
+                "quoted_charge": {
+                    "type": "string"
+                },
+                "source": {
+                    "$ref": "#/definitions/types.Source"
+                },
+                "subscription_id": {
+                    "type": "string"
+                },
+                "target_plan_id": {
                     "type": "string"
                 }
             }
@@ -47831,6 +47904,27 @@ const docTemplate = `{
                     ]
                 }
             }
+        },
+        "types.Source": {
+            "type": "string",
+            "enum": [
+                "dashboard",
+                "api",
+                "customer_portal",
+                "workflow",
+                "webhook",
+                "consumer",
+                "hosted_invoice"
+            ],
+            "x-enum-varnames": [
+                "SourceDashboard",
+                "SourceAPI",
+                "SourceCustomerPortal",
+                "SourceWorkflow",
+                "SourceWebhook",
+                "SourceConsumer",
+                "SourceHostedInvoice"
+            ]
         },
         "types.StatementDateOrder": {
             "type": "string",

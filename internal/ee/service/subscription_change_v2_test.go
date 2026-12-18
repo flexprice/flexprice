@@ -552,10 +552,11 @@ func (s *SubscriptionChangeV2Suite) TestPreconditionsRejectBeforeAnyWrite() {
 	ctx := s.GetContext()
 
 	tests := []struct {
-		name    string
-		mutate  func(*subscription.Subscription)
-		target  string
-		because string
+		name     string
+		mutate   func(*subscription.Subscription)
+		target   string
+		expected string
+		because  string
 	}{
 		{
 			name:    "already on the target plan",
@@ -582,6 +583,11 @@ func (s *SubscriptionChangeV2Suite) TestPreconditionsRejectBeforeAnyWrite() {
 			mutate:  func(sub *subscription.Subscription) { sub.CancelAtPeriodEnd = true },
 			because: "the change would race the cancellation",
 		},
+		{
+			name:     "requested against another plan",
+			expected: "plan_previous",
+			because:  "a rule chosen for one source plan must not apply to another",
+		},
 	}
 
 	for _, tt := range tests {
@@ -598,7 +604,9 @@ func (s *SubscriptionChangeV2Suite) TestPreconditionsRejectBeforeAnyWrite() {
 				target = s.td.pro.ID
 			}
 
-			_, err = s.svc.ExecutePlanChange(ctx, s.td.sub.ID, s.changeRequest(target, types.ProrationBehaviorCreateProrations), time.Now().UTC())
+			req := s.changeRequest(target, types.ProrationBehaviorCreateProrations)
+			req.ExpectedPlanID = tt.expected
+			_, err = s.svc.ExecutePlanChange(ctx, s.td.sub.ID, req, time.Now().UTC())
 			s.Error(err, tt.because)
 
 			after, getErr := s.GetStores().SubscriptionRepo.Get(ctx, s.td.sub.ID)

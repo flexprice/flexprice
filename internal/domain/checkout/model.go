@@ -168,7 +168,7 @@ type CheckoutSession struct {
 
 	// Configuration holds the immutable caller inputs set at creation time.
 	// Only the sub-struct matching Action is populated; the others are nil.
-	Configuration JSONBCheckoutConfiguration `db:"configuration,jsonb" json:"configuration,omitempty"`
+	Configuration JSONBCheckoutConfiguration `db:"configuration,jsonb" json:"configuration,omitempty" activity:"redact"`
 
 	// PaymentProviderConfig holds provider-specific payment configuration
 	// (e.g. Razorpay UPI Autopay preferences) supplied at session creation.

@@ -334,6 +334,8 @@ func (s *checkoutSessionService) completeCheckoutAction(ctx context.Context, ses
 		return s.completeAddAddonCheckout(ctx, session, providerResult)
 	case types.CheckoutActionPayInvoice:
 		return s.completePayInvoiceCheckout(ctx, session, providerResult)
+	case types.CheckoutActionChangePlan:
+		return s.completeChangePlanCheckout(ctx, session, providerResult)
 	default:
 		return ierr.NewError("unsupported checkout action for completion").
 			WithHint("No completion handler for this action type").
@@ -392,6 +394,77 @@ func (s *checkoutSessionService) completeModifySubscriptionCheckout(
 	modSvc.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, params.SubscriptionID)
 	triggerHubSpotDealSync(ctx, s.ServiceParams, params.SubscriptionID)
 	return nil
+}
+
+func (s *checkoutSessionService) completeChangePlanCheckout(
+	ctx context.Context,
+	session *domainCheckout.CheckoutSession,
+	providerResult *types.CheckoutProviderResult,
+) error {
+	if err := dto.ValidateCheckoutSessionForCompletion(session); err != nil {
+		return err
+	}
+
+	params := session.Configuration.ToCheckoutConfiguration().ChangePlanParams
+	if err := params.Validate(); err != nil {
+		return err
+	}
+	ctx = params.ActorContext(ctx)
+
+	subSvc := &subscriptionService{ServiceParams: s.ServiceParams}
+	if err := subSvc.applyPaidPlanChange(ctx, session); err != nil {
+		// A stale quote cannot be fulfilled. Fail the session so a late capture refunds
+		// instead of retrying forever while the session stays pending.
+		if ierr.IsInvalidOperation(err) {
+			if _, cleanupErr := s.terminateCheckoutSession(ctx, session, err, false); cleanupErr != nil {
+				s.Logger.Error(ctx, "failed to terminate stale plan-change checkout",
+					"error", cleanupErr,
+					"session_id", session.ID,
+					"subscription_id", params.SubscriptionID)
+			}
+		}
+		return err
+	}
+
+	if err := s.finalizeCheckoutInvoiceAndPayment(ctx, session.ID, *session.CheckoutInvoiceID, *session.CheckoutPaymentID, providerResult); err != nil {
+		return err
+	}
+
+	if err := s.publishPaidPlanChangeEvents(ctx, session.ID); err != nil {
+		return err
+	}
+	NotifySubscriptionChanged(ctx, s.ServiceParams, params.SubscriptionID)
+	NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupSubscription, params.SubscriptionID)
+	return nil
+}
+
+func (s *checkoutSessionService) publishPaidPlanChangeEvents(ctx context.Context, sessionID string) error {
+	current, err := s.CheckoutSessionRepo.Get(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	params := current.Configuration.ToCheckoutConfiguration().ChangePlanParams
+	if params.EventsPublishedAt != nil {
+		return nil
+	}
+	for _, event := range params.Events {
+		if err := s.WebhookPublisher.PublishWebhook(ctx, event); err != nil {
+			return err
+		}
+	}
+	return s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := s.SubRepo.GetForUpdate(txCtx, params.SubscriptionID); err != nil {
+			return err
+		}
+		stored, err := s.CheckoutSessionRepo.Get(txCtx, sessionID)
+		if err != nil {
+			return err
+		}
+		cfg := stored.Configuration.ToCheckoutConfiguration()
+		cfg.ChangePlanParams.EventsPublishedAt = lo.ToPtr(clock.Now())
+		stored.Configuration = domainCheckout.ToJSONBCheckoutConfiguration(cfg)
+		return s.CheckoutSessionRepo.UpdateConfiguration(txCtx, stored)
+	})
 }
 
 // completeAddAddonCheckout activates the pending addon associations the session gated, then

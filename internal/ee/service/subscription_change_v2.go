@@ -446,10 +446,39 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 		return ierr.NewError(msg).WithHint(hint).WithReportableDetails(details).Mark(ierr.ErrValidation)
 	}
 
+	if req.ExpectedPlanID != "" && sub.PlanID != req.ExpectedPlanID {
+		return ierr.NewError("subscription changed plan since this change was requested").
+			WithHint("Review the subscription's current plan and request the change again").
+			WithReportableDetails(map[string]any{
+				"subscription_id":  sub.ID,
+				"plan_id":          sub.PlanID,
+				"expected_plan_id": req.ExpectedPlanID,
+			}).
+			Mark(ierr.ErrInvalidOperation)
+	}
+
 	if sub.PlanID == req.TargetPlanID {
 		return fail("subscription is already on the target plan",
 			"The subscription is already on this plan",
 			map[string]any{"subscription_id": sub.ID, "plan_id": sub.PlanID})
+	}
+
+	if err := checkSubscriptionCanChangePlan(sub); err != nil {
+		return err
+	}
+
+	if req.AnchorAtEffect() && sub.BillingCycle == types.BillingCycleCalendar {
+		return fail("the billing period cannot be reset on a calendar-aligned subscription",
+			"Calendar billing keeps every period on a calendar boundary. Use billing_period_behaviour='unchanged', or move the subscription to anniversary billing.",
+			map[string]any{"subscription_id": sub.ID, "billing_cycle": sub.BillingCycle})
+	}
+
+	return nil
+}
+
+func checkSubscriptionCanChangePlan(sub *subscription.Subscription) error {
+	fail := func(msg, hint string, details map[string]any) error {
+		return ierr.NewError(msg).WithHint(hint).WithReportableDetails(details).Mark(ierr.ErrValidation)
 	}
 
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive &&
@@ -475,12 +504,6 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 		return fail("subscription has a pending cancellation",
 			"Clear the pending cancellation before changing plan",
 			map[string]any{"subscription_id": sub.ID})
-	}
-
-	if req.AnchorAtEffect() && sub.BillingCycle == types.BillingCycleCalendar {
-		return fail("the billing period cannot be reset on a calendar-aligned subscription",
-			"Calendar billing keeps every period on a calendar boundary. Use billing_period_behaviour='unchanged', or move the subscription to anniversary billing.",
-			map[string]any{"subscription_id": sub.ID, "billing_cycle": sub.BillingCycle})
 	}
 
 	for _, item := range sub.LineItems {
@@ -851,7 +874,7 @@ func (s *subscriptionService) ExecutePlanChange(
 		return s.schedulePlanChangeForPeriodEnd(ctx, subscriptionID, req)
 	}
 
-	return s.executePlanChangeAt(ctx, subscriptionID, req, effectiveAt, "")
+	return s.executePlanChangeAt(ctx, subscriptionID, req, effectiveAt, "", false)
 }
 
 func (s *subscriptionService) executePlanChangeAt(
@@ -860,6 +883,7 @@ func (s *subscriptionService) executePlanChangeAt(
 	req dto.SubscriptionChangeV2Request,
 	effectiveAt time.Time,
 	executingScheduleID string,
+	refuseIfPaymentRequired bool,
 ) (*dto.SubscriptionChangeV2Response, error) {
 	var resp *dto.SubscriptionChangeV2Response
 
@@ -868,6 +892,12 @@ func (s *subscriptionService) executePlanChangeAt(
 		sub, err := s.loadSubscriptionForChange(txCtx, subscriptionID, true)
 		if err != nil {
 			return err
+		}
+
+		if types.GetCustomerID(txCtx) != "" && executingScheduleID == "" {
+			if err := ensureNoPendingCheckoutSession(txCtx, s.ServiceParams, subscriptionID); err != nil {
+				return err
+			}
 		}
 
 		superseded, err := s.resolvePendingPlanChangeSchedule(txCtx, subscriptionID, req, executingScheduleID)
@@ -880,34 +910,11 @@ func (s *subscriptionService) executePlanChangeAt(
 			return err
 		}
 
-		if err := s.applyPlanChangeLineItems(txCtx, r); err != nil {
-			return err
+		if refuseIfPaymentRequired && planChangeNeedsPayment(r) {
+			return errPlanChangeNeedsPayment(subscriptionID, req.TargetPlanID)
 		}
 
-		if err := s.applyDroppedAddons(txCtx, r); err != nil {
-			return err
-		}
-
-		swappedSub, err := s.applyPlanSwap(txCtx, r)
-		if err != nil {
-			return err
-		}
-
-		anchoredSub, err := s.applyAnchorReset(txCtx, r, swappedSub)
-		if err != nil {
-			return err
-		}
-		r.updatedSub = anchoredSub
-
-		if err := s.migrateCreditGrants(txCtx, r); err != nil {
-			return err
-		}
-
-		if err := s.closeEntitlementOverrides(txCtx, r); err != nil {
-			return err
-		}
-
-		if err := s.applyPlanChangeEntitlementGrants(txCtx, r); err != nil {
+		if err := s.applyResolvedPlanChange(txCtx, r); err != nil {
 			return err
 		}
 
@@ -916,7 +923,7 @@ func (s *subscriptionService) executePlanChangeAt(
 			return err
 		}
 
-		resp = buildPlanChangeResponse(r, anchoredSub, req)
+		resp = buildPlanChangeResponse(r, r.updatedSub, req)
 		resp.ChangedResources.LineItems = planChangeChangedLineItems(r)
 		resp.ChangedResources.Invoices = changedInvoices
 		resp.SupersededSchedules = superseded
@@ -932,14 +939,51 @@ func (s *subscriptionService) executePlanChangeAt(
 		"to_plan_id", resp.ToPlan.ID,
 		"change_type", resp.ChangeType)
 
-	s.attemptPlanChangePayment(ctx, resp)
+	notifyCtx := types.WithoutDBTransaction(ctx)
+	notify := func() {
+		s.attemptPlanChangePayment(notifyCtx, resp)
 
-	// After commit so webhook failure cannot roll back a completed change.
-	NotifySubscriptionChanged(ctx, s.ServiceParams, subscriptionID)
-	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionPlanChanged, subscriptionID)
-	s.publishSystemEvent(ctx, types.WebhookEventSubscriptionUpdated, subscriptionID)
+		// After commit so webhook failure cannot roll back a completed change.
+		NotifySubscriptionChanged(notifyCtx, s.ServiceParams, subscriptionID)
+		s.publishSystemEvent(notifyCtx, types.WebhookEventSubscriptionPlanChanged, subscriptionID)
+		s.publishSystemEvent(notifyCtx, types.WebhookEventSubscriptionUpdated, subscriptionID)
+	}
+	if !types.RegisterPostCommit(ctx, notify) {
+		notify()
+	}
 
 	return resp, nil
+}
+
+func (s *subscriptionService) applyResolvedPlanChange(ctx context.Context, r *planChangeRequest) error {
+	if err := s.applyPlanChangeLineItems(ctx, r); err != nil {
+		return err
+	}
+
+	if err := s.applyDroppedAddons(ctx, r); err != nil {
+		return err
+	}
+
+	swappedSub, err := s.applyPlanSwap(ctx, r)
+	if err != nil {
+		return err
+	}
+
+	anchoredSub, err := s.applyAnchorReset(ctx, r, swappedSub)
+	if err != nil {
+		return err
+	}
+	r.updatedSub = anchoredSub
+
+	if err := s.migrateCreditGrants(ctx, r); err != nil {
+		return err
+	}
+
+	if err := s.closeEntitlementOverrides(ctx, r); err != nil {
+		return err
+	}
+
+	return s.applyPlanChangeEntitlementGrants(ctx, r)
 }
 
 func (s *subscriptionService) attemptPlanChangePayment(ctx context.Context, resp *dto.SubscriptionChangeV2Response) {
@@ -1295,13 +1339,7 @@ func (s *subscriptionService) settlePlanChange(
 		return changed, nil
 	}
 
-	settleReq := NewSettleProrationRequest(
-		r.currentSub, r.settlementQuote, r.effectiveAt, r.updatedSub.CurrentPeriodEnd,
-		planChangeCollapsedInvoiceDisplayName(r), planChangeIdempotencyKey(r, ""),
-		lo.Ternary(preview, SettleModePreview, SettleModeIssue),
-	)
-	settleReq.BillingPeriod = r.updatedSub.BillingPeriod
-
+	settleReq := planChangeSettleRequest(r, lo.Ternary(preview, SettleModePreview, SettleModeIssue))
 	settled, err := NewLineItemProrationService(s.ServiceParams).Settle(ctx, settleReq)
 	if err != nil {
 		return nil, err
@@ -1310,6 +1348,16 @@ func (s *subscriptionService) settlePlanChange(
 	changed = append(changed, settled.Changed...)
 
 	return changed, nil
+}
+
+func planChangeSettleRequest(r *planChangeRequest, mode SettleMode) *SettleProrationRequest {
+	settleReq := NewSettleProrationRequest(
+		r.currentSub, r.settlementQuote, r.effectiveAt, r.updatedSub.CurrentPeriodEnd,
+		planChangeCollapsedInvoiceDisplayName(r), planChangeIdempotencyKey(r, ""),
+		mode,
+	)
+	settleReq.BillingPeriod = r.updatedSub.BillingPeriod
+	return settleReq
 }
 
 func planChangeCollapsedInvoiceDisplayName(r *planChangeRequest) string {
@@ -1475,6 +1523,51 @@ func (s *subscriptionService) ExecuteScheduledPlanChangeV2(
 	config *subscription.PlanChangeV2Configuration,
 	sub *subscription.Subscription,
 ) error {
+	err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		lockedSub, err := s.SubRepo.GetForUpdate(txCtx, schedule.SubscriptionID)
+		if err != nil {
+			return err
+		}
+		current, err := s.SubScheduleRepo.Get(txCtx, schedule.ID)
+		if err != nil {
+			return err
+		}
+		if current.Status != types.ScheduleStatusPending {
+			return nil
+		}
+		currentConfig, err := current.GetPlanChangeV2Config()
+		if err != nil {
+			return ierr.WithError(err).WithHint("Unable to read scheduled plan change").Mark(ierr.ErrValidation)
+		}
+		return s.executeScheduledPlanChangeV2(txCtx, current, currentConfig, lockedSub)
+	})
+	if IsTerminalPlanChangeError(err) {
+		markErr := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+			if _, lockErr := s.SubRepo.GetForUpdate(txCtx, schedule.SubscriptionID); lockErr != nil {
+				return lockErr
+			}
+			current, getErr := s.SubScheduleRepo.Get(txCtx, schedule.ID)
+			if getErr != nil {
+				return getErr
+			}
+			if current.Status == types.ScheduleStatusPending {
+				return s.failPlanChangeSchedule(txCtx, current, err)
+			}
+			return nil
+		})
+		if markErr != nil {
+			return markErr
+		}
+	}
+	return err
+}
+
+func (s *subscriptionService) executeScheduledPlanChangeV2(
+	ctx context.Context,
+	schedule *subscription.SubscriptionSchedule,
+	config *subscription.PlanChangeV2Configuration,
+	sub *subscription.Subscription,
+) error {
 	if schedule.IsStaleFor(sub) {
 		err := ierr.NewError("scheduled plan change missed its billing period boundary").
 			WithHint("The boundary has already been invoiced. Schedule the change again to apply it at the next period end.").
@@ -1486,12 +1579,11 @@ func (s *subscriptionService) ExecuteScheduledPlanChangeV2(
 			}).
 			Mark(ierr.ErrValidation)
 
-		s.failPlanChangeSchedule(ctx, schedule, err)
 		return err
 	}
 
 	resp, err := s.executePlanChangeAt(
-		ctx, schedule.SubscriptionID, PlanChangeV2RequestFromConfig(config), schedule.ScheduledAt, schedule.ID,
+		ctx, schedule.SubscriptionID, PlanChangeV2RequestFromConfig(config), schedule.ScheduledAt, schedule.ID, false,
 	)
 	if err != nil {
 		if !IsTerminalPlanChangeError(err) {
@@ -1499,10 +1591,7 @@ func (s *subscriptionService) ExecuteScheduledPlanChangeV2(
 				"error", err,
 				"schedule_id", schedule.ID,
 				"subscription_id", schedule.SubscriptionID)
-			return err
 		}
-
-		s.failPlanChangeSchedule(ctx, schedule, err)
 		return err
 	}
 
@@ -1532,7 +1621,7 @@ func (s *subscriptionService) failPlanChangeSchedule(
 	ctx context.Context,
 	schedule *subscription.SubscriptionSchedule,
 	cause error,
-) {
+) error {
 	schedule.Status = types.ScheduleStatusFailed
 	schedule.ExecutedAt = lo.ToPtr(clock.Now())
 	schedule.ErrorMessage = lo.ToPtr(cause.Error())
@@ -1543,7 +1632,9 @@ func (s *subscriptionService) failPlanChangeSchedule(
 			"schedule_id", schedule.ID,
 			"subscription_id", schedule.SubscriptionID,
 			"original_error", cause)
+		return err
 	}
+	return nil
 }
 
 func (s *subscriptionService) conflictingPlanChangeSchedule(
@@ -1653,6 +1744,12 @@ func (s *subscriptionService) schedulePlanChangeForPeriodEnd(
 		sub, err := s.loadSubscriptionForChange(txCtx, subscriptionID, true)
 		if err != nil {
 			return err
+		}
+
+		if types.GetCustomerID(txCtx) != "" {
+			if err := ensureNoPendingCheckoutSession(txCtx, s.ServiceParams, subscriptionID); err != nil {
+				return err
+			}
 		}
 
 		superseded, err := s.resolvePendingPlanChangeSchedule(txCtx, subscriptionID, req, "")

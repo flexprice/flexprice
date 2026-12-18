@@ -1,6 +1,7 @@
 package webhookDto
 
 import (
+	"context"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -10,13 +11,29 @@ import (
 )
 
 type InternalSubscriptionEvent struct {
-	EventType        types.WebhookEventName `json:"event_type"`
-	SubscriptionID   string                 `json:"subscription_id"`
-	CustomerID       string                 `json:"customer_id,omitempty"`
-	PaymentBehavior  string                 `json:"payment_behavior,omitempty"`
-	CollectionMethod string                 `json:"collection_method,omitempty"`
-	TenantID         string                 `json:"tenant_id"`
-	EnvironmentID    string                 `json:"environment_id"`
+	EventType        types.WebhookEventName    `json:"event_type"`
+	SubscriptionID   string                    `json:"subscription_id"`
+	CustomerID       string                    `json:"customer_id,omitempty"`
+	PaymentBehavior  string                    `json:"payment_behavior,omitempty"`
+	CollectionMethod string                    `json:"collection_method,omitempty"`
+	TenantID         string                    `json:"tenant_id"`
+	EnvironmentID    string                    `json:"environment_id"`
+	Actor            *EventActor               `json:"actor,omitempty"`
+	Source           types.Source              `json:"source,omitempty"`
+	Subscription     *dto.SubscriptionResponse `json:"subscription,omitempty"`
+}
+
+type EventActor struct {
+	Type types.ActorType `json:"type"`
+	ID   string          `json:"id"`
+}
+
+func EventActorFromContext(ctx context.Context) (*EventActor, types.Source) {
+	actor, source, ok := types.GetActor(ctx)
+	if !ok {
+		return nil, ""
+	}
+	return &EventActor{Type: actor.Type, ID: actor.ID}, source
 }
 
 type Subscription struct {
