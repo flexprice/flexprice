@@ -1632,7 +1632,7 @@ func (s *EntitlementGrantSuite) seedMeterUsage(extCustomerID, meterID string, at
 		MeterID:  meterID,
 		QtyTotal: decimal.NewFromInt(qty),
 	}
-	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(s.GetContext(), []*events.MeterUsage{rec}))
+	s.Require().NoError(s.GetStores().MeterUsageRepo.BulkInsertMeterUsage(s.GetContext(), []*events.MeterUsage{rec}, 0))
 }
 
 func (s *EntitlementGrantSuite) TestEvaluate_OverQuota_FlipsExhaustedAndFiresAlert() {

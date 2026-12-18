@@ -544,7 +544,7 @@ func (s *SubscriptionChangeV2Suite) seedOutgoingUsage(units int64, rate int64) *
 		},
 		MeterID:  m.ID,
 		QtyTotal: decimal.NewFromInt(units),
-	}}))
+	}}, 0))
 
 	return usagePrice
 }

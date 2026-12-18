@@ -44,10 +44,17 @@ const groupKeySeparator = "\x00"
 // propertyKeysSampleRows is the number of latest rows sampled per meter for property keys.
 const propertyKeysSampleRows = 10000
 
-// BulkInsertMeterUsage inserts meter usage records in batches of 100
-func (r *MeterUsageRepository) BulkInsertMeterUsage(ctx context.Context, records []*events.MeterUsage) error {
+// defaultInsertChunk is rows per insert.
+const defaultInsertChunk = 100
+
+// maxInsertChunk caps a mistyped chunk size.
+const maxInsertChunk = 10000
+
+// BulkInsertMeterUsage inserts chunkSize rows per statement.
+func (r *MeterUsageRepository) BulkInsertMeterUsage(ctx context.Context, records []*events.MeterUsage, chunkSize int) error {
 	span := StartRepositorySpan(ctx, "meter_usage", "bulk_insert", map[string]interface{}{
 		"record_count": len(records),
+		"chunk_size":   chunkSize,
 	})
 	defer FinishSpan(span)
 
@@ -56,7 +63,12 @@ func (r *MeterUsageRepository) BulkInsertMeterUsage(ctx context.Context, records
 		return nil
 	}
 
-	batches := lo.Chunk(records, 100)
+	if chunkSize <= 0 {
+		chunkSize = defaultInsertChunk
+	}
+	chunkSize = min(chunkSize, maxInsertChunk)
+
+	batches := lo.Chunk(records, chunkSize)
 
 	for _, batch := range batches {
 		batchCtx, cancel := context.WithTimeout(ctx, insertTimeout)

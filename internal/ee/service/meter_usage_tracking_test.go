@@ -22,6 +22,7 @@ import (
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -118,7 +119,7 @@ type recordingMeterUsageRepo struct {
 	inserted []*events.MeterUsage
 }
 
-func (r *recordingMeterUsageRepo) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage) error {
+func (r *recordingMeterUsageRepo) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage, _ int) error {
 	if r.err != nil {
 		return r.err
 	}
@@ -907,7 +908,9 @@ func (r *recordingLocker) AcquireLock(_ context.Context, _ string, ttl time.Dura
 	return &recordingLock{acquired: r.acquire, locker: r}, nil
 }
 
-func (r *recordingLocker) KeyExists(context.Context, string) (bool, error) { return false, nil }
+func (r *recordingLocker) KeysExist(_ context.Context, keys ...string) ([]bool, error) {
+	return make([]bool, len(keys)), nil
+}
 
 func (r *recordingLocker) MarkKeys(_ context.Context, ttl time.Duration, keys ...string) error {
 	r.mu.Lock()
@@ -1102,7 +1105,7 @@ type flakyMeterUsageRepo struct {
 	records int
 }
 
-func (r *flakyMeterUsageRepo) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage) error {
+func (r *flakyMeterUsageRepo) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage, _ int) error {
 	if r.fail {
 		return errors.New("insert failed")
 	}
@@ -1161,16 +1164,16 @@ func (s *MeterUsageTrackingSuite) TestDedupMarkerSetOnlyAfterWrite() {
 			}
 
 			s.Require().Error(tt.process(svc, id))
-			held, err := checker.KeyExists(ctx, key)
+			held, err := checker.KeysExist(ctx, key)
 			s.Require().NoError(err)
-			s.False(held, "failed write must leave no marker")
+			s.False(held[0], "failed write must leave no marker")
 
 			repo.fail = false
 			s.Require().NoError(tt.process(svc, id))
 			s.Equal(1, repo.records, "redelivery writes once")
-			held, err = checker.KeyExists(ctx, key)
+			held, err = checker.KeysExist(ctx, key)
 			s.Require().NoError(err)
-			s.True(held)
+			s.True(held[0])
 
 			s.Require().NoError(tt.process(svc, id))
 			s.Equal(1, repo.records, "marked event is skipped")
@@ -1269,4 +1272,101 @@ func (s *MeterUsageTrackingSuite) TestScheduleUsageAlert_TenantFlagsOffKeepsThro
 	svc.scheduleUsageAlertWorkflow(ctx, &customer.Customer{ID: "cust_2"})
 	s.Equal([]time.Duration{delay, delay}, locker.ttls)
 	s.Equal(0, locker.releases)
+}
+
+type markerLookupLocker struct {
+	recordingLocker
+	marked     map[string]bool
+	lookupErr  error
+	lookups    [][]string
+	markedKeys []string
+}
+
+func (m *markerLookupLocker) KeysExist(_ context.Context, keys ...string) ([]bool, error) {
+	m.lookups = append(m.lookups, keys)
+	if m.lookupErr != nil {
+		return nil, m.lookupErr
+	}
+	exists := make([]bool, len(keys))
+	for i, key := range keys {
+		exists[i] = m.marked[key]
+	}
+	return exists, nil
+}
+
+func (m *markerLookupLocker) MarkKeys(_ context.Context, _ time.Duration, keys ...string) error {
+	m.markedKeys = append(m.markedKeys, keys...)
+	return nil
+}
+
+type chunkRecordingRepo struct {
+	events.MeterUsageRepository
+	chunks  []int
+	records int
+}
+
+func (r *chunkRecordingRepo) BulkInsertMeterUsage(_ context.Context, records []*events.MeterUsage, chunkSize int) error {
+	r.chunks = append(r.chunks, chunkSize)
+	r.records += len(records)
+	return nil
+}
+
+func TestProcessBulkMessage_BatchedDedupLookup(t *testing.T) {
+	ctx := types.SetEnvironmentID(types.SetTenantID(context.Background(), types.DefaultTenantID), "env_test")
+	key := func(id string) string { return cache.GenerateKey(ctx, cache.PrefixEvent, id) }
+
+	tests := []struct {
+		name         string
+		ids          []string
+		marked       []string
+		lookupErr    error
+		wantInserted int
+	}{
+		{"repeat and marked ids skipped", []string{"e1", "e2", "e1", "e3"}, []string{"e2"}, nil, 2},
+		{"lookup error fails open but drops repeats", []string{"e1", "e2", "e1"}, []string{"e2"}, errors.New("redis down"), 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			meters := testutil.NewInMemoryMeterStore()
+			require.NoError(t, meters.CreateMeter(ctx, &meter.Meter{
+				ID:          "meter_api",
+				EventName:   "api_call",
+				Aggregation: meter.Aggregation{Type: types.AggregationCount},
+				BaseModel:   types.GetDefaultBaseModel(ctx),
+			}))
+			locker := &markerLookupLocker{marked: map[string]bool{}, lookupErr: tt.lookupErr}
+			for _, id := range tt.marked {
+				locker.marked[key(id)] = true
+			}
+			repo := &chunkRecordingRepo{}
+			svc := &meterUsageTrackingService{
+				ServiceParams: ServiceParams{
+					Logger:    logger.NewNoopLogger(),
+					Locker:    locker,
+					MeterRepo: meters,
+					Config: &config.Configuration{BulkMeterUsageTracking: config.BulkMeterUsageTrackingConfig{
+						RedisDeduplicationEnabled: true,
+						InsertChunkSize:           5000,
+					}},
+				},
+				meterUsageRepo: repo,
+			}
+
+			batchEvents := make([]*events.Event, 0, len(tt.ids))
+			wantKeys := make([]string, 0, len(tt.ids))
+			for _, id := range tt.ids {
+				batchEvents = append(batchEvents, &events.Event{ID: id, EventName: "api_call"})
+				wantKeys = append(wantKeys, key(id))
+			}
+			payload, err := json.Marshal(events.EventBatch{TenantID: types.DefaultTenantID, EnvironmentID: "env_test", Events: batchEvents})
+			require.NoError(t, err)
+
+			require.NoError(t, svc.processBulkMessage(ctx, message.NewMessage("msg_batch", payload)))
+
+			require.Len(t, locker.lookups, 1, "one marker lookup per batch")
+			assert.ElementsMatch(t, lo.Uniq(wantKeys), locker.lookups[0])
+			assert.Equal(t, tt.wantInserted, repo.records)
+			assert.Equal(t, []int{5000}, repo.chunks)
+		})
+	}
 }

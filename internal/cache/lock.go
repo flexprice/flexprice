@@ -30,7 +30,7 @@ type KeyReleaser interface {
 
 // KeyMarker reads and sets bare marker keys.
 type KeyMarker interface {
-	KeyExists(ctx context.Context, key string) (bool, error)
+	KeysExist(ctx context.Context, keys ...string) ([]bool, error)
 	MarkKeys(ctx context.Context, ttl time.Duration, keys ...string) error
 }
 
@@ -135,19 +135,43 @@ func (l *redisLocker) AcquireLock(ctx context.Context, key string, ttl time.Dura
 	}, nil
 }
 
-// KeyExists reads the master, never a lagging replica.
-func (l *redisLocker) KeyExists(ctx context.Context, key string) (bool, error) {
-	var reader redis.Cmdable = l.client
-	if cluster, ok := l.client.(*redis.ClusterClient); ok {
-		master, err := cluster.MasterForKey(ctx, key)
+// Reads masters, not lagging replicas.
+func (l *redisLocker) KeysExist(ctx context.Context, keys ...string) ([]bool, error) {
+	pipesByReader := make(map[redis.Cmdable]redis.Pipeliner)
+	cmds := make([]*redis.IntCmd, len(keys))
+	for i, key := range keys {
+		reader, err := l.masterFor(ctx, key)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		reader = master
+		pipe, ok := pipesByReader[reader]
+		if !ok {
+			pipe = reader.Pipeline()
+			pipesByReader[reader] = pipe
+		}
+		cmds[i] = pipe.Exists(ctx, key)
 	}
 
-	n, err := reader.Exists(ctx, key).Result()
-	return n > 0, err
+	for _, pipe := range pipesByReader {
+		if _, err := pipe.Exec(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	exists := make([]bool, len(keys))
+	for i, cmd := range cmds {
+		exists[i] = cmd.Val() > 0
+	}
+	return exists, nil
+}
+
+// Cluster pipelines may read replicas.
+func (l *redisLocker) masterFor(ctx context.Context, key string) (redis.Cmdable, error) {
+	cluster, ok := l.client.(*redis.ClusterClient)
+	if !ok {
+		return l.client, nil
+	}
+	return cluster.MasterForKey(ctx, key)
 }
 
 // MarkKeys pipelines one SET per key, avoiding CROSSSLOT.
