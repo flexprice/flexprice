@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	ch "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/flexprice/flexprice/internal/clickhouse"
 	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -19,10 +20,10 @@ SELECT
 	toStartOfHour(ingested_at, 'UTC') AS hour,
 	uniqExact(id) AS cnt
 FROM events
-WHERE ingested_at >= ? AND ingested_at < ?
+WHERE ingested_at >= {start:DateTime64(3, 'UTC')} AND ingested_at < {end:DateTime64(3, 'UTC')}
 	AND timestamp >= ingested_at - INTERVAL 30 DAY
-	AND timestamp >= ?
-	AND tenant_id IN (?)
+	AND timestamp >= {earliest:DateTime64(3, 'UTC')}
+	AND tenant_id IN {tenants:Array(String)}
 GROUP BY tenant_id, environment_id, hour
 SETTINGS ` + maxMemoryUsageSetting
 
@@ -45,8 +46,13 @@ func (r *selfBillingRepository) CountEventsByTenantHour(ctx context.Context, fro
 	if len(tenantIDs) == 0 {
 		return nil, nil
 	}
+
+	// Native parameters keep large tenant lists out of the SQL text and below max_query_size.
 	rows, err := r.store.GetConn().Query(ctx, selfBillingEventCountQuery,
-		from.UTC(), to.UTC(), from.UTC().Add(-selfBillingLateEventHorizon), tenantIDs,
+		ch.Named("start", from.UTC()),
+		ch.Named("end", to.UTC()),
+		ch.Named("earliest", from.UTC().Add(-selfBillingLateEventHorizon)),
+		ch.Named("tenants", tenantIDs),
 	)
 	if err != nil {
 		return nil, ierr.WithError(err).
