@@ -46,7 +46,7 @@ func newPlanPricingFixture(t *testing.T) (*planPricingFixture, context.Context) 
 	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(t.Context(), tenant), env), "user_test")
 	fixture := &planPricingFixture{client: client, log: log, tenant: tenant, env: env}
 	t.Cleanup(func() {
-		for _, table := range []string{"subscription_line_items", "subscriptions", "prices", "plans"} {
+		for _, table := range []string{"entitlements", "subscription_line_items", "subscriptions", "prices", "plans"} {
 			fixture.exec(t, context.WithoutCancel(ctx), "DELETE FROM "+table+" WHERE tenant_id=$1 AND environment_id=$2", tenant, env)
 		}
 	})
@@ -88,6 +88,7 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 		{"mixed pagination", (*planPricingFixture).pagination},
 		{"price filter and single subscription pages", (*planPricingFixture).filters},
 		{"bounded search", (*planPricingFixture).limits},
+		{"grant checks see plan entitlements committed after a cache fill", (*planPricingFixture).grantCheck},
 		{"manual sync only", (*planPricingFixture).sync},
 		{"signup fee leaves active charges but stays in history", (*planPricingFixture).signupFee},
 		{"price end becomes visible outside the transaction only after commit", (*planPricingFixture).cache},
@@ -201,6 +202,28 @@ func (p *planPricingFixture) limits(t *testing.T, ctx context.Context) {
 	total, err := p.lr.Count(ctx, search)
 	require.NoError(t, err)
 	require.Equal(t, 1000, total)
+}
+
+func (p *planPricingFixture) grantCheck(t *testing.T, ctx context.Context) {
+	entitlements := NewEntitlementRepository(p.client, p.log, nil, newFakeRedisCache())
+	list, err := entitlements.ListByEntity(ctx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, p.planID)
+	require.NoError(t, err)
+	require.Empty(t, list)
+
+	// Another reader can cache the old set while a feature grant is being committed.
+	id := types.GenerateUUIDWithPrefix("ent")
+	p.exec(t, ctx, `INSERT INTO entitlements (id,tenant_id,environment_id,created_at,updated_at,entity_type,entity_id,feature_type,is_enabled,usage_limit)
+ VALUES ($1,$2,$3,now(),now(),$4,$5,$6,true,10)`, id, p.tenant, p.env, types.ENTITLEMENT_ENTITY_TYPE_PLAN, p.planID, types.FeatureTypeMetered)
+	err = p.client.WithTx(ctx, func(txCtx context.Context) error {
+		current, err := entitlements.ListByEntity(txCtx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, p.planID)
+		if err != nil {
+			return err
+		}
+		require.Len(t, current, 1)
+		require.Equal(t, id, current[0].ID)
+		return nil
+	})
+	require.NoError(t, err)
 }
 
 func (p *planPricingFixture) sync(t *testing.T, ctx context.Context) {
