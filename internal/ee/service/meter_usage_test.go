@@ -7488,11 +7488,13 @@ func (s *MeterUsageServiceSuite) TestCommitments_GroupsPlaceTheirShareWhereTheir
 	s.Require().Len(resp.Items, 2)
 	s.True(resp.TotalCost.Equal(invoiced), "groups cost %s, invoice %s", resp.TotalCost, invoiced)
 
+	capacityByDay := map[int]decimal.Decimal{}
 	trueUpByDay := map[int]decimal.Decimal{}
 	for _, item := range resp.Items {
 		pointsCost := decimal.Zero
 		for _, p := range item.Points {
 			pointsCost = pointsCost.Add(p.Cost)
+			capacityByDay[p.Timestamp.Day()] = capacityByDay[p.Timestamp.Day()].Add(p.ComputedCommitmentCapacityQuantity)
 			trueUpByDay[p.Timestamp.Day()] = trueUpByDay[p.Timestamp.Day()].Add(p.ComputedTrueUpAmount)
 			used := p.ComputedCommitmentUtilizedAmount.Add(p.ComputedOverageAmount)
 			if p.Timestamp.Day() != 5 && p.Timestamp.Day() != 6 {
@@ -7508,6 +7510,7 @@ func (s *MeterUsageServiceSuite) TestCommitments_GroupsPlaceTheirShareWhereTheir
 
 	s.Len(trueUpByDay, 31)
 	for day, trueUp := range trueUpByDay {
+		s.True(capacityByDay[day].Equal(dec("10")), "Jan %d capacity %s", day, capacityByDay[day])
 		if day == 5 {
 			continue
 		}
@@ -8409,5 +8412,83 @@ func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
 				s.True(point.ComputedTrueUpAmount.IsZero())
 			}
 		})
+	}
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_SuccessiveTerms() {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_terms", types.AggregationSum)
+	p := s.createPriceForMeter(ctx, "price_terms", m.ID, dec("2"))
+	s.openLineItem("li_terms", m.ID, p.ID)
+	first := s.newCommitment("cmt_amount", types.CommitmentScopeMeter, m.ID, "10")
+	first.Measurement = types.CommitmentMeasurementWindow
+	first.EndDate = lo.ToPtr(s.periodEnd)
+	first.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	s.storeCommitment(first)
+	s.insertMeterUsage(ctx, m.ID, s.customer.ExternalID, januaryNoon(2), 3)
+
+	second := s.newCommitment("cmt_units", types.CommitmentScopeMeter, m.ID, "4")
+	second.StartDate = s.periodEnd
+	second.EndDate = lo.ToPtr(s.periodEnd.AddDate(0, 1, 0))
+	second.Type = types.COMMITMENT_TYPE_QUANTITY
+	second.Measurement = types.CommitmentMeasurementWindow
+	second.CommittedPriceID = lo.ToPtr(s.createPriceForMeter(ctx, "price_terms_reserved", m.ID, dec("1")).ID)
+	s.storeCommitment(second)
+
+	third := s.newCommitment("cmt_period", types.CommitmentScopeMeter, m.ID, "50")
+	third.StartDate = *second.EndDate
+	third.Type = types.COMMITMENT_TYPE_QUANTITY
+	third.CommittedPriceID = second.CommittedPriceID
+	s.storeCommitment(third)
+	s.insertMeterUsage(ctx, m.ID, s.customer.ExternalID, januaryNoon(2).AddDate(0, 2, 0), 7)
+
+	resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime: s.periodStart, EndTime: s.periodEnd.AddDate(0, 2, 0), WindowSize: types.WindowSizeMonth,
+	})
+	s.Require().Len(resp.Items, 1)
+	item := resp.Items[0]
+	s.Require().Len(item.Points, 3)
+	s.True(item.CommitmentInfo.ComputedCommitmentCapacityQuantity.Equal(dec("112")), "quantity capacity %s", item.CommitmentInfo.ComputedCommitmentCapacityQuantity)
+	s.True(item.Points[1].ComputedCommitmentCapacityQuantity.Equal(dec("112")))
+	s.True(item.Points[2].ComputedCommitmentCapacityQuantity.IsZero())
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_ReplacedPrice() {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_replace", types.AggregationSum)
+	change := s.periodStart.AddDate(0, 0, 14)
+	for _, version := range []struct {
+		id         string
+		start, end time.Time
+	}{
+		{"old", s.periodStart, change},
+		{"new", change, s.periodEnd},
+	} {
+		p := s.createPriceForMeter(ctx, "price_"+version.id, m.ID, dec("2"))
+		li := s.createLineItemForMeter(ctx, "li_"+version.id, m.ID, p.ID)
+		li.StartDate, li.EndDate = version.start, version.end
+		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
+	}
+	c := s.newCommitment("cmt_replace", types.CommitmentScopeMeter, m.ID, "10")
+	c.Type = types.COMMITMENT_TYPE_QUANTITY
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	c.CommittedPriceID = lo.ToPtr(s.createPriceForMeter(ctx, "price_reserved", m.ID, dec("1")).ID)
+	s.storeCommitment(c)
+	s.insertMeterUsage(ctx, m.ID, s.customer.ExternalID, januaryNoon(5), 3)
+	for _, window := range []types.WindowSize{types.WindowSizeDay, types.WindowSizeMonth, ""} {
+		resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+			StartTime: s.periodStart, EndTime: s.periodEnd, WindowSize: window,
+		})
+		s.Require().Len(resp.Items, 2)
+		for _, item := range resp.Items {
+			want := map[string]string{"price_old": "140", "price_new": "170"}
+			s.True(item.CommitmentInfo.ComputedCommitmentCapacityQuantity.Equal(dec(want[item.PriceID])), "%s %s capacity %s", window, item.PriceID, item.CommitmentInfo.ComputedCommitmentCapacityQuantity)
+			if window == types.WindowSizeDay {
+				for _, point := range item.Points {
+					s.Require().Equal(item.PriceID == "price_old", point.Timestamp.Before(change), point.Timestamp)
+				}
+			}
+		}
 	}
 }
