@@ -34,52 +34,31 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	from := to.Add(-s.Config.Billing.UsageLookback())
 	region := s.Config.Billing.Region
 
-	counts, err := s.SelfBillingClickHouseRepo.CountEventsByTenantHour(ctx, from, to)
+	billing := s.Config.Billing
+	tenantIDs, err := s.SelfBillingPostgresRepo.ListBillingTenantIDs(ctx, billing.NormalizedTenantScope(), billing.TenantID, "")
+	if err != nil {
+		return err
+	}
+	if len(tenantIDs) == 0 {
+		return nil
+	}
+
+	counts, err := s.SelfBillingClickHouseRepo.CountEventsByTenantHour(ctx, from, to, tenantIDs)
 	if err != nil {
 		return err
 	}
 
-	invoices, err := s.SelfBillingPostgresRepo.SumInvoicesByTenantHour(ctx, from, to)
+	invoices, err := s.SelfBillingPostgresRepo.SumInvoicesByTenantHour(ctx, from, to, tenantIDs)
 	if err != nil {
 		return err
-	}
-
-	tenantIDs := make([]string, 0, len(counts)+len(invoices))
-	for _, c := range counts {
-		if !s.Config.Billing.IsBillingTenant(c.TenantID) {
-			tenantIDs = append(tenantIDs, c.TenantID)
-		}
-	}
-	for _, inv := range invoices {
-		if !s.Config.Billing.IsBillingTenant(inv.TenantID) {
-			tenantIDs = append(tenantIDs, inv.TenantID)
-		}
-	}
-
-	// billing_scope isolates deployments sharing one database; a missing tenant row is skipped so replica lag cannot leak usage across scopes.
-	tenantScopes, err := s.SelfBillingPostgresRepo.ListTenantBillingScopes(ctx, lo.Uniq(tenantIDs))
-	if err != nil {
-		return err
-	}
-
-	billsTenant := func(tenantID string) bool {
-		scope, ok := tenantScopes[tenantID]
-		if !ok {
-			return false
-		}
-		return s.Config.Billing.BillsTenant(tenantID, scope)
 	}
 
 	envIDs := make([]string, 0, len(counts)+len(invoices))
 	for _, c := range counts {
-		if billsTenant(c.TenantID) {
-			envIDs = append(envIDs, c.EnvironmentID)
-		}
+		envIDs = append(envIDs, c.EnvironmentID)
 	}
 	for _, inv := range invoices {
-		if billsTenant(inv.TenantID) {
-			envIDs = append(envIDs, inv.EnvironmentID)
-		}
+		envIDs = append(envIDs, inv.EnvironmentID)
 	}
 
 	// environment_type lets Flexprice Cloud meters bill production usage only; an unknown environment counts as production.
@@ -91,7 +70,7 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	// Flexprice Cloud's FX rates are read only when a row needs converting, so a USD-only push never depends on them.
 	usdRates := map[string]decimal.Decimal{usdCurrency: decimal.NewFromInt(1)}
 	needsRates := lo.SomeBy(invoices, func(inv *domainsb.TenantHourInvoices) bool {
-		return billsTenant(inv.TenantID) && !types.IsMatchingCurrency(inv.Currency, usdCurrency)
+		return !types.IsMatchingCurrency(inv.Currency, usdCurrency)
 	})
 	if needsRates {
 		cloudRates, err := s.client.USDRates(ctx)
@@ -103,10 +82,6 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 
 	events := make([]usageEvent, 0, len(counts)+len(invoices))
 	for _, c := range counts {
-		if !billsTenant(c.TenantID) {
-			continue
-		}
-
 		hour := c.Hour.UTC()
 		events = append(events, usageEvent{
 			id:        strings.Join([]string{"evt", region, c.TenantID, c.EnvironmentID, hour.Format(eventHourFormat)}, ":"),
@@ -125,10 +100,6 @@ func (s *selfBillingService) pushUsage(ctx context.Context, now time.Time) error
 	// amount repeats usd_amount, the field the invoice_value meter sums; the other amounts stay in the invoice currency.
 	var missingRates []string
 	for _, inv := range invoices {
-		if !billsTenant(inv.TenantID) {
-			continue
-		}
-
 		hour := inv.Hour.UTC()
 		currency := strings.ToUpper(inv.Currency)
 		properties := map[string]string{

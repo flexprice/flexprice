@@ -10,7 +10,7 @@ import (
 	"github.com/flexprice/flexprice/internal/logger"
 )
 
-// selfBillingEventCountQuery counts across every tenant on purpose: Flexprice bills each tenant on its ingest volume.
+// selfBillingEventCountQuery counts events for the selected tenants.
 // Hours are pinned to UTC. Events ingested over 30 days late go uncounted.
 const selfBillingEventCountQuery = `
 SELECT
@@ -22,6 +22,7 @@ FROM events
 WHERE ingested_at >= ? AND ingested_at < ?
 	AND timestamp >= ingested_at - INTERVAL 30 DAY
 	AND timestamp >= ?
+	AND tenant_id IN (?)
 GROUP BY tenant_id, environment_id, hour
 SETTINGS ` + maxMemoryUsageSetting
 
@@ -40,8 +41,13 @@ func NewSelfBillingRepository(store *clickhouse.ClickHouseStore, logger *logger.
 	}
 }
 
-func (r *selfBillingRepository) CountEventsByTenantHour(ctx context.Context, from, to time.Time) ([]*domainsb.TenantHourEvents, error) {
-	rows, err := r.store.GetConn().Query(ctx, selfBillingEventCountQuery, from.UTC(), to.UTC(), from.UTC().Add(-selfBillingLateEventHorizon))
+func (r *selfBillingRepository) CountEventsByTenantHour(ctx context.Context, from, to time.Time, tenantIDs []string) ([]*domainsb.TenantHourEvents, error) {
+	if len(tenantIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := r.store.GetConn().Query(ctx, selfBillingEventCountQuery,
+		from.UTC(), to.UTC(), from.UTC().Add(-selfBillingLateEventHorizon), tenantIDs,
+	)
 	if err != nil {
 		return nil, ierr.WithError(err).
 			WithHint("Failed to count events for self-billing").

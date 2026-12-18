@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/lib/pq"
+
 	entEnvironment "github.com/flexprice/flexprice/ent/environment"
 	entTenant "github.com/flexprice/flexprice/ent/tenant"
 	domainsb "github.com/flexprice/flexprice/internal/domain/selfbilling"
@@ -13,7 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 )
 
-// selfBillingInvoiceSumQuery reads across every tenant on purpose: Flexprice bills each tenant on its invoice value.
+// selfBillingInvoiceSumQuery aggregates finalized invoices for the selected tenants.
 const selfBillingInvoiceSumQuery = `
 	SELECT
 		tenant_id,
@@ -33,6 +35,7 @@ const selfBillingInvoiceSumQuery = `
 		AND invoice_status = $2
 		AND finalized_at >= $3
 		AND finalized_at < $4
+		AND tenant_id = ANY($5)
 	GROUP BY tenant_id, environment_id, currency, hour
 `
 
@@ -48,7 +51,7 @@ func NewSelfBillingRepository(client postgres.IClient, logger *logger.Logger) do
 	}
 }
 
-func (r *selfBillingRepository) SumInvoicesByTenantHour(ctx context.Context, from, to time.Time) ([]*domainsb.TenantHourInvoices, error) {
+func (r *selfBillingRepository) SumInvoicesByTenantHour(ctx context.Context, from, to time.Time, tenantIDs []string) ([]*domainsb.TenantHourInvoices, error) {
 	span := StartRepositorySpan(ctx, "selfbilling", "sum_invoices_by_tenant_hour", map[string]interface{}{
 		"from": from,
 		"to":   to,
@@ -60,6 +63,7 @@ func (r *selfBillingRepository) SumInvoicesByTenantHour(ctx context.Context, fro
 		string(types.InvoiceStatusFinalized),
 		from.UTC(),
 		to.UTC(),
+		pq.Array(tenantIDs),
 	)
 	if err != nil {
 		SetSpanError(span, err)
@@ -139,34 +143,24 @@ func (r *selfBillingRepository) ListEnvironmentTypes(ctx context.Context, enviro
 	return out, nil
 }
 
-// ListTenantBillingScopes reads across every tenant on purpose, so self-billing can filter
-// shared-database usage rows to the tenants owned by this deployment.
-func (r *selfBillingRepository) ListTenantBillingScopes(ctx context.Context, tenantIDs []string) (map[string]string, error) {
-	out := make(map[string]string, len(tenantIDs))
-	if len(tenantIDs) == 0 {
-		return out, nil
-	}
-
-	span := StartRepositorySpan(ctx, "selfbilling", "list_tenant_billing_scopes", map[string]interface{}{
-		"tenant_count": len(tenantIDs),
-	})
+func (r *selfBillingRepository) ListBillingTenantIDs(ctx context.Context, scope, billingTenantID string, status types.Status) ([]string, error) {
+	span := StartRepositorySpan(ctx, "selfbilling", "list_billing_tenant_ids", map[string]interface{}{})
 	defer FinishSpan(span)
 
-	tenants, err := r.client.Reader(ctx).Tenant.Query().
-		Where(entTenant.IDIn(tenantIDs...)).
-		Select(entTenant.FieldID, entTenant.FieldBillingScope).
-		All(ctx)
+	query := r.client.Reader(ctx).Tenant.Query().Where(
+		entTenant.BillingScopeEQ(scope),
+		entTenant.IDNEQ(billingTenantID),
+	)
+	if status != "" {
+		query.Where(entTenant.StatusEQ(string(status)))
+	}
+	ids, err := query.IDs(ctx)
 	if err != nil {
 		SetSpanError(span, err)
 		return nil, ierr.WithError(err).
-			WithHint("Failed to read tenant billing scopes for self-billing").
+			WithHint("Failed to list tenants for self-billing").
 			Mark(ierr.ErrDatabase)
 	}
-
-	for _, t := range tenants {
-		out[t.ID] = t.BillingScope
-	}
-
 	SetSpanSuccess(span)
-	return out, nil
+	return ids, nil
 }

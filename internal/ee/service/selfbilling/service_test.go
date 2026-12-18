@@ -336,11 +336,12 @@ type testDeps struct {
 
 // newTestService returns a service with self-billing enabled against client.
 func newTestService(client billingClient) (*selfBillingService, *testDeps) {
+	tenants := testutil.NewInMemoryTenantStore()
 	d := &testDeps{
-		tenants:  testutil.NewInMemoryTenantStore(),
+		tenants:  tenants,
 		envs:     testutil.NewInMemoryEnvironmentStore(),
 		settings: testutil.NewInMemorySettingsStore(),
-		usage:    testutil.NewInMemorySelfBillingStore(),
+		usage:    testutil.NewInMemorySelfBillingStore(tenants),
 	}
 
 	log := logger.NewNoopLogger()
@@ -684,14 +685,16 @@ func TestLogRemoteFailure_LogsOnlyFlexpriceCloudErrors(t *testing.T) {
 	}
 }
 
-// listFailingTenantStore fails List so the status sync errors.
-type listFailingTenantStore struct {
-	*testutil.InMemoryTenantStore
+type listFailingStore struct {
+	*testutil.InMemorySelfBillingStore
 	err error
 }
 
-func (s *listFailingTenantStore) List(context.Context) ([]*tenant.Tenant, error) {
-	return nil, s.err
+func (s *listFailingStore) ListBillingTenantIDs(ctx context.Context, scope, billingTenantID string, status types.Status) ([]string, error) {
+	if status == types.StatusPublished {
+		return nil, s.err
+	}
+	return s.InMemorySelfBillingStore.ListBillingTenantIDs(ctx, scope, billingTenantID, status)
 }
 
 func TestRunHourly(t *testing.T) {
@@ -728,7 +731,6 @@ func TestRunHourly(t *testing.T) {
 			fc.ingestErr = tt.pushErr
 			s, d := newTestService(fc)
 			seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
-			d.usage.AddTenantScope("t1", "")
 			fc.subs["us:t1"] = activeSub
 
 			// One settled hour of usage, so the push reaches the client. Two hours back,
@@ -740,9 +742,9 @@ func TestRunHourly(t *testing.T) {
 				Count:         1,
 			})
 			if tt.syncErr != nil {
-				s.TenantRepo = &listFailingTenantStore{
-					InMemoryTenantStore: d.tenants,
-					err:                 tt.syncErr,
+				s.SelfBillingPostgresRepo = &listFailingStore{
+					InMemorySelfBillingStore: d.usage,
+					err:                      tt.syncErr,
 				}
 			}
 

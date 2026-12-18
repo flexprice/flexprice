@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -11,15 +12,15 @@ import (
 
 // InMemorySelfBillingStore fakes both self-billing repositories with pre-aggregated hourly rows.
 type InMemorySelfBillingStore struct {
-	mu           sync.Mutex
-	events       []*domainsb.TenantHourEvents
-	invoices     []*domainsb.TenantHourInvoices
-	envTypes     map[string]types.EnvironmentType
-	tenantScopes map[string]string
+	mu       sync.Mutex
+	events   []*domainsb.TenantHourEvents
+	invoices []*domainsb.TenantHourInvoices
+	envTypes map[string]types.EnvironmentType
+	tenants  *InMemoryTenantStore
 }
 
-func NewInMemorySelfBillingStore() *InMemorySelfBillingStore {
-	return &InMemorySelfBillingStore{}
+func NewInMemorySelfBillingStore(tenants *InMemoryTenantStore) *InMemorySelfBillingStore {
+	return &InMemorySelfBillingStore{tenants: tenants}
 }
 
 func (s *InMemorySelfBillingStore) AddEvents(row *domainsb.TenantHourEvents) {
@@ -46,36 +47,26 @@ func (s *InMemorySelfBillingStore) AddEnvironment(id string, envType types.Envir
 	s.envTypes[id] = envType
 }
 
-func (s *InMemorySelfBillingStore) AddTenantScope(id, scope string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.tenantScopes == nil {
-		s.tenantScopes = make(map[string]string)
-	}
-	s.tenantScopes[id] = scope
-}
-
-func (s *InMemorySelfBillingStore) CountEventsByTenantHour(_ context.Context, from, to time.Time) ([]*domainsb.TenantHourEvents, error) {
+func (s *InMemorySelfBillingStore) CountEventsByTenantHour(_ context.Context, from, to time.Time, tenantIDs []string) ([]*domainsb.TenantHourEvents, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	var out []*domainsb.TenantHourEvents
 	for _, row := range s.events {
-		if !row.Hour.Before(from) && row.Hour.Before(to) {
+		if slices.Contains(tenantIDs, row.TenantID) && !row.Hour.Before(from) && row.Hour.Before(to) {
 			out = append(out, row)
 		}
 	}
 	return out, nil
 }
 
-func (s *InMemorySelfBillingStore) SumInvoicesByTenantHour(_ context.Context, from, to time.Time) ([]*domainsb.TenantHourInvoices, error) {
+func (s *InMemorySelfBillingStore) SumInvoicesByTenantHour(_ context.Context, from, to time.Time, tenantIDs []string) ([]*domainsb.TenantHourInvoices, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	var out []*domainsb.TenantHourInvoices
 	for _, row := range s.invoices {
-		if !row.Hour.Before(from) && row.Hour.Before(to) {
+		if slices.Contains(tenantIDs, row.TenantID) && !row.Hour.Before(from) && row.Hour.Before(to) {
 			out = append(out, row)
 		}
 	}
@@ -95,17 +86,21 @@ func (s *InMemorySelfBillingStore) ListEnvironmentTypes(_ context.Context, envir
 	return out, nil
 }
 
-func (s *InMemorySelfBillingStore) ListTenantBillingScopes(_ context.Context, tenantIDs []string) (map[string]string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	out := make(map[string]string, len(tenantIDs))
-	for _, id := range tenantIDs {
-		if scope, ok := s.tenantScopes[id]; ok {
-			out[id] = scope
+func (s *InMemorySelfBillingStore) ListBillingTenantIDs(ctx context.Context, scope, billingTenantID string, status types.Status) ([]string, error) {
+	tenants, err := s.tenants.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, t := range tenants {
+		if t.ID == billingTenantID || t.BillingScope != scope {
+			continue
+		}
+		if status == "" || t.Status == status {
+			ids = append(ids, t.ID)
 		}
 	}
-	return out, nil
+	return ids, nil
 }
 
 func (s *InMemorySelfBillingStore) Clear() {
@@ -115,5 +110,4 @@ func (s *InMemorySelfBillingStore) Clear() {
 	s.events = nil
 	s.invoices = nil
 	s.envTypes = nil
-	s.tenantScopes = nil
 }

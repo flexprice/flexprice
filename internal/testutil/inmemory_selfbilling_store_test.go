@@ -26,7 +26,7 @@ func TestInMemorySelfBillingStore_FiltersHalfOpenWindow(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := NewInMemorySelfBillingStore()
+			s := NewInMemorySelfBillingStore(NewInMemoryTenantStore())
 			s.AddEvents(&domainsb.TenantHourEvents{
 				TenantID: "t1",
 				Hour:     tt.hour,
@@ -36,26 +36,13 @@ func TestInMemorySelfBillingStore_FiltersHalfOpenWindow(t *testing.T) {
 				Hour:     tt.hour,
 			})
 
-			events, err := s.CountEventsByTenantHour(context.Background(), from, to)
+			events, err := s.CountEventsByTenantHour(context.Background(), from, to, []string{"t1"})
 			require.NoError(t, err)
-			invoices, err := s.SumInvoicesByTenantHour(context.Background(), from, to)
+			invoices, err := s.SumInvoicesByTenantHour(context.Background(), from, to, []string{"t1"})
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.want, len(events) == 1)
 			assert.Equal(t, tt.want, len(invoices) == 1)
 		})
 	}
-}
-
-func TestInMemorySelfBillingStore_ListTenantBillingScopes(t *testing.T) {
-	s := NewInMemorySelfBillingStore()
-	s.AddTenantScope("t1", "partner")
-	s.AddTenantScope("t2", "")
-
-	got, err := s.ListTenantBillingScopes(context.Background(), []string{"t1", "t2", "t_unknown"})
-	require.NoError(t, err)
-	assert.Equal(t, map[string]string{
-		"t1": "partner",
-		"t2": "",
-	}, got)
 }

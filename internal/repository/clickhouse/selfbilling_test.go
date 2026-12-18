@@ -13,6 +13,7 @@ func TestSelfBillingEventCountQuery(t *testing.T) {
 		name string
 		want string
 	}{
+		{"only_selected_tenants", "AND tenant_id IN (?)"},
 		{"hour_bucket_in_utc", "toStartOfHour(ingested_at, 'UTC') AS hour"},
 		{"distinct_event_ids", "uniqExact(id)"},
 		{"ingest_window_lower_bound", "ingested_at >= ?"},
@@ -28,6 +29,6 @@ func TestSelfBillingEventCountQuery(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, 3, strings.Count(selfBillingEventCountQuery, "?"))
+	assert.Equal(t, 4, strings.Count(selfBillingEventCountQuery, "?"))
 	assert.Equal(t, 30*24*time.Hour, selfBillingLateEventHorizon)
 }
