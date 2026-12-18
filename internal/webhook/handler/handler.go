@@ -117,8 +117,8 @@ func (h *handler) DeliverWebhook(ctx context.Context, event *types.WebhookEvent)
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, event.EnvironmentID)
 	ctx = context.WithValue(ctx, types.CtxUserID, event.UserID)
 
-	if h.skipInternalEvent(ctx, event) {
-		return nil
+	if skipped, err := h.skipInternalEvent(ctx, event); skipped {
+		return err
 	}
 
 	eventID := event.ID
@@ -245,7 +245,7 @@ func (h *handler) processMessage(ctx context.Context, msg *message.Message) erro
 	ctx = context.WithValue(ctx, types.CtxEnvironmentID, event.EnvironmentID)
 	ctx = context.WithValue(ctx, types.CtxUserID, event.UserID)
 
-	if h.skipInternalEvent(ctx, &event) {
+	if skipped, _ := h.skipInternalEvent(ctx, &event); skipped {
 		return nil
 	}
 
@@ -273,9 +273,9 @@ func (h *handler) processMessage(ctx context.Context, msg *message.Message) erro
 	return nil
 }
 
-func (h *handler) skipInternalEvent(ctx context.Context, event *types.WebhookEvent) bool {
+func (h *handler) skipInternalEvent(ctx context.Context, event *types.WebhookEvent) (bool, error) {
 	if !lo.Contains(types.InternalWebhookEvents, event.EventName) {
-		return false
+		return false, nil
 	}
 	if h.systemEventRepo != nil && event.ID != "" {
 		if err := h.systemEventRepo.OnDelivered(ctx, event.ID, nil); err != nil {
@@ -284,6 +284,7 @@ func (h *handler) skipInternalEvent(ctx context.Context, event *types.WebhookEve
 				"event_id", event.ID,
 				"event_name", event.EventName,
 			)
+			return true, err
 		}
 	}
 	h.logger.Debug(ctx, "skipping internal event for customer webhook delivery",
@@ -291,7 +292,7 @@ func (h *handler) skipInternalEvent(ctx context.Context, event *types.WebhookEve
 		"event_name", event.EventName,
 		"tenant_id", event.TenantID,
 	)
-	return true
+	return true, nil
 }
 
 // deliverSvix sends a webhook via Svix.
