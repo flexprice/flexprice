@@ -72,6 +72,11 @@ type CustomerPortalService interface {
 	// Invoices
 	PayInvoice(ctx context.Context, invoiceID string, req *dto.PortalPayInvoiceRequest) (*dto.PortalPayInvoiceResponse, error)
 
+	ListPlanOptions(ctx context.Context, subscriptionID string) (*dto.PortalPlanOptionsResponse, error)
+	PreviewPlanChange(ctx context.Context, subscriptionID string, req *dto.PortalPlanChangePreviewRequest) (*dto.PortalPlanChangeResponse, error)
+	ChangePlan(ctx context.Context, subscriptionID string, req *dto.PortalPlanChangeRequest) (*dto.PortalPlanChangeResponse, error)
+	CancelScheduledPlanChange(ctx context.Context, subscriptionID string) error
+
 	// Payment methods
 	ListPaymentMethods(ctx context.Context, req *dto.ListSavedPaymentMethodsRequest) (*dto.SavedPaymentMethodsResponse, error)
 	AddPaymentMethod(ctx context.Context, req *dto.PortalAddPaymentMethodRequest) (*dto.AddPaymentMethodResponse, error)
