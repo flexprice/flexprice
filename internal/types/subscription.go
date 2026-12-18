@@ -321,6 +321,8 @@ func (s PauseStatus) Validate() error {
 
 // SubscriptionFilter represents filters for subscription queries
 type SubscriptionFilter struct {
+	PricingMode SubscriptionPricingMode `json:"-" form:"-"`
+
 	*QueryFilter
 	*TimeRangeFilter
 
@@ -717,4 +719,75 @@ type UsageSource string
 // UseFinal returns true when the source requires FINAL in ClickHouse feature_usage queries.
 func (s UsageSource) UseFinal() bool {
 	return s == UsageSourceInvoiceCreation
+}
+
+// SubscriptionPricingMode selects the line source for the life of a subscription.
+type SubscriptionPricingMode string
+
+const (
+	SubscriptionPricingManual SubscriptionPricingMode = "manual"
+	SubscriptionPricingLatest SubscriptionPricingMode = "latest"
+)
+
+func (m SubscriptionPricingMode) Default() SubscriptionPricingMode {
+	if m == "" {
+		return SubscriptionPricingManual
+	}
+	return m
+}
+
+func (m SubscriptionPricingMode) Validate() error {
+	switch m.Default() {
+	case SubscriptionPricingManual, SubscriptionPricingLatest:
+		return nil
+	default:
+		return ierr.NewError("invalid pricing mode").
+			WithHint("Choose manual or latest.").
+			Mark(ierr.ErrValidation)
+	}
+}
+
+// ManualPricingFeature identifies a change that needs subscription-owned charges.
+type ManualPricingFeature string
+
+const (
+	ManualLineChanges ManualPricingFeature = "line item changes, overrides and seat quantities"
+	ManualLineCoupons ManualPricingFeature = "line item coupons"
+	ManualCommitments ManualPricingFeature = "commitments"
+	ManualTrials      ManualPricingFeature = "trials"
+	ManualPhases      ManualPricingFeature = "subscription phases"
+	ManualAddons      ManualPricingFeature = "add-ons"
+	ManualHierarchy   ManualPricingFeature = "inheritance and grouped invoicing"
+	ManualPlanChanges ManualPricingFeature = "plan changes"
+	ManualPause       ManualPricingFeature = "pausing a subscription"
+	ManualProration   ManualPricingFeature = "changing proration"
+	ManualThresholds  ManualPricingFeature = "automatic invoice thresholds"
+)
+
+// Validate limits the pricing error hint to known operations.
+func (f ManualPricingFeature) Validate() error {
+	switch f {
+	case ManualLineChanges, ManualLineCoupons, ManualCommitments, ManualTrials, ManualPhases,
+		ManualAddons, ManualHierarchy, ManualPlanChanges, ManualPause, ManualProration, ManualThresholds:
+		return nil
+	default:
+		return ierr.NewError("unknown manual pricing feature").Mark(ierr.ErrValidation)
+	}
+}
+
+// RequireManual is the pricing policy shared by creation, preview, execution and replay.
+func (m SubscriptionPricingMode) RequireManual(feature ManualPricingFeature) error {
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	if err := feature.Validate(); err != nil {
+		return err
+	}
+	if m.Default() == SubscriptionPricingManual {
+		return nil
+	}
+	return ierr.NewError("subscription follows plan prices").
+		WithHintf("Use manual pricing for %s.", feature).
+		WithReportableDetails(map[string]any{"feature": feature}).
+		Mark(ierr.ErrValidation)
 }

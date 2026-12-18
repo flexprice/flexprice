@@ -44,15 +44,14 @@ func NewSubscriptionRepository(client postgres.IClient, logger *logger.Logger, r
 }
 
 func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subscription) error {
-	client := r.client.Writer(ctx)
-
-	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "subscription", "create", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"customer_id":     sub.CustomerID,
 		"plan_id":         sub.PlanID,
 	})
 	defer FinishSpan(span)
+
+	client := r.client.Writer(ctx)
 
 	// Set environment ID from context if not already set
 	if sub.EnvironmentID == "" {
@@ -61,6 +60,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 
 	paymentTerms, err := storedPaymentTerms(sub)
 	if err != nil {
+		SetSpanError(span, err)
 		return err
 	}
 
@@ -75,6 +75,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetCurrency(sub.Currency).
 		SetBillingAnchor(sub.BillingAnchor).
 		SetStartDate(sub.StartDate).
+		SetNillablePricingActivatedAt(sub.PricingActivatedAt).
 		SetNillableEndDate(sub.EndDate).
 		SetCurrentPeriodStart(sub.CurrentPeriodStart).
 		SetCurrentPeriodEnd(sub.CurrentPeriodEnd).
@@ -98,6 +99,7 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetEnvironmentID(sub.EnvironmentID).
 		SetTimezone(sub.Timezone).
 		SetProrationBehavior(sub.ProrationBehavior).
+		SetPricingMode(sub.PricingMode.Default()).
 		SetLineItemGrouping(sub.LineItemGrouping.Default()).
 		SetVersion(1).
 		SetMetadata(sub.Metadata).
@@ -109,6 +111,9 @@ func (r *subscriptionRepository) Create(ctx context.Context, sub *domainSub.Subs
 		SetNillableParentSubscriptionID(sub.ParentSubscriptionID).
 		SetNillablePaymentTerms(paymentTerms).
 		SetSyncedPriceSequence(sub.SyncedPriceSequence)
+	if sub.PricingMode == types.SubscriptionPricingLatest && !sub.CreatedAt.IsZero() {
+		create.SetCreatedAt(sub.CreatedAt)
+	}
 	// SetSettings(nil) would store JSON null, so leave the column NULL when there are no overrides.
 	if sub.Settings != nil {
 		create.SetSettings(sub.Settings)
@@ -134,6 +139,7 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 	defer FinishSpan(span)
 
 	if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
+		SetSpanSuccess(span)
 		return cachedSub, nil
 	}
 
@@ -271,6 +277,7 @@ func (r *subscriptionRepository) Update(ctx context.Context, sub *domainSub.Subs
 	query.
 		SetLookupKey(sub.LookupKey).
 		SetStartDate(sub.StartDate).
+		SetNillablePricingActivatedAt(sub.PricingActivatedAt).
 		SetBillingAnchor(sub.BillingAnchor).
 		SetSubscriptionStatus(sub.SubscriptionStatus).
 		SetSubscriptionType(sub.SubscriptionType).
@@ -473,6 +480,11 @@ func (r *subscriptionRepository) Delete(ctx context.Context, id string) error {
 
 // List retrieves a list of subscriptions based on the provided filter
 func (r *subscriptionRepository) List(ctx context.Context, filter *types.SubscriptionFilter) ([]*domainSub.Subscription, error) {
+	span := StartRepositorySpan(ctx, "subscription", "list", map[string]interface{}{
+		"filter": filter,
+	})
+	defer FinishSpan(span)
+
 	r.logger.Debug(ctx, "listing subscriptions", "filter", filter)
 
 	if filter == nil {
@@ -481,12 +493,6 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 		}
 	}
 
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription", "list", map[string]interface{}{
-		"filter": filter,
-	})
-	defer FinishSpan(span)
-
 	if err := filter.Validate(); err != nil {
 		SetSpanError(span, err)
 		return nil, fmt.Errorf("invalid filter: %w", err)
@@ -494,12 +500,6 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 
 	client := r.client.Reader(ctx)
 	query := client.Subscription.Query()
-
-	if filter.WithLineItems {
-		query = query.WithLineItems(func(q *ent.SubscriptionLineItemQuery) {
-			q.Where(subscriptionlineitem.Status(string(types.StatusPublished)))
-		})
-	}
 
 	if filter.WithCouponAssociations {
 		query = query.WithCouponAssociations(func(q *ent.CouponAssociationQuery) {
@@ -529,14 +529,58 @@ func (r *subscriptionRepository) List(ctx context.Context, filter *types.Subscri
 		return nil, fmt.Errorf("listing subscriptions: %w", err)
 	}
 
-	// Convert to domain model
-	result := make([]*domainSub.Subscription, len(subs))
-	for i, sub := range subs {
-		result[i] = domainSub.GetSubscriptionFromEnt(sub)
+	result := domainSub.FromEntList(subs)
+	if filter.WithLineItems {
+		if err := r.loadSubscriptionLines(ctx, result); err != nil {
+			SetSpanError(span, err)
+			return nil, err
+		}
 	}
 
 	SetSpanSuccess(span)
 	return result, nil
+}
+
+// Resolve each subscription from one source, even on a mixed customer page.
+func (r *subscriptionRepository) loadSubscriptionLines(ctx context.Context, subs []*domainSub.Subscription) error {
+	span := StartRepositorySpan(ctx, "subscription", "load_subscription_lines", map[string]any{
+		"tenant_id": types.GetTenantID(ctx), "environment_id": types.GetEnvironmentID(ctx), "subscription_count": len(subs),
+	})
+	defer FinishSpan(span)
+
+	manual := make(map[string]*domainSub.Subscription)
+	for _, sub := range subs {
+		if sub.PricingMode.Default() == types.SubscriptionPricingManual {
+			sub.LineItems = []*domainSub.SubscriptionLineItem{}
+			manual[sub.ID] = sub
+		}
+	}
+
+	client := r.client.Reader(ctx)
+	if len(manual) > 0 {
+		stored, err := client.SubscriptionLineItem.Query().Where(
+			subscriptionlineitem.TenantID(types.GetTenantID(ctx)),
+			subscriptionlineitem.EnvironmentID(types.GetEnvironmentID(ctx)),
+			subscriptionlineitem.Status(string(types.StatusPublished)),
+			subscriptionlineitem.SubscriptionIDIn(lo.Keys(manual)...),
+		).All(ctx)
+		if err != nil {
+			SetSpanError(span, err)
+			return ierr.WithError(err).WithHint("Failed to load subscription charges").Mark(ierr.ErrDatabase)
+		}
+		for _, row := range stored {
+			owner := manual[row.SubscriptionID]
+			owner.LineItems = append(owner.LineItems, domainSub.SubscriptionLineItemFromEnt(row))
+		}
+	}
+	if len(manual) < len(subs) {
+		if err := loadPlanLines(ctx, client, subs, nil); err != nil {
+			SetSpanError(span, err)
+			return err
+		}
+	}
+	SetSpanSuccess(span)
+	return nil
 }
 
 // ListActiveSubscriptionsDueForRenewal retrieves all active subscriptions that are due for renewal in 24 hours
@@ -789,7 +833,9 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 		query = query.Where(subscription.InvoicingCustomerIDIn(f.InvoicingCustomerIDs...))
 	}
 
-	// Apply plan filter
+	if f.PricingMode != "" {
+		query = query.Where(subscription.PricingModeEQ(f.PricingMode))
+	}
 	if f.PlanID != "" {
 		query = query.Where(subscription.PlanID(f.PlanID))
 	}
@@ -899,12 +945,17 @@ func (o *SubscriptionQueryOptions) applyEntityQueryOptions(_ context.Context, f 
 
 // Add new methods for line items
 func (r *subscriptionRepository) CreateWithLineItems(ctx context.Context, sub *domainSub.Subscription, items []*domainSub.SubscriptionLineItem) error {
-	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "subscription", "create_with_line_items", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"item_count":      len(items),
 	})
 	defer FinishSpan(span)
+	if len(items) > 0 {
+		if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
+			SetSpanError(span, err)
+			return err
+		}
+	}
 
 	err := r.client.WithTx(ctx, func(ctx context.Context) error {
 		// Create subscription first
@@ -1032,9 +1083,7 @@ func (r *subscriptionRepository) GetWithLineItems(ctx context.Context, id string
 	lineItems, err := lineItemRepo.ListBySubscription(ctx, s)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, nil, ierr.WithError(err).
-			WithHint("Failed to get subscription line items").
-			Mark(ierr.ErrDatabase)
+		return nil, nil, err
 	}
 
 	s.LineItems = lineItems
@@ -1255,8 +1304,8 @@ func (r *subscriptionRepository) GetWithPauses(ctx context.Context, id string) (
 }
 
 func (r *subscriptionRepository) SetCache(ctx context.Context, sub *domainSub.Subscription) {
-	// Uncommitted rows must not become visible through the shared cache.
-	if r.client.TxFromContext(ctx) != nil {
+	// The public JSON cached here omits a draft's precise activation instant.
+	if r.client.TxFromContext(ctx) != nil || sub.PricingActivatedAt != nil {
 		return
 	}
 	span, ctx := cache.StartRedisCacheSpan(ctx, "subscription", "set", map[string]interface{}{

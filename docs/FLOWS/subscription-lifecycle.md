@@ -8,7 +8,7 @@
 
 ## Execution path
 
-1. **Provisioning** persists subscription aggregates + line items + phase records (PostgreSQL Ent).
+1. **Provisioning** stores the subscription and its pricing mode. Manual subscriptions also store their line items and any phases.
 2. **Entitlement derivation** aligns feature access snapshots against plan + addon overlays (`EntitlementService` synergy).
 3. **Trial / paused / resumed** nuances encoded in specialized types (`types/pause_mode.go`, subscription schema mixins).
 4. **Renewal ticks** orchestrated primarily through Temporal workflows & schedules — HTTP cron endpoints exist but are secondary helpers.
@@ -16,6 +16,18 @@
 6. **Cancellation & dunning semantics** interplay with alerting (`alert_logs`) and wallets where credits applied.
 
 Dominant hotspot: **`internal/ee/service/subscription.go`** (multi-thousand-line orchestrator—see hotspots doc).
+
+## Pricing mode
+
+Omitting `pricing_mode` on creation selects `manual`. This is also the database default for existing subscriptions. Use this mode for purchased seat counts, negotiated prices, line coupons, selected price lists, add-ons, commitments, phases and trials. Existing plan price sync applies to manual subscriptions only.
+
+Set `pricing_mode` to `latest` for a subscription that follows its plan. Creation takes a shared lock on the scoped plan, verifies the eligible charges and writes no subscription line items. Single and bulk price publication take exclusive locks in plan ID order. Once a plan has a latest subscriber, new prices without an effective date start at publication, and backdating is rejected. The billing rules are in [Billing](billing.md#plan-price-resolution).
+
+The mode is immutable. Line changes and unsupported lifecycle operations return validation errors. Draft activation resolves and validates the opening schedule under the shared plan lock inside the activation transaction. Latest cannot prepay a future opening, because a replacement before service starts could invalidate the billed reference. Keep a draft until service starts or use manual pricing for early invoicing. Use manual pricing for auto-invoice thresholds and both sides of grouped invoicing. A later plan edit can add fixed fees to a usage-only schedule. Cancellation clips service at the subscription end and keeps historical references readable.
+
+Feature entitlements work in both modes. A subscription-wide monetary grant requires compatible usage lines, including scheduled ones. Grant creation checks the whole subscription under the shared plan lock for Latest. Single and bulk publication check the incoming rate against affected grant holders under the exclusive lock. A rate outside the subscriber’s currency or cadence does not participate. Commitment creation and preview require Manual. Loading billing context remains available in both modes.
+
+Deploy the schema and compatible API, consumer and worker versions before allowing latest signups. Stop new enrollments to pause rollout. Keep compatible readers running while any latest subscriptions exist. The down migration refuses to drop the mode while those rows remain.
 
 ## Modules touched
 

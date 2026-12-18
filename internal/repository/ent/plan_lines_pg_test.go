@@ -1,0 +1,362 @@
+//go:build pgintegration
+
+package ent
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/config"
+	"github.com/flexprice/flexprice/internal/domain/planpricesync"
+	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/postgres"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/stretchr/testify/require"
+)
+
+type planPricingFixture struct {
+	client                                          postgres.IClient
+	log                                             *logger.Logger
+	sr                                              subscription.Repository
+	lr                                              subscription.LineItemRepository
+	tenant, env, planID, manual, latest, old, newID string
+	start, end                                      time.Time
+}
+
+func (p *planPricingFixture) exec(t *testing.T, ctx context.Context, query string, args ...any) {
+	t.Helper()
+	_, err := p.client.Writer(ctx).ExecContext(ctx, query, args...)
+	require.NoError(t, err)
+}
+
+func newPlanPricingFixture(t *testing.T) (*planPricingFixture, context.Context) {
+	t.Helper()
+	cfg, err := config.NewConfig()
+	require.NoError(t, err)
+	log, err := logger.NewLogger(cfg)
+	require.NoError(t, err)
+	clients, err := postgres.NewEntClients(cfg, log)
+	require.NoError(t, err)
+	client := postgres.NewClient(clients, log, nil)
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	tenant, env := types.DefaultTenantID, "env_"+types.GenerateUUID()
+	ctx := types.SetUserID(types.SetEnvironmentID(types.SetTenantID(t.Context(), tenant), env), "user_test")
+	fixture := &planPricingFixture{client: client, log: log, tenant: tenant, env: env}
+	t.Cleanup(func() {
+		for _, table := range []string{"entitlements", "subscription_line_items", "subscriptions", "prices", "plans"} {
+			fixture.exec(t, context.WithoutCancel(ctx), "DELETE FROM "+table+" WHERE tenant_id=$1 AND environment_id=$2", tenant, env)
+		}
+	})
+	planID := "plan_" + types.GenerateUUID()
+	start := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	mid, end := start.AddDate(0, 0, 15), start.AddDate(0, 1, 0)
+	fixture.exec(t, ctx, "INSERT INTO plans (id, tenant_id, environment_id, status, created_at, updated_at, name) VALUES ($1,$2,$3,'published',now(),now(),'Growth')", planID, tenant, env)
+	old, newID := types.GenerateUUIDWithPrefix("price"), types.GenerateUUIDWithPrefix("price")
+	for _, rate := range []struct {
+		id     string
+		amount int
+		start  time.Time
+		end    *time.Time
+		parent *string
+	}{{old, 100, start, &mid, nil}, {newID, 160, mid, nil, &old}} {
+		fixture.exec(t, ctx, `INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,end_date,invoice_cadence,parent_price_id)
+ VALUES ($1,$2,$3,'published',now(),now(),$4,'usd','FIXED','MONTHLY',1,'FLAT_FEE','PLAN',$5,$6,$7,'ADVANCE',$8)`, rate.id, tenant, env, rate.amount, planID, rate.start, rate.end, rate.parent)
+	}
+	manual, latest := types.GenerateUUIDWithPrefix("subs"), types.GenerateUUIDWithPrefix("subs")
+	for id, mode := range map[string]types.SubscriptionPricingMode{manual: types.SubscriptionPricingManual, latest: types.SubscriptionPricingLatest} {
+		fixture.exec(t, ctx, `INSERT INTO subscriptions (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,plan_id,currency,billing_anchor,start_date,current_period_start,current_period_end,billing_cadence,billing_period,billing_period_count,subscription_status,subscription_type,pricing_mode)
+ VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,'usd',$5,$5,$5,$6,'RECURRING','MONTHLY',1,'active','standalone',$7)`, id, tenant, env, planID, start, end, mode)
+	}
+	fixture.exec(t, ctx, `INSERT INTO subscription_line_items (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,price_id,quantity,currency,billing_period,subscription_id) VALUES ($1,$2,$3,'published',now(),now(),'cust_x',$4,3,'usd','MONTHLY',$5)`, types.GenerateUUIDWithPrefix("subsli"), tenant, env, old, manual)
+	fixture.sr = NewSubscriptionRepository(client, log, nil)
+	fixture.lr = NewSubscriptionLineItemRepository(client, log)
+	fixture.planID, fixture.manual, fixture.latest = planID, manual, latest
+	fixture.old, fixture.newID = old, newID
+	fixture.start, fixture.end = start, end
+	return fixture, ctx
+}
+
+func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*planPricingFixture, *testing.T, context.Context)
+	}{
+		{"projection and isolation", (*planPricingFixture).projection},
+		{"mixed pagination", (*planPricingFixture).pagination},
+		{"price filter and single subscription pages", (*planPricingFixture).filters},
+		{"bounded search", (*planPricingFixture).limits},
+		{"grant checks see plan entitlements committed after a cache fill", (*planPricingFixture).grantCheck},
+		{"manual sync only", (*planPricingFixture).sync},
+		{"signup fee leaves active charges but stays in history", (*planPricingFixture).signupFee},
+		{"price end becomes visible outside the transaction only after commit", (*planPricingFixture).cache},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture, ctx := newPlanPricingFixture(t)
+			tc.run(fixture, t, ctx)
+		})
+	}
+}
+
+func (p *planPricingFixture) projection(t *testing.T, ctx context.Context) {
+	_, lines, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, lines, 2)
+	require.Equal(t, p.latest, subscription.PlanLineOwner(lines[0].ID))
+	require.Equal(t, p.old, lines[0].PriceID)
+	require.True(t, lines[0].EndDate.Equal(p.end))
+	require.True(t, lines[1].StartDate.Equal(p.end))
+	item, err := p.lr.Get(ctx, lines[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, p.old, item.PriceID)
+	_, err = p.lr.Get(types.SetEnvironmentID(ctx, "another"), item.ID)
+	require.Error(t, err)
+	_, err = p.lr.Get(types.SetTenantID(ctx, "another"), item.ID)
+	require.Error(t, err)
+	sf := types.NewNoLimitSubscriptionFilter()
+	sf.PlanID = p.planID
+	sf.WithLineItems = true
+	subs, err := p.sr.List(ctx, sf)
+	require.NoError(t, err)
+	require.Len(t, subs, 2)
+	for _, owner := range subs {
+		require.Len(t, owner.LineItems, map[string]int{p.manual: 1, p.latest: 2}[owner.ID])
+	}
+}
+
+func (p *planPricingFixture) pagination(t *testing.T, ctx context.Context) {
+	f := types.NewNoLimitSubscriptionLineItemFilter()
+	f.SubscriptionIDs = []string{p.manual, p.latest}
+	all, err := p.lr.List(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, all, 3)
+	count, err := p.lr.Count(ctx, f)
+	require.NoError(t, err)
+	require.Equal(t, 3, count)
+	f.Filters = []*types.FilterCondition{{
+		Field: new("price_id"), Operator: new(types.EQUAL), DataType: new(types.DataTypeString),
+		Value: &types.Value{String: &p.old},
+	}}
+	f.QueryFilter.Sort = new("quantity")
+	f.QueryFilter.Order = new("asc")
+	f.Limit, f.Offset = new(1), new(0)
+	page, total, err := p.lr.ListWithCount(ctx, f)
+	require.NoError(t, err)
+	require.Equal(t, 2, total)
+	require.Len(t, page, 1)
+	require.Equal(t, p.latest, page[0].SubscriptionID)
+	f.Offset = new(1)
+	page, err = p.lr.List(ctx, f)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.Equal(t, p.manual, page[0].SubscriptionID)
+	count, err = p.lr.Count(ctx, f)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+}
+
+func (p *planPricingFixture) filters(t *testing.T, ctx context.Context) {
+	search := types.NewSubscriptionLineItemFilter()
+	search.PriceIDs = []string{p.old}
+	page, total, err := p.lr.ListWithCount(ctx, search)
+	require.NoError(t, err)
+	require.Equal(t, 2, total)
+	require.Len(t, page, total)
+	search.PriceIDs = []string{"missing"}
+	page, total, err = p.lr.ListWithCount(ctx, search)
+	require.NoError(t, err)
+	require.Zero(t, total)
+	require.Empty(t, page)
+
+	search.PriceIDs = nil
+	search.SubscriptionIDs = []string{p.latest}
+	search.Offset, search.Limit = new(1), new(1)
+	page, total, err = p.lr.ListWithCount(ctx, search)
+	require.NoError(t, err)
+	require.Equal(t, 2, total)
+	require.Len(t, page, 1)
+	require.NotNil(t, page[0].Price)
+}
+
+func (p *planPricingFixture) limits(t *testing.T, ctx context.Context) {
+	prefix := types.GenerateUUIDWithPrefix("subs")
+	p.exec(t, ctx, `INSERT INTO subscriptions (id,tenant_id,environment_id,status,created_at,updated_at,customer_id,plan_id,currency,billing_anchor,start_date,current_period_start,current_period_end,billing_cadence,billing_period,subscription_status,subscription_type,pricing_mode)
+ SELECT $1 || lpad(n::text,3,'0'),$2,$3,'published',now(),now(),'cust_bulk',$4,'usd',$5,$5,$5,$6,'RECURRING','MONTHLY','active','standalone','latest'
+ FROM generate_series(1,500) AS n`, prefix[:len(prefix)-3], p.tenant, p.env, p.planID, p.start, p.end)
+
+	search := types.NewSubscriptionLineItemFilter()
+	search.Limit = new(1)
+	search.BillingPeriods = []string{string(types.BILLING_PERIOD_QUARTER)}
+	empty, err := p.lr.List(ctx, search)
+	require.NoError(t, err)
+	require.Empty(t, empty)
+	search.BillingPeriods = []string{string(types.BILLING_PERIOD_ONETIME)}
+	_, err = p.lr.List(ctx, search)
+	require.True(t, ierr.IsValidation(err), "expected validation error, got %v", err)
+	_, err = p.lr.Count(ctx, search)
+	require.True(t, ierr.IsValidation(err), "expected validation error, got %v", err)
+	search.BillingPeriods = nil
+	search.CustomerIDs = []string{"cust_bulk"}
+	total, err := p.lr.Count(ctx, search)
+	require.NoError(t, err)
+	require.Equal(t, 1000, total)
+
+	batch := types.NewNoLimitSubscriptionLineItemFilter()
+	batch.PriceIDs = []string{p.old}
+	batch.CustomerIDs = []string{"cust_bulk"}
+	bulk, err := p.lr.List(ctx, batch)
+	require.NoError(t, err)
+	require.Len(t, bulk, 500)
+	batch.CustomerIDs = nil
+	batch.SubscriptionIDs = []string{p.latest}
+	single, err := p.lr.List(ctx, batch)
+	require.NoError(t, err)
+	require.Len(t, single, 1)
+
+	bySubscription := types.NewSubscriptionLineItemFilter()
+	byLine := types.NewSubscriptionLineItemFilter()
+	for _, item := range bulk {
+		bySubscription.SubscriptionIDs = append(bySubscription.SubscriptionIDs, item.SubscriptionID)
+		byLine.SubscriptionLineItemIDs = append(byLine.SubscriptionLineItemIDs, item.ID)
+	}
+	bySubscription.SubscriptionIDs = append(bySubscription.SubscriptionIDs, p.manual)
+	_, total, err = p.lr.ListWithCount(ctx, bySubscription)
+	require.NoError(t, err)
+	require.Equal(t, 1001, total)
+
+	bySubscription.SubscriptionIDs = append(bySubscription.SubscriptionIDs, p.latest)
+	byLine.SubscriptionLineItemIDs = append(byLine.SubscriptionLineItemIDs, single[0].ID)
+	for name, filter := range map[string]*types.SubscriptionLineItemFilter{
+		"subscription IDs": bySubscription,
+		"line item IDs":    byLine,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := p.lr.ListWithCount(ctx, filter)
+			require.True(t, ierr.IsValidation(err), "expected validation error, got %v", err)
+		})
+	}
+}
+
+func (p *planPricingFixture) grantCheck(t *testing.T, ctx context.Context) {
+	entitlements := NewEntitlementRepository(p.client, p.log, nil, newFakeRedisCache())
+	list, err := entitlements.ListByEntity(ctx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, p.planID)
+	require.NoError(t, err)
+	require.Empty(t, list)
+
+	// Another reader can cache the old set while a feature grant is being committed.
+	id := types.GenerateUUIDWithPrefix("ent")
+	p.exec(t, ctx, `INSERT INTO entitlements (id,tenant_id,environment_id,created_at,updated_at,entity_type,entity_id,feature_type,is_enabled,usage_limit)
+ VALUES ($1,$2,$3,now(),now(),$4,$5,$6,true,10)`, id, p.tenant, p.env, types.ENTITLEMENT_ENTITY_TYPE_PLAN, p.planID, types.FeatureTypeMetered)
+	err = p.client.WithTx(ctx, func(txCtx context.Context) error {
+		current, err := entitlements.ListByEntity(txCtx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, p.planID)
+		if err != nil {
+			return err
+		}
+		require.Len(t, current, 1)
+		require.Equal(t, id, current[0].ID)
+		return nil
+	})
+	require.NoError(t, err)
+}
+
+func (p *planPricingFixture) sync(t *testing.T, ctx context.Context) {
+	sync := NewPlanPriceSyncRepository(p.client, p.log)
+	params := planpricesync.ListPlanLineItemsToCreateParams{PlanID: p.planID}
+	last, err := sync.GetLastSubscriptionIDInBatch(ctx, params)
+	require.NoError(t, err)
+	require.Equal(t, &p.manual, last)
+	p.exec(t, ctx, `INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,invoice_cadence)
+ VALUES ($1,$2,$3,'published',now(),now(),1,'usd','USAGE','MONTHLY',1,'FLAT_FEE','PLAN',$4,$5,'ARREAR')`, types.GenerateUUIDWithPrefix("price"), p.tenant, p.env, p.planID, p.start)
+	missing, err := sync.ListPlanLineItemsToCreate(ctx, params)
+	require.NoError(t, err)
+	require.Len(t, missing, 1)
+	require.Equal(t, p.manual, missing[0].SubscriptionID)
+	ended, err := sync.ListPlanLineItemsToTerminate(ctx, planpricesync.ListPlanLineItemsToTerminateParams{PlanID: p.planID})
+	require.NoError(t, err)
+	require.Empty(t, ended)
+	terminated, err := sync.TerminateExpiredPlanPricesLineItems(ctx, planpricesync.TerminateExpiredPlanPricesLineItemsParams{PlanID: p.planID})
+	require.NoError(t, err)
+	require.Zero(t, terminated)
+
+	n, err := sync.CountUnsyncedSubscriptions(ctx, p.planID, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	_, stale, err := sync.ListPlanLineItemsToCreateV2(ctx, planpricesync.ListPlanLineItemsToCreateV2Params{PlanID: p.planID, TargetSeq: 10})
+	require.NoError(t, err)
+	require.Equal(t, []string{p.manual}, stale)
+	updated, err := sync.StampSubsAsSynced(ctx, planpricesync.StampSubsAsSyncedParams{SubIDs: []string{p.manual, p.latest}, TargetSeq: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, updated)
+}
+
+func (p *planPricingFixture) signupFee(t *testing.T, ctx context.Context) {
+	p.exec(t, ctx, "UPDATE subscriptions SET created_at=$1 WHERE id=$2 AND tenant_id=$3 AND environment_id=$4", p.start.Add(-time.Minute), p.latest, p.tenant, p.env)
+	repo := NewSubscriptionRepository(p.client, p.log, newFakeRedisCache())
+	draft, err := repo.Get(ctx, p.latest)
+	require.NoError(t, err)
+	activatedAt := p.start.Add(500 * time.Millisecond)
+	activated := subscription.NewSubscriptionBuilder(draft).WithPricingActivatedAt(activatedAt).Build()
+	require.NoError(t, repo.Update(ctx, activated))
+	for range 2 {
+		current, err := repo.Get(ctx, p.latest)
+		require.NoError(t, err)
+		require.NotNil(t, current.PricingActivatedAt)
+		require.True(t, current.PricingActivatedAt.Equal(activatedAt))
+	}
+
+	fee := types.GenerateUUIDWithPrefix("price")
+	p.exec(t, ctx, `INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,invoice_cadence)
+ VALUES ($1,$2,$3,'published',now(),now(),25,'usd','FIXED','ONETIME',1,'FLAT_FEE','PLAN',$4,$5,'ADVANCE')`, fee, p.tenant, p.env, p.planID, p.start.Add(100*time.Millisecond))
+	_, opening, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	var reference string
+	for _, line := range opening {
+		if line.PriceID == fee {
+			reference = line.ID
+		}
+	}
+	require.NotEmpty(t, reference)
+	p.exec(t, ctx, "UPDATE subscriptions SET current_period_start=$1 WHERE id=$2 AND tenant_id=$3 AND environment_id=$4", p.end, p.latest, p.tenant, p.env)
+	_, renewed, err := p.sr.GetWithLineItems(ctx, p.latest)
+	require.NoError(t, err)
+	require.Len(t, renewed, 1)
+	require.Equal(t, p.newID, renewed[0].PriceID)
+	historical, err := p.lr.Get(ctx, reference)
+	require.NoError(t, err)
+	require.Equal(t, fee, historical.PriceID)
+}
+
+func (p *planPricingFixture) cache(t *testing.T, ctx context.Context) {
+	prices := NewPriceRepository(p.client, p.log, newFakeRedisCache())
+	current, err := prices.Get(ctx, p.newID)
+	require.NoError(t, err)
+	require.Nil(t, current.EndDate)
+
+	err = p.client.WithTx(ctx, func(txCtx context.Context) error {
+		ended := *current
+		ended.EndDate = &p.end
+		if err := prices.Update(txCtx, &ended, true); err != nil {
+			return err
+		}
+		inside, err := prices.Get(txCtx, p.newID)
+		require.NoError(t, err)
+		require.NotNil(t, inside.EndDate)
+		require.True(t, inside.EndDate.Equal(p.end))
+		batch, err := prices.ListByIDs(txCtx, []string{p.newID})
+		require.NoError(t, err)
+		require.Len(t, batch, 1)
+		require.NotNil(t, batch[0].EndDate)
+		require.True(t, batch[0].EndDate.Equal(p.end))
+		outside, err := prices.Get(ctx, p.newID)
+		require.NoError(t, err)
+		require.Nil(t, outside.EndDate)
+		return nil
+	})
+	require.NoError(t, err)
+	committed, err := prices.Get(ctx, p.newID)
+	require.NoError(t, err)
+	require.NotNil(t, committed.EndDate)
+	require.True(t, committed.EndDate.Equal(p.end))
+}

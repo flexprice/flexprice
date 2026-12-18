@@ -1,9 +1,11 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/flexprice/flexprice/internal/clock"
 
@@ -410,7 +412,12 @@ func (s *entitlementService) CreateBulkEntitlement(ctx context.Context, req dto.
 			entitlements[i] = ent
 		}
 
-		for _, e := range entitlements {
+		// Match the plan-then-subscription lock order without reordering the response.
+		changes := slices.Clone(entitlements)
+		slices.SortFunc(changes, func(a, b *entitlement.Entitlement) int {
+			return cmp.Or(cmp.Compare(a.EntityType, b.EntityType), cmp.Compare(a.EntityID, b.EntityID))
+		})
+		for _, e := range changes {
 			if err := s.validateFeatureGrantAgainstSubscriptionScopedEntitlements(txCtx, e); err != nil {
 				return err
 			}
@@ -1183,6 +1190,9 @@ func (s *entitlementService) validateFeatureGrantAgainstSubscriptionScopedEntitl
 	var subIDs []string
 	switch e.EntityType {
 	case types.ENTITLEMENT_ENTITY_TYPE_SUBSCRIPTION:
+		if err := s.DB.LockWithWait(ctx, subscriptionGrantLock(ctx, e.EntityID)); err != nil {
+			return err
+		}
 		granted, err := grants.hasSubscriptionScopedEntitlement(ctx, e.EntityID)
 		if err != nil {
 			return err
@@ -1191,6 +1201,11 @@ func (s *entitlementService) validateFeatureGrantAgainstSubscriptionScopedEntitl
 			subIDs = []string{e.EntityID}
 		}
 	case types.ENTITLEMENT_ENTITY_TYPE_PLAN, types.ENTITLEMENT_ENTITY_TYPE_ADDON:
+		if e.EntityType == types.ENTITLEMENT_ENTITY_TYPE_PLAN {
+			if err := s.DB.LockWithWait(ctx, planPricingLock(ctx, e.EntityID)); err != nil {
+				return err
+			}
+		}
 		subs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, e.EntityType, e.EntityID)
 		if err != nil {
 			return err

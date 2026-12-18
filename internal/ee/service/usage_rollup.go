@@ -52,6 +52,7 @@ const (
 type usageRollupIneligibleReason string
 
 const (
+	usageRollupIneligibleLatest        usageRollupIneligibleReason = "latest_pricing"
 	usageRollupIneligibleNotStandalone usageRollupIneligibleReason = "not_standalone"
 	usageRollupIneligibleCommitment    usageRollupIneligibleReason = "commitment"
 	usageRollupIneligibleGrant         usageRollupIneligibleReason = "grant"
@@ -187,6 +188,7 @@ func (s *usageRollupService) eligibilityCustomers(
 		subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
 			QueryFilter:        page,
 			PlanID:             entityID,
+			PricingMode:        types.SubscriptionPricingManual,
 			SubscriptionStatus: []types.SubscriptionStatus{types.SubscriptionStatusActive, types.SubscriptionStatusTrialing},
 			IDAfter:            after,
 		})
@@ -249,6 +251,9 @@ func (s *usageRollupService) ineligibleReason(ctx context.Context, customerID st
 // subscriptionIneligibleReason checks one subscription: its shape and commitments, then its usage line items, then
 // the entitlements on its plan, addons and itself.
 func (s *usageRollupService) subscriptionIneligibleReason(ctx context.Context, sub *subscription.Subscription) (usageRollupIneligibleReason, error) {
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return usageRollupIneligibleLatest, nil
+	}
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone || lo.FromPtr(sub.ParentSubscriptionID) != "" {
 		return usageRollupIneligibleNotStandalone, nil
 	}
@@ -418,6 +423,9 @@ func (s *usageRollupService) periodGrantFeatureIDs(ctx context.Context, sub *sub
 }
 
 func (s *usageRollupService) IsUsageRollupEligible(ctx context.Context, sub *subscription.Subscription, source types.UsageSource) bool {
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return false
+	}
 	if source != types.UsageSourceWallet || !readsUsageRollup(ctx, s.Config) {
 		return false
 	}

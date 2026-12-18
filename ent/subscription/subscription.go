@@ -92,6 +92,10 @@ const (
 	FieldTimezone = "timezone"
 	// FieldProrationBehavior holds the string denoting the proration_behavior field in the database.
 	FieldProrationBehavior = "proration_behavior"
+	// FieldPricingActivatedAt holds the string denoting the pricing_activated_at field in the database.
+	FieldPricingActivatedAt = "pricing_activated_at"
+	// FieldPricingMode holds the string denoting the pricing_mode field in the database.
+	FieldPricingMode = "pricing_mode"
 	// FieldLineItemGrouping holds the string denoting the line_item_grouping field in the database.
 	FieldLineItemGrouping = "line_item_grouping"
 	// FieldEnableTrueUp holds the string denoting the enable_true_up field in the database.
@@ -229,6 +233,8 @@ var Columns = []string{
 	FieldGatewayPaymentMethodID,
 	FieldTimezone,
 	FieldProrationBehavior,
+	FieldPricingActivatedAt,
+	FieldPricingMode,
 	FieldLineItemGrouping,
 	FieldEnableTrueUp,
 	FieldInvoicingCustomerID,
@@ -308,6 +314,8 @@ var (
 	DefaultProrationBehavior types.ProrationBehavior
 	// ProrationBehaviorValidator is a validator for the "proration_behavior" field. It is called by the builders before save.
 	ProrationBehaviorValidator func(string) error
+	// DefaultPricingMode holds the default value on creation for the "pricing_mode" field.
+	DefaultPricingMode types.SubscriptionPricingMode
 	// DefaultLineItemGrouping holds the default value on creation for the "line_item_grouping" field.
 	DefaultLineItemGrouping types.LineItemGrouping
 	// DefaultEnableTrueUp holds the default value on creation for the "enable_true_up" field.
@@ -509,6 +517,16 @@ func ByTimezone(opts ...sql.OrderTermOption) OrderOption {
 // ByProrationBehavior orders the results by the proration_behavior field.
 func ByProrationBehavior(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProrationBehavior, opts...).ToFunc()
+}
+
+// ByPricingActivatedAt orders the results by the pricing_activated_at field.
+func ByPricingActivatedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPricingActivatedAt, opts...).ToFunc()
+}
+
+// ByPricingMode orders the results by the pricing_mode field.
+func ByPricingMode(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPricingMode, opts...).ToFunc()
 }
 
 // ByLineItemGrouping orders the results by the line_item_grouping field.

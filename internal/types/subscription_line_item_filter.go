@@ -1,6 +1,11 @@
 package types
 
-import "time"
+import (
+	"slices"
+	"time"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+)
 
 // SubscriptionLineItemFilter defines filters for querying subscription line items
 type SubscriptionLineItemFilter struct {
@@ -113,4 +118,44 @@ func (f *SubscriptionLineItemFilter) IsUnlimited() bool {
 		return false
 	}
 	return f.QueryFilter.IsUnlimited()
+}
+
+// IncludesPlanLines reports whether the search can match a projected plan charge.
+func (f *SubscriptionLineItemFilter) IncludesPlanLines() bool {
+	status := f.GetStatus()
+	return len(f.AddonAssociationIDs) == 0 &&
+		(f.EntityType == nil || *f.EntityType == SubscriptionLineItemEntityTypePlan) &&
+		(status == "" || status == string(StatusPublished))
+}
+
+// FiltersPlanOwnersByPrice narrows unscoped searches to plans that carry a matching rate.
+func (f *SubscriptionLineItemFilter) FiltersPlanOwnersByPrice() bool {
+	return len(f.SubscriptionIDs) == 0 && len(f.SubscriptionLineItemIDs) == 0 &&
+		(len(f.PriceIDs) > 0 || len(f.MeterIDs) > 0)
+}
+
+// PlanLineOwnerLimit bounds the subscriptions whose price schedules one search can load.
+const PlanLineOwnerLimit = 500
+
+// ValidatePlanLineScope prevents a partial page or count when a search is too broad.
+func ValidatePlanLineScope(owners int) error {
+	if owners <= PlanLineOwnerLimit {
+		return nil
+	}
+	return ierr.NewError("too many subscriptions for plan charge search").
+		WithHint("Narrow the search or split IDs into batches of at most 500 latest subscriptions.").
+		Mark(ierr.ErrValidation)
+}
+
+// PlanLineOwnerPeriods restricts recurring charges to the subscription cadence.
+// Setup fees can belong to a subscription of any cadence.
+func (f *SubscriptionLineItemFilter) PlanLineOwnerPeriods() []BillingPeriod {
+	if slices.Contains(f.BillingPeriods, string(BILLING_PERIOD_ONETIME)) {
+		return nil
+	}
+	periods := make([]BillingPeriod, len(f.BillingPeriods))
+	for i, period := range f.BillingPeriods {
+		periods[i] = BillingPeriod(period)
+	}
+	return periods
 }

@@ -1137,3 +1137,24 @@ func (s *UsageRollupSuite) TestWalletReadPublishesBenchmarkSample() {
 		s.Fail("no benchmark sample published")
 	}
 }
+
+func (s *UsageRollupSuite) TestLatestMixedCustomerUsesExactUsage() {
+	manual := s.seed(nil)
+	s.True(s.eligible(manual))
+	latest := *manual
+	latest.ID = types.GenerateUUIDWithPrefix("subs")
+	latest.PricingMode = types.SubscriptionPricingLatest
+	ctx := s.GetContext()
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &latest))
+	s.clearEligibility(UsageRollupSubscription, latest.ID)
+	s.Equal(usageRollupIneligibleLatest, s.reason(manual))
+	s.False(s.eligible(&latest))
+	s.False(s.eligible(manual))
+	other := latest
+	other.ID = types.GenerateUUIDWithPrefix("subs")
+	other.CustomerID = "cus_latest_only"
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &other))
+	ids, _, err := s.svc.eligibilityCustomers(ctx, UsageRollupPlan, manual.PlanID, "")
+	s.Require().NoError(err)
+	s.Equal([]string{manual.CustomerID}, ids)
+}

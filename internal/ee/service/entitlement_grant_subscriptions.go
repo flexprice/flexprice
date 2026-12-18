@@ -18,6 +18,7 @@ import (
 	priceDomain "github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/postgres"
 	"github.com/flexprice/flexprice/internal/types"
 )
 
@@ -60,17 +61,21 @@ func subscriptionEntitlementGrantBlocker(st subscriptionEntitlementGrantState) e
 		if st.commitmentLineIDs[item.ID] {
 			return errSubGrantCommitment
 		}
-		if item.BillingPeriod != st.sub.BillingPeriod || max(item.BillingPeriodCount, 1) != max(st.sub.BillingPeriodCount, 1) {
-			return errSubGrantCadence
-		}
-		if m := st.meters[item.MeterID]; m != nil && m.ResetUsage == types.ResetUsageNever {
-			return errSubGrantNeverReset
-		}
-		if reason := GrantPricingGuard(types.EntitlementGrantMeasureAmount, item, st.priceByItemID[item.ID], st.meters[item.MeterID]); reason != nil {
+		if reason := subscriptionGrantLineBlocker(st.sub, item, st.priceByItemID[item.ID], st.meters[item.MeterID]); reason != nil {
 			return reason
 		}
 	}
 	return nil
+}
+
+func subscriptionGrantLineBlocker(sub *subscription.Subscription, item *subscription.SubscriptionLineItem, p *priceDomain.Price, m *meter.Meter) error {
+	if item.BillingPeriod != sub.BillingPeriod || max(item.BillingPeriodCount, 1) != max(sub.BillingPeriodCount, 1) {
+		return errSubGrantCadence
+	}
+	if m != nil && m.ResetUsage == types.ResetUsageNever {
+		return errSubGrantNeverReset
+	}
+	return GrantPricingGuard(types.EntitlementGrantMeasureAmount, item, p, m)
 }
 
 // isFeatureEntitlementGrant reports whether an entitlement makes some feature usage free: a feature grant,
@@ -126,7 +131,10 @@ func (s *entitlementGrantService) validateChange(ctx context.Context, sub *subsc
 	if err != nil {
 		return err
 	}
-	reason := subscriptionEntitlementGrantBlocker(st)
+	return subscriptionGrantValidationError(sub, subscriptionEntitlementGrantBlocker(st))
+}
+
+func subscriptionGrantValidationError(sub *subscription.Subscription, reason error) error {
 	if reason == nil {
 		return nil
 	}
@@ -202,6 +210,10 @@ func (s *entitlementGrantService) hasActiveCommitment(ctx context.Context, sub *
 	return lo.SomeBy(active, func(c *commitment.Commitment) bool { return !c.EndedBy(sub.CurrentPeriodStart) }), nil
 }
 
+func subscriptionGrantLock(ctx context.Context, subscriptionID string) postgres.LockRequest {
+	return postgres.LockRequest{Key: "subscription_grant:" + types.GetTenantID(ctx) + ":" + types.GetEnvironmentID(ctx) + ":" + subscriptionID}
+}
+
 // CreateSubscriptionEntitlementGrant creates a dollar entitlement grant shared by every usage line on one subscription. It
 // starts now unless the request dates it; inside a caller's transaction the webhook waits for its commit.
 func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Context, req dto.CreateEntitlementRequest, sub *subscription.Subscription) (*dto.EntitlementResponse, error) {
@@ -234,6 +246,16 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 
 	var created *entitlement.Entitlement
 	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		// Plan changes conflict with every grant on the plan. Different subscribers
+		// can still enroll together while direct edits serialize by subscription.
+		if sub.PlanID != "" {
+			if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, sub.PlanID)); err != nil {
+				return err
+			}
+		}
+		if err := s.DB.LockWithWait(txCtx, subscriptionGrantLock(txCtx, sub.ID)); err != nil {
+			return err
+		}
 		if err := s.validateSubscriptionEntitlementGrantSiblings(txCtx, e); err != nil {
 			return err
 		}
@@ -286,26 +308,6 @@ func sameGrantWindow(a, b *entitlement.Entitlement) bool {
 	return a.GrantDurationUnit == b.GrantDurationUnit &&
 		lo.FromPtr(a.GrantDurationValue) == lo.FromPtr(b.GrantDurationValue) &&
 		a.GrantAllocationBehavior == b.GrantAllocationBehavior
-}
-
-// validateCatalogChange refuses a plan or addon change that would break the subscription entitlement grant on any
-// subscription using that plan or addon. change builds the write as it lands on one subscription.
-func (s *entitlementGrantService) validateCatalogChange(
-	ctx context.Context,
-	entityType types.EntitlementEntityType,
-	entityID string,
-	change func(sub *subscription.Subscription) subscriptionEntitlementGrantChange,
-) error {
-	subs, err := s.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, entityType, entityID)
-	if err != nil {
-		return err
-	}
-	for _, sub := range subs {
-		if err := s.validateChange(ctx, sub, change(sub)); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // subscriptionsWithSubscriptionScopedEntitlementOn returns the live subscriptions on the plan or addon that have a published,

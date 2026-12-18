@@ -255,6 +255,8 @@ func (s *BaseServiceTestSuite) setupStores() {
 	settingsStore := NewInMemorySettingsStore()
 	subStore.SetSettingsStore(settingsStore)
 	priceStore := NewInMemoryPriceStore()
+	lineItemStore.prices = priceStore
+	lineItemStore.subscriptions = subStore
 	planPriceSyncStore := NewInMemoryPlanPriceSyncStore(priceStore, subStore, lineItemStore)
 	addonAssociationStore := NewInMemoryAddonAssociationStore()
 	addonPriceSyncStore := NewInMemoryAddonPriceSyncStore(priceStore, subStore, lineItemStore, addonAssociationStore)

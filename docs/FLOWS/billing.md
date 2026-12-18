@@ -20,6 +20,27 @@ Billing threads multiple engines:
 
 Temporal workflows encapsulate risky multi-step arcs (billing runs, integrations sync) invoked from deeper service methods (`GetGlobalTemporalService` hotspots remain).
 
+## Plan price resolution
+
+For `pricing_mode=latest`, subscription and charge reads project the plan’s published price history into the existing domain model. The repository scopes reads by tenant and environment and batches by plan. It reads historical rates for a requested period, including rates superseded during an already prepaid period. A subscription must match the rate currency and recurring period and count. A one-time fee is selected separately.
+
+The signup instant determines which prices inside the first second belong to the opening. Direct signup uses the creation timestamp. Explicit draft activation records the requested instant in `pricing_activated_at`, capped at the time of activation under the plan lock. Period edges remain whole seconds. Checkout validates the prices selected for the opening invoice again because the catalog may have changed since signup committed.
+
+| Charge | How the rate is chosen |
+| --- | --- |
+| Fixed in advance | Use the rate and plan quantity in effect at the opening. A replacement, addition or removal takes effect at the next opening. |
+| Fixed in arrears | Split service at the effective instant when proration is enabled. Otherwise use the opening rate. |
+| One-time fixed | Bill the fee eligible at signup once. A later fee creates no obligation on an existing subscription. |
+| Recurring usage in arrears | Assign events to half-open rate intervals. An event at the switch belongs to the new rate. Each version uses the same tier calculations, package rounding and bucket aggregation as a stored line. A switch within a bucket splits that bucket at the effective instant. |
+
+A recurring $100 advance replaced by $160 on April 16 still covers an April 1 subscriber through April 30. The May 1 opening costs $160. If an early renewal already billed $100 for May before a replacement took effect, cancellation prorates the $100 rate. It looks up all versions of the active prepaid price by root and uses the billed line for that service window. Discounts and earlier credits cap the refund. Missing billing evidence cannot create a credit from a list price.
+
+Invoice lines retain the concrete price ID and a stable subscription line reference. A derived reference encodes the subscription and concrete price ULIDs under `slp1_`. A lookup rechecks ownership and reconstructs the matching line. The price history endpoint groups versions by the root in `prices.parent_price_id`. A line’s history uses that same root, orders versions by their service dates and skips versions that never took effect for the subscriber. The separate `overridden_price_id` identifies the exact rate used for a marked-up copy. Replaying an opening checks the previous closing invoice for prepaid service on the same price lineage. Customers with latest subscriptions use exact usage reads, including customers who also have manual subscriptions.
+
+Each subscription has one source of charges. A direct Latest read resolves the schedule without persisting rows. For a mixed search, PostgreSQL applies the same filters and ordering to projected charges and stored rows before pagination. The page and its count share one schedule resolution.
+
+Line search narrows candidate subscriptions by scope, plan, currency and recurring cadence. One-time fees can occur on any cadence. List and count reject searches matching more than 500 Latest subscriptions before loading price schedules, even with explicit subscription or line IDs. Split larger searches by subscription. Stored Manual charges and the number of lines per subscription do not count toward this limit.
+
 ## Modules touched
 
 - Core: `internal/ee/service/billing*.go`, `subscription.go`, `invoice.go`, `payment*.go`

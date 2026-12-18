@@ -499,6 +499,26 @@ func (_u *SubscriptionUpdate) SetNillableProrationBehavior(v *types.ProrationBeh
 	return _u
 }
 
+// SetPricingActivatedAt sets the "pricing_activated_at" field.
+func (_u *SubscriptionUpdate) SetPricingActivatedAt(v time.Time) *SubscriptionUpdate {
+	_u.mutation.SetPricingActivatedAt(v)
+	return _u
+}
+
+// SetNillablePricingActivatedAt sets the "pricing_activated_at" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillablePricingActivatedAt(v *time.Time) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetPricingActivatedAt(*v)
+	}
+	return _u
+}
+
+// ClearPricingActivatedAt clears the value of the "pricing_activated_at" field.
+func (_u *SubscriptionUpdate) ClearPricingActivatedAt() *SubscriptionUpdate {
+	_u.mutation.ClearPricingActivatedAt()
+	return _u
+}
+
 // SetLineItemGrouping sets the "line_item_grouping" field.
 func (_u *SubscriptionUpdate) SetLineItemGrouping(v types.LineItemGrouping) *SubscriptionUpdate {
 	_u.mutation.SetLineItemGrouping(v)
@@ -1176,6 +1196,12 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.ProrationBehavior(); ok {
 		_spec.SetField(subscription.FieldProrationBehavior, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.PricingActivatedAt(); ok {
+		_spec.SetField(subscription.FieldPricingActivatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PricingActivatedAtCleared() {
+		_spec.ClearField(subscription.FieldPricingActivatedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.LineItemGrouping(); ok {
 		_spec.SetField(subscription.FieldLineItemGrouping, field.TypeString, value)
@@ -2047,6 +2073,26 @@ func (_u *SubscriptionUpdateOne) SetNillableProrationBehavior(v *types.Proration
 	return _u
 }
 
+// SetPricingActivatedAt sets the "pricing_activated_at" field.
+func (_u *SubscriptionUpdateOne) SetPricingActivatedAt(v time.Time) *SubscriptionUpdateOne {
+	_u.mutation.SetPricingActivatedAt(v)
+	return _u
+}
+
+// SetNillablePricingActivatedAt sets the "pricing_activated_at" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillablePricingActivatedAt(v *time.Time) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetPricingActivatedAt(*v)
+	}
+	return _u
+}
+
+// ClearPricingActivatedAt clears the value of the "pricing_activated_at" field.
+func (_u *SubscriptionUpdateOne) ClearPricingActivatedAt() *SubscriptionUpdateOne {
+	_u.mutation.ClearPricingActivatedAt()
+	return _u
+}
+
 // SetLineItemGrouping sets the "line_item_grouping" field.
 func (_u *SubscriptionUpdateOne) SetLineItemGrouping(v types.LineItemGrouping) *SubscriptionUpdateOne {
 	_u.mutation.SetLineItemGrouping(v)
@@ -2754,6 +2800,12 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if value, ok := _u.mutation.ProrationBehavior(); ok {
 		_spec.SetField(subscription.FieldProrationBehavior, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.PricingActivatedAt(); ok {
+		_spec.SetField(subscription.FieldPricingActivatedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PricingActivatedAtCleared() {
+		_spec.ClearField(subscription.FieldPricingActivatedAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.LineItemGrouping(); ok {
 		_spec.SetField(subscription.FieldLineItemGrouping, field.TypeString, value)

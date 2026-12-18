@@ -167,6 +167,14 @@ func (Subscription) Fields() []ent.Field {
 			NotEmpty().
 			Default(string(types.ProrationBehaviorNone)).
 			GoType(types.ProrationBehavior("")),
+		field.Time("pricing_activated_at").
+			Optional().
+			Nillable(),
+		field.String("pricing_mode").
+			SchemaType(map[string]string{"postgres": "varchar(50)"}).
+			Default(string(types.SubscriptionPricingManual)).
+			GoType(types.SubscriptionPricingMode("")).
+			Immutable(),
 		field.String("line_item_grouping").
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
@@ -263,6 +271,11 @@ func (Subscription) Indexes() []ent.Index {
 		index.Fields("tenant_id", "environment_id", "subscription_status", "status"),
 		// For billing period updates
 		index.Fields("tenant_id", "environment_id", "current_period_end", "subscription_status", "status"),
+		index.Fields("tenant_id", "environment_id", "plan_id", "pricing_mode", "id").
+			StorageKey("idx_subscriptions_plan_pricing_mode"),
+		index.Fields("tenant_id", "environment_id", "plan_id", "synced_price_sequence", "id").
+			StorageKey("idx_subscriptions_manual_sync").
+			Annotations(entsql.IndexWhere("(((status)::text = 'published'::text) AND ((pricing_mode)::text = 'manual'::text))")),
 		// Drives the plan-price sync's "which subs are behind?" lookup.
 		// `id` is included so the discovery CTE's `ORDER BY synced_price_sequence, id LIMIT N`
 		// can be served as an index range scan that stops after N rows, instead of

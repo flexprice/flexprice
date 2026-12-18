@@ -1612,10 +1612,14 @@ func (s *billingService) attachPricesToLineItems(ctx context.Context, lineItems 
 		return nil
 	}
 
-	// Collect unique price IDs (skip any line items that already have a price loaded)
-	priceIDs := lo.Uniq(lo.Map(lineItems, func(li *subscription.SubscriptionLineItem, _ int) string {
-		return li.PriceID
-	}))
+	var priceIDs []string
+	for _, li := range lineItems {
+		if li.Price != nil && subscription.PlanLineOwner(li.ID) != "" {
+			continue
+		}
+		priceIDs = append(priceIDs, li.PriceID)
+	}
+	priceIDs = lo.Uniq(priceIDs)
 	if len(priceIDs) == 0 {
 		return nil
 	}
@@ -1677,6 +1681,12 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 		var err error
 		lineItems, err = listActiveLineItems(ctx, s.SubscriptionLineItemRepo, sub.ID, periodStart)
 		if err != nil {
+			return nil, err
+		}
+	}
+	// Checkout computes after signup commits. Validate the exact schedule this opening will use.
+	if sub.PricingMode == types.SubscriptionPricingLatest && referencePoint == types.ReferencePointPeriodStart && periodStart.Equal(sub.StartDate) {
+		if err := validateLatestOpening(sub.StartDate, lineItems); err != nil {
 			return nil, err
 		}
 	}
@@ -2272,6 +2282,12 @@ func (s *billingService) FilterLineItemsToBeInvoiced(
 		StartTime: lo.ToPtr(periodStart),
 		EndTime:   lo.ToPtr(periodEnd),
 	}
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		// The previous closing invoice can contain this opening's advance.
+		invoiceFilter.TimeRangeFilter = nil
+		invoiceFilter.PeriodEndGTE = &periodStart
+		invoiceFilter.PeriodStartLTE = &periodEnd
+	}
 
 	invoices, err := s.InvoiceRepo.List(ctx, invoiceFilter)
 	if err != nil {
@@ -2286,6 +2302,10 @@ func (s *billingService) FilterLineItemsToBeInvoiced(
 			"period_end", periodEnd,
 			"num_line_items", len(lineItems))
 		return lineItems, nil
+	}
+
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return s.unbilledPlanCharges(ctx, invoices, params)
 	}
 
 	// Check line items against existing invoices to determine which are not yet invoiced
@@ -3771,4 +3791,64 @@ func listActiveLineItems(
 	filter.ActiveFilter = true
 	filter.CurrentPeriodStart = &from
 	return repo.List(ctx, filter)
+}
+
+func billedPlanPrices(invoices []*invoice.Invoice, params *dto.FilterLineItemsToBeInvoicedParams) map[string]bool {
+	billed := map[string]bool{}
+	for _, inv := range invoices {
+		if inv.ID == params.ExcludeInvoiceID {
+			continue
+		}
+		for _, line := range inv.LineItems {
+			if line.PriceID == nil || line.PeriodStart == nil || line.PeriodEnd == nil || line.Amount.IsNegative() {
+				continue
+			}
+			if line.SubscriptionID != nil && *line.SubscriptionID != params.Subscription.ID {
+				continue
+			}
+			overlap := line.PeriodStart.Before(params.PeriodEnd) && line.PeriodEnd.After(params.PeriodStart)
+			point := line.PeriodStart.Equal(params.PeriodStart) && line.PeriodEnd.Equal(params.PeriodStart)
+			if overlap || point {
+				billed[*line.PriceID] = true
+			}
+		}
+	}
+	return billed
+}
+
+// A prepaid opening is a single obligation even if a new price version
+// appeared after an early invoice. Arrears can have several versions in one period.
+func (s *billingService) unbilledPlanCharges(ctx context.Context, invoices []*invoice.Invoice, params *dto.FilterLineItemsToBeInvoicedParams) ([]*subscription.SubscriptionLineItem, error) {
+	billed := billedPlanPrices(invoices, params)
+	if len(billed) == 0 {
+		return params.LineItems, nil
+	}
+	advanced := map[string]bool{}
+	if slices.ContainsFunc(params.LineItems, func(li *subscription.SubscriptionLineItem) bool {
+		return li.InvoiceCadence == types.InvoiceCadenceAdvance && !billed[li.PriceID]
+	}) {
+		prices, err := s.PriceRepo.ListByIDs(ctx, lo.Keys(billed))
+		if err != nil {
+			return nil, err
+		}
+		if len(prices) != len(billed) {
+			return nil, ierr.NewError("missing billed plan price").
+				WithHint("Restore the price history before retrying the invoice.").
+				Mark(ierr.ErrValidation)
+		}
+		for _, rate := range prices {
+			advanced[rate.GetRootPriceID()] = true
+		}
+	}
+	var remaining []*subscription.SubscriptionLineItem
+	for _, li := range params.LineItems {
+		if billed[li.PriceID] {
+			continue
+		}
+		if li.InvoiceCadence == types.InvoiceCadenceAdvance && li.Price != nil && advanced[li.Price.GetRootPriceID()] {
+			continue
+		}
+		remaining = append(remaining, li)
+	}
+	return remaining, nil
 }

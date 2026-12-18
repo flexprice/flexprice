@@ -9,6 +9,7 @@ import (
 	"github.com/flexprice/flexprice/internal/domain/invoice"
 	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
+	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/testutil"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
@@ -1361,4 +1362,76 @@ func TestLineItemProrationSummary_MergeCarriesDiscounts(t *testing.T) {
 	if !merged.NetAmount().Equal(d(-30)) {
 		t.Fatalf("merged net = %s, want -30", merged.NetAmount())
 	}
+}
+
+func (s *LineItemProrationServiceSuite) TestLatestCancellationAfterPlanRateReplacement() {
+	ctx := s.GetContext()
+	start, end := s.td.periodStart, s.td.periodEnd
+	mid := start.AddDate(0, 0, 15)
+	sub := s.subCopyWithPeriod(start, end)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	sub.PlanID = "plan_annual_fee"
+	a := *s.td.fixedPrice
+	a.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	a.EntityType, a.EntityID = types.PRICE_ENTITY_TYPE_PLAN, sub.PlanID
+	a.Amount = decimal.NewFromInt(100)
+	a.EndDate = &mid
+	b := a
+	b.ID, b.ParentPriceID, b.StartDate, b.EndDate = types.GenerateUUIDWithPrefix("price"), a.ID, &mid, nil
+	b.Amount = decimal.NewFromInt(160)
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &a))
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &b))
+	lines, err := sub.ResolvePlanLines([]*price.Price{&a, &b}, "Growth", nil)
+	s.Require().NoError(err)
+	s.Require().Len(lines, 2)
+	s.recordBilledPeriod(lines[0].ID, a.Amount, start, end)
+	result, err := NewProrationService(s.params).CalculateSubscriptionCancellationProration(ctx, sub, lines, types.CancellationTypeImmediate, start.AddDate(0, 0, 24), "cancel", types.ProrationBehaviorCreateProrations)
+	s.Require().NoError(err)
+	s.True(result.TotalProrationAmount.Equal(decimal.NewFromInt(-20)), "got %s", result.TotalProrationAmount)
+}
+
+func (s *LineItemProrationServiceSuite) TestLatestCancellationCreditsPrepaidRenewal() {
+	ctx := s.GetContext()
+	start, end := s.td.periodStart, s.td.periodEnd
+	sub := s.subCopyWithPeriod(start, end)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	sub.PlanID = "plan_renewal"
+	sub.StartDate = start.AddDate(0, -1, 0)
+	sub.BillingAnchor = sub.StartDate
+
+	paid := s.td.fixedPrice.CopyWith(ctx, nil)
+	paid.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	paid.EntityType, paid.EntityID = types.PRICE_ENTITY_TYPE_PLAN, sub.PlanID
+	paid.Amount = decimal.NewFromInt(100)
+	paid.EndDate = &start
+	next := paid.CopyWith(ctx, nil)
+	next.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	next.ParentPriceID, next.StartDate, next.EndDate = paid.ID, &start, nil
+	next.Amount = decimal.NewFromInt(160)
+	s.Require().NoError(s.GetStores().PriceRepo.CreateBulk(ctx, []*price.Price{paid, next}))
+	lines, err := sub.ResolvePlanLines([]*price.Price{paid, next}, "Growth", nil)
+	s.Require().NoError(err)
+	s.Require().Len(lines, 2)
+	s.recordBilledPeriod(lines[0].ID, paid.Amount, sub.StartDate, start)
+	cancel := func(want int64) {
+		result, err := NewProrationService(s.params).CalculateSubscriptionCancellationProration(
+			ctx, sub, lines[1:], types.CancellationTypeImmediate, start.AddDate(0, 0, 24), "cancel", types.ProrationBehaviorCreateProrations)
+		s.Require().NoError(err)
+		s.True(result.TotalProrationAmount.Equal(decimal.NewFromInt(want)), "want %d, got %s", want, result.TotalProrationAmount)
+		if want != 0 {
+			s.Require().Contains(result.LineItemResults, lines[0].ID)
+			s.Equal(paid.ID, result.LineItemResults[lines[0].ID].CreditItems[0].PriceID)
+		}
+	}
+	cancel(0)
+	s.recordBilledPeriod(lines[0].ID, paid.Amount, start, end)
+	cancel(-20)
+	s.recordBilledPeriod(lines[0].ID, decimal.NewFromInt(-80), start, end)
+	s.recordBilledPeriod(lines[1].ID, decimal.NewFromInt(-10), start, end)
+	cancel(-10)
+
+	s.recordBilledPeriod(lines[1].ID, next.Amount, start, end)
+	_, err = NewProrationService(s.params).CalculateSubscriptionCancellationProration(
+		ctx, sub, lines[1:], types.CancellationTypeImmediate, start.AddDate(0, 0, 24), "cancel", types.ProrationBehaviorCreateProrations)
+	s.True(ierr.IsValidation(err), "conflicting prepaid versions need reconciliation, got %v", err)
 }

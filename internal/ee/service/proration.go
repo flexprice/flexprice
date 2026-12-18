@@ -7,6 +7,7 @@ import (
 	"github.com/flexprice/flexprice/internal/api/dto"
 	"github.com/flexprice/flexprice/internal/domain/entitlement"
 	"github.com/flexprice/flexprice/internal/domain/invoice"
+	"github.com/flexprice/flexprice/internal/domain/price"
 	"github.com/flexprice/flexprice/internal/domain/proration"
 	"github.com/flexprice/flexprice/internal/domain/subscription"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -99,23 +100,9 @@ func (s *prorationService) CalculateSubscriptionCancellationProration(
 			Mark(ierr.ErrValidation)
 	}
 
-	entries := make([]LineItemProrationEntry, 0, len(lineItems))
-	for _, item := range lineItems {
-		if item.Status != types.StatusPublished {
-			continue
-		}
-
-		p, err := s.serviceParams.PriceRepo.Get(ctx, item.PriceID)
-		if err != nil {
-			return nil, err
-		}
-
-		entries = append(entries, LineItemProrationEntry{
-			LineItem:        item,
-			Action:          types.ProrationActionCancellation,
-			CurrentPrice:    p,
-			CurrentQuantity: item.Quantity,
-		})
+	entries, err := s.cancellationEntries(ctx, sub, lineItems, effectiveDate)
+	if err != nil {
+		return nil, err
 	}
 
 	summary, err := NewLineItemProrationService(s.serviceParams).Compute(ctx, LineItemProrationRequest{
@@ -165,6 +152,122 @@ func (s *prorationService) CalculateSubscriptionCancellationProration(
 	}
 
 	return result, nil
+}
+
+func (s *prorationService) cancellationEntries(ctx context.Context, sub *subscription.Subscription, lineItems []*subscription.SubscriptionLineItem, at time.Time) ([]LineItemProrationEntry, error) {
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return s.prepaidPlanEntries(ctx, sub, lineItems, at)
+	}
+
+	entries := make([]LineItemProrationEntry, 0, len(lineItems))
+	for _, item := range lineItems {
+		if item.Status != types.StatusPublished {
+			continue
+		}
+
+		p, err := s.serviceParams.PriceRepo.Get(ctx, item.PriceID)
+		if err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, LineItemProrationEntry{
+			LineItem:        item,
+			Action:          types.ProrationActionCancellation,
+			CurrentPrice:    p,
+			CurrentQuantity: item.Quantity,
+		})
+	}
+
+	return entries, nil
+}
+
+// An early renewal can pay a rate superseded by the time service starts.
+// Match the active price root, then prorate the actual billed rate and quantity.
+func (s *prorationService) prepaidPlanEntries(ctx context.Context, sub *subscription.Subscription, items []*subscription.SubscriptionLineItem, at time.Time) ([]LineItemProrationEntry, error) {
+	active := make(map[string]*subscription.SubscriptionLineItem)
+	byLineID := make(map[string]*price.Price)
+	needsHistory := false
+	for _, item := range items {
+		if item.PriceType != types.PRICE_TYPE_FIXED || item.BillingPeriod == types.BILLING_PERIOD_ONETIME ||
+			item.InvoiceCadence != types.InvoiceCadenceAdvance || !item.IsActive(at) {
+			continue
+		}
+		if item.Price == nil {
+			return nil, ierr.NewError("missing projected price for cancellation").Mark(ierr.ErrValidation)
+		}
+		active[item.Price.GetRootPriceID()] = item
+		byLineID[item.ID] = item.Price
+		needsHistory = needsHistory || item.Price.ParentPriceID != ""
+	}
+	if len(active) == 0 {
+		return nil, nil
+	}
+
+	if needsHistory {
+		if err := s.includePrepaidVersions(ctx, sub, active, byLineID); err != nil {
+			return nil, err
+		}
+	}
+	billed, err := s.serviceParams.InvoiceLineItemRepo.GetBilledAmountsBySubscriptionLineItem(ctx, lo.Keys(byLineID), at)
+	if err != nil {
+		return nil, err
+	}
+	credited := make(map[string]decimal.Decimal)
+	charged := make(map[string]string)
+	for id, amounts := range billed {
+		root := byLineID[id].GetRootPriceID()
+		credited[root] = credited[root].Add(amounts.Credited())
+		if !amounts.Charged().IsPositive() {
+			continue
+		}
+		if charged[root] != "" {
+			return nil, ierr.NewError("multiple prepaid prices billed for the same service window").
+				WithHint("Reconcile the conflicting prepaid invoices before issuing a credit.").
+				Mark(ierr.ErrValidation)
+		}
+		charged[root] = id
+	}
+
+	entries := make([]LineItemProrationEntry, 0, len(charged))
+	for root, id := range charged {
+		rate := byLineID[id]
+		quantity := price.ApplyQuantityDefault(decimal.Zero, rate)
+		item := subscription.NewSubscriptionLineItemBuilder(active[root]).
+			WithPrice(rate).
+			WithID(id).
+			WithQuantity(quantity).
+			Build()
+		entries = append(entries, LineItemProrationEntry{
+			LineItem:        item,
+			Action:          types.ProrationActionCancellation,
+			CurrentPrice:    rate,
+			CurrentQuantity: quantity,
+			prepaid:         invoice.NewBilledAmounts(billed[id].Charged(), credited[root]),
+		})
+	}
+	return entries, nil
+}
+
+func (s *prorationService) includePrepaidVersions(ctx context.Context, sub *subscription.Subscription, active map[string]*subscription.SubscriptionLineItem, byLineID map[string]*price.Price) error {
+	filter := types.NewNoLimitPriceFilter().
+		WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).
+		WithEntityIDs([]string{sub.PlanID}).
+		WithAllowExpiredPrices(true)
+	rates, err := s.serviceParams.PriceRepo.List(ctx, filter)
+	if err != nil {
+		return err
+	}
+	for _, rate := range rates {
+		if active[rate.GetRootPriceID()] == nil || !sub.MatchesPlanPrice(rate) {
+			continue
+		}
+		id, err := subscription.PlanLineID(sub.ID, rate.ID)
+		if err != nil {
+			return err
+		}
+		byLineID[id] = rate
+	}
+	return nil
 }
 
 // creditBasis is what a line item was billed and already credited, falling back to its list

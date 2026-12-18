@@ -120,11 +120,25 @@ func (s *priceService) CreatePrice(ctx context.Context, req dto.CreatePriceReque
 		}
 	}
 
-	if err := s.validateNewPriceSubscriptionEntitlementGrant(ctx, p); err != nil {
-		return nil, err
+	if p.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+		err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
+			items := []dto.CreatePriceRequest{req}
+			if err := s.preparePlanPublication(txCtx, items, []*price.Price{p}); err != nil {
+				return err
+			}
+			if err := s.validateNewPriceSubscriptionEntitlementGrant(txCtx, p); err != nil {
+				return err
+			}
+			req = items[0]
+			return s.PriceRepo.Create(txCtx, p)
+		})
+	} else {
+		if err := s.validateNewPriceSubscriptionEntitlementGrant(ctx, p); err != nil {
+			return nil, err
+		}
+		err = s.PriceRepo.Create(ctx, p)
 	}
-
-	if err := s.PriceRepo.Create(ctx, p); err != nil {
+	if err != nil {
 		return nil, err
 	}
 
@@ -283,6 +297,9 @@ func (s *priceService) validateEntityExists(ctx context.Context, entityType type
 				}).
 				Mark(ierr.ErrNotFound)
 		}
+		if err := subscription.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
+			return err
+		}
 	case types.PRICE_ENTITY_TYPE_COSTSHEET:
 		costsheet, err := s.CostSheetRepo.GetByID(ctx, entityID)
 		if err != nil || costsheet == nil {
@@ -407,6 +424,10 @@ func (s *priceService) CreateBulkPrice(ctx context.Context, req dto.CreateBulkPr
 			}
 
 			prices = append(prices, p)
+		}
+
+		if err := s.preparePlanPublication(txCtx, req.Items, prices); err != nil {
+			return err
 		}
 
 		// Validate groups if provided
@@ -933,6 +954,8 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		return nil, err
 	}
 
+	// A rejected publication must leave the fetched price and its lineage intact.
+	existingPrice = existingPrice.CopyWith(ctx, nil)
 	if req.ProductID != "" && req.ProductID != existingPrice.ProductID {
 		if existingPrice.ProductID != "" {
 			return nil, ierr.NewError("product_id cannot be changed").
@@ -1013,14 +1036,15 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		}
 
 		if err := s.DB.WithTx(ctx, func(ctx context.Context) error {
-			// bumpSequence when end date is changed
-			var bumpSequence bool
-			if existingPrice.EndDate == nil && !terminationEndDate.IsZero() {
-				bumpSequence = true
-			} else if existingPrice.EndDate != nil && !terminationEndDate.Equal(*existingPrice.EndDate) {
-				bumpSequence = true
+			if existingPrice.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+				latest, err := s.checkPlanTermination(ctx, existingPrice.EntityID, id, req.EffectiveFrom)
+				if err != nil {
+					return err
+				}
+				if latest && req.EffectiveFrom == nil {
+					terminationEndDate = clock.Now()
+				}
 			}
-
 			ctx = activity.WithAction(ctx, existingPrice.ID, activity.PriceTerminated)
 			// Terminate the existing price
 			existingPrice.EndDate = &terminationEndDate
@@ -1036,7 +1060,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 				}
 			}
 
-			if err := s.PriceRepo.Update(ctx, existingPrice, bumpSequence); err != nil {
+			if err := s.PriceRepo.Update(ctx, existingPrice, true); err != nil {
 				return err
 			}
 
@@ -1076,10 +1100,6 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 
 		return newPriceResp, nil
 	} else {
-		// No critical fields - simple update
-
-		bumpSequence := false
-
 		// Update non-critical fields
 		if req.LookupKey != "" {
 			existingPrice.LookupKey = req.LookupKey
@@ -1093,10 +1113,6 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		if req.Metadata != nil {
 			existingPrice.Metadata = req.Metadata
 		}
-		if req.EffectiveFrom != nil {
-			existingPrice.EndDate = req.EffectiveFrom
-			bumpSequence = true
-		}
 
 		// Handle group update: nil = don't change, "" = clear, "group-id" = set and validate
 		if req.GroupID != nil {
@@ -1109,7 +1125,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			}
 		}
 
-		if err := s.PriceRepo.Update(ctx, existingPrice, bumpSequence); err != nil {
+		if err := s.PriceRepo.Update(ctx, existingPrice, false); err != nil {
 			return nil, err
 		}
 
@@ -1130,47 +1146,54 @@ func (s *priceService) DeletePrice(ctx context.Context, id string, req dto.Delet
 		return err
 	}
 
-	// Check if price is already terminated
-	if price.EndDate != nil {
-		return ierr.NewError("price is already terminated").
-			WithHint("Cannot terminate a price that has already been terminated").
-			WithReportableDetails(map[string]interface{}{
-				"price_id": id,
-				"end_date": price.EndDate,
-			}).
-			Mark(ierr.ErrValidation)
-	}
+	return s.DB.WithTx(ctx, func(ctx context.Context) error {
+		if price.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
+			if _, err := s.checkPlanTermination(ctx, price.EntityID, id, req.EndDate); err != nil {
+				return err
+			}
+		}
+		// Check if price is already terminated
+		if price.EndDate != nil {
+			return ierr.NewError("price is already terminated").
+				WithHint("Cannot terminate a price that has already been terminated").
+				WithReportableDetails(map[string]interface{}{
+					"price_id": id,
+					"end_date": price.EndDate,
+				}).
+				Mark(ierr.ErrValidation)
+		}
 
-	// Set end date and validate
-	var endDate time.Time
-	if req.EndDate != nil {
-		endDate = req.EndDate.UTC()
-	} else {
-		endDate = clock.Now()
-	}
+		// Set end date and validate
+		var endDate time.Time
+		if req.EndDate != nil {
+			endDate = req.EndDate.UTC()
+		} else {
+			endDate = clock.Now()
+		}
 
-	// Validate end date is on or after start date
-	if price.StartDate != nil && price.StartDate.After(endDate) {
-		return ierr.NewError("end date must be on or after start date").
-			WithHint("The termination date must be on or after the price's start date").
-			WithReportableDetails(map[string]interface{}{
-				"price_id":   id,
-				"start_date": price.StartDate,
-				"end_date":   endDate,
-			}).
-			Mark(ierr.ErrValidation)
-	}
+		// Validate end date is on or after start date
+		if price.StartDate != nil && price.StartDate.After(endDate) {
+			return ierr.NewError("end date must be on or after start date").
+				WithHint("The termination date must be on or after the price's start date").
+				WithReportableDetails(map[string]interface{}{
+					"price_id":   id,
+					"start_date": price.StartDate,
+					"end_date":   endDate,
+				}).
+				Mark(ierr.ErrValidation)
+		}
 
-	price.EndDate = &endDate
+		terminated := price.CopyWith(ctx, nil)
+		terminated.EndDate = &endDate
 
-	ctx = activity.WithAction(ctx, id, activity.PriceTerminated)
-	// bumpSequence=true: DeletePrice is a termination event (end_date being set).
-	if err := s.PriceRepo.Update(ctx, price, true); err != nil {
-		return err
-	}
-	s.markPriceSourceChanged(ctx, price)
+		ctx = activity.WithAction(ctx, id, activity.PriceTerminated)
+		if err := s.PriceRepo.Update(ctx, terminated, true); err != nil {
+			return err
+		}
+		s.markPriceSourceChanged(ctx, terminated)
 
-	return nil
+		return nil
+	})
 }
 
 // markPriceSourceChanged clears the usage rollup eligibility of the customers billed on a plan or addon
@@ -1974,26 +1997,38 @@ func (s *priceService) validateNewPriceSubscriptionEntitlementGrant(ctx context.
 		return nil
 	}
 	owner := lo.Ternary(p.EntityType == types.PRICE_ENTITY_TYPE_PLAN, types.ENTITLEMENT_ENTITY_TYPE_PLAN, types.ENTITLEMENT_ENTITY_TYPE_ADDON)
-	return (&entitlementGrantService{ServiceParams: s.ServiceParams}).validateCatalogChange(ctx, owner, p.EntityID, changeForNewPrice(p))
-}
+	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
+	subs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, owner, p.EntityID)
+	if err != nil || len(subs) == 0 {
+		return err
+	}
 
-// changeForNewPrice is how a new plan or addon price lands on a subscription: one line, or nothing when the
-// price's cadence or currency keeps it off that subscription.
-func changeForNewPrice(p *price.Price) func(sub *subscription.Subscription) subscriptionEntitlementGrantChange {
-	return func(sub *subscription.Subscription) subscriptionEntitlementGrantChange {
-		candidates := []*dto.PriceResponse{{Price: p}}
-		lands := filterValidPricesForSubscription(candidates, sub, nil)
-		if p.EntityType == types.PRICE_ENTITY_TYPE_ADDON {
-			lands = filterAddonPricesForSubscription(candidates, sub)
+	// Publication only adds a prospective charge. Existing grant holders already
+	// passed the subscription-wide checks when their grant was created.
+	m, err := s.MeterRepo.GetMeter(ctx, p.MeterID)
+	if err != nil {
+		return err
+	}
+	for _, sub := range subs {
+		if !newPriceAppliesToSubscription(sub, p) {
+			continue
 		}
-		if len(lands) == 0 {
-			return subscriptionEntitlementGrantChange{}
-		}
-		return subscriptionEntitlementGrantChange{
-			items:  []*subscription.SubscriptionLineItem{pendingLineForNewPrice(sub, p)},
-			prices: []*price.Price{p},
+		if reason := subscriptionGrantLineBlocker(sub, pendingLineForNewPrice(sub, p), p, m); reason != nil {
+			return subscriptionGrantValidationError(sub, reason)
 		}
 	}
+	return nil
+}
+
+func newPriceAppliesToSubscription(sub *subscription.Subscription, p *price.Price) bool {
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return sub.MatchesPlanPrice(p)
+	}
+	candidates := []*dto.PriceResponse{{Price: p}}
+	if p.EntityType == types.PRICE_ENTITY_TYPE_ADDON {
+		return len(filterAddonPricesForSubscription(candidates, sub)) > 0
+	}
+	return len(filterValidPricesForSubscription(candidates, sub, nil)) > 0
 }
 
 func pendingLineForNewPrice(sub *subscription.Subscription, p *price.Price) *subscription.SubscriptionLineItem {

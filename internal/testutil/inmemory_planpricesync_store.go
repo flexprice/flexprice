@@ -145,6 +145,9 @@ func (r *InMemoryPlanPriceSyncStore) ReanchorSubSyncedSequence(
 		return nil
 	}
 
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return nil
+	}
 	sub.SyncedPriceSequence = seq
 	sub.UpdatedAt = time.Now().UTC()
 	if uid := types.GetUserID(ctx); uid != "" {
@@ -175,7 +178,7 @@ func (r *InMemoryPlanPriceSyncStore) StampSubsAsSynced(
 		if !scopedByCtx(ctx, sub.TenantID, sub.EnvironmentID) {
 			continue
 		}
-		if sub.SyncedPriceSequence >= p.TargetSeq {
+		if sub.PricingMode == types.SubscriptionPricingLatest || sub.SyncedPriceSequence >= p.TargetSeq {
 			continue
 		}
 		sub.SyncedPriceSequence = p.TargetSeq
@@ -569,7 +572,7 @@ func (r *InMemoryPlanPriceSyncStore) candidateSubsForPlan(ctx context.Context, p
 		if sub == nil || sub.Status != types.StatusPublished {
 			continue
 		}
-		if sub.PlanID != planID {
+		if sub.PricingMode == types.SubscriptionPricingLatest || sub.PlanID != planID {
 			continue
 		}
 		if !eligibleStatus[sub.SubscriptionStatus] {
