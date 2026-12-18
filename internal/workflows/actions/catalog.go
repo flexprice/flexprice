@@ -12,21 +12,6 @@ import (
 	"github.com/invopop/jsonschema"
 )
 
-// ActionKind is the kind of a catalog entry; every entry runs an activity in this release.
-type ActionKind string
-
-const ActionKindAction ActionKind = "action"
-
-// Category groups actions in the dashboard palette.
-type Category string
-
-const (
-	CategoryCustomer     Category = "customer"
-	CategorySubscription Category = "subscription"
-)
-
-var categoryOrder = []Category{CategoryCustomer, CategorySubscription}
-
 // RetryPolicy is the Temporal retry policy of an action's activity.
 type RetryPolicy struct {
 	InitialInterval    time.Duration `json:"initial_interval"`
@@ -53,8 +38,8 @@ type Input interface {
 type Action struct {
 	Name         string
 	Version      int
-	Kind         ActionKind
-	Category     Category
+	Kind         types.WorkflowActionKind
+	Category     types.WorkflowActionCategory
 	Title        string
 	Description  string
 	ActivityName string
@@ -133,7 +118,7 @@ func (c *Catalog) List() []*Action {
 	}
 
 	slices.SortFunc(out, func(a, b *Action) int {
-		if d := slices.Index(categoryOrder, a.Category) - slices.Index(categoryOrder, b.Category); d != 0 {
+		if d := slices.Index(types.WorkflowActionCategoryValues, a.Category) - slices.Index(types.WorkflowActionCategoryValues, b.Category); d != 0 {
 			return d
 		}
 		if d := strings.Compare(a.Name, b.Name); d != 0 {

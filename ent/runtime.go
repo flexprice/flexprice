@@ -4112,6 +4112,10 @@ func init() {
 	workflowdefinitionversionDescEnvironmentID := workflowdefinitionversionMixinFields1[0].Descriptor()
 	// workflowdefinitionversion.DefaultEnvironmentID holds the default value on creation for the environment_id field.
 	workflowdefinitionversion.DefaultEnvironmentID = workflowdefinitionversionDescEnvironmentID.Default.(string)
+	// workflowdefinitionversionDescWorkflowDefinitionID is the schema descriptor for workflow_definition_id field.
+	workflowdefinitionversionDescWorkflowDefinitionID := workflowdefinitionversionFields[1].Descriptor()
+	// workflowdefinitionversion.WorkflowDefinitionIDValidator is a validator for the "workflow_definition_id" field. It is called by the builders before save.
+	workflowdefinitionversion.WorkflowDefinitionIDValidator = workflowdefinitionversionDescWorkflowDefinitionID.Validators[0].(func(string) error)
 	workflowexecutionMixin := schema.WorkflowExecution{}.Mixin()
 	workflowexecutionMixinFields0 := workflowexecutionMixin[0].Fields()
 	_ = workflowexecutionMixinFields0

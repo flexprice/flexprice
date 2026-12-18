@@ -71,6 +71,7 @@ import (
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/validator"
 	webhookPublisher "github.com/flexprice/flexprice/internal/webhook/publisher"
+	"github.com/flexprice/flexprice/internal/workflows"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -139,6 +140,9 @@ type Stores struct {
 	BillingTermRepo              billingterm.TermRepository
 	BillingInstalmentRepo        billingterm.InstalmentRepository
 	BillingEntityRepo            billingentity.Repository
+
+	WorkflowDefinitionRepo workflows.Repository
+	WorkflowVersionRepo    workflows.VersionRepository
 }
 
 // BaseServiceTestSuite provides common functionality for all service test suites
@@ -327,6 +331,8 @@ func (s *BaseServiceTestSuite) setupStores() {
 		BillingTermRepo:              NewInMemoryBillingTermStore(),
 		BillingInstalmentRepo:        NewInMemoryBillingInstalmentStore(),
 		BillingEntityRepo:            NewInMemoryBillingEntityStore(),
+		WorkflowDefinitionRepo:       NewInMemoryWorkflowDefinitionStore(),
+		WorkflowVersionRepo:          NewInMemoryWorkflowDefinitionVersionStore(),
 	}
 
 	// Cache stores
@@ -405,6 +411,8 @@ func (s *BaseServiceTestSuite) clearStores() {
 	s.stores.BillingTermRepo.(*InMemoryBillingTermStore).Clear()
 	s.stores.BillingInstalmentRepo.(*InMemoryBillingInstalmentStore).Clear()
 	s.stores.BillingEntityRepo.(*InMemoryBillingEntityStore).Clear()
+	s.stores.WorkflowDefinitionRepo.(*InMemoryWorkflowDefinitionStore).Clear()
+	s.stores.WorkflowVersionRepo.(*InMemoryWorkflowDefinitionVersionStore).Clear()
 }
 
 func (s *BaseServiceTestSuite) ClearStores() {

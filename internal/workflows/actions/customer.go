@@ -9,8 +9,8 @@ func customerActions() []*Action {
 		{
 			Name:         "find_or_create_customer",
 			Version:      1,
-			Kind:         ActionKindAction,
-			Category:     CategoryCustomer,
+			Kind:         types.WorkflowActionKindAction,
+			Category:     types.WorkflowActionCategoryCustomer,
 			Title:        "Find or create customer",
 			Description:  "Finds the customer by external id, or creates it.",
 			ActivityName: "FindOrCreateCustomerActivity",

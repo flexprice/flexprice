@@ -4133,7 +4133,7 @@ var (
 			{
 				Name:    "idx_workflow_definition_versions_definition_version_unique",
 				Unique:  true,
-				Columns: []*schema.Column{WorkflowDefinitionVersionsColumns[8], WorkflowDefinitionVersionsColumns[9]},
+				Columns: []*schema.Column{WorkflowDefinitionVersionsColumns[1], WorkflowDefinitionVersionsColumns[7], WorkflowDefinitionVersionsColumns[8], WorkflowDefinitionVersionsColumns[9]},
 			},
 		},
 	}
