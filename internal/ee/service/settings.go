@@ -471,6 +471,42 @@ func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key t
 	switch key {
 	case types.SettingKeyInvoiceConfig:
 		return s.updateBillingEntityGuardedSetting(ctx, key, req, updateSettingByKey[types.InvoiceConfig])
+	case types.SettingKeyCustomerPortalConfig:
+		if err := s.requirePortalPlansExist(ctx, req); err != nil {
+			return nil, err
+		}
+		return updateSettingByKey[settings.CustomerPortalConfig](s, ctx, key, req)
+	case types.SettingKeyTaxConfig:
+		return s.updateBillingEntityGuardedSetting(ctx, key, req, updateSettingByKey[types.TaxConfig])
+	case types.SettingKeyEmailNotificationConfig:
+		if err := s.requireReplyToForEmails(ctx, req); err != nil {
+			return nil, err
+		}
+		if err := s.refuseEmailsOffWhileCollectionsOn(ctx, req); err != nil {
+			return nil, err
+		}
+		return updateSettingByKey[types.EmailNotificationConfig](s, ctx, key, req)
+	case types.SettingKeyCollectionsConfig:
+		if err := s.requireEmailsForCollections(ctx, req); err != nil {
+			return nil, err
+		}
+		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
+	case types.SettingKeyARRConfig:
+		resp, err := updateSettingByKey[types.ARRConfig](s, ctx, key, req)
+		if err != nil {
+			return nil, err
+		}
+		s.triggerARRBackfillIfEnabled(ctx)
+		return resp, nil
+	default:
+		return s.updateTypedSettingByKey(ctx, key, req)
+	}
+}
+
+// updateTypedSettingByKey handles the keys that map straight onto updateSettingByKey[T]
+// with no extra guards or side effects.
+func (s *settingsService) updateTypedSettingByKey(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
+	switch key {
 	case types.SettingKeySubscriptionConfig:
 		return updateSettingByKey[types.SubscriptionConfig](s, ctx, key, req)
 	case types.SettingKeyInvoicePDFConfig:
@@ -487,11 +523,6 @@ func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key t
 		return updateSettingByKey[*types.AlertSettings](s, ctx, key, req)
 	case types.SettingKeySubscriptionAlertConfig, types.SettingKeyEntitlementAlertConfig:
 		return updateSettingByKey[*types.AlertToggleConfig](s, ctx, key, req)
-	case types.SettingKeyCustomerPortalConfig:
-		if err := s.requirePortalPlansExist(ctx, req); err != nil {
-			return nil, err
-		}
-		return updateSettingByKey[settings.CustomerPortalConfig](s, ctx, key, req)
 	case types.SettingKeyEventIngestionFilter:
 		return updateSettingByKey[types.EventIngestionFilterConfig](s, ctx, key, req)
 	case types.SettingKeyPaymentMandateLimits:
@@ -510,32 +541,10 @@ func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key t
 		return updateSettingByKey[types.WalletBalanceConfig](s, ctx, key, req)
 	case types.SettingKeyCustomCurrencyConfig:
 		return updateSettingByKey[*types.CustomCurrencyConfig](s, ctx, key, req)
-	case types.SettingKeyTaxConfig:
-		return s.updateBillingEntityGuardedSetting(ctx, key, req, updateSettingByKey[types.TaxConfig])
 	case types.SettingKeyRevenueRecognitionConfig:
 		return updateSettingByKey[types.RevenueRecognitionConfig](s, ctx, key, req)
-	case types.SettingKeyEmailNotificationConfig:
-		if err := s.requireReplyToForEmails(ctx, req); err != nil {
-			return nil, err
-		}
-		if err := s.refuseEmailsOffWhileCollectionsOn(ctx, req); err != nil {
-			return nil, err
-		}
-		return updateSettingByKey[types.EmailNotificationConfig](s, ctx, key, req)
-	case types.SettingKeyCollectionsConfig:
-		if err := s.requireEmailsForCollections(ctx, req); err != nil {
-			return nil, err
-		}
-		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
 	case types.SettingKeyTransactionsConfig:
 		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
-	case types.SettingKeyARRConfig:
-		resp, err := updateSettingByKey[types.ARRConfig](s, ctx, key, req)
-		if err != nil {
-			return nil, err
-		}
-		s.triggerARRBackfillIfEnabled(ctx)
-		return resp, nil
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).

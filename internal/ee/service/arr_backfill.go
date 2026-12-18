@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/temporal/models"
 	temporalservice "github.com/flexprice/flexprice/internal/temporal/service"
@@ -292,29 +293,37 @@ func (s *arrService) latestCompletedARRRuns(ctx context.Context, envID string) (
 			if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
 				continue
 			}
-			if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) && replayEnd.IsZero() {
-				if end := parseARRTime(exec.Metadata, "window_end"); !end.IsZero() {
-					replayEnd = end
+			if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
+				if replayEnd.IsZero() {
+					replayEnd = parseARRTime(exec.Metadata, "window_end")
 				}
 				continue
 			}
-			if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) && !hasBackfill {
-				hasBackfill = true
-				backfillStart = exec.StartTime
-				if orig := parseARRTime(exec.Metadata, "backfill_started_at"); !orig.IsZero() {
-					backfillStart = orig
-				}
-				backfillEnd = exec.StartTime
-				if exec.EndTime != nil && !exec.EndTime.IsZero() {
-					backfillEnd = *exec.EndTime
-				}
+			if !hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) || hasBackfill {
+				continue
 			}
+			hasBackfill = true
+			backfillStart, backfillEnd = arrBackfillTimes(exec)
 		}
 		if (hasBackfill && !replayEnd.IsZero()) || len(execs) < arrEnvironmentPageSize {
 			break
 		}
 	}
 	return hasBackfill, backfillStart, backfillEnd, replayEnd, nil
+}
+
+// arrBackfillTimes returns the original start and end of a completed environment backfill:
+// metadata["backfill_started_at"] survives ContinueAsNew chains, and EndTime wins over StartTime.
+func arrBackfillTimes(exec *workflowexecution.WorkflowExecution) (time.Time, time.Time) {
+	start := exec.StartTime
+	if orig := parseARRTime(exec.Metadata, "backfill_started_at"); !orig.IsZero() {
+		start = orig
+	}
+	end := exec.StartTime
+	if exec.EndTime != nil && !exec.EndTime.IsZero() {
+		end = *exec.EndTime
+	}
+	return start, end
 }
 
 // checkExistingBackfill reports whether any environment backfill for envID is currently Running

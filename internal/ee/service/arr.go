@@ -58,25 +58,43 @@ func NewARRService(params ServiceParams) ARRService {
 // CalcVersion returns the effective ARR calculation version for the ctx tenant and environment:
 // per-environment arr_config.calc_version if set (> 0), otherwise global arr.calc_version (default 1).
 func (s *arrService) CalcVersion(ctx context.Context) (int, error) {
-	if s.SettingsRepo != nil {
-		setting, err := s.SettingsRepo.GetByKey(ctx, types.SettingKeyARRConfig)
-		if err != nil && !ierr.IsNotFound(err) {
-			return 0, err
-		}
-		if err == nil && setting != nil {
-			cfg, err := utils.ToStruct[types.ARRConfig](setting.Value)
-			if err != nil {
-				return 0, err
-			}
-			if cfg.CalcVersion != nil && *cfg.CalcVersion > 0 {
-				return *cfg.CalcVersion, nil
-			}
-		}
+	version, err := s.arrConfigCalcVersion(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if version > 0 {
+		return version, nil
 	}
 	if s.Config != nil && s.Config.ARR.CalcVersion > 0 {
 		return s.Config.ARR.CalcVersion, nil
 	}
 	return 1, nil
+}
+
+// arrConfigCalcVersion reads the arr_config.calc_version override for the ctx tenant
+// and environment; 0 means unset or invalid.
+func (s *arrService) arrConfigCalcVersion(ctx context.Context) (int, error) {
+	if s.SettingsRepo == nil {
+		return 0, nil
+	}
+	setting, err := s.SettingsRepo.GetByKey(ctx, types.SettingKeyARRConfig)
+	if err != nil {
+		if ierr.IsNotFound(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if setting == nil {
+		return 0, nil
+	}
+	cfg, err := utils.ToStruct[types.ARRConfig](setting.Value)
+	if err != nil {
+		return 0, err
+	}
+	if cfg.CalcVersion == nil || *cfg.CalcVersion <= 0 {
+		return 0, nil
+	}
+	return *cfg.CalcVersion, nil
 }
 
 type arrSegmentKey struct {
@@ -119,15 +137,9 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 		if !ok {
 			return s.applyARRDiff(txCtx, existing, nil)
 		}
-		// Subscriptions have no incomplete_at column, so preserve an already-closed cutoff
-		// when a later metadata edit bumps UpdatedAt on an incomplete subscription.
-		if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete && subWin.end != nil {
-			if prevEnd := latestClosedSegmentEnd(existing); prevEnd != nil && prevEnd.Before(*subWin.end) {
-				if !prevEnd.After(subWin.start) {
-					return s.applyARRDiff(txCtx, existing, nil)
-				}
-				subWin.end = prevEnd
-			}
+		subWin, closed := clampIncompleteARRWindow(sub, subWin, existing)
+		if closed {
+			return s.applyARRDiff(txCtx, existing, nil)
 		}
 
 		// Load all published line items (including historical ones ended before CurrentPeriodStart)
@@ -372,6 +384,25 @@ func priceSpanByProduct(
 		addTotal("", legacySubGross, decimal.Zero)
 	}
 	return totalsByProduct
+}
+
+// clampIncompleteARRWindow preserves an already-closed cutoff on an incomplete subscription:
+// subscriptions have no incomplete_at column, so a later metadata edit bumping UpdatedAt must
+// not extend the window past the last closed segment. Returns true when every prior segment
+// already ends at or before the window start, i.e. the subscription was fully closed.
+func clampIncompleteARRWindow(sub *subscription.Subscription, subWin arrDaySpan, existing []*arrfact.ARRFact) (arrDaySpan, bool) {
+	if sub.SubscriptionStatus != types.SubscriptionStatusIncomplete || subWin.end == nil {
+		return subWin, false
+	}
+	prevEnd := latestClosedSegmentEnd(existing)
+	if prevEnd == nil || !prevEnd.Before(*subWin.end) {
+		return subWin, false
+	}
+	if !prevEnd.After(subWin.start) {
+		return arrDaySpan{}, true
+	}
+	subWin.end = prevEnd
+	return subWin, false
 }
 
 func latestClosedSegmentEnd(existing []*arrfact.ARRFact) *time.Time {
