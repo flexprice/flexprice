@@ -223,26 +223,29 @@ func TestBatchInsert_NoAckWithoutInsert(t *testing.T) {
 		writeTimeout time.Duration
 		fail         func(ctx context.Context, call int) error
 		closeFirst   bool
-		cancelAfter  time.Duration
+		cancelMid    bool
 		wantAcked    int
 	}{
-		{"insert ok", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, false, 0, 1},
+		{"insert ok", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, false, false, 1},
 		{"insert error nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0,
-			func(context.Context, int) error { return errCH }, false, 0, 0},
+			func(context.Context, int) error { return errCH }, false, false, 0},
 		{"failed flush nacks every waiter", []*events.Event{mkEvt("a", "tA", "e1"), mkEvt("b", "tB", "e1")}, 2, 0,
-			func(context.Context, int) error { return errCH }, false, 0, 0},
+			func(context.Context, int) error { return errCH }, false, false, 0},
 		{"insert panic nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0,
-			func(context.Context, int) error { panic("driver bug") }, false, 0, 0},
+			func(context.Context, int) error { panic("driver bug") }, false, false, 0},
 		{"stalled insert times out and nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 50 * time.Millisecond,
-			func(ctx context.Context, _ int) error { <-ctx.Done(); return ctx.Err() }, false, 0, 0},
-		{"handler ctx cancelled mid-insert nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0,
-			func(context.Context, int) error { <-time.After(200 * time.Millisecond); return nil }, false, 20 * time.Millisecond, 0},
-		{"enqueue after close nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, true, 0, 0},
-		{"invalid event fails alone", []*events.Event{blank, mkEvt("a", "tA", "e1")}, 1, 0, nil, false, 0, 1},
+			func(ctx context.Context, _ int) error { <-ctx.Done(); return ctx.Err() }, false, false, 0},
+		{"handler ctx cancelled mid-insert nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, false, true, 0},
+		{"enqueue after close nacks", []*events.Event{mkEvt("a", "tA", "e1")}, 0, 0, nil, true, false, 0},
+		{"invalid event fails alone", []*events.Event{blank, mkEvt("a", "tA", "e1")}, 1, 0, nil, false, false, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &flakyEventRepo{fail: tt.fail}
+			entered, release := make(chan struct{}), make(chan struct{})
+			if tt.cancelMid {
+				repo.fail = func(context.Context, int) error { close(entered); <-release; return nil }
+			}
 			s := &eventConsumptionService{
 				ServiceParams: ServiceParams{Logger: logger.NewNoopLogger(), Config: &config.Configuration{}},
 				eventRepo:     repo,
@@ -264,8 +267,8 @@ func TestBatchInsert_NoAckWithoutInsert(t *testing.T) {
 				require.NoError(t, err)
 
 				ctx, cancel := context.WithCancel(scopedCtx(evt.TenantID, evt.EnvironmentID))
-				if tt.cancelAfter > 0 {
-					time.AfterFunc(tt.cancelAfter, cancel)
+				if tt.cancelMid {
+					go func() { <-entered; cancel() }()
 				}
 				defer cancel()
 
@@ -276,6 +279,9 @@ func TestBatchInsert_NoAckWithoutInsert(t *testing.T) {
 				}(i, message.NewMessage("m"+evt.ID, payload))
 			}
 			wg.Wait()
+			if tt.cancelMid {
+				close(release)
+			}
 
 			acked := 0
 			for i, err := range results {

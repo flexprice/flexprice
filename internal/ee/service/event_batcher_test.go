@@ -247,10 +247,11 @@ func TestEventBatcher_ShutdownSequenceNoDeadlock(t *testing.T) {
 
 func TestEventBatcher_CloseFlushesBelowThreshold(t *testing.T) {
 	var published, calls int32
-	release := make(chan struct{})
+	release, stalled := make(chan struct{}), make(chan struct{})
 	b := newEventBatcher(100, maxFlushMillis, 0, func(ctx context.Context, evts []*events.Event) error {
 		// Stall the collector so items stay queued.
 		if atomic.AddInt32(&calls, 1) == 1 {
+			close(stalled)
 			<-release
 		}
 		atomic.AddInt32(&published, int32(len(evts)))
@@ -260,9 +261,7 @@ func TestEventBatcher_CloseFlushesBelowThreshold(t *testing.T) {
 	const waiters = 5
 	results := make(chan error, waiters+1)
 	go func() { results <- b.Enqueue(context.Background(), mkEvents(100)) }()
-	for atomic.LoadInt32(&calls) == 0 {
-		runtime.Gosched()
-	}
+	<-stalled
 
 	for i := 0; i < waiters; i++ {
 		go func() { results <- b.Enqueue(context.Background(), mkEvents(1)) }()
