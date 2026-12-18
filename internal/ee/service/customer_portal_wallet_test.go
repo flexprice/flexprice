@@ -486,6 +486,10 @@ func (s *PortalWalletSuite) TestTopUpPayLaterRequiresOptIn() {
 	s.NoError(err)
 	s.Empty(invs, "no invoice should be created when pay-later top-up is blocked")
 
+	txns, err := s.GetStores().WalletRepo.ListWalletTransactions(s.ctx, types.NewWalletTransactionFilter())
+	s.NoError(err)
+	s.Empty(txns, "no wallet transaction should be created when pay-later top-up is blocked")
+
 	s.enablePayLaterPortalTopup()
 	resp, err = s.svc.TopUpWallet(s.ctx, s.walletID, &dto.PortalTopUpWalletRequest{
 		CreditsToAdd:   decimal.NewFromInt(5),
@@ -494,9 +498,58 @@ func (s *PortalWalletSuite) TestTopUpPayLaterRequiresOptIn() {
 	s.Require().NoError(err)
 	s.Require().NotNil(resp.WalletTransaction)
 	s.Equal(types.TransactionStatusPending, resp.WalletTransaction.TxStatus)
-	s.NotNil(resp.InvoiceID)
+	s.Require().NotNil(resp.InvoiceID)
+
+	inv, err := s.GetStores().InvoiceRepo.Get(s.ctx, *resp.InvoiceID)
+	s.Require().NoError(err)
+	s.Equal(types.InvoiceStatusFinalized, inv.InvoiceStatus)
+	s.Equal(types.PaymentStatusPending, inv.PaymentStatus)
 
 	w, err := s.GetStores().WalletRepo.GetWalletByID(s.ctx, s.walletID)
+	s.NoError(err)
+	s.True(w.CreditBalance.Equal(decimal.NewFromInt(10)))
+
+	// Disabling pay-later after a committed top-up must still report ErrAlreadyExists on retry.
+	s.Require().NoError(s.GetStores().SettingsRepo.DeleteByKey(s.ctx, types.SettingKeyWalletTopupConfig))
+	_, err = s.svc.TopUpWallet(s.ctx, s.walletID, &dto.PortalTopUpWalletRequest{
+		CreditsToAdd:   decimal.NewFromInt(5),
+		IdempotencyKey: lo.ToPtr("idem_pay_later_allowed"),
+	})
+	s.True(ierr.IsAlreadyExists(err), "expected already exists when retrying committed key after disable, got %v", err)
+}
+
+func (s *PortalWalletSuite) TestTriggerAutoTopup_PortalConfiguredRespectsPayLaterOptIn() {
+	s.enableAutoCompletePurchasedCredit()
+	params := s.buildParams()
+	walletSvc := NewWalletService(params).(*walletService)
+
+	w, err := s.GetStores().WalletRepo.GetWalletByID(s.ctx, s.walletID)
+	s.Require().NoError(err)
+	w.AutoTopup = &types.AutoTopup{
+		Enabled:            lo.ToPtr(true),
+		Threshold:          lo.ToPtr(decimal.NewFromInt(15)),
+		Amount:             lo.ToPtr(decimal.NewFromInt(5)),
+		Invoicing:          lo.ToPtr(true),
+		ConfiguredByPortal: true,
+	}
+	s.Require().NoError(s.GetStores().WalletRepo.UpdateWallet(s.ctx, w.ID, w))
+
+	// With pay-later disabled and no auto-chargeable method, no invoice is created.
+	s.Require().NoError(walletSvc.triggerAutoTopup(s.ctx, w, decimal.NewFromInt(10), "auto_idem_1"))
+	invs, err := s.GetStores().InvoiceRepo.List(s.ctx, types.NewNoLimitInvoiceFilter())
+	s.NoError(err)
+	s.Empty(invs)
+
+	// With pay-later enabled, invoice is created and credits stay pending despite auto-complete.
+	s.enablePayLaterPortalTopup()
+	s.Require().NoError(walletSvc.triggerAutoTopup(s.ctx, w, decimal.NewFromInt(10), "auto_idem_2"))
+	invs, err = s.GetStores().InvoiceRepo.List(s.ctx, types.NewNoLimitInvoiceFilter())
+	s.NoError(err)
+	s.Require().Len(invs, 1)
+	s.Equal(types.InvoiceStatusFinalized, invs[0].InvoiceStatus)
+	s.Equal(types.PaymentStatusPending, invs[0].PaymentStatus)
+
+	w, err = s.GetStores().WalletRepo.GetWalletByID(s.ctx, s.walletID)
 	s.NoError(err)
 	s.True(w.CreditBalance.Equal(decimal.NewFromInt(10)))
 }

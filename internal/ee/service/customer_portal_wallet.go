@@ -5,10 +5,12 @@ import (
 	"strings"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	domainSettings "github.com/flexprice/flexprice/internal/domain/settings"
 	"github.com/flexprice/flexprice/internal/domain/wallet"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/interfaces"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
@@ -32,18 +34,27 @@ func (s *customerPortalService) TopUpWallet(ctx context.Context, walletID string
 	if err != nil {
 		return nil, err
 	}
-	if req.Checkout == nil {
-		cfg, err := s.walletTopupConfig(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if !cfg.AllowPayLaterPortalTopup {
-			return nil, ierr.NewError("checkout is required for portal wallet top-ups").
-				WithHint("Pay-later wallet top-ups are disabled for this workspace").
-				Mark(ierr.ErrPermissionDenied)
-		}
+	topupCfg, err := getWalletTopupConfigUncached(ctx, s.SettingsRepo)
+	if err != nil {
+		return nil, err
 	}
-	if err := s.validateTopupAmount(ctx, w, req.CreditsToAdd); err != nil {
+	if req.Checkout == nil && !topupCfg.AllowPayLaterPortalTopup {
+		if req.IdempotencyKey != nil && *req.IdempotencyKey != "" {
+			existing, err := s.WalletRepo.GetTransactionByIdempotencyKey(ctx, *req.IdempotencyKey)
+			if err != nil && !ierr.IsNotFound(err) {
+				return nil, err
+			}
+			if existing != nil && existing.WalletID == walletID {
+				return nil, ierr.NewError("wallet top-up already exists").
+					WithHint("A top-up with this idempotency key already exists").
+					Mark(ierr.ErrAlreadyExists)
+			}
+		}
+		return nil, ierr.NewError("checkout is required for portal wallet top-ups").
+			WithHint("Pay-later wallet top-ups are disabled for this workspace. Please top up using checkout.").
+			Mark(ierr.ErrPermissionDenied)
+	}
+	if err := s.validateTopupAmountWithConfig(w, req.CreditsToAdd, topupCfg); err != nil {
 		return nil, err
 	}
 
@@ -146,11 +157,12 @@ func (s *customerPortalService) UpdateAutoTopup(ctx context.Context, walletID st
 	// Invoicing is pinned, never taken from the request: it selects the transaction
 	// reason and so decides whether credits are paid for at all.
 	autoTopup := &types.AutoTopup{
-		Enabled:   lo.ToPtr(req.Enabled),
-		Threshold: req.Threshold,
-		Amount:    req.Amount,
-		Invoicing: lo.ToPtr(true),
-		Cooldown:  req.Cooldown,
+		Enabled:            lo.ToPtr(req.Enabled),
+		Threshold:          req.Threshold,
+		Amount:             req.Amount,
+		Invoicing:          lo.ToPtr(true),
+		Cooldown:           req.Cooldown,
+		ConfiguredByPortal: true,
 	}
 
 	if req.Enabled {
@@ -211,16 +223,21 @@ func (s *customerPortalService) resolveCheckoutProvider(
 // tenant's per-currency floor, which the gateway would otherwise reject only
 // after the customer has been redirected.
 func (s *customerPortalService) validateTopupAmount(ctx context.Context, w *wallet.Wallet, creditsToAdd decimal.Decimal) error {
+	cfg, err := getWalletTopupConfigUncached(ctx, s.SettingsRepo)
+	if err != nil {
+		return err
+	}
+	return s.validateTopupAmountWithConfig(w, creditsToAdd, cfg)
+}
+
+func (s *customerPortalService) validateTopupAmountWithConfig(w *wallet.Wallet, creditsToAdd decimal.Decimal, cfg types.WalletTopupConfig) error {
 	if creditsToAdd.LessThanOrEqual(decimal.Zero) {
 		return ierr.NewError("credits must be greater than zero").
 			WithHint("Enter a credit amount greater than zero").
 			Mark(ierr.ErrValidation)
 	}
 
-	minAmount, err := s.minTopupAmount(ctx, w.Currency)
-	if err != nil {
-		return err
-	}
+	minAmount := cfg.MinTopupAmount(w.Currency)
 	if !minAmount.IsPositive() {
 		return nil
 	}
@@ -239,18 +256,21 @@ func (s *customerPortalService) validateTopupAmount(ctx context.Context, w *wall
 	return nil
 }
 
-func (s *customerPortalService) minTopupAmount(ctx context.Context, currency string) (decimal.Decimal, error) {
-	cfg, err := s.walletTopupConfig(ctx)
-	if err != nil {
-		return decimal.Zero, err
+// getWalletTopupConfigUncached reads the environment's wallet_topup_config without the
+// per-process cache so policy toggles take effect immediately across replicas.
+func getWalletTopupConfigUncached(ctx context.Context, repo domainSettings.Repository) (types.WalletTopupConfig, error) {
+	stored, err := repo.GetByKeyUncached(ctx, types.GetEnvironmentID(ctx), types.SettingKeyWalletTopupConfig)
+	if ierr.IsNotFound(err) {
+		return getDefaultValue[types.WalletTopupConfig](types.SettingKeyWalletTopupConfig)
 	}
-
-	return cfg.MinTopupAmount(currency), nil
-}
-
-func (s *customerPortalService) walletTopupConfig(ctx context.Context) (types.WalletTopupConfig, error) {
-	settingsSvc := NewSettingsService(s.ServiceParams).(*settingsService)
-	return GetSetting[types.WalletTopupConfig](settingsSvc, ctx, types.SettingKeyWalletTopupConfig)
+	if err != nil {
+		return types.WalletTopupConfig{}, err
+	}
+	resolved, err := resolvedValueMap[types.WalletTopupConfig](types.SettingKeyWalletTopupConfig, stored.Value)
+	if err != nil {
+		return types.WalletTopupConfig{}, err
+	}
+	return utils.ToStruct[types.WalletTopupConfig](resolved)
 }
 
 func (s *customerPortalService) validateSavedMethodForTopUp(

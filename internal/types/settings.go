@@ -547,10 +547,11 @@ type WalletTopupConfig struct {
 	// top-up, keyed by upper-case currency code. Absent currency = no minimum.
 	MinTopupAmountPerCurrency map[string]decimal.Decimal `json:"min_topup_amount_per_currency,omitempty" swaggertype:"object"`
 
-	// AllowPayLaterPortalTopup permits end customers to trigger invoiced (pay-later)
-	// wallet top-ups without a checkout session. Disabled by default so pay-first
-	// tenants do not incur finalized unpaid invoices, invoice-number consumption, or
-	// external tax commits from portal callers.
+	// AllowPayLaterPortalTopup permits invoiced (pay-later) wallet top-ups without a
+	// checkout session from the customer portal (manual top-ups and portal-configured
+	// auto top-up invoice fallbacks). Scoped per environment and disabled by default so
+	// pay-first environments do not incur finalized unpaid invoices, invoice-number
+	// consumption, or external tax commits from portal callers.
 	AllowPayLaterPortalTopup bool `json:"allow_pay_later_portal_topup"`
 }
 
