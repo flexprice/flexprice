@@ -30,6 +30,7 @@ type fakeWalletAlertSources struct {
 	seenUsageEnvs       []sources.TenantEnv
 	seenWorkflowStart   time.Time
 	workflowQueryCalled bool
+	balancesBefore      map[string]decimal.Decimal
 }
 
 var _ sources.WalletAlertSources = (*fakeWalletAlertSources)(nil)
@@ -78,6 +79,16 @@ func (f *fakeWalletAlertSources) ListAlertLogs(_ context.Context, scope sources.
 
 func (f *fakeWalletAlertSources) ListSystemEventsForEntities(_ context.Context, _ []sources.TenantEnv, _ []string, _ []string, _, _ time.Time) ([]sources.SystemEventRecord, error) {
 	return f.systemEvents, nil
+}
+
+func (f *fakeWalletAlertSources) GetBalancesBeforeAlerts(_ context.Context, alerts []sources.AlertLogRecord) (map[string]decimal.Decimal, error) {
+	out := make(map[string]decimal.Decimal)
+	for _, al := range alerts {
+		if before, ok := f.balancesBefore[al.ID]; ok {
+			out[al.ID] = before
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeWalletAlertSources) MapExternalCustomersWithPrepaidWallets(_ context.Context, _ []sources.TenantEnv, _ []string) (map[string]string, error) {
@@ -682,6 +693,8 @@ func TestTrackDelivery(t *testing.T) {
 			{ID: "al_failed", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w5", CustomerID: "c5", AlertType: alertTypeLowCreditBalance, AlertStatus: "in_alarm", ValueAtTime: decimal.NewFromInt(95), AlertSettings: settings, CreatedAt: t10Ago},
 			{ID: "al_retry_grace", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w6", CustomerID: "c6", AlertType: alertTypeLowCreditBalance, AlertStatus: "in_alarm", ValueAtTime: decimal.NewFromInt(95), AlertSettings: settings, CreatedAt: t1Ago},
 			{ID: "al_drift", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w7", CustomerID: "c7", AlertType: alertTypeLowOngoingBalance, AlertStatus: "in_alarm", ValueAtTime: decimal.NewFromInt(-100), AlertSettings: settings, CreatedAt: t10Ago},
+			{ID: "al_jump", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w9", CustomerID: "c9", AlertType: alertTypeLowCreditBalance, AlertStatus: "in_alarm", ValueAtTime: decimal.NewFromInt(-100), AlertSettings: settings, CreatedAt: t10Ago},
+			{ID: "al_drift_after_breach", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w10", CustomerID: "c10", AlertType: alertTypeLowCreditBalance, AlertStatus: "in_alarm", ValueAtTime: decimal.NewFromInt(-100), AlertSettings: settings, CreatedAt: t10Ago},
 			{ID: "al_recovered", TenantID: "t1", EnvironmentID: "e1", EntityType: "wallet", EntityID: "w8", CustomerID: "c8", AlertType: alertTypeLowOngoingBalance, AlertStatus: "ok", ValueAtTime: decimal.NewFromInt(500), AlertSettings: settings, CreatedAt: t10Ago},
 		},
 		systemEvents: []sources.SystemEventRecord{
@@ -691,7 +704,15 @@ func TestTrackDelivery(t *testing.T) {
 			{ID: "se_failed", TenantID: "t1", EnvironmentID: "e1", EntityID: "w5", EventName: eventCreditBalanceDropped, CreatedAt: t10Ago.Add(time.Second), PublishedAt: nil, FailureCount: 5, FailureReason: strPtr("502 Bad Gateway")},
 			{ID: "se_retry", TenantID: "t1", EnvironmentID: "e1", EntityID: "w6", EventName: eventCreditBalanceDropped, CreatedAt: t1Ago.Add(time.Second), PublishedAt: nil, FailureCount: 1},
 			{ID: "se_drift", TenantID: "t1", EnvironmentID: "e1", EntityID: "w7", EventName: eventOngoingBalanceDropped, WebhookMessageID: strPtr("svix_7"), CreatedAt: t10Ago.Add(time.Second), PublishedAt: timePtr(t10Ago.Add(4 * time.Second))},
+			{ID: "se_jump", TenantID: "t1", EnvironmentID: "e1", EntityID: "w9", EventName: eventCreditBalanceDropped, WebhookMessageID: strPtr("svix_9"), CreatedAt: t10Ago.Add(time.Second), PublishedAt: timePtr(t10Ago.Add(2 * time.Second))},
+			{ID: "se_after_breach", TenantID: "t1", EnvironmentID: "e1", EntityID: "w10", EventName: eventCreditBalanceDropped, WebhookMessageID: strPtr("svix_10"), CreatedAt: t10Ago.Add(time.Second), PublishedAt: timePtr(t10Ago.Add(2 * time.Second))},
 			{ID: "se_rec", TenantID: "t1", EnvironmentID: "e1", EntityID: "w8", EventName: eventOngoingBalanceRecovered, WebhookMessageID: strPtr("svix_8"), CreatedAt: t10Ago.Add(time.Second), PublishedAt: timePtr(t10Ago.Add(2 * time.Second))},
+		},
+		balancesBefore: map[string]decimal.Decimal{
+			// One debit took 150 straight past 100.
+			"al_jump": decimal.NewFromInt(150),
+			// Already at threshold before last debit.
+			"al_drift_after_breach": decimal.NewFromInt(100),
 		},
 	}
 
@@ -727,6 +748,8 @@ func TestTrackDelivery(t *testing.T) {
 		{"al_failed", core.VerdictMissed, core.SeverityCritical, "webhook_delivered"},
 		{"al_retry_grace", core.VerdictOK, core.SeverityInfo, ""},
 		{"al_drift", core.VerdictDrift, core.SeverityWarning, "alert_evaluated"},
+		{"al_jump", core.VerdictOK, core.SeverityInfo, ""},
+		{"al_drift_after_breach", core.VerdictDrift, core.SeverityWarning, "alert_evaluated"},
 		{"al_recovered", core.VerdictOK, core.SeverityInfo, ""},
 	}
 

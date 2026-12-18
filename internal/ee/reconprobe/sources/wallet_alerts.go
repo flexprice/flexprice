@@ -188,6 +188,8 @@ type WalletAlertSources interface {
 	ListAlertLogs(ctx context.Context, scope Scope, from, to time.Time, extraAlertLogIDs []string, limit int) ([]AlertLogRecord, error)
 	ListSystemEventsForEntities(ctx context.Context, envs []TenantEnv, entityIDs []string, eventNames []string, from, to time.Time) ([]SystemEventRecord, error)
 	MapExternalCustomersWithPrepaidWallets(ctx context.Context, envs []TenantEnv, externalIDs []string) (map[string]string, error)
+	// GetBalancesBeforeAlerts maps alert to prior balance.
+	GetBalancesBeforeAlerts(ctx context.Context, alerts []AlertLogRecord) (map[string]decimal.Decimal, error)
 
 	HasClickHouse() bool
 	ListActiveUsageCustomers(ctx context.Context, envs []TenantEnv, from, to time.Time, limit int) ([]UsageActivity, error)

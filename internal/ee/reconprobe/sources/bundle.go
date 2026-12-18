@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/config"
+	"github.com/shopspring/decimal"
 )
 
 // Bundle combines the optional read-only Postgres, ClickHouse, and Temporal
@@ -167,6 +168,13 @@ func (b *Bundle) ListSystemEventsForEntities(ctx context.Context, envs []TenantE
 		return nil, ErrPostgresNotConfigured
 	}
 	return b.pg.ListSystemEventsForEntities(ctx, envs, entityIDs, eventNames, from, to)
+}
+
+func (b *Bundle) GetBalancesBeforeAlerts(ctx context.Context, alerts []AlertLogRecord) (map[string]decimal.Decimal, error) {
+	if b == nil || b.pg == nil {
+		return nil, ErrPostgresNotConfigured
+	}
+	return b.pg.GetBalancesBeforeAlerts(ctx, alerts)
 }
 
 func (b *Bundle) MapExternalCustomersWithPrepaidWallets(ctx context.Context, envs []TenantEnv, externalIDs []string) (map[string]string, error) {

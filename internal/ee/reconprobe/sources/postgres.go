@@ -625,6 +625,69 @@ func (p *PostgresSource) ListSystemEventsForEntities(
 	return out, nil
 }
 
+// GetBalancesBeforeAlerts reads pre-alert transaction balances.
+func (p *PostgresSource) GetBalancesBeforeAlerts(ctx context.Context, alerts []AlertLogRecord) (map[string]decimal.Decimal, error) {
+	out := make(map[string]decimal.Decimal, len(alerts))
+	if len(alerts) == 0 {
+		return out, nil
+	}
+
+	alertIDs := make([]string, 0, len(alerts))
+	tenants := make([]string, 0, len(alerts))
+	envIDs := make([]string, 0, len(alerts))
+	walletIDs := make([]string, 0, len(alerts))
+	alertTimes := make([]string, 0, len(alerts))
+	for _, al := range alerts {
+		alertIDs = append(alertIDs, al.ID)
+		tenants = append(tenants, al.TenantID)
+		envIDs = append(envIDs, al.EnvironmentID)
+		walletIDs = append(walletIDs, al.EntityID)
+		alertTimes = append(alertTimes, al.CreatedAt.UTC().Format(time.RFC3339Nano))
+	}
+
+	err := p.withReadOnlyTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT a.alert_id, t.credit_balance_before
+			FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::timestamptz[])
+				AS a(alert_id, tenant_id, environment_id, wallet_id, alerted_at)
+			INNER JOIN LATERAL (
+				SELECT wt.credit_balance_before
+				FROM wallet_transactions wt
+				WHERE wt.tenant_id = a.tenant_id
+				  AND wt.environment_id = a.environment_id
+				  AND wt.wallet_id = a.wallet_id
+				  AND wt.transaction_status = 'completed'
+				  AND wt.created_at <= a.alerted_at
+				ORDER BY wt.created_at DESC
+				LIMIT 1
+			) t ON TRUE
+		`, pq.Array(alertIDs), pq.Array(tenants), pq.Array(envIDs), pq.Array(walletIDs), pq.Array(alertTimes))
+		if err != nil {
+			return fmt.Errorf("sources/postgres: query balances before alerts: %w", err)
+		}
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			var (
+				alertID string
+				before  decimal.Decimal
+			)
+			if err := rows.Scan(&alertID, &before); err != nil {
+				return fmt.Errorf("sources/postgres: scan balance before alert: %w", err)
+			}
+			out[alertID] = before
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("sources/postgres: iterate balances before alerts: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MapExternalCustomersWithPrepaidWallets maps ExternalCustomerKey(tenant, env, external_id)
 // to customer_id for published customers that have at least one active published PRE_PAID wallet.
 func (p *PostgresSource) MapExternalCustomersWithPrepaidWallets(
