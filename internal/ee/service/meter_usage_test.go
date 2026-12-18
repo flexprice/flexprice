@@ -8631,3 +8631,54 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocatedCostPartialDay() {
 	total := first.Items[0].CommitmentInfo.AllocatedCommitmentCost.Add(rest.Items[0].CommitmentInfo.AllocatedCommitmentCost)
 	s.True(total.Equal(dec("1920")), "adjacent queries allocate %s", total)
 }
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocationKeepsItemCurrency() {
+	ctx := s.GetContext()
+	for _, currency := range []string{"usd", "eur"} {
+		sub := *s.sub
+		if currency != sub.Currency {
+			sub.ID = "sub_" + currency
+			sub.Currency = currency
+			s.Require().NoError(s.GetStores().SubscriptionRepo.Create(ctx, &sub))
+		}
+		m := s.dailyMeter("meter_"+currency, types.AggregationSum)
+		p := *s.priceAPI
+		p.ID, p.MeterID, p.Currency = "price_"+currency, m.ID, currency
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, &p))
+		li := s.createLineItemForMeter(ctx, "li_"+currency, m.ID, p.ID)
+		li.SubscriptionID, li.Currency = sub.ID, currency
+		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
+		c := s.newCommitment("cmt_"+currency, types.CommitmentScopeMeter, m.ID, "10")
+		c.SubscriptionID, c.Currency = sub.ID, currency
+		c.Measurement = types.CommitmentMeasurementWindow
+		c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+		s.storeCommitment(c)
+		_, err := s.GetStores().BillingInstalmentRepo.CreateMany(ctx, []*billingterm.Instalment{{
+			ID:                 "inst_" + currency,
+			OwnerID:            c.ID,
+			OwnerType:          types.BillingTermOwnerCommitment,
+			SubscriptionID:     &sub.ID,
+			CustomerID:         s.customer.ID,
+			Currency:           currency,
+			Amount:             dec("310"),
+			Kind:               types.InstalmentKindInstalment,
+			InstalmentStatus:   types.InstalmentStatusScheduled,
+			ServicePeriodStart: s.periodStart,
+			ServicePeriodEnd:   s.periodEnd,
+			EnvironmentID:      types.GetEnvironmentID(ctx),
+			BaseModel:          types.GetDefaultBaseModel(ctx),
+		}})
+		s.Require().NoError(err)
+	}
+	resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  s.periodStart,
+		EndTime:    s.periodStart.AddDate(0, 0, 1),
+		WindowSize: types.WindowSizeDay,
+	})
+	s.Require().Len(resp.Items, 2)
+	for _, item := range resp.Items {
+		s.Require().Len(item.Points, 1)
+		s.True(item.Points[0].AllocatedCommitmentCost.Equal(dec("10")))
+		s.Equal("price_"+item.Currency, item.PriceID)
+	}
+}
