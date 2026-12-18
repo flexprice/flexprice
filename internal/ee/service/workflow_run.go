@@ -38,8 +38,8 @@ type WorkflowRunService interface {
 	// MarkStarted moves a queued run to running; final reports a run that already finished.
 	MarkStarted(ctx context.Context, runID, temporalRunID string) (final bool, err error)
 	FinishRun(ctx context.Context, runID string, output types.WorkflowRunOutput, runErr *types.WorkflowRunError) error
-	FindOrCreateCustomer(ctx context.Context, runID, stepID string, in workflowdef.FindOrCreateCustomerInput) (*workflowdef.FindOrCreateCustomerOutput, error)
-	ChangePlan(ctx context.Context, runID, stepID string, in workflowdef.ChangePlanInput) (*workflowdef.ChangePlanOutput, error)
+	FindOrCreateCustomer(ctx context.Context, runID, stepID string, in actions.FindOrCreateCustomerInput) (*actions.FindOrCreateCustomerOutput, error)
+	ChangePlan(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error)
 	// GetRunForDelivery reads a run and its workflow without the workflows gate, so webhooks still go out after a switch-off.
 	GetRunForDelivery(ctx context.Context, id string) (*workflows.Run, *workflows.WorkflowDefinition, error)
 }

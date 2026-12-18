@@ -57,14 +57,14 @@ func (a *WorkflowRunActivities) FindOrCreateCustomerActivity(ctx context.Context
 	return a.runService.FindOrCreateCustomer(ctx, in.WorkflowRunID, in.StepID, input)
 }
 
-func (a *WorkflowRunActivities) ChangePlanActivity(ctx context.Context, in models.WorkflowActionInput) (*workflowdef.ChangePlanOutput, error) {
-	var input workflowdef.ChangePlanInput
+func (a *WorkflowRunActivities) ChangePlanActivity(ctx context.Context, in runner.WorkflowActionInput) (*actions.ChangePlanOutput, error) {
+	var input actions.ChangePlanInput
 	if err := decodeInputs(in, &input); err != nil {
 		return nil, err
 	}
 
 	if err := input.Validate(); err != nil {
-		return nil, &workflowdef.StepError{Message: ierr.DisplayMessage(err)}
+		return nil, &actions.StepError{Message: ierr.DisplayMessage(err)}
 	}
 
 	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
