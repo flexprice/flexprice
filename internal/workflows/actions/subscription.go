@@ -57,9 +57,6 @@ type SubscriptionCreate struct {
 	PaymentTermsDays *int                    `json:"payment_terms_days,omitempty" jsonschema:"title=Payment terms days,description=Only with DAYS,minimum=1,maximum=365"`
 }
 
-// subscriptionBillingPeriods leaves out ONETIME, which a subscription can't use.
-var subscriptionBillingPeriods = lo.Without(types.BillingPeriodValues, types.BILLING_PERIOD_ONETIME)
-
 func (in *ChangePlanInput) Validate() error {
 	fieldErrors := validateStruct(in)
 
@@ -72,7 +69,7 @@ func (in *ChangePlanInput) Validate() error {
 
 	if in.Create != nil {
 		fieldErrors = checkEnum(fieldErrors, "create.billing_cycle", in.Create.BillingCycle, types.BillingCycleValues)
-		fieldErrors = checkEnum(fieldErrors, "create.billing_period", in.Create.BillingPeriod, subscriptionBillingPeriods)
+		fieldErrors = checkEnum(fieldErrors, "create.billing_period", in.Create.BillingPeriod, types.SubscriptionBillingPeriodValues)
 		fieldErrors = checkEnum(fieldErrors, "create.collection_method", in.Create.CollectionMethod, types.CollectionMethodValues)
 		fieldErrors = checkPaymentTerms(fieldErrors, in.Create)
 	}
@@ -112,7 +109,7 @@ func (ChangePlanInput) JSONSchemaExtend(s *jsonschema.Schema) {
 	}
 
 	if period, ok := create.Properties.Get("billing_period"); ok {
-		period.Enum = lo.Map(subscriptionBillingPeriods, func(p types.BillingPeriod, _ int) any { return p })
+		period.Enum = lo.Map(types.SubscriptionBillingPeriodValues, func(p types.BillingPeriod, _ int) any { return p })
 	}
 }
 
