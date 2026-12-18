@@ -408,7 +408,7 @@ func TestSlackNotifierWebhookPayloadAndSecretSafety(t *testing.T) {
 
 	text := slackTexts(t, received)
 	for _, want := range []string{
-		"wallet_alerts webhook_delivered missed for 1 wallet",
+		"wallet_alerts: webhook_delivered missing · 1 wallet",
 		"max lag 18m 40s",
 		"worst value -18.90 USD",
 		"*wallet* `wlt_01J9` · customer `cus_01J2`",
@@ -439,6 +439,46 @@ func TestSlackNotifierWebhookPayloadAndSecretSafety(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "SUPER_SECRET_WEBHOOK") {
 		t.Fatalf("webhook secret leaked in error string: %v", err)
+	}
+}
+
+func TestFormatIncidentDriftSummary(t *testing.T) {
+	alertedAt := time.Date(2026, 12, 17, 7, 2, 54, 0, time.UTC)
+	actual := decimal.RequireFromString("40")
+	threshold := decimal.RequireFromString("50")
+	overshoot := decimal.RequireFromString("10")
+	finding := func(alertID string) core.Finding {
+		return core.Finding{
+			EntityType: "wallet", EntityID: "wlt_1", CustomerID: "cus_1",
+			ActualValue: &actual, ExpectedValue: &threshold, DriftValue: &overshoot,
+			Hops: []core.Hop{{Name: "alert_evaluated", Status: core.HopLate, ObservedAt: &alertedAt, RefID: alertID}},
+		}
+	}
+	lag := int64(665)
+	grp := incident.IncidentGroup{
+		Key:           incident.GroupKey{CheckName: "wallet_alerts", TenantID: "t1", EnvironmentID: "env1", FailedHop: "alert_evaluated"},
+		Verdict:       core.VerdictDrift,
+		Severity:      core.SeverityWarning,
+		AffectedCount: 2,
+		MaxLagMs:      &lag,
+		WorstValue:    &actual,
+		Findings:      []core.Finding{finding("al_1"), finding("al_2")},
+	}
+
+	text := slackTexts(t, incident.FormatIncident(grp))
+	for _, want := range []string{
+		"wallet_alerts: alert_evaluated fired past threshold · 1 wallet, 2 findings",
+		"overshoot 10.00 (20% past 50.00)",
+		"2026-12-17 07:02:54Z",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("drift card missing %q:\n%s", want, text)
+		}
+	}
+	for _, unwanted := range []string{"max lag", "worst value", "2 wallets"} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("drift card must not show %q:\n%s", unwanted, text)
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/reconprobe/core"
+	"github.com/shopspring/decimal"
 )
 
 const (
@@ -167,7 +168,7 @@ func (s *SlackNotifier) fail(step string, err error) error {
 // FormatIncident renders the card, IDs only.
 func FormatIncident(g IncidentGroup) SlackMessage {
 	verdict := strings.ToUpper(string(g.Verdict))
-	affected := pluralEntity(g.AffectedCount, firstEntityType(g.Findings))
+	affected := affectedSummary(g)
 
 	emoji := ":rotating_light:"
 	color := colorCritical
@@ -176,7 +177,7 @@ func FormatIncident(g IncidentGroup) SlackMessage {
 		color = colorWarning
 	}
 
-	headline := fmt.Sprintf("%s %s %s for %s", g.Key.CheckName, g.Key.FailedHop, strings.ToLower(verdict), affected)
+	headline := fmt.Sprintf("%s: %s %s · %s", g.Key.CheckName, g.Key.FailedHop, verdictPhrase(g.Verdict), affected)
 	tag := "RECON " + verdict
 	if g.IsReminder {
 		emoji = ":hourglass_flowing_sand:"
@@ -220,18 +221,84 @@ func FormatIncident(g IncidentGroup) SlackMessage {
 
 func incidentImpact(g IncidentGroup) string {
 	var parts []string
-	if g.MaxLagMs != nil {
-		parts = append(parts, "max lag "+formatLagMs(*g.MaxLagMs))
-	}
-	if g.WorstValue != nil {
-		parts = append(parts, "worst value "+withCurrency(g.WorstValue.StringFixed(2), g.WorstValueCurrency, g.Currency))
-	} else if g.WorstDrift != nil {
-		parts = append(parts, "worst overshoot "+withCurrency(g.WorstDrift.StringFixed(2), g.WorstDriftCurrency, g.Currency))
+	if g.Verdict == core.VerdictDrift {
+		parts = append(parts, worstOvershoot(g))
+	} else {
+		parts = append(parts, lagAndValue(g)...)
 	}
 	if g.IsReminder && !g.OldestFirstSeen.IsZero() && !g.Now.IsZero() {
 		parts = append(parts, "open "+humanDuration(g.Now.Sub(g.OldestFirstSeen)))
 	}
 	return strings.Join(parts, " · ")
+}
+
+func lagAndValue(g IncidentGroup) []string {
+	var parts []string
+	if g.MaxLagMs != nil {
+		parts = append(parts, "max lag "+formatLagMs(*g.MaxLagMs))
+	}
+	if g.WorstValue != nil {
+		parts = append(parts, "worst value "+withCurrency(g.WorstValue.StringFixed(2), g.WorstValueCurrency, g.Currency))
+	}
+	return parts
+}
+
+// worstOvershoot shows the largest overshoot past its threshold.
+func worstOvershoot(g IncidentGroup) string {
+	var worst *core.Finding
+	for i := range g.Findings {
+		f := &g.Findings[i]
+		if f.DriftValue == nil {
+			continue
+		}
+		if worst == nil || f.DriftValue.GreaterThan(*worst.DriftValue) {
+			worst = f
+		}
+	}
+	if worst == nil {
+		if g.WorstDrift == nil {
+			return ""
+		}
+		return "overshoot " + withCurrency(g.WorstDrift.StringFixed(2), g.WorstDriftCurrency, g.Currency)
+	}
+
+	out := "overshoot " + withCurrency(worst.DriftValue.StringFixed(2), worst.Currency, g.Currency)
+	if worst.ExpectedValue == nil || worst.ExpectedValue.IsZero() {
+		return out
+	}
+	pct := worst.DriftValue.Div(worst.ExpectedValue.Abs()).Mul(decimal.NewFromInt(100))
+	return fmt.Sprintf("%s (%s%% past %s)", out, pct.StringFixed(0), worst.ExpectedValue.StringFixed(2))
+}
+
+// affectedSummary counts distinct entities, then findings.
+func affectedSummary(g IncidentGroup) string {
+	entityType := firstEntityType(g.Findings)
+	if len(g.Findings) != g.AffectedCount {
+		return pluralEntity(g.AffectedCount, entityType)
+	}
+
+	distinct := make(map[string]struct{}, len(g.Findings))
+	for _, f := range g.Findings {
+		distinct[f.EntityID] = struct{}{}
+	}
+	entities := pluralEntity(len(distinct), entityType)
+	if len(distinct) == g.AffectedCount {
+		return entities
+	}
+	return fmt.Sprintf("%s, %d findings", entities, g.AffectedCount)
+}
+
+func verdictPhrase(v core.Verdict) string {
+	switch v {
+	case core.VerdictMissed:
+		return "missing"
+	case core.VerdictLate:
+		return "late"
+	case core.VerdictDrift:
+		return "fired past threshold"
+	default:
+		return string(v)
+	}
 }
 
 func findingTrace(f core.Finding) string {
@@ -269,7 +336,7 @@ func findingTrace(f core.Finding) string {
 		}
 		fmt.Fprintf(&b, "\n↳ `%s` %s", escape(h.Name), h.Status)
 		if h.ObservedAt != nil {
-			fmt.Fprintf(&b, " · %s", h.ObservedAt.UTC().Format("15:04:05Z"))
+			fmt.Fprintf(&b, " · %s", h.ObservedAt.UTC().Format("2006-01-02 15:04:05Z"))
 		}
 		if h.RefID != "" {
 			fmt.Fprintf(&b, " · ref `%s`", escape(h.RefID))
