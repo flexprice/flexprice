@@ -52,29 +52,12 @@ func NewSubscriptionModificationService(serviceParams ServiceParams) Subscriptio
 	}
 }
 
-func (s *subscriptionModificationService) validatePricingMode(ctx context.Context, id string, req dto.ExecuteSubscriptionModifyRequest) error {
-	if req.Type == dto.SubscriptionModifyTypeTax || req.Type == dto.SubscriptionModifyTypeCoupon && req.CouponParams.SubscriptionLineItemID == nil {
-		return nil
-	}
-	if id == "" {
-		return nil
-	}
-	sub, err := s.serviceParams.SubRepo.Get(ctx, id)
-	if err != nil {
-		return err
-	}
-	return sub.PricingMode.RequireManual()
-}
-
 // Execute performs the modification and persists all changes.
 func (s *subscriptionModificationService) Execute(ctx context.Context, subscriptionID string, req dto.ExecuteSubscriptionModifyRequest) (*dto.SubscriptionModifyResponse, error) {
 	if err := req.Validate(); err != nil {
 		return nil, err
 	}
 
-	if err := s.validatePricingMode(ctx, subscriptionID, req); err != nil {
-		return nil, err
-	}
 	switch req.Type {
 	case dto.SubscriptionModifyTypeInheritance:
 		return s.executeInheritance(ctx, subscriptionID, req.InheritanceParams)
@@ -114,9 +97,6 @@ func (s *subscriptionModificationService) Preview(ctx context.Context, subscript
 		return nil, err
 	}
 
-	if err := s.validatePricingMode(ctx, subscriptionID, req); err != nil {
-		return nil, err
-	}
 	switch req.Type {
 	case dto.SubscriptionModifyTypeInheritance:
 		return s.previewInheritance(ctx, subscriptionID, req.InheritanceParams)
@@ -168,6 +148,9 @@ func (s *subscriptionModificationService) executeInheritance(
 	// 1. Get subscription
 	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := sub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 		return nil, err
 	}
 
@@ -284,6 +267,9 @@ func (s *subscriptionModificationService) previewInheritance(
 	// Get subscription (read-only)
 	sub, err := sp.SubRepo.Get(ctx, subscriptionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := sub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 		return nil, err
 	}
 

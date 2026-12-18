@@ -213,7 +213,7 @@ func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) 
 // database returns a fresh row, so the caller's edits reach the store only through Update.
 func (s *InMemorySubscriptionLineItemStore) GetForUpdate(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
 	if subscription.PlanLineOwner(id) != "" {
-		return nil, types.SubscriptionPricingLatest.RequireManual()
+		return nil, types.SubscriptionPricingLatest.RequireManual(types.ManualLineChanges)
 	}
 
 	item, err := s.Get(ctx, id)
@@ -405,18 +405,15 @@ func (s *InMemorySubscriptionLineItemStore) List(ctx context.Context, filter *ty
 	if len(derived) > 0 {
 		copyFilter := *filter
 		copyFilter.QueryFilter = types.NewNoLimitQueryFilter()
+		if filter.QueryFilter != nil {
+			copyFilter.Status = filter.Status
+		}
 		stored, err := s.InMemoryStore.List(ctx, &copyFilter, lineItemFilterFn, lineItemSortFn)
 		if err != nil {
 			return nil, err
 		}
 		items := append(stored, derived...)
-		subscription.SortPlanLines(items, filter)
-		start := min(len(items), filter.GetOffset())
-		end := len(items)
-		if !filter.IsUnlimited() {
-			end = min(start+filter.GetLimit(), end)
-		}
-		return items[start:end], nil
+		return subscription.PagePlanLines(items, filter), nil
 	}
 
 	sortFn := lineItemSortFn
@@ -491,7 +488,15 @@ func (s *InMemorySubscriptionLineItemStore) GetDistinctCustomerIDsWithCommitment
 	return customerIDs, nil
 }
 
-// Count counts subscription line items based on filter
+func (s *InMemorySubscriptionLineItemStore) ListWithCount(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, int, error) {
+	items, err := s.List(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	count, err := s.Count(ctx, filter)
+	return items, count, err
+}
+
 func (s *InMemorySubscriptionLineItemStore) Count(ctx context.Context, filter *types.SubscriptionLineItemFilter) (int, error) {
 	derived, err := s.planLines(ctx, filter)
 	if err != nil {

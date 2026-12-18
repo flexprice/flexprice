@@ -47,7 +47,7 @@ func (s *couponAssociationService) createCouponAssociation(ctx context.Context, 
 	}
 
 	if subscription.PlanLineOwner(lo.FromPtr(req.SubscriptionLineItemID)) != "" {
-		return nil, types.SubscriptionPricingLatest.RequireManual()
+		return nil, types.SubscriptionPricingLatest.RequireManual(types.ManualLineCoupons)
 	}
 
 	if c == nil {
@@ -236,14 +236,6 @@ func (s *couponAssociationService) ListCouponAssociations(ctx context.Context, f
 // Handles both subscription-level and line item-level coupons based on LineItemID field
 // Uses the subscription object for validation (avoids DB fetch in transactions)
 func (s *couponAssociationService) ApplyCouponsToSubscription(ctx context.Context, subscription *subscription.Subscription, coupons []dto.SubscriptionCouponRequest) error {
-	if subscription != nil && subscription.PricingMode == types.SubscriptionPricingLatest {
-		for _, coupon := range coupons {
-			if coupon.LineItemID != nil {
-				return subscription.PricingMode.RequireManual()
-			}
-		}
-	}
-
 	if subscription == nil {
 		return ierr.NewError("subscription is required").
 			WithHint("Please provide a valid subscription object").
@@ -258,6 +250,14 @@ func (s *couponAssociationService) ApplyCouponsToSubscription(ctx context.Contex
 
 	if len(coupons) == 0 {
 		return nil
+	}
+
+	for _, coupon := range coupons {
+		if coupon.LineItemID != nil {
+			if err := subscription.PricingMode.RequireManual(types.ManualLineCoupons); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Validate each coupon request

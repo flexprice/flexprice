@@ -17,10 +17,10 @@ func (s *subscriptionService) validateAddToGroupedInvoicing(
 	parentSub *subscription.Subscription,
 	child *subscription.Subscription,
 ) error {
-	if err := parentSub.PricingMode.RequireManual(); err != nil {
+	if err := parentSub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 		return err
 	}
-	if err := child.PricingMode.RequireManual(); err != nil {
+	if err := child.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 		return err
 	}
 

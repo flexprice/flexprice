@@ -319,7 +319,7 @@ func (s *subscriptionChangeService) scheduleChangeForPeriodEnd(
 			Mark(ierr.ErrDatabase)
 	}
 
-	if err := sub.PricingMode.RequireManual(); err != nil {
+	if err := sub.PricingMode.RequireManual(types.ManualPlanChanges); err != nil {
 		return nil, err
 	}
 
@@ -451,7 +451,7 @@ func (s *subscriptionChangeService) validateProrationForSubscriptionChange(
 
 // validateSubscriptionForChange checks if subscription can be changed
 func (s *subscriptionChangeService) validateSubscriptionForChange(sub *subscription.Subscription) error {
-	if err := sub.PricingMode.RequireManual(); err != nil {
+	if err := sub.PricingMode.RequireManual(types.ManualPlanChanges); err != nil {
 		return err
 	}
 	// Check subscription status

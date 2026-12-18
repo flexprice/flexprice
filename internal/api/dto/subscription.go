@@ -2516,17 +2516,25 @@ func (r CreateSubscriptionRequest) ValidatePricingMode() error {
 	if r.PricingMode != types.SubscriptionPricingLatest {
 		return nil
 	}
-	customCharges := r.IncludePriceIDs != nil || len(r.LineItems) > 0 || len(r.OverrideLineItems) > 0 ||
-		len(r.LineItemCoupons) > 0 || len(r.LineItemCommitments) > 0 || r.MarkupPercent != nil
-	customTerms := r.Inheritance != nil || len(r.Phases) > 0 || len(r.Addons) > 0 || len(r.Commitments) > 0 ||
-		r.CommitmentAmount != nil || len(r.SubscriptionEntitlementGrants) > 0 || r.EnableTrueUp
-	hasTrial := r.TrialStart != nil || r.TrialEnd != nil || lo.FromPtr(r.TrialPeriodDays) > 0
-	if customCharges || customTerms || hasTrial {
-		return r.PricingMode.RequireManual()
+	switch {
+	case r.IncludePriceIDs != nil || len(r.LineItems) > 0 || len(r.OverrideLineItems) > 0 || r.MarkupPercent != nil:
+		return r.PricingMode.RequireManual(types.ManualLineChanges)
+	case len(r.LineItemCoupons) > 0:
+		return r.PricingMode.RequireManual(types.ManualLineCoupons)
+	case len(r.LineItemCommitments) > 0 || len(r.Commitments) > 0 || r.CommitmentAmount != nil || r.EnableTrueUp:
+		return r.PricingMode.RequireManual(types.ManualCommitments)
+	case r.Inheritance != nil:
+		return r.PricingMode.RequireManual(types.ManualHierarchy)
+	case len(r.Phases) > 0:
+		return r.PricingMode.RequireManual(types.ManualPhases)
+	case len(r.Addons) > 0:
+		return r.PricingMode.RequireManual(types.ManualAddons)
+	case r.TrialStart != nil || r.TrialEnd != nil || lo.FromPtr(r.TrialPeriodDays) > 0:
+		return r.PricingMode.RequireManual(types.ManualTrials)
 	}
 	for _, coupon := range r.SubscriptionCoupons {
 		if coupon.PriceID != nil {
-			return r.PricingMode.RequireManual()
+			return r.PricingMode.RequireManual(types.ManualLineCoupons)
 		}
 	}
 	return nil

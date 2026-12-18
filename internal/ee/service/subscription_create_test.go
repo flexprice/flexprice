@@ -1952,6 +1952,20 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 	for _, row := range rows {
 		s.NotEqual(resp.ID, row.SubscriptionID)
 	}
+	archived := &subscription.SubscriptionLineItem{
+		ID: types.GenerateUUIDWithPrefix("subsli"), SubscriptionID: "subs_archived",
+		PriceID: fixed.ID, BaseModel: types.GetDefaultBaseModel(ctx),
+	}
+	archived.Status = types.StatusArchived
+	s.Require().NoError(repo.Create(ctx, archived))
+	search := types.NewNoLimitSubscriptionLineItemFilter()
+	search.Status = lo.ToPtr(types.StatusPublished)
+	search.SubscriptionIDs = []string{sub.ID, archived.SubscriptionID}
+	page, total, err := repo.ListWithCount(ctx, search)
+	s.Require().NoError(err)
+	s.Len(page, 3)
+	s.Equal(len(page), total)
+
 	bills := s.invoicesForSubscription(resp.ID)
 	s.Require().Len(bills, 1)
 	s.True(bills[0].AmountDue.Equal(decimal.NewFromInt(125)), "got %s", bills[0].AmountDue)
@@ -1961,6 +1975,55 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 	}
 	_, err = s.service.AddSubscriptionLineItem(ctx, sub.ID, dto.CreateSubscriptionLineItemRequest{PriceID: fixed.ID})
 	s.True(ierr.IsValidation(err), "expected pricing validation, got %v", err)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRejectsCommitmentWritesButAllowsBillingReads() {
+	ctx := s.GetContext()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	params := s.service.(*subscriptionService).ServiceParams
+	commitments := newCommitmentService(params)
+	cc, err := commitments.loadCommitmentContext(ctx, sub.ID)
+	s.Require().NoError(err)
+	s.Require().Len(cc.Lines, 1)
+	term := validReq(sub.ID, cc.Lines[0].PriceID)
+	term.StartDate = sub.StartDate
+	term.EndDate = lo.ToPtr(sub.StartDate.AddDate(1, 0, 0))
+	_, err = commitments.Preview(ctx, term)
+	s.Require().ErrorContains(err, "subscription follows plan prices")
+	_, err = commitments.Create(ctx, term)
+	s.Require().ErrorContains(err, "subscription follows plan prices")
+}
+
+func (s *SubscriptionServiceSuite) TestLatestRejectsSeatChangeInPreviewAndExecution() {
+	ctx := s.GetContext()
+	plan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	sub, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	modify := NewSubscriptionModificationService(s.service.(*subscriptionService).ServiceParams)
+	s.Require().Len(sub.LineItems, 1)
+	lineID := sub.LineItems[0].ID
+	change := dto.ExecuteSubscriptionModifyRequest{
+		Type: dto.SubscriptionModifyTypeQuantityChange,
+		QuantityChangeParams: &dto.SubModifyQuantityChangeRequest{
+			LineItems: []dto.LineItemQuantityChange{{ID: lineID, Quantity: decimal.NewFromInt(3)}},
+		},
+	}
+	_, err = modify.Preview(ctx, sub.ID, change)
+	s.Require().ErrorContains(err, "subscription follows plan prices")
+	_, err = modify.Execute(ctx, sub.ID, change)
+	s.Require().ErrorContains(err, "subscription follows plan prices")
+	line, err := s.GetStores().SubscriptionLineItemRepo.Get(ctx, lineID)
+	s.Require().NoError(err)
+	s.True(line.Quantity.Equal(decimal.NewFromInt(1)))
+	s.Require().Len(s.invoicesForSubscription(sub.ID), 1)
 }
 
 func (s *SubscriptionServiceSuite) TestLatestCanCancelAndRetainInvoiceReferences() {

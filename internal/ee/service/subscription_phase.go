@@ -46,7 +46,7 @@ func (s *subscriptionPhaseService) CreateSubscriptionPhase(ctx context.Context, 
 			Mark(ierr.ErrNotFound)
 	}
 
-	if err := sub.PricingMode.RequireManual(); err != nil {
+	if err := sub.PricingMode.RequireManual(types.ManualPhases); err != nil {
 		return nil, err
 	}
 

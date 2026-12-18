@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/samber/lo"
+
 	"github.com/flexprice/flexprice/internal/clock"
 
 	"github.com/flexprice/flexprice/ent"
@@ -92,9 +94,6 @@ func (o *SubscriptionLineItemQueryOptions) applyActiveLineItemFilter(query *ent.
 
 // Create creates a new subscription line item
 func (r *subscriptionLineItemRepository) Create(ctx context.Context, item *subscription.SubscriptionLineItem) error {
-	client := r.client.Writer(ctx)
-
-	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "subscription_line_item", "create", map[string]interface{}{
 		"subscription_id": item.SubscriptionID,
 		"price_id":        item.PriceID,
@@ -102,6 +101,7 @@ func (r *subscriptionLineItemRepository) Create(ctx context.Context, item *subsc
 	})
 	defer FinishSpan(span)
 
+	client := r.client.Writer(ctx)
 	r.log.Debug(ctx, "creating subscription line item",
 		"line_item_id", item.ID,
 		"subscription_id", item.SubscriptionID,
@@ -197,25 +197,21 @@ func (r *subscriptionLineItemRepository) Create(ctx context.Context, item *subsc
 
 // Get retrieves a subscription line item by ID
 func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
-	if subscription.PlanLineOwner(id) != "" {
-		items, err := r.planLineHistory(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		for _, item := range items {
-			if item.ID == id {
-				return item, nil
-			}
-		}
-		return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
-	}
-
-	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "subscription_line_item", "get", map[string]interface{}{
 		"line_item_id": id,
 		"tenant_id":    types.GetTenantID(ctx),
 	})
 	defer FinishSpan(span)
+
+	if owner := subscription.PlanLineOwner(id); owner != "" {
+		item, _, err := r.lookupPlanLine(ctx, owner, id)
+		if err != nil {
+			SetSpanError(span, err)
+			return nil, err
+		}
+		SetSpanSuccess(span)
+		return item, nil
+	}
 
 	client := r.client.Reader(ctx)
 	if client == nil {
@@ -265,15 +261,17 @@ func (r *subscriptionLineItemRepository) Get(ctx context.Context, id string) (*s
 // GetForUpdate row-locks the line item so a read-decide-write sequence in the caller's
 // transaction is serialized against concurrent transactions doing the same.
 func (r *subscriptionLineItemRepository) GetForUpdate(ctx context.Context, id string) (*subscription.SubscriptionLineItem, error) {
-	if subscription.PlanLineOwner(id) != "" {
-		return nil, types.SubscriptionPricingLatest.RequireManual()
-	}
-
 	span := StartRepositorySpan(ctx, "subscription_line_item", "get_for_update", map[string]interface{}{
 		"line_item_id": id,
 		"tenant_id":    types.GetTenantID(ctx),
 	})
 	defer FinishSpan(span)
+
+	if subscription.PlanLineOwner(id) != "" {
+		err := types.SubscriptionPricingLatest.RequireManual(types.ManualLineChanges)
+		SetSpanError(span, err)
+		return nil, err
+	}
 
 	client := r.client.Writer(ctx)
 	if client == nil {
@@ -499,15 +497,15 @@ func (r *subscriptionLineItemRepository) Delete(ctx context.Context, id string) 
 
 // CreateBulk creates multiple subscription line items in bulk
 func (r *subscriptionLineItemRepository) CreateBulk(ctx context.Context, items []*subscription.SubscriptionLineItem) error {
-	if len(items) == 0 {
-		return nil
-	}
-
-	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "subscription_line_item", "create_bulk", map[string]interface{}{
 		"item_count": len(items),
 	})
 	defer FinishSpan(span)
+
+	if len(items) == 0 {
+		SetSpanSuccess(span)
+		return nil
+	}
 
 	r.log.Debug(ctx, "creating subscription line items in bulk",
 		"item_count", len(items),
@@ -601,20 +599,21 @@ func (r *subscriptionLineItemRepository) CreateBulk(ctx context.Context, items [
 // whenever possible instead of implementing custom line item queries. This ensures
 // consistent behavior across the codebase, including proper caching and filtering.
 func (r *subscriptionLineItemRepository) ListBySubscription(ctx context.Context, sub *subscription.Subscription) ([]*subscription.SubscriptionLineItem, error) {
-	if sub.PricingMode == types.SubscriptionPricingLatest {
-		owner := *sub
-		if err := loadPlanLines(ctx, r.client.Writer(ctx), []*subscription.Subscription{&owner}, &sub.CurrentPeriodStart); err != nil {
-			return nil, err
-		}
-		return owner.LineItems, nil
-	}
-
-	// Start a span for this repository operation
 	span := StartRepositorySpan(ctx, "subscription_line_item", "list_by_subscription", map[string]interface{}{
 		"subscription_id": sub.ID,
 		"tenant_id":       types.GetTenantID(ctx),
 	})
 	defer FinishSpan(span)
+
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		owner := *sub
+		if err := loadPlanLines(ctx, r.client.Reader(ctx), []*subscription.Subscription{&owner}, &sub.CurrentPeriodStart); err != nil {
+			SetSpanError(span, err)
+			return nil, err
+		}
+		SetSpanSuccess(span)
+		return owner.LineItems, nil
+	}
 
 	r.log.Debug(ctx, "listing subscription line items by subscription",
 		"subscription_id", sub.ID,
@@ -648,15 +647,25 @@ func (r *subscriptionLineItemRepository) ListBySubscription(ctx context.Context,
 }
 
 func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id string) ([]*subscription.SubscriptionLineItem, error) {
-	if subscription.PlanLineOwner(id) != "" {
-		return r.planLineHistory(ctx, id)
-	}
-
 	span := StartRepositorySpan(ctx, "subscription_line_item", "list_lineage", map[string]interface{}{
 		"line_item_id": id,
 		"tenant_id":    types.GetTenantID(ctx),
 	})
 	defer FinishSpan(span)
+
+	if owner := subscription.PlanLineOwner(id); owner != "" {
+		item, lines, err := r.lookupPlanLine(ctx, owner, id)
+		if err != nil {
+			SetSpanError(span, err)
+			return nil, err
+		}
+		root := item.Price.GetRootPriceID()
+		history := lo.Filter(lines, func(line *subscription.SubscriptionLineItem, _ int) bool {
+			return line.Price.GetRootPriceID() == root
+		})
+		SetSpanSuccess(span)
+		return history, nil
+	}
 
 	client := r.client.Reader(ctx)
 	rows, err := client.QueryContext(ctx, lineItemLineageQuery,
@@ -727,133 +736,115 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 	return subscription.GetLineItemFromEntList(items), nil
 }
 
-// List retrieves subscription line items based on filter
+// List resolves one subscription directly for billing and usage reads.
 func (r *subscriptionLineItemRepository) List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
-	derived, err := r.findPlanLines(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-	if len(derived) == 0 {
-		return r.listStored(ctx, filter)
-	}
-	query := *types.NewDefaultQueryFilter()
-	if filter.QueryFilter != nil {
-		query = *filter.QueryFilter
-	}
-	query.Offset = nil
-	if !filter.IsUnlimited() {
-		limit := filter.GetOffset() + filter.GetLimit()
-		query.Limit = &limit
-	}
-	combined := *filter
-	combined.QueryFilter = &query
-	stored, err := r.listStored(ctx, &combined)
-	if err != nil {
-		return nil, err
-	}
-	items := append(stored, derived...)
-	if needsChargeSearch(filter) && len(stored) > 0 {
-		items, err = r.searchCharges(ctx, items, filter)
-		if err != nil {
-			return nil, err
-		}
-	} else if !needsChargeSearch(filter) {
-		subscription.SortPlanLines(items, filter)
-	}
-	start := min(filter.GetOffset(), len(items))
-	end := len(items)
-	if !filter.IsUnlimited() {
-		end = min(end, start+filter.GetLimit())
-	}
-	return items[start:end], nil
-}
-
-func (r *subscriptionLineItemRepository) listStored(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription_line_item", "list", map[string]interface{}{
-		"tenant_id":        types.GetTenantID(ctx),
-		"subscription_ids": filter.SubscriptionIDs,
-		"entity_ids":       filter.EntityIDs,
-		"price_ids":        filter.PriceIDs,
+	span := StartRepositorySpan(ctx, "subscription_line_item", "list", map[string]any{
+		"tenant_id": types.GetTenantID(ctx), "subscription_ids": filter.SubscriptionIDs, "price_ids": filter.PriceIDs,
 	})
 	defer FinishSpan(span)
 
-	client := r.client.Reader(ctx)
-	query := client.SubscriptionLineItem.Query()
-
-	// Apply common query options (includes pagination)
-	query = ApplyQueryOptions(ctx, query, filter.QueryFilter, r.queryOpts)
-
-	// Apply entity-specific filters
-	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+	lines, err := r.findPlanLines(ctx, filter)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to apply query options").
-			Mark(ierr.ErrDatabase)
+		return nil, err
+	}
+	if len(filter.SubscriptionIDs) == 1 && len(lines) > 0 && !needsChargeSearch(filter) {
+		SetSpanSuccess(span)
+		return subscription.PagePlanLines(lines, filter), nil
 	}
 
-	query = r.queryOpts.ApplySortFilter(query, subscriptionlineitem.FieldID, filter.GetOrder())
-	items, err := query.All(ctx)
+	query, err := r.lineQuery(ctx, filter, lines)
 	if err != nil {
 		SetSpanError(span, err)
-		return nil, ierr.WithError(err).
-			WithHint("Failed to list subscription line items").
-			WithReportableDetails(map[string]interface{}{
-				"cause": err.Error(),
-			}).
-			Mark(ierr.ErrDatabase)
+		return nil, err
 	}
-
+	rows, err := ApplyPagination(query, filter, r.queryOpts).All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).WithHint("Failed to list subscription line items").Mark(ierr.ErrDatabase)
+	}
 	SetSpanSuccess(span)
-	return subscription.GetLineItemFromEntList(items), nil
+	return subscription.GetLineItemFromEntList(rows), nil
 }
 
-// Count counts subscription line items based on filter
-func (r *subscriptionLineItemRepository) Count(ctx context.Context, filter *types.SubscriptionLineItemFilter) (int, error) {
-	derived, err := r.findPlanLines(ctx, filter)
+// ListWithCount resolves the plan schedule once for the page and its exact total.
+func (r *subscriptionLineItemRepository) ListWithCount(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, int, error) {
+	span := StartRepositorySpan(ctx, "subscription_line_item", "list_with_count", map[string]any{
+		"tenant_id": types.GetTenantID(ctx), "subscription_ids": filter.SubscriptionIDs, "price_ids": filter.PriceIDs,
+	})
+	defer FinishSpan(span)
+
+	lines, err := r.findPlanLines(ctx, filter)
 	if err != nil {
+		SetSpanError(span, err)
+		return nil, 0, err
+	}
+	if len(filter.SubscriptionIDs) == 1 && len(lines) > 0 && !needsChargeSearch(filter) {
+		SetSpanSuccess(span)
+		return subscription.PagePlanLines(lines, filter), len(lines), nil
+	}
+	query, err := r.lineQuery(ctx, filter, lines)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, 0, err
+	}
+	count, err := query.Clone().Count(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, 0, ierr.WithError(err).WithHint("Failed to count subscription line items").Mark(ierr.ErrDatabase)
+	}
+	if count == 0 {
+		SetSpanSuccess(span)
+		return nil, 0, nil
+	}
+	rows, err := ApplyPagination(query, filter, r.queryOpts).All(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, 0, ierr.WithError(err).WithHint("Failed to list subscription line items").Mark(ierr.ErrDatabase)
+	}
+	SetSpanSuccess(span)
+	return subscription.GetLineItemFromEntList(rows), count, nil
+}
+
+func (r *subscriptionLineItemRepository) Count(ctx context.Context, filter *types.SubscriptionLineItemFilter) (int, error) {
+	span := StartRepositorySpan(ctx, "subscription_line_item", "count", map[string]any{
+		"tenant_id": types.GetTenantID(ctx), "subscription_ids": filter.SubscriptionIDs,
+	})
+	defer FinishSpan(span)
+
+	lines, err := r.findPlanLines(ctx, filter)
+	if err != nil {
+		SetSpanError(span, err)
 		return 0, err
 	}
-
-	// Start a span for this repository operation
-	span := StartRepositorySpan(ctx, "subscription_line_item", "count", map[string]interface{}{
-		"tenant_id":        types.GetTenantID(ctx),
-		"subscription_ids": filter.SubscriptionIDs,
-		"entity_ids":       filter.EntityIDs,
-		"price_ids":        filter.PriceIDs,
-	})
-	defer FinishSpan(span)
-
-	client := r.client.Reader(ctx)
-	query := client.SubscriptionLineItem.Query()
-
-	// Apply base filters only (no pagination for count)
-	query = ApplyBaseFilters(ctx, query, filter.QueryFilter, r.queryOpts)
-
-	// Apply entity-specific filters
-	query, err = r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+	if len(filter.SubscriptionIDs) == 1 && len(lines) > 0 && !needsChargeSearch(filter) {
+		SetSpanSuccess(span)
+		return len(lines), nil
+	}
+	query, err := r.lineQuery(ctx, filter, lines)
 	if err != nil {
 		SetSpanError(span, err)
-		return 0, ierr.WithError(err).
-			WithHint("Failed to apply query options").
-			Mark(ierr.ErrDatabase)
+		return 0, err
 	}
-
 	count, err := query.Count(ctx)
 	if err != nil {
 		SetSpanError(span, err)
-		return 0, ierr.WithError(err).
-			WithHint("Failed to count subscription line items").
-			WithReportableDetails(map[string]interface{}{
-				"cause": err.Error(),
-			}).
-			Mark(ierr.ErrDatabase)
+		return 0, ierr.WithError(err).WithHint("Failed to count subscription line items").Mark(ierr.ErrDatabase)
 	}
-
 	SetSpanSuccess(span)
-	return count + len(derived), nil
+	return count, nil
+}
+
+func (r *subscriptionLineItemRepository) lineQuery(ctx context.Context, filter *types.SubscriptionLineItemFilter, lines []*subscription.SubscriptionLineItem) (SubscriptionLineItemQuery, error) {
+	query := r.client.Reader(ctx).SubscriptionLineItem.Query()
+	query = ApplyBaseFilters(ctx, query, filter, r.queryOpts)
+	query = ApplySorting(query, filter, r.queryOpts)
+	query, err := r.queryOpts.applyEntityQueryOptions(ctx, filter, query)
+	if err != nil {
+		return nil, err
+	}
+	query = r.queryOpts.ApplySortFilter(query, subscriptionlineitem.FieldID, filter.GetOrder())
+	return withPlanLines(ctx, query, lines)
 }
 
 // GetDistinctCustomerIDsWithCommitmentTrueUp returns distinct customer IDs from published

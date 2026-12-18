@@ -43,9 +43,6 @@ type subscriptionEntitlementGrantState struct {
 // subscriptionEntitlementGrantBlocker returns why the subscription cannot carry a subscription entitlement grant, or nil.
 // The grant covers every usage line once, so one incompatible line blocks it everywhere.
 func subscriptionEntitlementGrantBlocker(st subscriptionEntitlementGrantState) error {
-	if err := st.sub.PricingMode.RequireManual(); err != nil {
-		return err
-	}
 	if st.hasActiveCommitment || st.sub.HasCommitment() || lo.FromPtr(st.sub.CommitmentAmount).IsPositive() {
 		return errSubGrantCommitment
 	}
@@ -63,17 +60,21 @@ func subscriptionEntitlementGrantBlocker(st subscriptionEntitlementGrantState) e
 		if st.commitmentLineIDs[item.ID] {
 			return errSubGrantCommitment
 		}
-		if item.BillingPeriod != st.sub.BillingPeriod || max(item.BillingPeriodCount, 1) != max(st.sub.BillingPeriodCount, 1) {
-			return errSubGrantCadence
-		}
-		if m := st.meters[item.MeterID]; m != nil && m.ResetUsage == types.ResetUsageNever {
-			return errSubGrantNeverReset
-		}
-		if reason := GrantPricingGuard(types.EntitlementGrantMeasureAmount, item, st.priceByItemID[item.ID], st.meters[item.MeterID]); reason != nil {
+		if reason := subscriptionGrantLineBlocker(st.sub, item, st.priceByItemID[item.ID], st.meters[item.MeterID]); reason != nil {
 			return reason
 		}
 	}
 	return nil
+}
+
+func subscriptionGrantLineBlocker(sub *subscription.Subscription, item *subscription.SubscriptionLineItem, p *priceDomain.Price, m *meter.Meter) error {
+	if item.BillingPeriod != sub.BillingPeriod || max(item.BillingPeriodCount, 1) != max(sub.BillingPeriodCount, 1) {
+		return errSubGrantCadence
+	}
+	if m != nil && m.ResetUsage == types.ResetUsageNever {
+		return errSubGrantNeverReset
+	}
+	return GrantPricingGuard(types.EntitlementGrantMeasureAmount, item, p, m)
 }
 
 // isFeatureEntitlementGrant reports whether an entitlement makes some feature usage free: a feature grant,
@@ -129,7 +130,10 @@ func (s *entitlementGrantService) validateChange(ctx context.Context, sub *subsc
 	if err != nil {
 		return err
 	}
-	reason := subscriptionEntitlementGrantBlocker(st)
+	return subscriptionGrantValidationError(sub, subscriptionEntitlementGrantBlocker(st))
+}
+
+func subscriptionGrantValidationError(sub *subscription.Subscription, reason error) error {
 	if reason == nil {
 		return nil
 	}
@@ -237,6 +241,11 @@ func (s *entitlementService) CreateSubscriptionEntitlementGrant(ctx context.Cont
 
 	var created *entitlement.Entitlement
 	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+		if sub.PricingMode == types.SubscriptionPricingLatest {
+			if err := s.DB.LockSharedWithWait(txCtx, planPricingLock(txCtx, sub.PlanID)); err != nil {
+				return err
+			}
+		}
 		if err := s.validateSubscriptionEntitlementGrantSiblings(txCtx, e); err != nil {
 			return err
 		}
@@ -289,26 +298,6 @@ func sameGrantWindow(a, b *entitlement.Entitlement) bool {
 	return a.GrantDurationUnit == b.GrantDurationUnit &&
 		lo.FromPtr(a.GrantDurationValue) == lo.FromPtr(b.GrantDurationValue) &&
 		a.GrantAllocationBehavior == b.GrantAllocationBehavior
-}
-
-// validateCatalogChange refuses a plan or addon change that would break the subscription entitlement grant on any
-// subscription using that plan or addon. change builds the write as it lands on one subscription.
-func (s *entitlementGrantService) validateCatalogChange(
-	ctx context.Context,
-	entityType types.EntitlementEntityType,
-	entityID string,
-	change func(sub *subscription.Subscription) subscriptionEntitlementGrantChange,
-) error {
-	subs, err := s.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, entityType, entityID)
-	if err != nil {
-		return err
-	}
-	for _, sub := range subs {
-		if err := s.validateChange(ctx, sub, change(sub)); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // subscriptionsWithSubscriptionScopedEntitlementOn returns the live subscriptions on the plan or addon that have a published,

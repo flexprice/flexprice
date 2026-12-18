@@ -120,20 +120,22 @@ func (s *priceService) CreatePrice(ctx context.Context, req dto.CreatePriceReque
 		}
 	}
 
-	if err := s.validateNewPriceSubscriptionEntitlementGrant(ctx, p); err != nil {
-		return nil, err
-	}
-
 	if p.EntityType == types.PRICE_ENTITY_TYPE_PLAN {
 		err = s.DB.WithTx(ctx, func(txCtx context.Context) error {
 			items := []dto.CreatePriceRequest{req}
 			if err := s.preparePlanPublication(txCtx, items, []*price.Price{p}); err != nil {
 				return err
 			}
+			if err := s.validateNewPriceSubscriptionEntitlementGrant(txCtx, p); err != nil {
+				return err
+			}
 			req = items[0]
 			return s.PriceRepo.Create(txCtx, p)
 		})
 	} else {
+		if err := s.validateNewPriceSubscriptionEntitlementGrant(ctx, p); err != nil {
+			return nil, err
+		}
 		err = s.PriceRepo.Create(ctx, p)
 	}
 	if err != nil {
@@ -295,7 +297,7 @@ func (s *priceService) validateEntityExists(ctx context.Context, entityType type
 				}).
 				Mark(ierr.ErrNotFound)
 		}
-		if err := subscription.PricingMode.RequireManual(); err != nil {
+		if err := subscription.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
 			return err
 		}
 	case types.PRICE_ENTITY_TYPE_COSTSHEET:
@@ -1206,13 +1208,14 @@ func (s *priceService) DeletePrice(ctx context.Context, id string, req dto.Delet
 				Mark(ierr.ErrValidation)
 		}
 
-		price.EndDate = &endDate
+		terminated := *price
+		terminated.EndDate = &endDate
 
 		ctx = activity.WithAction(ctx, id, activity.PriceTerminated)
-		if err := s.PriceRepo.Update(ctx, price, true); err != nil {
+		if err := s.PriceRepo.Update(ctx, &terminated, true); err != nil {
 			return err
 		}
-		s.markPriceSourceChanged(ctx, price)
+		s.markPriceSourceChanged(ctx, &terminated)
 
 		return nil
 	})
@@ -2019,26 +2022,38 @@ func (s *priceService) validateNewPriceSubscriptionEntitlementGrant(ctx context.
 		return nil
 	}
 	owner := lo.Ternary(p.EntityType == types.PRICE_ENTITY_TYPE_PLAN, types.ENTITLEMENT_ENTITY_TYPE_PLAN, types.ENTITLEMENT_ENTITY_TYPE_ADDON)
-	return (&entitlementGrantService{ServiceParams: s.ServiceParams}).validateCatalogChange(ctx, owner, p.EntityID, changeForNewPrice(p))
-}
+	grants := &entitlementGrantService{ServiceParams: s.ServiceParams}
+	subs, err := grants.subscriptionsWithSubscriptionScopedEntitlementOn(ctx, owner, p.EntityID)
+	if err != nil || len(subs) == 0 {
+		return err
+	}
 
-// changeForNewPrice is how a new plan or addon price lands on a subscription: one line, or nothing when the
-// price's cadence or currency keeps it off that subscription.
-func changeForNewPrice(p *price.Price) func(sub *subscription.Subscription) subscriptionEntitlementGrantChange {
-	return func(sub *subscription.Subscription) subscriptionEntitlementGrantChange {
-		candidates := []*dto.PriceResponse{{Price: p}}
-		lands := filterValidPricesForSubscription(candidates, sub, nil)
-		if p.EntityType == types.PRICE_ENTITY_TYPE_ADDON {
-			lands = filterAddonPricesForSubscription(candidates, sub)
+	// Publication only adds a prospective charge. Existing grant holders already
+	// passed the subscription-wide checks when their grant was created.
+	m, err := s.MeterRepo.GetMeter(ctx, p.MeterID)
+	if err != nil {
+		return err
+	}
+	for _, sub := range subs {
+		if !newPriceAppliesToSubscription(sub, p) {
+			continue
 		}
-		if len(lands) == 0 {
-			return subscriptionEntitlementGrantChange{}
-		}
-		return subscriptionEntitlementGrantChange{
-			items:  []*subscription.SubscriptionLineItem{pendingLineForNewPrice(sub, p)},
-			prices: []*price.Price{p},
+		if reason := subscriptionGrantLineBlocker(sub, pendingLineForNewPrice(sub, p), p, m); reason != nil {
+			return subscriptionGrantValidationError(sub, reason)
 		}
 	}
+	return nil
+}
+
+func newPriceAppliesToSubscription(sub *subscription.Subscription, p *price.Price) bool {
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return sub.MatchesPlanPrice(p)
+	}
+	candidates := []*dto.PriceResponse{{Price: p}}
+	if p.EntityType == types.PRICE_ENTITY_TYPE_ADDON {
+		return len(filterAddonPricesForSubscription(candidates, sub)) > 0
+	}
+	return len(filterValidPricesForSubscription(candidates, sub, nil)) > 0
 }
 
 func pendingLineForNewPrice(sub *subscription.Subscription, p *price.Price) *subscription.SubscriptionLineItem {

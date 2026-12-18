@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -83,8 +84,9 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 	f.QueryFilter.Sort = new("quantity")
 	f.QueryFilter.Order = new("asc")
 	f.Limit, f.Offset = new(1), new(0)
-	page, err := lr.List(ctx, f)
+	page, total, err := lr.ListWithCount(ctx, f)
 	require.NoError(t, err)
+	require.Equal(t, 2, total)
 	require.Len(t, page, 1)
 	require.Equal(t, latest, page[0].SubscriptionID)
 	f.Offset = new(1)
@@ -95,6 +97,29 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 	count, err = lr.Count(ctx, f)
 	require.NoError(t, err)
 	require.Equal(t, 2, count)
+
+	t.Run("price filter and single subscription pages", func(t *testing.T) {
+		search := types.NewSubscriptionLineItemFilter()
+		search.PriceIDs = []string{old}
+		page, total, err := lr.ListWithCount(ctx, search)
+		require.NoError(t, err)
+		require.Equal(t, 2, total)
+		require.Len(t, page, total)
+		search.PriceIDs = []string{"missing"}
+		page, total, err = lr.ListWithCount(ctx, search)
+		require.NoError(t, err)
+		require.Zero(t, total)
+		require.Empty(t, page)
+
+		search.PriceIDs = nil
+		search.SubscriptionIDs = []string{latest}
+		search.Offset, search.Limit = new(1), new(1)
+		page, total, err = lr.ListWithCount(ctx, search)
+		require.NoError(t, err)
+		require.Equal(t, 2, total)
+		require.Len(t, page, 1)
+		require.NotNil(t, page[0].Price)
+	})
 
 	t.Run("bounded search", func(t *testing.T) {
 		prefix := types.GenerateUUIDWithPrefix("subs")
@@ -142,4 +167,37 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 	updated, err := sync.StampSubsAsSynced(ctx, planpricesync.StampSubsAsSyncedParams{SubIDs: []string{manual, latest}, TargetSeq: 10})
 	require.NoError(t, err)
 	require.Equal(t, 1, updated)
+
+	t.Run("price end becomes visible outside the transaction only after commit", func(t *testing.T) {
+		prices := NewPriceRepository(client, log, newFakeRedisCache())
+		current, err := prices.Get(ctx, newID)
+		require.NoError(t, err)
+		require.Nil(t, current.EndDate)
+
+		err = client.WithTx(ctx, func(txCtx context.Context) error {
+			ended := *current
+			ended.EndDate = &end
+			if err := prices.Update(txCtx, &ended, true); err != nil {
+				return err
+			}
+			inside, err := prices.Get(txCtx, newID)
+			require.NoError(t, err)
+			require.NotNil(t, inside.EndDate)
+			require.True(t, inside.EndDate.Equal(end))
+			batch, err := prices.ListByIDs(txCtx, []string{newID})
+			require.NoError(t, err)
+			require.Len(t, batch, 1)
+			require.NotNil(t, batch[0].EndDate)
+			require.True(t, batch[0].EndDate.Equal(end))
+			outside, err := prices.Get(ctx, newID)
+			require.NoError(t, err)
+			require.Nil(t, outside.EndDate)
+			return nil
+		})
+		require.NoError(t, err)
+		committed, err := prices.Get(ctx, newID)
+		require.NoError(t, err)
+		require.NotNil(t, committed.EndDate)
+		require.True(t, committed.EndDate.Equal(end))
+	})
 }

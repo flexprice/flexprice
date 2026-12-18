@@ -35,15 +35,19 @@ func (r *planPriceSyncRepository) TerminateExpiredPlanPricesLineItems(
 	ctx context.Context,
 	p planpricesync.TerminateExpiredPlanPricesLineItemsParams,
 ) (numTerminated int, err error) {
+	span := StartRepositorySpan(ctx, "plan_price_sync", "terminate_expired_plan_prices_line_items", map[string]interface{}{
+		"plan_id": p.PlanID,
+		"limit":   p.Limit,
+	})
+	defer FinishSpan(span)
+
 	planID := p.PlanID
 	limit := p.Limit
 
 	if planID == "" {
-		return 0, ierr.NewError("plan_id is required").
-			WithReportableDetails(map[string]any{
-				"plan_id": planID,
-			}).
-			Mark(ierr.ErrValidation)
+		err := ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
+		SetSpanError(span, err)
+		return 0, err
 	}
 
 	if limit <= 0 {
@@ -53,12 +57,6 @@ func (r *planPriceSyncRepository) TerminateExpiredPlanPricesLineItems(
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
 	userID := types.GetUserID(ctx)
-
-	span := StartRepositorySpan(ctx, "plan_price_sync", "terminate_expired_plan_prices_line_items", map[string]interface{}{
-		"plan_id": planID,
-		"limit":   limit,
-	})
-	defer FinishSpan(span)
 
 	query := fmt.Sprintf(`
 		WITH
@@ -179,15 +177,19 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToTerminate(
 	ctx context.Context,
 	p planpricesync.ListPlanLineItemsToTerminateParams,
 ) (items []planpricesync.PlanLineItemTerminationDelta, err error) {
+	span := StartRepositorySpan(ctx, "plan_price_sync", "list_line_items_to_terminate", map[string]interface{}{
+		"plan_id": p.PlanID,
+		"limit":   p.Limit,
+	})
+	defer FinishSpan(span)
+
 	planID := p.PlanID
 	limit := p.Limit
 
 	if planID == "" {
-		return nil, ierr.NewError("plan_id is required").
-			WithReportableDetails(map[string]any{
-				"plan_id": planID,
-			}).
-			Mark(ierr.ErrValidation)
+		err := ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
+		SetSpanError(span, err)
+		return nil, err
 	}
 
 	if limit <= 0 {
@@ -196,12 +198,6 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToTerminate(
 
 	tenantID := types.GetTenantID(ctx)
 	environmentID := types.GetEnvironmentID(ctx)
-
-	span := StartRepositorySpan(ctx, "plan_price_sync", "list_line_items_to_terminate", map[string]interface{}{
-		"plan_id": planID,
-		"limit":   limit,
-	})
-	defer FinishSpan(span)
 
 	query := fmt.Sprintf(`
 		WITH
@@ -323,15 +319,21 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreate(
 	ctx context.Context,
 	p planpricesync.ListPlanLineItemsToCreateParams,
 ) (items []planpricesync.PlanLineItemCreationDelta, err error) {
+	span := StartRepositorySpan(ctx, "plan_price_sync", "list_plan_line_items_to_create", map[string]interface{}{
+		"plan_id":       p.PlanID,
+		"limit":         p.Limit,
+		"has_cursor":    p.AfterSubID != "",
+		"cursor_sub_id": p.AfterSubID,
+	})
+	defer FinishSpan(span)
+
 	planID := p.PlanID
 	limit := p.Limit
 
 	if planID == "" {
-		return nil, ierr.NewError("plan_id is required").
-			WithReportableDetails(map[string]any{
-				"plan_id": planID,
-			}).
-			Mark(ierr.ErrValidation)
+		err := ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
+		SetSpanError(span, err)
+		return nil, err
 	}
 	if limit <= 0 {
 		limit = DEFAULT_LIMIT
@@ -342,14 +344,6 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreate(
 	cursorSubID := p.AfterSubID
 
 	hasCursor := cursorSubID != ""
-
-	span := StartRepositorySpan(ctx, "plan_price_sync", "list_plan_line_items_to_create", map[string]interface{}{
-		"plan_id":       planID,
-		"limit":         limit,
-		"has_cursor":    hasCursor,
-		"cursor_sub_id": cursorSubID,
-	})
-	defer FinishSpan(span)
 
 	cursorCondition := "AND (p.last_sub_id = '' OR s.id >= p.last_sub_id) "
 
@@ -540,15 +534,18 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 	ctx context.Context,
 	p planpricesync.ListPlanLineItemsToCreateParams,
 ) (lastSubID *string, err error) {
+	span := StartRepositorySpan(ctx, "plan_price_sync", "get_last_subscription_id_in_batch", map[string]any{
+		"plan_id": p.PlanID, "limit": p.Limit, "cursor_sub_id": p.AfterSubID,
+	})
+	defer FinishSpan(span)
+
 	planID := p.PlanID
 	limit := p.Limit
 
 	if planID == "" {
-		return nil, ierr.NewError("plan_id is required").
-			WithReportableDetails(map[string]any{
-				"plan_id": planID,
-			}).
-			Mark(ierr.ErrValidation)
+		err := ierr.NewError("plan_id is required").Mark(ierr.ErrValidation)
+		SetSpanError(span, err)
+		return nil, err
 	}
 	if limit <= 0 {
 		limit = DEFAULT_LIMIT
@@ -608,7 +605,8 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 
 	rows, qerr := r.client.Reader(ctx).QueryContext(ctx, query, args...)
 	if qerr != nil {
-		r.log.Error(context.Background(), "failed to query last subscription ID in batch",
+		SetSpanError(span, qerr)
+		r.log.Error(ctx, "failed to query last subscription ID in batch",
 			"plan_id", planID,
 			"limit", limit,
 			"error", qerr)
@@ -625,7 +623,8 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 	var batchLastSubID string
 	if rows.Next() {
 		if scanErr := rows.Scan(&batchLastSubID); scanErr != nil {
-			r.log.Error(context.Background(), "failed to scan last subscription ID",
+			SetSpanError(span, scanErr)
+			r.log.Error(ctx, "failed to scan last subscription ID",
 				"plan_id", planID,
 				"limit", limit,
 				"error", scanErr)
@@ -638,7 +637,8 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 	}
 
 	if rowsErr := rows.Err(); rowsErr != nil {
-		r.log.Error(context.Background(), "failed to iterate rows for last subscription ID",
+		SetSpanError(span, rowsErr)
+		r.log.Error(ctx, "failed to iterate rows for last subscription ID",
 			"plan_id", planID,
 			"limit", limit,
 			"error", rowsErr)
@@ -647,6 +647,7 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 			Mark(ierr.ErrDatabase)
 	}
 
+	SetSpanSuccess(span)
 	if batchLastSubID == "" || batchLastSubID == cursorSubID {
 		return nil, nil
 	}

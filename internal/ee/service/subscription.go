@@ -274,18 +274,15 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 	lineItemBucketCfgs := make(map[string]*dto.LineItemCommitmentConfig)
 
 	if sub.PricingMode == types.SubscriptionPricingLatest {
-		lineItems, err = s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
-		if err != nil {
+		if err := s.resolveLatestLines(ctx, sub); err != nil {
 			return nil, err
 		}
 		if req.SubscriptionStatus != types.SubscriptionStatusDraft || req.Checkout != nil {
-			if err := validateLatestOpening(sub.StartDate, lineItems); err != nil {
+			if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
 				return nil, err
 			}
 		}
-		if len(lineItems) == 0 {
-			return nil, ierr.NewError("no eligible plan prices").WithHint("Add a matching plan price before choosing latest pricing.").Mark(ierr.ErrValidation)
-		}
+		lineItems = sub.LineItems
 	}
 	for _, priceResponse := range validPrices {
 		lineItemReq := &dto.CreateSubscriptionLineItemRequest{PriceID: priceResponse.Price.ID}
@@ -910,15 +907,7 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	sub.CurrentPeriodStart = sub.StartDate
 	sub.CurrentPeriodEnd = nextBillingDate
 
-	if sub.PricingMode == types.SubscriptionPricingLatest {
-		sub.LineItems, err = s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
-			return nil, err
-		}
-	} else {
+	if sub.PricingMode != types.SubscriptionPricingLatest {
 		if err := s.shiftPlanLineDates(ctx, sub, newStartDate, startShift); err != nil {
 			return nil, err
 		}
@@ -929,7 +918,17 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	var updatedSub *subscription.Subscription
 
 	err = s.DB.WithTx(ctx, func(ctx context.Context) error {
-		// Update subscription with new dates
+		if sub.PricingMode == types.SubscriptionPricingLatest {
+			if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, sub.PlanID)); err != nil {
+				return err
+			}
+			if err := s.resolveLatestLines(ctx, sub); err != nil {
+				return err
+			}
+			if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
+				return err
+			}
+		}
 		err = s.SubRepo.Update(ctx, sub)
 		if err != nil {
 			return err
@@ -1801,11 +1800,12 @@ func (s *subscriptionService) handleEntitlementProration(
 	return nil
 }
 
-// loadActiveSubscription loads a subscription with its line items and rejects it
-// unless it is active.
-func loadActiveSubscription(ctx context.Context, sp ServiceParams, subscriptionID string) (*subscription.Subscription, error) {
+func loadSubscriptionForLineChange(ctx context.Context, sp ServiceParams, subscriptionID string) (*subscription.Subscription, error) {
 	sub, lineItems, err := sp.SubRepo.GetWithLineItems(ctx, subscriptionID)
 	if err != nil {
+		return nil, err
+	}
+	if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
 		return nil, err
 	}
 	if sub.SubscriptionStatus != types.SubscriptionStatusActive {
@@ -2093,8 +2093,15 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 			WithHint("Failed to retrieve subscription").
 			Mark(ierr.ErrDatabase)
 	}
-	if subscription.PricingMode == types.SubscriptionPricingLatest && (req.ParentSubscriptionID != nil || req.ProrationBehavior != nil && *req.ProrationBehavior != subscription.ProrationBehavior) {
-		return nil, subscription.PricingMode.RequireManual()
+	if req.ParentSubscriptionID != nil {
+		if err := subscription.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
+			return nil, err
+		}
+	}
+	if req.ProrationBehavior != nil && *req.ProrationBehavior != subscription.ProrationBehavior {
+		if err := subscription.PricingMode.RequireManual(types.ManualProration); err != nil {
+			return nil, err
+		}
 	}
 	// parent_subscription_id can only be changed on standalone subscriptions.
 	if req.ParentSubscriptionID != nil && lo.FromPtr(req.ParentSubscriptionID) != "" &&
@@ -4630,7 +4637,7 @@ func (s *subscriptionService) PauseSubscription(
 			return err
 		}
 
-		if err := lockedSub.PricingMode.RequireManual(); err != nil {
+		if err := lockedSub.PricingMode.RequireManual(types.ManualPause); err != nil {
 			return err
 		}
 		pauseAt := clock.Now()
@@ -8400,10 +8407,8 @@ func (s *subscriptionService) validateAutoInvoiceThresholdForCreate(sub *subscri
 	}
 
 	// A future publication could add a recurring fee to a usage-only plan.
-	if sub.PricingMode == types.SubscriptionPricingLatest {
-		return ierr.NewError("auto invoice thresholds require manual pricing").
-			WithHint("Remove auto_invoice_threshold or choose manual pricing to keep a usage-only subscription.").
-			Mark(ierr.ErrValidation)
+	if err := sub.PricingMode.RequireManual(types.ManualThresholds); err != nil {
+		return err
 	}
 
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone {

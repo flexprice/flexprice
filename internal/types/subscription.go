@@ -745,9 +745,33 @@ func (m SubscriptionPricingMode) Validate() error {
 	}
 }
 
-func (m SubscriptionPricingMode) RequireManual() error {
-	if m == SubscriptionPricingLatest {
-		return ierr.NewError("subscription follows plan prices").WithHint("Use a manual subscription for custom terms or charge changes.").Mark(ierr.ErrValidation)
+// ManualPricingFeature identifies a change that needs subscription-owned charges.
+type ManualPricingFeature string
+
+const (
+	ManualLineChanges ManualPricingFeature = "line item changes, overrides and seat quantities"
+	ManualLineCoupons ManualPricingFeature = "line item coupons"
+	ManualCommitments ManualPricingFeature = "commitments"
+	ManualTrials      ManualPricingFeature = "trials"
+	ManualPhases      ManualPricingFeature = "subscription phases"
+	ManualAddons      ManualPricingFeature = "add-ons"
+	ManualHierarchy   ManualPricingFeature = "inheritance and grouped invoicing"
+	ManualPlanChanges ManualPricingFeature = "plan changes"
+	ManualPause       ManualPricingFeature = "pausing a subscription"
+	ManualProration   ManualPricingFeature = "changing proration"
+	ManualThresholds  ManualPricingFeature = "automatic invoice thresholds"
+)
+
+// RequireManual is the pricing policy shared by creation, preview, execution and replay.
+func (m SubscriptionPricingMode) RequireManual(feature ManualPricingFeature) error {
+	if err := m.Validate(); err != nil {
+		return err
 	}
-	return m.Validate()
+	if m.Default() == SubscriptionPricingManual {
+		return nil
+	}
+	return ierr.NewError("subscription follows plan prices").
+		WithHintf("Use manual pricing for %s.", feature).
+		WithReportableDetails(map[string]any{"feature": feature}).
+		Mark(ierr.ErrValidation)
 }

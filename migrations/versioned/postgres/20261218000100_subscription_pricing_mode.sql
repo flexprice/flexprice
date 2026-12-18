@@ -16,6 +16,7 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = current_schema() AND table_name = 'subscriptions' AND column_name = 'pricing_mode'
   ) THEN
+    LOCK TABLE subscriptions IN ACCESS EXCLUSIVE MODE;
     IF EXISTS (SELECT 1 FROM subscriptions WHERE pricing_mode <> 'manual') THEN
       RAISE EXCEPTION 'Materialize plan charges before removing pricing_mode';
     END IF;

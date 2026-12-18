@@ -35,6 +35,8 @@ A recurring $100 advance replaced by $160 on April 16 still covers an April 1 su
 
 Invoice lines retain the concrete price ID and a stable subscription line reference. A derived reference encodes the subscription and concrete price ULIDs under `slp1_`. A lookup rechecks ownership and reconstructs the matching line. The price history endpoint groups versions by the root in `prices.parent_price_id`. A line’s history uses that same root, orders versions by their service dates and skips versions that never took effect for the subscriber. The separate `overridden_price_id` identifies the exact rate used for a marked-up copy. Replaying an opening checks the previous closing invoice for prepaid service on the same price lineage. Customers with latest subscriptions use exact usage reads, including customers who also have manual subscriptions.
 
+Each subscription has one source of charges. A direct Latest read resolves the schedule without persisting rows. For a mixed search, PostgreSQL applies the same filters and ordering to projected charges and stored rows before pagination. The page and its count share one schedule resolution.
+
 Line search narrows candidate subscriptions by scope, plan, currency and recurring cadence. One-time fees can occur on any cadence. A search that still selects more than 500 latest subscriptions must supply explicit subscription or line IDs, or narrow the scope further. Both list and count reject overly broad searches before reading the price schedules. This limit applies to subscription candidates, independent of the number of lines requested. It does not limit stored manual charges.
 
 ## Modules touched

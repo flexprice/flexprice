@@ -71,18 +71,18 @@ func (s *EntitlementGrantSuite) TestSubscriptionEntitlementGrant_RefusesPlanChan
 			EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: fx.sub.PlanID,
 		}
 	}
-	guard := &entitlementGrantService{ServiceParams: s.buildServiceParams()}
+	guard := &priceService{ServiceParams: s.buildServiceParams()}
 
 	// A tiered usage price on the plan lands on the subscription.
 	tiered := planPrice("price-api-plan-tiered", types.BILLING_MODEL_TIERED, fx.sub.BillingPeriod)
-	err = guard.validateCatalogChange(ctx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, fx.sub.PlanID, changeForNewPrice(tiered))
+	err = guard.validateNewPriceSubscriptionEntitlementGrant(ctx, tiered)
 	s.Require().Error(err)
 	s.Contains(err.Error(), "tiered")
 
 	// A price on another billing period never lands on this subscription.
 	other := lo.Ternary(fx.sub.BillingPeriod == types.BILLING_PERIOD_ANNUAL, types.BILLING_PERIOD_MONTHLY, types.BILLING_PERIOD_ANNUAL)
-	s.NoError(guard.validateCatalogChange(ctx, types.ENTITLEMENT_ENTITY_TYPE_PLAN, fx.sub.PlanID,
-		changeForNewPrice(planPrice("price-api-plan-other", types.BILLING_MODEL_TIERED, other))))
+	s.NoError(guard.validateNewPriceSubscriptionEntitlementGrant(ctx,
+		planPrice("price-api-plan-other", types.BILLING_MODEL_TIERED, other)))
 }
 
 // Bulk price create runs the same guard as a single create.
@@ -195,4 +195,25 @@ func (s *SubscriptionServiceSuite) TestLatestSubscriptionGrantFollowsCompatibleP
 	s.Require().NoError(err)
 	s.Require().Len(lines, 1)
 	s.Equal("price_"+plan.ID, lines[0].PriceID)
+
+	prices := NewPriceService(s.service.(*subscriptionService).ServiceParams)
+	change := dto.CreatePriceRequest{
+		Currency: "usd", EntityType: types.PRICE_ENTITY_TYPE_PLAN, EntityID: plan.ID,
+		Type: types.PRICE_TYPE_USAGE, MeterID: lines[0].MeterID,
+		BillingPeriod: sub.BillingPeriod, BillingPeriodCount: 1,
+		BillingModel: types.BILLING_MODEL_TIERED, TierMode: types.BILLING_TIER_SLAB,
+		InvoiceCadence: types.InvoiceCadenceArrear,
+		Tiers: []dto.CreatePriceTier{
+			{UpTo: lo.ToPtr(uint64(10)), UnitAmount: decimal.NewFromInt(2)},
+			{UnitAmount: decimal.NewFromInt(1)},
+		},
+	}
+	_, err = prices.CreatePrice(ctx, change)
+	s.Require().ErrorContains(err, "tiered")
+	change.BillingPeriodCount = 3
+	_, err = prices.CreatePrice(ctx, change)
+	s.Require().NoError(err)
+	lines, err = s.GetStores().SubscriptionLineItemRepo.ListBySubscription(ctx, sub.Subscription)
+	s.Require().NoError(err)
+	s.Require().Len(lines, 1)
 }

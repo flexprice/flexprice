@@ -446,9 +446,6 @@ func (s *subscriptionService) checkPlanChangePreconditions(
 		return ierr.NewError(msg).WithHint(hint).WithReportableDetails(details).Mark(ierr.ErrValidation)
 	}
 
-	if err := sub.PricingMode.RequireManual(); err != nil {
-		return err
-	}
 	if sub.PlanID == req.TargetPlanID {
 		return fail("subscription is already on the target plan",
 			"The subscription is already on this plan",
@@ -975,6 +972,9 @@ func (s *subscriptionService) loadSubscriptionForChange(
 		sub, err = s.SubRepo.Get(ctx, subscriptionID)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := sub.PricingMode.RequireManual(types.ManualLineChanges); err != nil {
 		return nil, err
 	}
 

@@ -61,7 +61,7 @@ func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, 
 	}
 	lines := make([]*SubscriptionLineItem, 0, len(prices))
 	for _, p := range prices {
-		if !s.matchesPlanPrice(p) {
+		if !s.MatchesPlanPrice(p) {
 			continue
 		}
 		item, err := s.projectPlanPrice(p, planName, meters[p.MeterID], opening)
@@ -93,7 +93,8 @@ func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, 
 	return lines, nil
 }
 
-func (s *Subscription) matchesPlanPrice(p *price.Price) bool {
+// MatchesPlanPrice selects the catalogue rates that can land on a latest subscription.
+func (s *Subscription) MatchesPlanPrice(p *price.Price) bool {
 	return p.EntityType == types.PRICE_ENTITY_TYPE_PLAN && p.EntityID == s.PlanID && p.Status == types.StatusPublished &&
 		p.TenantID == s.TenantID && p.EnvironmentID == s.EnvironmentID && types.IsMatchingCurrency(p.Currency, s.Currency) &&
 		(p.BillingPeriod == types.BILLING_PERIOD_ONETIME || p.BillingPeriod == s.BillingPeriod && max(p.BillingPeriodCount, 1) == max(s.BillingPeriodCount, 1))
@@ -115,7 +116,7 @@ func (s *Subscription) signupBoundary(t *time.Time) time.Time {
 // Rating, including tier, package and bucket boundaries, stays on each concrete price.
 func ValidateLatestPlanPrice(p *price.Price) error {
 	if p.TrialPeriodDays > 0 {
-		return types.SubscriptionPricingLatest.RequireManual()
+		return types.SubscriptionPricingLatest.RequireManual(types.ManualTrials)
 	}
 	if p.Type != types.PRICE_TYPE_USAGE {
 		return nil
@@ -240,4 +241,15 @@ func SortPlanLines(lines []*SubscriptionLineItem, f *types.SubscriptionLineItemF
 		}
 		return cmp
 	})
+}
+
+// PagePlanLines sorts an already filtered schedule and returns the requested window.
+func PagePlanLines(items []*SubscriptionLineItem, filter *types.SubscriptionLineItemFilter) []*SubscriptionLineItem {
+	SortPlanLines(items, filter)
+	start := min(len(items), max(filter.GetOffset(), 0))
+	end := len(items)
+	if !filter.IsUnlimited() {
+		end = start + min(max(filter.GetLimit(), 0), end-start)
+	}
+	return items[start:end]
 }

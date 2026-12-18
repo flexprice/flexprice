@@ -39,9 +39,6 @@ func (s *commitmentService) loadCommitmentContext(
 		return nil, err
 	}
 
-	if err := sub.PricingMode.RequireManual(); err != nil {
-		return nil, err
-	}
 	lf := types.NewNoLimitSubscriptionLineItemFilter()
 	lf.SubscriptionIDs = []string{subscriptionID}
 	lf.QueryFilter.Status = lo.ToPtr(types.StatusPublished)
@@ -169,6 +166,9 @@ func (s *commitmentService) validateAgainstSubscription(
 	cc *commitmentContext,
 	opts commitmentCreateOptions,
 ) error {
+	if err := cc.Sub.PricingMode.RequireManual(types.ManualCommitments); err != nil {
+		return err
+	}
 	if err := validateTerm(c, cc.Sub, opts); err != nil {
 		return err
 	}
