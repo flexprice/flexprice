@@ -1684,6 +1684,12 @@ func (s *billingService) PrepareSubscriptionInvoiceRequest(
 			return nil, err
 		}
 	}
+	// Checkout computes after signup commits. Validate the exact schedule this opening will use.
+	if sub.PricingMode == types.SubscriptionPricingLatest && referencePoint == types.ReferencePointPeriodStart && periodStart.Equal(sub.StartDate) {
+		if err := validateLatestOpening(sub.StartDate, lineItems); err != nil {
+			return nil, err
+		}
+	}
 	sub.LineItems = lineItems
 
 	// Attach prices so cost calculations (CalculateFixedCharges, tiers, etc.) have the full price object.

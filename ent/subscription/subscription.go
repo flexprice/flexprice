@@ -92,6 +92,8 @@ const (
 	FieldTimezone = "timezone"
 	// FieldProrationBehavior holds the string denoting the proration_behavior field in the database.
 	FieldProrationBehavior = "proration_behavior"
+	// FieldPricingActivatedAt holds the string denoting the pricing_activated_at field in the database.
+	FieldPricingActivatedAt = "pricing_activated_at"
 	// FieldPricingMode holds the string denoting the pricing_mode field in the database.
 	FieldPricingMode = "pricing_mode"
 	// FieldLineItemGrouping holds the string denoting the line_item_grouping field in the database.
@@ -231,6 +233,7 @@ var Columns = []string{
 	FieldGatewayPaymentMethodID,
 	FieldTimezone,
 	FieldProrationBehavior,
+	FieldPricingActivatedAt,
 	FieldPricingMode,
 	FieldLineItemGrouping,
 	FieldEnableTrueUp,
@@ -514,6 +517,11 @@ func ByTimezone(opts ...sql.OrderTermOption) OrderOption {
 // ByProrationBehavior orders the results by the proration_behavior field.
 func ByProrationBehavior(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProrationBehavior, opts...).ToFunc()
+}
+
+// ByPricingActivatedAt orders the results by the pricing_activated_at field.
+func ByPricingActivatedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPricingActivatedAt, opts...).ToFunc()
 }
 
 // ByPricingMode orders the results by the pricing_mode field.

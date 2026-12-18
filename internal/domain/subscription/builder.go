@@ -1,6 +1,10 @@
 package subscription
 
-import "github.com/shopspring/decimal"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 type subscriptionBuilder struct {
 	sub Subscription
@@ -17,6 +21,16 @@ func NewSubscriptionBuilder(existing *Subscription) *subscriptionBuilder {
 
 func (b *subscriptionBuilder) WithMarkupPercent(percent *decimal.Decimal) *subscriptionBuilder {
 	b.sub.MarkupPercent = percent
+	return b
+}
+
+func (b *subscriptionBuilder) WithCreatedAt(at time.Time) *subscriptionBuilder {
+	b.sub.CreatedAt = at
+	return b
+}
+
+func (b *subscriptionBuilder) WithPricingActivatedAt(at time.Time) *subscriptionBuilder {
+	b.sub.PricingActivatedAt = &at
 	return b
 }
 

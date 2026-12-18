@@ -30,7 +30,8 @@ func PlanLineOwner(id string) string {
 	return types.UUID_PREFIX_SUBSCRIPTION + "_" + ulid.ULID(pair[:16]).String()
 }
 
-func planLineID(subID, priceID string) (string, error) {
+// PlanLineID identifies a specific rate version, even after it leaves the current schedule.
+func PlanLineID(subID, priceID string) (string, error) {
 	var pair [32]byte
 	for i, part := range []struct{ id, prefix string }{{subID, types.UUID_PREFIX_SUBSCRIPTION}, {priceID, types.UUID_PREFIX_PRICE}} {
 		id, err := ulid.ParseStrict(strings.TrimPrefix(part.id, part.prefix+"_"))
@@ -78,17 +79,18 @@ func (s *Subscription) ResolvePlanLines(prices []*price.Price, planName string, 
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	previous := map[string]*SubscriptionLineItem{}
-	for _, item := range lines {
+	previous := make(map[string]int)
+	for i, item := range lines {
 		root := item.Price.GetRootPriceID()
-		if prev := previous[root]; prev != nil {
+		if index, ok := previous[root]; ok {
+			prev := lines[index]
 			if prev.EndDate.IsZero() || prev.EndDate.After(item.StartDate) {
 				return nil, ierr.NewError("overlapping plan price versions").WithHint("End the previous rate before its successor begins.").Mark(ierr.ErrValidation)
 			}
-			prev.SuccessorLineItemID = &item.ID
-			item.PredecessorLineItemID = &prev.ID
+			lines[index] = NewSubscriptionLineItemBuilder(prev).WithSuccessorLineItemID(&item.ID).Build()
+			lines[i] = NewSubscriptionLineItemBuilder(item).WithPredecessorLineItemID(&prev.ID).Build()
 		}
-		previous[root] = item
+		previous[root] = i
 	}
 	return lines, nil
 }
@@ -106,7 +108,11 @@ func (s *Subscription) signupBoundary(t *time.Time) time.Time {
 	if t == nil {
 		return time.Time{}
 	}
-	if !t.After(s.CreatedAt) && t.Truncate(time.Second).Equal(s.StartDate) {
+	signup := s.CreatedAt
+	if s.PricingActivatedAt != nil {
+		signup = *s.PricingActivatedAt
+	}
+	if !t.After(signup) && t.Truncate(time.Second).Equal(s.StartDate) {
 		return s.StartDate
 	}
 	return *t
@@ -163,7 +169,7 @@ func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName stri
 	if !end.IsZero() && !start.Before(end) {
 		return nil, nil
 	}
-	id, err := planLineID(s.ID, p.ID)
+	id, err := PlanLineID(s.ID, p.ID)
 	if err != nil {
 		return nil, err
 	}

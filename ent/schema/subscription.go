@@ -167,6 +167,9 @@ func (Subscription) Fields() []ent.Field {
 			NotEmpty().
 			Default(string(types.ProrationBehaviorNone)).
 			GoType(types.ProrationBehavior("")),
+		field.Time("pricing_activated_at").
+			Optional().
+			Nillable(),
 		field.String("pricing_mode").
 			SchemaType(map[string]string{"postgres": "varchar(50)"}).
 			Default(string(types.SubscriptionPricingManual)).

@@ -509,6 +509,20 @@ func (_c *SubscriptionCreate) SetNillableProrationBehavior(v *types.ProrationBeh
 	return _c
 }
 
+// SetPricingActivatedAt sets the "pricing_activated_at" field.
+func (_c *SubscriptionCreate) SetPricingActivatedAt(v time.Time) *SubscriptionCreate {
+	_c.mutation.SetPricingActivatedAt(v)
+	return _c
+}
+
+// SetNillablePricingActivatedAt sets the "pricing_activated_at" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillablePricingActivatedAt(v *time.Time) *SubscriptionCreate {
+	if v != nil {
+		_c.SetPricingActivatedAt(*v)
+	}
+	return _c
+}
+
 // SetPricingMode sets the "pricing_mode" field.
 func (_c *SubscriptionCreate) SetPricingMode(v types.SubscriptionPricingMode) *SubscriptionCreate {
 	_c.mutation.SetPricingMode(v)
@@ -1263,6 +1277,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 		_spec.SetField(subscription.FieldProrationBehavior, field.TypeString, value)
 		_node.ProrationBehavior = value
 	}
+	if value, ok := _c.mutation.PricingActivatedAt(); ok {
+		_spec.SetField(subscription.FieldPricingActivatedAt, field.TypeTime, value)
+		_node.PricingActivatedAt = &value
+	}
 	if value, ok := _c.mutation.PricingMode(); ok {
 		_spec.SetField(subscription.FieldPricingMode, field.TypeString, value)
 		_node.PricingMode = value
@@ -1901,6 +1919,24 @@ func (u *SubscriptionUpsert) SetProrationBehavior(v types.ProrationBehavior) *Su
 // UpdateProrationBehavior sets the "proration_behavior" field to the value that was provided on create.
 func (u *SubscriptionUpsert) UpdateProrationBehavior() *SubscriptionUpsert {
 	u.SetExcluded(subscription.FieldProrationBehavior)
+	return u
+}
+
+// SetPricingActivatedAt sets the "pricing_activated_at" field.
+func (u *SubscriptionUpsert) SetPricingActivatedAt(v time.Time) *SubscriptionUpsert {
+	u.Set(subscription.FieldPricingActivatedAt, v)
+	return u
+}
+
+// UpdatePricingActivatedAt sets the "pricing_activated_at" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdatePricingActivatedAt() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldPricingActivatedAt)
+	return u
+}
+
+// ClearPricingActivatedAt clears the value of the "pricing_activated_at" field.
+func (u *SubscriptionUpsert) ClearPricingActivatedAt() *SubscriptionUpsert {
+	u.SetNull(subscription.FieldPricingActivatedAt)
 	return u
 }
 
@@ -2634,6 +2670,27 @@ func (u *SubscriptionUpsertOne) SetProrationBehavior(v types.ProrationBehavior) 
 func (u *SubscriptionUpsertOne) UpdateProrationBehavior() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateProrationBehavior()
+	})
+}
+
+// SetPricingActivatedAt sets the "pricing_activated_at" field.
+func (u *SubscriptionUpsertOne) SetPricingActivatedAt(v time.Time) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetPricingActivatedAt(v)
+	})
+}
+
+// UpdatePricingActivatedAt sets the "pricing_activated_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdatePricingActivatedAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdatePricingActivatedAt()
+	})
+}
+
+// ClearPricingActivatedAt clears the value of the "pricing_activated_at" field.
+func (u *SubscriptionUpsertOne) ClearPricingActivatedAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearPricingActivatedAt()
 	})
 }
 
@@ -3561,6 +3618,27 @@ func (u *SubscriptionUpsertBulk) SetProrationBehavior(v types.ProrationBehavior)
 func (u *SubscriptionUpsertBulk) UpdateProrationBehavior() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateProrationBehavior()
+	})
+}
+
+// SetPricingActivatedAt sets the "pricing_activated_at" field.
+func (u *SubscriptionUpsertBulk) SetPricingActivatedAt(v time.Time) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetPricingActivatedAt(v)
+	})
+}
+
+// UpdatePricingActivatedAt sets the "pricing_activated_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdatePricingActivatedAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdatePricingActivatedAt()
+	})
+}
+
+// ClearPricingActivatedAt clears the value of the "pricing_activated_at" field.
+func (u *SubscriptionUpsertBulk) ClearPricingActivatedAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearPricingActivatedAt()
 	})
 }
 

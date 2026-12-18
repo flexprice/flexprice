@@ -184,7 +184,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, plan.ID)); err != nil {
 			return nil, err
 		}
-		sub.CreatedAt = clock.Now()
+		sub = subscription.NewSubscriptionBuilder(sub).WithCreatedAt(clock.Now()).Build()
 	} else {
 		// Read the sequence first so a change landing during the price read cannot be marked synced.
 		currentPlanSeq, err = s.PlanPriceSyncRepo.CurrentPlanSequence(ctx, plan.ID)
@@ -437,7 +437,7 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		return nil, err
 	}
 	if sub.PricingMode == types.SubscriptionPricingLatest {
-		sub.LineItems = lineItems
+		sub = subscription.NewSubscriptionBuilder(sub).WithLineItems(lineItems).Build()
 	}
 	NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
 
@@ -922,6 +922,18 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 			if err := s.DB.LockSharedWithWait(ctx, planPricingLock(ctx, sub.PlanID)); err != nil {
 				return err
 			}
+			locked, err := s.SubRepo.GetForUpdate(ctx, sub.ID)
+			if err != nil {
+				return err
+			}
+			if locked.SubscriptionStatus != types.SubscriptionStatusDraft {
+				return ierr.NewError("subscription is no longer a draft").
+					WithHint("Reload the subscription before retrying activation.").
+					Mark(ierr.ErrValidation)
+			}
+			// Preserve the requested instant, bounded by the actual activation under the plan lock.
+			activatedAt := lo.Earliest(req.StartDate.UTC(), clock.Now())
+			sub = subscription.NewSubscriptionBuilder(sub).WithPricingActivatedAt(activatedAt).Build()
 			sub, err = s.resolveLatestLines(ctx, sub)
 			if err != nil {
 				return err
@@ -9148,7 +9160,7 @@ func (s *subscriptionService) shiftPlanLineDates(ctx context.Context, sub *subsc
 	// Line items copied the draft's start, so they move with the subscription; explicit later dates are kept.
 	// e.g. a draft created Dec 5 is activated from Nov 1: its Dec 5 items now start Nov 1, an item set to Feb 1 stays Feb 1.
 	draftStart := newStartDate.Add(-startShift)
-	for _, item := range sub.LineItems {
+	for i, item := range sub.LineItems {
 		price, err := s.PriceRepo.Get(ctx, item.PriceID)
 		if err != nil {
 			return err
@@ -9167,11 +9179,12 @@ func (s *subscriptionService) shiftPlanLineDates(ctx context.Context, sub *subsc
 			start = price.LineItemStart(start)
 		}
 
+		updated := subscription.NewSubscriptionLineItemBuilder(item).WithStartDate(start)
 		// A one-time item is active for one second after its start, so its end moves with it.
 		if item.BillingPeriod == types.BILLING_PERIOD_ONETIME && !item.EndDate.IsZero() {
-			item.EndDate = item.EndDate.Add(start.Sub(item.StartDate))
+			updated.WithEndDate(item.EndDate.Add(start.Sub(item.StartDate)))
 		}
-		item.StartDate = start
+		sub.LineItems[i] = updated.Build()
 	}
 
 	return nil
