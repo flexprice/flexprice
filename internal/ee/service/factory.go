@@ -337,6 +337,7 @@ func NewServiceParams(
 	eventDeletionRequestRepo events.DeletionRequestRepository,
 	eventDeletionLogRepo events.DeletedEventsLogRepository,
 	customerDeletionRepo customerdeletion.Repository,
+	arrFactRepo arrfactRepo.Repository,
 	workflowDefinitionRepo workflows.Repository,
 	workflowDefinitionVersionRepo workflows.VersionRepository,
 	workflowRunRepo workflows.RunRepository,
