@@ -430,6 +430,10 @@ billing:
   usage_lookback_hours: 6
   # Zapier catch hook for self-billing Slack alerts (FLEXPRICE_BILLING_ZAPIER_WEBHOOK_URL)
   zapier_webhook_url: ""
+  # Scope stamped on new tenants and matched by self-billing on shared databases (FLEXPRICE_BILLING_TENANT_SCOPE).
+  # Empty matches unscoped tenants. Each scope needs its own Temporal namespace for the hourly schedule.
+  # Use the same scope on its API, admin and worker processes.
+  tenant_scope: ""
 
 s3:
   enabled: false
@@ -594,6 +598,7 @@ usage_rollup:
   late_window: "3h" # usage newer than this stays in Redis; older is finalized by the checkpoint job
   cutoff_grace: "10m" # lets ClickHouse catch up before the checkpoint job reads an hour
   hourly_usage_ttl: "6h" # must exceed late_window + cutoff_grace + 1h
+  checkpoint_batch_delay: "2s" # pause between 500-customer checkpoint batches to smooth ClickHouse load
 
 # Usage-driven alert pipeline: meter-usage post-insert schedules a debounced
 # per-customer Temporal workflow (spend + entitlement grants + wallet alerts).

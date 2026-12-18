@@ -30561,9 +30561,6 @@ const docTemplate = `{
         "InvoiceLineItemResponse": {
             "type": "object",
             "properties": {
-                "quantity_display": {
-                    "type": "string"
-                },
                 "adjusted_entitlement_quantity": {
                     "description": "adjusted_entitlement_quantity is the entitlement-covered portion deducted from raw usage.\nNil when no entitlement was applied. Raw usage = Quantity + AdjustedEntitlementQuantity.",
                     "type": "string"
@@ -30678,6 +30675,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "quantity": {
+                    "type": "string"
+                },
+                "quantity_display": {
                     "type": "string"
                 },
                 "status": {
@@ -38576,6 +38576,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/PointBucket"
                     }
                 },
+                "committed_amount": {
+                    "type": "string"
+                },
+                "committed_quantity": {
+                    "type": "string"
+                },
                 "computed_commitment_utilized_amount": {
                     "description": "Commitment breakdown (only populated for windowed commitments)",
                     "type": "string"
@@ -38613,6 +38619,12 @@ const docTemplate = `{
                 "timestamp": {
                     "type": "string"
                 },
+                "unused_amount": {
+                    "type": "string"
+                },
+                "unused_quantity": {
+                    "type": "string"
+                },
                 "usage": {
                     "type": "string"
                 }
@@ -38621,9 +38633,6 @@ const docTemplate = `{
         "UsageBreakdownItem": {
             "type": "object",
             "properties": {
-                "usage_display": {
-                    "type": "string"
-                },
                 "cost": {
                     "description": "cost is the cost attributed to this group for the line item",
                     "type": "string"
@@ -38645,6 +38654,9 @@ const docTemplate = `{
                 },
                 "usage": {
                     "description": "usage is the total usage amount from this group (optional, for additional context)",
+                    "type": "string"
+                },
+                "usage_display": {
                     "type": "string"
                 }
             }
@@ -41154,6 +41166,12 @@ const docTemplate = `{
                     "description": "Amount is the commitment amount (v1), or computed_commitment_utilized_amount + computed_true_up_amount (v2).",
                     "type": "string"
                 },
+                "committed_amount": {
+                    "type": "string"
+                },
+                "committed_quantity": {
+                    "type": "string"
+                },
                 "computed_commitment_utilized_amount": {
                     "type": "string"
                 },
@@ -41192,6 +41210,12 @@ const docTemplate = `{
                 },
                 "type": {
                     "$ref": "#/definitions/types.CommitmentType"
+                },
+                "unused_amount": {
+                    "type": "string"
+                },
+                "unused_quantity": {
+                    "type": "string"
                 }
             }
         },
@@ -41687,9 +41711,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
-                3600000000000,
                 604800000000000,
-                7200000000000
+                7200000000000,
+                3600000000000
             ],
             "properties": {
                 "unit": {
@@ -41700,9 +41724,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
-                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout"
+                "ExportWorkflowTimeout",
+                "EntitlementGrantMinDuration"
             ]
         },
         "types.DurationUnit": {
@@ -47027,6 +47051,9 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "amount": {
+                    "type": "string"
+                },
+                "amount_remaining": {
                     "type": "string"
                 },
                 "invoice_id": {

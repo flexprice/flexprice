@@ -422,6 +422,38 @@ func TestCreateTenant_DoesNotCallSelfBillingHook(t *testing.T) {
 	assert.Empty(t, hook.calls)
 }
 
+func TestCreateTenant_StampsBillingScopeAndUpdatePreservesIt(t *testing.T) {
+	tenants := testutil.NewInMemoryTenantStore()
+	svc := NewTenantService(ServiceParams{
+		DB:     testutil.NewMockPostgresClient(logger.NewNoopLogger()),
+		Logger: logger.NewNoopLogger(),
+		Config: &config.Configuration{
+			Billing: config.BillingConfig{TenantScope: " partner "},
+		},
+		TenantRepo: tenants,
+	})
+
+	resp, err := svc.CreateTenant(context.Background(), dto.CreateTenantRequest{
+		ID:   "tenant_scoped",
+		Name: "Acme",
+	})
+	require.NoError(t, err)
+
+	stored, err := tenants.GetByID(context.Background(), resp.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "partner", stored.BillingScope)
+
+	_, err = svc.UpdateTenant(context.Background(), resp.ID, dto.UpdateTenantRequest{
+		Name:     lo.ToPtr("Acme Updated"),
+		Metadata: &types.Metadata{"source": "spoofed"},
+	})
+	require.NoError(t, err)
+
+	updated, err := tenants.GetByID(context.Background(), resp.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "partner", updated.BillingScope, "updating tenant metadata must never change billing_scope")
+}
+
 func TestUpdateTenant_NotifiesSelfBillingOnNameOrAddressChange(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -467,6 +499,7 @@ func TestUpdateTenant_NotifiesSelfBillingOnNameOrAddressChange(t *testing.T) {
 			}))
 
 			svc := NewTenantService(ServiceParams{
+				DB:          testutil.NewMockPostgresClient(logger.NewNoopLogger()),
 				Logger:      logger.NewNoopLogger(),
 				Config:      &config.Configuration{},
 				TenantRepo:  tenants,
@@ -483,4 +516,41 @@ func TestUpdateTenant_NotifiesSelfBillingOnNameOrAddressChange(t *testing.T) {
 			}
 		})
 	}
+}
+
+type staleTenantStore struct {
+	*testutil.InMemoryTenantStore
+}
+
+func (s *staleTenantStore) GetByID(ctx context.Context, id string) (*tenant.Tenant, error) {
+	current, err := s.InMemoryTenantStore.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return tenant.NewBuilder(current).WithInternalStatus(types.TenantInternalStatusActive).Build(), nil
+}
+
+func TestUpdateTenant_PreservesOwnerSuspension(t *testing.T) {
+	ctx := context.Background()
+	tenants := testutil.NewInMemoryTenantStore()
+	require.NoError(t, tenants.Create(ctx, &tenant.Tenant{
+		ID:             "tenant_1",
+		Name:           "Acme",
+		BillingScope:   "partner",
+		InternalStatus: types.TenantInternalStatusSuspended,
+	}))
+	log := logger.NewNoopLogger()
+	svc := NewTenantService(ServiceParams{
+		Logger:     log,
+		DB:         testutil.NewMockPostgresClient(log),
+		TenantRepo: &staleTenantStore{tenants},
+		Config:     &config.Configuration{},
+	})
+
+	_, err := svc.UpdateTenant(ctx, "tenant_1", dto.UpdateTenantRequest{Name: lo.ToPtr("Renamed")})
+	require.NoError(t, err)
+	stored, err := tenants.GetByID(ctx, "tenant_1")
+	require.NoError(t, err)
+	assert.Equal(t, "Renamed", stored.Name)
+	assert.Equal(t, types.TenantInternalStatusSuspended, stored.InternalStatus)
 }

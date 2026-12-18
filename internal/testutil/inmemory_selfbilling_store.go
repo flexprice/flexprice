@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -15,10 +16,11 @@ type InMemorySelfBillingStore struct {
 	events   []*domainsb.TenantHourEvents
 	invoices []*domainsb.TenantHourInvoices
 	envTypes map[string]types.EnvironmentType
+	tenants  *InMemoryTenantStore
 }
 
-func NewInMemorySelfBillingStore() *InMemorySelfBillingStore {
-	return &InMemorySelfBillingStore{}
+func NewInMemorySelfBillingStore(tenants *InMemoryTenantStore) *InMemorySelfBillingStore {
+	return &InMemorySelfBillingStore{tenants: tenants}
 }
 
 func (s *InMemorySelfBillingStore) AddEvents(row *domainsb.TenantHourEvents) {
@@ -82,6 +84,37 @@ func (s *InMemorySelfBillingStore) ListEnvironmentTypes(_ context.Context, envir
 		}
 	}
 	return out, nil
+}
+
+func (s *InMemorySelfBillingStore) ListPublishedBillingTenantIDs(ctx context.Context, scope, billingTenantID string) ([]string, error) {
+	tenants, err := s.tenants.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, t := range tenants {
+		if t.ID == billingTenantID || t.BillingScope != scope {
+			continue
+		}
+		if t.Status == types.StatusPublished {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids, nil
+}
+
+func (s *InMemorySelfBillingStore) ListTenantBillingScopes(ctx context.Context, tenantIDs []string) (map[string]string, error) {
+	tenants, err := s.tenants.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	scopes := make(map[string]string, len(tenantIDs))
+	for _, t := range tenants {
+		if slices.Contains(tenantIDs, t.ID) {
+			scopes[t.ID] = t.BillingScope
+		}
+	}
+	return scopes, nil
 }
 
 func (s *InMemorySelfBillingStore) Clear() {

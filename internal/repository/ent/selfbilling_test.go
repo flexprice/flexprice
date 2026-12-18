@@ -180,3 +180,46 @@ func TestSelfBillingRepository_ListEnvironmentTypes(t *testing.T) {
 		})
 	}
 }
+
+func TestSelfBillingRepository_BillingScope(t *testing.T) {
+	client := newRealPostgresTestClient(t)
+	repo := NewSelfBillingRepository(client, logger.NewNoopLogger())
+	ctx := context.Background()
+	scope := types.GenerateUUIDWithPrefix("scope")
+	published := types.GenerateUUIDWithPrefix("tenant")
+	archived := types.GenerateUUIDWithPrefix("tenant")
+	billing := types.GenerateUUIDWithPrefix("tenant")
+	foreign := types.GenerateUUIDWithPrefix("tenant")
+
+	for _, row := range []struct {
+		id     string
+		scope  string
+		status types.Status
+	}{
+		{published, scope, types.StatusPublished},
+		{archived, scope, types.StatusArchived},
+		{billing, scope, types.StatusPublished},
+		{foreign, "", types.StatusPublished},
+	} {
+		_, err := client.Writer(ctx).Tenant.Create().
+			SetID(row.id).
+			SetName(row.id).
+			SetBillingScope(row.scope).
+			SetStatus(string(row.status)).
+			Save(ctx)
+		require.NoError(t, err)
+	}
+
+	ids, err := repo.ListPublishedBillingTenantIDs(ctx, scope, billing)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{published}, ids)
+
+	ids, err = repo.ListPublishedBillingTenantIDs(ctx, "", billing)
+	require.NoError(t, err)
+	assert.Contains(t, ids, foreign)
+	assert.NotContains(t, ids, published)
+
+	scopes, err := repo.ListTenantBillingScopes(ctx, []string{published, archived, foreign, "missing"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{published: scope, archived: scope, foreign: ""}, scopes)
+}

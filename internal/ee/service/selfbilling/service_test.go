@@ -336,11 +336,12 @@ type testDeps struct {
 
 // newTestService returns a service with self-billing enabled against client.
 func newTestService(client billingClient) (*selfBillingService, *testDeps) {
+	tenants := testutil.NewInMemoryTenantStore()
 	d := &testDeps{
-		tenants:  testutil.NewInMemoryTenantStore(),
+		tenants:  tenants,
 		envs:     testutil.NewInMemoryEnvironmentStore(),
 		settings: testutil.NewInMemorySettingsStore(),
-		usage:    testutil.NewInMemorySelfBillingStore(),
+		usage:    testutil.NewInMemorySelfBillingStore(tenants),
 	}
 
 	log := logger.NewNoopLogger()
@@ -431,13 +432,82 @@ func TestNew_DisabledIsNoop(t *testing.T) {
 }
 
 func TestStatus_Enabled(t *testing.T) {
-	s, d := newTestService(newFakeClient())
-	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
+	tests := []struct {
+		name          string
+		billingTenant string
+		cfgScope      string
+		tenantScope   string
+		wantEnabled   bool
+		wantStatus    types.TenantInternalStatus
+	}{
+		{"unscoped_matches_unscoped", "", "", "", true, types.TenantInternalStatusTrialing},
+		{"unscoped_hides_scoped_tenant", "", "", "partner", false, ""},
+		{"scoped_matches_same_scope", "", "partner", "partner", true, types.TenantInternalStatusTrialing},
+		{"scoped_hides_unscoped_tenant", "", "partner", "", false, ""},
+		{"scoped_hides_other_scope_tenant", "", "partner", "other", false, ""},
+		{"billing_tenant_disabled", "t1", "", "", false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, d := newTestService(newFakeClient())
+			s.Config.Billing.TenantID = tt.billingTenant
+			s.Config.Billing.TenantScope = tt.cfgScope
+			require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+				ID:             "t1",
+				Name:           "t1",
+				Status:         types.StatusPublished,
+				InternalStatus: types.TenantInternalStatusTrialing,
+				BillingScope:   tt.tenantScope,
+			}))
 
-	st, err := s.Status(context.Background(), "t1")
-	require.NoError(t, err)
-	assert.True(t, st.Enabled)
-	assert.Equal(t, types.TenantInternalStatusTrialing, st.Status)
+			st, err := s.Status(context.Background(), "t1")
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantEnabled, st.Enabled)
+			assert.Equal(t, tt.wantStatus, st.Status)
+		})
+	}
+}
+
+func TestTenantScope_PortalEndpointsDisabledForForeignTenant(t *testing.T) {
+	fc := newFakeClient()
+	s, d := newTestService(fc)
+	s.Config.Billing.TenantScope = "partner"
+	seedTenant(t, d, "t1", types.TenantInternalStatusTrialing)
+	fc.checkouts["cs_1"] = &remoteCheckout{
+		id:     "cs_1",
+		status: types.CheckoutStatusPending,
+		extID:  "us:t1",
+	}
+
+	ctx := tenantCtx("t1")
+	calls := map[string]func() error{
+		"start_checkout": func() error {
+			_, err := s.StartCheckout(ctx, "t1", checkoutReq)
+			return err
+		},
+		"poll_checkout": func() error {
+			_, err := s.PollCheckout(ctx, "t1", "cs_1")
+			return err
+		},
+		"cancel_checkout": func() error {
+			return s.CancelCheckout(ctx, "t1", "cs_1")
+		},
+		"summary": func() error {
+			_, err := s.Summary(ctx, "t1")
+			return err
+		},
+		"portal_session": func() error {
+			_, err := s.PortalSession(ctx, "t1")
+			return err
+		},
+	}
+	for name, call := range calls {
+		err := call()
+		assert.True(t, ierr.IsNotFound(err), "%s: got %v", name, err)
+	}
+	assert.Empty(t, fc.opened)
+	assert.Empty(t, fc.portalExtIDs)
+	assert.Equal(t, types.CheckoutStatusPending, fc.checkouts["cs_1"].status)
 }
 
 func TestProvision(t *testing.T) {
@@ -604,8 +674,9 @@ func TestLogRemoteFailure_LogsOnlyFlexpriceCloudErrors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			core, logs := observer.New(zap.ErrorLevel)
-			s, _ := newTestService(&failingClient{fakeClient: newFakeClient(), err: tt.err})
+			s, d := newTestService(&failingClient{fakeClient: newFakeClient(), err: tt.err})
 			s.Logger = logger.NewFromSugared(zap.New(core).Sugar())
+			seedTenant(t, d, "t1", types.TenantInternalStatusActive)
 
 			_, err := s.PortalSession(tenantCtx("t1"), "t1")
 			require.Error(t, err)
@@ -614,13 +685,12 @@ func TestLogRemoteFailure_LogsOnlyFlexpriceCloudErrors(t *testing.T) {
 	}
 }
 
-// listFailingTenantStore fails List so the status sync errors.
-type listFailingTenantStore struct {
-	*testutil.InMemoryTenantStore
+type listFailingStore struct {
+	*testutil.InMemorySelfBillingStore
 	err error
 }
 
-func (s *listFailingTenantStore) List(context.Context) ([]*tenant.Tenant, error) {
+func (s *listFailingStore) ListPublishedBillingTenantIDs(context.Context, string, string) ([]string, error) {
 	return nil, s.err
 }
 
@@ -669,9 +739,9 @@ func TestRunHourly(t *testing.T) {
 				Count:         1,
 			})
 			if tt.syncErr != nil {
-				s.TenantRepo = &listFailingTenantStore{
-					InMemoryTenantStore: d.tenants,
-					err:                 tt.syncErr,
+				s.SelfBillingPostgresRepo = &listFailingStore{
+					InMemorySelfBillingStore: d.usage,
+					err:                      tt.syncErr,
 				}
 			}
 
@@ -745,4 +815,22 @@ func TestOnTenantBillingDetailsUpdated(t *testing.T) {
 			assert.True(t, fc.hasCustomer("us:t1"), "the customer is provisioned first, in case the update raced signup")
 		})
 	}
+}
+
+func TestSyncBillingDetails_ForeignScopeSkipped(t *testing.T) {
+	fc := newFakeClient()
+	s, d := newTestService(fc)
+	require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+		ID:             "t1",
+		Name:           "Acme Inc",
+		Status:         types.StatusPublished,
+		InternalStatus: types.TenantInternalStatusTrialing,
+		BillingScope:   "partner",
+		BillingDetails: tenant.TenantBillingDetails{Email: "billing@acme.io"},
+	}))
+
+	require.NoError(t, s.syncBillingDetails(context.Background(), "t1"))
+	_, ok := fc.billingUpdate("us:t1")
+	assert.False(t, ok)
+	assert.False(t, fc.hasCustomer("us:t1"))
 }

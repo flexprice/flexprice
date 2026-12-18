@@ -58,6 +58,20 @@ func (_c *TenantCreate) SetNillableInternalStatus(v *string) *TenantCreate {
 	return _c
 }
 
+// SetBillingScope sets the "billing_scope" field.
+func (_c *TenantCreate) SetBillingScope(v string) *TenantCreate {
+	_c.mutation.SetBillingScope(v)
+	return _c
+}
+
+// SetNillableBillingScope sets the "billing_scope" field if the given value is not nil.
+func (_c *TenantCreate) SetNillableBillingScope(v *string) *TenantCreate {
+	if v != nil {
+		_c.SetBillingScope(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *TenantCreate) SetCreatedAt(v time.Time) *TenantCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -155,6 +169,10 @@ func (_c *TenantCreate) defaults() {
 		v := tenant.DefaultInternalStatus
 		_c.mutation.SetInternalStatus(v)
 	}
+	if _, ok := _c.mutation.BillingScope(); !ok {
+		v := tenant.DefaultBillingScope
+		_c.mutation.SetBillingScope(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := tenant.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -184,6 +202,9 @@ func (_c *TenantCreate) check() error {
 	}
 	if _, ok := _c.mutation.InternalStatus(); !ok {
 		return &ValidationError{Name: "internal_status", err: errors.New(`ent: missing required field "Tenant.internal_status"`)}
+	}
+	if _, ok := _c.mutation.BillingScope(); !ok {
+		return &ValidationError{Name: "billing_scope", err: errors.New(`ent: missing required field "Tenant.billing_scope"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Tenant.created_at"`)}
@@ -238,6 +259,10 @@ func (_c *TenantCreate) createSpec() (*Tenant, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.InternalStatus(); ok {
 		_spec.SetField(tenant.FieldInternalStatus, field.TypeString, value)
 		_node.InternalStatus = value
+	}
+	if value, ok := _c.mutation.BillingScope(); ok {
+		_spec.SetField(tenant.FieldBillingScope, field.TypeString, value)
+		_node.BillingScope = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(tenant.FieldCreatedAt, field.TypeTime, value)
@@ -407,6 +432,9 @@ func (u *TenantUpsertOne) UpdateNewValues() *TenantUpsertOne {
 	u.create.conflict = append(u.create.conflict, sql.ResolveWith(func(s *sql.UpdateSet) {
 		if _, exists := u.create.mutation.ID(); exists {
 			s.SetIgnore(tenant.FieldID)
+		}
+		if _, exists := u.create.mutation.BillingScope(); exists {
+			s.SetIgnore(tenant.FieldBillingScope)
 		}
 		if _, exists := u.create.mutation.CreatedAt(); exists {
 			s.SetIgnore(tenant.FieldCreatedAt)
@@ -722,6 +750,9 @@ func (u *TenantUpsertBulk) UpdateNewValues() *TenantUpsertBulk {
 		for _, b := range u.create.builders {
 			if _, exists := b.mutation.ID(); exists {
 				s.SetIgnore(tenant.FieldID)
+			}
+			if _, exists := b.mutation.BillingScope(); exists {
+				s.SetIgnore(tenant.FieldBillingScope)
 			}
 			if _, exists := b.mutation.CreatedAt(); exists {
 				s.SetIgnore(tenant.FieldCreatedAt)

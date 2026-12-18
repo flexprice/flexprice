@@ -177,6 +177,24 @@ func (b TimeOfDayBucket) Validate() error {
 	return nil
 }
 
+// WindowCapacity reports reserved and unused capacity in the commitment's native units.
+type WindowCapacity struct {
+	CommittedQuantity decimal.Decimal `json:"committed_quantity,omitzero" swaggertype:"string"`
+	UnusedQuantity    decimal.Decimal `json:"unused_quantity,omitzero" swaggertype:"string"`
+	CommittedAmount   decimal.Decimal `json:"committed_amount,omitzero" swaggertype:"string"`
+	UnusedAmount      decimal.Decimal `json:"unused_amount,omitzero" swaggertype:"string"`
+}
+
+// AddCapacity combines allocations without mixing money and usage units.
+func (wc WindowCapacity) AddCapacity(other WindowCapacity) WindowCapacity {
+	return WindowCapacity{
+		CommittedQuantity: wc.CommittedQuantity.Add(other.CommittedQuantity),
+		UnusedQuantity:    wc.UnusedQuantity.Add(other.UnusedQuantity),
+		CommittedAmount:   wc.CommittedAmount.Add(other.CommittedAmount),
+		UnusedAmount:      wc.UnusedAmount.Add(other.UnusedAmount),
+	}
+}
+
 // CommitmentInfo holds information about a commitment. Each commitment version fills only its own fields and zero
 // values are omitted: Quantity, Duration and OverageFactor are v1 line-item settings, the computed quantities are v2.
 type CommitmentInfo struct {
@@ -195,8 +213,9 @@ type CommitmentInfo struct {
 	// Usage units behind the computed amounts: usage a billing-terms commitment covers counts as utilized at no
 	// charge, and a quantity commitment's true-up counts its unused units.
 	ComputedCommitmentUtilizedQuantity decimal.Decimal `json:"computed_commitment_utilized_quantity,omitzero" swaggertype:"string"`
-	ComputedOverageQuantity            decimal.Decimal `json:"computed_overage_quantity,omitzero" swaggertype:"string"`
-	ComputedTrueUpQuantity             decimal.Decimal `json:"computed_true_up_quantity,omitzero" swaggertype:"string"`
+	WindowCapacity
+	ComputedOverageQuantity decimal.Decimal `json:"computed_overage_quantity,omitzero" swaggertype:"string"`
+	ComputedTrueUpQuantity  decimal.Decimal `json:"computed_true_up_quantity,omitzero" swaggertype:"string"`
 }
 
 // DefaultOverageFactor returns the overage factor applied when a commitment is

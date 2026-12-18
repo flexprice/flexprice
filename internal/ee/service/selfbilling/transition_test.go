@@ -728,6 +728,63 @@ func TestSetTenantStatus(t *testing.T) {
 		assert.Empty(t, fc.activatedSubs)
 	})
 
+	t.Run("foreign scope tenant is rejected without mutating local status or Cloud", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.subs["us:t1"] = &remoteSubscription{id: "sub_active", planID: "plan_1", status: types.SubscriptionStatusActive}
+		s, d := newTestService(fc)
+		require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+			ID:             "t1",
+			Name:           "t1",
+			Status:         types.StatusPublished,
+			InternalStatus: active,
+			BillingScope:   "partner",
+		}))
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: suspended})
+		require.Error(t, err)
+		assert.True(t, ierr.IsInvalidOperation(err))
+		assert.Nil(t, got)
+		assert.Empty(t, fc.cancelledSubs)
+
+		stored, err := d.tenants.GetByID(context.Background(), "t1")
+		require.NoError(t, err)
+		assert.Equal(t, active, stored.InternalStatus)
+	})
+
+	t.Run("foreign scope tenant with unchanged status is a no-op", func(t *testing.T) {
+		fc := newFakeClient()
+		s, d := newTestService(fc)
+		require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+			ID:             "t1",
+			Name:           "t1",
+			Status:         types.StatusPublished,
+			InternalStatus: active,
+			BillingScope:   "partner",
+		}))
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: active})
+		require.NoError(t, err)
+		assert.Equal(t, active, got.InternalStatus)
+		assert.Empty(t, fc.activatedSubs)
+		assert.Empty(t, fc.cancelledSubs)
+	})
+
+	t.Run("foreign scope tenant rejects custom trial options", func(t *testing.T) {
+		s, d := newTestService(newFakeClient())
+		require.NoError(t, d.tenants.Create(context.Background(), &tenant.Tenant{
+			ID:             "t1",
+			Name:           "t1",
+			Status:         types.StatusPublished,
+			InternalStatus: suspended,
+			BillingScope:   "partner",
+		}))
+
+		got, err := s.SetTenantStatus(context.Background(), "t1", TenantStatusChange{Status: trialing, TrialDays: 14})
+		require.Error(t, err)
+		assert.True(t, ierr.IsInvalidOperation(err))
+		assert.Nil(t, got)
+	})
+
 	t.Run("invalid target status fails validation", func(t *testing.T) {
 		s, _ := newTestService(newFakeClient())
 
