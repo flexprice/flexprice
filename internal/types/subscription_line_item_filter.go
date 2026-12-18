@@ -1,6 +1,11 @@
 package types
 
-import "time"
+import (
+	"slices"
+	"time"
+
+	ierr "github.com/flexprice/flexprice/internal/errors"
+)
 
 // SubscriptionLineItemFilter defines filters for querying subscription line items
 type SubscriptionLineItemFilter struct {
@@ -113,4 +118,33 @@ func (f *SubscriptionLineItemFilter) IsUnlimited() bool {
 		return false
 	}
 	return f.QueryFilter.IsUnlimited()
+}
+
+// PlanLineOwnerLimit bounds catalogue projection for open-ended line searches.
+// Explicit ID batches are already bounded by their inputs.
+func (f *SubscriptionLineItemFilter) PlanLineOwnerLimit() int {
+	return max(500, len(f.SubscriptionIDs), len(f.SubscriptionLineItemIDs))
+}
+
+// ValidatePlanLineScope prevents a partial page or count when a search is too broad.
+func (f *SubscriptionLineItemFilter) ValidatePlanLineScope(owners int) error {
+	if owners <= f.PlanLineOwnerLimit() {
+		return nil
+	}
+	return ierr.NewError("too many subscriptions for plan charge search").
+		WithHint("Narrow the search to at most 500 latest subscriptions using subscription IDs, customer IDs or a plan.").
+		Mark(ierr.ErrValidation)
+}
+
+// PlanLineOwnerPeriods restricts recurring charges to the subscription cadence.
+// Setup fees can belong to a subscription of any cadence.
+func (f *SubscriptionLineItemFilter) PlanLineOwnerPeriods() []BillingPeriod {
+	if slices.Contains(f.BillingPeriods, string(BILLING_PERIOD_ONETIME)) {
+		return nil
+	}
+	periods := make([]BillingPeriod, len(f.BillingPeriods))
+	for i, period := range f.BillingPeriods {
+		periods[i] = BillingPeriod(period)
+	}
+	return periods
 }

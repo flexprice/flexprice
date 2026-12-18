@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 
@@ -541,6 +542,21 @@ func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *ty
 	}
 	owners, err := s.subscriptions.List(ctx, &types.SubscriptionFilter{QueryFilter: types.NewNoLimitPublishedQueryFilter(), PricingMode: types.SubscriptionPricingLatest, SubscriptionIDs: f.SubscriptionIDs})
 	if err != nil {
+		return nil, err
+	}
+	periods := f.PlanLineOwnerPeriods()
+	ownerIDs := make(map[string]bool)
+	for _, id := range f.SubscriptionLineItemIDs {
+		ownerIDs[subscription.PlanLineOwner(id)] = true
+	}
+	owners = slices.DeleteFunc(owners, func(owner *subscription.Subscription) bool {
+		return len(ownerIDs) > 0 && !ownerIDs[owner.ID] ||
+			len(periods) > 0 && !slices.Contains(periods, owner.BillingPeriod) ||
+			len(f.CustomerIDs) > 0 && !slices.Contains(f.CustomerIDs, owner.CustomerID) ||
+			len(f.EntityIDs) > 0 && !slices.Contains(f.EntityIDs, owner.PlanID) ||
+			len(f.Currencies) > 0 && !slices.Contains(f.Currencies, owner.Currency)
+	})
+	if err := f.ValidatePlanLineScope(len(owners)); err != nil {
 		return nil, err
 	}
 	var result []*subscription.SubscriptionLineItem

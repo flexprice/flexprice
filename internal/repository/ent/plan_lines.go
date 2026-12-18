@@ -83,7 +83,7 @@ func loadPlanLines(ctx context.Context, client *ent.Client, owners []*subscripti
 func (r *subscriptionLineItemRepository) planLineHistory(ctx context.Context, id string) ([]*subscription.SubscriptionLineItem, error) {
 	f := types.NewNoLimitSubscriptionLineItemFilter()
 	f.SubscriptionIDs = []string{subscription.PlanLineOwner(id)}
-	items, _, err := r.findPlanLines(ctx, f)
+	items, err := r.findPlanLines(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -120,62 +120,51 @@ func planLineOwners(ctx context.Context, c *ent.Client, f *types.SubscriptionLin
 	if len(f.Currencies) > 0 {
 		q.Where(sub.CurrencyIn(f.Currencies...))
 	}
+	if periods := f.PlanLineOwnerPeriods(); len(periods) > 0 {
+		q.Where(sub.BillingPeriodIn(periods...))
+	}
 	return q
 }
 
-// findPlanLines keeps global searches bounded by one owner page plus the requested
-// prefix. Billing supplies subscription IDs and never walks a plan's subscribers.
-func (r *subscriptionLineItemRepository) findPlanLines(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, int, error) {
+// Fetch one extra owner to reject a broad search before loading any price schedules.
+// A line limit cannot bound this work when none of the projected charges match.
+func (r *subscriptionLineItemRepository) findPlanLines(ctx context.Context, f *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
 	if len(f.AddonAssociationIDs) > 0 || f.EntityType != nil && *f.EntityType != types.SubscriptionLineItemEntityTypePlan ||
 		f.GetStatus() != "" && f.GetStatus() != string(types.StatusPublished) {
-		return nil, 0, nil
+		return nil, nil
 	}
 	c := r.client.Writer(ctx)
 	q := planLineOwners(ctx, c, f)
 	if err := narrowChargePlans(ctx, c, q, f); err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	base := q.Clone()
-	const batch = 500
+	rows, err := q.Limit(f.PlanLineOwnerLimit() + 1).All(ctx)
+	if err != nil {
+		return nil, ierr.WithError(err).WithHint("Failed to load plan-priced subscriptions").Mark(ierr.ErrDatabase)
+	}
+	if err := f.ValidatePlanLineScope(len(rows)); err != nil {
+		return nil, err
+	}
+	owners := subscription.FromEntList(rows)
+	from, err := planReadStart(owners, f)
+	if err != nil {
+		return nil, err
+	}
+	if err := loadPlanLines(ctx, c, owners, from); err != nil {
+		return nil, err
+	}
 	var found []*subscription.SubscriptionLineItem
-	count := 0
-	for {
-		rows, err := q.Clone().Order(ent.Asc(sub.FieldID)).Limit(batch).All(ctx)
-		if err != nil {
-			return nil, 0, ierr.WithError(err).WithHint("Failed to load plan-priced subscriptions").Mark(ierr.ErrDatabase)
-		}
-		if len(rows) == 0 {
-			break
-		}
-		owners := subscription.FromEntList(rows)
-		from, err := planReadStart(owners, f)
-		if err != nil {
-			return nil, 0, err
-		}
-		if err := loadPlanLines(ctx, c, owners, from); err != nil {
-			return nil, 0, err
-		}
-		previous := len(found)
-		found = appendMatchingCharges(found, owners, f)
-		if needsChargeSearch(f) && len(found) > previous {
-			found, err = r.searchCharges(ctx, found, f)
-			if err != nil {
-				return nil, 0, err
+	for _, owner := range owners {
+		for _, item := range owner.LineItems {
+			if item.MatchesPlanFilter(f) {
+				found = append(found, item)
 			}
 		}
-		count += len(found) - previous
-		if !f.IsUnlimited() && len(found) > f.GetLimit()+f.GetOffset() {
-			if !needsChargeSearch(f) {
-				subscription.SortPlanLines(found, f)
-			}
-			found = found[:f.GetLimit()+f.GetOffset()]
-		}
-		if len(rows) < batch {
-			break
-		}
-		q = base.Clone().Where(sub.IDGT(rows[len(rows)-1].ID))
 	}
-	return found, count, nil
+	if len(found) > 0 && needsChargeSearch(f) {
+		return r.searchCharges(ctx, found, f)
+	}
+	return found, nil
 }
 
 func narrowChargePlans(ctx context.Context, c *ent.Client, q *ent.SubscriptionQuery, f *types.SubscriptionLineItemFilter) error {
@@ -212,17 +201,6 @@ func planReadStart(owners []*subscription.Subscription, f *types.SubscriptionLin
 		}
 	}
 	return &lower, nil
-}
-
-func appendMatchingCharges(found []*subscription.SubscriptionLineItem, owners []*subscription.Subscription, f *types.SubscriptionLineItemFilter) []*subscription.SubscriptionLineItem {
-	for _, owner := range owners {
-		for _, item := range owner.LineItems {
-			if item.MatchesPlanFilter(f) {
-				found = append(found, item)
-			}
-		}
-	}
-	return found
 }
 
 func needsChargeSearch(f *types.SubscriptionLineItemFilter) bool {

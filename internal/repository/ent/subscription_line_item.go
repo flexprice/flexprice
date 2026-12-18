@@ -729,7 +729,7 @@ func (r *subscriptionLineItemRepository) ListLineage(ctx context.Context, id str
 
 // List retrieves subscription line items based on filter
 func (r *subscriptionLineItemRepository) List(ctx context.Context, filter *types.SubscriptionLineItemFilter) ([]*subscription.SubscriptionLineItem, error) {
-	derived, _, err := r.findPlanLines(ctx, filter)
+	derived, err := r.findPlanLines(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -812,13 +812,7 @@ func (r *subscriptionLineItemRepository) listStored(ctx context.Context, filter 
 
 // Count counts subscription line items based on filter
 func (r *subscriptionLineItemRepository) Count(ctx context.Context, filter *types.SubscriptionLineItemFilter) (int, error) {
-	page := *filter
-	page.QueryFilter = types.NewDefaultQueryFilter()
-	if filter.QueryFilter != nil {
-		page.Status = filter.Status
-	}
-	page.Limit = new(1)
-	_, derived, err := r.findPlanLines(ctx, &page)
+	derived, err := r.findPlanLines(ctx, filter)
 	if err != nil {
 		return 0, err
 	}
@@ -859,7 +853,7 @@ func (r *subscriptionLineItemRepository) Count(ctx context.Context, filter *type
 	}
 
 	SetSpanSuccess(span)
-	return count + derived, nil
+	return count + len(derived), nil
 }
 
 // GetDistinctCustomerIDsWithCommitmentTrueUp returns distinct customer IDs from published

@@ -113,9 +113,9 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 		require.Empty(t, empty)
 		search.BillingPeriods = []string{string(types.BILLING_PERIOD_ONETIME)}
 		_, err = lr.List(ctx, search)
-		require.ErrorIs(t, err, ierr.ErrValidation)
+		require.True(t, ierr.IsValidation(err), "expected validation error, got %v", err)
 		_, err = lr.Count(ctx, search)
-		require.ErrorIs(t, err, ierr.ErrValidation)
+		require.True(t, ierr.IsValidation(err), "expected validation error, got %v", err)
 		search.BillingPeriods = nil
 		search.CustomerIDs = []string{"cust_bulk"}
 		total, err := lr.Count(ctx, search)
