@@ -1546,9 +1546,9 @@ func (s *meterUsageService) GetDetailedAnalytics(ctx context.Context, params *ev
 		s.logger.Error(ctx, "failed to calculate costs for meter usage analytics, costs will be zero", "error", err)
 	}
 
-	// Set currency on all analytics items
-	if data.Currency != "" {
-		for _, item := range data.Analytics {
+	// Priced items keep their own currency when the customer has subscriptions in multiple currencies.
+	for _, item := range data.Analytics {
+		if item.Currency == "" {
 			item.Currency = data.Currency
 		}
 	}
