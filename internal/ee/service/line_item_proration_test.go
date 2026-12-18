@@ -1388,3 +1388,43 @@ func (s *LineItemProrationServiceSuite) TestLatestCancellationAfterPlanRateRepla
 	s.Require().NoError(err)
 	s.True(result.TotalProrationAmount.Equal(decimal.NewFromInt(-20)), "got %s", result.TotalProrationAmount)
 }
+
+func (s *LineItemProrationServiceSuite) TestLatestCancellationCreditsPrepaidRenewal() {
+	ctx := s.GetContext()
+	start, end := s.td.periodStart, s.td.periodEnd
+	sub := s.subCopyWithPeriod(start, end)
+	sub.PricingMode = types.SubscriptionPricingLatest
+	sub.PlanID = "plan_renewal"
+	sub.StartDate = start.AddDate(0, -1, 0)
+	sub.BillingAnchor = sub.StartDate
+
+	paid := s.td.fixedPrice.CopyWith(ctx, nil)
+	paid.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	paid.EntityType, paid.EntityID = types.PRICE_ENTITY_TYPE_PLAN, sub.PlanID
+	paid.Amount = decimal.NewFromInt(100)
+	paid.EndDate = &start
+	next := paid.CopyWith(ctx, nil)
+	next.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+	next.ParentPriceID, next.StartDate, next.EndDate = paid.ID, &start, nil
+	next.Amount = decimal.NewFromInt(160)
+	s.Require().NoError(s.GetStores().PriceRepo.CreateBulk(ctx, []*price.Price{paid, next}))
+	lines, err := sub.ResolvePlanLines([]*price.Price{paid, next}, "Growth", nil)
+	s.Require().NoError(err)
+	s.Require().Len(lines, 2)
+	s.recordBilledPeriod(lines[0].ID, paid.Amount, sub.StartDate, start)
+	cancel := func(want int64) {
+		result, err := NewProrationService(s.params).CalculateSubscriptionCancellationProration(
+			ctx, sub, lines[1:], types.CancellationTypeImmediate, start.AddDate(0, 0, 24), "cancel", types.ProrationBehaviorCreateProrations)
+		s.Require().NoError(err)
+		s.True(result.TotalProrationAmount.Equal(decimal.NewFromInt(want)), "want %d, got %s", want, result.TotalProrationAmount)
+		if want != 0 {
+			s.Require().Contains(result.LineItemResults, lines[0].ID)
+			s.Equal(paid.ID, result.LineItemResults[lines[0].ID].CreditItems[0].PriceID)
+		}
+	}
+	cancel(0)
+	s.recordBilledPeriod(lines[0].ID, paid.Amount, start, end)
+	cancel(-20)
+	s.recordBilledPeriod(lines[0].ID, decimal.NewFromInt(-90), start, end)
+	cancel(-10)
+}

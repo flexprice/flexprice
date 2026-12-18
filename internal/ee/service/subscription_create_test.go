@@ -2139,3 +2139,68 @@ func (s *SubscriptionServiceSuite) TestLatestRefusesCustomTermsBeforeCreate() {
 		})
 	}
 }
+
+func (s *SubscriptionServiceSuite) TestLatestCheckoutRechecksPublishedOpening() {
+	ctx := s.GetContext()
+	p := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(p.ID)
+	req.Checkout = nil
+	req.SubscriptionStatus = types.SubscriptionStatusDraft
+	req.PricingMode = types.SubscriptionPricingLatest
+	req.StartDate = lo.ToPtr(clock.Now().AddDate(0, 0, 7))
+	draft, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+
+	fixedPlan := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	fixed, err := s.GetStores().PriceRepo.Get(ctx, "price_"+fixedPlan.ID)
+	s.Require().NoError(err)
+	fixed = fixed.CopyWith(ctx, &price.PriceCloneOverrides{
+		ID: lo.ToPtr(types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)), EntityID: &p.ID,
+	})
+	s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, fixed))
+	inv, _, err := buildCheckoutDraftInvoice(ctx, s.service.(*subscriptionService).ServiceParams, dto.CreateSubscriptionDraftInvoiceRequest{
+		SubscriptionID: draft.ID,
+		PeriodStart:    draft.CurrentPeriodStart,
+		PeriodEnd:      draft.CurrentPeriodEnd,
+	})
+	s.Require().True(ierr.IsValidation(err), "expected future prepayment rejection, got %v", err)
+	s.Nil(inv)
+}
+
+func (s *SubscriptionServiceSuite) TestLatestDraftActivationKeepsTheSignupInstant() {
+	ctx := s.GetContext()
+	p := s.seedFixedPricePlan(types.GenerateUUID(), decimal.NewFromInt(100), 0)
+	req := s.checkoutCreateRequest(p.ID)
+	req.Checkout = nil
+	req.SubscriptionStatus = types.SubscriptionStatusDraft
+	req.PricingMode = types.SubscriptionPricingLatest
+	draft, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+
+	edge := clock.Now().Truncate(time.Second).Add(-time.Minute)
+	created := edge.Add(-time.Minute)
+	draft.CreatedAt = created
+	s.Require().NoError(s.GetStores().SubscriptionRepo.Update(ctx, draft.Subscription))
+	base, err := s.GetStores().PriceRepo.Get(ctx, "price_"+p.ID)
+	s.Require().NoError(err)
+	for _, offset := range []time.Duration{100 * time.Millisecond, 800 * time.Millisecond} {
+		fee := base.CopyWith(ctx, nil)
+		fee.ID = types.GenerateUUIDWithPrefix(types.UUID_PREFIX_PRICE)
+		fee.StartDate = lo.ToPtr(edge.Add(offset))
+		fee.BillingPeriod = types.BILLING_PERIOD_ONETIME
+		fee.Amount = decimal.NewFromInt(offset.Milliseconds())
+		s.Require().NoError(s.GetStores().PriceRepo.Create(ctx, fee))
+	}
+	_, err = s.service.ActivateDraftSubscription(ctx, draft.ID, dto.ActivateDraftSubscriptionRequest{
+		StartDate: lo.ToPtr(edge.Add(500 * time.Millisecond)),
+	})
+	s.Require().NoError(err)
+	reloaded, items, err := s.GetStores().SubscriptionRepo.GetWithLineItems(ctx, draft.ID)
+	s.Require().NoError(err)
+	s.True(reloaded.CreatedAt.Equal(created))
+	s.True(reloaded.StartDate.Equal(edge))
+	s.Require().Len(items, 2)
+	bills := s.invoicesForSubscription(draft.ID)
+	s.Require().Len(bills, 1)
+	s.True(bills[0].Total.Equal(decimal.NewFromInt(200)), "got %s", bills[0].Total)
+}
