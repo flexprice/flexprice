@@ -164,6 +164,38 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMG}@${DIGEST}"
 
+      - name: Configure AWS credentials (ECR mirror)
+        if: vars.ECR_MIRROR_ENABLED == 'true' && github.ref == 'refs/heads/main'
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ vars.ECR_MIRROR_ROLE_E2EPROBE }}
+          aws-region: ${{ vars.ECR_MIRROR_REGION }}
+
+      # Same digest, no rebuild.
+      - name: Mirror to ECR
+        if: vars.ECR_MIRROR_ENABLED == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GHCR_USER: ${{ vars.GHCR_USERNAME || github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_PUBLISH_TOKEN }}
+          SRC: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAG: ${{ steps.tag.outputs.sha_tag }}
+          ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+          REGION: ${{ vars.ECR_MIRROR_REGION }}
+          NAMESPACE: ${{ vars.ECR_MIRROR_NAMESPACE }}
+        run: |
+          set -euo pipefail
+          command -v skopeo >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq skopeo; }
+          DST="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com/${NAMESPACE}/e2eprobe"
+          ECR_PW="$(aws ecr get-login-password --region "${REGION}")"
+          echo "::add-mask::${ECR_PW}"
+          skopeo copy --all --preserve-digests \
+            --src-creds "${GHCR_USER}:${GHCR_TOKEN}" \
+            --dest-creds "AWS:${ECR_PW}" \
+            "docker://${SRC}@${DIGEST}" "docker://${DST}:${TAG}"
+          GOT="sha256:$(skopeo inspect --raw --creds "AWS:${ECR_PW}" "docker://${DST}:${TAG}" | sha256sum | cut -d' ' -f1)"
+          test "${GOT}" = "${DIGEST}"
+
       - name: Summary
         env:
           TAGS: ${{ steps.tag.outputs.all_tags }}
