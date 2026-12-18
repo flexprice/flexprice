@@ -698,6 +698,21 @@ func TestTrackWorkflow(t *testing.T) {
 			t.Fatalf("expected successor r2, got %+v", got)
 		}
 	})
+
+	t.Run("CONTINUED_AS_NEW to failed successor uses completed retry", func(t *testing.T) {
+		usageAt := now.Add(-30 * time.Minute)
+		canAt := usageAt.Add(time.Minute)
+		wfID := WorkflowID("t1", "e1", "c_can_retry")
+		execs := []sources.WorkflowExecution{
+			{WorkflowID: wfID, RunID: "r1", Status: sources.WorkflowStatusContinuedAsNew, StartTime: usageAt.Add(-10 * time.Minute), CloseTime: &canAt},
+			{WorkflowID: wfID, RunID: "r2", Status: sources.WorkflowStatusFailed, StartTime: canAt.Add(time.Second), CloseTime: timePtr(canAt.Add(30 * time.Second))},
+			{WorkflowID: wfID, RunID: "r3", Status: sources.WorkflowStatusCompleted, StartTime: canAt.Add(time.Minute), CloseTime: timePtr(canAt.Add(2 * time.Minute))},
+		}
+		got := selectResponsibleExecution(execs, usageAt)
+		if got == nil || got.RunID != "r3" {
+			t.Fatalf("expected retry r3, got %+v", got)
+		}
+	})
 }
 
 func TestTrackDelivery(t *testing.T) {
@@ -737,6 +752,8 @@ func TestTrackDelivery(t *testing.T) {
 			"al_jump": decimal.NewFromInt(150),
 			// Already at threshold before last debit.
 			"al_drift_after_breach": decimal.NewFromInt(100),
+			// Ongoing balance ignores ledger history.
+			"al_drift": decimal.NewFromInt(150),
 		},
 	}
 
