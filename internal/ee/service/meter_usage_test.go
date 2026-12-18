@@ -8587,6 +8587,29 @@ func (s *MeterUsageServiceSuite) TestCommitments_AllocatedCostUsesFullServicePer
 			s.True(byDay[day].Round(8).Equal(dec("61.93548387")), "day %d allocated %s", day, byDay[day])
 		}
 	}
+
+	terminated := commitment.NewCommitmentBuilder(c).
+		WithTerminatedAt(s.periodStart.AddDate(0, 0, 10).Add(12 * time.Hour)).
+		Build()
+	_, err = s.GetStores().CommitmentRepo.Update(ctx, terminated)
+	s.Require().NoError(err)
+	cut := s.periodStart.AddDate(0, 0, 4)
+	for _, tc := range []struct {
+		start, end time.Time
+		want       string
+	}{
+		{s.periodStart, cut, "768"},
+		{cut, s.periodEnd, "1152"},
+	} {
+		resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+			StartTime:  tc.start,
+			EndTime:    tc.end,
+			WindowSize: types.WindowSizeDay,
+		})
+		s.Require().Len(resp.Items, 1)
+		got := resp.Items[0].CommitmentInfo.AllocatedCommitmentCost
+		s.True(got.Equal(dec(tc.want)), "after termination got %s, want %s", got, tc.want)
+	}
 }
 
 func (s *MeterUsageServiceSuite) TestCommitments_AllocatedCostPartialDay() {
