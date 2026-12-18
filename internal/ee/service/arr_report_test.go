@@ -270,6 +270,9 @@ func (s *ARRReportSuite) TestGetARRWaterfall_DefaultsAndValidation() {
 		{name: "invalid movement", req: &dto.ArrWaterfallRequest{Movement: "reactivation"}},
 		{name: "negative limit", req: &dto.ArrWaterfallRequest{Limit: -1}},
 		{name: "negative offset", req: &dto.ArrWaterfallRequest{Offset: -1}},
+		{name: "too many customer_ids", req: &dto.ArrWaterfallRequest{CustomerIDs: make([]string, arrReportMaxFilterIDs+1)}},
+		{name: "too many plan_ids", req: &dto.ArrWaterfallRequest{PlanIDs: make([]string, arrReportMaxFilterIDs+1)}},
+		{name: "too many product_ids", req: &dto.ArrWaterfallRequest{ProductIDs: make([]string, arrReportMaxFilterIDs+1)}},
 	}
 	for _, tc := range invalid {
 		s.Run(tc.name, func() {
