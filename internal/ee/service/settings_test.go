@@ -222,11 +222,6 @@ func partialUpdateCases() []partialUpdateCase {
 			want:     map[string]string{"enabled": "true"},
 		},
 		{
-			key:      types.SettingKeyARRConfig,
-			requests: []map[string]interface{}{{"enabled": true}},
-			want:     map[string]string{"enabled": "true"},
-		},
-		{
 			key:      types.SettingKeyEmailNotificationConfig,
 			requests: []map[string]interface{}{{"attach_invoice_pdf": false}},
 			want: map[string]string{
@@ -266,6 +261,7 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_PartialUpdateCoversEveryKe
 		types.SettingKeyBillingEntityConfig: true, // TestUpdateSettingByKey_BillingEntityConfigRejected
 		types.SettingKeyCollectionsConfig:   true, // TestCollectionsConfig_IsKeptInStepWithEmails
 		types.SettingKeyBrandingConfig:      true, // rejected by rejectAPIReadOnlySetting, as billing_entity_config is
+		types.SettingKeyARRConfig:           true, // operator-only; rejected by rejectAPIReadOnlySetting
 	}
 	for _, tc := range partialUpdateCases() {
 		covered[tc.key] = true
@@ -518,9 +514,13 @@ func (s *SettingsServiceSuite) TestUpdateSettingByKey_NilValueRejected() {
 }
 
 func (s *SettingsServiceSuite) TestARRConfig_InvalidValueRejected() {
-	_, err := s.update(s.service, s.GetContext(), types.SettingKeyARRConfig, map[string]interface{}{"enabled": "yes"})
+	_, err := s.service.UpdateSettingByKeyUnchecked(s.GetContext(), types.SettingKeyARRConfig, &dto.UpdateSettingRequest{Value: map[string]interface{}{"enabled": "yes"}})
 	s.Require().Error(err)
 	s.True(ierr.IsValidation(err), "expected a validation error, got %v", err)
+
+	_, err = s.update(s.service, s.GetContext(), types.SettingKeyARRConfig, map[string]interface{}{"enabled": true})
+	s.Require().Error(err)
+	s.True(ierr.IsValidation(err), "expected public settings API update of arr_config to be rejected, got %v", err)
 }
 
 func (s *SettingsServiceSuite) TestARRConfig_CalcVersionOnlyUpdatePreservesGlobalEnabled() {
@@ -536,14 +536,14 @@ func (s *SettingsServiceSuite) TestARRConfig_CalcVersionOnlyUpdatePreservesGloba
 		SettingsRepo: s.GetStores().SettingsRepo,
 	})
 
-	_, err := s.update(svc, ctx, types.SettingKeyARRConfig, map[string]interface{}{"calc_version": 2})
+	_, err := svc.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{Value: map[string]interface{}{"calc_version": 2}})
 	s.Require().NoError(err)
 
 	enabled, err := svc.IsFeatureEnabled(ctx, types.FeatureFlagARR)
 	s.Require().NoError(err)
 	s.True(enabled, "version-only update must not overwrite inherited global enabled=true")
 
-	_, err = s.update(svc, ctx, types.SettingKeyARRConfig, map[string]interface{}{"enabled": false})
+	_, err = svc.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{Value: map[string]interface{}{"enabled": false}})
 	s.Require().NoError(err)
 	enabled, err = svc.IsFeatureEnabled(ctx, types.FeatureFlagARR)
 	s.Require().NoError(err)

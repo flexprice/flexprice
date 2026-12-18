@@ -5,18 +5,16 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
-	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/domain/analytics"
-	"github.com/flexprice/flexprice/internal/domain/workflowexecution"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	productRepo "github.com/flexprice/flexprice/internal/repository/product"
 	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/utils"
 	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 )
 
 const (
-	arrReportDateLayout    = "2006-01-02"
 	arrReportDefaultLimit  = 50
 	arrReportMaxLimit      = 500
 	arrReportMaxFilterIDs  = 500
@@ -26,42 +24,43 @@ const (
 	arrReportMaxDays       = 366
 )
 
-var arrReportNow = clock.Now
-
 // GetARRWaterfall resolves report readiness, validates defaults and date guards,
 // queries ClickHouse via ReportsRepo, and hydrates customer/product names for paged items.
 func (s *arrService) GetARRWaterfall(ctx context.Context, req *dto.ArrWaterfallRequest) (*dto.ArrWaterfallResponse, error) {
-	enabled, err := NewSettingsService(s.ServiceParams).IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	enabled, err := s.settingsService.IsFeatureEnabled(ctx, types.FeatureFlagARR)
 	if err != nil {
 		return nil, err
 	}
 	if !enabled || s.ReportsRepo == nil || !s.ReportsRepo.Enabled() {
 		return &dto.ArrWaterfallResponse{
-			Status: types.ARRWaterfallStatusDisabled,
-			Totals: []dto.ArrWaterfallPeriodTotal{},
-			Items:  []dto.ArrWaterfallItem{},
+			Status:     types.ARRWaterfallStatusDisabled,
+			Currencies: []string{},
+			Totals:     []dto.ArrWaterfallPeriodTotal{},
+			Items:      []dto.ArrWaterfallItem{},
 		}, nil
 	}
 
 	if req == nil {
 		req = &dto.ArrWaterfallRequest{}
 	}
-	query, err := buildARRWaterfallQuery(req, arrReportNow())
+	query, err := buildARRWaterfallQuery(req, s.now())
 	if err != nil {
 		return nil, err
 	}
 
-	asOf, ready, err := s.resolveARRReportAsOf(ctx, types.GetEnvironmentID(ctx))
+	hasBackfill, _, backfillEnd, replayEnd, err := s.latestCompletedARRRuns(ctx, types.GetEnvironmentID(ctx))
 	if err != nil {
 		return nil, err
 	}
-	if !ready {
+	if !hasBackfill {
 		return &dto.ArrWaterfallResponse{
-			Status: types.ARRWaterfallStatusPreparing,
-			Totals: []dto.ArrWaterfallPeriodTotal{},
-			Items:  []dto.ArrWaterfallItem{},
+			Status:     types.ARRWaterfallStatusPreparing,
+			Currencies: []string{},
+			Totals:     []dto.ArrWaterfallPeriodTotal{},
+			Items:      []dto.ArrWaterfallItem{},
 		}, nil
 	}
+	asOf := maxTime(backfillEnd, replayEnd).UTC()
 
 	result, err := s.ReportsRepo.QueryARRWaterfall(ctx, query)
 	if err != nil {
@@ -145,15 +144,20 @@ func buildARRWaterfallQuery(req *dto.ArrWaterfallRequest, now time.Time) (*analy
 }
 
 func resolveARRReportDateRange(rawStart, rawEnd string, granularity types.ARRWaterfallGranularity, now time.Time) (time.Time, time.Time, error) {
-	today := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
-	currentEnd := arrReportPeriodEnd(today, granularity)
+	today := utils.LocalDay(now, time.UTC)
+	currentEnd := granularity.PeriodEnd(today)
 
-	endDate := currentEnd
+	endDate := today
 	if rawEnd != "" {
-		parsed, err := time.Parse(arrReportDateLayout, rawEnd)
+		parsed, err := time.Parse(time.DateOnly, rawEnd)
 		if err != nil {
 			return time.Time{}, time.Time{}, ierr.WithError(err).
 				WithHint("end_date must be YYYY-MM-DD").
+				Mark(ierr.ErrValidation)
+		}
+		if parsed.After(currentEnd) {
+			return time.Time{}, time.Time{}, ierr.NewError("end_date is past the current period").
+				WithHint("end_date cannot be later than " + currentEnd.Format(time.DateOnly)).
 				Mark(ierr.ErrValidation)
 		}
 		endDate = parsed
@@ -161,7 +165,7 @@ func resolveARRReportDateRange(rawStart, rawEnd string, granularity types.ARRWat
 
 	startDate := time.Date(endDate.Year(), endDate.Month()-arrReportDefaultMonths+1, 1, 0, 0, 0, 0, time.UTC)
 	if rawStart != "" {
-		parsed, err := time.Parse(arrReportDateLayout, rawStart)
+		parsed, err := time.Parse(time.DateOnly, rawStart)
 		if err != nil {
 			return time.Time{}, time.Time{}, ierr.WithError(err).
 				WithHint("start_date must be YYYY-MM-DD").
@@ -175,20 +179,24 @@ func resolveARRReportDateRange(rawStart, rawEnd string, granularity types.ARRWat
 			WithHint("end_date must not be before start_date").
 			Mark(ierr.ErrValidation)
 	}
-	if endDate.After(currentEnd) {
-		return time.Time{}, time.Time{}, ierr.NewError("end_date is past the current period").
-			WithHint("end_date cannot be later than " + currentEnd.Format(arrReportDateLayout)).
-			Mark(ierr.ErrValidation)
-	}
 	if err := validateARRReportSpan(startDate, endDate, granularity); err != nil {
 		return time.Time{}, time.Time{}, err
+	}
+	// Never snapshot future dates within an open current period.
+	if endDate.After(today) {
+		endDate = today
+		if endDate.Before(startDate) {
+			return time.Time{}, time.Time{}, ierr.NewError("start_date is in the future").
+				WithHint("start_date cannot be later than " + today.Format(time.DateOnly)).
+				Mark(ierr.ErrValidation)
+		}
 	}
 	return startDate, endDate, nil
 }
 
 func validateARRReportSpan(startDate, endDate time.Time, granularity types.ARRWaterfallGranularity) error {
-	startBucket := arrReportPeriodStart(startDate, granularity)
-	endBucket := arrReportPeriodStart(endDate, granularity)
+	startBucket := granularity.PeriodStart(startDate)
+	endBucket := granularity.PeriodStart(endDate)
 	switch granularity {
 	case types.ARRWaterfallGranularityMonth:
 		months := (endBucket.Year()-startBucket.Year())*12 + int(endBucket.Month()-startBucket.Month()) + 1
@@ -213,88 +221,6 @@ func validateARRReportSpan(startDate, endDate time.Time, granularity types.ARRWa
 		}
 	}
 	return nil
-}
-
-func arrReportPeriodStart(d time.Time, granularity types.ARRWaterfallGranularity) time.Time {
-	switch granularity {
-	case types.ARRWaterfallGranularityMonth:
-		return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
-	case types.ARRWaterfallGranularityWeek:
-		offset := (int(d.Weekday()) + 6) % 7
-		return time.Date(d.Year(), d.Month(), d.Day()-offset, 0, 0, 0, 0, time.UTC)
-	default:
-		return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
-	}
-}
-
-func arrReportPeriodEnd(d time.Time, granularity types.ARRWaterfallGranularity) time.Time {
-	switch granularity {
-	case types.ARRWaterfallGranularityMonth:
-		return time.Date(d.Year(), d.Month()+1, 0, 0, 0, 0, 0, time.UTC)
-	case types.ARRWaterfallGranularityWeek:
-		return arrReportPeriodStart(d, granularity).AddDate(0, 0, 6)
-	default:
-		return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
-	}
-}
-
-func (s *arrService) resolveARRReportAsOf(ctx context.Context, envID string) (time.Time, bool, error) {
-	if s.WorkflowExecutionRepo == nil {
-		return time.Time{}, false, nil
-	}
-
-	filter := types.NewDefaultWorkflowExecutionFilter()
-	filter.WorkflowType = types.TemporalARRComputeWorkflow.String()
-	filter.WorkflowStatus = string(types.WorkflowExecutionStatusCompleted)
-	filter.Entity = "environment"
-	filter.EntityID = envID
-	filter.Limit = lo.ToPtr(arrEnvironmentPageSize)
-
-	var (
-		hasBackfill       bool
-		latestBackfillEnd time.Time
-		latestReplayEnd   time.Time
-	)
-	for offset := 0; ; offset += arrEnvironmentPageSize {
-		filter.Offset = lo.ToPtr(offset)
-		execs, err := s.WorkflowExecutionRepo.List(ctx, filter)
-		if err != nil {
-			return time.Time{}, false, err
-		}
-		for _, exec := range execs {
-			backfill, backfillEnd, replayEnd := inspectARRReportExec(exec)
-			if backfill {
-				hasBackfill = true
-				latestBackfillEnd = maxTime(latestBackfillEnd, backfillEnd)
-			}
-			latestReplayEnd = maxTime(latestReplayEnd, replayEnd)
-		}
-		if len(execs) < arrEnvironmentPageSize {
-			break
-		}
-	}
-
-	if !hasBackfill {
-		return time.Time{}, false, nil
-	}
-	return maxTime(latestBackfillEnd, latestReplayEnd).UTC(), true, nil
-}
-
-func inspectARRReportExec(exec *workflowexecution.WorkflowExecution) (bool, time.Time, time.Time) {
-	if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
-		return false, time.Time{}, time.Time{}
-	}
-	if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) {
-		completedAt := exec.StartTime
-		if exec.EndTime != nil && !exec.EndTime.IsZero() {
-			completedAt = *exec.EndTime
-		}
-		return true, completedAt, time.Time{}
-	}
-	if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
-		return false, time.Time{}, parseARRWindowEnd(exec.Metadata)
-	}
-	return false, time.Time{}, time.Time{}
 }
 
 func validateARRFilterIDs(req *dto.ArrWaterfallRequest) error {
@@ -369,16 +295,29 @@ func (s *arrService) loadARRProductNames(ctx context.Context, ids []string) (map
 	if len(ids) == 0 || s.ProductRepo == nil {
 		return names, nil
 	}
-	products, err := s.ProductRepo.List(ctx, &productRepo.Filter{
-		QueryFilter: types.NewNoLimitQueryFilter(),
-		ProductIDs:  ids,
-	})
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range products {
-		if p != nil {
-			names[p.ID()] = p.Name()
+	for _, status := range []*types.Status{lo.ToPtr(types.StatusPublished), lo.ToPtr(types.StatusArchived)} {
+		var missing []string
+		for _, id := range ids {
+			if _, ok := names[id]; !ok {
+				missing = append(missing, id)
+			}
+		}
+		if len(missing) == 0 {
+			break
+		}
+		qf := types.NewNoLimitQueryFilter()
+		qf.Status = status
+		products, err := s.ProductRepo.List(ctx, &productRepo.Filter{
+			QueryFilter: qf,
+			ProductIDs:  missing,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range products {
+			if p != nil {
+				names[p.ID()] = p.Name()
+			}
 		}
 	}
 	return names, nil
@@ -394,8 +333,8 @@ func mapARRWaterfallResponse(
 	totals := make([]dto.ArrWaterfallPeriodTotal, 0, len(res.Totals))
 	for _, t := range res.Totals {
 		totals = append(totals, dto.ArrWaterfallPeriodTotal{
-			PeriodStart: t.PeriodStart.Format(arrReportDateLayout),
-			PeriodEnd:   t.PeriodEnd.Format(arrReportDateLayout),
+			PeriodStart: t.PeriodStart.Format(time.DateOnly),
+			PeriodEnd:   t.PeriodEnd.Format(time.DateOnly),
 			Opening:     t.Opening,
 			Movements: dto.ArrWaterfallMovements{
 				New:         nonZeroDecimalPtr(t.Movements.New),
@@ -417,7 +356,7 @@ func mapARRWaterfallResponse(
 	items := make([]dto.ArrWaterfallItem, 0, len(res.Items))
 	for _, item := range res.Items {
 		items = append(items, dto.ArrWaterfallItem{
-			PeriodStart:  item.PeriodStart.Format(arrReportDateLayout),
+			PeriodStart:  item.PeriodStart.Format(time.DateOnly),
 			CustomerID:   item.CustomerID,
 			CustomerName: customerNames[item.CustomerID],
 			ProductID:    item.ProductID,

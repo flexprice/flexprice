@@ -10,6 +10,7 @@ import (
 	revenuereportsvc "github.com/flexprice/flexprice/internal/ee/service/revenuereport"
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	"github.com/flexprice/flexprice/internal/logger"
+	"github.com/flexprice/flexprice/internal/rest/middleware"
 	"github.com/gin-gonic/gin"
 )
 
@@ -131,7 +132,7 @@ func (h *RevenueReportHandler) GetInvoicingSchedule(c *gin.Context) {
 // @Router /revenue_reports/arr_waterfall [post]
 func (h *RevenueReportHandler) GetArrWaterfall(c *gin.Context) {
 	var req dto.ArrWaterfallRequest
-	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+	if err := middleware.BindJSONWithLimit(c, &req); err != nil && !errors.Is(err, io.EOF) {
 		c.Error(ierr.WithError(err).
 			WithHint("Invalid request format").
 			Mark(ierr.ErrValidation))

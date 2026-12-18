@@ -1050,8 +1050,13 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 
 			// Create the new price - this will use all existing validation logic
 			newPriceResp, err = s.CreatePrice(ctx, createReq)
-
-			return err
+			if err != nil {
+				return err
+			}
+			if productAssigned {
+				s.publishPriceProductAssigned(ctx, existingPrice)
+			}
+			return nil
 
 		}); err != nil {
 			return nil, err
@@ -1075,9 +1080,6 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			s.syncPriceToQuickBooksIfEnabled(ctx, newPriceResp.Price.ID, newPriceResp.Price.EntityID)
 		}
 		s.markPriceSourceChanged(ctx, existingPrice)
-		if productAssigned {
-			s.publishPriceProductAssigned(ctx, existingPrice)
-		}
 
 		return newPriceResp, nil
 	} else {
@@ -1114,15 +1116,22 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			}
 		}
 
-		if err := s.PriceRepo.Update(ctx, existingPrice, bumpSequence); err != nil {
+		if productAssigned {
+			if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+				if err := s.PriceRepo.Update(txCtx, existingPrice, bumpSequence); err != nil {
+					return err
+				}
+				s.publishPriceProductAssigned(txCtx, existingPrice)
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+		} else if err := s.PriceRepo.Update(ctx, existingPrice, bumpSequence); err != nil {
 			return nil, err
 		}
 
 		response := &dto.PriceResponse{Price: existingPrice}
 		s.markPriceSourceChanged(ctx, existingPrice)
-		if productAssigned {
-			s.publishPriceProductAssigned(ctx, existingPrice)
-		}
 
 		return response, nil
 	}
@@ -1209,6 +1218,9 @@ func publishPriceSyncCompleted(ctx context.Context, params ServiceParams, entity
 }
 
 func (s *priceService) publishPriceProductAssigned(ctx context.Context, p *price.Price) {
+	if s.WebhookPublisher == nil {
+		return
+	}
 	event, err := types.NewWebhookEvent(types.WebhookEventPriceProductAssigned).
 		WithIdentityFromContext(ctx).
 		WithEntity(types.SystemEntityTypePrice, p.ID).
@@ -1223,7 +1235,10 @@ func (s *priceService) publishPriceProductAssigned(ctx context.Context, p *price
 		s.Logger.Error(ctx, "failed to build price product assigned event", "error", err, "price_id", p.ID)
 		return
 	}
-	publishAfterCommit(ctx, s.ServiceParams, event)
+	// PublishWebhook writes system_events inside the caller's tx and defers only the Kafka send until commit.
+	if err := s.WebhookPublisher.PublishWebhook(ctx, event); err != nil {
+		s.Logger.Error(ctx, "failed to publish price product assigned event", "error", err, "price_id", p.ID)
+	}
 }
 
 // calculateBucketedMaxCost calculates cost for bucketed max values

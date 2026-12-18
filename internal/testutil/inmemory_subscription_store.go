@@ -819,10 +819,10 @@ func (s *InMemorySubscriptionStore) ListIDsForARRScope(ctx context.Context, scop
 	}
 
 	switch scope {
-	case types.ARRComputeScopeCustomer, types.ARRComputeScopePlan, types.ARRComputeScopeAddon, types.ARRComputeScopeEnvironment:
+	case types.ARRComputeScopeCustomer, types.ARRComputeScopePlan, types.ARRComputeScopeAddon, types.ARRComputeScopePrice, types.ARRComputeScopeEnvironment:
 	default:
 		return nil, ierr.NewErrorf("unsupported ARR compute scope: %s", scope).
-			WithHint("Scope must be customer, plan, addon, or environment").
+			WithHint("Scope must be customer, plan, addon, price, or environment").
 			Mark(ierr.ErrValidation)
 	}
 
@@ -846,6 +846,11 @@ func (s *InMemorySubscriptionStore) matchesARRScope(ctx context.Context, sub *su
 			return false
 		}
 		return s.hasAddonLineItem(ctx, sub.ID, scopeID)
+	case types.ARRComputeScopePrice:
+		if sub.SubscriptionStatus == types.SubscriptionStatusDraft {
+			return false
+		}
+		return s.hasPriceLineItem(ctx, sub.ID, scopeID)
 	case types.ARRComputeScopeEnvironment:
 		return sub.SubscriptionStatus != types.SubscriptionStatusDraft
 	default:
@@ -867,6 +872,26 @@ func (s *InMemorySubscriptionStore) hasAddonLineItem(ctx context.Context, subID,
 			continue
 		}
 		if li.EntityType == types.SubscriptionLineItemEntityTypeAddon && li.EntityID == addonID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *InMemorySubscriptionStore) hasPriceLineItem(ctx context.Context, subID, priceID string) bool {
+	items := s.lineItems[subID]
+	if s.lineItemStore != nil {
+		filter := types.NewNoLimitSubscriptionLineItemFilter()
+		filter.SubscriptionIDs = []string{subID}
+		if loaded, err := s.lineItemStore.List(ctx, filter); err == nil {
+			items = loaded
+		}
+	}
+	for _, li := range items {
+		if li == nil || li.Status != types.StatusPublished {
+			continue
+		}
+		if li.PriceID == priceID {
 			return true
 		}
 	}

@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/flexprice/flexprice/internal/ee/service"
@@ -30,11 +31,13 @@ func (a *ARRReplayActivities) TriggerARRReplayActivity(ctx context.Context, wind
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, target := range targets {
 		envCtx := types.SetEnvironmentID(types.SetTenantID(ctx, target.TenantID), target.EnvironmentID)
 		if _, _, err := a.arrService.StartReplay(envCtx, windowEnd); err != nil {
 			a.logger.Error(envCtx, "failed to start ARR replay for environment", "error", err)
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }

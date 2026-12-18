@@ -426,6 +426,11 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 	lineItemsFoundForCreation := 0
 	lineItemsCreated := 0
 	lineItemsTerminated := 0
+	defer func() {
+		if lineItemsCreated+lineItemsTerminated > 0 {
+			publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypePlan, planID)
+		}
+	}()
 
 	plan, err := s.PlanRepo.Get(ctx, planID)
 	if err != nil {
@@ -593,7 +598,6 @@ func (s *planService) SyncPlanPrices(ctx context.Context, planID string) (*dto.S
 	// New line items can carry a meter the usage rollup cannot hold.
 	if lineItemsCreated+lineItemsTerminated > 0 {
 		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupPlan, planID)
-		publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypePlan, planID)
 	}
 
 	response := &dto.SyncPlanPricesResponse{
@@ -673,6 +677,11 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 	lineItemsFoundForCreation := 0
 	lineItemsCreated := 0
 	lineItemsTerminated := 0
+	defer func() {
+		if lineItemsCreated+lineItemsTerminated > 0 {
+			publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypePlan, planID)
+		}
+	}()
 	subsStamped := 0
 	pageIteration := 0
 
@@ -834,7 +843,6 @@ func (s *planService) SyncPlanPricesV2(ctx context.Context, planID string) (*dto
 	// New line items can carry a meter the usage rollup cannot hold.
 	if lineItemsCreated+lineItemsTerminated > 0 {
 		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupPlan, planID)
-		publishPriceSyncCompleted(ctx, s.ServiceParams, types.SystemEntityTypePlan, planID)
 	}
 
 	totalSyncDuration := time.Since(syncStartTime)

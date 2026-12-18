@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/flexprice/flexprice/internal/api/dto"
+	"github.com/flexprice/flexprice/internal/clock"
 	"github.com/flexprice/flexprice/internal/config"
 	"github.com/flexprice/flexprice/internal/domain/arrfact"
 	"github.com/flexprice/flexprice/internal/domain/commitment"
@@ -28,7 +29,7 @@ const arrFactDecimalScale = 9
 // ARRService computes and persists constant-rate ARR fact segments for subscriptions.
 type ARRService interface {
 	ComputeSubscription(ctx context.Context, subscriptionID string) error
-	CalcVersion(ctx context.Context) int
+	CalcVersion(ctx context.Context) (int, error)
 	StartBackfill(ctx context.Context, force bool) (workflowID string, started bool, err error)
 	StartReplay(ctx context.Context, windowEnd time.Time) (workflowID string, started bool, err error)
 	ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error)
@@ -39,31 +40,43 @@ type ARRService interface {
 
 type arrService struct {
 	ServiceParams
-	priceService PriceService
+	priceService    PriceService
+	settingsService SettingsService
+	now             func() time.Time
 }
 
 // NewARRService constructs an ARRService wired with ServiceParams.
 func NewARRService(params ServiceParams) ARRService {
 	return &arrService{
-		ServiceParams: params,
-		priceService:  NewPriceService(params),
+		ServiceParams:   params,
+		priceService:    NewPriceService(params),
+		settingsService: NewSettingsService(params),
+		now:             clock.Now,
 	}
 }
 
 // CalcVersion returns the effective ARR calculation version for the ctx tenant and environment:
 // per-environment arr_config.calc_version if set (> 0), otherwise global arr.calc_version (default 1).
-func (s *arrService) CalcVersion(ctx context.Context) int {
+func (s *arrService) CalcVersion(ctx context.Context) (int, error) {
 	if s.SettingsRepo != nil {
-		if setting, err := s.SettingsRepo.GetByKey(ctx, types.SettingKeyARRConfig); err == nil && setting != nil {
-			if cfg, err := utils.ToStruct[types.ARRConfig](setting.Value); err == nil && cfg.CalcVersion != nil && *cfg.CalcVersion > 0 {
-				return *cfg.CalcVersion
+		setting, err := s.SettingsRepo.GetByKey(ctx, types.SettingKeyARRConfig)
+		if err != nil && !ierr.IsNotFound(err) {
+			return 0, err
+		}
+		if err == nil && setting != nil {
+			cfg, err := utils.ToStruct[types.ARRConfig](setting.Value)
+			if err != nil {
+				return 0, err
+			}
+			if cfg.CalcVersion != nil && *cfg.CalcVersion > 0 {
+				return *cfg.CalcVersion, nil
 			}
 		}
 	}
 	if s.Config != nil && s.Config.ARR.CalcVersion > 0 {
-		return s.Config.ARR.CalcVersion
+		return s.Config.ARR.CalcVersion, nil
 	}
-	return 1
+	return 1, nil
 }
 
 type arrSegmentKey struct {
@@ -105,6 +118,16 @@ func (s *arrService) ComputeSubscription(ctx context.Context, subscriptionID str
 		subWin, ok := subscriptionWindow(sub, loc)
 		if !ok {
 			return s.applyARRDiff(txCtx, existing, nil)
+		}
+		// Subscriptions have no incomplete_at column, so preserve an already-closed cutoff
+		// when a later metadata edit bumps UpdatedAt on an incomplete subscription.
+		if sub.SubscriptionStatus == types.SubscriptionStatusIncomplete && subWin.end != nil {
+			if prevEnd := latestClosedSegmentEnd(existing); prevEnd != nil && prevEnd.Before(*subWin.end) {
+				if !prevEnd.After(subWin.start) {
+					return s.applyARRDiff(txCtx, existing, nil)
+				}
+				subWin.end = prevEnd
+			}
 		}
 
 		// Load all published line items (including historical ones ended before CurrentPeriodStart)
@@ -196,10 +219,8 @@ func (s *arrService) loadPricingContext(
 
 	pricesByID := make(map[string]*price.Price, len(priceIDSet))
 	if len(priceIDSet) > 0 {
-		f := types.NewNoLimitPriceFilter()
-		f.PriceIDs = lo.Keys(priceIDSet)
-		f.AllowExpiredPrices = true
-		prices, err := s.PriceRepo.List(ctx, f)
+		// ListByIDs includes archived and expired prices so historical ARR segments stay intact.
+		prices, err := s.PriceRepo.ListByIDs(ctx, lo.Keys(priceIDSet))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -245,9 +266,9 @@ func computeSubscriptionARRFacts(
 	cutDays := collectARRCutDays(sub, lineItems, commitments, coupons, loc)
 	atomicSpans := cutSpans(activeSpans, cutDays)
 
-	var planID *string
+	var defaultPlanID *string
 	if sub.PlanID != "" {
-		planID = lo.ToPtr(sub.PlanID)
+		defaultPlanID = lo.ToPtr(sub.PlanID)
 	}
 	tenantID := sub.TenantID
 	if tenantID == "" {
@@ -262,6 +283,7 @@ func computeSubscriptionARRFacts(
 
 	var facts []*arrfact.ARRFact
 	for _, sp := range atomicSpans {
+		segPlanID := segmentPlanID(lineItems, sp.start, loc, defaultPlanID)
 		totalsByProduct := priceSpanByProduct(
 			ctx, priceSvc, sub, sp, loc, lineItems, commitments, coupons, pricesByID, metersByID, legacySubGross, hasLegacySub,
 		)
@@ -274,7 +296,7 @@ func computeSubscriptionARRFacts(
 				WithEnvironmentID(envID).
 				WithCustomerID(sub.CustomerID).
 				WithSubscriptionID(sub.ID).
-				WithPlanID(planID).
+				WithPlanID(segPlanID).
 				WithProductID(productID).
 				WithSegmentStart(sp.start).
 				WithSegmentEnd(sp.end).
@@ -352,15 +374,42 @@ func priceSpanByProduct(
 	return totalsByProduct
 }
 
+func latestClosedSegmentEnd(existing []*arrfact.ARRFact) *time.Time {
+	var latest *time.Time
+	for _, f := range existing {
+		end := f.SegmentEnd()
+		if end == nil {
+			// An open segment means the subscription has not been closed yet; don't clamp to an earlier segment boundary.
+			return nil
+		}
+		if latest == nil || end.After(*latest) {
+			t := *end
+			latest = &t
+		}
+	}
+	return latest
+}
+
+// segmentPlanID derives the plan ID active on day from published plan line items so in-place
+// plan swaps preserve the previous plan ID on historical segments.
+func segmentPlanID(lineItems []*subscription.SubscriptionLineItem, day time.Time, loc *time.Location, fallback *string) *string {
+	for _, li := range lineItems {
+		if li == nil || li.EntityType != types.SubscriptionLineItemEntityTypePlan || li.EntityID == "" {
+			continue
+		}
+		var liEnd *time.Time
+		if !li.EndDate.IsZero() {
+			liEnd = &li.EndDate
+		}
+		if lineActiveOnDay(li.StartDate, liEnd, day, loc) {
+			return lo.ToPtr(li.EntityID)
+		}
+	}
+	return fallback
+}
+
 func newARRFixedLine(li *subscription.SubscriptionLineItem, p *price.Price, gross decimal.Decimal) *arrFixedLine {
-	period := li.BillingPeriod
-	if period == "" {
-		period = p.BillingPeriod
-	}
-	count := li.BillingPeriodCount
-	if count <= 0 {
-		count = p.BillingPeriodCount
-	}
+	period, count := lineItemBillingCadence(li, p)
 	return &arrFixedLine{
 		lineID:        li.ID,
 		productID:     p.ProductID,
@@ -430,7 +479,7 @@ func (s *arrService) applyARRDiff(ctx context.Context, existing, desired []*arrf
 	for _, f := range existing {
 		key := arrSegmentKey{
 			productID:    f.ProductID(),
-			segmentStart: f.SegmentStart().Format("2006-01-02"),
+			segmentStart: f.SegmentStart().Format(time.DateOnly),
 		}
 		existingByKey[key] = f
 	}
@@ -439,7 +488,7 @@ func (s *arrService) applyARRDiff(ctx context.Context, existing, desired []*arrf
 	for _, d := range desired {
 		key := arrSegmentKey{
 			productID:    d.ProductID(),
-			segmentStart: d.SegmentStart().Format("2006-01-02"),
+			segmentStart: d.SegmentStart().Format(time.DateOnly),
 		}
 		if ex, ok := existingByKey[key]; ok {
 			delete(existingByKey, key)

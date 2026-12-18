@@ -1609,6 +1609,11 @@ func NewConfig() (*Configuration, error) {
 	v.SetDefault("email_events.enabled", true)
 	v.SetDefault("email_events.consumer_group", "email-events-consumer")
 	v.SetDefault("email_events.rate_limit", 10)
+	// ARR defaults, for deploys whose config.yaml predates these keys.
+	v.SetDefault("arr_events.enabled", true)
+	v.SetDefault("arr_events.consumer_group", "arr-events-consumer")
+	v.SetDefault("arr_events.rate_limit", 50)
+	v.SetDefault("arr.calc_version", 1)
 
 	// Step 5: Read the YAML file
 	if err := v.ReadInConfig(); err != nil {

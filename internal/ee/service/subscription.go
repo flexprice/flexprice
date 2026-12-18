@@ -6007,6 +6007,7 @@ func (s *subscriptionService) voidOverdueInvoices(ctx context.Context, invoiceSe
 // and payment, or when its zero-amount invoice is skipped.
 func (s *subscriptionService) completeTrialConversionToActive(ctx context.Context, sub *subscription.Subscription) error {
 	activated := false
+	var activatedChildIDs []string
 	if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
 		// Locked, uncached read: the caller's copy may be a stale cache hit.
 		lockedSub, err := s.SubRepo.GetForUpdate(txCtx, sub.ID)
@@ -6022,7 +6023,8 @@ func (s *subscriptionService) completeTrialConversionToActive(ctx context.Contex
 		if err := s.SubRepo.Update(txCtx, lockedSub); err != nil {
 			return err
 		}
-		if err := s.cascadeTrialActivationToInherited(txCtx, lockedSub); err != nil {
+		activatedChildIDs, err = s.cascadeTrialActivationToInherited(txCtx, lockedSub)
+		if err != nil {
 			return err
 		}
 		if err := s.processPendingCreditGrantsForSubscription(txCtx, lockedSub); err != nil {
@@ -6037,6 +6039,9 @@ func (s *subscriptionService) completeTrialConversionToActive(ctx context.Contex
 	if activated {
 		s.publishSystemEvent(ctx, types.WebhookEventSubscriptionActivated, sub.ID)
 		NotifySubscriptionChanged(ctx, s.ServiceParams, sub.ID)
+		for _, childID := range activatedChildIDs {
+			s.publishSystemEvent(ctx, types.WebhookEventSubscriptionActivated, childID)
+		}
 	}
 	return nil
 }

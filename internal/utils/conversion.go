@@ -2,6 +2,7 @@ package utils
 
 import (
 	"encoding/json"
+	"math"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
 )
@@ -70,6 +71,9 @@ func MapInt(m map[string]interface{}, key string) (int, bool) {
 	case int64:
 		return int(n), true
 	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || math.Trunc(n) != n || n < math.MinInt || n >= float64(math.MaxInt) {
+			return 0, false
+		}
 		return int(n), true
 	default:
 		return 0, false

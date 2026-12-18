@@ -262,7 +262,7 @@ func (r *workflowExecutionRepository) UpdateStatus(
 		"status", status,
 	)
 
-	entExec, err := r.getEnt(ctx, workflowID, runID)
+	entExec, err := r.getEnt(types.WithForceWriter(ctx), workflowID, runID)
 	if err != nil {
 		SetSpanError(span, err)
 		return err

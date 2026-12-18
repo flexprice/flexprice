@@ -1031,10 +1031,12 @@ func provideEmailEventsPubSub(
 }
 
 func provideARREventsPubSub(
+	lc fx.Lifecycle,
 	cfg *config.Configuration,
 	logger *logger.Logger,
 ) types.ARREventsPubSub {
-	if !cfg.ARREvents.Enabled {
+	mode := cfg.Deployment.Mode
+	if !cfg.ARREvents.Enabled || (mode != "" && mode != types.ModeLocal && mode != types.ModeConsumer) {
 		return types.ARREventsPubSub{}
 	}
 	// A new group skips the topic's history; historical subscriptions are populated by backfill.
@@ -1043,6 +1045,11 @@ func provideARREventsPubSub(
 		logger.Fatal(context.Background(), "failed to create pubsub for arr events", "error", err)
 		return types.ARREventsPubSub{}
 	}
+	lc.Append(fx.Hook{
+		OnStop: func(context.Context) error {
+			return pubSub.Close()
+		},
+	})
 	return types.ARREventsPubSub{PubSub: pubSub}
 }
 

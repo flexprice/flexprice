@@ -43388,14 +43388,14 @@
           }
         },
         "enum": [
-          "604800000000000",
+          "7200000000000",
           "3600000000000",
-          "7200000000000"
+          "604800000000000"
         ],
         "x-enum-varnames": [
-          "CollectionsPaidWindow",
+          "ExportWorkflowTimeout",
           "EntitlementGrantMinDuration",
-          "ExportWorkflowTimeout"
+          "CollectionsPaidWindow"
         ],
         "x-speakeasy-name-override": "Duration"
       },

@@ -8,11 +8,15 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-const ActivityTriggerARRReplay = "TriggerARRReplayActivity"
+const (
+	ActivityTriggerARRReplay = "TriggerARRReplayActivity"
+	arrReplayWindowLag       = 2 * time.Minute
+)
 
 // ARRReplayCron triggers daily ARR event replays for every ARR-enabled environment.
 func ARRReplayCron(ctx workflow.Context, _ cronModels.ARRReplayCronInput) error {
-	windowEnd := workflow.Now(ctx)
+	// Lag behind now so in-flight DB transactions and minor clock skew are visible on the next run.
+	windowEnd := workflow.Now(ctx).Add(-arrReplayWindowLag)
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: 10 * time.Minute,
 		RetryPolicy: &temporal.RetryPolicy{

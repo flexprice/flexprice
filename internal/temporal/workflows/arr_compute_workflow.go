@@ -20,6 +20,7 @@ const (
 	arrBatchSize            = 100
 	arrMaxConcurrentBatches = 5
 	arrPagesPerRun          = 50
+	arrMaxFailedIDs         = 1000
 )
 
 // ARRCompute recomputes ARR facts for all subscriptions matching input.Scope.
@@ -51,8 +52,14 @@ func ARRCompute(ctx workflow.Context, in models.ARRComputeInput) (*models.ARRCom
 		},
 	})
 
+	if in.Scope == types.ARRComputeScopeEnvironment && in.BackfillStartedAt == nil {
+		startedAt := workflow.GetInfo(ctx).WorkflowStartTime
+		in.BackfillStartedAt = &startedAt
+	}
+
 	res := &models.ARRComputeResult{
 		ProcessedCount: in.ProcessedCount,
+		FailedCount:    in.FailedCount,
 		FailedIDs:      append([]string(nil), in.FailedIDs...),
 	}
 	pagesUsed := 0
@@ -73,6 +80,7 @@ func ARRCompute(ctx workflow.Context, in models.ARRComputeInput) (*models.ARRCom
 			in.ReplayEventsDone = false
 			in.ReplayBulkTargets = targets
 			in.ProcessedCount = res.ProcessedCount
+			in.FailedCount = res.FailedCount
 			in.FailedIDs = res.FailedIDs
 			return nil, workflow.NewContinueAsNewError(ctx, ARRCompute, in)
 		}
@@ -98,10 +106,10 @@ func ARRCompute(ctx workflow.Context, in models.ARRComputeInput) (*models.ARRCom
 	}
 
 	if len(targets) == 0 {
-		if in.Scope == types.ARRComputeScopeReplay && len(res.FailedIDs) > 0 {
-			return res, ierr.NewError("ARR replay failed for one or more subscriptions").
-				WithHint("Some subscriptions failed during ARR replay; window_end will not advance until a run succeeds").
-				WithReportableDetails(map[string]interface{}{"failed_count": len(res.FailedIDs)}).
+		if (in.Scope == types.ARRComputeScopeReplay || in.Scope == types.ARRComputeScopeEnvironment) && res.FailedCount > 0 {
+			return res, ierr.NewErrorf("ARR %s failed for one or more subscriptions", in.Scope).
+				WithHint("Some subscriptions failed during ARR compute; retry once the underlying error is resolved").
+				WithReportableDetails(map[string]interface{}{"failed_count": res.FailedCount}).
 				Mark(ierr.ErrInternal)
 		}
 		return res, nil
@@ -109,6 +117,7 @@ func ARRCompute(ctx workflow.Context, in models.ARRComputeInput) (*models.ARRCom
 
 	in.Cursor = cursor
 	in.ProcessedCount = res.ProcessedCount
+	in.FailedCount = res.FailedCount
 	in.FailedIDs = res.FailedIDs
 	if in.Scope == types.ARRComputeScopeReplay {
 		in.ReplayEventsDone = true
@@ -224,7 +233,14 @@ func runARRBatches(ctx workflow.Context, tenantID, envID string, subscriptionIDs
 				return err
 			}
 			res.ProcessedCount += batchRes.ProcessedCount
-			res.FailedIDs = append(res.FailedIDs, batchRes.FailedIDs...)
+			res.FailedCount += len(batchRes.FailedIDs)
+			if remaining := arrMaxFailedIDs - len(res.FailedIDs); remaining > 0 {
+				if len(batchRes.FailedIDs) > remaining {
+					res.FailedIDs = append(res.FailedIDs, batchRes.FailedIDs[:remaining]...)
+				} else {
+					res.FailedIDs = append(res.FailedIDs, batchRes.FailedIDs...)
+				}
+			}
 		}
 	}
 

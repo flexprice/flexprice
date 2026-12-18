@@ -26,7 +26,6 @@ type ARRReportSuite struct {
 	reportsRepo     *testutil.InMemoryReportsRepo
 	arrService      ARRService
 	settingsService SettingsService
-	origNow         func() time.Time
 	fixedNow        time.Time
 }
 
@@ -39,16 +38,15 @@ func (s *ARRReportSuite) SetupTest() {
 	s.execRepo = &stubWorkflowExecutionRepo{}
 	s.reportsRepo = &testutil.InMemoryReportsRepo{On: true}
 	s.fixedNow = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
-	s.origNow = arrReportNow
-	arrReportNow = func() time.Time { return s.fixedNow }
 
 	params := s.baseParams()
-	s.arrService = NewARRService(params)
+	svc := NewARRService(params)
+	svc.(*arrService).now = func() time.Time { return s.fixedNow }
+	s.arrService = svc
 	s.settingsService = NewSettingsService(params)
 }
 
 func (s *ARRReportSuite) TearDownTest() {
-	arrReportNow = s.origNow
 	s.BaseServiceTestSuite.TearDownTest()
 }
 
@@ -73,7 +71,7 @@ func (s *ARRReportSuite) enableARR(ctx context.Context) {
 	orig := arrTemporalService
 	arrTemporalService = func() temporalservice.TemporalService { return nil }
 	defer func() { arrTemporalService = orig }()
-	_, err := s.settingsService.UpdateSettingByKey(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
+	_, err := s.settingsService.UpdateSettingByKeyUnchecked(ctx, types.SettingKeyARRConfig, &dto.UpdateSettingRequest{
 		Value: map[string]interface{}{"enabled": true},
 	})
 	s.Require().NoError(err)
@@ -249,7 +247,7 @@ func (s *ARRReportSuite) TestGetARRWaterfall_DefaultsAndValidation() {
 	s.Equal(500, q.Limit)
 	s.Equal(0, q.Offset)
 	s.Equal("2026-01-01", q.StartDate.Format("2006-01-02"))
-	s.Equal("2026-12-31", q.EndDate.Format("2006-01-02"))
+	s.Equal("2026-12-18", q.EndDate.Format("2006-01-02"))
 
 	invalid := []struct {
 		name string

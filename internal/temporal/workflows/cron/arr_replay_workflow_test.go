@@ -34,6 +34,6 @@ func TestARRReplayCron_PassesWorkflowNowAsWindowEnd(t *testing.T) {
 	env.ExecuteWorkflow(ARRReplayCron, cronModels.ARRReplayCronInput{})
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError())
-	require.Equal(t, now, got)
+	require.Equal(t, now.Add(-arrReplayWindowLag), got)
 	env.AssertExpectations(t)
 }

@@ -41,8 +41,7 @@ func NewARRActivities(
 
 // ListARRSubscriptions returns one keyset-paginated page of subscription IDs for the given scope.
 func (a *ARRActivities) ListARRSubscriptions(ctx context.Context, in models.ListARRSubscriptionsInput) (*models.ListARRSubscriptionsResult, error) {
-	ctx = context.WithValue(ctx, types.CtxTenantID, in.TenantID)
-	ctx = context.WithValue(ctx, types.CtxEnvironmentID, in.EnvironmentID)
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
 
 	limit := in.Limit
 	if limit <= 0 {
@@ -80,8 +79,7 @@ type arrBatchHeartbeat struct {
 // so retries resume after the last completed subscription. Per-subscription errors are logged and
 // returned in FailedIDs instead of aborting the batch.
 func (a *ARRActivities) ComputeARRBatch(ctx context.Context, in models.ComputeARRBatchInput) (*models.ComputeARRBatchResult, error) {
-	ctx = context.WithValue(ctx, types.CtxTenantID, in.TenantID)
-	ctx = context.WithValue(ctx, types.CtxEnvironmentID, in.EnvironmentID)
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
 
 	startIdx := 0
 	var failedIDs []string
@@ -106,6 +104,9 @@ func (a *ARRActivities) ComputeARRBatch(ctx context.Context, in models.ComputeAR
 		}
 
 		if err := a.arrService.ComputeSubscription(ctx, subID); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			a.logger.Error(ctx, "failed to compute ARR for subscription",
 				"subscription_id", subID,
 				"error", err,
@@ -133,8 +134,7 @@ func (a *ARRActivities) ResolveARRReplayTargets(ctx context.Context, in models.R
 	}
 
 	ctx = types.WithForceWriter(ctx)
-	ctx = context.WithValue(ctx, types.CtxTenantID, in.TenantID)
-	ctx = context.WithValue(ctx, types.CtxEnvironmentID, in.EnvironmentID)
+	ctx = types.SetEnvironmentID(types.SetTenantID(ctx, in.TenantID), in.EnvironmentID)
 
 	limit := in.Limit
 	if limit <= 0 {

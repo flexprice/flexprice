@@ -133,8 +133,11 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 	})
 	defer FinishSpan(span)
 
-	if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
-		return cachedSub, nil
+	inTx := r.client.TxFromContext(ctx) != nil
+	if !inTx {
+		if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
+			return cachedSub, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
@@ -163,7 +166,9 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 
 	SetSpanSuccess(span)
 	subData := domainSub.GetSubscriptionFromEnt(sub)
-	r.SetCache(ctx, subData)
+	if !inTx {
+		r.SetCache(ctx, subData)
+	}
 	return subData, nil
 }
 
@@ -1612,14 +1617,26 @@ func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope t
 				subscriptionlineitem.EntityIDEQ(scopeID),
 			),
 		)
+	case types.ARRComputeScopePrice:
+		query = query.Where(
+			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
+			subscription.HasLineItemsWith(
+				subscriptionlineitem.TenantID(tenantID),
+				subscriptionlineitem.EnvironmentID(envID),
+				subscriptionlineitem.Status(string(types.StatusPublished)),
+				subscriptionlineitem.PriceIDEQ(scopeID),
+			),
+		)
 	case types.ARRComputeScopeEnvironment:
 		query = query.Where(
 			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
 		)
 	default:
-		return nil, ierr.NewErrorf("unsupported ARR compute scope: %s", scope).
-			WithHint("Scope must be customer, plan, addon, or environment").
+		err := ierr.NewErrorf("unsupported ARR compute scope: %s", scope).
+			WithHint("Scope must be customer, plan, addon, price, or environment").
 			Mark(ierr.ErrValidation)
+		SetSpanError(span, err)
+		return nil, err
 	}
 
 	query = query.Order(ent.Asc(subscription.FieldID))

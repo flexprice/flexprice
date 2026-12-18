@@ -182,13 +182,7 @@ func buildBillingQueryWithUsage(rv *analytics.ResolvedView, db, usageDB, tenantI
 			where = append(where, "1 = 0")
 			continue
 		}
-		placeholders := make([]string, len(f.Value))
-		for j, v := range f.Value {
-			name := fmt.Sprintf("f%d_%d", i, j)
-			params[name] = v
-			placeholders[j] = "{" + name + ":String}"
-		}
-		where = append(where, fmt.Sprintf("%s IN (%s)", sq.dimExpr(f.Field), strings.Join(placeholders, ", ")))
+		where = append(where, fmt.Sprintf("%s IN (%s)", sq.dimExpr(f.Field), inStringPlaceholders(fmt.Sprintf("f%d", i), f.Value, params)))
 	}
 
 	var b strings.Builder
@@ -216,18 +210,22 @@ func buildBillingQueryWithUsage(rv *analytics.ResolvedView, db, usageDB, tenantI
 	return &reportQuery{SQL: b.String(), Params: params, Columns: cols, TopN: topN}, nil
 }
 
+func inStringPlaceholders(prefix string, values []string, params map[string]string) string {
+	placeholders := make([]string, len(values))
+	for i, v := range values {
+		name := prefix + "_" + strconv.Itoa(i)
+		params[name] = v
+		placeholders[i] = "{" + name + ":String}"
+	}
+	return strings.Join(placeholders, ", ")
+}
+
 // customerStatusCond keeps rows whose customer is in values.
 func customerStatusCond(db, col string, i int, values []string, params map[string]string) string {
-	placeholders := make([]string, len(values))
-	for j, v := range values {
-		name := fmt.Sprintf("f%d_%d", i, j)
-		params[name] = v
-		placeholders[j] = "{" + name + ":String}"
-	}
 	return fmt.Sprintf(
 		"%s IN (SELECT id FROM %s.customers WHERE tenant_id = {tenant_id:String} AND environment_id = {environment_id:String} "+
 			"GROUP BY id HAVING argMax(_peerdb_is_deleted, _peerdb_version) = 0 AND argMax(status, _peerdb_version) IN (%s))",
-		col, db, strings.Join(placeholders, ", "),
+		col, db, inStringPlaceholders(fmt.Sprintf("f%d", i), values, params),
 	)
 }
 

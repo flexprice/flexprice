@@ -17,11 +17,6 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-const (
-	minutesPerARRDay = 24 * 60
-	daysPerARRYear   = 365
-)
-
 // fixedLineGrossARR returns the annualized gross ARR for a recurring fixed line item.
 // e.g. $50/month × 10 seats → 6,000; usage, one-time, cost-sheet, and zero-cost lines return false.
 func fixedLineGrossARR(
@@ -51,14 +46,7 @@ func fixedLineGrossARR(
 		return decimal.Zero, false
 	}
 
-	period := li.BillingPeriod
-	if period == "" {
-		period = p.BillingPeriod
-	}
-	count := li.BillingPeriodCount
-	if count <= 0 {
-		count = p.BillingPeriodCount
-	}
+	period, count := lineItemBillingCadence(li, p)
 
 	periodCost := priceSvc.CalculateCost(ctx, p, li.Quantity)
 	gross := types.Annualize(periodCost, period, count)
@@ -228,14 +216,10 @@ func legacyBucketCommitmentGrossARR(
 	}
 
 	if li.CommitmentTrueUpEnabled && li.HasCommitment() {
-		uncoveredMinutes := minutesPerARRDay - coveredWindows.CoveredMinutes()
-		bucketMinutes := bucketSize.ToMinutes()
-		if uncoveredMinutes > 0 && bucketMinutes > 0 {
+		uncoveredWindowsPerYear := bucketSize.WindowsPerYear(nil).Sub(bucketSize.WindowsPerYear(coveredWindows))
+		if uncoveredWindowsPerYear.IsPositive() {
 			perWindow := legacyLineItemPerUnitCommitment(ctx, priceSvc, li, p)
 			if perWindow.IsPositive() {
-				uncoveredWindowsPerYear := decimal.NewFromInt(int64(uncoveredMinutes)).
-					Mul(decimal.NewFromInt(daysPerARRYear)).
-					Div(decimal.NewFromInt(int64(bucketMinutes)))
 				total = total.Add(perWindow.Mul(uncoveredWindowsPerYear))
 			}
 		}
@@ -259,14 +243,23 @@ func legacyLineItemPerUnitCommitment(
 	return lo.FromPtr(li.CommitmentAmount)
 }
 
+func lineItemBillingCadence(li *subscription.SubscriptionLineItem, p *price.Price) (types.BillingPeriod, int) {
+	period := li.BillingPeriod
+	if period == "" {
+		period = p.BillingPeriod
+	}
+	count := li.BillingPeriodCount
+	if count <= 0 {
+		count = p.BillingPeriodCount
+	}
+	return period, count
+}
+
 func legacyLineItemCommitmentCadence(li *subscription.SubscriptionLineItem, p *price.Price) (types.BillingPeriod, int) {
 	if li.CommitmentDuration != nil && *li.CommitmentDuration != "" {
 		return *li.CommitmentDuration, 1
 	}
-	if li.BillingPeriod != "" {
-		return li.BillingPeriod, li.BillingPeriodCount
-	}
-	return p.BillingPeriod, p.BillingPeriodCount
+	return lineItemBillingCadence(li, p)
 }
 
 // arrFixedLine holds one active fixed line's annualized gross and accumulated recurring discount on a segment.

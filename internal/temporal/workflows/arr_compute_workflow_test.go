@@ -101,12 +101,7 @@ func TestARRCompute_PagingBatchingAndPartialFailures(t *testing.T) {
 	})
 
 	require.True(t, env.IsWorkflowCompleted())
-	require.NoError(t, env.GetWorkflowError())
-
-	var res models.ARRComputeResult
-	require.NoError(t, env.GetWorkflowResult(&res))
-	require.Equal(t, 650, res.ProcessedCount)
-	require.Equal(t, []string{"sub_0101"}, res.FailedIDs)
+	require.ErrorContains(t, env.GetWorkflowError(), "ARR environment failed for one or more subscriptions")
 	// 600 IDs -> 6 batches of 100 (wave of 5 + wave of 1); 50 IDs -> 1 batch of 50.
 	require.Equal(t, []int{100, 100, 100, 100, 100, 100, 50}, batchSizes)
 	env.AssertExpectations(t)

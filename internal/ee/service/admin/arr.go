@@ -61,19 +61,7 @@ func (s *arrService) StartBackfill(ctx context.Context, req admindto.StartARRBac
 		}
 
 		resp := &admindto.StartARRBackfillResponse{Items: make([]admindto.ARRBackfillEnvironmentResult, 0, 1)}
-		status := arrBackfillStatusSkipped
-		if started {
-			status = arrBackfillStatusStarted
-			resp.Started = 1
-		} else {
-			resp.Skipped = 1
-		}
-		resp.Items = append(resp.Items, admindto.ARRBackfillEnvironmentResult{
-			TenantID:      req.TenantID,
-			EnvironmentID: req.EnvironmentID,
-			WorkflowID:    wfID,
-			Status:        status,
-		})
+		recordARRBackfillResult(resp, req.TenantID, req.EnvironmentID, wfID, started)
 		return resp, nil
 	}
 
@@ -98,26 +86,26 @@ func (s *arrService) StartBackfill(ctx context.Context, req admindto.StartARRBac
 			s.Logger.Error(envCtx, "admin ARR backfill failed for environment", "error", berr)
 			continue
 		}
-		if started {
-			resp.Started++
-			resp.Items = append(resp.Items, admindto.ARRBackfillEnvironmentResult{
-				TenantID:      target.TenantID,
-				EnvironmentID: target.EnvironmentID,
-				WorkflowID:    wfID,
-				Status:        arrBackfillStatusStarted,
-			})
-		} else {
-			resp.Skipped++
-			resp.Items = append(resp.Items, admindto.ARRBackfillEnvironmentResult{
-				TenantID:      target.TenantID,
-				EnvironmentID: target.EnvironmentID,
-				WorkflowID:    wfID,
-				Status:        arrBackfillStatusSkipped,
-			})
-		}
+		recordARRBackfillResult(resp, target.TenantID, target.EnvironmentID, wfID, started)
 	}
 
 	return resp, nil
+}
+
+func recordARRBackfillResult(resp *admindto.StartARRBackfillResponse, tenantID, envID, wfID string, started bool) {
+	status := arrBackfillStatusSkipped
+	if started {
+		status = arrBackfillStatusStarted
+		resp.Started++
+	} else {
+		resp.Skipped++
+	}
+	resp.Items = append(resp.Items, admindto.ARRBackfillEnvironmentResult{
+		TenantID:      tenantID,
+		EnvironmentID: envID,
+		WorkflowID:    wfID,
+		Status:        status,
+	})
 }
 
 func (s *arrService) GetWorkflowStatus(ctx context.Context, workflowID, runID string) (*admindto.WorkflowStatusResponse, error) {

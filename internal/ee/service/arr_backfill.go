@@ -24,15 +24,13 @@ var arrTemporalService = temporalservice.GetGlobalTemporalService
 // Without force, it skips Completed/Running rows and uses REJECT_DUPLICATE (AlreadyStarted is a no-op).
 // With force, it re-runs Completed environments via ALLOW_DUPLICATE and refuses Running ones.
 func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, bool, error) {
+	if err := requireTenantAndEnvironment(ctx); err != nil {
+		return "", false, err
+	}
 	tenantID := types.GetTenantID(ctx)
 	envID := types.GetEnvironmentID(ctx)
-	if tenantID == "" || envID == "" {
-		return "", false, ierr.NewError("tenant_id and environment_id are required").
-			WithHint("Tenant and environment context are required to start ARR backfill").
-			Mark(ierr.ErrValidation)
-	}
 
-	enabled, err := NewSettingsService(s.ServiceParams).IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	enabled, err := s.settingsService.IsFeatureEnabled(ctx, types.FeatureFlagARR)
 	if err != nil {
 		return "", false, err
 	}
@@ -42,18 +40,23 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 			Mark(ierr.ErrValidation)
 	}
 
-	version := s.CalcVersion(ctx)
+	version, err := s.CalcVersion(ctx)
+	if err != nil {
+		return "", false, err
+	}
 	workflowID := fmt.Sprintf("arr-backfill-%s-v%d", envID, version)
 
 	if !force {
-		if existingID, skip, err := s.checkExistingBackfill(ctx, envID, version); err != nil {
+		existingID, running, completed, err := s.checkExistingBackfill(ctx, envID, version)
+		if err != nil {
 			return existingID, false, err
-		} else if skip {
+		}
+		if running || completed {
 			return existingID, false, nil
 		}
 	}
 
-	reusePolicy := enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE
+	reusePolicy := enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY
 	if force {
 		reusePolicy = enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
 	}
@@ -85,14 +88,12 @@ func (s *arrService) StartBackfill(ctx context.Context, force bool) (string, boo
 // environment backfill's StartTime. Returns ("", false, nil) if no backfill has completed yet or if windowEnd
 // is not strictly after windowStart. AlreadyStarted is treated as a no-op.
 func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (string, bool, error) {
+	if err := requireTenantAndEnvironment(ctx); err != nil {
+		return "", false, err
+	}
 	tenantID := types.GetTenantID(ctx)
 	envID := types.GetEnvironmentID(ctx)
-	if tenantID == "" || envID == "" {
-		return "", false, ierr.NewError("tenant_id and environment_id are required").
-			WithHint("Tenant and environment context are required to start ARR replay").
-			Mark(ierr.ErrValidation)
-	}
-	enabled, err := NewSettingsService(s.ServiceParams).IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	enabled, err := s.settingsService.IsFeatureEnabled(ctx, types.FeatureFlagARR)
 	if err != nil {
 		return "", false, err
 	}
@@ -100,49 +101,22 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 		return "", false, nil
 	}
 
-	filter := types.NewDefaultWorkflowExecutionFilter()
-	filter.WorkflowType = types.TemporalARRComputeWorkflow.String()
-	filter.WorkflowStatus = string(types.WorkflowExecutionStatusCompleted)
-	filter.Entity = "environment"
-	filter.EntityID = envID
-	filter.Limit = lo.ToPtr(arrEnvironmentPageSize)
-
-	var (
-		latestReplayEnd time.Time
-		latestBackfill  time.Time
-	)
-	for offset := 0; latestReplayEnd.IsZero(); offset += arrEnvironmentPageSize {
-		filter.Offset = lo.ToPtr(offset)
-		execs, err := s.WorkflowExecutionRepo.List(ctx, filter)
-		if err != nil {
-			return "", false, err
-		}
-		for _, exec := range execs {
-			if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
-				continue
-			}
-			if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) {
-				if end := parseARRWindowEnd(exec.Metadata); !end.IsZero() && end.After(latestReplayEnd) {
-					latestReplayEnd = end
-					break
-				}
-				continue
-			}
-			if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) && exec.StartTime.After(latestBackfill) {
-				latestBackfill = exec.StartTime
-			}
-		}
-		if len(execs) < arrEnvironmentPageSize {
-			break
-		}
+	hasBackfill, backfillStart, _, latestReplayEnd, err := s.latestCompletedARRRuns(ctx, envID)
+	if err != nil || !hasBackfill {
+		return "", false, err
 	}
 
 	windowStart := latestReplayEnd
 	if windowStart.IsZero() {
-		windowStart = latestBackfill
+		windowStart = backfillStart
 	}
 	if windowStart.IsZero() || !windowEnd.After(windowStart) {
 		return "", false, nil
+	}
+
+	version, err := s.CalcVersion(ctx)
+	if err != nil {
+		return "", false, err
 	}
 
 	end := windowEnd.UTC()
@@ -153,7 +127,7 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 		TenantID:       tenantID,
 		EnvironmentID:  envID,
 		Scope:          types.ARRComputeScopeReplay,
-		ARRCalcVersion: s.CalcVersion(ctx),
+		ARRCalcVersion: version,
 		WindowStart:    &start,
 		WindowEnd:      &end,
 	})
@@ -167,18 +141,27 @@ func (s *arrService) StartReplay(ctx context.Context, windowEnd time.Time) (stri
 // Shared by admin backfill and the daily ARR replay cron job.
 func (s *arrService) ListEnabledEnvironments(ctx context.Context) ([]types.TenantEnvironment, error) {
 	globalEnabled := s.Config != nil && s.Config.FeatureConfigs.IsEnabled(types.FeatureFlagARR)
+	configs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeyARRConfig)
+	if err != nil {
+		return nil, err
+	}
+
 	if !globalEnabled {
-		configs, err := s.SettingsRepo.ListAllTenantEnvSettingsByKey(ctx, types.SettingKeyARRConfig)
-		if err != nil {
-			return nil, err
-		}
 		var out []types.TenantEnvironment
 		for _, tc := range configs {
 			if tc == nil || tc.EnvironmentID == "" {
 				continue
 			}
 			cfg, err := utils.ToStruct[types.ARRConfig](tc.Config)
-			if err != nil || cfg.Enabled == nil || !*cfg.Enabled {
+			if err != nil {
+				s.Logger.Error(ctx, "failed to decode arr_config while listing enabled environments",
+					"tenant_id", tc.TenantID,
+					"environment_id", tc.EnvironmentID,
+					"error", err,
+				)
+				continue
+			}
+			if cfg.Enabled == nil || !*cfg.Enabled {
 				continue
 			}
 			out = append(out, types.TenantEnvironment{
@@ -189,15 +172,33 @@ func (s *arrService) ListEnabledEnvironments(ctx context.Context) ([]types.Tenan
 		return out, nil
 	}
 
+	disabled := make(map[types.TenantEnvironment]bool)
+	for _, tc := range configs {
+		if tc == nil || tc.EnvironmentID == "" {
+			continue
+		}
+		cfg, err := utils.ToStruct[types.ARRConfig](tc.Config)
+		if err != nil {
+			s.Logger.Error(ctx, "failed to decode arr_config override while listing enabled environments",
+				"tenant_id", tc.TenantID,
+				"environment_id", tc.EnvironmentID,
+				"error", err,
+			)
+			continue
+		}
+		if cfg.Enabled != nil && !*cfg.Enabled {
+			disabled[types.TenantEnvironment{TenantID: tc.TenantID, EnvironmentID: tc.EnvironmentID}] = true
+		}
+	}
+
 	tenantIDs, err := s.TenantRepo.ListIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	settingsSvc := NewSettingsService(s.ServiceParams)
 	var out []types.TenantEnvironment
 	for _, tenantID := range tenantIDs {
-		envs, err := s.listTenantARREnvironments(ctx, settingsSvc, tenantID)
+		envs, err := s.listTenantARREnvironments(ctx, disabled, tenantID)
 		if err != nil {
 			return nil, err
 		}
@@ -206,7 +207,7 @@ func (s *arrService) ListEnabledEnvironments(ctx context.Context) ([]types.Tenan
 	return out, nil
 }
 
-func (s *arrService) listTenantARREnvironments(ctx context.Context, settingsSvc SettingsService, tenantID string) ([]types.TenantEnvironment, error) {
+func (s *arrService) listTenantARREnvironments(ctx context.Context, disabled map[types.TenantEnvironment]bool, tenantID string) ([]types.TenantEnvironment, error) {
 	tenantCtx := types.SetTenantID(ctx, tenantID)
 	var out []types.TenantEnvironment
 	for offset := 0; ; offset += arrEnvironmentPageSize {
@@ -218,18 +219,11 @@ func (s *arrService) listTenantARREnvironments(ctx context.Context, settingsSvc 
 			if env == nil {
 				continue
 			}
-			envCtx := types.SetEnvironmentID(tenantCtx, env.ID)
-			enabled, err := settingsSvc.IsFeatureEnabled(envCtx, types.FeatureFlagARR)
-			if err != nil {
-				return nil, err
-			}
-			if !enabled {
+			target := types.TenantEnvironment{TenantID: tenantID, EnvironmentID: env.ID}
+			if disabled[target] {
 				continue
 			}
-			out = append(out, types.TenantEnvironment{
-				TenantID:      tenantID,
-				EnvironmentID: env.ID,
-			})
+			out = append(out, target)
 		}
 		if len(envs) < arrEnvironmentPageSize {
 			break
@@ -268,38 +262,99 @@ func (s *arrService) startARRComputeWorkflow(
 	return false, nil
 }
 
-func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, version int) (string, bool, error) {
-	if s.WorkflowExecutionRepo == nil {
-		return "", false, nil
-	}
-
-	filter := types.NewNoLimitWorkflowExecutionFilter()
+func newARREnvWorkflowFilter(envID string, completedOnly bool) *types.WorkflowExecutionFilter {
+	filter := types.NewDefaultWorkflowExecutionFilter()
 	filter.WorkflowType = types.TemporalARRComputeWorkflow.String()
 	filter.Entity = "environment"
 	filter.EntityID = envID
-
-	execs, err := s.WorkflowExecutionRepo.ListAll(ctx, filter)
-	if err != nil {
-		return "", false, err
+	filter.Limit = lo.ToPtr(arrEnvironmentPageSize)
+	if completedOnly {
+		filter.WorkflowStatus = string(types.WorkflowExecutionStatusCompleted)
 	}
-
-	for _, exec := range execs {
-		if exec == nil || !hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) {
-			continue
-		}
-		if execVersion, ok := utils.MapInt(exec.Metadata, "arr_calc_version"); !ok || execVersion != version {
-			continue
-		}
-		if exec.WorkflowStatus == types.WorkflowExecutionStatusRunning || exec.WorkflowStatus == types.WorkflowExecutionStatusCompleted {
-			return exec.WorkflowID, true, nil
-		}
-	}
-
-	return "", false, nil
+	return filter
 }
 
-func parseARRWindowEnd(meta map[string]interface{}) time.Time {
-	switch t := meta["window_end"].(type) {
+// latestCompletedARRRuns scans completed environment-scoped ARRCompute rows (newest first)
+// and stops once both the latest backfill and latest replay have been seen.
+func (s *arrService) latestCompletedARRRuns(ctx context.Context, envID string) (hasBackfill bool, backfillStart, backfillEnd, replayEnd time.Time, err error) {
+	if s.WorkflowExecutionRepo == nil {
+		return false, time.Time{}, time.Time{}, time.Time{}, nil
+	}
+
+	filter := newARREnvWorkflowFilter(envID, true)
+	for offset := 0; ; offset += arrEnvironmentPageSize {
+		filter.Offset = lo.ToPtr(offset)
+		execs, listErr := s.WorkflowExecutionRepo.List(ctx, filter)
+		if listErr != nil {
+			return false, time.Time{}, time.Time{}, time.Time{}, listErr
+		}
+		for _, exec := range execs {
+			if exec == nil || exec.WorkflowStatus != types.WorkflowExecutionStatusCompleted {
+				continue
+			}
+			if hasARRScope(exec.Metadata, types.ARRComputeScopeReplay) && replayEnd.IsZero() {
+				if end := parseARRTime(exec.Metadata, "window_end"); !end.IsZero() {
+					replayEnd = end
+				}
+				continue
+			}
+			if hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) && !hasBackfill {
+				hasBackfill = true
+				backfillStart = exec.StartTime
+				if orig := parseARRTime(exec.Metadata, "backfill_started_at"); !orig.IsZero() {
+					backfillStart = orig
+				}
+				backfillEnd = exec.StartTime
+				if exec.EndTime != nil && !exec.EndTime.IsZero() {
+					backfillEnd = *exec.EndTime
+				}
+			}
+		}
+		if (hasBackfill && !replayEnd.IsZero()) || len(execs) < arrEnvironmentPageSize {
+			break
+		}
+	}
+	return hasBackfill, backfillStart, backfillEnd, replayEnd, nil
+}
+
+// checkExistingBackfill reports whether any environment backfill for envID is currently Running
+// (regardless of version) or whether a backfill at version has already Completed.
+func (s *arrService) checkExistingBackfill(ctx context.Context, envID string, version int) (workflowID string, running, completed bool, err error) {
+	if s.WorkflowExecutionRepo == nil {
+		return "", false, false, nil
+	}
+
+	filter := newARREnvWorkflowFilter(envID, false)
+	for offset := 0; ; offset += arrEnvironmentPageSize {
+		filter.Offset = lo.ToPtr(offset)
+		execs, listErr := s.WorkflowExecutionRepo.List(ctx, filter)
+		if listErr != nil {
+			return "", false, false, listErr
+		}
+		for _, exec := range execs {
+			if exec == nil || !hasARRScope(exec.Metadata, types.ARRComputeScopeEnvironment) {
+				continue
+			}
+			if exec.WorkflowStatus == types.WorkflowExecutionStatusRunning {
+				return exec.WorkflowID, true, false, nil
+			}
+			if !completed && exec.WorkflowStatus == types.WorkflowExecutionStatusCompleted {
+				if execVersion, ok := utils.MapInt(exec.Metadata, "arr_calc_version"); ok && execVersion == version {
+					workflowID = exec.WorkflowID
+					completed = true
+				}
+			}
+		}
+		if len(execs) < arrEnvironmentPageSize {
+			break
+		}
+	}
+
+	return workflowID, false, completed, nil
+}
+
+func parseARRTime(meta map[string]interface{}, key string) time.Time {
+	switch t := meta[key].(type) {
 	case time.Time:
 		return t
 	case *time.Time:
