@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/workflows/actions"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -405,11 +406,11 @@ func TestResolveInputs(t *testing.T) {
 func TestCheckRunInput(t *testing.T) {
 	def := &Definition{
 		Inputs: map[string]InputSpec{
-			"name":   {Type: InputTypeString, Required: true},
-			"n":      {Type: InputTypeNumber},
-			"flag":   {Type: InputTypeBoolean},
-			"when":   {Type: InputTypeTimestamp},
-			"region": {Type: InputTypeString},
+			"name":   {Type: types.WorkflowInputTypeString, Required: true},
+			"n":      {Type: types.WorkflowInputTypeNumber},
+			"flag":   {Type: types.WorkflowInputTypeBoolean},
+			"when":   {Type: types.WorkflowInputTypeTimestamp},
+			"region": {Type: types.WorkflowInputTypeString},
 		},
 	}
 

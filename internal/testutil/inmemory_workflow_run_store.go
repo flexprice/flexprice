@@ -1,0 +1,261 @@
+package testutil
+
+import (
+	"context"
+	"time"
+
+	"github.com/flexprice/flexprice/internal/clock"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
+	"github.com/flexprice/flexprice/internal/workflows"
+)
+
+// InMemoryWorkflowRunStore implements workflows.RunRepository.
+type InMemoryWorkflowRunStore struct {
+	*InMemoryStore[*workflows.Run]
+}
+
+func NewInMemoryWorkflowRunStore() *InMemoryWorkflowRunStore {
+	return &InMemoryWorkflowRunStore{
+		InMemoryStore: NewInMemoryStore[*workflows.Run](),
+	}
+}
+
+func copyStringPointer(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
+}
+
+func copyWorkflowRunOutput(output types.WorkflowRunOutput) types.WorkflowRunOutput {
+	if output == nil {
+		return nil
+	}
+	out := make(types.WorkflowRunOutput, len(output))
+	for stepID, result := range output {
+		copied := result
+		copied.Output = deepCopyJSONMap(result.Output)
+		if result.Error != nil {
+			runError := *result.Error
+			copied.Error = &runError
+		}
+		out[stepID] = copied
+	}
+	return out
+}
+
+func copyWorkflowRun(run *workflows.Run) *workflows.Run {
+	if run == nil {
+		return nil
+	}
+	copied := *run
+	copied.Input = deepCopyJSONMap(run.Input)
+	copied.Output = copyWorkflowRunOutput(run.Output)
+	copied.FailedStepID = copyStringPointer(run.FailedStepID)
+	copied.FailureMessage = copyStringPointer(run.FailureMessage)
+	copied.TemporalRunID = copyStringPointer(run.TemporalRunID)
+	copied.StartedAt = copyTimestamp(run.StartedAt)
+	copied.CompletedAt = copyTimestamp(run.CompletedAt)
+	return &copied
+}
+
+func workflowRunScopeMatches(ctx context.Context, run *workflows.Run) bool {
+	return run.TenantID == types.GetTenantID(ctx) && run.EnvironmentID == types.GetEnvironmentID(ctx)
+}
+
+func (s *InMemoryWorkflowRunStore) Create(ctx context.Context, run *workflows.Run) error {
+	if run == nil {
+		return ierr.NewError("workflow run cannot be nil").
+			WithHint("Workflow run cannot be nil").
+			Mark(ierr.ErrValidation)
+	}
+	if run.EnvironmentID == "" {
+		run.EnvironmentID = types.GetEnvironmentID(ctx)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.items[run.ID]; exists {
+		return ierr.NewError("workflow run already exists").
+			WithHintf("Workflow run %s already exists.", run.ID).
+			WithReportableDetails(map[string]any{"workflow_run_id": run.ID}).
+			Mark(ierr.ErrAlreadyExists)
+	}
+	for _, existing := range s.items {
+		if existing.TenantID == run.TenantID && existing.EnvironmentID == run.EnvironmentID &&
+			existing.WorkflowDefinitionID == run.WorkflowDefinitionID && existing.IdempotencyKey == run.IdempotencyKey {
+			return ierr.NewError("workflow run idempotency key already exists").
+				WithHint("A run with this idempotency_key already exists.").
+				WithReportableDetails(map[string]any{"idempotency_key": run.IdempotencyKey}).
+				Mark(ierr.ErrAlreadyExists)
+		}
+	}
+
+	s.items[run.ID] = copyWorkflowRun(run)
+	return nil
+}
+
+func (s *InMemoryWorkflowRunStore) Get(ctx context.Context, id string) (*workflows.Run, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	run, exists := s.items[id]
+	if !exists || !workflowRunScopeMatches(ctx, run) {
+		return nil, ierr.NewError("workflow run not found").
+			WithHintf("Workflow run %s was not found.", id).
+			WithReportableDetails(map[string]any{"workflow_run_id": id}).
+			Mark(ierr.ErrNotFound)
+	}
+	return copyWorkflowRun(run), nil
+}
+
+func (s *InMemoryWorkflowRunStore) GetByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*workflows.Run, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, run := range s.items {
+		if workflowRunScopeMatches(ctx, run) && run.WorkflowDefinitionID == workflowDefinitionID && run.IdempotencyKey == key {
+			return copyWorkflowRun(run), nil
+		}
+	}
+	return nil, ierr.NewError("workflow run not found").
+		WithHint("No run uses this idempotency_key.").
+		Mark(ierr.ErrNotFound)
+}
+
+func workflowRunFilterFn(ctx context.Context, run *workflows.Run, filter interface{}) bool {
+	if !workflowRunScopeMatches(ctx, run) || run.Status != types.StatusPublished {
+		return false
+	}
+
+	filtered, ok := filter.(*types.WorkflowRunFilter)
+	if !ok || filtered == nil {
+		return true
+	}
+	if filtered.WorkflowDefinitionID != "" && run.WorkflowDefinitionID != filtered.WorkflowDefinitionID {
+		return false
+	}
+	if len(filtered.RunStatus) > 0 {
+		matched := false
+		for _, status := range filtered.RunStatus {
+			if run.RunStatus == status {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if filtered.TimeRangeFilter != nil {
+		if filtered.StartTime != nil && run.CreatedAt.Before(*filtered.StartTime) {
+			return false
+		}
+		if filtered.EndTime != nil && run.CreatedAt.After(*filtered.EndTime) {
+			return false
+		}
+	}
+	return true
+}
+
+func workflowRunSortFn(i, j *workflows.Run) bool {
+	if i.CreatedAt.Equal(j.CreatedAt) {
+		return i.ID < j.ID
+	}
+	return i.CreatedAt.After(j.CreatedAt)
+}
+
+func (s *InMemoryWorkflowRunStore) List(ctx context.Context, filter *types.WorkflowRunFilter) ([]*workflows.Run, error) {
+	runs, err := s.InMemoryStore.List(ctx, filter, workflowRunFilterFn, workflowRunSortFn)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]*workflows.Run, len(runs))
+	for i, run := range runs {
+		out[i] = copyWorkflowRun(run)
+	}
+	return out, nil
+}
+
+func (s *InMemoryWorkflowRunStore) Count(ctx context.Context, filter *types.WorkflowRunFilter) (int, error) {
+	return s.InMemoryStore.Count(ctx, filter, workflowRunFilterFn)
+}
+
+func (s *InMemoryWorkflowRunStore) SetTemporalRunID(ctx context.Context, id, runID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	run, exists := s.items[id]
+	if !exists || !workflowRunScopeMatches(ctx, run) {
+		return nil
+	}
+
+	updated := copyWorkflowRun(run)
+	updated.TemporalRunID = &runID
+	updated.UpdatedAt = clock.Now()
+	s.items[id] = updated
+	return nil
+}
+
+func (s *InMemoryWorkflowRunStore) MarkStarted(ctx context.Context, id, temporalRunID string, at time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	run, exists := s.items[id]
+	if !exists || !workflowRunScopeMatches(ctx, run) {
+		return false, nil
+	}
+
+	updated := copyWorkflowRun(run)
+	moved := run.RunStatus == types.WorkflowRunStatusQueued
+	if moved {
+		updated.RunStatus = types.WorkflowRunStatusRunning
+		updated.StartedAt = copyTimestamp(&at)
+		updated.UpdatedAt = clock.Now()
+	}
+	if updated.TemporalRunID == nil {
+		updated.TemporalRunID = copyStringPointer(&temporalRunID)
+	}
+	s.items[id] = updated
+	return moved, nil
+}
+
+func (s *InMemoryWorkflowRunStore) MarkCompleted(ctx context.Context, id string, output types.WorkflowRunOutput, at time.Time) (bool, error) {
+	return s.markFinal(ctx, id, output, nil, types.WorkflowRunStatusCompleted, at)
+}
+
+func (s *InMemoryWorkflowRunStore) MarkFailed(ctx context.Context, id string, output types.WorkflowRunOutput, failure types.WorkflowRunError, at time.Time) (bool, error) {
+	return s.markFinal(ctx, id, output, &failure, types.WorkflowRunStatusFailed, at)
+}
+
+func (s *InMemoryWorkflowRunStore) markFinal(ctx context.Context, id string, output types.WorkflowRunOutput, failure *types.WorkflowRunError, status types.WorkflowRunStatus, at time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	run, exists := s.items[id]
+	if !exists || !workflowRunScopeMatches(ctx, run) {
+		return false, nil
+	}
+	if run.RunStatus != types.WorkflowRunStatusQueued && run.RunStatus != types.WorkflowRunStatusRunning {
+		return false, nil
+	}
+
+	updated := copyWorkflowRun(run)
+	updated.RunStatus = status
+	updated.Output = copyWorkflowRunOutput(output)
+	updated.CompletedAt = copyTimestamp(&at)
+	updated.UpdatedAt = clock.Now()
+	if failure != nil {
+		updated.FailureMessage = copyStringPointer(&failure.Message)
+		if failure.StepID == "" {
+			updated.FailedStepID = nil
+		} else {
+			updated.FailedStepID = copyStringPointer(&failure.StepID)
+		}
+	}
+	s.items[id] = updated
+	return true, nil
+}

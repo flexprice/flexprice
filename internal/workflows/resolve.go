@@ -6,7 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/flexprice/flexprice/internal/workflows/actions"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	"github.com/flexprice/flexprice/internal/types"
 	"github.com/samber/lo"
 )
 
@@ -57,7 +58,7 @@ func ResolveInputs(inputs map[string]Value, st RunState) map[string]any {
 
 // CheckRunInput checks a trigger's input against the declared inputs.
 func (d *Definition) CheckRunInput(input map[string]any) error {
-	var fieldErrors actions.FieldErrors
+	var fieldErrors ierr.FieldErrors
 
 	names := make([]string, 0, len(input))
 	for name := range input {
@@ -67,7 +68,7 @@ func (d *Definition) CheckRunInput(input map[string]any) error {
 
 	for _, name := range names {
 		if _, ok := d.Inputs[name]; !ok {
-			fieldErrors = append(fieldErrors, actions.FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s isn't defined by this workflow.", name)})
+			fieldErrors = append(fieldErrors, ierr.NewFieldError("input."+name, "isn't defined by this workflow."))
 		}
 	}
 
@@ -79,34 +80,34 @@ func (d *Definition) CheckRunInput(input map[string]any) error {
 		v, ok := input[name]
 		if !ok || v == nil {
 			if spec.Required {
-				fieldErrors = append(fieldErrors, actions.FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s is required.", name)})
+				fieldErrors = append(fieldErrors, ierr.NewFieldError("input."+name, "is required."))
 			}
 			continue
 		}
 
 		if !matchesInputType(v, spec.Type) {
-			fieldErrors = append(fieldErrors, actions.FieldError{Path: "input." + name, Message: fmt.Sprintf("Input %s must be a %s.", name, spec.Type)})
+			fieldErrors = append(fieldErrors, ierr.NewFieldError("input."+name, fmt.Sprintf("must be a %s.", spec.Type)))
 		}
 	}
 
 	return fieldErrors.Err()
 }
 
-func matchesInputType(v any, t InputType) bool {
+func matchesInputType(v any, t types.WorkflowInputType) bool {
 	switch t {
-	case InputTypeString:
+	case types.WorkflowInputTypeString:
 		_, ok := v.(string)
 		return ok
-	case InputTypeNumber:
+	case types.WorkflowInputTypeNumber:
 		switch v.(type) {
 		case float64, float32, int, int32, int64, json.Number:
 			return true
 		}
 		return false
-	case InputTypeBoolean:
+	case types.WorkflowInputTypeBoolean:
 		_, ok := v.(bool)
 		return ok
-	case InputTypeTimestamp:
+	case types.WorkflowInputTypeTimestamp:
 		s, ok := v.(string)
 		if !ok {
 			return false

@@ -39,25 +39,29 @@ func (WorkflowRun) Fields() []ent.Field {
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
 			}).
-			Immutable(),
+			Immutable().
+			NotEmpty(),
 
 		field.String("workflow_definition_version_id").
 			SchemaType(map[string]string{
 				"postgres": "varchar(50)",
 			}).
-			Immutable(),
+			Immutable().
+			NotEmpty(),
 
 		field.String("idempotency_key").
 			SchemaType(map[string]string{
 				"postgres": "varchar(255)",
 			}).
-			Immutable(),
+			Immutable().
+			NotEmpty(),
 
 		field.String("request_hash").
 			SchemaType(map[string]string{
 				"postgres": "varchar(64)",
 			}).
-			Immutable(),
+			Immutable().
+			NotEmpty(),
 
 		field.JSON("input", map[string]interface{}{}).
 			Optional().
@@ -92,7 +96,8 @@ func (WorkflowRun) Fields() []ent.Field {
 		field.String("temporal_workflow_id").
 			SchemaType(map[string]string{
 				"postgres": "varchar(255)",
-			}),
+			}).
+			NotEmpty(),
 
 		field.String("temporal_run_id").
 			SchemaType(map[string]string{
@@ -119,7 +124,7 @@ func (WorkflowRun) Edges() []ent.Edge {
 // Indexes of the WorkflowRun.
 func (WorkflowRun) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("workflow_definition_id", "idempotency_key").
+		index.Fields("tenant_id", "environment_id", "workflow_definition_id", "idempotency_key").
 			Unique().
 			StorageKey(WorkflowRunWorkflowDefinitionIDIdempotencyKeyConstraint),
 		index.Fields("tenant_id", "environment_id", "workflow_definition_id", "created_at").

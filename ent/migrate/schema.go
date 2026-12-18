@@ -4235,7 +4235,7 @@ var (
 			{
 				Name:    "idx_workflow_runs_definition_idempotency_key_unique",
 				Unique:  true,
-				Columns: []*schema.Column{WorkflowRunsColumns[8], WorkflowRunsColumns[10]},
+				Columns: []*schema.Column{WorkflowRunsColumns[1], WorkflowRunsColumns[7], WorkflowRunsColumns[8], WorkflowRunsColumns[10]},
 			},
 			{
 				Name:    "idx_workflow_runs_tenant_env_definition_created",

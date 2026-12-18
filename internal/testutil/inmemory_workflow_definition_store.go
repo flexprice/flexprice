@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"sort"
 
 	"github.com/flexprice/flexprice/internal/clock"
 	ierr "github.com/flexprice/flexprice/internal/errors"
@@ -138,6 +139,28 @@ func workflowDefinitionSortFn(i, j *workflows.WorkflowDefinition) bool {
 		return i.ID < j.ID
 	}
 	return i.CreatedAt.After(j.CreatedAt)
+}
+
+func (s *InMemoryWorkflowDefinitionStore) ListByIDs(ctx context.Context, ids []string) ([]*workflows.WorkflowDefinition, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		wanted[id] = true
+	}
+
+	out := make([]*workflows.WorkflowDefinition, 0, len(ids))
+	for _, f := range s.items {
+		if wanted[f.ID] && workflowDefinitionScopeMatches(ctx, f) {
+			out = append(out, copyWorkflowDefinition(f))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }
 
 func (s *InMemoryWorkflowDefinitionStore) List(ctx context.Context, filter *types.WorkflowDefinitionFilter) ([]*workflows.WorkflowDefinition, error) {

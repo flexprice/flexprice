@@ -66,7 +66,13 @@ func (s *workflowRunService) CreateRun(ctx context.Context, req dto.CreateWorkfl
 		return nil, false, err
 	}
 
-	f, err := s.resolveWorkflowDefinition(ctx, req)
+	var f *workflows.WorkflowDefinition
+	var err error
+	if req.WorkflowDefinitionID != "" {
+		f, err = s.WorkflowDefinitionRepo.Get(ctx, req.WorkflowDefinitionID)
+	} else {
+		f, err = s.WorkflowDefinitionRepo.GetByLookupKey(ctx, req.WorkflowDefinitionLookupKey)
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -85,7 +91,10 @@ func (s *workflowRunService) CreateRun(ctx context.Context, req dto.CreateWorkfl
 	}
 
 	if f.Status != types.StatusPublished {
-		return nil, false, workflowDefinitionNotFound(req)
+		name := lo.CoalesceOrEmpty(req.WorkflowDefinitionLookupKey, req.WorkflowDefinitionID)
+		return nil, false, ierr.NewErrorf("workflow %s is archived", name).
+			WithHintf("Workflow definition %s was not found.", name).
+			Mark(ierr.ErrNotFound)
 	}
 
 	version, def, err := s.loadVersion(ctx, f.CurrentVersionID)
@@ -130,20 +139,6 @@ func (s *workflowRunService) insertRun(ctx context.Context, run *workflows.Run, 
 		return nil, err
 	}
 	return raced, nil
-}
-
-func (s *workflowRunService) resolveWorkflowDefinition(ctx context.Context, req dto.CreateWorkflowRunRequest) (*workflows.WorkflowDefinition, error) {
-	if req.WorkflowDefinitionID != "" {
-		return s.WorkflowDefinitionRepo.Get(ctx, req.WorkflowDefinitionID)
-	}
-	return s.WorkflowDefinitionRepo.GetByLookupKey(ctx, req.WorkflowDefinitionLookupKey)
-}
-
-func workflowDefinitionNotFound(req dto.CreateWorkflowRunRequest) error {
-	name := lo.CoalesceOrEmpty(req.WorkflowDefinitionLookupKey, req.WorkflowDefinitionID)
-	return ierr.NewErrorf("workflow %s is archived", name).
-		WithHintf("Workflow definition %s was not found.", name).
-		Mark(ierr.ErrNotFound)
 }
 
 func (s *workflowRunService) findByIdempotencyKey(ctx context.Context, workflowDefinitionID, key string) (*workflows.Run, error) {
