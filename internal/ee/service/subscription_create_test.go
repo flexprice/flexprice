@@ -1975,6 +1975,39 @@ func (s *SubscriptionServiceSuite) TestLatestMixedPlanBillsWithoutStoredLines() 
 	}
 	_, err = s.service.AddSubscriptionLineItem(ctx, sub.ID, dto.CreateSubscriptionLineItemRequest{PriceID: fixed.ID})
 	s.True(ierr.IsValidation(err), "expected pricing validation, got %v", err)
+
+	renewed := *sub
+	renewed.CurrentPeriodStart = sub.CurrentPeriodEnd
+	active, err := repo.ListBySubscription(ctx, &renewed)
+	s.Require().NoError(err)
+	s.Len(active, 2)
+	for _, line := range active {
+		s.NotEqual(setup.ID, line.PriceID)
+	}
+}
+
+func (s *SubscriptionServiceSuite) TestLatestCannotBecomeParentThroughTheChild() {
+	ctx := s.GetContext()
+	plan := s.seedUsageOnlyPlan(types.GenerateUUID())
+	req := s.checkoutCreateRequest(plan.ID)
+	req.Checkout = nil
+	req.PricingMode = types.SubscriptionPricingLatest
+	parent, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	s.Require().Equal(types.SubscriptionStatusActive, parent.SubscriptionStatus)
+
+	req.PricingMode = types.SubscriptionPricingManual
+	child, err := s.service.CreateSubscription(ctx, req)
+	s.Require().NoError(err)
+	req.Inheritance = &dto.SubscriptionInheritanceConfig{ParentSubscriptionID: parent.ID}
+	_, _, err = s.service.(*subscriptionService).prepareSubscriptionInheritanceForCreate(ctx, &req, child.Subscription)
+	s.ErrorContains(err, "subscription follows plan prices")
+
+	_, err = s.service.UpdateSubscription(ctx, child.ID, dto.UpdateSubscriptionRequest{ParentSubscriptionID: &parent.ID})
+	s.ErrorContains(err, "subscription follows plan prices")
+	persisted, err := s.GetStores().SubscriptionRepo.Get(ctx, child.ID)
+	s.Require().NoError(err)
+	s.Nil(persisted.ParentSubscriptionID)
 }
 
 func (s *SubscriptionServiceSuite) TestLatestRejectsCommitmentWritesButAllowsBillingReads() {

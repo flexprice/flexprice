@@ -168,6 +168,29 @@ func TestPlanPricingReadAndSyncIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, updated)
 
+	t.Run("signup fee leaves active charges but stays in history", func(t *testing.T) {
+		fee := types.GenerateUUIDWithPrefix("price")
+		exec(`INSERT INTO prices (id,tenant_id,environment_id,status,created_at,updated_at,amount,currency,type,billing_period,billing_period_count,billing_model,entity_type,entity_id,start_date,invoice_cadence)
+ VALUES ($1,$2,$3,'published',now(),now(),25,'usd','FIXED','ONETIME',1,'FLAT_FEE','PLAN',$4,$5,'ADVANCE')`, fee, tenant, env, planID, start)
+		_, opening, err := sr.GetWithLineItems(ctx, latest)
+		require.NoError(t, err)
+		var reference string
+		for _, line := range opening {
+			if line.PriceID == fee {
+				reference = line.ID
+			}
+		}
+		require.NotEmpty(t, reference)
+		exec("UPDATE subscriptions SET current_period_start=$1 WHERE id=$2 AND tenant_id=$3 AND environment_id=$4", end, latest, tenant, env)
+		_, renewed, err := sr.GetWithLineItems(ctx, latest)
+		require.NoError(t, err)
+		require.Len(t, renewed, 1)
+		require.Equal(t, newID, renewed[0].PriceID)
+		historical, err := lr.Get(ctx, reference)
+		require.NoError(t, err)
+		require.Equal(t, fee, historical.PriceID)
+	})
+
 	t.Run("price end becomes visible outside the transaction only after commit", func(t *testing.T) {
 		prices := NewPriceRepository(client, log, newFakeRedisCache())
 		current, err := prices.Get(ctx, newID)
