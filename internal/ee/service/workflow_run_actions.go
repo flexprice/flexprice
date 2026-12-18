@@ -57,13 +57,12 @@ func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, st
 
 const workflowDefinitionCustomerLockTimeout = 10 * time.Second
 
-// workflowDefinitionCustomerLockKey is the advisory lock key that serializes change_plan per customer.
-func workflowDefinitionCustomerLockKey(tenantID, environmentID, customerID string) string {
-	return fmt.Sprintf("workflows:customer:%s:%s:%s", tenantID, environmentID, customerID)
-}
-
 // ChangePlan creates, changes or keeps the customer's one billing subscription so it is on the plan.
 func (s *workflowRunService) ChangePlan(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
+	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+
 	p, err := s.PlanRepo.Get(ctx, in.PlanID)
 	if err != nil && !ierr.IsNotFound(err) {
 		return nil, err
@@ -77,7 +76,7 @@ func (s *workflowRunService) ChangePlan(ctx context.Context, runID, stepID strin
 		applyErr error
 	)
 	lock := postgres.LockRequest{
-		Key:     workflowDefinitionCustomerLockKey(types.GetTenantID(ctx), types.GetEnvironmentID(ctx), in.CustomerID),
+		Key:     fmt.Sprintf("workflows:customer:%s:%s:%s", types.GetTenantID(ctx), types.GetEnvironmentID(ctx), in.CustomerID),
 		Timeout: lo.ToPtr(workflowDefinitionCustomerLockTimeout),
 	}
 	err = s.DB.WithTx(ctx, func(txCtx context.Context) error {

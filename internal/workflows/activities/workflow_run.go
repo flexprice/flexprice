@@ -58,10 +58,6 @@ func (a *WorkflowRunActivities) ChangePlanActivity(ctx context.Context, in runne
 		return nil, err
 	}
 
-	if err := input.Validate(); err != nil {
-		return nil, &actions.StepError{Message: ierr.DisplayMessage(err)}
-	}
-
 	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
 	return a.runService.ChangePlan(ctx, in.WorkflowRunID, in.StepID, input)
 }
