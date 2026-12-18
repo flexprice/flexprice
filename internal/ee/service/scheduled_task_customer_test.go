@@ -262,9 +262,10 @@ func TestCreate_CustomerFilterEntityAllowlist(t *testing.T) {
 		types.ScheduledTaskEntityTypeCreditTopups,
 		types.ScheduledTaskEntityTypeCreditUsage,
 		types.ScheduledTaskEntityTypeUsageAnalytics,
+		types.ScheduledTaskEntityTypeEvents,
+		types.ScheduledTaskEntityTypeRawEvents,
 	}
 	denied := []types.ScheduledTaskEntityType{
-		types.ScheduledTaskEntityTypeEvents,
 		types.ScheduledTaskEntityTypeWalletDebits,
 		types.ScheduledTaskEntityTypeRevenueFacts,
 		types.ScheduledTaskEntityTypeAnalyticsView,
