@@ -7370,6 +7370,7 @@ func (s *MeterUsageServiceSuite) TestCommitments_WindowCommitmentBillsWhatTheInv
 		}
 
 		day := p.Timestamp.Format(time.DateOnly)
+		s.True(p.AllocatedCommitmentCost.IsZero(), "%s has no instalments", day)
 		s.True(p.ComputedCommitmentUtilizedAmount.Equal(dec(utilized)), "%s utilized %s", day, p.ComputedCommitmentUtilizedAmount)
 		s.True(p.ComputedCommitmentUtilizedQuantity.Equal(dec(utilized)), "%s utilized units %s", day, p.ComputedCommitmentUtilizedQuantity)
 		s.True(p.ComputedOverageAmount.Equal(dec(overage)), "%s overage %s", day, p.ComputedOverageAmount)
@@ -8367,13 +8368,15 @@ func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
 	ctx := s.GetContext()
 	s.setupBucketedMeterForSkipZeros(ctx, "prepaid")
 	committed := s.createPriceForMeter(ctx, "price_prepaid", "mtr_bkt_prepaid", dec("1"))
-	c := s.newCommitment("cmt_prepaid_window", types.CommitmentScopeMeter, "mtr_bkt_prepaid", "2")
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, "mtr_bkt_prepaid", "2")
 	c.Type = types.COMMITMENT_TYPE_QUANTITY
 	c.Measurement = types.CommitmentMeasurementWindow
 	c.CommittedPriceID = lo.ToPtr(committed.ID)
 	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
 	c.StartDate = s.periodStart.Add(time.Hour)
 	s.storeCommitment(c)
+	s.storeInstalment("binst_day", "", types.InstalmentKindInstalment, "100", s.periodEnd,
+		types.Period{Start: c.StartDate, End: s.periodStart.AddDate(0, 0, 1)})
 
 	for _, tc := range []struct {
 		window types.WindowSize
@@ -8396,6 +8399,8 @@ func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
 			s.False(item.CommitmentInfo.TrueUpEnabled)
 			s.True(resp.TotalCost.IsZero())
 			s.Require().Len(item.Points, tc.count)
+			s.True(item.CommitmentInfo.AllocatedCommitmentCost.Equal(dec("100")), "allocated %s", item.CommitmentInfo.AllocatedCommitmentCost)
+			allocated := decimal.Zero
 			s.True(item.CommitmentInfo.CommittedQuantity.Equal(dec("46")))
 			s.True(item.CommitmentInfo.UnusedQuantity.Equal(dec("46")))
 			for i, point := range item.Points {
@@ -8404,12 +8409,17 @@ func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
 					want = dec("2")
 					s.True(point.Timestamp.Equal(c.StartDate.Add(time.Duration(i) * time.Hour)))
 				}
+				allocated = allocated.Add(point.AllocatedCommitmentCost)
+				s.True(point.AllocatedCommitmentCost.IsPositive())
 				s.True(point.CommittedQuantity.Equal(want))
 				s.True(point.UnusedQuantity.Equal(want))
 				s.True(point.ComputedCommitmentUtilizedQuantity.IsZero())
 				s.True(point.Cost.IsZero())
 				s.True(point.ComputedTrueUpQuantity.IsZero())
 				s.True(point.ComputedTrueUpAmount.IsZero())
+			}
+			if tc.count > 0 {
+				s.True(allocated.Equal(dec("100")), "allocated points %s", allocated)
 			}
 		})
 	}
@@ -8493,12 +8503,13 @@ func (s *MeterUsageServiceSuite) TestCommitments_ReplacedPrice() {
 		li.StartDate, li.EndDate = version.start, version.end
 		s.Require().NoError(s.GetStores().SubscriptionLineItemRepo.Update(ctx, li))
 	}
-	c := s.newCommitment("cmt_replace", types.CommitmentScopeMeter, m.ID, "10")
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
 	c.Type = types.COMMITMENT_TYPE_QUANTITY
 	c.Measurement = types.CommitmentMeasurementWindow
 	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
 	c.CommittedPriceID = lo.ToPtr(s.createPriceForMeter(ctx, "price_reserved", m.ID, dec("1")).ID)
 	s.storeCommitment(c)
+	s.scheduleInstalment("price_change", types.InstalmentKindInstalment, "310", s.periodStart)
 	s.insertMeterUsage(ctx, m.ID, s.customer.ExternalID, januaryNoon(5), 3)
 	for _, window := range []types.WindowSize{types.WindowSizeDay, types.WindowSizeMonth, ""} {
 		resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
@@ -8509,6 +8520,7 @@ func (s *MeterUsageServiceSuite) TestCommitments_ReplacedPrice() {
 		s.Require().Len(resp.Items, 2)
 		want := map[string]string{"price_old": "140", "price_new": "170"}
 		for _, item := range resp.Items {
+			s.True(item.CommitmentInfo.AllocatedCommitmentCost.Equal(dec(want[item.PriceID])), "allocated %s", item.CommitmentInfo.AllocatedCommitmentCost)
 			s.True(item.CommitmentInfo.CommittedQuantity.Equal(dec(want[item.PriceID])), "%s %s capacity %s", window, item.PriceID, item.CommitmentInfo.CommittedQuantity)
 			if window == types.WindowSizeDay {
 				for _, point := range item.Points {
@@ -8517,4 +8529,105 @@ func (s *MeterUsageServiceSuite) TestCommitments_ReplacedPrice() {
 			}
 		}
 	}
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocatedCostUsesFullServicePeriod() {
+	ctx := s.GetContext()
+	m := s.dailyMeter("meter_allocated", types.AggregationSum)
+	p := s.createPriceForMeter(ctx, "price_allocated", m.ID, dec("2"))
+	s.createLineItemForMeter(ctx, "li_allocated", m.ID, p.ID)
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "10")
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	s.storeCommitment(c)
+	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "api", januaryNoon(5), 6, nil)
+	s.insertMeterUsageWithProps(ctx, m.ID, s.customer.ExternalID, "batch", januaryNoon(6), 2, nil)
+
+	s.scheduleInstalment("cancelled", types.InstalmentKindInstalment, "500", s.periodStart)
+	_, err := s.GetStores().BillingInstalmentRepo.Cancel(ctx, types.BillingTermOwnerCommitment, c.ID, []types.InstalmentStatus{types.InstalmentStatusScheduled})
+	s.Require().NoError(err)
+	s.scheduleInstalment("advance", types.InstalmentKindInstalment, "1920", s.periodStart)
+	_, err = s.GetStores().BillingInstalmentRepo.Claim(ctx, "inv_allocated", s.periodStart, []string{"advance"})
+	s.Require().NoError(err)
+	s.scheduleInstalment("fee", types.InstalmentKindCancellationFee, "90", s.periodStart)
+	s.storeInstalment("february", "", types.InstalmentKindInstalment, "300", s.periodStart,
+		types.Period{Start: s.periodEnd, End: s.periodEnd.AddDate(0, 1, 0)})
+
+	full := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  s.periodStart,
+		EndTime:    s.periodEnd,
+		WindowSize: types.WindowSizeDay,
+		Expand:     []string{string(types.ExpandInstalments)},
+	})
+	s.Require().Len(full.Items, 1)
+	s.True(full.Items[0].CommitmentInfo.AllocatedCommitmentCost.Equal(dec("1920")))
+	s.Require().NotNil(full.TotalCostWithInstalments)
+	s.True(full.TotalCostWithInstalments.Equal(dec("1922")), "instalment counted once: %s", full.TotalCostWithInstalments)
+
+	for _, groupBy := range [][]string{{"feature_id"}, {"source"}} {
+		resp := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+			StartTime:  s.periodStart.AddDate(0, 0, 4),
+			EndTime:    s.periodStart.AddDate(0, 0, 7),
+			WindowSize: types.WindowSizeDay,
+			GroupBy:    groupBy,
+		})
+		s.True(resp.TotalCost.Equal(dec("2")), "only overage is billed, got %s", resp.TotalCost)
+		byDay := map[int]decimal.Decimal{}
+		for _, item := range resp.Items {
+			sum := decimal.Zero
+			for _, point := range item.Points {
+				day := point.Timestamp.Day()
+				byDay[day] = byDay[day].Add(point.AllocatedCommitmentCost)
+				sum = sum.Add(point.AllocatedCommitmentCost)
+			}
+			s.True(sum.Equal(item.CommitmentInfo.AllocatedCommitmentCost))
+		}
+		s.Require().Len(byDay, 3)
+		for day := 5; day <= 7; day++ {
+			s.True(byDay[day].Round(8).Equal(dec("61.93548387")), "day %d allocated %s", day, byDay[day])
+		}
+	}
+}
+
+func (s *MeterUsageServiceSuite) TestCommitments_AllocatedCostPartialDay() {
+	ctx := s.GetContext()
+	m := &meter.Meter{
+		ID:          "meter_minute_reservation",
+		Name:        "GPU minutes",
+		EventName:   "api_call",
+		Aggregation: meter.Aggregation{Type: types.AggregationSum, BucketSize: types.WindowSizeMinute},
+		BaseModel:   types.GetDefaultBaseModel(ctx),
+	}
+	s.Require().NoError(s.GetStores().MeterRepo.CreateMeter(ctx, m))
+	p := s.createPriceForMeter(ctx, "price_minute_reservation", m.ID, dec("1"))
+	s.createLineItemForMeter(ctx, "li_minute_reservation", m.ID, p.ID)
+	c := s.newCommitment("cmt_prepaid", types.CommitmentScopeMeter, m.ID, "1")
+	c.Type = types.COMMITMENT_TYPE_QUANTITY
+	c.Measurement = types.CommitmentMeasurementWindow
+	c.CollectionMethod = lo.ToPtr(types.CommitmentCollectionBillingTerms)
+	c.CommittedPriceID = lo.ToPtr(s.createPriceForMeter(ctx, "price_minute_committed", m.ID, dec("1")).ID)
+	s.storeCommitment(c)
+	s.scheduleInstalment("month", types.InstalmentKindInstalment, "1920", s.periodStart)
+
+	cut := s.periodStart.AddDate(0, 0, 16).Add(18*time.Hour + 30*time.Minute)
+	first := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  s.periodStart,
+		EndTime:    cut,
+		WindowSize: types.WindowSizeDay,
+	})
+	s.Require().Len(first.Items, 1)
+	points := first.Items[0].Points
+	s.Require().Len(points, 17)
+	s.True(points[16].CommittedQuantity.Equal(dec("1110")))
+	s.True(points[16].AllocatedCommitmentCost.Round(8).Equal(dec("47.74193548")), "partial day %s", points[16].AllocatedCommitmentCost)
+	s.True(first.TotalCost.IsZero())
+
+	rest := s.customerAnalytics(events.MeterUsageDetailedAnalyticsParams{
+		StartTime:  cut,
+		EndTime:    s.periodEnd,
+		WindowSize: types.WindowSizeDay,
+	})
+	s.Require().Len(rest.Items, 1)
+	total := first.Items[0].CommitmentInfo.AllocatedCommitmentCost.Add(rest.Items[0].CommitmentInfo.AllocatedCommitmentCost)
+	s.True(total.Equal(dec("1920")), "adjacent queries allocate %s", total)
 }

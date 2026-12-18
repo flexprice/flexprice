@@ -132,6 +132,14 @@ capacity by usage in the display window and idle capacity by period weights. Wit
 weights apply to both. A range spanning different terms keeps money and units separate and excludes
 billing-period pools from these four fields.
 
+For windowed commitments collected through billing terms, `allocated_commitment_cost` on each point and
+the item's `commitment_info` spreads each scheduled or invoiced instalment over the active meter buckets
+in its full service period. The bill date can fall outside the query. Idle buckets retain their share.
+Cancelled instalments, settlement charges and cancellation fees are excluded. Cumulative decimal shares
+keep partial ranges additive. The allocation is for reporting only. For an amortized view, add it to the
+point's `cost`. The billed totals and true-up fields stay unchanged, and `total_cost_with_instalments`
+already includes invoiced instalments selected by bill date.
+
 A running SUM meter is read at its total at the
 period's end, as invoices bill it. A covered line's periods without a commitment bill at its own price.
 

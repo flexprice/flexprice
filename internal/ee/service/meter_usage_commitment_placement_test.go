@@ -187,7 +187,7 @@ func TestWindowPlacer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			loader, billing, midnight := placementFixture(t, tt.measurement, tt.committed, tt.overagePrice)
 			period := types.Period{Start: midnight, End: midnight.Add(time.Duration(tt.periodHours) * time.Hour)}
-			p := newWindowPlacer(context.Background(), loader, billing, tt.window, nil, period)
+			p := newWindowPlacer(context.Background(), loader, billing, tt.window, nil, period, nil)
 			for _, row := range billing.lines {
 				switch kind := types.CommitmentLineKind(row.Metadata[types.MetadataKeyCommitmentLineKind]); kind {
 				case types.CommitmentLineUtilized:
@@ -251,7 +251,7 @@ func TestWindowPlacer(t *testing.T) {
 func TestWindowPlacerLeavesALineWithAnUnplaceableCharge(t *testing.T) {
 	flat := &price.Price{BillingModel: types.BILLING_MODEL_FLAT_FEE, Amount: intDec(1)}
 	loader, billing, midnight := placementFixture(t, types.CommitmentMeasurementWindow, flat, nil)
-	p := newWindowPlacer(context.Background(), loader, billing, types.WindowSizeHour, nil, types.Period{Start: midnight, End: midnight.Add(6 * time.Hour)})
+	p := newWindowPlacer(context.Background(), loader, billing, types.WindowSizeHour, nil, types.Period{Start: midnight, End: midnight.Add(6 * time.Hour)}, nil)
 	p.utilized("cmt_w", "li_w", intDec(2), intDec(2))
 	p.overage("li_w", types.CommitmentLinePlain, intDec(5), intDec(1))
 	require.Nil(t, p.windows("li_w"))

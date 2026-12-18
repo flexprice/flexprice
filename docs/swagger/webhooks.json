@@ -5407,6 +5407,10 @@
       "types.CommitmentInfo": {
         "type": "object",
         "properties": {
+          "allocated_commitment_cost": {
+            "type": "string",
+            "description": "AllocatedCommitmentCost is the share of scheduled and invoiced instalments for this capacity. It is excluded from billed cost."
+          },
           "amount": {
             "type": "string",
             "description": "Amount is the commitment amount (v1), or computed_commitment_utilized_amount + computed_true_up_amount (v2)."

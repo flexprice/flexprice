@@ -38569,6 +38569,10 @@ const docTemplate = `{
         "UsageAnalyticPoint": {
             "type": "object",
             "properties": {
+                "allocated_commitment_cost": {
+                    "description": "AllocatedCommitmentCost is the share of scheduled and invoiced instalments for this capacity. It is excluded from billed cost.",
+                    "type": "string"
+                },
                 "buckets": {
                     "description": "Buckets lists every commitment bucket this (possibly rolled-up) window\noverlaps — only populated when BreakdownBucket=true and the line item has\nCommitmentTimeBuckets. A coarse window can overlap more than one bucket, and\nonly partially, so this is a list. Empty when the window touches no bucket.\nIt is an informational HINT only: the point's single cost/computed_* totals\nmix all overlapped buckets and out-of-bucket time and CANNOT be split per\nbucket — read bucket_summaries for exact per-bucket cost.",
                     "type": "array",
@@ -41162,6 +41166,10 @@ const docTemplate = `{
         "types.CommitmentInfo": {
             "type": "object",
             "properties": {
+                "allocated_commitment_cost": {
+                    "description": "AllocatedCommitmentCost is the share of scheduled and invoiced instalments for this capacity. It is excluded from billed cost.",
+                    "type": "string"
+                },
                 "amount": {
                     "description": "Amount is the commitment amount (v1), or computed_commitment_utilized_amount + computed_true_up_amount (v2).",
                     "type": "string"
@@ -41711,9 +41719,9 @@ const docTemplate = `{
         "types.Duration": {
             "type": "object",
             "enum": [
+                3600000000000,
                 604800000000000,
-                7200000000000,
-                3600000000000
+                7200000000000
             ],
             "properties": {
                 "unit": {
@@ -41724,9 +41732,9 @@ const docTemplate = `{
                 }
             },
             "x-enum-varnames": [
+                "EntitlementGrantMinDuration",
                 "CollectionsPaidWindow",
-                "ExportWorkflowTimeout",
-                "EntitlementGrantMinDuration"
+                "ExportWorkflowTimeout"
             ]
         },
         "types.DurationUnit": {
