@@ -69,7 +69,7 @@ func (r *planPriceSyncRepository) TerminateExpiredPlanPricesLineItems(
 					tenant_id = $1
 					AND environment_id = $2
 					AND status = '%s'
-					AND pricing_mode = 'manual'
+					AND pricing_mode = $6
 					AND plan_id = $3
 					AND subscription_status IN ('%s', '%s')
 			),
@@ -134,6 +134,7 @@ func (r *planPriceSyncRepository) TerminateExpiredPlanPricesLineItems(
 		planID,
 		limit,
 		userID,
+		types.SubscriptionPricingManual,
 	)
 	if qerr != nil {
 		r.log.Error(context.Background(), "failed to execute termination query for plan line items",
@@ -210,7 +211,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToTerminate(
 					tenant_id = $1
 					AND environment_id = $2
 					AND status = '%s'
-					AND pricing_mode = 'manual'
+					AND pricing_mode = $5
 					AND plan_id = $3
 					AND subscription_status IN ('%s', '%s')
 			),
@@ -266,6 +267,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToTerminate(
 			environmentID,
 			planID,
 			limit,
+			types.SubscriptionPricingManual,
 		)
 	if qerr != nil {
 		r.log.Error(context.Background(), "failed to query plan line items to terminate",
@@ -368,7 +370,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreate(
 					s.tenant_id = $1
 					AND s.environment_id = $2
 					AND s.status = '%s'
-					AND s.pricing_mode = 'manual'
+					AND s.pricing_mode = $6
 					AND s.plan_id = $3
 					AND s.subscription_status IN ('%s', '%s')
 					%s
@@ -467,6 +469,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreate(
 		planID,
 		limit,
 		cursorParam,
+		types.SubscriptionPricingManual,
 	}
 
 	rows, qerr := r.client.Reader(ctx).QueryContext(
@@ -573,7 +576,7 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 					s.tenant_id = $1
 					AND s.environment_id = $2
 					AND s.status = '%s'
-					AND s.pricing_mode = 'manual'
+					AND s.pricing_mode = $6
 					AND s.plan_id = $3
 					AND s.subscription_status IN ('%s', '%s')
 					%s
@@ -601,6 +604,7 @@ func (r *planPriceSyncRepository) GetLastSubscriptionIDInBatch(
 		planID,
 		limit,
 		cursorParam,
+		types.SubscriptionPricingManual,
 	}
 
 	rows, qerr := r.client.Reader(ctx).QueryContext(ctx, query, args...)

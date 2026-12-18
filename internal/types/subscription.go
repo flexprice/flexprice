@@ -741,7 +741,9 @@ func (m SubscriptionPricingMode) Validate() error {
 	case SubscriptionPricingManual, SubscriptionPricingLatest:
 		return nil
 	default:
-		return ierr.NewError("invalid pricing mode").WithHint("Choose manual or latest.").Mark(ierr.ErrValidation)
+		return ierr.NewError("invalid pricing mode").
+			WithHint("Choose manual or latest.").
+			Mark(ierr.ErrValidation)
 	}
 }
 
@@ -762,9 +764,23 @@ const (
 	ManualThresholds  ManualPricingFeature = "automatic invoice thresholds"
 )
 
+// Validate limits the pricing error hint to known operations.
+func (f ManualPricingFeature) Validate() error {
+	switch f {
+	case ManualLineChanges, ManualLineCoupons, ManualCommitments, ManualTrials, ManualPhases,
+		ManualAddons, ManualHierarchy, ManualPlanChanges, ManualPause, ManualProration, ManualThresholds:
+		return nil
+	default:
+		return ierr.NewError("unknown manual pricing feature").Mark(ierr.ErrValidation)
+	}
+}
+
 // RequireManual is the pricing policy shared by creation, preview, execution and replay.
 func (m SubscriptionPricingMode) RequireManual(feature ManualPricingFeature) error {
 	if err := m.Validate(); err != nil {
+		return err
+	}
+	if err := feature.Validate(); err != nil {
 		return err
 	}
 	if m.Default() == SubscriptionPricingManual {

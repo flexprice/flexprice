@@ -177,7 +177,7 @@ func (s *InMemorySubscriptionLineItemStore) Get(ctx context.Context, id string) 
 		if sub.PricingMode != types.SubscriptionPricingLatest {
 			return nil, ierr.NewError("subscription line item not found").Mark(ierr.ErrNotFound)
 		}
-		lines, err := s.ListBySubscription(ctx, sub)
+		lines, err := s.resolvePlanLines(ctx, sub)
 		if err != nil {
 			return nil, err
 		}
@@ -330,14 +330,26 @@ func (s *InMemorySubscriptionLineItemStore) CreateBulk(ctx context.Context, item
 	return nil
 }
 
+func (s *InMemorySubscriptionLineItemStore) resolvePlanLines(ctx context.Context, sub *subscription.Subscription) ([]*subscription.SubscriptionLineItem, error) {
+	filter := types.NewNoLimitPriceFilter().
+		WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).
+		WithEntityIDs([]string{sub.PlanID}).
+		WithAllowExpiredPrices(true)
+	prices, err := s.prices.List(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return sub.ResolvePlanLines(prices, "", nil)
+}
+
 // ListBySubscription retrieves all line items for a subscription
 func (s *InMemorySubscriptionLineItemStore) ListBySubscription(ctx context.Context, sub *subscription.Subscription) ([]*subscription.SubscriptionLineItem, error) {
 	if sub.PricingMode == types.SubscriptionPricingLatest {
-		prices, err := s.prices.List(ctx, types.NewNoLimitPriceFilter().WithEntityType(types.PRICE_ENTITY_TYPE_PLAN).WithEntityIDs([]string{sub.PlanID}).WithAllowExpiredPrices(true))
+		lines, err := s.resolvePlanLines(ctx, sub)
 		if err != nil {
 			return nil, err
 		}
-		return sub.ResolvePlanLines(prices, "", nil)
+		return sub.CurrentPlanLines(lines), nil
 	}
 
 	filter := &types.SubscriptionLineItemFilter{
@@ -566,7 +578,7 @@ func (s *InMemorySubscriptionLineItemStore) planLines(ctx context.Context, f *ty
 	}
 	var result []*subscription.SubscriptionLineItem
 	for _, owner := range owners {
-		items, err := s.ListBySubscription(ctx, owner)
+		items, err := s.resolvePlanLines(ctx, owner)
 		if err != nil {
 			return nil, err
 		}

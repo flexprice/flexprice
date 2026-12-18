@@ -125,7 +125,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 			  AND plan_id = $3
 			  AND subscription_status IN ('%s','%s', '%s', '%s')
 			  AND subscription_type IN (%s)
-			  AND pricing_mode = 'manual'
+			  AND pricing_mode = $6
 			  AND synced_price_sequence < $4
 			-- Order matches the (plan_id, synced_price_sequence, id) partial index key so
 			-- LIMIT $5 becomes an index range scan that stops after $5 rows instead of a
@@ -205,7 +205,7 @@ func (r *planPriceSyncRepository) ListPlanLineItemsToCreateV2(
 
 	rows, qerr := r.client.Reader(ctx).QueryContext(
 		ctx, query,
-		tenantID, environmentID, p.PlanID, p.TargetSeq, limit,
+		tenantID, environmentID, p.PlanID, p.TargetSeq, limit, types.SubscriptionPricingManual,
 	)
 	if qerr != nil {
 		SetSpanError(span, qerr)
@@ -284,7 +284,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 		FROM subscriptions s, prices p
 		WHERE s.tenant_id        = $1
 		  AND s.environment_id   = $2
-		  AND s.pricing_mode = 'manual'
+		  AND s.pricing_mode = $6
 		  AND s.id               = ANY($5)
 		  AND p.tenant_id        = $1
 		  AND p.environment_id   = $2
@@ -309,7 +309,7 @@ func (r *planPriceSyncRepository) TerminatePlanPricesLineItemsV2(
 
 	result, qerr := r.client.Writer(ctx).ExecContext(
 		ctx, query,
-		tenantID, environmentID, p.PlanID, userID, pq.Array(p.SubIDs),
+		tenantID, environmentID, p.PlanID, userID, pq.Array(p.SubIDs), types.SubscriptionPricingManual,
 	)
 	if qerr != nil {
 		SetSpanError(span, qerr)
@@ -442,7 +442,7 @@ func (r *planPriceSyncRepository) CountUnsyncedSubscriptions(
 		  AND plan_id = $3
 		  AND subscription_status IN ('%s','%s', '%s', '%s')
 		  AND subscription_type IN (%s)
-		  AND pricing_mode = 'manual'
+		  AND pricing_mode = $5
 		  AND synced_price_sequence < $4
 	`,
 		string(types.StatusPublished),
@@ -453,7 +453,7 @@ func (r *planPriceSyncRepository) CountUnsyncedSubscriptions(
 		strings.Join(lo.Map(types.SubscriptionTypesWithLineItems, func(t types.SubscriptionType, _ int) string { return fmt.Sprintf("'%s'", string(t)) }), ","),
 	)
 
-	rows, qerr := r.client.Reader(ctx).QueryContext(ctx, query, tenantID, environmentID, planID, targetSeq)
+	rows, qerr := r.client.Reader(ctx).QueryContext(ctx, query, tenantID, environmentID, planID, targetSeq, types.SubscriptionPricingManual)
 	if qerr != nil {
 		SetSpanError(span, qerr)
 		return 0, ierr.WithError(qerr).
@@ -548,14 +548,14 @@ func (r *planPriceSyncRepository) StampSubsAsSynced(
 		    updated_by = $4
 		WHERE tenant_id      = $1
 		  AND environment_id = $2
-		  AND pricing_mode = 'manual'
+		  AND pricing_mode = $6
 		  AND id = ANY($5)
 		  AND synced_price_sequence < $3
 	`
 
 	result, qerr := r.client.Writer(ctx).ExecContext(
 		ctx, query,
-		tenantID, environmentID, p.TargetSeq, userID, pq.Array(p.SubIDs),
+		tenantID, environmentID, p.TargetSeq, userID, pq.Array(p.SubIDs), types.SubscriptionPricingManual,
 	)
 	if qerr != nil {
 		SetSpanError(span, qerr)

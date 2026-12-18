@@ -2130,6 +2130,9 @@ func (s *subscriptionService) UpdateSubscription(ctx context.Context, subscripti
 			if err != nil {
 				return nil, err
 			}
+			if err := parentSub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
+				return nil, err
+			}
 			if parentSub.SubscriptionStatus != types.SubscriptionStatusActive {
 				return nil, ierr.NewError("parent subscription must be active").
 					WithHint("The parent subscription must be active").
@@ -8454,6 +8457,9 @@ func (s *subscriptionService) prepareSubscriptionInheritanceForCreate(ctx contex
 	if inh.ParentSubscriptionID != "" {
 		parentSub, err := s.SubRepo.Get(ctx, inh.ParentSubscriptionID)
 		if err != nil {
+			return nil, nil, err
+		}
+		if err := parentSub.PricingMode.RequireManual(types.ManualHierarchy); err != nil {
 			return nil, nil, err
 		}
 

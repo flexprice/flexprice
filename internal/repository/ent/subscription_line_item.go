@@ -612,7 +612,7 @@ func (r *subscriptionLineItemRepository) ListBySubscription(ctx context.Context,
 			return nil, err
 		}
 		SetSpanSuccess(span)
-		return owner.LineItems, nil
+		return sub.CurrentPlanLines(owner.LineItems), nil
 	}
 
 	r.log.Debug(ctx, "listing subscription line items by subscription",

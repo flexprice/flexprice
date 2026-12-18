@@ -203,6 +203,14 @@ func (s *Subscription) projectPlanPrice(p *price.Price, planName, meterName stri
 	return item, nil
 }
 
+// CurrentPlanLines removes charges whose service ended by the current period.
+// Scheduled rates remain visible. A setup fee can expire while its price is still on sale.
+func (s *Subscription) CurrentPlanLines(lines []*SubscriptionLineItem) []*SubscriptionLineItem {
+	return slices.DeleteFunc(lines, func(line *SubscriptionLineItem) bool {
+		return !line.EndDate.IsZero() && !line.EndDate.After(s.CurrentPeriodStart)
+	})
+}
+
 // MatchesPlanFilter applies charge-specific predicates after owner selection.
 func (li *SubscriptionLineItem) MatchesPlanFilter(f *types.SubscriptionLineItemFilter) bool {
 	return (f.IDAfter == "" || li.ID > f.IDAfter) &&
