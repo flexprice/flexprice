@@ -2433,8 +2433,12 @@ func (s *meterUsageService) toUsageAnalyticsResponseDTO(
 					ComputedTrueUpAmount:             point.ComputedTrueUpAmount,
 
 					ComputedCommitmentUtilizedQuantity: point.ComputedCommitmentUtilizedQuantity,
+					ComputedCommitmentUnusedQuantity:   point.ComputedCommitmentUnusedQuantity,
 					ComputedOverageQuantity:            point.ComputedOverageQuantity,
 					ComputedTrueUpQuantity:             point.ComputedTrueUpQuantity,
+				}
+				if info := item.CommitmentInfo; info != nil && info.IsWindowed && info.Type == types.COMMITMENT_TYPE_QUANTITY {
+					dtoPoint.ComputedCommitmentCapacityQuantity = point.ComputedCommitmentUtilizedQuantity.Add(point.ComputedCommitmentUnusedQuantity)
 				}
 				// Per-point bucket identity: every bucket the rolled-up window
 				// overlaps (informational hint only — see dto.UsageAnalyticPoint).
@@ -3046,6 +3050,7 @@ func allocateBilledPeriods(data *AnalyticsData, groups []*events.DetailedUsageAn
 			point.ComputedOverageAmount, point.ComputedTrueUpAmount = decimal.Zero, decimal.Zero
 			point.ComputedCommitmentUtilizedQuantity, point.ComputedOverageQuantity = decimal.Zero, decimal.Zero
 			point.ComputedTrueUpQuantity = decimal.Zero
+			point.ComputedCommitmentUnusedQuantity = decimal.Zero
 		}
 	}
 
@@ -3093,6 +3098,10 @@ func allocateBilledPeriods(data *AnalyticsData, groups []*events.DetailedUsageAn
 			info.ComputedTrueUpAmount = info.ComputedTrueUpAmount.Add(share.ComputedTrueUpAmount)
 			info.ComputedCommitmentUtilizedQuantity = info.ComputedCommitmentUtilizedQuantity.Add(share.ComputedCommitmentUtilizedQuantity)
 			info.ComputedOverageQuantity = info.ComputedOverageQuantity.Add(share.ComputedOverageQuantity)
+			info.ComputedCommitmentUnusedQuantity = info.ComputedCommitmentUnusedQuantity.Add(share.ComputedCommitmentUnusedQuantity)
+			if info.IsWindowed && info.Type == types.COMMITMENT_TYPE_QUANTITY {
+				info.ComputedCommitmentCapacityQuantity = info.ComputedCommitmentUtilizedQuantity.Add(info.ComputedCommitmentUnusedQuantity)
+			}
 			info.ComputedTrueUpQuantity = info.ComputedTrueUpQuantity.Add(share.ComputedTrueUpQuantity)
 			// Utilized plus true-up: what the commitment itself bills; overage is billed outside it.
 			info.Amount = info.ComputedCommitmentUtilizedAmount.Add(info.ComputedTrueUpAmount)
@@ -3224,6 +3233,7 @@ func splitBilled(
 	trueUp := roundShares(allocateCostByWeight(billed.ComputedTrueUpAmount, weights), currency)
 	utilizedQuantity := allocateUsageCost(billed.ComputedCommitmentUtilizedQuantity, weights, aggregation)
 	overageQuantity := allocateUsageCost(billed.ComputedOverageQuantity, weights, aggregation)
+	unusedQuantity := allocateCostByWeight(billed.ComputedCommitmentUnusedQuantity, weights)
 	trueUpQuantity := allocateCostByWeight(billed.ComputedTrueUpQuantity, weights)
 	shares := make([]types.CommitmentInfo, len(weights))
 	for i := range shares {
@@ -3234,6 +3244,7 @@ func splitBilled(
 			ComputedCommitmentUtilizedQuantity: utilizedQuantity[i],
 			ComputedOverageQuantity:            overageQuantity[i],
 			ComputedTrueUpQuantity:             trueUpQuantity[i],
+			ComputedCommitmentUnusedQuantity:   unusedQuantity[i],
 		}
 	}
 
@@ -3835,6 +3846,7 @@ func (s *meterUsageService) periodCommitments(
 			continue
 		}
 
+		breakdownByLine[lineID].ComputedCommitmentUnusedQuantity = placer.unusedByLine[lineID]
 		beyond := placer.beyond(lineID)
 		for _, c := range billedCharges {
 			*c.amount(breakdownByLine[lineID]) = c.amount(breakdownByLine[lineID]).Sub(*c.amount(&beyond))

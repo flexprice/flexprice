@@ -52,7 +52,7 @@ var billedCharges = [...]billedCharge{
 
 // carriesCharge reports whether info bills or counts anything.
 func carriesCharge(info *types.CommitmentInfo) bool {
-	return lo.SomeBy(billedCharges[:], func(c billedCharge) bool {
+	return !info.ComputedCommitmentUnusedQuantity.IsZero() || lo.SomeBy(billedCharges[:], func(c billedCharge) bool {
 		return !c.amount(info).IsZero() || !c.quantity(info).IsZero()
 	})
 }
@@ -77,6 +77,8 @@ type windowPlacer struct {
 	plain    map[string][]decimal.Decimal         // usage left where none does
 	placed   map[string][]types.CommitmentInfo    // by line item ID, per display window
 	unplaced map[string]bool                      // lines with a charge that no window drew
+
+	unusedByLine map[string]decimal.Decimal // unused units inside the requested range, including prepaid capacity
 
 	// What unused, covered and plain bill per display window: amounts follow these, quantities the units.
 	unusedValue  map[string][]decimal.Decimal
@@ -106,6 +108,7 @@ func newWindowPlacer(
 		placed:   map[string][]types.CommitmentInfo{},
 		unplaced: map[string]bool{},
 
+		unusedByLine: map[string]decimal.Decimal{},
 		unusedValue:  map[string][]decimal.Decimal{},
 		coveredValue: map[string][]decimal.Decimal{},
 		plainValue:   map[string][]decimal.Decimal{},
@@ -168,6 +171,10 @@ func newWindowPlacer(
 				}
 			}
 
+			if stack.Type == types.COMMITMENT_TYPE_QUANTITY {
+				p.placeUnused(sc, got.UsedByLine)
+			}
+
 			p.unusedValue[sc.ID] = p.trueUpValue(l, sc, keyOf[si], trueUps[sc.ID])
 		}
 
@@ -197,6 +204,37 @@ func newWindowPlacer(
 	}
 
 	return p
+}
+
+// Idle capacity exists even when instalments cover the commitment and billing emits no true-up.
+func (p *windowPlacer) placeUnused(sc *stackedCommitment, usedByLine []decimal.Decimal) {
+	unused := p.unused[sc.ID]
+	if last := len(unused) - 1; last >= 0 && p.starts[last].Equal(p.end) {
+		unused = unused[:last]
+	}
+
+	total := decimal.Sum(decimal.Zero, unused...)
+	if total.IsZero() {
+		return
+	}
+
+	// Split once per period so changing the display window cannot change a line's share.
+	for i, units := range allocateCostByWeight(total, usedByLine) {
+		if units.IsZero() {
+			continue
+		}
+
+		lineID := sc.Lines[i].Item.ID
+		p.unusedByLine[lineID] = p.unusedByLine[lineID].Add(units)
+		if p.grain == "" {
+			continue
+		}
+
+		placed := p.lineWindows(lineID)
+		for k, share := range allocateCostByWeight(units, unused) {
+			placed[k].ComputedCommitmentUnusedQuantity = placed[k].ComputedCommitmentUnusedQuantity.Add(share)
+		}
+	}
 }
 
 // trueUpValue weighs a commitment's true-up by its unused capacity, except that buckets past the range owe what their
@@ -267,12 +305,7 @@ func (p *windowPlacer) place(lineID string, weights []decimal.Decimal, charge in
 		return
 	}
 
-	placed := p.placed[lineID]
-	if placed == nil {
-		placed = make([]types.CommitmentInfo, len(p.starts))
-		p.placed[lineID] = placed
-	}
-
+	placed := p.lineWindows(lineID)
 	c := billedCharges[charge]
 	amounts := roundShares(allocateCostByWeight(amount, weights), p.currency)
 	quantities := allocateCostByWeight(quantity, weights)
@@ -280,6 +313,16 @@ func (p *windowPlacer) place(lineID string, weights []decimal.Decimal, charge in
 		*c.amount(&placed[i]) = c.amount(&placed[i]).Add(amounts[i])
 		*c.quantity(&placed[i]) = c.quantity(&placed[i]).Add(quantities[i])
 	}
+}
+
+func (p *windowPlacer) lineWindows(lineID string) []types.CommitmentInfo {
+	placed := p.placed[lineID]
+	if placed == nil {
+		placed = make([]types.CommitmentInfo, len(p.starts))
+		p.placed[lineID] = placed
+	}
+
+	return placed
 }
 
 // windows returns where a line's charges belong, or nil when the line is not placed: a period commitment bills it,
@@ -362,6 +405,9 @@ func placeGroupShares(
 		}
 	}
 
+	unused := lo.Map(placed, func(bw billedWindow, _ int) decimal.Decimal {
+		return bw.billed.ComputedCommitmentUnusedQuantity
+	})
 	for gi, group := range groups {
 		// A charge the group's windows carry none of follows the line's own windows.
 		parts := make([]types.CommitmentInfo, len(placed))
@@ -386,7 +432,9 @@ func placeGroupShares(
 			spread(c.quantity, c.trueUp, false)
 		}
 
+		unusedShares := allocateCostByWeight(shares[gi].ComputedCommitmentUnusedQuantity, unused)
 		for k, part := range parts {
+			part.ComputedCommitmentUnusedQuantity = unusedShares[k]
 			if !carriesCharge(&part) {
 				continue
 			}
@@ -420,6 +468,7 @@ func addToPoint(point *events.UsageAnalyticPoint, part *types.CommitmentInfo) {
 	point.ComputedTrueUpAmount = point.ComputedTrueUpAmount.Add(part.ComputedTrueUpAmount)
 	point.ComputedCommitmentUtilizedQuantity = point.ComputedCommitmentUtilizedQuantity.Add(part.ComputedCommitmentUtilizedQuantity)
 	point.ComputedOverageQuantity = point.ComputedOverageQuantity.Add(part.ComputedOverageQuantity)
+	point.ComputedCommitmentUnusedQuantity = point.ComputedCommitmentUnusedQuantity.Add(part.ComputedCommitmentUnusedQuantity)
 	point.ComputedTrueUpQuantity = point.ComputedTrueUpQuantity.Add(part.ComputedTrueUpQuantity)
 	point.Cost = point.Cost.Add(part.ComputedCommitmentUtilizedAmount).
 		Add(part.ComputedOverageAmount).

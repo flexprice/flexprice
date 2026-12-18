@@ -107,6 +107,7 @@ type UsageAnalyticPoint struct {
 
 	// Usage units behind the commitment breakdown, for v2 commitments
 	ComputedCommitmentUtilizedQuantity decimal.Decimal `swaggertype:"string"`
+	ComputedCommitmentUnusedQuantity   decimal.Decimal `swaggertype:"string"`
 	ComputedOverageQuantity            decimal.Decimal `swaggertype:"string"`
 	ComputedTrueUpQuantity             decimal.Decimal `swaggertype:"string"`
 

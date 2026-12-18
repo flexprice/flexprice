@@ -121,7 +121,12 @@ projected loader and reads usage only for the lines that run in the period and t
 line can draw on, directly or through a line it shares with another commitment (`LinesAffecting`). It sums
 `BillingLines` per line into utilized, overage and true-up, so billing-terms commitments cost $0 and take no true-up. The
 lines' quantities go to `computed_*_quantity` the same way: usage a billing-terms commitment covers counts as utilized at
-$0, and only a quantity commitment's true-up counts its unused units. A running SUM meter is read at its total at the
+$0. For windowed quantity commitments, each point and the item's `commitment_info` report
+`computed_commitment_capacity_quantity` as utilized units plus `computed_commitment_unused_quantity`.
+Unused units come from the allocation left in each meter bucket, including prepaid capacity. They create points
+even in idle windows and roll up to the requested window, bounded by the meter bucket size. Only unused units
+billed as a true-up count toward `computed_true_up_quantity`. Instalments remain separate from point costs.
+A running SUM meter is read at its total at the
 period's end, as invoices bill it. A covered line's periods without a commitment bill at its own price.
 
 Each period's charges stay on that period's groups, shared by the usage billing priced: a bucketed price's summed

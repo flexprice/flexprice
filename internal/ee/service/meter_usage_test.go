@@ -1558,6 +1558,7 @@ func (s *MeterUsageServiceSuite) TestGroupBy_StackedPrepaidReservationReportsQua
 			s.Require().Len(resp.Items, 2)
 			s.True(resp.TotalCost.Equal(dec("22320.5")), "total %s", resp.TotalCost)
 
+			capacity := decimal.Zero
 			utilized, overage, trueUp := decimal.Zero, decimal.Zero, decimal.Zero
 			for _, item := range resp.Items {
 				info := item.CommitmentInfo
@@ -1566,14 +1567,17 @@ func (s *MeterUsageServiceSuite) TestGroupBy_StackedPrepaidReservationReportsQua
 				s.True(info.ComputedCommitmentUtilizedQuantity.Equal(dec(want[item.Source].utilized)), "%s utilized %s", item.Source, info.ComputedCommitmentUtilizedQuantity)
 				s.True(info.ComputedOverageQuantity.Equal(dec(want[item.Source].overage)), "%s overage %s", item.Source, info.ComputedOverageQuantity)
 				s.True(info.ComputedTrueUpQuantity.Equal(dec(want[item.Source].trueUp)), "%s unused %s", item.Source, info.ComputedTrueUpQuantity)
+				capacity = capacity.Add(info.ComputedCommitmentCapacityQuantity)
 				utilized = utilized.Add(info.ComputedCommitmentUtilizedQuantity)
 				overage = overage.Add(info.ComputedOverageQuantity)
 				trueUp = trueUp.Add(info.ComputedTrueUpQuantity)
 
 				amounts := []decimal.Decimal{info.ComputedCommitmentUtilizedAmount, info.ComputedOverageAmount, info.ComputedTrueUpAmount}
+				pointsUnused := decimal.Zero
 				pointsCost, pointsUtilized, pointsOverage, pointsTrueUp := decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero
 				for _, point := range item.Points {
 					amounts = append(amounts, point.Cost, point.ComputedCommitmentUtilizedAmount, point.ComputedOverageAmount, point.ComputedTrueUpAmount)
+					pointsUnused = pointsUnused.Add(point.ComputedCommitmentUnusedQuantity)
 					pointsCost = pointsCost.Add(point.Cost)
 					pointsUtilized = pointsUtilized.Add(point.ComputedCommitmentUtilizedQuantity)
 					pointsOverage = pointsOverage.Add(point.ComputedOverageQuantity)
@@ -1585,6 +1589,7 @@ func (s *MeterUsageServiceSuite) TestGroupBy_StackedPrepaidReservationReportsQua
 
 				if window != "" {
 					s.Require().NotEmpty(item.Points, item.Source)
+					s.True(pointsUnused.Equal(info.ComputedCommitmentUnusedQuantity), "%s unused %s", item.Source, pointsUnused)
 					s.True(pointsCost.Equal(item.TotalCost), "%s points cost %s", item.Source, pointsCost)
 					s.True(pointsUtilized.Equal(info.ComputedCommitmentUtilizedQuantity), "%s points utilized %s", item.Source, pointsUtilized)
 					s.True(pointsOverage.Equal(info.ComputedOverageQuantity), "%s points overage %s", item.Source, pointsOverage)
@@ -1592,6 +1597,7 @@ func (s *MeterUsageServiceSuite) TestGroupBy_StackedPrepaidReservationReportsQua
 				}
 			}
 
+			s.True(capacity.Equal(dec("957900")), "31 days of 10 GPUs all day and 25 for 11 hours, got %s GPU-minutes", capacity)
 			s.True(utilized.Equal(dec("75")), "utilized %s", utilized)
 			s.True(utilized.Equal(invoiced[types.CommitmentLineUtilized]), "invoice utilized %s", invoiced[types.CommitmentLineUtilized])
 			s.True(overage.Equal(dec("5")), "overage %s", overage)
@@ -7441,6 +7447,8 @@ func (s *MeterUsageServiceSuite) TestCommitments_WindowChargesStayInTheirWindows
 		}
 
 		hour := p.Timestamp.Format(time.TimeOnly)
+		s.True(p.ComputedCommitmentCapacityQuantity.Equal(dec("3")), "%s capacity %s", hour, p.ComputedCommitmentCapacityQuantity)
+		s.True(p.ComputedCommitmentUnusedQuantity.Equal(dec("3").Sub(dec(utilizedQty))), "%s unused %s", hour, p.ComputedCommitmentUnusedQuantity)
 		s.True(p.ComputedCommitmentUtilizedAmount.Equal(dec(utilized)), "%s utilized %s", hour, p.ComputedCommitmentUtilizedAmount)
 		s.True(p.ComputedCommitmentUtilizedQuantity.Equal(dec(utilizedQty)), "%s utilized units %s", hour, p.ComputedCommitmentUtilizedQuantity)
 		s.True(p.ComputedOverageAmount.Equal(dec(overage)), "%s overage %s", hour, p.ComputedOverageAmount)
@@ -7457,6 +7465,8 @@ func (s *MeterUsageServiceSuite) TestCommitments_WindowChargesStayInTheirWindows
 	s.Require().Len(daily.Items, 1)
 	s.Require().Len(daily.Items[0].Points, 1)
 	p := daily.Items[0].Points[0]
+	s.True(p.ComputedCommitmentCapacityQuantity.Equal(dec("72")))
+	s.True(p.ComputedCommitmentUnusedQuantity.Equal(dec("62")))
 	s.True(p.ComputedCommitmentUtilizedAmount.Equal(dec("8")), "utilized %s", p.ComputedCommitmentUtilizedAmount)
 	s.True(p.ComputedOverageAmount.Equal(dec("4")), "overage %s", p.ComputedOverageAmount)
 	s.True(p.ComputedTrueUpAmount.Equal(dec("40")), "true-up %s", p.ComputedTrueUpAmount)
@@ -8383,7 +8393,17 @@ func (s *MeterUsageServiceSuite) TestCommitments_PrepaidWindows() {
 			s.False(item.CommitmentInfo.TrueUpEnabled)
 			s.True(resp.TotalCost.IsZero())
 			s.Require().Len(item.Points, tc.count)
-			for _, point := range item.Points {
+			s.True(item.CommitmentInfo.ComputedCommitmentCapacityQuantity.Equal(dec("46")))
+			s.True(item.CommitmentInfo.ComputedCommitmentUnusedQuantity.Equal(dec("46")))
+			for i, point := range item.Points {
+				want := dec("46")
+				if tc.window == types.WindowSizeHour {
+					want = dec("2")
+					s.True(point.Timestamp.Equal(c.StartDate.Add(time.Duration(i) * time.Hour)))
+				}
+				s.True(point.ComputedCommitmentCapacityQuantity.Equal(want))
+				s.True(point.ComputedCommitmentUnusedQuantity.Equal(want))
+				s.True(point.ComputedCommitmentUtilizedQuantity.IsZero())
 				s.True(point.Cost.IsZero())
 				s.True(point.ComputedTrueUpQuantity.IsZero())
 				s.True(point.ComputedTrueUpAmount.IsZero())

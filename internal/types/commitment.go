@@ -195,6 +195,9 @@ type CommitmentInfo struct {
 	// Usage units behind the computed amounts: usage a billing-terms commitment covers counts as utilized at no
 	// charge, and a quantity commitment's true-up counts its unused units.
 	ComputedCommitmentUtilizedQuantity decimal.Decimal `json:"computed_commitment_utilized_quantity,omitzero" swaggertype:"string"`
+	ComputedCommitmentUnusedQuantity   decimal.Decimal `json:"computed_commitment_unused_quantity,omitzero" swaggertype:"string"`
+	// Capacity is utilized plus unused units for windowed quantity commitments, including prepaid units.
+	ComputedCommitmentCapacityQuantity decimal.Decimal `json:"computed_commitment_capacity_quantity,omitzero" swaggertype:"string"`
 	ComputedOverageQuantity            decimal.Decimal `json:"computed_overage_quantity,omitzero" swaggertype:"string"`
 	ComputedTrueUpQuantity             decimal.Decimal `json:"computed_true_up_quantity,omitzero" swaggertype:"string"`
 }
