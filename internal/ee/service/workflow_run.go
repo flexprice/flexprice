@@ -38,8 +38,7 @@ type WorkflowRunService interface {
 	// MarkStarted moves a queued run to running; final reports a run that already finished.
 	MarkStarted(ctx context.Context, runID, temporalRunID string) (final bool, err error)
 	FinishRun(ctx context.Context, runID string, output types.WorkflowRunOutput, runErr *types.WorkflowRunError) error
-	FindOrCreateCustomer(ctx context.Context, runID, stepID string, in actions.FindOrCreateCustomerInput) (*actions.FindOrCreateCustomerOutput, error)
-	ChangePlan(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error)
+	CheckRunNotFinal(ctx context.Context, runID, stepID string) error
 	// GetRunForDelivery reads a run and its workflow without the workflows gate, so webhooks still go out after a switch-off.
 	GetRunForDelivery(ctx context.Context, id string) (*workflows.Run, *workflows.WorkflowDefinition, error)
 }
@@ -428,8 +427,8 @@ func (s *workflowRunService) MarkStarted(ctx context.Context, runID, temporalRun
 	return run.RunStatus.IsFinal(), nil
 }
 
-// failIfRunClosed fails a step before it writes when its run is already final.
-func (s *workflowRunService) failIfRunClosed(ctx context.Context, runID, stepID string) error {
+// CheckRunNotFinal reports a final run before an action writes.
+func (s *workflowRunService) CheckRunNotFinal(ctx context.Context, runID, stepID string) error {
 	run, err := s.WorkflowRunRepo.Get(ctx, runID)
 	if err != nil {
 		return err

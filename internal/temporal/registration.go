@@ -336,7 +336,18 @@ func RegisterWorkflowsAndActivities(
 	envActivities := environmentActivities.NewEnvironmentActivities(params)
 
 	beActivities := billingEntityActivities.NewBillingEntityActivities(params)
-	workflowDefinitionActs := workflowRunActivities.NewWorkflowRunActivities(service.NewWorkflowRunService(params))
+	workflowRunService := service.NewWorkflowRunService(params)
+	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
+	customerActions := service.NewCustomerWorkflowActions(service.NewCustomerService(params), workflowRunService)
+	customerWorkflowActs := workflowRunActivities.NewCustomerWorkflowActivities(customerActions)
+	subscriptionActions := service.NewSubscriptionWorkflowActions(params, subscriptionService, workflowRunService)
+	subscriptionWorkflowActs := workflowRunActivities.NewSubscriptionWorkflowActivities(subscriptionActions)
+	workflowRunActivityFuncs := []interface{}{
+		lifecycle.MarkWorkflowRunStartedActivity,
+		lifecycle.FinishWorkflowRunActivity,
+		customerWorkflowActs.FindOrCreateCustomerActivity,
+		subscriptionWorkflowActs.ChangePlanActivity,
+	}
 
 	// Reprocess raw events activities
 	rawEventsReprocessingService := service.NewRawEventsReprocessingService(params)
@@ -438,7 +449,7 @@ func RegisterWorkflowsAndActivities(
 			replayDLQActivities,
 			envActivities,
 			beActivities,
-			workflowDefinitionActs,
+			workflowRunActivityFuncs,
 			cronBundle,
 			alertActs,
 			marketplaceFlushActivities,
@@ -496,7 +507,7 @@ func buildWorkerConfig(
 	replayDLQActivities *dlqActivities.ReplayDLQActivities,
 	envActivities *environmentActivities.EnvironmentActivities,
 	beActivities *billingEntityActivities.BillingEntityActivities,
-	workflowDefinitionActs *workflowRunActivities.WorkflowRunActivities,
+	workflowRunActivityFuncs []interface{},
 	cron *cronActivityBundle,
 	alertActs *alertActivities.AlertActivities,
 	marketplaceFlushActivities *marketplaceActivities.FlushActivities,
@@ -705,12 +716,7 @@ func buildWorkerConfig(
 		workflowsList = append(workflowsList,
 			runner.WorkflowRunWorkflow,
 		)
-		activitiesList = append(activitiesList,
-			workflowDefinitionActs.MarkWorkflowRunStartedActivity,
-			workflowDefinitionActs.FinishWorkflowRunActivity,
-			workflowDefinitionActs.FindOrCreateCustomerActivity,
-			workflowDefinitionActs.ChangePlanActivity,
-		)
+		activitiesList = append(activitiesList, workflowRunActivityFuncs...)
 
 	case types.TemporalTaskQueueCron:
 		workflowsList = append(workflowsList,

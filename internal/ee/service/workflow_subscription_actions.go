@@ -15,50 +15,25 @@ import (
 	"github.com/samber/lo"
 )
 
-// FindOrCreateCustomer finds the customer by external id or creates it.
-func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, stepID string, in actions.FindOrCreateCustomerInput) (*actions.FindOrCreateCustomerOutput, error) {
-	if err := in.Validate(); err != nil {
-		return nil, err
-	}
+type subscriptionWorkflowActions struct {
+	ServiceParams
+	subscriptions SubscriptionService
+	runs          workflowRunStepGuard
+}
 
-	customers := NewCustomerService(s.ServiceParams)
-	existing, err := customers.GetCustomerByLookupKey(ctx, in.ExternalID)
-	if err == nil {
-		return &actions.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
+// NewSubscriptionWorkflowActions prepares subscription actions for the workflow worker.
+func NewSubscriptionWorkflowActions(params ServiceParams, subscriptions SubscriptionService, runs workflowRunStepGuard) *subscriptionWorkflowActions {
+	return &subscriptionWorkflowActions{
+		ServiceParams: params,
+		subscriptions: subscriptions,
+		runs:          runs,
 	}
-	if !ierr.IsNotFound(err) {
-		return nil, err
-	}
-
-	if err := s.failIfRunClosed(ctx, runID, stepID); err != nil {
-		return nil, err
-	}
-
-	created, err := customers.CreateCustomer(ctx, dto.CreateCustomerRequest{
-		ExternalID:             in.ExternalID,
-		Name:                   lo.CoalesceOrEmpty(in.Name, in.ExternalID),
-		Email:                  in.Email,
-		SkipOnboardingWorkflow: true,
-	})
-	if err == nil {
-		return &actions.FindOrCreateCustomerOutput{CustomerID: created.ID}, nil
-	}
-	if !ierr.IsAlreadyExists(err) {
-		return nil, err
-	}
-
-	// Another request created the customer first.
-	existing, err = customers.GetCustomerByLookupKey(ctx, in.ExternalID)
-	if err != nil {
-		return nil, err
-	}
-	return &actions.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
 }
 
 const workflowDefinitionCustomerLockTimeout = 10 * time.Second
 
 // ChangePlan creates, changes or keeps the customer's one billing subscription so it is on the plan.
-func (s *workflowRunService) ChangePlan(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
+func (s *subscriptionWorkflowActions) ChangePlan(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
@@ -95,7 +70,7 @@ func (s *workflowRunService) ChangePlan(ctx context.Context, runID, stepID strin
 	return out, applyErr
 }
 
-func (s *workflowRunService) decideAndApplySubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
+func (s *subscriptionWorkflowActions) decideAndApplySubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
 	facts, err := s.subscriptionFacts(ctx, in)
 	if err != nil {
 		return nil, err
@@ -119,7 +94,7 @@ func (s *workflowRunService) decideAndApplySubscription(ctx context.Context, run
 }
 
 // decideAfterRefusal decides once more after plan change v2 refused, for a state the facts didn't show.
-func (s *workflowRunService) decideAfterRefusal(ctx context.Context, in actions.ChangePlanInput, refusal error) (*actions.ChangePlanOutput, error) {
+func (s *subscriptionWorkflowActions) decideAfterRefusal(ctx context.Context, in actions.ChangePlanInput, refusal error) (*actions.ChangePlanOutput, error) {
 	facts, err := s.subscriptionFacts(ctx, in)
 	if err != nil {
 		return nil, err
@@ -136,7 +111,7 @@ func (s *workflowRunService) decideAfterRefusal(ctx context.Context, in actions.
 	}
 }
 
-func (s *workflowRunService) subscriptionFacts(ctx context.Context, in actions.ChangePlanInput) (actions.SubscriptionFacts, error) {
+func (s *subscriptionWorkflowActions) subscriptionFacts(ctx context.Context, in actions.ChangePlanInput) (actions.SubscriptionFacts, error) {
 	facts := actions.SubscriptionFacts{
 		CustomerID: in.CustomerID,
 		PlanID:     in.PlanID,
@@ -168,7 +143,7 @@ func (s *workflowRunService) subscriptionFacts(ctx context.Context, in actions.C
 	return facts, nil
 }
 
-func (s *workflowRunService) subscriptionFact(ctx context.Context, sub *subscription.Subscription) (actions.SubscriptionFact, error) {
+func (s *subscriptionWorkflowActions) subscriptionFact(ctx context.Context, sub *subscription.Subscription) (actions.SubscriptionFact, error) {
 	fact := actions.SubscriptionFact{
 		ID:                  sub.ID,
 		PlanID:              sub.PlanID,
@@ -205,14 +180,14 @@ func (s *workflowRunService) subscriptionFact(ctx context.Context, sub *subscrip
 	return fact, nil
 }
 
-func (s *workflowRunService) createWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
+func (s *subscriptionWorkflowActions) createWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput) (*actions.ChangePlanOutput, error) {
 	create := lo.FromPtr(in.Create)
 
-	if err := s.failIfRunClosed(ctx, runID, stepID); err != nil {
+	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
 
-	created, err := NewSubscriptionService(s.ServiceParams).CreateSubscription(ctx, dto.CreateSubscriptionRequest{
+	created, err := s.subscriptions.CreateSubscription(ctx, dto.CreateSubscriptionRequest{
 		CustomerID:    in.CustomerID,
 		PlanID:        in.PlanID,
 		Currency:      create.Currency,
@@ -230,8 +205,8 @@ func (s *workflowRunService) createWorkflowDefinitionSubscription(ctx context.Co
 	return &actions.ChangePlanOutput{SubscriptionID: created.ID}, nil
 }
 
-func (s *workflowRunService) changeWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput, outcome actions.SubscriptionOutcome) (*actions.ChangePlanOutput, error) {
-	if err := s.failIfRunClosed(ctx, runID, stepID); err != nil {
+func (s *subscriptionWorkflowActions) changeWorkflowDefinitionSubscription(ctx context.Context, runID, stepID string, in actions.ChangePlanInput, outcome actions.SubscriptionOutcome) (*actions.ChangePlanOutput, error) {
+	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
 
@@ -247,7 +222,7 @@ func (s *workflowRunService) changeWorkflowDefinitionSubscription(ctx context.Co
 		req.OnConflictPolicies = &dto.SubscriptionChangeConflictPolicies{OnPendingSchedule: types.OnPendingSchedulePolicySupersede}
 	}
 
-	if _, err := NewSubscriptionService(s.ServiceParams).ExecutePlanChange(ctx, outcome.SubscriptionID, req, clock.Now()); err != nil {
+	if _, err := s.subscriptions.ExecutePlanChange(ctx, outcome.SubscriptionID, req, clock.Now()); err != nil {
 		return nil, err
 	}
 
