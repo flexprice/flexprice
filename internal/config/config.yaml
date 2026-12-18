@@ -753,6 +753,12 @@ email_events:
   consumer_group: "email-events-consumer"
   rate_limit: 10
 
+# Updates arr_facts from contract-change events on webhook.topic.
+arr_events:
+  enabled: true
+  consumer_group: "arr-events-consumer"
+  rate_limit: 50
+
 onboarding_events:
   enabled: true
   topic: "onboarding_events"
@@ -785,6 +791,9 @@ feature_configs:
     enabled: false
   arr:
     enabled: false
+
+arr:
+  calc_version: 1
 
 onboarding:
   default_tenant_name: "Flexprice"

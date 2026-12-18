@@ -124,6 +124,8 @@ const (
 	TemporalMarketplaceUsageReportWorkflow                 TemporalWorkflowType = "MarketplaceUsageReportWorkflow"
 	TemporalRevenueRecognitionBackfillWorkflow             TemporalWorkflowType = "RevenueRecognitionBackfillWorkflow"
 	TemporalRevenueRecognitionWorkflow                     TemporalWorkflowType = "RevenueRecognitionWorkflow"
+	TemporalARRComputeWorkflow                             TemporalWorkflowType = "ARRCompute"
+	TemporalARRReplayCronWorkflow                          TemporalWorkflowType = "ARRReplayCron"
 )
 
 // temporalCronWorkflowTypes is the single list of schedule/worker cron workflows (keeps
@@ -144,6 +146,7 @@ var temporalCronWorkflowTypes = []TemporalWorkflowType{
 	TemporalMarketplaceUsageReportWorkflow,
 	TemporalRevenueRecognitionBackfillWorkflow,
 	TemporalRevenueRecognitionWorkflow,
+	TemporalARRReplayCronWorkflow,
 }
 
 var workflowTypesExcludedFromTrackingCore = []TemporalWorkflowType{
@@ -231,6 +234,7 @@ func (w TemporalWorkflowType) Validate() error {
 		TemporalSubscriptionCreationWorkflow,
 		TemporalTaskProcessingWorkflow,
 		TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow,
+		TemporalARRComputeWorkflow,
 	}...)
 	if lo.Contains(allowedWorkflows, w) {
 		return nil
@@ -260,6 +264,8 @@ func (w TemporalWorkflowType) TaskQueue() TemporalTaskQueue {
 	case TemporalRecalculateInvoiceWorkflow:
 		return TemporalTaskQueueSubscription
 	case TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow:
+		return TemporalTaskQueueSubscription
+	case TemporalARRComputeWorkflow:
 		return TemporalTaskQueueSubscription
 	case TemporalProcessInvoiceWorkflow, TemporalFinalizeDraftInvoiceWorkflow, TemporalScheduleDraftFinalizationWorkflow, TemporalComputeInvoiceWorkflow, TemporalDraftAndComputeSubscriptionInvoiceWorkflow:
 		return TemporalTaskQueueInvoice
@@ -337,6 +343,7 @@ func GetWorkflowsForTaskQueue(taskQueue TemporalTaskQueue) []TemporalWorkflowTyp
 			TemporalProcessSubscriptionBillingWorkflow,
 			TemporalRecalculateInvoiceWorkflow,
 			TemporalMarketplaceSubscriptionFinalUsageFlushWorkflow,
+			TemporalARRComputeWorkflow,
 		}
 	case TemporalTaskQueueInvoice:
 		return []TemporalWorkflowType{

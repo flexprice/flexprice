@@ -158,13 +158,13 @@ const (
 
 // payment event names
 const (
-	WebhookEventPaymentCreated       WebhookEventName = "payment.created"
-	WebhookEventPaymentUpdated       WebhookEventName = "payment.updated"
-	WebhookEventPaymentFailed        WebhookEventName = "payment.failed"
+	WebhookEventPaymentCreated          WebhookEventName = "payment.created"
+	WebhookEventPaymentUpdated          WebhookEventName = "payment.updated"
+	WebhookEventPaymentFailed           WebhookEventName = "payment.failed"
 	WebhookEventPaymentAttemptFailed    WebhookEventName = "payment.attempt.failed"
 	WebhookEventPaymentAttemptSucceeded WebhookEventName = "payment.attempt.succeeded"
-	WebhookEventPaymentSuccess       WebhookEventName = "payment.success"
-	WebhookEventPaymentPending       WebhookEventName = "payment.pending"
+	WebhookEventPaymentSuccess          WebhookEventName = "payment.success"
+	WebhookEventPaymentPending          WebhookEventName = "payment.pending"
 )
 
 // refund event names
@@ -255,6 +255,37 @@ const (
 	// WebhookEventEventRejected fires when an ingested event produces no meter usage.
 	WebhookEventEventRejected WebhookEventName = "event.rejected"
 )
+
+// internal-only event names (consumed by internal workers, skipped by customer webhook delivery)
+const (
+	WebhookEventPriceSyncCompleted   WebhookEventName = "price_sync.completed"
+	WebhookEventPriceProductAssigned WebhookEventName = "price.product_assigned"
+)
+
+// InternalWebhookEvents lists events consumed only by internal workers and skipped by customer webhook delivery.
+var InternalWebhookEvents = []WebhookEventName{
+	WebhookEventPriceSyncCompleted,
+	WebhookEventPriceProductAssigned,
+}
+
+// ARRTriggerWebhookEvents lists the events that trigger ARR recomputation in both the live consumer and replay.
+var ARRTriggerWebhookEvents = []WebhookEventName{
+	WebhookEventSubscriptionCreated,
+	WebhookEventSubscriptionActivated,
+	WebhookEventSubscriptionUpdated,
+	WebhookEventSubscriptionPaused,
+	WebhookEventSubscriptionCancelled,
+	WebhookEventSubscriptionResumed,
+	WebhookEventSubscriptionPlanChanged,
+	WebhookEventSubscriptionPhaseCreated,
+	WebhookEventSubscriptionPhaseUpdated,
+	WebhookEventSubscriptionPhaseDeleted,
+	WebhookEventCommitmentCreated,
+	WebhookEventCommitmentUpdated,
+	WebhookEventCommitmentTerminated,
+	WebhookEventPriceSyncCompleted,
+	WebhookEventPriceProductAssigned,
+}
 
 // RejectedEventReason explains why an event matched no meter.
 type RejectedEventReason = string

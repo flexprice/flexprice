@@ -78,11 +78,13 @@ type Configuration struct {
 	Assets                 AssetsConfig                 `mapstructure:"assets" validate:"omitempty"`
 	BillingEntities        BillingEntitiesConfig        `mapstructure:"billing_entities" validate:"omitempty"`
 	FeatureConfigs         FeatureConfigs               `mapstructure:"feature_configs" validate:"omitempty"`
+	ARR                    ARRConfig                    `mapstructure:"arr" validate:"omitempty"`
 	Redis                  RedisConfig                  `mapstructure:"redis" validate:"required"`
 	RawEventsReprocessing  RawEventsReprocessingConfig  `mapstructure:"raw_events_reprocessing" validate:"required"`
 	RawEventConsumption    RawEventConsumptionConfig    `mapstructure:"raw_event_consumption" validate:"required"`
 	IntegrationEvents      IntegrationEventsConfig      `mapstructure:"integration_events" validate:"omitempty"`
 	EmailEvents            EmailEventsConfig            `mapstructure:"email_events" validate:"omitempty"`
+	ARREvents              ARREventsConfig              `mapstructure:"arr_events" validate:"omitempty"`
 	OnboardingEvents       OnboardingEventsConfig       `mapstructure:"onboarding_events" validate:"omitempty"`
 	WebhookRetryJob        WebhookRetryJobConfig        `mapstructure:"webhook_retry_job" validate:"omitempty"`
 	Gemini                 GeminiConfig                 `mapstructure:"gemini" validate:"omitempty"`
@@ -1458,6 +1460,13 @@ type EmailEventsConfig struct {
 	RateLimit     int64  `mapstructure:"rate_limit" default:"10"`
 }
 
+// ARREventsConfig is the consumer group that updates arr_facts from webhook.topic events.
+type ARREventsConfig struct {
+	Enabled       bool   `mapstructure:"enabled" default:"true"`
+	ConsumerGroup string `mapstructure:"consumer_group" default:"arr-events-consumer"`
+	RateLimit     int64  `mapstructure:"rate_limit" default:"50"`
+}
+
 type ResendEmailConfig struct {
 	APIKey        string `mapstructure:"api_key" validate:"omitempty"`
 	WebhookSecret string `mapstructure:"webhook_secret" validate:"omitempty"`
@@ -1478,6 +1487,11 @@ type BillingEntitiesConfig struct {
 }
 
 type FeatureConfigs map[types.FeatureFlag]types.FeatureConfig
+
+// ARRConfig holds global ARR waterfall settings; calc_version can be overridden per tenant x env via arr_config.
+type ARRConfig struct {
+	CalcVersion int `mapstructure:"calc_version" default:"1"`
+}
 
 func (c FeatureConfigs) IsEnabled(flag types.FeatureFlag) bool {
 	return c[flag].Enabled

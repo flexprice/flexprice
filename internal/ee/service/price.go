@@ -23,6 +23,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	temporalService "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
 type PriceService interface {
@@ -933,6 +934,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		return nil, err
 	}
 
+	productAssigned := req.ProductID != "" && existingPrice.ProductID == ""
 	if req.ProductID != "" && req.ProductID != existingPrice.ProductID {
 		if existingPrice.ProductID != "" {
 			return nil, ierr.NewError("product_id cannot be changed").
@@ -1073,6 +1075,9 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			s.syncPriceToQuickBooksIfEnabled(ctx, newPriceResp.Price.ID, newPriceResp.Price.EntityID)
 		}
 		s.markPriceSourceChanged(ctx, existingPrice)
+		if productAssigned {
+			s.publishPriceProductAssigned(ctx, existingPrice)
+		}
 
 		return newPriceResp, nil
 	} else {
@@ -1115,6 +1120,9 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 
 		response := &dto.PriceResponse{Price: existingPrice}
 		s.markPriceSourceChanged(ctx, existingPrice)
+		if productAssigned {
+			s.publishPriceProductAssigned(ctx, existingPrice)
+		}
 
 		return response, nil
 	}
@@ -1182,6 +1190,40 @@ func (s *priceService) markPriceSourceChanged(ctx context.Context, p *price.Pric
 	case types.PRICE_ENTITY_TYPE_ADDON:
 		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupAddon, p.EntityID)
 	}
+}
+
+func publishPriceSyncCompleted(ctx context.Context, params ServiceParams, entityType types.SystemEntityType, entityID string) {
+	event, err := types.NewWebhookEvent(types.WebhookEventPriceSyncCompleted).
+		WithIdentityFromContext(ctx).
+		WithEntity(entityType, entityID).
+		WithPayload(webhookDto.InternalPriceSyncEvent{
+			EntityType: entityType,
+			EntityID:   entityID,
+		}).
+		Build()
+	if err != nil {
+		params.Logger.Error(ctx, "failed to build price sync event", "error", err, "entity_type", entityType, "entity_id", entityID)
+		return
+	}
+	publishAfterCommit(ctx, params, event)
+}
+
+func (s *priceService) publishPriceProductAssigned(ctx context.Context, p *price.Price) {
+	event, err := types.NewWebhookEvent(types.WebhookEventPriceProductAssigned).
+		WithIdentityFromContext(ctx).
+		WithEntity(types.SystemEntityTypePrice, p.ID).
+		WithPayload(webhookDto.InternalPriceProductAssignedEvent{
+			PriceID:    p.ID,
+			EntityType: p.EntityType,
+			EntityID:   p.EntityID,
+			ProductID:  p.ProductID,
+		}).
+		Build()
+	if err != nil {
+		s.Logger.Error(ctx, "failed to build price product assigned event", "error", err, "price_id", p.ID)
+		return
+	}
+	publishAfterCommit(ctx, s.ServiceParams, event)
 }
 
 // calculateBucketedMaxCost calculates cost for bucketed max values

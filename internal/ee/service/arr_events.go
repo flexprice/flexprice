@@ -1,0 +1,194 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/ThreeDotsLabs/watermill/message"
+	"github.com/ThreeDotsLabs/watermill/message/router/middleware"
+	"github.com/flexprice/flexprice/internal/config"
+	ierr "github.com/flexprice/flexprice/internal/errors"
+	pubsubRouter "github.com/flexprice/flexprice/internal/pubsub/router"
+	"github.com/flexprice/flexprice/internal/temporal/models"
+	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
+	"github.com/samber/lo"
+	enumspb "go.temporal.io/api/enums/v1"
+)
+
+func (s *arrService) RegisterHandler(router *pubsubRouter.Router, cfg *config.Configuration) {
+	if !cfg.ARREvents.Enabled || s.ARREventsPubSub.PubSub == nil {
+		s.Logger.Info(context.Background(), "arr events handler disabled by configuration")
+		return
+	}
+
+	throttle := middleware.NewThrottle(cfg.ARREvents.RateLimit, time.Second)
+
+	router.AddNoPublishHandler(
+		"arr_events_handler",
+		cfg.Webhook.Topic,
+		cfg.Kafka.TopicDLQ,
+		s.ARREventsPubSub.PubSub,
+		s.processARREvent,
+		throttle.Middleware,
+	)
+
+	s.Logger.Info(context.Background(), "registered arr events handler",
+		"topic", cfg.Webhook.Topic,
+		"consumer_group", cfg.ARREvents.ConsumerGroup,
+		"rate_limit", cfg.ARREvents.RateLimit,
+	)
+}
+
+func (s *arrService) processARREvent(ctx context.Context, msg *message.Message) error {
+	var event types.WebhookEvent
+	if err := json.Unmarshal(msg.Payload, &event); err != nil {
+		s.Logger.Error(ctx, "failed to unmarshal arr event, dropping message", "error", err, "message_uuid", msg.UUID)
+		return nil
+	}
+
+	if !lo.Contains(types.ARRTriggerWebhookEvents, event.EventName) {
+		return nil
+	}
+
+	ctx = context.WithValue(ctx, types.CtxTenantID, event.TenantID)
+	ctx = context.WithValue(ctx, types.CtxEnvironmentID, event.EnvironmentID)
+	ctx = context.WithValue(ctx, types.CtxUserID, event.UserID)
+
+	enabled, err := NewSettingsService(s.ServiceParams).IsFeatureEnabled(ctx, types.FeatureFlagARR)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return nil
+	}
+
+	return s.dispatchARREvent(ctx, &event, msg.UUID)
+}
+
+func (s *arrService) dispatchARREvent(ctx context.Context, event *types.WebhookEvent, msgUUID string) error {
+	subID, bulkScope, bulkScopeID, err := s.ResolveEventTarget(ctx, event.EventName, event.Payload)
+	if err != nil {
+		return err
+	}
+	if subID != "" {
+		return s.computeSubscriptionForEvent(ctx, subID, msgUUID)
+	}
+	if bulkScope != "" && bulkScopeID != "" {
+		eventID := event.ID
+		if eventID == "" {
+			eventID = msgUUID
+		}
+		return s.startARRComputeForEvent(ctx, eventID, bulkScope, bulkScopeID)
+	}
+	return nil
+}
+
+// ResolveEventTarget extracts either a single subscription ID or a bulk (plan/addon) compute target
+// from an ARR trigger event payload. Invalid payloads and missing subscription phases are logged and
+// skipped (returning empty targets and nil error).
+func (s *arrService) ResolveEventTarget(ctx context.Context, eventName types.WebhookEventName, rawPayload json.RawMessage) (string, types.ARRComputeScope, string, error) {
+	switch eventName {
+	case types.WebhookEventSubscriptionCreated,
+		types.WebhookEventSubscriptionActivated,
+		types.WebhookEventSubscriptionUpdated,
+		types.WebhookEventSubscriptionPaused,
+		types.WebhookEventSubscriptionCancelled,
+		types.WebhookEventSubscriptionResumed,
+		types.WebhookEventSubscriptionPlanChanged:
+		var payload webhookDto.InternalSubscriptionEvent
+		if err := json.Unmarshal(rawPayload, &payload); err != nil || payload.SubscriptionID == "" {
+			s.Logger.Error(ctx, "invalid subscription payload, dropping arr event", "error", err, "event_name", eventName)
+			return "", "", "", nil
+		}
+		return payload.SubscriptionID, "", "", nil
+
+	case types.WebhookEventSubscriptionPhaseCreated,
+		types.WebhookEventSubscriptionPhaseUpdated,
+		types.WebhookEventSubscriptionPhaseDeleted:
+		var payload webhookDto.InternalSubscriptionPhaseEvent
+		if err := json.Unmarshal(rawPayload, &payload); err != nil || payload.PhaseID == "" {
+			s.Logger.Error(ctx, "invalid subscription phase payload, dropping arr event", "error", err, "event_name", eventName)
+			return "", "", "", nil
+		}
+		phase, err := s.SubscriptionPhaseRepo.Get(ctx, payload.PhaseID)
+		if ierr.IsNotFound(err) {
+			s.Logger.Info(ctx, "skipping arr compute, subscription phase not found", "phase_id", payload.PhaseID, "error", err)
+			return "", "", "", nil
+		}
+		if err != nil {
+			return "", "", "", err
+		}
+		return phase.SubscriptionID, "", "", nil
+
+	case types.WebhookEventCommitmentCreated,
+		types.WebhookEventCommitmentUpdated,
+		types.WebhookEventCommitmentTerminated:
+		var payload webhookDto.InternalCommitmentEvent
+		if err := json.Unmarshal(rawPayload, &payload); err != nil || payload.SubscriptionID == "" {
+			s.Logger.Error(ctx, "invalid commitment payload, dropping arr event", "error", err, "event_name", eventName)
+			return "", "", "", nil
+		}
+		return payload.SubscriptionID, "", "", nil
+
+	case types.WebhookEventPriceSyncCompleted:
+		var payload webhookDto.InternalPriceSyncEvent
+		if err := json.Unmarshal(rawPayload, &payload); err != nil || payload.EntityID == "" {
+			s.Logger.Error(ctx, "invalid price sync payload, dropping arr event", "error", err, "event_name", eventName)
+			return "", "", "", nil
+		}
+		switch payload.EntityType {
+		case types.SystemEntityTypePlan:
+			return "", types.ARRComputeScopePlan, payload.EntityID, nil
+		case types.SystemEntityTypeAddon:
+			return "", types.ARRComputeScopeAddon, payload.EntityID, nil
+		default:
+			return "", "", "", nil
+		}
+
+	case types.WebhookEventPriceProductAssigned:
+		var payload webhookDto.InternalPriceProductAssignedEvent
+		if err := json.Unmarshal(rawPayload, &payload); err != nil || payload.EntityID == "" {
+			s.Logger.Error(ctx, "invalid price product assigned payload, dropping arr event", "error", err, "event_name", eventName)
+			return "", "", "", nil
+		}
+		switch payload.EntityType {
+		case types.PRICE_ENTITY_TYPE_SUBSCRIPTION:
+			return payload.EntityID, "", "", nil
+		case types.PRICE_ENTITY_TYPE_PLAN:
+			return "", types.ARRComputeScopePlan, payload.EntityID, nil
+		case types.PRICE_ENTITY_TYPE_ADDON:
+			return "", types.ARRComputeScopeAddon, payload.EntityID, nil
+		default:
+			return "", "", "", nil
+		}
+	}
+
+	return "", "", "", nil
+}
+
+func (s *arrService) computeSubscriptionForEvent(ctx context.Context, subscriptionID, msgUUID string) error {
+	err := s.ComputeSubscription(ctx, subscriptionID)
+	if ierr.IsNotFound(err) {
+		s.Logger.Info(ctx, "skipping arr compute, subscription not found",
+			"subscription_id", subscriptionID,
+			"message_uuid", msgUUID,
+			"error", err,
+		)
+		return nil
+	}
+	return err
+}
+
+func (s *arrService) startARRComputeForEvent(ctx context.Context, eventID string, scope types.ARRComputeScope, scopeID string) error {
+	input := models.ARRComputeInput{
+		TenantID:       types.GetTenantID(ctx),
+		EnvironmentID:  types.GetEnvironmentID(ctx),
+		Scope:          scope,
+		ScopeID:        scopeID,
+		ARRCalcVersion: s.CalcVersion(ctx),
+	}
+	_, err := s.startARRComputeWorkflow(ctx, "arr-compute-"+eventID, enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, input)
+	return err
+}
