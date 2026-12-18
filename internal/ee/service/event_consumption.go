@@ -434,6 +434,16 @@ func (s *eventConsumptionService) processMessage(ctx context.Context, msg *messa
 		environmentID = event.EnvironmentID
 		ctx = context.WithValue(ctx, types.CtxEnvironmentID, environmentID)
 	}
+	if event.TenantID == "" {
+		event.TenantID = tenantID
+	}
+	if event.EnvironmentID == "" {
+		event.EnvironmentID = environmentID
+	}
+	// One bad row fails a shared insert.
+	if event.EnvironmentID == "" {
+		return fmt.Errorf("non-retriable: event %s has no environment_id", event.ID)
+	}
 
 	s.Logger.Debug(ctx, "processing event in event consumption service",
 		"event_id", event.ID,

@@ -37,6 +37,7 @@ type eventBatcher struct {
 
 	closeOnce sync.Once
 	done      chan struct{}
+	stopped   chan struct{}
 	wg        sync.WaitGroup
 }
 
@@ -63,6 +64,7 @@ func newEventBatcher(
 		writeTimeout: writeTimeout,
 		logger:       log,
 		done:         make(chan struct{}),
+		stopped:      make(chan struct{}),
 	}
 	b.wg.Add(1)
 	go b.run()
@@ -89,18 +91,25 @@ func (b *eventBatcher) Enqueue(ctx context.Context, evts []*events.Event) error 
 		return ctx.Err()
 	case <-b.done:
 		// Drained items still get their result.
-		b.wg.Wait()
 		select {
 		case err := <-item.result:
 			return err
-		default:
-			return errBatcherClosed
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-b.stopped:
+			select {
+			case err := <-item.result:
+				return err
+			default:
+				return errBatcherClosed
+			}
 		}
 	}
 }
 
 func (b *eventBatcher) run() {
 	defer b.wg.Done()
+	defer close(b.stopped)
 
 	ticker := time.NewTicker(time.Duration(b.flushMillis) * time.Millisecond)
 	defer ticker.Stop()

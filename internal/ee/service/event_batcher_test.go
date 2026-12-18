@@ -198,6 +198,7 @@ func TestEventBatcher_WaiterReleasedAfterPublish(t *testing.T) {
 	<-entered
 	select {
 	case <-done:
+		close(release)
 		t.Fatal("waiter released before publish completed")
 	default:
 	}

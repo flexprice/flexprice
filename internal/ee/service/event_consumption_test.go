@@ -131,11 +131,14 @@ func TestEventConsumption_SingleScope(t *testing.T) {
 		mdEnv    string
 		evt      *events.Event
 		want     int
+		wantErr  bool
 	}{
-		{"consistent", "tA", "e1", mkEvt("a", "tA", "e1"), 1},
-		{"empty metadata uses payload", "", "", mkEvt("a", "tA", "e1"), 1},
-		{"tenant mismatch", "tA", "e1", mkEvt("a", "tB", "e1"), 0},
-		{"env mismatch", "tA", "e1", mkEvt("a", "tA", "e2"), 0},
+		{"consistent", "tA", "e1", mkEvt("a", "tA", "e1"), 1, false},
+		{"empty metadata uses payload", "", "", mkEvt("a", "tA", "e1"), 1, false},
+		{"empty payload scope uses metadata", "tA", "e1", mkEvt("a", "", ""), 1, false},
+		{"no environment anywhere", "tA", "", mkEvt("a", "tA", ""), 0, true},
+		{"tenant mismatch", "tA", "e1", mkEvt("a", "tB", "e1"), 0, false},
+		{"env mismatch", "tA", "e1", mkEvt("a", "tA", "e2"), 0, false},
 	}
 	for _, tt := range tests {
 		for _, batched := range []bool{false, true} {
@@ -154,7 +157,12 @@ func TestEventConsumption_SingleScope(t *testing.T) {
 				ctx := context.WithValue(context.Background(), types.CtxTenantID, tt.mdTenant)
 				ctx = context.WithValue(ctx, types.CtxEnvironmentID, tt.mdEnv)
 
-				require.NoError(t, s.processMessage(ctx, message.NewMessage("m1", payload)))
+				err = s.processMessage(ctx, message.NewMessage("m1", payload))
+				if tt.wantErr {
+					require.Error(t, err)
+				} else {
+					require.NoError(t, err)
+				}
 				require.Len(t, repo.inserted, tt.want)
 				if tt.want > 0 {
 					assert.Equal(t, "tA", repo.inserted[0].TenantID)
