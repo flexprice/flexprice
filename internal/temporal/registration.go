@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/flexprice/flexprice/internal/clickhouse"
+	domainsystemevent "github.com/flexprice/flexprice/internal/domain/systemevent"
 	"github.com/flexprice/flexprice/internal/ee/service"
 	banktransactionsvc "github.com/flexprice/flexprice/internal/ee/service/banktransaction"
 	contractsvc "github.com/flexprice/flexprice/internal/ee/service/contract"
@@ -14,6 +15,7 @@ import (
 	"github.com/flexprice/flexprice/internal/integration/gcpmarketplace"
 	addonActivities "github.com/flexprice/flexprice/internal/temporal/activities/addon"
 	alertActivities "github.com/flexprice/flexprice/internal/temporal/activities/alerts"
+	arrActivities "github.com/flexprice/flexprice/internal/temporal/activities/arr"
 	bankTransactionActivities "github.com/flexprice/flexprice/internal/temporal/activities/banktransaction"
 	billingEntityActivities "github.com/flexprice/flexprice/internal/temporal/activities/billingentity"
 	chargebeeActivities "github.com/flexprice/flexprice/internal/temporal/activities/chargebee"
@@ -81,6 +83,7 @@ type cronActivityBundle struct {
 	commitment                   *cronActivities.CommitmentCronActivities
 	emailDispatch                *cronActivities.EmailDispatchActivities
 	staleExportSweep             *cronActivities.StaleExportSweepActivities
+	arrReplay                    *cronActivities.ARRReplayActivities
 }
 
 // RegisterWorkflowsAndActivities registers all workflows and activities with the temporal service
@@ -91,6 +94,7 @@ func RegisterWorkflowsAndActivities(
 	chStore *clickhouse.ClickHouseStore,
 	contractIngest contractsvc.ContractIngestService,
 	bankTransactions banktransactionsvc.BankTransactionService,
+	systemEventRepo domainsystemevent.Repository,
 ) error {
 	// Create workflow tracking activity (follows standard activity pattern)
 	workflowTrackingActivities := workflowActivities.NewWorkflowTrackingActivities(
@@ -180,6 +184,9 @@ func RegisterWorkflowsAndActivities(
 	)
 
 	subscriptionService := service.NewSubscriptionService(params)
+
+	arrService := service.NewARRService(params)
+	arrActs := arrActivities.NewARRActivities(params.SubRepo, systemEventRepo, arrService, params.Logger)
 
 	scheduleBillingActivities := subscriptionActivities.NewSubscriptionActivities(subscriptionService)
 	billingActivities := subscriptionActivities.NewBillingActivities(
@@ -388,6 +395,7 @@ func RegisterWorkflowsAndActivities(
 		commitment:                   cronActivities.NewCommitmentCronActivities(service.NewCommitmentService(params), params.Logger),
 		emailDispatch:                cronActivities.NewEmailDispatchActivities(service.NewEmailNotificationService(params), params.Logger),
 		staleExportSweep:             cronActivities.NewStaleExportSweepActivities(params.TaskRepo, params.ScheduledTaskRepo, params.Logger),
+		arrReplay:                    cronActivities.NewARRReplayActivities(arrService, params.Logger),
 	}
 
 	// Get all task queues and register workflows/activities for each
@@ -439,6 +447,7 @@ func RegisterWorkflowsAndActivities(
 			alertActs,
 			marketplaceFlushActivities,
 			zohoCreditNoteSyncActivities,
+			arrActs,
 		)
 		if err := registerWorker(temporalService, config); err != nil {
 			return fmt.Errorf("failed to register worker for task queue %s: %w", taskQueue, err)
@@ -496,6 +505,7 @@ func buildWorkerConfig(
 	alertActs *alertActivities.AlertActivities,
 	marketplaceFlushActivities *marketplaceActivities.FlushActivities,
 	zohoCreditNoteSyncActivities *zohoActivities.CreditNoteSyncActivities,
+	arrActs *arrActivities.ARRActivities,
 ) WorkerConfig {
 	workflowsList := []interface{}{}
 	// Add tracking activity to all task queues
@@ -613,6 +623,7 @@ func buildWorkerConfig(
 			subscriptionWorkflows.ProcessSubscriptionBillingWorkflow,
 			invoiceWorkflows.RecalculateInvoiceWorkflow,
 			subscriptionWorkflows.MarketplaceSubscriptionFinalUsageFlushWorkflow,
+			workflows.ARRCompute,
 		)
 		activitiesList = append(activitiesList,
 			// Schedule billing activities
@@ -628,6 +639,9 @@ func buildWorkerConfig(
 			// Invoice recalculation (v2)
 			invoiceActs.RecalculateInvoiceActivity,
 			marketplaceFlushActivities.MarketplaceSubscriptionFinalUsageFlushActivity,
+			arrActs.ListARRSubscriptions,
+			arrActs.ComputeARRBatch,
+			arrActs.ResolveARRReplayTargets,
 		)
 
 	case types.TemporalTaskQueueInvoice:
@@ -723,6 +737,7 @@ func buildWorkerConfig(
 			cronWorkflows.BillingInstalmentsDueWorkflow,
 			cronWorkflows.EmailDispatchWorkflow,
 			cronWorkflows.StaleExportSweepWorkflow,
+			cronWorkflows.ARRReplayCron,
 		)
 		activitiesList = append(activitiesList,
 			cron.creditGrant.ProcessScheduledCreditGrantApplicationsActivity,
@@ -754,6 +769,7 @@ func buildWorkerConfig(
 			cron.commitment.BillDueInstalmentsActivity,
 			cron.emailDispatch.DispatchEmailsActivity,
 			cron.staleExportSweep.SweepStaleExportRunsActivity,
+			cron.arrReplay.TriggerARRReplayActivity,
 		)
 
 	case types.TemporalTaskQueueBilling:

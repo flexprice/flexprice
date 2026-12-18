@@ -23,6 +23,7 @@ import (
 	ierr "github.com/flexprice/flexprice/internal/errors"
 	temporalService "github.com/flexprice/flexprice/internal/temporal/service"
 	"github.com/flexprice/flexprice/internal/types"
+	webhookDto "github.com/flexprice/flexprice/internal/webhook/dto"
 )
 
 type PriceService interface {
@@ -933,6 +934,7 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 		return nil, err
 	}
 
+	productAssigned := req.ProductID != "" && existingPrice.ProductID == ""
 	if req.ProductID != "" && req.ProductID != existingPrice.ProductID {
 		if existingPrice.ProductID != "" {
 			return nil, ierr.NewError("product_id cannot be changed").
@@ -1048,8 +1050,13 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 
 			// Create the new price - this will use all existing validation logic
 			newPriceResp, err = s.CreatePrice(ctx, createReq)
-
-			return err
+			if err != nil {
+				return err
+			}
+			if productAssigned {
+				s.publishPriceProductAssigned(ctx, existingPrice)
+			}
+			return nil
 
 		}); err != nil {
 			return nil, err
@@ -1109,7 +1116,17 @@ func (s *priceService) UpdatePrice(ctx context.Context, id string, req dto.Updat
 			}
 		}
 
-		if err := s.PriceRepo.Update(ctx, existingPrice, bumpSequence); err != nil {
+		if productAssigned {
+			if err := s.DB.WithTx(ctx, func(txCtx context.Context) error {
+				if err := s.PriceRepo.Update(txCtx, existingPrice, bumpSequence); err != nil {
+					return err
+				}
+				s.publishPriceProductAssigned(txCtx, existingPrice)
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+		} else if err := s.PriceRepo.Update(ctx, existingPrice, bumpSequence); err != nil {
 			return nil, err
 		}
 
@@ -1181,6 +1198,46 @@ func (s *priceService) markPriceSourceChanged(ctx context.Context, p *price.Pric
 		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupPlan, p.EntityID)
 	case types.PRICE_ENTITY_TYPE_ADDON:
 		NewUsageRollupService(s.ServiceParams).ClearEligibility(ctx, UsageRollupAddon, p.EntityID)
+	}
+}
+
+func publishPriceSyncCompleted(ctx context.Context, params ServiceParams, entityType types.SystemEntityType, entityID string) {
+	event, err := types.NewWebhookEvent(types.WebhookEventPriceSyncCompleted).
+		WithIdentityFromContext(ctx).
+		WithEntity(entityType, entityID).
+		WithPayload(webhookDto.InternalPriceSyncEvent{
+			EntityType: entityType,
+			EntityID:   entityID,
+		}).
+		Build()
+	if err != nil {
+		params.Logger.Error(ctx, "failed to build price sync event", "error", err, "entity_type", entityType, "entity_id", entityID)
+		return
+	}
+	publishAfterCommit(ctx, params, event)
+}
+
+func (s *priceService) publishPriceProductAssigned(ctx context.Context, p *price.Price) {
+	if s.WebhookPublisher == nil {
+		return
+	}
+	event, err := types.NewWebhookEvent(types.WebhookEventPriceProductAssigned).
+		WithIdentityFromContext(ctx).
+		WithEntity(types.SystemEntityTypePrice, p.ID).
+		WithPayload(webhookDto.InternalPriceProductAssignedEvent{
+			PriceID:    p.ID,
+			EntityType: p.EntityType,
+			EntityID:   p.EntityID,
+			ProductID:  p.ProductID,
+		}).
+		Build()
+	if err != nil {
+		s.Logger.Error(ctx, "failed to build price product assigned event", "error", err, "price_id", p.ID)
+		return
+	}
+	// PublishWebhook writes system_events inside the caller's tx and defers only the Kafka send until commit.
+	if err := s.WebhookPublisher.PublishWebhook(ctx, event); err != nil {
+		s.Logger.Error(ctx, "failed to publish price product assigned event", "error", err, "price_id", p.ID)
 	}
 }
 

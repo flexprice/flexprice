@@ -35,6 +35,10 @@ type SettingsService interface {
 	// Use this for API endpoints that accept partial updates
 	UpdateSettingByKey(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error)
 
+	// UpdateSettingByKeyUnchecked updates a setting without the public API read-only guard.
+	// Use only from operator-only admin or internal flows.
+	UpdateSettingByKeyUnchecked(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error)
+
 	// DeleteSettingByKey deletes a setting by key
 	DeleteSettingByKey(ctx context.Context, key types.SettingKey) error
 
@@ -113,6 +117,10 @@ func rejectAPIReadOnlySetting(key types.SettingKey) error {
 	case types.SettingKeyBrandingConfig:
 		return ierr.NewError("branding_config cannot be changed through the settings API").
 			WithHint("Upload or remove the logo and icon through the environment branding endpoints").
+			Mark(ierr.ErrValidation)
+	case types.SettingKeyARRConfig:
+		return ierr.NewError("arr_config cannot be changed through the settings API").
+			WithHint("ARR settings are managed by operators").
 			Mark(ierr.ErrValidation)
 	}
 	return nil
@@ -421,7 +429,7 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 	case types.SettingKeyTransactionsConfig:
 		return getSettingByKey[types.TransactionsConfig](s, ctx, key)
 	case types.SettingKeyARRConfig:
-		return getSettingByKey[types.FeatureConfig](s, ctx, key)
+		return getSettingByKey[types.ARRConfig](s, ctx, key)
 	case types.SettingKeyFeatureConfigs:
 		return s.getFeatureConfigs(ctx)
 	case types.SettingKeyBrandingConfig:
@@ -445,10 +453,14 @@ func (s *settingsService) GetSettingByKeyUnchecked(ctx context.Context, key type
 //   - Don't use in business logic if you want to replace the entire setting
 //   - Don't call repository methods directly - always use service methods
 func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
-	if err := s.requireSAMLEnabled(key); err != nil {
+	if err := rejectAPIReadOnlySetting(key); err != nil {
 		return nil, err
 	}
-	if err := rejectAPIReadOnlySetting(key); err != nil {
+	return s.UpdateSettingByKeyUnchecked(ctx, key, req)
+}
+
+func (s *settingsService) UpdateSettingByKeyUnchecked(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
+	if err := s.requireSAMLEnabled(key); err != nil {
 		return nil, err
 	}
 
@@ -459,6 +471,42 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 	switch key {
 	case types.SettingKeyInvoiceConfig:
 		return s.updateBillingEntityGuardedSetting(ctx, key, req, updateSettingByKey[types.InvoiceConfig])
+	case types.SettingKeyCustomerPortalConfig:
+		if err := s.requirePortalPlansExist(ctx, req); err != nil {
+			return nil, err
+		}
+		return updateSettingByKey[settings.CustomerPortalConfig](s, ctx, key, req)
+	case types.SettingKeyTaxConfig:
+		return s.updateBillingEntityGuardedSetting(ctx, key, req, updateSettingByKey[types.TaxConfig])
+	case types.SettingKeyEmailNotificationConfig:
+		if err := s.requireReplyToForEmails(ctx, req); err != nil {
+			return nil, err
+		}
+		if err := s.refuseEmailsOffWhileCollectionsOn(ctx, req); err != nil {
+			return nil, err
+		}
+		return updateSettingByKey[types.EmailNotificationConfig](s, ctx, key, req)
+	case types.SettingKeyCollectionsConfig:
+		if err := s.requireEmailsForCollections(ctx, req); err != nil {
+			return nil, err
+		}
+		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
+	case types.SettingKeyARRConfig:
+		resp, err := updateSettingByKey[types.ARRConfig](s, ctx, key, req)
+		if err != nil {
+			return nil, err
+		}
+		s.triggerARRBackfillIfEnabled(ctx)
+		return resp, nil
+	default:
+		return s.updateTypedSettingByKey(ctx, key, req)
+	}
+}
+
+// updateTypedSettingByKey handles the keys that map straight onto updateSettingByKey[T]
+// with no extra guards or side effects.
+func (s *settingsService) updateTypedSettingByKey(ctx context.Context, key types.SettingKey, req *dto.UpdateSettingRequest) (*dto.SettingResponse, error) {
+	switch key {
 	case types.SettingKeySubscriptionConfig:
 		return updateSettingByKey[types.SubscriptionConfig](s, ctx, key, req)
 	case types.SettingKeyInvoicePDFConfig:
@@ -475,11 +523,6 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		return updateSettingByKey[*types.AlertSettings](s, ctx, key, req)
 	case types.SettingKeySubscriptionAlertConfig, types.SettingKeyEntitlementAlertConfig:
 		return updateSettingByKey[*types.AlertToggleConfig](s, ctx, key, req)
-	case types.SettingKeyCustomerPortalConfig:
-		if err := s.requirePortalPlansExist(ctx, req); err != nil {
-			return nil, err
-		}
-		return updateSettingByKey[settings.CustomerPortalConfig](s, ctx, key, req)
 	case types.SettingKeyEventIngestionFilter:
 		return updateSettingByKey[types.EventIngestionFilterConfig](s, ctx, key, req)
 	case types.SettingKeyPaymentMandateLimits:
@@ -498,31 +541,42 @@ func (s *settingsService) UpdateSettingByKey(ctx context.Context, key types.Sett
 		return updateSettingByKey[types.WalletBalanceConfig](s, ctx, key, req)
 	case types.SettingKeyCustomCurrencyConfig:
 		return updateSettingByKey[*types.CustomCurrencyConfig](s, ctx, key, req)
-	case types.SettingKeyTaxConfig:
-		return s.updateBillingEntityGuardedSetting(ctx, key, req, updateSettingByKey[types.TaxConfig])
 	case types.SettingKeyRevenueRecognitionConfig:
 		return updateSettingByKey[types.RevenueRecognitionConfig](s, ctx, key, req)
-	case types.SettingKeyEmailNotificationConfig:
-		if err := s.requireReplyToForEmails(ctx, req); err != nil {
-			return nil, err
-		}
-		if err := s.refuseEmailsOffWhileCollectionsOn(ctx, req); err != nil {
-			return nil, err
-		}
-		return updateSettingByKey[types.EmailNotificationConfig](s, ctx, key, req)
-	case types.SettingKeyCollectionsConfig:
-		if err := s.requireEmailsForCollections(ctx, req); err != nil {
-			return nil, err
-		}
-		return updateSettingByKey[types.CollectionsConfig](s, ctx, key, req)
 	case types.SettingKeyTransactionsConfig:
 		return updateSettingByKey[types.TransactionsConfig](s, ctx, key, req)
-	case types.SettingKeyARRConfig:
-		return updateSettingByKey[types.FeatureConfig](s, ctx, key, req)
 	default:
 		return nil, ierr.NewErrorf("unknown setting key: %s", key).
 			WithHintf("Unknown setting key: %s", key).
 			Mark(ierr.ErrValidation)
+	}
+}
+
+func (s *settingsService) triggerARRBackfillIfEnabled(ctx context.Context) {
+	runCtx := types.WithoutDBTransaction(ctx)
+	run := func() {
+		enabled, err := s.IsFeatureEnabled(runCtx, types.FeatureFlagARR)
+		if err != nil {
+			s.Logger.Error(runCtx, "failed to check ARR feature flag after updating arr_config", "error", err)
+			return
+		}
+		if !enabled {
+			return
+		}
+		wfID, started, berr := NewARRService(s.ServiceParams).StartBackfill(runCtx, false)
+		if berr != nil {
+			s.Logger.Error(runCtx, "failed to start ARR backfill after updating arr_config",
+				"workflow_id", wfID,
+				"error", berr,
+			)
+		} else if started {
+			s.Logger.Info(runCtx, "started ARR backfill after updating arr_config", "workflow_id", wfID)
+		} else {
+			s.Logger.Info(runCtx, "skipped ARR backfill after updating arr_config", "workflow_id", wfID)
+		}
+	}
+	if !types.RegisterPostCommit(ctx, run) {
+		run()
 	}
 }
 

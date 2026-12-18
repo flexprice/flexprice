@@ -133,8 +133,11 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 	})
 	defer FinishSpan(span)
 
-	if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
-		return cachedSub, nil
+	inTx := r.client.TxFromContext(ctx) != nil
+	if !inTx {
+		if cachedSub := r.GetCache(ctx, id); cachedSub != nil {
+			return cachedSub, nil
+		}
 	}
 
 	client := r.client.Reader(ctx)
@@ -163,7 +166,9 @@ func (r *subscriptionRepository) Get(ctx context.Context, id string) (*domainSub
 
 	SetSpanSuccess(span)
 	subData := domainSub.GetSubscriptionFromEnt(sub)
-	r.SetCache(ctx, subData)
+	if !inTx {
+		r.SetCache(ctx, subData)
+	}
 	return subData, nil
 }
 
@@ -1564,6 +1569,88 @@ func (r *subscriptionRepository) MarkOverdueGatedSubscriptionsIncomplete(ctx con
 	}
 
 	r.invalidateCache(ctx, ids...)
+
+	SetSpanSuccess(span)
+	return ids, nil
+}
+
+func (r *subscriptionRepository) ListIDsForARRScope(ctx context.Context, scope types.ARRComputeScope, scopeID, cursor string, limit int) ([]string, error) {
+	span := StartRepositorySpan(ctx, "subscription", "list_ids_for_arr_scope", map[string]interface{}{
+		"scope":    scope,
+		"scope_id": scopeID,
+		"limit":    limit,
+	})
+	defer FinishSpan(span)
+
+	tenantID := types.GetTenantID(ctx)
+	envID := types.GetEnvironmentID(ctx)
+
+	query := r.client.Reader(ctx).Subscription.Query().Where(
+		subscription.TenantID(tenantID),
+		subscription.EnvironmentID(envID),
+		subscription.Status(string(types.StatusPublished)),
+	)
+
+	if cursor != "" {
+		query = query.Where(subscription.IDGT(cursor))
+	}
+
+	switch scope {
+	case types.ARRComputeScopeCustomer:
+		query = query.Where(
+			subscription.CustomerID(scopeID),
+			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
+		)
+	case types.ARRComputeScopePlan:
+		query = query.Where(
+			subscription.PlanID(scopeID),
+			subscription.SubscriptionStatusNotIn(types.SubscriptionStatusDraft, types.SubscriptionStatusCancelled),
+		)
+	case types.ARRComputeScopeAddon:
+		query = query.Where(
+			subscription.SubscriptionStatusNotIn(types.SubscriptionStatusDraft, types.SubscriptionStatusCancelled),
+			subscription.HasLineItemsWith(
+				subscriptionlineitem.TenantID(tenantID),
+				subscriptionlineitem.EnvironmentID(envID),
+				subscriptionlineitem.Status(string(types.StatusPublished)),
+				subscriptionlineitem.EntityTypeEQ(types.InvoiceLineItemEntityTypeAddon),
+				subscriptionlineitem.EntityIDEQ(scopeID),
+			),
+		)
+	case types.ARRComputeScopePrice:
+		query = query.Where(
+			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
+			subscription.HasLineItemsWith(
+				subscriptionlineitem.TenantID(tenantID),
+				subscriptionlineitem.EnvironmentID(envID),
+				subscriptionlineitem.Status(string(types.StatusPublished)),
+				subscriptionlineitem.PriceIDEQ(scopeID),
+			),
+		)
+	case types.ARRComputeScopeEnvironment:
+		query = query.Where(
+			subscription.SubscriptionStatusNEQ(types.SubscriptionStatusDraft),
+		)
+	default:
+		err := ierr.NewErrorf("unsupported ARR compute scope: %s", scope).
+			WithHint("Scope must be customer, plan, addon, price, or environment").
+			Mark(ierr.ErrValidation)
+		SetSpanError(span, err)
+		return nil, err
+	}
+
+	query = query.Order(ent.Asc(subscription.FieldID))
+	if limit > 0 {
+		query = query.Limit(limit)
+	}
+
+	ids, err := query.IDs(ctx)
+	if err != nil {
+		SetSpanError(span, err)
+		return nil, ierr.WithError(err).
+			WithHint("Failed to list subscription IDs for ARR scope").
+			Mark(ierr.ErrDatabase)
+	}
 
 	SetSpanSuccess(span)
 	return ids, nil
