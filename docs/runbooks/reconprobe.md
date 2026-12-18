@@ -133,7 +133,9 @@ changeable) and set `max_memory_usage` to match.
 
 TLS is enabled by default for ClickHouse regardless of port (`sources.clickhouse.tls`
 defaults to `true`). Set `sources.clickhouse.tls: false` explicitly only for plaintext
-local or in-cluster ClusterIP ClickHouse endpoints.
+local or in-cluster ClusterIP ClickHouse endpoints. The password then crosses the
+network unencrypted and a ClusterIP gives no authentication, so isolate the path with
+a NetworkPolicy and prefer TLS wherever the endpoint supports it.
 
 ### 1.4 Temporal
 
@@ -168,10 +170,12 @@ references it. Name and keys match `reconprobe.existingSecret` and
 
 | Key | Required | Value |
 |---|---|---|
-| `store-dsn` | yes | `postgres://reconprobe_rw:…@<host>:5432/reconprobe?sslmode=require` |
-| `source-pg-dsn` | yes | `postgres://reconprobe_ro:…@<replica-host>:5432/<flexprice db>?sslmode=require` |
+| `store-dsn` | yes | `postgres://reconprobe_rw:…@<host>:5432/reconprobe?sslmode=verify-full&sslrootcert=<ca path>` |
+| `source-pg-dsn` | yes | `postgres://reconprobe_ro:…@<replica-host>:5432/<flexprice db>?sslmode=verify-full&sslrootcert=<ca path>` |
 | `source-ch-password` | if ClickHouse is configured | the ClickHouse user's password |
 | `slack-webhook-url` / `slack-bot-token` | for live alerts | see 1.5 |
+
+`sslrootcert` must point at a CA bundle mounted into the pod.
 
 Run the connectivity and permission checks from a throwaway pod or a laptop on the
 VPN, with the same environment and rendered ConfigMap (`config.yaml`) the pod will have
@@ -291,6 +295,10 @@ allowlist in a `--config` file) for several tenants. Run it for:
 3. A window around a known past incident, if one exists, to confirm the check
    would have caught it.
 
+If the run fails with `truncated at limit`, more than `max_batch_size` customers had
+usage in the window: split it into shorter consecutive `--from/--to` windows. Review
+the query plans (§2) before raising `max_batch_size`.
+
 Read the output (`summary` has `evaluated_count`, `ok_count`, `late_count`,
 `missed_count`, `drift_count`; each evaluation uses PascalCase Go field names such as `Verdict` and `FailedHop`):
 
@@ -310,11 +318,14 @@ canary tenants (`values-reconprobe-staging.example.yaml`). Checks run on their
 interval and record to the `reconprobe` database, but the log says
 `neither slack.webhook_url nor slack.bot_token configured; alerts disabled`. Leave it
 for **at least 7 days** so weekly cycles and a billing-period boundary are covered.
+`<fullname>` is the release name with `-flexprice` appended, unless the release
+name already contains `flexprice` or `fullnameOverride` is set.
+
 Review daily:
 
 ```bash
-kubectl exec deploy/<release>-reconprobe -- reconprobe status      # latest runs + open findings per check
-kubectl port-forward svc/<release>-reconprobe 8095 &              # then: curl -s localhost:8095/status
+kubectl exec deploy/<fullname>-reconprobe -- reconprobe status      # latest runs + open findings per check
+kubectl port-forward svc/<fullname>-reconprobe 8095 &              # then: curl -s localhost:8095/status
 ```
 
 ```sql
@@ -401,7 +412,7 @@ is read-only against it.
    untouched, so re-enabling resumes from the stored watermarks (catch-up is clamped
    to `max_catchup_span`).
 5. **Shed load at the database**, if reconprobe is hurting the replica and the chart
-   cannot be deployed right now: `kubectl scale deploy/<release>-reconprobe
+   cannot be deployed right now: `kubectl scale deploy/<fullname>-reconprobe
    --replicas=0`, or on the instance `ALTER ROLE reconprobe_ro NOLOGIN;` (re-enable
    with `LOGIN`) and `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE
    usename = 'reconprobe_ro';`. Scaling to zero is overwritten by the next `helm
@@ -432,7 +443,7 @@ external.
   internal-network route you have (a blackbox exporter, a synthetic check in the
   cluster's monitoring stack, or a heartbeat job that curls the ClusterIP Service),
   and page on two consecutive non-200 responses. Also alert on
-  `kube_deployment_status_replicas_available{deployment="<release>-reconprobe"} < 1`
+  `kube_deployment_status_replicas_available{deployment="<fullname>-reconprobe"} < 1`
   and on restarts above one per hour. Without one of these a silent reconprobe
   looks exactly like a healthy fleet.
 - **`/healthz` is not a source-health signal.** A run that fails (a source DSN
@@ -478,7 +489,7 @@ reachable from inside the cluster network and nowhere else, so:
 - **Secret rotations.** The out-of-band Secret is not included in the checksum annotation
   and is read into env vars at startup. After updating any key (e.g. `slack-webhook-url`
   or database passwords), restart the pod and wait for it to become ready:
-  `kubectl rollout restart deploy/<release>-reconprobe && kubectl rollout status deploy/<release>-reconprobe`.
+  `kubectl rollout restart deploy/<fullname>-reconprobe && kubectl rollout status deploy/<fullname>-reconprobe`.
 - **Retention.** `store.retention.evaluations_months` (3) and
   `resolved_findings_days` (180) bound the database. Partition creation and the
   `DROP TABLE` of expired months run inside `reconprobe run`.
