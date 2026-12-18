@@ -9,14 +9,27 @@ import (
 	"github.com/samber/lo"
 )
 
+type workflowRunStepGuard interface {
+	CheckRunNotFinal(ctx context.Context, runID, stepID string) error
+}
+
+type customerWorkflowActions struct {
+	customers CustomerService
+	runs      workflowRunStepGuard
+}
+
+// NewCustomerWorkflowActions prepares customer actions for the workflow worker.
+func NewCustomerWorkflowActions(customers CustomerService, runs workflowRunStepGuard) *customerWorkflowActions {
+	return &customerWorkflowActions{customers: customers, runs: runs}
+}
+
 // FindOrCreateCustomer finds the customer by external id or creates it.
-func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, stepID string, in actions.FindOrCreateCustomerInput) (*actions.FindOrCreateCustomerOutput, error) {
+func (s *customerWorkflowActions) FindOrCreateCustomer(ctx context.Context, runID, stepID string, in actions.FindOrCreateCustomerInput) (*actions.FindOrCreateCustomerOutput, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
 
-	customers := NewCustomerService(s.ServiceParams)
-	existing, err := customers.GetCustomerByLookupKey(ctx, in.ExternalID)
+	existing, err := s.customers.GetCustomerByLookupKey(ctx, in.ExternalID)
 	if err == nil {
 		return &actions.FindOrCreateCustomerOutput{CustomerID: existing.ID}, nil
 	}
@@ -24,11 +37,11 @@ func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, st
 		return nil, err
 	}
 
-	if err := s.failIfRunClosed(ctx, runID, stepID); err != nil {
+	if err := s.runs.CheckRunNotFinal(ctx, runID, stepID); err != nil {
 		return nil, err
 	}
 
-	created, err := customers.CreateCustomer(ctx, dto.CreateCustomerRequest{
+	created, err := s.customers.CreateCustomer(ctx, dto.CreateCustomerRequest{
 		ExternalID:             in.ExternalID,
 		Name:                   lo.CoalesceOrEmpty(in.Name, in.ExternalID),
 		Email:                  in.Email,
@@ -42,7 +55,7 @@ func (s *workflowRunService) FindOrCreateCustomer(ctx context.Context, runID, st
 	}
 
 	// Another request created the customer first.
-	existing, err = customers.GetCustomerByLookupKey(ctx, in.ExternalID)
+	existing, err = s.customers.GetCustomerByLookupKey(ctx, in.ExternalID)
 	if err != nil {
 		return nil, err
 	}

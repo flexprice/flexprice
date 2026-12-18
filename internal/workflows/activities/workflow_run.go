@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/flexprice/flexprice/internal/workflows/runner"
-
 	"github.com/flexprice/flexprice/internal/ee/service"
 	"github.com/flexprice/flexprice/internal/types"
 	"github.com/flexprice/flexprice/internal/workflows/actions"
+	"github.com/flexprice/flexprice/internal/workflows/runner"
 )
 
-// WorkflowRunActivities runs the bookkeeping and action activities of workflow runs.
+// WorkflowRunActivities records workflow starts and results.
 type WorkflowRunActivities struct {
 	runService service.WorkflowRunService
 }
@@ -40,16 +39,6 @@ func (a *WorkflowRunActivities) MarkWorkflowRunStartedActivity(ctx context.Conte
 func (a *WorkflowRunActivities) FinishWorkflowRunActivity(ctx context.Context, in runner.FinishWorkflowRunInput) error {
 	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
 	return a.runService.FinishRun(ctx, in.WorkflowRunID, in.Output, in.Error)
-}
-
-func (a *WorkflowRunActivities) FindOrCreateCustomerActivity(ctx context.Context, in runner.WorkflowActionInput) (*actions.FindOrCreateCustomerOutput, error) {
-	var input actions.FindOrCreateCustomerInput
-	if err := decodeInputs(in, &input); err != nil {
-		return nil, err
-	}
-
-	ctx = scopedCtx(ctx, in.TenantID, in.EnvironmentID, in.UserID)
-	return a.runService.FindOrCreateCustomer(ctx, in.WorkflowRunID, in.StepID, input)
 }
 
 // decodeInputs decodes a step's resolved inputs into its action's input struct.
