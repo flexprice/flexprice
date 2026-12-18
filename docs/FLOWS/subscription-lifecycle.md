@@ -23,7 +23,7 @@ Omitting `pricing_mode` on creation selects `manual`. This is also the database 
 
 Set `pricing_mode` to `latest` for a subscription that follows its plan. Creation takes a shared lock on the scoped plan, verifies the eligible charges and writes no subscription line items. Single and bulk price publication take exclusive locks in plan ID order. Once a plan has a latest subscriber, new prices without an effective date start at publication, and backdating is rejected. The billing rules are in [Billing](billing.md#plan-price-resolution).
 
-The mode is immutable. Line changes and unsupported lifecycle operations return validation errors. A draft activation resolves the schedule for its actual start. Cancellation clips service at the subscription end and keeps historical references readable.
+The mode is immutable. Line changes and unsupported lifecycle operations return validation errors. A draft activation resolves the schedule for its actual start. Latest cannot prepay a future opening, because a replacement before service starts could invalidate the billed reference. Keep a draft until service starts or use manual pricing for early invoicing. Use manual pricing for auto-invoice thresholds and both sides of grouped invoicing. A later plan edit can add fixed fees to a usage-only schedule. Cancellation clips service at the subscription end and keeps historical references readable.
 
 Deploy the schema and compatible API, consumer and worker versions before allowing latest signups. Stop new enrollments to pause rollout. Keep compatible readers running while any latest subscriptions exist. The down migration refuses to drop the mode while those rows remain.
 

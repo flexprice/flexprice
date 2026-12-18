@@ -29,8 +29,30 @@ func (s *priceService) lockPlanPricing(ctx context.Context, planID string) (bool
 	f.Limit = lo.ToPtr(1)
 	f.Sort = lo.ToPtr("id")
 	f.Status = lo.ToPtr(types.StatusPublished)
-	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{QueryFilter: f, PlanID: planID, PricingMode: types.SubscriptionPricingLatest})
+	// Drafts must still activate, and historical invoice references must survive cancellation.
+	subs, err := s.SubRepo.List(ctx, &types.SubscriptionFilter{
+		QueryFilter:        f,
+		PlanID:             planID,
+		PricingMode:        types.SubscriptionPricingLatest,
+		SubscriptionStatus: types.AllSubscriptionStatuses(),
+	})
 	return len(subs) > 0, err
+}
+
+// Before the service starts, a publication can replace even the first price.
+// A prepaid invoice would then refer to a rate outside the service interval.
+func validateLatestOpening(start time.Time, lines []*subscription.SubscriptionLineItem) error {
+	if !start.After(clock.Now()) {
+		return nil
+	}
+	for _, line := range lines {
+		if line.InvoiceCadence == types.InvoiceCadenceAdvance && line.IsActive(start) {
+			return ierr.NewError("cannot prepay a future start with latest pricing").
+				WithHint("Activate a draft when service starts, or use manual pricing to invoice in advance today.").
+				Mark(ierr.ErrValidation)
+		}
+	}
+	return nil
 }
 
 func validateCatalogInstant(t *time.Time) error {

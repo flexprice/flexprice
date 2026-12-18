@@ -278,6 +278,11 @@ func (s *subscriptionService) createSubscription(ctx context.Context, req dto.Cr
 		if err != nil {
 			return nil, err
 		}
+		if req.SubscriptionStatus != types.SubscriptionStatusDraft || req.Checkout != nil {
+			if err := validateLatestOpening(sub.StartDate, lineItems); err != nil {
+				return nil, err
+			}
+		}
 		if len(lineItems) == 0 {
 			return nil, ierr.NewError("no eligible plan prices").WithHint("Add a matching plan price before choosing latest pricing.").Mark(ierr.ErrValidation)
 		}
@@ -908,6 +913,9 @@ func (s *subscriptionService) ActivateDraftSubscription(ctx context.Context, sub
 	if sub.PricingMode == types.SubscriptionPricingLatest {
 		sub.LineItems, err = s.SubscriptionLineItemRepo.ListBySubscription(ctx, sub)
 		if err != nil {
+			return nil, err
+		}
+		if err := validateLatestOpening(sub.StartDate, sub.LineItems); err != nil {
 			return nil, err
 		}
 	} else {
@@ -8389,6 +8397,13 @@ func (s *subscriptionService) handleFxOverride(ctx context.Context, sub *subscri
 func (s *subscriptionService) validateAutoInvoiceThresholdForCreate(sub *subscription.Subscription) error {
 	if !sub.HasPositiveAutoInvoiceThreshold() {
 		return nil
+	}
+
+	// A future publication could add a recurring fee to a usage-only plan.
+	if sub.PricingMode == types.SubscriptionPricingLatest {
+		return ierr.NewError("auto invoice thresholds require manual pricing").
+			WithHint("Remove auto_invoice_threshold or choose manual pricing to keep a usage-only subscription.").
+			Mark(ierr.ErrValidation)
 	}
 
 	if sub.SubscriptionType != types.SubscriptionTypeStandalone {
