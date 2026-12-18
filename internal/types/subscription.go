@@ -118,6 +118,16 @@ func AllSubscriptionStatuses() []SubscriptionStatus {
 	}
 }
 
+// BillableSubscriptionStatuses are the statuses change_plan counts; others are ignored.
+func BillableSubscriptionStatuses() []SubscriptionStatus {
+	return []SubscriptionStatus{
+		SubscriptionStatusActive,
+		SubscriptionStatusTrialing,
+		SubscriptionStatusPaused,
+		SubscriptionStatusIncomplete,
+	}
+}
+
 func (s SubscriptionStatus) Validate() error {
 	allowed := AllSubscriptionStatuses()
 

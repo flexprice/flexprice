@@ -340,10 +340,13 @@ func RegisterWorkflowsAndActivities(
 	lifecycle := workflowRunActivities.NewWorkflowRunActivities(workflowRunService)
 	customerActions := service.NewCustomerWorkflowActions(service.NewCustomerService(params), workflowRunService)
 	customerWorkflowActs := workflowRunActivities.NewCustomerWorkflowActivities(customerActions)
+	subscriptionActions := service.NewSubscriptionWorkflowActions(params, subscriptionService, workflowRunService)
+	subscriptionWorkflowActs := workflowRunActivities.NewSubscriptionWorkflowActivities(subscriptionActions)
 	workflowRunActivityFuncs := []interface{}{
 		lifecycle.MarkWorkflowRunStartedActivity,
 		lifecycle.FinishWorkflowRunActivity,
 		customerWorkflowActs.FindOrCreateCustomerActivity,
+		subscriptionWorkflowActs.ChangePlanActivity,
 	}
 
 	// Reprocess raw events activities
